@@ -94,8 +94,11 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
      cutscenes, travel's DmF_SY_WarpOut and DmF_SY_WarpIn among them. "Npc" and "NPC" (763) are the talks.
      Everything else is another event.
    - The temple bosses' arena events are cutscenes too, though not "Dm" flows (parts-builder's boss read, gap 7):
-     BossBattle_Common, whose Boss_<X>_TransformBoss entries play a boss's phase change through the Dm_* demos, and
-     each SageOf<X>_BossAppear, the boss's entrance. Both are taken as cutscenes by name, and counted.
+     BossBattle_Common's Boss_<X>_TransformBoss entries play a boss's phase change through the Dm_* demos, and each
+     SageOf<X>_BossAppear is the boss's entrance. Both are taken as cutscenes by those entries' names, and each event
+     is counted once.
+   - The flow's own name is not taken: it also holds BossBattle_CommonA and _CommonB and is marked
+     WithPlayableEvent.
    - **Built** (`runtime/coop_story.c`): the owner sends the kind in NetState flags bits 17..18 (0 none, 1 a talk,
      2 a cutscene, 3 another). The stand-in is hidden while its owner is in a cutscene (`coop_players.c`
      standin_eaten_hide). Each change of the owner's event is logged with its name, and each hide and show is
