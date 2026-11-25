@@ -5132,6 +5132,20 @@ void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const floa
 // whole path. One at a time per slot; a request not claimed in 3 s is released.
 #define BMK_N 4
 static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; char name[48]; float pos[3]; } bmk[BMK_N];
+// Whether a blast's source actor goes off here on another game's word, so that game decides what the blast breaks
+// (coop_contact.c blasts_filter, the lead, 2026-11-25). That covers four cases:
+//   - a copy of another player's object, or a placed one held at another game's report (coop_players_others_object);
+//   - one set off here by another game's destroy notice (dkilled: placed_set_off, copy_set_off's deletes);
+//   - one made here to go off for another game's (bmk with made 0);
+//   - an enemy copy's mirrored shot (coop_enemy_shot.c).
+// This game's own blasts (its made objects, the placed explosives its own world set off) are not among them.
+int coop_players_blast_others(uint64_t src) {   // (the hit update's thread: reads only)
+    int coop_enemy_shot_mirror(uint64_t proj), coop_players_others_object(uint64_t a);   // (coop_enemy_shot.c; below)
+    if (!src) return 0;
+    if (coop_players_others_object(src) || dkilled_has(src) || coop_enemy_shot_mirror(src)) return 1;
+    for (int k = 0; k < BMK_N; k++) if (bmk[k].actor == src && !bmk[k].made) return 1;
+    return 0;
+}
 static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay) {
     int k = -1;
     for (int i = 0; i < BMK_N && k < 0; i++) if (!bmk[i].state) k = i;

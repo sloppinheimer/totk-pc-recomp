@@ -365,10 +365,26 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     (those found going at the drain included), more than 4 near objects going, or destroy_watch's quiet after a
     warp or a load.
   - Counted: told, of them gone at the drain, gone over 10 s after the blow, struck, lost.
+- **A blast on a placed breakable** (coop_contact.c blast_breakables; TOTK_COOP_BLAST_BREAK=1 keeps the old way):
+  - Why: every explosive goes off in every game, so each game's blast broke that game's breakables, and the worlds
+    parted where the blasts did not land alike.
+  - A blast does not come through the contact list. It is the second list [dc+0x1900] of the hit update.
+  - Each node's source is the object at +0x48. main+0x18ddbc4 stores the source there, and the game resolves it by
+    a cast through its vtable +0 and takes the actor at +0x270 (main+0x1cd16c4, main+0x1b35b70) [read].
+  - The cast is answered only by main+0x18d50f4 (thunk main+0x18d4bb4, entry 0 of the vtable at main+0x3626048,
+    offset-to-top 0), which returns the object itself or 0 [read]. coop_contact.c blast_source does the same: entry 0
+    must be that thunk, and then the source is [object+0x270].
+  - A source that cannot be read (another cast, no actor, no name) is counted and its node left alone: that blast
+    acts in both games as before, breaking each game's breakable on its own.
+  - Another game's blast (coop_players_blast_others) is marked skipped on a placed breakable that the enemy sync does
+    not know. Its source is another game's here: a copy of another player's object, a placed one held at another
+    game's report, one set off here by another game's destroy notice, one made here to go off for another game's,
+    or an enemy copy's mirrored shot. That game breaks its own and tells it.
+  - This game's own blast on one is noted for the struck path, so its break is told from anywhere loaded.
+  - Counted: taken out, this game's own noted, sources not read.
 - Not covered:
   - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
     object's holder are read), when it breaks a placed object far from this Link;
-  - a blast's damage (not on the contact list);
   - a strike shown from another game still fells nothing, by design (the felling game tells it).
 - Built, not run.
 
