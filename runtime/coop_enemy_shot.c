@@ -500,6 +500,13 @@ int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     if (i < 0 || (off != FN_PREPARE && off != FN_SHOOT)) return 0;
     uint64_t s = c->x[0];
     if (coop_rd_ptr(s + 0x18) != actor) return 0;   // (the dragon's own Shooter only)
+    // A follower's prepare is refused, not answered as done [read: the node's prepare step main+0x2451bec asks the
+    // Shooter's prepare main+0x1bf8df4 only while its own index (+0x20) is unset, and keeps it unset on a -1, with no
+    // failure: the node waits and asks again each frame; main+0x1bf9348 asks this call of each ready record in turn, and
+    // a refused one moves it to the next]. So the follower's AI waits in its prepare, holding no record, while the owner's
+    // prepares and shoots are made on its Shooter (en_shot_dragon_replay); a "done" with no record prepared would give
+    // the node an index it then shoots and lets go of, one the replay may hold. When this game takes the dragon over, the
+    // node's next ask is let through. Its cost: one refused call per ready record a frame (counted).
     if (!coop_dragon_runs_here(i)) {
         if (!coop_dragon_copy_peer(i)) return 0;   // (no other game's dragon to follow: its own)
         atomic_fetch_add(&n_dr_refused, 1);
@@ -553,19 +560,22 @@ void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor) {
             if (block_here(h, q, &co) >= 0) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
             uint64_t here = (uint64_t)(uintptr_t)q, ret = 0;
             memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
-            uint64_t x[31], sp = c->sp, pc = c->pc;
-            memcpy(x, c->x, sizeof x);
+            // (all registers put back after: the update runs next with its own arguments, its float ones in v0-v7, as
+            // coop_enemy_fx.c copy_as_poll keeps v0 and v1; the lead's review)
+            uint64_t x[31], sp = c->sp, pc = c->pc, nzcv = c->nzcv;
+            static __thread __uint128_t v[32];
+            memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v);
             tl_dragon_replay = 1;
             if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
             else ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
             if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                 if (!h->tries++) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 4, s, (uint64_t)h->key, (uint64_t)0xff, (uint64_t)1);
                 tl_dragon_replay = 0;
-                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
                 continue;
             }
             tl_dragon_replay = 0;
-            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
             if (atomic_fetch_add(&n_dr_done, 1) < 12)
                 rt_log("coop: dragon: shot: %llx %s its fireball %08x/%d as its owner's did (the call answered %llx)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, (unsigned long long)ret);
             atomic_store(&h->state, 0);
@@ -764,7 +774,6 @@ void en_shot_phase0(void) {
 }
 
 int en_shot_msg(const CoopCtrMsg *m, int from) {
-    (void)from;
     if (m->type != ENM_PROJ) return 0;
     const MShot *ms = (const MShot *)m->d;
     if (m->len < (int)offsetof(MShot, z) || ms->len > sizeof ms->z || m->len != (int)offsetof(MShot, z) + ms->len || (ms->kind != 1 && ms->kind != 2)) return 1;
@@ -779,6 +788,13 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
         at += z + lit, n += 4 + lit;
     }
     if (!ok) { atomic_store(&h->state, 0); return 1; }
+    if (ms->id.b == EN_DRAGON_B) {   // (a sky dragon's: only from the game this game's dragon follows now, its owner; the lead's review)
+        int coop_dragon_copy_peer(int i);   // coop_dragon.c
+        if ((ms->id.a & ~0xffull) != EN_DRAGON_A(0) || (ms->id.a & 0xff) >= 3 || coop_dragon_copy_peer((int)(ms->id.a & 0xff)) != from) {
+            atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1);
+            return 1;
+        }
+    }
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr;
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
     h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0;
