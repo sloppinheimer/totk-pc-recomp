@@ -2274,3 +2274,159 @@ int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
     }
     return ended;
 }
+
+// ---- A Flux Construct's block shots (move-tour-findings.md b17; the lead, 2026-11-25) -----------------------------------
+// The construct's blocks are its holder parts (slots CoreBlock and Block 1 to 26, main+0x1c34fc4), and its AI nodes
+// fire them: on its block-master component (main+0x1952f98, [comps+0x528]) PrepareShootBlocks (main+0x1c3af24(comp,
+// n)), ShootBlock (main+0x1c3b584(comp, &target, n): the slot's live block is let go, main+0x1c38e20 mode 9, and
+// launched at the target, main+0x567750), MultiShotBlock (main+0x1c3b9f0(comp, &target, n)), SideShotBlocks
+// (main+0x1c3bda8(s0, comp, &target, n)), FallShootRemainingBlocks (main+0x1c3c334(comp, n)), and the flying form's
+// UFORegenerateShootBlock (main+0x1c3c808(comp, n, flag)), which gives five slots a block again [read: the nodes
+// main+0x25ace68, 0x25ad524, 0x25acc7c, 0x25ad714, 0x25acabc, 0x249b3b8]. A copy runs none of its nodes, so its blocks
+// never flew: in the move tour's b17 (Zonau_BlockMaster_S) each UFOShot of the owner made 5 blocks and took 5 away
+// about a second later, 26 made in A, which ran it from 53410, and none in B, the copy's game; the owner's notices of
+// its blocks' going were answered "not here". So (NEW HOOKS on those six, a hook-list change) the game that runs the
+// construct makes each call as its AI asked and sends it with its arguments (ENM_FLUXSHOT, reliable), and each copy
+// makes the same call on its own component before its calc, in order: its own blocks fly from its own body at the
+// owner's target. A copy's own call is refused (its nodes do not run; counted). Before each call, the owner's and the
+// replay, the construct's blocks are held (coop_enemy_copy.c en_held_keep_blocks), so a block's blow is its
+// construct's to the contact rules. Refused on a copy: no block-master component here, a slot list that is empty, or,
+// for a single shot, no slot of the shot's id in its list (the id from the table main+0x2d08b6c, as main+0x1c3b584
+// looks it up); or the call came more than 4 s ago. Counted: sent, taken, made, refused. TOTK_COOP_EN_FLUX=0: off.
+typedef struct { Enid id; uint32_t fn; int32_t a, b; float f, pos[3]; uint32_t seq; } MFlux;
+#define FX_PREP 0x1c3af24
+#define FX_SHOOT 0x1c3b584
+#define FX_MULTI 0x1c3b9f0
+#define FX_SIDE 0x1c3bda8
+#define FX_FALL 0x1c3c334
+#define FX_REGEN 0x1c3c808
+#define FXQ 64
+static struct { _Atomic int cell; MFlux q; uint32_t frame; } fxq[FXQ];   // (cell + 1 when set, -1 while being written)
+static _Atomic uint32_t n_fx_sent, n_fx_taken, n_fx_made, n_fx_refused, n_fx_stale, n_fx_own, n_fx_nopos, n_fx_full;
+static uint32_t fx_seq[EN_MAP_N];
+static __thread int tl_flux;
+static int flux_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_FLUX"); on = !(e && *e == '0'); }
+    return on;
+}
+static int fx_has_pos(uint32_t fn) { return fn == FX_SHOOT || fn == FX_MULTI || fn == FX_SIDE; }
+static const char *fx_name(uint32_t fn) {
+    return fn == FX_PREP ? "prepare" : fn == FX_SHOOT ? "shoot" : fn == FX_MULTI ? "multi-shot" : fn == FX_SIDE ? "side shot" : fn == FX_FALL ? "fall shot" : "regenerate";
+}
+static void fx_line(const char *what, const char *name, const MFlux *q) {
+    uint32_t n = atomic_load(&n_fx_sent) + atomic_load(&n_fx_taken);
+    static _Atomic uint32_t said;
+    uint32_t k = atomic_fetch_add(&said, 1);
+    if (k < 30 || !((k + 1) % 100))
+        rt_log("coop: en: flux: %s %s %s (main+%#x, %d %d, target %.1f %.1f %.1f) (sent %u, taken %u, made %u, refused %u, stale %u; a copy's own refused %u, no target %u, queue full %u; %u)", name, what, fx_name(q->fn), q->fn, q->a, q->b,
+               q->pos[0], q->pos[1], q->pos[2], atomic_load(&n_fx_sent), atomic_load(&n_fx_taken), atomic_load(&n_fx_made), atomic_load(&n_fx_refused), atomic_load(&n_fx_stale), atomic_load(&n_fx_own),
+               atomic_load(&n_fx_nopos), atomic_load(&n_fx_full), n);
+}
+void en_held_keep_blocks(uint64_t construct);   // coop_enemy_copy.c
+// (en_copy_hook, at the entry of the six) 1: refused here
+int en_flux_hook(Cpu *c, uint64_t off) {
+    if (!flux_on()) return 0;
+    uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m) return 0;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_COPY) {
+        if (tl_flux) return 0;   // (en_flux_precalc's replay)
+        atomic_fetch_add(&n_fx_own, 1);
+        return 1;
+    }
+    if (st != EM_OWNED) return 0;
+    MFlux q;
+    memset(&q, 0, sizeof q);
+    q.fn = (uint32_t)off;
+    if (fx_has_pos(q.fn)) {
+        if (!c->x[1] || !coop_rd(c->x[1], q.pos, 12)) { atomic_fetch_add(&n_fx_nopos, 1); return 0; }
+        q.a = (int32_t)c->x[2];
+        if (q.fn == FX_SIDE) memcpy(&q.f, &c->v[0], 4);
+    } else q.a = (int32_t)c->x[1], q.b = q.fn == FX_REGEN ? (int32_t)c->x[2] : 0;
+    en_held_keep_blocks(actor);
+    coop_lock_wait(&en_lock);   // (an AI thread: the table and the outbox are the co-op tick's)
+    int16_t ei = atomic_load(&m->en);
+    if (ei >= 0 && en_tab[ei].used) {
+        q.id = en_tab[ei].id, q.seq = ++fx_seq[m - en_map];
+        en_send_all(ENM_FLUXSHOT, &q, sizeof q);
+        atomic_fetch_add(&n_fx_sent, 1);
+        fx_line("makes", en_tab[ei].name, &q);
+    }
+    plat_mutex_unlock(&en_lock);
+    return 0;
+}
+// (the enemy reader, the net thread) queued for the copy of that enemy here
+int en_flux_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_FLUXSHOT) return 0;
+    const MFlux *q = (const MFlux *)m->d;
+    if (m->len != (int)sizeof *q || (q->fn != FX_PREP && q->fn != FX_SHOOT && q->fn != FX_MULTI && q->fn != FX_SIDE && q->fn != FX_FALL && q->fn != FX_REGEN)) return 1;
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
+        int put = 0;
+        for (int k = 0; k < FXQ && !put; k++) {
+            int z = 0;
+            if (!atomic_compare_exchange_strong(&fxq[k].cell, &z, -1)) continue;
+            fxq[k].q = *q, fxq[k].frame = coop_sess_frame_no();
+            atomic_store(&fxq[k].cell, en_tab[i].cell + 1);
+            put = 1;
+        }
+        if (put) atomic_fetch_add(&n_fx_taken, 1);
+        else atomic_fetch_add(&n_fx_full, 1);
+        break;
+    }
+    return 1;
+}
+static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the component has slots, and for a single shot one of the shot's id
+    uint64_t ring = coop_rd_ptr(comp + 0x80);
+    int32_t cap = 0, start = 0, cnt = 0;
+    if (!ring || !coop_rd(comp + 0x88, &cap, 4) || !coop_rd(comp + 0x8c, &start, 4) || !coop_rd(comp + 0x90, &cnt, 4) || cnt <= 0 || cap <= 0 || cnt > 256) return 0;
+    if (fn != FX_SHOOT) return 1;
+    int32_t want = 0;
+    if (!coop_rd(MOD_MAIN_BASE + 0x2d08b6c + 4ull * (uint32_t)((uint32_t)a > 9 ? 0 : a), &want, 4)) return 0;
+    for (int k = 0; k < cnt; k++) {
+        int32_t i = start + k, v = 0;
+        if (i >= cap) i -= cap;
+        if (coop_rd(ring + 4ull * (uint32_t)i, &v, 4) && v == want) return 1;
+    }
+    return 0;
+}
+// (the copy's pre-calc) its owner's calls, oldest first
+void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!flux_on()) return;
+    int cell = (int)(m - en_map) + 1;
+    for (int round = 0; round < FXQ; round++) {
+        int best = -1;
+        for (int k = 0; k < FXQ; k++)
+            if (atomic_load(&fxq[k].cell) == cell && (best < 0 || (int32_t)(fxq[k].q.seq - fxq[best].q.seq) < 0)) best = k;
+        if (best < 0) return;
+        MFlux q = fxq[best].q;
+        uint32_t age = coop_sess_frame_no() - fxq[best].frame;
+        atomic_store(&fxq[best].cell, 0);
+        int16_t ei = atomic_load(&m->en);
+        char nm[48];
+        snprintf(nm, sizeof nm, "%s", ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
+        if (ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, q.id)) continue;   // (another enemy's, which had the cell)
+        if (age > 240) { atomic_fetch_add(&n_fx_stale, 1); fx_line("its owner's, too old: left", nm, &q); continue; }
+        uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
+        if (!comp || !fx_slot_here(comp, q.fn, q.a)) { atomic_fetch_add(&n_fx_refused, 1); fx_line("its owner's, no such slot here: refused", nm, &q); continue; }
+        static __thread float tgt[4];
+        memcpy(tgt, q.pos, 12);
+        en_held_keep_blocks(actor);
+        int was = tl_flux;
+        tl_flux = 1;
+        if (q.fn == FX_SIDE) {
+            __uint128_t v0 = c->v[0];
+            memset(&c->v[0], 0, sizeof c->v[0]);
+            memcpy(&c->v[0], &q.f, 4);
+            coop_guest_call(c, MOD_MAIN_BASE + q.fn, comp, (uint64_t)(uintptr_t)tgt, (uint64_t)(uint32_t)q.a, 0);
+            c->v[0] = v0;
+        } else if (fx_has_pos(q.fn)) coop_guest_call(c, MOD_MAIN_BASE + q.fn, comp, (uint64_t)(uintptr_t)tgt, (uint64_t)(uint32_t)q.a, 0);
+        else coop_guest_call(c, MOD_MAIN_BASE + q.fn, comp, (uint64_t)(uint32_t)q.a, (uint64_t)(uint32_t)q.b, 0);
+        tl_flux = was;
+        atomic_fetch_add(&n_fx_made, 1);
+        fx_line("its owner's, made on the copy:", nm, &q);
+    }
+}

@@ -375,6 +375,9 @@ enum {
 // ENM_GONELOG (118), reliable: the session's destroyed placed objects and cut trees, to a player in the burst
 // (coop_players.c "The session's destroys").
 #define ENM_GONELOG 118
+// ENM_FLUXSHOT (119), reliable: a Flux Construct's block shot its owner's AI made, the call and its arguments, for its
+// copies to make the same call on their own blocks (coop_enemy_shot.c "A Flux Construct's block shots").
+#define ENM_FLUXSHOT 119
 #define RECALL_KEY 0x5245434c00000000ull
 typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3], rot[9]; uint8_t phase, pad[3]; uint32_t seq; } MRecall;   // phase 1 rewinding, 2 flying after, 3 ended
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
@@ -393,7 +396,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
-    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG)
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

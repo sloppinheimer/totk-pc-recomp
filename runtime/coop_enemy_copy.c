@@ -137,6 +137,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     { int en_act_msg(const CoopCtrMsg *m); if (en_act_msg(m)) return 1; }   // coop_enemy_act.c
     { int en_shs_msg(const CoopCtrMsg *m); if (en_shs_msg(m)) return 1; }   // coop_enemy_shot.c
     { int en_aim_msg(const CoopCtrMsg *m); if (en_aim_msg(m)) return 1; }   // coop_enemy_shot.c: a held shot's aim
+    { int en_flux_msg(const CoopCtrMsg *m); if (en_flux_msg(m)) return 1; }   // coop_enemy_shot.c: a Flux Construct's block shot
     if (m->type == ENM_ATTN) {
         const MAttn *q = (const MAttn *)m->d;
         if (m->len != (int)sizeof *q) return 1;
@@ -3648,6 +3649,50 @@ void en_held_add(uint64_t actor, uint64_t holder) {
     if (actor < 0x10000) return;
     held_put(held_set[0], held_by[0], actor, holder), held_put(held_set[1], held_by[1], actor, holder);
 }
+// A Flux Construct's blocks are its own: its holder slots CoreBlock and Block (main+0x1c34fc4 asks the block-master
+// component [comps+0x528] (main+0x1952f98) for them by main+0x4fc4d8, a tree from component+0x28 laid out as an
+// ActorHolder's: node +0 and +8 its sides, +0x18 its key, +0x28 the count, +0x30 the entries) [read]. An entry of the
+// holder entry class (vtable main+0x366bb40) names its actor by the link at entry+0x28, which its own test (vtable
+// +0x30, main+0x1967668 -> main+0x1b2f20) reads as an actor link [read]; an entry of another class is left out. In the
+// held set the contact rules take a block for its construct's: a copy's block on this game's Link is the copy's blow
+// (its outcome told to its owner, coop_enemy_hit.c coop_enemy_outcome), and on a placed breakable it is taken out
+// (coop_contact.c, "A copy's blow on a placed world object"), as a copy's shot is. Whether a launched block stays in its
+// slot until it goes is not read, so each block a shot is about to launch is also kept 3 s (en_held_keep).
+static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, void (*each)(uint64_t block, uint64_t holder)) {
+    uint64_t bm = coop_rd_ptr(en_comps(a) + 0x528), root = bm ? coop_rd_ptr(bm + 0x28) : 0, stack[32];
+    int sp = 0, visited = 0;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 32) {
+        uint64_t n = stack[--sp], l = coop_rd_ptr(n), r = coop_rd_ptr(n + 8), kp = coop_rd_ptr(n + 0x18), arr = coop_rd_ptr(n + 0x30);
+        if (l && sp < 32) stack[sp++] = l;
+        if (r && sp < 32) stack[sp++] = r;
+        char kn[12] = "";
+        uint32_t cnt = 0;
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || (strcmp(kn, "Block") && strcmp(kn, "CoreBlock")) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 64) continue;
+        for (uint32_t i = 0; i < cnt; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), ref = e ? coop_rd_ptr(e + 0x30) : 0, blk = 0;
+            uint32_t id = ~0u, rid = 0;
+            int32_t st = 0;
+            if (!e || coop_rd_ptr(e) != MOD_MAIN_BASE + 0x366bb40 || !ref || !coop_rd(e + 0x38, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) continue;
+            if (!(blk = coop_rd_ptr(ref + 0x40)) || blk == a || !coop_rd(blk + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            if (t) held_put(t, by, blk, a);
+            if (each) each(blk, a);
+        }
+    }
+}
+#define HKEEP_N 64
+static struct { _Atomic uint64_t actor; uint64_t holder; uint32_t frame; } hkeep[HKEEP_N];
+static _Atomic uint32_t hkeep_w;
+static void held_keep_one(uint64_t blk, uint64_t holder) {
+    for (int i = 0; i < HKEEP_N; i++) if (atomic_load_explicit(&hkeep[i].actor, memory_order_relaxed) == blk) { hkeep[i].holder = holder, hkeep[i].frame = coop_sess_frame_no(); return; }
+    uint32_t i = atomic_fetch_add(&hkeep_w, 1) % HKEEP_N;
+    hkeep[i].holder = holder, hkeep[i].frame = coop_sess_frame_no();
+    atomic_store_explicit(&hkeep[i].actor, blk, memory_order_relaxed);
+    en_held_add(blk, holder);
+}
+// (coop_enemy_shot.c "A Flux Construct's block shots": before a shot runs, on the owner and on the copy) every block of
+// the construct is held now and kept 3 s, flying or not
+void en_held_keep_blocks(uint64_t construct) { held_blocks(NULL, NULL, construct, held_keep_one); }
 // The enemy that holds an actor, or holds what it is fused to (0: none).
 uint64_t coop_enemy_holder(uint64_t actor) {
     if (!coop_enemy_new() || actor < 0x10000) return 0;
@@ -3862,6 +3907,7 @@ static void held_rebuild(void) {
             }
         }
         if (a > 1) held_shooter(t, by, a, a);
+        if (a > 1) held_blocks(t, by, a, NULL);   // (a Flux Construct's blocks: above)
         if (a <= 1 || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
         // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
         // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
@@ -3941,6 +3987,10 @@ static void held_rebuild(void) {
                 rt_log("coop: en: equip: %s holds %s with %s fused to it: both are its own, not loose objects", coop_actor_name(a, en, sizeof en), coop_actor_name(w, wn, sizeof wn), coop_actor_name(att, an, sizeof an));
             }
         }
+    }
+    for (int i = 0; i < HKEEP_N; i++) {   // (the blocks a shot launched lately: en_held_keep_blocks)
+        uint64_t b = atomic_load_explicit(&hkeep[i].actor, memory_order_relaxed);
+        if (b && coop_sess_frame_no() - hkeep[i].frame < 180) held_put(t, by, b, hkeep[i].holder);
     }
     atomic_store_explicit(&held_cur, to, memory_order_release);
 }
@@ -4402,6 +4452,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         int en_eu_prep_hook(Cpu *c, EnCell *m, int off);
         return m0 ? en_eu_prep_hook(c, m0, is_off(atomic_load_explicit(&m0->state, memory_order_relaxed))) : 0;
     }
+    case 0x1c3af24: case 0x1c3b584: case 0x1c3b9f0: case 0x1c3bda8: case 0x1c3c334: case 0x1c3c808: { int en_flux_hook(Cpu *c, uint64_t off); return en_flux_hook(c, off); }   // coop_enemy_shot.c: a Flux Construct's block shots
     case 0x1bfa698: case 0x1bfa87c: case 0x1bfa4e0: { int en_shs_hook(Cpu *c, uint64_t off); return en_shs_hook(c, off); }   // coop_enemy_shot.c: a Shooter put to sleep
     case 0x25aafec: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
     case 0x53c7f0: { int en_roll_confirm(Cpu *c); return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_enemy_fx.c)
@@ -6800,6 +6851,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
             { void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m); en_shs_precalc(c, actor, m); }   // coop_enemy_shot.c
             { void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m); en_aim_precalc(c, actor, m); }   // coop_enemy_shot.c: its owner's held shots' aim
+            { void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m); en_flux_precalc(c, actor, m); }   // coop_enemy_shot.c: its owner's block shots
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)
                 uint64_t g = coop_rd_ptr(en_comps(actor) + 0x280);
                 static const struct { uint16_t off; uint32_t bit; } F[4] = {{0x4c, 0x1000}, {0x54, 0x10000000}, {0x58, 0x100}, {0x5c, 0x20000}};
