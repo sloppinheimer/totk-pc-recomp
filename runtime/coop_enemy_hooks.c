@@ -23,6 +23,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
     if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
+    if (off == 0x4ed370) { void coop_dragon_precalc(Cpu *c); coop_dragon_precalc(c); return 0; }   // (a sky dragon's component update: its owner's shots first, coop_dragon.c)
     if (off == 0x29ac838 || off == 0x29ad5a4) { int en_track_hook(Cpu *c, uint64_t off); return en_track_hook(c, off); }   // (a shown copy's bodies tracked whether touched or not, coop_enemy_pose.c)
     if (off == 0x46f770) { int en_take_resume_hook(Cpu *c); return en_take_resume_hook(c); }   // (the action-sequence picker: a take-over resumes its owner's step, coop_enemy_copy.c)
     if (off == 0x2afa920) { int en_pose_phys_hook(Cpu *c); return en_pose_phys_hook(c); }   // (test: the physics-to-actor method's pose rebuild on a streamed copy, coop_enemy_pose.c)
@@ -34,6 +35,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x883c3c) { int en_swarm_react_hook(Cpu *c); if (en_swarm_react_hook(c)) return 1; }   // (the Player's reaction selector: this Link put in its eaten reaction by a hand's owner's word, gate D, coop_enemy_swarm.c)
     if (off == 0x2785b7c) { int en_swarm_eaten_hook(Cpu *c); if (en_swarm_eaten_hook(c)) return 1; }   // (its Eaten decision: a copy hand's own catch refused, gate D)
     if (off == 0xd3c800) { void en_swarm_pick_seen(Cpu *c); en_swarm_pick_seen(c); }   // (test: its picks while this Link is held, gate D's log; the pick runs)
+    if (off == 0x2b7b308 || off == 0x28e8618) { void en_xlset_seen(Cpu *c, uint64_t off); en_xlset_seen(c, off); return 0; }   // (test: who names an XLink user's slots, coop_enemy_fx.c en_xlset_seen; the call runs)
     if (off == 0xabf024) { int en_view_calc(Cpu *c); if (en_view_calc(c)) return 1; }   // (QueryUserPerceptionIsInsideSphere's calc: any player's camera, coop_enemy_copy.c)
     if (off == 0xf58014 || off == 0xf6f240) { void en_nohit_calc(uint64_t node, int perception); en_nohit_calc(c->x[0], off == 0xf6f240); }   // (ForceNoHit's and perception's node calcs: stated to copies, coop_enemy_copy.c; the calc runs)
     if (off == 0x2545e18) { void en_ai_hide_calc(uint64_t node); en_ai_hide_calc(c->x[0]); }   // (OneShotModelSetVisible's calc: an ActionSeq's too, coop_enemy_copy.c "The AI's hide"; the calc runs)

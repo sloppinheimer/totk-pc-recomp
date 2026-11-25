@@ -495,9 +495,12 @@ it.
 - These packets ride the HIT channel (`coop_net_hit_send`), not the enemy stream. Nothing orders a SPAWN against a
   CLAIM for the same enemy; the 5-second wait in `cell_resolve` covers it.
 
-A game's ambient placement (main+0xa80f28) is not asked for an enemy name when another game's enemy of that name
-already stands within 60 m of this game's Link (`coop_enemy_fx.c en_fx_hook`). Wild horse herds are made in one game
-only (`coop_mount.c coop_mount_herd_hook`).
+A game's auto placement makes no member of a record whose point is within that record's own make radius (rec+0x14,
+xz, and 150 m in height) of a lower-id player's Link: that game rolls there (the confirm step main+0x53c7f0,
+`coop_enemy_fx.c en_roll_confirm`). Only names another game gets are held: the spawn sync's, and the items the object
+mirror announces, which are noted at their create (`coop_enemy_roll_create`, `coop_enemy_loot.c`
+coop_enemy_loot_note_auto) and sent as this game's made objects. Wild horse herds are made in one game only
+(`coop_mount.c coop_mount_herd_hook`).
 
 ## Messages
 
@@ -536,6 +539,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 96 | ARMS | latest per enemy | its node-armed requests with each run's first and last owner stamps, every second frame while any is on, at once at a start or end, 0.3 s after; the copy makes those whose run holds its T (`coop_enemy_arm.c`, "The node arms streamed") |
 | 97 | ACTL | latest per enemy | a repeat of its Main action request (same verb, variation and form, mode 0), put into the copy's queue through ACT's checks; a told request older than one put in is let go of (`coop_enemy_act.c`, "Main's repeats streamed") |
 | 104 | AN_LEFT | reliable | a horse or an animal its owner's own AI deleted (a flight's end, the far form): the copies put away, the entry freed with no rest, a placed one left with reason 0 tombed (`coop_animal.c`) |
+| 112 | ACTXL | latest per enemy | the action of the enemy's AI that its owner's game gives the enemy's XLink users' Act slot (read as the XLink component's update main+0x253998 reads it: [[comps+0x158]+0x1f0]'s action, its name in the table at main+0x36370b8, its frame; a serial moved where that part names it); a copy's game names its users' Act record and moves its frame (`coop_enemy_fx.c` "A copy's Skl and Act slots", which also gives a copy's Skl slots their clips; `TOTK_COOP_EN_TEST_SKIP=K` no Skl, `=Q` no Act). Off by default until a tour shows it (`TOTK_COOP_EN_ACTXL=1` on). The poll's listener main+0x2b808f4, which this part first heard, is not on an owner's path: in build/xl-setcount (`TOTK_COOP_EN_XLSET_COUNT=1`, the Bone Moblin place) no call of main+0x2b7b308 or main+0x28e8618 named an Act record while the owner's head made Head_Bite 8 times |
 | 100 | SEQS | latest per enemy | the steps of its Element_Sequential nodes (file, node, running child, the one before, the change's stamp) while the action layer runs it, every second frame and at once at a change; the copy keeps its node's child to its owner's at T (`coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`) |
 
 73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
@@ -588,7 +592,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_POSE_SCALE` | the Gloom Hands' alone (`1` every streamed enemy, `0` none) | the bones whose scale is off 1 streamed too; worse in its one run of every family (PLAN.md); a Gloom hand animates its bones' scale up to 0.67 off 1 |
 | `TOTK_COOP_EN_ANY_VIEW` | on (`0` off) | QueryUserPerceptionIsInsideSphere (the plain class) answers yes on the owner when a copy's game said within 1.5 s that its camera sees the copy (ENM_SEEN 107): the Mucktorok, Keese, Wizzrobes, Octoroks, the Aerocuda, the cave boss, the Stal giant's eye (`coop_enemy_copy.c` "Any player's camera") |
 | `TOTK_COOP_EN_SHARK` | on (`0` off) | a Mucktorok's shark asleep and its model bind cleared on the copy as its owner's (EnState.akpad; `coop_enemy_copy.c` "The shark's sleep and bind") |
-| `TOTK_COOP_EN_ONE_ROLL` | off (`1` on; a whole push held back for a Link 50 to 100 m off, to be made a test of the spawn point) | the sequence auto-placement's spawns rolled by one game for Links within 100 m of each other, the lowest player id; the others push none of a name the spawn sync copies (`coop_enemy_fx.c`, case 0xa80f28) |
+| `TOTK_COOP_EN_ONE_ROLL` | on (`0` off) | the sequence auto-placement's members rolled by one game: a member whose record's point is within the record's make radius (xz, 150 m in height) of a lower-id Link is not made here, for the names another game gets (the spawn sync's, and the items the object mirror announces); those items are noted at their create and sent as made objects (`coop_enemy_fx.c en_roll_confirm`, `coop_enemy_roll_create`) |
 | `TOTK_COOP_EN_GLOOM` | on (`0` off) | the Gloom Hands' MiasmaSwarm and MiasmaTentacle taken into the sync (no Enemy_ names), their pose always streamed as the Molduga's (PLAN.md "The Gloom Hands", step 5) |
 | `TOTK_COOP_EN_SWARM_HOLD` | on (`0` off) | a hand's hold of another player's stand-in, stated to that player's game (ENM_HOLD 99), kept through its game's menu (`coop_enemy_swarm.c`) |
 | `TOTK_COOP_EN_SWARM_HELD` | on (`0` off) | the held player's own Link in its own eaten reaction on its copy of the hand, by the owner's word (gate D) |

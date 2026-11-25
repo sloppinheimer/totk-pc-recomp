@@ -46,9 +46,12 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // routed here should one come as a message; 103 the enemy owners' modes (coop_enemy.h ENM_MODE, reliable), 104 the
 // animals' reliable ENM_AN_LEFT (coop_animal.c), 106 a blow's hit reaction (ENM_HITFX, reliable), 107 a copy's game
 // seeing its copy (ENM_SEEN, latest-only), 108 a held shot's aim (ENM_AIM, a message: it was 81, ENM_BLOW's number,
-// until 2026-11-24; 105 is left unused, a number older builds gave another meaning). A new type
+// until 2026-11-24; 105 is left unused, a number older builds gave another meaning), 109 the sky dragons' rail
+// state (ENM_DRAGON, latest-only, coop_dragon.c), 110 an effect or sound made on a Link, for its stand-in (ENM_LINKFX,
+// reliable; coop_players.c), 111 an effect or sound an enemy's physics or contact path made, for its copy (ENM_PHYSFX,
+// reliable; coop_enemy_physfx.c). A new type
 // takes a free number and is routed here by its number alone, never by widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 || type == 107 || type == 108 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 || type == 107 || type == 108 || type == 109 || type == 110 || type == 111 || type == 112 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;

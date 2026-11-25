@@ -308,6 +308,21 @@ void coop_anim_apply(Cpu *c, uint64_t standin, const CoopAnim *in, int64_t age_n
             float tf = in[i].frame + in[i].rate * age;
             float fr = anim_eased(ck, cdt, i, in[i].idx, tf > 0 ? tf : 0, in[i].rate);
             anim_play_bind(c, q, i, in[i].idx, in[i].weight / 65535.0f, fr, b), played++;
+            {   // (refused: the slot does not hold the clip after the play; counted, the first 20 named)
+                uint64_t ap = anim_player_of(standin), arr = ap ? coop_rd_ptr(ap + 0x40) : 0;
+                uint16_t now = 0xffff;
+                int32_t ns = 0;
+                if (arr && coop_rd(ap + 0x38, &ns, 4) && i < ns && coop_rd(arr + 0xb0ull * i + 2, &now, 2) && now != in[i].idx) {
+                    static _Atomic uint32_t refused;
+                    uint32_t k = atomic_fetch_add(&refused, 1);
+                    if (k < 20 || !((k + 1) % 1000))
+                        rt_log("coop: stand-in: slot %d refused clip %u (it holds %u): %u refused so far", i, in[i].idx, now, k + 1);
+                } else if (arr && i >= ns) {
+                    static _Atomic uint32_t past;
+                    uint32_t k = atomic_fetch_add(&past, 1);
+                    if (k < 10 || !((k + 1) % 1000)) rt_log("coop: stand-in: slot %d past its %d slots: clip %u not played (%u so far)", i, (int)ns, in[i].idx, k + 1);
+                }
+            }
             if (i == 0) anim_watch(in[0].idx, in[0].frame, fr, age);
         } else if (i < n && have[i].idx != 0xffff && have[i].w > 0) anim_play(c, q, i, have[i].idx, 0, have[i].f);
     }
