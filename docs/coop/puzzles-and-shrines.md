@@ -329,3 +329,31 @@ code that I found [estimate].
 2. **A Korok run:** a LiftUpRock Korok (the commonest kind) near the camp; game A's Link lifts its rock by a test
    setting that deletes or moves it. Read A's "found" send, and B's Korok appearing with no event and no seed.
 
+
+## G, read again before the code (2026-11-25, after the merge) [read]
+
+The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
+- **The bindings:** a `[blackboard-bound]` input names a global parameter by index in its flag's low bits. The brain's
+  global list (AINB header +0x20, Npc_HiddenKorok AI/HiddenKorok.brain.root.ainb) holds int #0 `HideType`, and bools
+  #0 `Appear`, #1 `ImmediatelyTurn` and #2 `IsChecked`. HideType and IsChecked carry bit 31: they are blackboard keys.
+  Appear and ImmediatelyTurn carry bit 23: the AI's own.
+- **What reads them:**
+  - node 24 (`IsRequest` of the discovery event's request) is `Found` OR bool #2 **`IsChecked`**;
+  - node 9 branches on bool #0 `Appear`;
+  - node 17 and node 20 make Appear from `IsAppearKorok` (the save flag) OR Appear, and set the logic plug Appear from it.
+- **So writing `IsChecked` starts the discovery event**, with its seed and its save flag. It is not a quiet reveal.
+  It is the "both" reward, which is the tester's default. It needs no Found plug id and no new hook (a new address in
+  COOP_HOOKED would rebuild every generated file).
+- **A reveal without the event** follows the AI's own `Appear` (from IsAppearKorok or set inside the AI). Neither is
+  reachable without a save write or a write into the AI's own globals. So "solver" means nothing shows in the other
+  game: its Korok stays hidden there until that player finds it.
+- **The send side is still open.** The solver's game must notice its own find:
+  - Its Korok's IsChecked is not known to turn true on a find; the event, run by Found, sets IsAppearKorok.
+  - IsAppearKorok is a Bool64bitKey. Its key is not the Korok's placement hash: none of the 808 hashes is among the
+    130,375 GameDataList keys, nor their 32-bit halves, nor a fixed XOR of them. The key comes from
+    QueryGetNonStructGameDataStruct ("IsAppearKorok" plus the instance id): **next read**, in Ghidra.
+  - With that key, the send side is a Bool64bitKey change seen in coop_gamedata.c's calc hook (main+0xa72b00,
+    hooked already), and the receive side can skip a Korok already found there. That stops an echo: the other game's own
+    event would otherwise send "found" back.
+- **The blackboard write itself** is a known pattern: coop_chest.c sets IsOpened through the game's bool setter
+  main+0xb37cc0 (bb, index, &value).
