@@ -79,8 +79,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   ([map-markers.md](map-markers.md)). Temples' insides are not covered by the map field yet (being built). Each link
   carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
   ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
-  a cutscene, and a stand-in rides a placed lift. The Sages are not shown in the other game yet (being built; its note
-  arrives with that work).
+  a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
+  off by default (TOTK_COOP_SAGES=1) until whether the other player can interact with a copy is read.
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
   their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
   ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
@@ -149,7 +149,7 @@ Owned by a builder unless marked.
   the other game has no copy. Not owned yet; it is the same gap as two players at different story progress.
 - Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
   story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
-  player whose story is further along than the other's); the Sages; more than two players; internet play beyond the
+  player whose story is further along than the other's); more than two players; internet play beyond the
   one lag study.
 
 ## Enemy message numbers

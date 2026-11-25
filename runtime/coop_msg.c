@@ -51,7 +51,8 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // state (ENM_DRAGON, latest-only, coop_dragon.c), 110 an effect or sound made on a Link, for its stand-in (ENM_LINKFX,
 // reliable; coop_players.c), 111 an effect or sound an enemy's physics or contact path made, for its copy (ENM_PHYSFX,
 // reliable; coop_enemy_physfx.c), 112 the Act carry (ENM_ACTXL), 113 a hidden Korok found (ENM_KOROK, reliable;
-// coop_korok.c), 114 an animal's catch (ENM_AN_CATCH). The enemy reader's numbers are coop_enemy.h ENM_ALL alone: a new
+// coop_korok.c), 114 an animal's catch (ENM_AN_CATCH), 115 a player's Sages near its Link
+// (ENM_SAGE, latest-only; coop_sage.c). The enemy reader's numbers are coop_enemy.h ENM_ALL alone: a new
 // one takes a free number and is added there, never by widening a range. (98, ENM_KACK, was missing from the old list
 // here; it is latest-only and read from its slots, so no message of it was lost.)
 static int reader_of(int type) {   // (the enemy reader's numbers: coop_enemy.h ENM_ALL, the one list)
