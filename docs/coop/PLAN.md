@@ -176,7 +176,8 @@ Owned by a builder unless marked.
 - Shrine machinery on a clock: read over every shrine map (puzzles-and-shrines.md). The rotating and wave platforms
   were the only clocks and are synced; water levels, timed gates and gears follow switch state. So the one shrine gap
   is switch state (H): coverage2, by reading, from 2026-11-25.
-- Fuse on world objects (what the other game shows of an object a player fused): parts-builder, from 2026-11-25.
+- Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
+  fused world object"). Left: a rate cap on its notice, and this game's own made object fused (parts-builder).
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
   thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
