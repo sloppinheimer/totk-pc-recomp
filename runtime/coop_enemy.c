@@ -100,7 +100,14 @@ static int kind_of(const char *nm) {
                                        // Kohga's constructs, the Goron mid-boss, the sand worm, the dungeon practice construct,
                                        // the bee swarm; the Keese swarms come by "Enemy_Keese". What each was seen to do: spec B.32.)
                                        "Enemy_DungeonBoss_", "Enemy_Ganondorf", "Enemy_PhantomGanon", "Enemy_Kohga_", "Enemy_MiddleBoss_",
-                                       "Enemy_Sandworm", "Enemy_CDungeon_", "Enemy_Bee_Swarm" };
+                                       "Enemy_Sandworm", "Enemy_CDungeon_", "Enemy_Bee_Swarm",
+                                       // (2026-11-25, the lead: the Demon Dragon of the last fight, which no sync took, so each
+                                       // game fought its own. Its parts come by the generic path: its WeakPointUser's four
+                                       // Enemy_Dragon_Darkness_WeakPoint and its SecretStone, its Shooter's twelve Bullet_004 and
+                                       // its holder's Bullet_006 at Muzzle [read: its pack], keyed by their relation and left out
+                                       // above as parts. The exact name: coop_dragon.c takes the other dragons. Not run: the
+                                       // fight is reached only at the story's end; docs/coop/boss-fights.md #5)
+                                       "Enemy_Dragon_Darkness" };
     // Test (TOTK_COOP_EN_KINDS=<prefix>[,<prefix>...]): more kinds by the start of their actor names, for trying a family
     // (asked first: a name the default list leaves out, a boss's, can be tried this way).
     static const char *more;
@@ -143,7 +150,13 @@ static int kind_of(const char *nm) {
         !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
-        if (!strncmp(nm, pre[i], strlen(pre[i]))) return (int)i + 1;
+        if (!strncmp(nm, pre[i], strlen(pre[i]))) {
+            if (!strcmp(pre[i], "Enemy_Dragon_Darkness")) {   // (said once, the first time the Demon Dragon is taken)
+                static _Atomic int said;
+                if (!atomic_exchange(&said, 1)) rt_log("coop: en: kinds: %s, the Demon Dragon, taken as one enemy (docs/coop/boss-fights.md #5)", nm);
+            }
+            return (int)i + 1;
+        }
     return coop_mount_kind(nm);   // horses and land animals, with TOTK_COOP_MOUNTS=1 (coop_mount.c)
 }
 

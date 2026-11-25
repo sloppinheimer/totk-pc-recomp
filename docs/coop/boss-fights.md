@@ -67,3 +67,11 @@ synced, which the code contradicts.
   - Not done: the Seized Construct's devices, which are Zonai devices of the device sync, not enemy parts, and showed
     no relation in its spawn run (survey-boss1 zonaiboss-spawn); Yunobo's leg breaks on Gohma, which are not actors.
   Built, not run.
+- **#5, the Demon Dragon** (parts-hang, 2026-11-25): `Enemy_Dragon_Darkness` is a default kind (`kind_of`), so one game runs
+  it and the other shows its copy. Its parts come by the generic path, read from its pack: its WeakPointUser's four
+  `Enemy_Dragon_Darkness_WeakPoint` (bones WeakPoint_01 to _04) and `Enemy_Dragon_Darkness_SecretStone`
+  (Forehead_SecretStone), its Shooter's twelve `Enemy_Dragon_Darkness_Bullet_004` (CreateMethod Mixed) and its holder's
+  `Enemy_Dragon_Darkness_Bullet_006` at Muzzle. Logged once when first taken. Not run: the fight is reached only at the
+  story's end, and the tester's play judges it. Still open for the finale: it exists only in a game whose story reached
+  it (#1); the stand-in on the Light Dragon (animal-builder); Ganondorf's Miasma form, phase change and the Phantom Ganon
+  army, never run.
