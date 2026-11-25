@@ -1459,9 +1459,14 @@ static void remake_pass(uint64_t now) {
         // two Chins in game A, the one made by name never back in a reserve, its copy in B asleep (build/survey-parts,
         // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
         int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
-        if (coop_enemy_rel_key_known((uint32_t)e->id.a)) {
+        int coop_enemy_rel_pool_key(uint32_t key);   // coop_enemy_rel.c
+        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && coop_enemy_rel_pool_key((uint32_t)e->id.a);
+        if (known || pool) {   // (pool: a record of this game's enemy's Shooter not made yet here; its grow to its owner's count makes it)
             static int said_rk;
-            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation, not made by name (its parent's replay wakes this game's own)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner));
+            static unsigned n_pool;
+            n_pool += pool;
+            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation%s, not made by name (its parent's replay wakes this game's own; %u waits on a pool so far)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner),
+                                       pool ? " (a record of its Shooter's pool not made here yet)" : "", n_pool);
             e->remake_ns = now;
             continue;
         }

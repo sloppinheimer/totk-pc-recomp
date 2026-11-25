@@ -360,7 +360,7 @@ R22 Q5, enemy/verify/06; spec A ("Shots"), B.9, B.13, B.14, B.17, B.35, B.36, 5.
 | The lifter's release setter | main+0x1ba7710(lifter, mode, param, vec3) | the common state write behind a pick-up (2), a throw (3) and a fall (4) | read |
 | Prepare a shot | main+0x1bf9af8 | on a Shooter record (section 11) | read, measured |
 | Shoot | main+0x1bfbc44 | the record goes to state 2 with the request's data | read, measured |
-| Ask for a projectile | main+0x1bfd6a8 | fills the Shooter's pool for a name made on request | read, measured |
+| Ask for a projectile | main+0x1bfd6a8(S, key, n) | raises the slot's records in use (+0x34, a byte) by n, capped at its record count +8; on the slot's first use (+0x24 -1) by n + 1; writes nothing else | read, measured |
 | Put shots to sleep | main+0x1bfa698(S, name hash, index), main+0x1bfa4e0(S, name hash, force), main+0x1bfa87c(S) | one, all of a name, every prepared | read |
 | Arm an attack | main+0x1bf20cc(SensorHit component, request) | section 7.2 | read, measured |
 | Ask for a death | main+0x1b4b738(D, cause, second cause, flag) | section 9 | read, measured |
@@ -1049,6 +1049,8 @@ state. **read**; **measured** 2026-11-15/17.
 - A shot is a state change of a 0xf8-byte record in the component: PREPARE main+0x1bf9af8, then SHOOT main+0x1bfbc44
   (state 2 with the request's data). The projectile's own component polls the record and launches, flies and ends by
   itself. A prepare is refused for a name made on request until the request main+0x1bfd6a8 has filled the pool.
+  The slot's byte +0x34 is its records in use: the Shooter's loop main+0x1bf7fe0 walks records 0 to min(+0x34, +8).
+  A copy's slot is grown to its owner's count, never shrunk (coop_enemy_shot.c "A copy's pool in step").
   **read**; **measured** 2026-11-15/17 (a Fire Wizzrobe's fireballs and archers' arrows).
 - The request block has two layouts, both holding up to 32 named parameters (header: capacity u32, pointer to the
   cells, count i32; cells of 0xc8 bytes: type u32 +0, pointer to the name +8, the name's capacity 0x80 +0x10, the name
