@@ -46,7 +46,8 @@ for root in roots:
                 p, t = L[me - 1], r['t']
                 near = [f for f, c in cent.items() if d(p, c) < 150]
                 for f in near:
-                    pre = want[f]['counted'].rstrip('*').split(',')[0]
+                    # (every one of its counted names: the first alone missed the Moblin place's Enemy_Moriblin_Middle)
+                    pre = tuple(n.rstrip('*') for n in want[f]['counted'].split(',') if n)
                     for a in r.get('a') or []:
                         if a.get('n', '').startswith(pre) and a['id'] not in seen_here and d(a['p'], cent[f]) < 80:
                             seen_here.add(a['id'])
