@@ -18,7 +18,7 @@
 #define EN_PK_N 6         // random picks stated (coop_enemy_copy.c, "A random pick")
 typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a random selector's pick: its node index in the slot's tree, the slot, the child, its game's pick count then
 #define EN_LK_N 12        // look bones stated (a Like Like's Doubt look turns nine: research R63)
-#define EN_BK_N 6         // actor-blackboard keys stated (coop_enemy_copy.c bk_keys; full for the Mucktorok, its shark's three and the three of every family; the Boss Bokoblin, the Gibdo and the captain use four: a seventh is dropped without a word, so raise this first, with KC_N in coop_enemy_copy.c)
+#define EN_BK_N 8         // actor-blackboard keys stated (coop_enemy_copy.c bk_keys; the Flux Construct uses seven, its four block keys and the three of every family; the Mucktorok six; the Boss Bokoblin, the Gibdo and the captain four: a ninth is dropped without a word, so raise this first, with KC_N in coop_enemy_copy.c; bkm is a byte, so past 8 it must grow too)
 #define EN_AK_N 3         // node-written animation-blackboard floats stated (coop_enemy_copy.c ak_keys) (coop_enemy_pose.c, "An owner's looks")
 #define EN_CTRL_N 4       // blend controllers of a slot
 #define EN_ND_N 10        // active clip nodes stated (coop_enemy_copy.c, "The drawn clip nodes")
