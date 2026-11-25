@@ -352,6 +352,12 @@ uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that rel
     }
     return 0;
 }
+int coop_enemy_rel_reserve(uint64_t child) {   // 1: a Shooter's reserve of its parent (walk_shooter), 0 a holder's child or none
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return !rel[i].kname[0];
+    return 0;
+}
 int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the parent's identity in the enemy sync
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
