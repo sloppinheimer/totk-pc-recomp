@@ -580,7 +580,7 @@ typedef struct { Enid id; uint32_t seq, life; uint8_t live, pad[3]; char key[32]
 #define HK_KEYS 2
 #define HK_IN 64
 static struct { uint64_t actor; uint32_t gen, life; struct { char key[32]; uint8_t st; uint32_t at, sent_at, seq; } k[HK_KEYS]; } hk_own[4096];   // (st 1 noted at the node, 2 carried, 3 not an item)
-static struct { Enid id; uint64_t from; char key[32]; uint32_t seq, life, at, tried_at; uint8_t used, live, tries, asked; } hk_in[HK_IN];   // (asked: an ask of this word answered 1; none after it)
+static struct { Enid id; uint64_t from; char key[32]; uint32_t seq, life, at, tried_at, asked_at, seen_at; uint8_t used, live, tries, asked, reasks; } hk_in[HK_IN];   // (asked: an ask of this word answered 1, at asked_at, and none after it until 6 s pass with no child; seen_at: a child last seen)
 static uint32_t hk_lives;   // (under hk_lk)
 // (a const char * read whole, else a byte at a time up to its end: coop_rd is all or nothing, and a name near the end
 // of a readable page would fail as a whole)
@@ -592,7 +592,7 @@ static int hk_rd_str(uint64_t p, char *out, size_t n) {
     return out[0] != 0;
 }
 static PlatMutex hk_lk = PLAT_MUTEX_INIT;
-static _Atomic uint32_t n_hk_noted, n_hk_sent, n_hk_gone, n_hk_notitem, n_hk_taken, n_hk_made, n_hk_failed, n_hk_del, n_hk_noslot, n_hk_bad;
+static _Atomic uint32_t n_hk_noted, n_hk_sent, n_hk_gone, n_hk_notitem, n_hk_taken, n_hk_made, n_hk_failed, n_hk_del, n_hk_noslot, n_hk_bad, n_hk_reask;
 static int hk_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOLDKID"); on = !(v && *v == '0'); }
@@ -648,13 +648,14 @@ static void hk_counts(void) {
     static _Atomic uint32_t last_f, last_sum;
     uint32_t f = coop_sess_frame_no(), lf = atomic_load(&last_f);
     if (f - lf < 1800 || !atomic_compare_exchange_strong(&last_f, &lf, f)) return;
-    uint32_t v[10] = {atomic_load(&n_hk_noted), atomic_load(&n_hk_sent), atomic_load(&n_hk_gone), atomic_load(&n_hk_notitem), atomic_load(&n_hk_taken),
-                      atomic_load(&n_hk_made), atomic_load(&n_hk_failed), atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad)};
+    uint32_t v[11] = {atomic_load(&n_hk_noted), atomic_load(&n_hk_sent), atomic_load(&n_hk_gone), atomic_load(&n_hk_notitem), atomic_load(&n_hk_taken),
+                      atomic_load(&n_hk_made), atomic_load(&n_hk_failed), atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad),
+                      atomic_load(&n_hk_reask)};
     uint32_t sum = 0;
-    for (int i = 0; i < 10; i++) sum += v[i];
+    for (int i = 0; i < 11; i++) sum += v[i];
     if (sum == atomic_exchange(&last_sum, sum)) return;
-    rt_log("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, in all",
-           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
+    rt_log("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, %u asked again with no child, in all",
+           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
 }
 // From en_copy_hook at the create node's (del 0) or the delete node's (del 1) calc entry, x0 the node: the game's own
 // call runs after it (0).
@@ -781,7 +782,7 @@ int en_holdkid_msg(const CoopCtrMsg *m) {
     int fresh = !hk_in[at].used || !enid_eq(hk_in[at].id, q->id) || strcmp(hk_in[at].key, q->key) || hk_in[at].live != q->live;
     hk_in[at].id = q->id, hk_in[at].from = m->from, hk_in[at].seq = q->seq, hk_in[at].life = q->life, hk_in[at].at = f, hk_in[at].live = q->live, hk_in[at].used = 1;
     snprintf(hk_in[at].key, sizeof hk_in[at].key, "%s", q->key);
-    if (fresh && q->live) hk_in[at].tries = 0, hk_in[at].asked = 0;   // (tried_at kept: a gone word still deletes a child its last try makes late)
+    if (fresh && q->live) hk_in[at].tries = 0, hk_in[at].asked = 0, hk_in[at].reasks = 0, hk_in[at].seen_at = 0;   // (tried_at kept: a gone word still deletes a child its last try makes late)
     plat_mutex_unlock(&hk_lk);
     atomic_fetch_add(&n_hk_taken, 1);
     return 1;
@@ -833,8 +834,25 @@ void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
             }
             continue;
         }
-        if (n) continue;   // (its own is there)
         plat_mutex_lock(&hk_lk);
+        int same = enid_eq(hk_in[w[i].j].id, id) && !strcmp(hk_in[w[i].j].key, w[i].key);
+        if (n) {   // (its own is there)
+            if (same) hk_in[w[i].j].seen_at = f;
+            plat_mutex_unlock(&hk_lk);
+            continue;
+        }
+        // (a taken ask whose child never came, or a child gone while its owner's word still lives: after 6 s with no
+        // child, since the ask or since a child was last seen, the word may be asked again, still one taken ask at a
+        // time and at most 5 times a word; the lead's review, 2026-11-25. Longer than the 5 s a gone word is kept after
+        // the last ask for a create still making its child (above), so a late child is not met by a second ask; and the
+        // wait does not run while this game's world stands (a menu or a load), where a create may not go on)
+        int coop_runs_for_ms(void);   // coop_players.c
+        if (same && hk_in[w[i].j].asked && coop_runs_for_ms() < 0) hk_in[w[i].j].asked_at = f, hk_in[w[i].j].seen_at = 0;
+        else if (same && hk_in[w[i].j].asked && hk_in[w[i].j].reasks < 5) {
+            uint32_t last = hk_in[w[i].j].asked_at, sa = hk_in[w[i].j].seen_at;
+            if (sa && (int32_t)(sa - last) > 0) last = sa;
+            if (f - last >= 360) hk_in[w[i].j].asked = 0, hk_in[w[i].j].tries = 0, hk_in[w[i].j].reasks++, atomic_fetch_add(&n_hk_reask, 1);
+        }
         // (asked again only while no ask of this word answered 1: the create is asynchronous, and an ask taken makes its
         // child some frames later; a second taken ask would make a second child. Which create the entry's +0x40 asks and
         // what its +0x38 answers while one is pending are not read, so the copy waits on its own taken ask instead)
@@ -858,7 +876,7 @@ void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
         if (asked) {
             atomic_fetch_add(&n_hk_made, (uint32_t)asked);
             plat_mutex_lock(&hk_lk);
-            if (enid_eq(hk_in[w[i].j].id, id) && !strcmp(hk_in[w[i].j].key, w[i].key)) hk_in[w[i].j].asked = 1;
+            if (enid_eq(hk_in[w[i].j].id, id) && !strcmp(hk_in[w[i].j].key, w[i].key)) hk_in[w[i].j].asked = 1, hk_in[w[i].j].asked_at = f;
             plat_mutex_unlock(&hk_lk);
         }
         static _Atomic int said;

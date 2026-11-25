@@ -4736,54 +4736,65 @@ def tour_steps(lines):
     return steps
 
 
-TOUR_PAUSE_S = 0.25   # (a copy game's frames with no copy's animation updated, this long: that game paused)
+PAUSE_LEAD_S = 0.15   # (the game's own pause test waits 150 ms of a still clock and Link: coop_players.c, the tick)
 
 
 def game_pauses(d):
-    """the spans a game showed nothing: frame records in which no copy's animation updated (each copy's AS_update count,
-    the first field of its "ct", the same as in its previous frame), TOUR_PAUSE_S or longer. A game in a menu or a load
-    still writes its frame records; its world does not move (beh-p4-unarmed-bokoblin, game A from 97955.84 for 1.75 s,
-    "its world paused" in its log, every copy's count held)"""
-    # (two copies at least, and the other players' stand-ins, placed each frame from their owners' streams, not moved:
-    # one far copy whose calc the game thins holds its count while that game runs, which read as a pause)
+    """the spans that game's world stood by its own state, not by what its copies did (a stalled copy sync holds the
+    copies' AS_update counts just as a pause does, so a pause inferred from them would excuse the miss; the lead's
+    review, 2026-11-25). From its frame rows' "ps" (coop_check.c coop_check_frame: 1 while coop_players.c
+    coop_runs_for_ms is below 0: the co-op tick's test of its clock and its Link both still 150 ms, a menu or a load;
+    no game menu flag is read), each span begun PAUSE_LEAD_S earlier. A record from before that field: its log's "this
+    Link is paused" to "this Link runs" lines (the same test), timed by the input script's PLUS before each (its
+    "input: script frame N at MS ms: PLUS", MS on the clock lines' "world" seconds), else from the clock line before
+    the first to the one after the second; one still open at the log's end runs to its last clock line"""
     path = logf(d, 'check.jsonl')
-    spans, last, start, prev_t, last_sl = [], {}, None, None, None
-    if not os.path.exists(path):
+    spans, start, prev_t, has_ps = [], None, None, False
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if '"k":"f"' not in line or '"ps"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                has_ps, t, ps = True, r.get('t', 0), r.get('ps') == 1
+                if ps and start is None:
+                    start = t - PAUSE_LEAD_S
+                elif not ps and start is not None:
+                    spans.append((start, t))
+                    start = None
+                prev_t = t
+        if start is not None:
+            spans.append((start, prev_t))
+    if has_ps:
         return spans
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"k":"f"' not in line or '"ct"' not in line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            ct, t, sl = r.get('ct') or {}, r.get('t', 0), r.get('sl')
-            # (a copy in its first frame has no count to hold yet: a hand-over made in the pause turns enemies into copies)
-            # (three in four held: in such a pause a copy's count still moved now and then, A's Juniors in
-            # beh-p4-unarmed-bokoblin, so one copy's count does not end it)
-            nh = sum(last.get(i, v[0]) == v[0] for i, v in ct.items())
-            held = len(ct) >= 2 and 4 * nh >= 3 * len(ct) and (not sl or sl == last_sl)
-            last_sl = sl
-            for i, v in ct.items():
-                last[i] = v[0]
-            if held and start is None:
-                start = prev_t if prev_t is not None else t
-            elif not held and start is not None:
-                if prev_t - start >= TOUR_PAUSE_S:
-                    spans.append((start, prev_t))
+    t = world = plus = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) world (-?\d+\.\d+)', line) or re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+                world = float(m.group(2)) if m.re.groups > 1 else None
+                if start is not None and start[1] is not None and start[1] is True:
+                    spans.append((start[0], t))   # (no PLUS timed its end: the next clock line)
+                    start = None
+        elif ': PLUS' in line and 'input: script frame' in line and t is not None and world is not None:
+            m = re.search(r' at (\d+\.\d+) ms: PLUS', line)
+            if m:
+                plus = t + float(m.group(1)) / 1000.0 - world
+        elif 'coop: this Link is paused' in line and t is not None and start is None:
+            start = [plus if plus is not None and t - 1.5 <= plus else t, None]
+        elif 'coop: this Link runs' in line and start is not None:
+            if plus is not None and plus > start[0] + 0.1:
+                spans.append((start[0], plus))
                 start = None
-            prev_t = t
-    if start is not None and prev_t - start >= TOUR_PAUSE_S:
-        spans.append((start, prev_t))
-    # (spans under 0.5 s apart are one pause: the hand-over a pause makes turns this game's enemies into copies partway)
-    merged = []
-    for a, b in spans:
-        if merged and a - merged[-1][1] < 0.5:
-            merged[-1] = (merged[-1][0], b)
-        else:
-            merged.append((a, b))
-    return merged
+            else:
+                start[1] = True
+    if start is not None and t is not None:
+        spans.append((start[0], t))
+    return spans
 
 
 def steps_judged(args, EA, EB, ser, names, fail):

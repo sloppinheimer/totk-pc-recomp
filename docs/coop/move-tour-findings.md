@@ -177,13 +177,29 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
 - **The Moblin's Wait_Blow / Suck roars** (Run, PickUp, Turn): every one fell in a scripted pause of the copy's
   game ("A's pause: A offers its enemies as its world stands"; the stand-in's "its world paused" line). A paused game's
   copies run their calc and no AS_update, about 1.75 s, so they show nothing then. Not a sync miss. **The judge** now
-  leaves such spans out (check.py game_pauses: frame records in which three in four copies' AS_update counts and the
-  stand-ins' places held, 0.25 s or longer, spans under 0.5 s apart joined; they match the "world paused" lines, two a
-  game in each record). moves-r4/Moriblin's step 15 Eat, reported as missing, fell in game B's pause too.
+  leaves such spans out (check.py game_pauses), taken from the game's own pause state, not from its copies: a stalled
+  copy sync holds the copies' AS_update counts just as a pause does (the lead's review). A frame record's "ps" is 1
+  while that game's clock and Link have both stood 150 ms (coop_check.c coop_check_frame, coop_players.c
+  coop_runs_for_ms: the co-op tick's test, no menu flag of the game's; the tour's Links stand, so it is the clock's
+  stand). A record from before that field takes its log's "this Link is paused" to "this Link runs" lines, timed by
+  the input script's PLUS before each (its "input: script frame N at MS ms: PLUS", MS on the clock lines' "world"
+  seconds), about 2.5 s a pause. On moves-r4, beh-p4-spear and beh-p4-unarmed-bokoblin the step judge's lines are the
+  same as with the copy-count test it replaces, but for one more key looked for (and shown) in moves-r4's step 10.
+- **moves-r4/Moriblin's step 15 Eat (CampEat in A) is a real pause of B**: B's script pressed PLUS at 92642.77 and
+  again at 92645.27 (its frames 8071 and 8221), its "this Link is paused" and "runs" lines between. B ran the Moriblin
+  until it offered it at that pause ("offered (this game's world stands)"), A took it over by 92643.80, and A's step 15
+  made its Eat and Wait_Suck keys as the owner at 92643.68 to 92645.16, all inside B's pause; B, a copy by then, made
+  none of them until its Wait_Suck at 92645.33. Before the pause, with B the owner, A's copy made B's Eat and Wait_Suck
+  about 0.08 s after B's. Not a miss.
 - **v_Attack_l_a of a thrown Bokoblin** (seven throws): it is the XLink slot LiftableState's action Thrown at frame 5,
   not an AS trigger. The XLink update names that slot from the actor's own Liftable state, and a copy is thrown only in
   its owner's game, so its slot was never named Thrown. **Fixed** (coop_enemy_fx.c "A copy's LiftableState slot"):
-  on a copy the slot is named by its owner's stated Liftable and counted as the game counts it.
+  on a copy the slot is named by its owner's stated Liftable and counted as the game counts it. Every state is named,
+  as the game names each; the slot's one action trigger in the ELink2 and SLink2 data is Thrown at frame 5
+  (v_Attack_l_a; two SLink users have the slot, each with that one action and trigger, no ELink user has it), so no
+  other state plays anything there, and no other sync makes v_Attack_l_a (the copies showed none before). The namings are
+  counted by state on enemies run here and on copies (the "LiftableState slots named by state" line), for the next
+  throw run to set the two games side by side.
 - **HornAttack and Vo_AttackRotate** (twice): AS[0]/HornAttack at frame 0. Its owner plays HornAttack for 0.02 s
   between HornAttackStart and HornAttackRise; the copy's AS played it too, but its XLink users were given nothing
   while the slot waited for its update, and the slot held HornAttackRise when the wait ended. **Fixed** (coop_enemy_fx.c
