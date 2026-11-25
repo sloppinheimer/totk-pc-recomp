@@ -23,6 +23,7 @@ void coop_hitchan_tick(Cpu *c, uint64_t me) {
         if (coop_gamedata_take(in, n, from)) continue;
         const SpawnPacket *sp = (const SpawnPacket *)in;
         if (n >= (int)offsetof(GroundPacket, g) && ((const GroundPacket *)in)->kind == GROUND_KIND) ground_take((const GroundPacket *)in, n, from);
+        else if (n >= (int)offsetof(WavePacket, w) && ((const WavePacket *)in)->kind == WAVE_KIND) wave_take((const WavePacket *)in, n, from);
         else if (n == (int)sizeof(SpawnPacket) && (sp->kind == SPAWN_KIND || sp->kind == SPAWN_GONE || sp->kind == SPAWN_ACK)) spawn_take(c, sp, from);
         else if (n == (int)sizeof(CoopTravelPacket) && ((const CoopTravelPacket *)in)->kind == COOP_TRAVEL_KIND)
             coop_notice_travel_take((const CoopTravelPacket *)in, n, from);

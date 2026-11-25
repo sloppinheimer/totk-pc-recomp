@@ -50,11 +50,17 @@
 #define R_STATE 0xa
 #define R_ID 0xc
 #define R_WET 0x28
-#define R_CENTRE 0x2c
+#define R_CENTRE 0x2c             // the centre x, y, z (main+0x1f100e8, the cell's set-up: y from the ground's heights there;
+                                  // set up once its state byte R_STATE is not 0: the set-up returns at once when it is, and
+                                  // writes it 1 at its end; 2 burning and 3 burnt follow)
 #define R_FIRE 0x80               // fire contacts of this frame (two bytes)
 #define R_HEAT 0x84
 #define R_BURN 0x88
 #define CELLS_MAX 254
+// A copied cell whose sender's height and this game's differ by more than this is another layer's ground at the same x
+// and z (a sky island over the surface, the surface over the Depths): not taken. Both games set a cell's height up from
+// the same ground, so the same cell's heights agree.
+#define CELL_LAYER_M 20.0f
 
 // On by default, TOTK_COOP_ELEM=0 turns it off: the tester's play of 2026-11-24 (main dbb4af9e) was started without
 // TOTK_COOP_ELEM=1, which only play_family.ps1 and the test scripts set, and a frozen Link's stand-in showed its frozen
@@ -64,6 +70,41 @@ static int elem_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM"); v = !(e && *e == '0'); }
     return v;
+}
+// ---- another player's place: its map, and its layer (sky, surface, Depths) ------------------------------------------
+// A ground cell is named by x and z alone (cell_id) and a strike by a place, so neither may come from another map, whose
+// frame is its own: a shrine's or a temple stage's placements stand within a few hundred metres of the world's origin
+// (coop_notices.c coop_map_here), and a fire on a shrine's grass would light the world's grass near its origin in the
+// other game. TOTK_COOP_ELEM_MAP=0: taken from every map, as before 2026-11-25.
+static int elem_map_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_MAP"); v = !(e && *e == '0'); }
+    return v;
+}
+// And a cell, named by x and z, from a Link more than ELM_LAYER_M above or below this one is another layer's ground: a
+// sky island's grass over the surface's, the surface's over the Depths' (the Depths' floor is several hundred metres
+// below the surface, the sky islands over a thousand above). [estimate] The cells a game states lie in its chemical
+// grid's window around its own Link, so its Link's height stands for theirs; a cliff over 300 m inside one window
+// would be taken as another layer and its fire not shown. TOTK_COOP_ELEM_LAYER=0: off.
+#define ELM_LAYER_M 300.0f
+static int elem_layer_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_LAYER"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint32_t n_cells_other_map, n_cells_other_layer, n_strikes_other_map;
+// 1: player id is in another map than this game's; *dy its Link's height less this Link's (0 when not known).
+static int peer_elsewhere(int id, float *dy) {
+    uint16_t coop_map_here(void);
+    int coop_map_on(void);
+    NetState st;
+    uint64_t age = 0;
+    *dy = 0;
+    if (!coop_net_remote(id, &st, &age)) return 0;
+    uint64_t me = coop_player_actor();
+    float p[3];
+    if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && isfinite(st.pos[1]) && isfinite(p[1])) *dy = st.pos[1] - p[1];
+    return elem_map_on() && coop_map_on() && st.map != coop_map_here();
 }
 static int wr(uint64_t a, const void *v, size_t n) {
     uint8_t probe;
@@ -83,11 +124,26 @@ typedef struct { uint64_t slot; uint32_t serial; uint8_t to, i, what, pad; uint6
 typedef struct { uint64_t zero; uint8_t n, el[7], ice, cond, held[3][2]; } ElmLink;
 typedef struct { uint64_t slot; uint32_t serial; float pos[3]; uint8_t level, sage, pad[2]; } ElmStrike;   // 28 bytes; slot = serial % 8
 typedef struct { uint64_t page; uint32_t round; uint16_t total, n; } ElmHead;
-typedef struct { float x, z; uint16_t burn; uint8_t heat, state_wet; } ElmCell;
+// A cell: its centre's x and z (its name, cell_id), its centre's height y (R_CENTRE + 4, NaN when its record is not set
+// up: the height tells a sky island's or the Depths' cell from the surface's at the same x and z, cells_pre), its burn
+// time, heat, state and wetness. 16 bytes since 2026-11-25 (12 before, without y: the net version moves with it).
+typedef struct { float x, z, y; uint16_t burn; uint8_t heat, state_wet; } ElmCell;
 typedef struct { uint64_t hash; uint8_t n, el[7]; } ElmThing;
-#define CELLS_PAGE 96
+#define CELLS_PAGE 72   // (72 x 16 bytes and the 16-byte head fit COOP_CTR_PAYLOAD; 4 pages hold CELLS_MAX)
 #define THINGS_PAGE 72
 #define PAGES 4
+_Static_assert(sizeof(ElmCell) == 16, "ElmCell is 16 bytes on the wire");
+_Static_assert(16 + CELLS_PAGE * 16 <= COOP_CTR_PAYLOAD && CELLS_PAGE * PAGES >= CELLS_MAX, "a page of cells fits a message");
+static _Atomic uint32_t n_cells_height_apart;   // (copied cells not taken: their height and this game's apart, cells_pre)
+static int cell_height_ok(uint64_t r, const ElmCell *c) {   // 1: the same ground (or a height not known on either side)
+    if (!isfinite(c->y) || !rd8(r + R_STATE)) return 1;
+    float here = rdf(r + R_CENTRE + 4);
+    if (!isfinite(here) || fabsf(here - c->y) <= CELL_LAYER_M) return 1;
+    uint32_t n = atomic_fetch_add(&n_cells_height_apart, 1) + 1;
+    if (n <= 10 || n % 500 == 0)
+        rt_log("coop: elem: a copied cell at %.1f %.1f stands at %.1f there and %.1f here: another layer's ground, not taken (%u such so far)", c->x, c->z, c->y, here, n);
+    return 0;
+}
 #define EL_ELEC 8
 #define EL_WET 16
 #define EL_NONE 0x40              // an element that is switched off: nothing is said or asked of it
@@ -181,7 +237,7 @@ static void cells_pre(Cpu *c, uint64_t s, uint64_t ctx) {
             uint64_t r = 0;
             uint32_t rid = 0;
             for (int k = 0; k < nlive && !r; k++) if (coop_rd(live[k] + R_ID, &rid, 4) && rid == id) r = live[k];
-            if (r && rd8(r + R_STATE) == 2) cell_put(r, &w[i].c), now_copy[made] = r, now_burns[made++] = 1;
+            if (r && rd8(r + R_STATE) == 2 && cell_height_ok(r, &w[i].c)) cell_put(r, &w[i].c), now_copy[made] = r, now_burns[made++] = 1;
             continue;
         }
         for (int k = 0; k < 64 && !skip; k++) skip = failed[k].id == id && frame - failed[k].frame < 30;
@@ -189,6 +245,7 @@ static void cells_pre(Cpu *c, uint64_t s, uint64_t ctx) {
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_CELL_FIND, s + 0x18, id, 0, 0);
         if (r && !rd8(r + R_STATE) && !(coop_guest_call(c, MOD_MAIN_BASE + FN_CELL_INIT, s, r, ctx, 0) & 1)) r = 0;
         if (!r) { failed[id % 64].id = id, failed[id % 64].frame = frame, miss++; continue; }
+        if (!cell_height_ok(r, &w[i].c)) continue;
         int was = 0;
         for (int k = 0; k < was_n && !was; k++) was = was_copy[k] == r;
         // (a cell this game lit too: the lower player id states it, S 4.3)
@@ -239,7 +296,7 @@ static void cells_post(uint64_t s) {
         last_state[k] = (uint8_t)state;
         if (copy || !cell_active(state, heat)) continue;
         ElmCell *o = &out[m++];
-        o->x = x, o->z = z;
+        o->x = x, o->z = z, o->y = rd8(r + R_STATE) ? rdf(r + R_CENTRE + 4) : NAN;
         o->burn = (uint16_t)(burn < 0 ? 0 : burn > 2040 ? 65280 : burn * 32);
         o->heat = (uint8_t)(heat < 0 ? 0 : heat > 30 ? 240 : heat * 8);
         o->state_wet = (uint8_t)(state | (int)((wet < 0 ? 0 : wet > 1 ? 1 : wet) * 63) << 2);
@@ -1175,6 +1232,14 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                     (!played_any[id] || (int32_t)(m.serial - played[id]) > 0) && (!have || (int32_t)(m.serial - best.serial) < 0)) best = m, have = 1;
             if (!have) break;
             played[id] = best.serial, played_any[id] = 1;
+            {   // (a strike from another map's frame: not shown here, peer_elsewhere)
+                float dy = 0;
+                if (peer_elsewhere(id, &dy)) {
+                    uint32_t n = atomic_fetch_add(&n_strikes_other_map, 1) + 1;
+                    if (n <= 10 || n % 100 == 0) rt_log("coop: elem: player %d's strike %u not shown: it is in another map (%u such so far)", id, best.serial, n);
+                    continue;
+                }
+            }
             uint64_t tm = thunder_mgr();
             if (!tm || coop_sess_loading()) continue;
             static _Alignas(16) float pos[4];
@@ -1518,8 +1583,25 @@ void coop_elem_phase0(Cpu *c) {
     int wn = 0;
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (id == me || !cell_list[id]) continue;
+        // (another map's cells: not this game's ground, peer_elsewhere. Another layer's: by each cell's own height in
+        // cells_pre; by the Links' heights, more than ELM_LAYER_M apart, only for a cell stated without its height)
+        float dy = 0;
+        int other_map = cell_list[id]->n && peer_elsewhere(id, &dy), other_layer = !other_map && elem_layer_on() && fabsf(dy) > ELM_LAYER_M;
+        if (other_map) {
+            static uint32_t said;
+            uint32_t n = atomic_fetch_add(&n_cells_other_map, (uint32_t)cell_list[id]->n) + (uint32_t)cell_list[id]->n;
+            if (said++ < 10 || said % 600 == 0)
+                rt_log("coop: elem: player %d's %d burning or heated cells not taken: it is in another map (%u such so far)", id, cell_list[id]->n, n);
+            continue;
+        }
         for (int i = 0; i < cell_list[id]->n && wn < CELLS_MAX * 2; i++) {
             const ElmCell *e = &cell_list[id]->c[i];
+            if (other_layer && !isfinite(e->y)) {
+                uint32_t n = atomic_fetch_add(&n_cells_other_layer, 1) + 1;
+                if (n <= 10 || n % 600 == 0)
+                    rt_log("coop: elem: player %d's cell at %.1f %.1f, stated without its height, not taken: its Link is more than 300 m above or below (%u such so far)", id, e->x, e->z, n);
+                continue;
+            }
             int dup = 0;
             for (int k = 0; k < wn && !dup; k++) dup = fabsf(w[k].c.x - e->x) < 0.1f && fabsf(w[k].c.z - e->z) < 0.1f;
             if (!dup) w[wn].c = *e, w[wn++].from = (uint8_t)id;
@@ -1625,10 +1707,11 @@ void coop_elem_phase0(Cpu *c) {
     static uint32_t said;
     if (frame - said >= 30 && (cn || tn || wn || n_copy)) {
         said = frame;
-        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u",
+        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, at another height %u, from another layer (no height) %u, strikes from another map %u",
                cn, atomic_load(&n_cell_copies), atomic_load(&n_not_shown), tn, n_copy, atomic_load(&n_req), atomic_load(&n_react_drop),
                atomic_load(&n_contact_drop), atomic_load(&n_spread_undone), atomic_load(&n_mirrors), atomic_load(&n_strikes_mine), atomic_load(&n_strikes_shown),
-               atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop));
+               atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop), atomic_load(&n_cells_other_map), atomic_load(&n_cells_height_apart), atomic_load(&n_cells_other_layer),
+               atomic_load(&n_strikes_other_map));
     }
     tests(c);
 }
