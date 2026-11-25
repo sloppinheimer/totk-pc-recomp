@@ -2884,16 +2884,20 @@ int coop_enemy_place_on(void);   // coop_enemy_pose.c
 int coop_enemy_takestate_on(void);   // coop_enemy_pose.c
 static uint64_t cct_k(uint64_t actor);
 // ---- The gravity at a take-over ---------------------------------------------------------------------------------------
-// A character controller's gravity is set by the enemy's own AI with a one-shot node (OneShotPhysicsCctSetGravity, to
-// vtable +0x200, main+0x2554e30 [read]), in the game that runs it then. A copy taken over keeps its own controller's
-// gravity, and the node that set its owner's ran in the old owner's game: a flyer then fell. The Queen Gibdo taken
-// over by game A in the middle of a charge attack sank through the floor in A's own game, about 770 m in 8 s (a free
-// fall at about 24 m/s^2), was put back on the floor and sank again, while game B, its owner before, ran the same
-// charges on the floor (build/moves-b14-Gerudo_Underground in the step2-refusals worktree; boss-fights.md gap 6)
-// [seen; that her controller's gravity is the cause: a guess, the counts below test it]. So the owner states its
-// controller's gravity (EnState.cgrav: read once a second, where it was read only with TOTK_COOP_EN_TAKE_RESUME), and the
-// new owner gives its controller that gravity before its first calc. Counted: given, already the same, not known (no
-// character controller of the listed kind, or none stated). TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
+// A character controller's gravity can be set by a one-shot AI node (OneShotPhysicsCctSetGravity, to vtable +0x200,
+// main+0x2554e30 [read]) in the game that runs the enemy then; a copy taken over would keep its own controller's. So the
+// owner states its controller's gravity (EnState.cgrav: read once a second, where it was read only with
+// TOTK_COOP_EN_TAKE_RESUME), and the new owner gives its controller that gravity before its first calc. Counted: given,
+// already the same, not known (no character controller of the listed kind, or none stated).
+// No enemy graph is known to need it: no family's graphs hold OneShotPhysicsCctSetGravity, and the only gravity node is
+// the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale in their smash module, an Execute node that the new
+// owner's restarted scheduler runs again itself [read: research enemy/gaps/R19-data/nodes_all_families.tsv]; every
+// controller gravity logged is 0 -29 0 or 0 -19.72 0 (the resume lines of the tours). It was built for the Queen Gibdo's fall
+// (build/moves-b14-Gerudo_Underground in the step2-refusals worktree), which this did not cause: she has a controller
+// of the one listed class and gravity -29, her family (F23) has no gravity node, and her fall began at frame 0 of
+// SandstormAttack_Quick, the verb 148 (SpecialAttack01) the move tour forced in the take-over's frame, a move her old
+// owner never ran; after it every move of hers fell through the floor, as if what that move turns off stayed off
+// [seen]. Kept for the counts: a "given" in a play names a case. TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
 static _Atomic uint32_t n_grav_set, n_grav_same, n_grav_unknown;
 static int grav_carry_on(void) {
     static int on = -1;
