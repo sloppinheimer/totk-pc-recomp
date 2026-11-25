@@ -123,6 +123,23 @@ def read_game(path):
     return acts, last_t, given, spawns
 
 
+JUDGE = re.compile(r'^  step (\d+) \((.*?)\) in ([AB])(?: on [^:]*)?: (?:shown on the copy: (yes|no)(?:, missing (\[[^\]]*\]))?|(not judged|its owner made no effect))')
+
+
+def judge_of(run):
+    """check.py's step judge (moblin's, in main's tools/coop/check.py): [(game, what, 'yes'|'no'|'none', missing)]"""
+    out = []
+    p = os.path.join(run, 'check.txt')
+    if not os.path.exists(p):
+        return out
+    with open(p, encoding='utf-8', errors='replace') as f:
+        for l in f:
+            m = JUDGE.match(l.rstrip('\n'))
+            if m:
+                out.append((m.group(3), m.group(2), m.group(4) or 'none', m.group(5) or ''))
+    return out
+
+
 def main():
     run, setups, family, setup = sys.argv[1:5]
     p = setup_line(setups, family, setup)
@@ -131,6 +148,8 @@ def main():
         return
     first = p[4].split(',')[0] if p[4] else family
     rows = rows_of(p[8])
+    judged = judge_of(run)   # (the step judge's lines, when this run's check.py has it)
+    disagree = []
     games = [read_game(os.path.join(run, g, 'totk.log')) for g in 'AB']
     last_t = max(g[1] for g in games)
     # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id)
@@ -235,11 +254,29 @@ def main():
                 before = [c for t, c in cp['as'] if t <= t0 - PRE_S]
                 cp_cmds = set(before[-1:])
             miss = [c for c in own_cmds if c not in cp_cmds]
-        if miss:
-            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: NO, missing {miss}")
-        else:
+        # (a sequence row: the step judge's verdict over its own-pick windows in either game decides; the AS check beside
+        # it as a second opinion, a disagreement listed. Other rows have no window of the judge's: the AS check alone)
+        jv = ''
+        if k.startswith('s') and ':' in k and judged:
+            v, s = (int(x) for x in k[1:].split(':'))
+            js = [j for j in judged if j[1] == f'own pick seq {s} of brain verb {v}' and j[2] in ('yes', 'no')]
+            if js:
+                nos = [j for j in js if j[2] == 'no']
+                jv = f"NO, missing {nos[0][3]} ({len(nos)} of {len(js)} windows)" if nos else f"yes ({len(js)} windows)"
+                if bool(nos) != bool(miss):
+                    disagree.append(f"{r['label']}: the step judge {'NO' if nos else 'yes'}, the AS check {'NO' if miss else 'yes'}")
+        ok = not miss and not jv.startswith('NO')
+        say = (f"the step judge {jv}; the AS check {'NO, missing ' + str(miss) if miss else 'yes'}" if jv
+               else (f"the AS check NO, missing {miss}" if miss else 'the AS check yes'))
+        if ok:
             n['copy'] += 1
-            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); shown on the copy")
+        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: {'yes' if ok else 'NO'} ({say})")
+    for d in disagree:
+        print(f"  disagreement: {d}")
+    if judged:
+        nj = [j for j in judged if j[2] == 'no']
+        print(f"  the step judge over all windows: {len([j for j in judged if j[2] == 'yes'])} shown, {len(nj)} with keys missing"
+              + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
     print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy']}, not judged {n['nocopy']}),"
           f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}" + (f"; VOID: {'; '.join(void)}" if void else ''))
