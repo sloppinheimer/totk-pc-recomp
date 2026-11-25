@@ -210,8 +210,10 @@ FEATURES = [
         ("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a "
          "mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of "
          "its own refused (it follows), %u of the owners' made here, %u dropped",
-         ['-', 'act:sent', 'act:following', '-', '-', 'fail:modeoff', 'fail:rail', '-', 'ref:refused', '-', '-',
-          'act:shots', 'fail:shotsdropped'])]),
+         # (each a count of the last second, taken with atomic_exchange: added over the session. The line prints only
+         # with TOTK_COOP_DEBUG=1, as play_two.ps1 sets it)
+         ['-', 'act:sent:sum', 'act:following:sum', '-', '-', 'fail:modeoff:sum', 'fail:rail:sum', '-', 'ref:refused:sum',
+          '-', '-', 'act:shots:sum', 'fail:shotsdropped:sum'])]),
     ("The other players' arrow trails", '', [
         ("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with "
          "no flight object, %u ended)", ['-', '-', '-', 'act:made', 'fail:noflight', '-'])]),
@@ -226,7 +228,8 @@ FEATURES = [
          'contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at '
          'another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, at '
          'another height %u, from another layer (no height) %u, strikes from another map %u',
-         ['-', 'act:cells', '-', '-', 'act:things', '-', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
+         # (cells copied and things copied are levels, what is copied now: read as their highest, not their last)
+         ['-', 'act:cells:max', '-', '-', 'act:things:max', '-', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
           'ref:cellheight', 'ref:celllayer', 'ref:strikemap'])]),
     ('Sages in the other game (off by default)', 'TOTK_COOP_SAGES', [
         ("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted "
