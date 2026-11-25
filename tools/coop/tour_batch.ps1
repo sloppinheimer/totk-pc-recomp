@@ -23,6 +23,9 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         while ((Test-Path $bw) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
     }
     $first = $false
+    # (build\tour-stop.flag in this checkout stops the batch between two runs, the slot free: the lead's word,
+    # 2026-11-25, so the tester can have the slot for a play within minutes)
+    if (Test-Path (Join-Path $root 'build\tour-stop.flag')) { "STOPPED by build\tour-stop.flag before $f"; break }
     $s = Claim-Slot -Name $Name
     try {
         if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
