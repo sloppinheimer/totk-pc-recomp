@@ -3340,6 +3340,117 @@ static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
     rt_log("coop: en: noticed: the copy %s %llx's slot 6 %s %s, as its owner's names (its battle flags %08x before this frame's build)",
            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, ok ? "given" : "NOT given", coop_actor_name(want, tn, sizeof tn), f);
 }
+static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when);
+
+// ---- One owner, two targets (docs/coop/two-player-fight.md section 5; TOTK_COOP_EN_TWO_FIGHT, on, =0 off) -------------
+// The game that runs an enemy knows the other player only as the stand-in, which its perception never senses (the Player's
+// emitter is resident): its battle switch (SwitchBattleTargetIfNeeded) only ever sees this game's Link as a candidate
+// and takes slot 0 back to it whenever the Link is no farther than slot 0's kept place and either that is beyond 15 m or
+// the Link is within 20 degrees of its facing (main+0x1865f9c), so a stand-in held there did not stay. So on the owner,
+// while slot 0 names a player, the mod chooses between this game's Link and each other player's stand-in: the nearer,
+// changed only when the other is nearer by TWO_MARGIN_M and the last change is 3 s old (B.22's number), or at once when
+// the chosen one is gone. The choice is written into slot 0 as a take-over's is (brain_hold: main+0xa70a1c), and the
+// battle switch's one door, the adopter main+0x1866bf4 (every switch of slot 0 in battle goes through it: it writes slot 0
+// from the parked entry's link through main+0x1859ce0), refuses a player that is not the choice (en_two_adopt_hook: it
+// returns 3, "not usable", without the write). An enemy that fights no player (0 or another actor in slot 0) is the
+// game's own business. The copies need nothing: STATE names the player, and a copy's slot 0 there is that player's Link.
+#define TWO_MARGIN_M 4.0f
+_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed;   // (counted: changes of choice, refusals at the adopter, offers held back, writes of slot 0, enemies noticed by the other player only)
+int en_two_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TWO_FIGHT"); on = !(v && *v == '0'); }
+    return on;
+}
+static uint64_t two_actor(uint8_t who) {   // (1 + net id: this game's Link, or that player's stand-in)
+    if (!who || who == 0xff) return 0;
+    return who - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(who - 1);
+}
+static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!en_two_on()) return;
+    uint8_t cur = brain_who(brain_slot_actor(brain_slot(actor, 0)));
+    uint64_t now = en_now();
+    if (!cur) {
+        // (noticed by the other player only: the stand-ins give off terror, and an idle enemy's terror notice,
+        // ByAffiliationList state 8 (main+0x2748fcc), writes the source into slot 6 and asks brain verb 0x35,
+        // UnidentifiedTerrorDiscovered, but never slot 0; the game's EnemyDiscovered takes slot 6 into slot 0 only by its id
+        // in the sight list, where a stand-in never is (two-player-fight.md section 8). So with slot 0 empty, the verb 0x35
+        // and slot 6 another player's stand-in, that stand-in is taken as the battle target by the same choice and write.
+        // The verb is left to the game: whether its 0x35 graph then fights is not known yet)
+        uint32_t v = 0;
+        uint64_t bsa = brain_bsa(actor);
+        uint8_t n6 = brain_who(brain_slot_actor(brain_slot(actor, 6)));
+        if (bsa) coop_rd(bsa + 0x58, &v, 4);
+        if (v == 0x35 && n6 && n6 != 0xff && n6 - 1 != coop_net_id()) {
+            uint8_t gv = m->grace_verb, gt = m->grace_tgt;
+            m->grace_verb = 0, m->grace_tgt = n6;
+            brain_hold(c, actor, m, "noticed by the other player only");
+            m->grace_verb = gv, m->grace_tgt = gt;
+            if (brain_who(brain_slot_actor(brain_slot(actor, 0))) == n6) {
+                atomic_store(&m->two_choice, n6), m->two_since_ns = now;
+                atomic_fetch_add(&en_two_noticed, 1);
+                static _Atomic int said;
+                char an[48] = "";
+                if (atomic_fetch_add(&said, 1) < 40)
+                    rt_log("coop: en: two: %s %llx noticed by the other player only (verb 0x35, slot 6 player %u's stand-in): taken as its battle target",
+                           coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, n6 - 1);
+            }
+            return;
+        }
+    }
+    if (!cur || cur == 0xff) { atomic_store(&m->two_choice, 0); return; }   // (it fights no player: the game's own)
+    float ep[3];
+    if (!coop_rd(actor + COOP_ACTOR_POS, ep, 12)) return;
+    uint8_t ch = atomic_load(&m->two_choice), best = 0;
+    if (!ch) ch = cur, m->two_since_ns = now, atomic_store(&m->two_choice, ch);   // (its fight's first player: the game's)
+    float bd = 1e30f, cd = 1e30f;
+    for (int id = 0; id < COOP_MAX_PLAYERS && id < 32; id++) {
+        uint64_t a = two_actor((uint8_t)(1 + id));
+        float p[3];
+        if (!a || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
+        float d = sqrtf((p[0] - ep[0]) * (p[0] - ep[0]) + (p[1] - ep[1]) * (p[1] - ep[1]) + (p[2] - ep[2]) * (p[2] - ep[2]));
+        if (d < bd) bd = d, best = (uint8_t)(1 + id);
+        if (1 + id == ch) cd = d;
+    }
+    int gone = cd >= 1e29f;   // (the chosen player has no actor here now: a stand-in not made, or gone)
+    if (best && best != ch && (gone || (bd + TWO_MARGIN_M < cd && now - m->two_since_ns >= 3 * SEC))) {
+        static _Atomic int said;
+        char an[48] = "";
+        if (atomic_fetch_add(&said, 1) < 60)
+            rt_log("coop: en: two: %s %llx turns from player %u to player %u (%.1f m against %.1f m%s)", coop_actor_name(actor, an, sizeof an),
+                   (unsigned long long)actor, ch - 1, best - 1, bd, cd < 1e29f ? cd : -1.f, gone ? ", the other gone" : "");
+        ch = best, m->two_since_ns = now, atomic_store(&m->two_choice, ch);
+        atomic_fetch_add(&en_two_changes, 1);
+    }
+    if (ch != cur) {   // (slot 0 names another player than the choice: the choice written, as a take-over's)
+        uint8_t gv = m->grace_verb, gt = m->grace_tgt;
+        m->grace_verb = 0, m->grace_tgt = ch;
+        brain_hold(c, actor, m, "the owner's choice");
+        m->grace_verb = gv, m->grace_tgt = gt;
+        atomic_fetch_add(&en_two_written, 1);
+    }
+}
+// (main+0x1866bf4's entry: x1 + 4 the enemy, x2 the parked entry's actor link, whose reference is at +8 and its actor at
+// [reference+0x40]) a player that is not the owner's choice is not adopted: 3 returned, nothing written
+int en_two_adopt_hook(Cpu *c) {
+    if (!en_two_on() || !coop_enemy_new()) return 0;
+    uint64_t actor = 0;
+    if (!coop_rd(c->x[1] + 4, &actor, 8) || !actor) return 0;
+    EnCell *m = en_cell_of(actor);
+    uint8_t ch = m ? atomic_load(&m->two_choice) : 0;
+    if (!m || !ch || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    uint64_t ref = coop_rd_ptr(c->x[2] + 8), ea = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint8_t who = brain_who(ea);
+    if (!who || who == 0xff || who == ch) return 0;   // (another actor, or the choice itself: the game's switch goes on)
+    c->x[0] = 3;
+    atomic_fetch_add(&en_two_refused, 1);
+    static _Atomic int said;
+    char an[48] = "";
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: two: %s %llx: the game's switch to player %u refused at its adopter (the owner's choice is player %u)",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1, ch - 1);
+    return 1;
+}
+
 static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     // Nothing is asked of a brain whose graph has not started (B.37). A verb asked with force of an actor made a moment
     // before ran a node of a graph that was not there: the game died in the node's tick (main+0x1920, reading 0x1f),
@@ -6014,6 +6125,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
             if (back && st == EM_OWNED) { uint8_t gv = m->grace_verb; m->grace_verb = 0, m->grace_tgt = back; brain_hold(c, actor, m, "its target put back"); m->grace_verb = gv; }
         }
+        if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
         en_hit_precalc(c, actor, m, 0);
         return;
     }
@@ -7163,7 +7275,8 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t t = s->tgt;
                 int player = t && t != 0xff, was_player = e->tgt_cur && e->tgt_cur != 0xff;
                 if (t != e->tgt_cur) {
-                    if (player && was_player && now - e->tgt_since_ns < 3 * SEC && !en_test_skip('t')) {
+                    // (a change to the owner's own choice, "One owner, two targets", is the last change: not put back)
+                    if (player && was_player && now - e->tgt_since_ns < 3 * SEC && !en_test_skip('t') && t != atomic_load(&m->two_choice)) {
                         atomic_store(&m->tgt_back, e->tgt_cur);
                         static _Atomic int said;
                         if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: target: %s %016llx turns from player %u to player %u %.1f s after its last change: put back", e->name, (unsigned long long)e->id.a, e->tgt_cur - 1, t - 1, (double)(now - e->tgt_since_ns) / 1e9);

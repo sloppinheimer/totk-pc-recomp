@@ -172,3 +172,29 @@ So the terror is not a cheaper lever for the fight than section 5's: it moves on
 enemy. It is a useful first half of the notice problem (section 6, "an idle enemy noticed only by the other
 player"): with section 5's hold in place, an owner could take a stand-in in slot 6 after verb 0x35 as the battle
 target, by the same choice and write as section 5. **guess** (design)
+
+## 9. The built change and its one run (2026-11-25)
+
+Built on claude/enemy-survey-ab1684 as section 5 says, TOTK_COOP_EN_TWO_FIGHT (on; =0 off): coop_enemy_copy.c "One owner,
+two targets" (two_choose in an owned enemy's pre-calc, margin 4 m, 3 s; en_two_adopt_hook at main+0x1866bf4's entry,
+registered in coop_hooks.h COOP_HOOKED_EN), B.22 taking the owner's choice as the last change, and coop_enemy.c
+handover holding back a nearness offer while slot 0 names a stand-in (a blow's offer stays). Counted on the reliable
+5 s line (TOTK_COOP_DEBUG): changes of choice, refusals at the adopter, offers held back, writes of slot 0, and whom the
+enemies run in each game fight, this game's Link or another player's stand-in, by name.
+
+The section 8 lever (the stand-ins' terror, on by default since 0d96ef593) is no free notice: state 8 writes slot 6
+and verb 0x35 only, so the noticing half still needs the hand-over or a later step. **read**
+
+The noticing half, added on the lead's word: on an enemy run here for all, with slot 0 empty, brain verb 0x35 and
+slot 6 naming another player's stand-in, that stand-in is taken as the battle target by the same choice and write
+(two_choose), counted apart ("noticed by the other player only"). The verb is left to the game. That this makes an idle
+enemy fight the other player is a **guess** until the camp run counts one or more.
+
+**The run's question, written before it**: in the west camp fight (survey.ps1 -Families Bokoblin, its default scripts and
+strikes, both Links at the camp), with the change on:
+1. Which player each enemy run in each game fights: does any enemy fight the other player's stand-in (the "two: run here
+   and fighting a player" lines), and do the counts show the game's switches refused at the adopter?
+2. Owner changes a minute (check.txt "Owner changes", summed, over game A's world time) against the last camp run,
+   pose-pack's build/phx-b1 (2026-11-24 22:01): 30 changes in 2.3 min, 13.1 a minute, 2 of them by a nearness hand-over.
+3. The frame rate (the runner's windows, floor 45) and no crash.
+Judged on the checker's report and the pictures as every survey run is.

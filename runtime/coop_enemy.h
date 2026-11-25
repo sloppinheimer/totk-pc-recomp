@@ -117,6 +117,7 @@ typedef struct {
     uint64_t own_drop; uint32_t own_drop_id, own_drop_frame, own_ask_frame;   // (own_drop_id: its actor's id, +0x10, so another actor made at that address is not taken for it)   // (own_ask_frame: the slot check's first ask since that drop)   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
     _Atomic uint64_t pick_actor; _Atomic uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
+    _Atomic uint8_t two_choice; uint64_t two_since_ns;   // the player (1 + net id) the owner chose for slot 0, and since when (coop_enemy_copy.c "One owner, two targets")
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
     uint8_t show_hsm, show_hsm_on;   // its owner's head-shot mask (Life+0x114a) and whether it was stated (coop_enemy_hit.c, weak points)
