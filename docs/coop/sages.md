@@ -99,6 +99,43 @@ Per Sage:
   - The other lookups of these names are not all read. One was: main+0x1db319c, a target pass over the follower
     list. It works on the manager's list, which a refused copy is not in [read].
 
+## Read since: the abilities, Mineru's construct, and the other lookups by name (2026-11-25)
+
+**The abilities are nodes of each Sage's own brain** [read: their names in the AI node list]:
+- Tulin: ExecuteTulinSageSkillWind makes an element wind, "Chemical_Wind_SageSkill" (and "_NoScale"). Its
+  parameters are SageSkillWind* and SageTulinParam. It is not an actor of its own.
+- Yunobo: ExecuteGoronSageSkillRiding and ExecuteGoronSageSkillShootLine. The Link is carried with Yunobo, and his
+  CCT is set for it (ExecutePhysicsCctGoronSageSkillCctSetting). His blast field is ExpandField_GoronSage.
+- Riju: SageSkill_Gerudo_Thunder_Charge, then the strike, main+0x21c43b4 with its sage bit (carried today).
+- Sidon: game__npc__ZoraSageParam. His shield's own node was not found by name [unread].
+- What follows for copies: a copy's AI is off, so no ability runs on a copy. Only its owner's Sage uses one, as
+  today, and nothing is doubled [inference]. What the other game sees of an ability is only what is carried: the
+  strike today.
+
+**Mineru's construct** (Npc_RaumiGolem_Sage) [read: its node and parameter names]:
+- It is a Sage avatar like the others: follower slot 4, the same OneShotAddFollowPlayer, the same refusal needed.
+- Its rider steers it (QueryRaumiGolemGetRidableInput). Its parts attach and detach (RaumiParts,
+  OneShotRaumiGolemSetPartsAttachState, the ScraBuild mode), and it has its own weapons (RaumiGolemRightWeapon,
+  RaumiGolemLeftWeapon).
+- The parts' state is not carried by the copy plan; the construct shows its own default parts [inference].
+
+**Other lookups by name.** Every place that refers to an avatar's name was read: its string's references, and every
+load of the name tables at main+0x36d62d0 (the avatars) and main+0x36d62f8 (the vows, Sage_Soul_*) found by a scan
+of the code for adrp+add/ldr.
+- main+0xd344a0, the follower manager's register function (above): matches the actor handed to it by name.
+- main+0x1b60d4 and main+0x1b61b4, in the manager's per-slot pass: compare the name of the actor already in a slot
+  (its handle at slot+0x60) with that slot's table entry. These see only the manager's own actors.
+- main+0x1a2db8 and main+0xd31040: pass a table name to the actor create request main+0x599670. They make this
+  game's own Sage and look nothing up.
+- main+0x1db319c, a target pass: works on the follower list it is given, and compares names only to leave Tulin and
+  Mineru out of one step.
+- main+0x18ae32c: compares the name of the actor it is called for with Npc_RaumiGolem_Sage, for a distance of 2.5.
+  It finds no other actor.
+- main+0x1af33c, main+0x1b6104, main+0x1f98ed0 and main+0x1fa006c: the vow table. The vows are not copied.
+
+None of these walks the world's actors by name to find a Sage, so a copy kept out of the manager is found by none
+[read; the four vow-table users read only as far as that table's load].
+
 ## What to read next (Ghidra, no runs)
 
 1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an
