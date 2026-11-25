@@ -4879,10 +4879,11 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   the sample moves after that writer. If (c) differs, the copy's put goes after what overwrites it. Not written until
   the measure has answered.
 
-### The death ragdoll on copies (the tester's play, 2026-11-25, moblin-builder)
+### The death ragdoll on copies (the tester's report of 2026-11-25, moblin-builder)
 
-A Construct and a Hinox did not ragdoll at their deaths in the game that showed the copy. Read from the kept records
-(no runs) and the code.
+A Construct and a Hinox did not ragdoll at their deaths in the game that showed the copy: the tester's answer, on
+2026-11-25, about the earlier plays (the Construct "in window 1" of 2026-11-22, above, and the Hinox of 2026-11-20).
+Read from the kept records (no runs) and the code.
 - **What the kept records show** [seen: every kept game log's ragdoll and pose lines (this worktree's build\, main's
   build\survey, build\sessions, build\overnight), and check.py over the 18 spawn tours and the record pairs after them]. Every skeleton ragdoll an owner ran was sent and put: in each spawn tour the copy's
   game put about twice the poses its owner sent (Toby_D 104 and 204, Moriblin_Bone_D 95 and 184, the Lookout
@@ -4910,8 +4911,8 @@ A Construct and a Hinox did not ragdoll at their deaths in the game that showed 
 - **Kind 2, a skeleton ragdoll: the Hinox** [read: no cause found]. A dying copy keeps taking its owner's ragdoll
   state and poses: neither the copy pass (coop_enemy_copy.c) nor the put (coop_enemy_pose.c) tests the enemy's life, a
   dying owner is still stated, and its ragdoll poses go out whatever the pick. The 2026-11-20 cause (89 bones a
-  message) is fixed and its fix is seen on Hinox flinches. What is left needs the tester's play records or a Hinox kill
-  with the pose probe on.
+  message) is the cause of the play the tester spoke of; it is fixed and its fix is seen on Hinox flinches, never yet
+  at a Hinox death. The re-tour's forced Hinox kill answers it.
 - **For the run.** It needs pose-pack's build: (a) and (c) fire only while a dying enemy stays streamed (7d9eddfa).
   The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
   10, before the actor turns: it is in the root frame.
