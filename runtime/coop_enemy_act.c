@@ -2075,7 +2075,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift;
         char as[40], eq[EN_EQ_N][40];
     } w[32];
     int k = -1;
@@ -2083,7 +2083,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0;
             for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
@@ -2188,6 +2188,25 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         {   // (the first prefix's enemy: the one the puts are made by)
             const char *bar = strchr(pfx, '|');
             if (!strncmp(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
+        }
+    }
+    {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,
+        // 3 held; L+0xc8 the bound actor's handle, -1 none; at a release L+0x174 says how, 1 drop, 2 throw, 3
+        // ThrowObjectByKey, 4 fall, and L+0x168..0x170 the velocity given. A lift is judged by state 3, a throw by 2 or 3)
+        uint64_t L = coop_rd_ptr(en_comps(actor) + 0x308);
+        int32_t ls = -1, how = 0;
+        uint32_t hb = 0;
+        float vel[3] = {0};
+        if (L && coop_rd(L + 0x98, &ls, 4)) {
+            ls &= 0xff;
+            if (ls != w[k].lift) {
+                coop_rd(L + 0xc8, &hb, 4), coop_rd(L + 0x174, &how, 4), coop_rd(L + 0x168, vel, 12);
+                rt_log("coop: test: beh: t %.3f %s %llx: lifter state %d -> %d (bound handle %x)%s", t, nm, (unsigned long long)actor, w[k].lift, ls, hb, ls == 3 ? "; it holds an actor" : "");
+                if (w[k].lift == 3 && ls != 3)
+                    rt_log("coop: test: beh: t %.3f %s %llx: lifter released: how %d (%s), velocity %.2f %.2f %.2f", t, nm, (unsigned long long)actor, how,
+                           how == 1 ? "drop" : how == 2 ? "throw" : how == 3 ? "ThrowObjectByKey" : how == 4 ? "fall" : "?", vel[0], vel[1], vel[2]);
+                w[k].lift = ls;
+            }
         }
     }
     {   // (slot 0's verb while its action is started: which move of the picked container plays, and how long)

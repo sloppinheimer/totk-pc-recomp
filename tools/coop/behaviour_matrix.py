@@ -22,6 +22,8 @@ PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after (
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
+LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
+RELEASE = re.compile(r'lifter released: how (\d+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
 SPAWN = re.compile(r'coop: spawn (\S+) at [-\d.]+ [-\d.]+ [-\d.]+ \(Link.*request (queued|refused)')
 
@@ -66,14 +68,14 @@ def read_game(path):
             m = WATCHED.search(l)
             if m:
                 acts.setdefault(m.group(2), {'id': m.group(3), 'name': m.group(1), 'own': m.group(4) == 'run here',
-                                             'as': [], 'picks': [], 'verbs': [], 'eq': []})
+                                             'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
                 continue
             m = T_LINE.search(l)
             if not m:
                 continue
             t, ptr, rest = float(m.group(1)), m.group(3), m.group(5)
             last_t = max(last_t, t)
-            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': []})
+            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
             if m.group(4):
                 a['own'] = m.group(4) == 'run here'
             x = AS.search(rest)
@@ -101,6 +103,14 @@ def read_game(path):
             x = VERB_ON.search(rest)
             if x:
                 a['verbs'].append([t, None, int(x.group(1))])
+                continue
+            x = RELEASE.search(rest)
+            if x:   # (research enemy R75: L+0x174 at the release, 2 throw, 3 ThrowObjectByKey)
+                a['rel'].append((t, int(x.group(1))))
+                continue
+            x = LIFT.search(rest)
+            if x:   # (L+0x98: 3 held)
+                a['lift'].append((t, int(x.group(2))))
                 continue
             x = EQ.search(rest)
             if x:
@@ -167,6 +177,15 @@ def main():
                     dur = (t1 if t1 is not None else last_t) - t0
                     if v == vb and dur >= PERF_S:
                         wins.append((gi, t0, t1 if t1 is not None else last_t, a))
+            elif k == 'lift':   # (held an actor: from state 3 to its next change)
+                for i, (t, st) in enumerate(a['lift']):
+                    if st == 3:
+                        t1 = a['lift'][i + 1][0] if i + 1 < len(a['lift']) else last_t
+                        wins.append((gi, t, t1, a))
+            elif k == 'throw':   # (released as a throw)
+                for t, how in a['rel']:
+                    if how in (2, 3):
+                        wins.append((gi, t, t + 1.0, a))
             elif k.startswith('eq'):
                 s = int(k[2:])
                 for t, sl, new in a['eq']:
