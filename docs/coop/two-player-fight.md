@@ -108,6 +108,32 @@ Recommendation, as R21 section 5 put it ("one owner, two targets by the mod"), n
   is not undone and redone each frame (as a re-fill after the switch would be). The notice path (main+0xa70734 from
   the core) is left alone: an idle enemy still notices this game's Link first, and the mod's choice then moves it.
   **read** (the door); the effect is a **guess** until a run.
+- **What the callers do with the 3** (re-read in Ghidra for the review of 8039d39ab). The adopter returns 3 on its own
+  too, when its write fails or the new target is not tracked, so 3 is one of its ordinary results. It has three callers,
+  and none of them clears slot 0 or sets a "switched" flag on a 3; each only keeps the result. **read**
+  - main+0x18669fc (key 8, the parked entry) and main+0x1866d1c (key 3 or 4, reached through main+0x1866aa0) store it
+    in the node's cached result +0x424 and their step's byte +0x421 (2, 3 or 4).
+  - The third caller, near main+0x1863a9c, writes it to its out-parameter.
+  - They call the adopter again only when +0x421 differs from their own step or the call is forced. Otherwise they
+    return the cached +0x424. So a refusal is not retried every frame. It is retried when the node's search changes step
+    (for example, main+0x1865dac's own sight rule sets +0x421 to 1) or when forced (main+0x1865a64 forces it when
+    [+0x26a8] == 3). **read**
+  - The 3 goes up through main+0x1865dac and main+0x1865a64 to main+0x18658f8. That function is called from 13
+    places (node classes' own updates) and maps result 3 to its own result 3. What each graph then does with a 3 is **not read**.
+  - The hook runs at the function's entry (FN_ENTER in runtime/coop_hooks.h returns before the body). So the
+    callee-saved registers and sp are untouched, and only x0 changes, as in the other COOP_HOOKED_EN hooks that return
+    nonzero. **read**
+  - The refusal also skips the adopter's first call, [*this + 0x30](), which the game's own 3 still makes. What that
+    call does is **not read**.
+- **The hook's gate** (review of 8039d39ab). It refuses only while all of these hold:
+  - the enemy is EM_OWNED;
+  - its choice is a player who has an actor in this game now;
+  - slot 0 names a player;
+  - the parked actor is another player.
+
+  The choice is cleared at every bind, every pre-calc not run as the owner, and every way out of two_choose that does
+  not end on a choice: no player in slot 0, a place not read, or no player with an actor. So a stale choice can never
+  keep an enemy from taking its own Link in a fresh fight. **read** (code)
 - **Nothing in the stand-in changes.** It is already fillable (its resident emitter has an id and a kind byte), reads
   alive, and is "seen every frame" once held. **seen** (B.6, B.21)
 - **The copies need nothing new.** STATE already says whom slot 0 names as a player; the other game's copy fills its

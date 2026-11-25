@@ -810,6 +810,7 @@ static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
+    atomic_store(&m->two_choice, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
     atomic_store(&m->state, (uint8_t)state);
     m->retry = 0;
 }

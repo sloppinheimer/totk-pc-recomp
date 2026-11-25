@@ -3365,10 +3365,15 @@ static uint64_t two_actor(uint8_t who) {   // (1 + net id: this game's Link, or 
     if (!who || who == 0xff) return 0;
     return who - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(who - 1);
 }
+// (the choice is cleared at every way out that does not end on a choice: an enemy that fights no player, a place not
+// read, no player with an actor here; and at every bind, coop_enemy.c bind, so a choice from an earlier time as owner
+// never comes back to refuse a fresh fight at the adopter)
 static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!en_two_on()) return;
+    if (!en_two_on()) { atomic_store(&m->two_choice, 0); return; }
     uint8_t cur = brain_who(brain_slot_actor(brain_slot(actor, 0)));
     uint64_t now = en_now();
+    uint32_t fr = coop_sess_frame_no();
+    if (!cur || cur == 0xff) atomic_store(&m->two_choice, 0);   // (it fights no player: the game's own, unless the notice below)
     if (!cur) {
         // (noticed by the other player only: the stand-ins give off terror, and an idle enemy's terror notice,
         // ByAffiliationList state 8 (main+0x2748fcc), writes the source into slot 6 and asks brain verb 0x35,
@@ -3381,8 +3386,8 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         uint8_t n6 = brain_who(brain_slot_actor(brain_slot(actor, 6)));
         if (bsa) coop_rd(bsa + 0x58, &v, 4);
         if (v == 0x35 && n6 && n6 != 0xff && n6 - 1 != coop_net_id()) {
-            if (coop_sess_frame_no() - m->two_try_frame < 30) return;   // (once a second at most, as below)
-            m->two_try_frame = coop_sess_frame_no();
+            if (fr - m->two_note_frame < 30) return;   // (tried once a second at most, on its own clock: brain_hold logs each try)
+            m->two_note_frame = fr;
             uint8_t gv = m->grace_verb, gt = m->grace_tgt;
             m->grace_verb = 0, m->grace_tgt = n6;
             brain_hold(c, actor, m, "noticed by the other player only");
@@ -3399,9 +3404,9 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
             return;
         }
     }
-    if (!cur || cur == 0xff) { atomic_store(&m->two_choice, 0); return; }   // (it fights no player: the game's own)
+    if (!cur || cur == 0xff) return;   // (cleared above)
     float ep[3];
-    if (!coop_rd(actor + COOP_ACTOR_POS, ep, 12)) return;
+    if (!coop_rd(actor + COOP_ACTOR_POS, ep, 12)) { atomic_store(&m->two_choice, 0); return; }
     uint8_t ch = atomic_load(&m->two_choice), best = 0;
     if (!ch) ch = cur, m->two_since_ns = now, atomic_store(&m->two_choice, ch);   // (its fight's first player: the game's)
     float bd = 1e30f, cd = 1e30f;
@@ -3413,6 +3418,7 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         if (d < bd) bd = d, best = (uint8_t)(1 + id);
         if (1 + id == ch) cd = d;
     }
+    if (!best) { atomic_store(&m->two_choice, 0); return; }   // (no player has an actor here now: no vanished player is held)
     int gone = cd >= 1e29f;   // (the chosen player has no actor here now: a stand-in not made, or gone)
     if (best && best != ch && (gone || (bd + TWO_MARGIN_M < cd && now - m->two_since_ns >= 3 * SEC))) {
         static _Atomic int said;
@@ -3423,15 +3429,15 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         ch = best, m->two_since_ns = now, atomic_store(&m->two_choice, ch);
         atomic_fetch_add(&en_two_changes, 1);
     }
-    uint32_t fr = coop_sess_frame_no();
     if (ch != cur && fr - m->two_try_frame >= 30) {   // (slot 0 names another player than the choice: the choice written, as a take-over's;
-        // once a second at most, so a fill that keeps failing is not tried and logged every frame)
+        // tried once a second at most, so a fill that keeps failing is not tried and logged every frame; counted as a
+        // write only when slot 0 then names the choice)
         m->two_try_frame = fr;
         uint8_t gv = m->grace_verb, gt = m->grace_tgt;
         m->grace_verb = 0, m->grace_tgt = ch;
         brain_hold(c, actor, m, "the owner's choice");
         m->grace_verb = gv, m->grace_tgt = gt;
-        atomic_fetch_add(&en_two_written, 1);
+        if (brain_who(brain_slot_actor(brain_slot(actor, 0))) == ch) atomic_fetch_add(&en_two_written, 1);
     }
 }
 // (main+0x1866bf4's entry: [x1 + 0x10] the enemy (x1 points to u32s, so the decompile's param_2 + 4 is 16 bytes on: it is what main+0x1859ce0 takes the target holder from), x2 the parked entry's actor link, whose reference is at +8 and its actor at
@@ -3443,6 +3449,10 @@ int en_two_adopt_hook(Cpu *c) {
     EnCell *m = en_cell_of(actor);
     uint8_t ch = m ? atomic_load(&m->two_choice) : 0;
     if (!m || !ch || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    // (refused only while the choice is a player with an actor here now and slot 0 names a player: an enemy with slot 0
+    // empty or on another actor takes whoever the game gives it, its own Link included, and the choice is made afresh)
+    uint8_t s0 = brain_who(brain_slot_actor(brain_slot(actor, 0)));
+    if (!s0 || s0 == 0xff || !two_actor(ch)) return 0;
     uint64_t ref = coop_rd_ptr(c->x[2] + 8), ea = ref ? coop_rd_ptr(ref + 0x40) : 0;
     uint8_t who = brain_who(ea);
     if (!who || who == 0xff || who == ch) return 0;   // (another actor, or the choice itself: the game's switch goes on)
@@ -6131,6 +6141,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (back && st == EM_OWNED) { uint8_t gv = m->grace_verb; m->grace_verb = 0, m->grace_tgt = back; brain_hold(c, actor, m, "its target put back"); m->grace_verb = gv; }
         }
         if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
+        else atomic_store(&m->two_choice, 0);   // (a choice is the owner's only, and none is kept past a change of role)
         en_hit_precalc(c, actor, m, 0);
         return;
     }
