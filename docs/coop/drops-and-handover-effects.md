@@ -26,7 +26,16 @@ coop_enemy_fx.c `pick_own`):
 - A drop that this game's Link picks up before the pairing is told to the owner as a pick-up of its object (take_note).
   So the owner's enemy cannot take a second.
 - A drop never paired in 10 s, and in no hand, is deleted.
-- `TOTK_COOP_EN_DROP_OWN=0` turns it off. Counts: the `en: drops:` line.
+- **Off by default** since 2026-11-24 (the tester's rule after the last allowed run): `TOTK_COOP_EN_DROP_OWN=1` turns
+  the drops and the copies' pick-ups on. Off, a copy's weapon vanishes at its owner's let-go and is made by name in the
+  next hand, as before. Counts: the `en: drops:` line.
+  - build/survey-droppick4 (on): the copies' pick-ups worked (gives by name 1 and 0, from 16 and 15), but game A made 24
+    swords the other did not. After a copy enemy picked its own back up, the mirror let go of that copy, and the
+    owner's next listing (which lists a weapon in its enemy's hand too) made it again. ce15be95e keeps such an object
+    from being made while it is in an enemy's hand here (`ehold`, coop_players.c).
+  - build/survey-droppick5 (on, with ce15be95e): still 12 extra swords in A and 3 in B. The hold worked for the first
+    let-go; the later ones came after the copies picked their swords up again ("its slot's actor in state 4", then
+    `en: pick: no ... to delete`) and were not read further.
 - **To check:** the census of a Bokoblin camp move tour (`survey.ps1 -Families Bokoblin -Moves`). The sword should
   pair in both games, and the counts should show drops, pairings and pick-ups.
 

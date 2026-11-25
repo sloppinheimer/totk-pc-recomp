@@ -7113,13 +7113,15 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
 // ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
 // the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
 // owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
-// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. TOTK_COOP_EN_DROP_OWN=0:
-// the delete and the make by name, as before. Counts: drops made, pairings, taken by this Link before the pairing,
+// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. Off by default (the
+// tester's rule, 2026-11-24): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in B),
+// so copies keep the delete and the make by name until it is mended; TOTK_COOP_EN_DROP_OWN=1 turns drops and the copies'
+// pick-ups on. Counts: drops made, pairings, taken by this Link before the pairing,
 // copies' pick-ups, mirror copies let go of to an enemy's hand, drops never paired (deleted).
 static _Atomic uint32_t n_dropc[6];
 int coop_enemy_drop_own(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = !(e && *e == '0'); }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = e && *e == '1'; }
     return on;
 }
 void coop_enemy_drop_count(int k) {
