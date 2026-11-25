@@ -74,7 +74,7 @@ typedef struct {
 #define SHOT_N 128
 static Shot shots[SHOT_N];
 static _Atomic uint32_t n_res_bound, n_res_late, n_res_made, n_res_refused, n_res_none;   // (the copy's prepares: "A record keeps its projectile")
-static _Atomic uint32_t n_grow_bind, n_grow_replay, n_grow_direct, n_grow_bad, n_grow_more, n_cnt_sent, n_cnt_taken;   // ("A copy's pool in step")
+static _Atomic uint32_t n_grow_bind, n_grow_replay, n_grow_direct, n_grow_bad, n_grow_more, n_cnt_sent, n_cnt_taken, n_cnt_foreign;   // ("A copy's pool in step")
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
@@ -1235,8 +1235,8 @@ void en_shot_phase0(void) {
         said_res = now;
         rt_log("coop: en: shots: reserves: %u copies' prepares woke their record's own projectile, %u of them after waiting; %u grew their slot for it (their record had none); %u refused with their own projectile there, %u with none",
                atomic_load(&n_res_bound), atomic_load(&n_res_late), atomic_load(&n_res_made), atomic_load(&n_res_refused), atomic_load(&n_res_none));
-        rt_log("coop: en: shots: pools: %u slots grown at their owner's statement, %u at a replayed shot (%u by the request's writes made here, %u not at the count after); %u counts stated, %u taken, %u statements past %d slots of an enemy",
-               atomic_load(&n_grow_bind), atomic_load(&n_grow_replay), atomic_load(&n_grow_direct), atomic_load(&n_grow_bad), atomic_load(&n_cnt_sent), atomic_load(&n_cnt_taken), atomic_load(&n_grow_more), CNT_K);
+        rt_log("coop: en: shots: pools: %u slots grown at their owner's statement, %u at a replayed shot (%u by the request's writes made here, %u not at the count after); %u counts stated, %u taken, %u statements past %d slots of an enemy, %u refused (not from the enemy's owner)",
+               atomic_load(&n_grow_bind), atomic_load(&n_grow_replay), atomic_load(&n_grow_direct), atomic_load(&n_grow_bad), atomic_load(&n_cnt_sent), atomic_load(&n_cnt_taken), atomic_load(&n_grow_more), CNT_K, atomic_load(&n_cnt_foreign));
     }
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
@@ -1550,6 +1550,7 @@ int en_shs_msg(const CoopCtrMsg *m) {
         if (!q->a1 || !q->a2 || q->a2 > 64) return 1;
         for (int i = 0; i < EN_N; i++) {
             if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
+            if (en_tab[i].owner != m->from) { atomic_fetch_add(&n_cnt_foreign, 1); break; }   // (only the enemy's owner states its counts: README rule 7)
             int cl = en_tab[i].cell, j = -1, fr0 = -1;
             if (!enid_eq(cnt_in[cl].id, q->id)) memset(&cnt_in[cl], 0, sizeof cnt_in[cl]), cnt_in[cl].id = q->id;
             for (int k = 0; k < CNT_K && j < 0; k++) if (cnt_in[cl].key[k] == q->a1) j = k; else if (fr0 < 0 && !cnt_in[cl].key[k]) fr0 = k;
