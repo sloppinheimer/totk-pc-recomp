@@ -832,7 +832,14 @@ static void places_thread(void *arg) { (void)arg, places_up(); }
 // main+0x4cb1a0 answers for shrines only.
 static _Atomic uint16_t my_map;
 static _Atomic uint32_t n_map_changes;
-uint16_t coop_map_here(void) { return atomic_load_explicit(&my_map, memory_order_relaxed); }
+// TOTK_COOP_MAP=0: off, as before 2026-11-25: this game says the world (0) whatever map its Link is in, and takes every
+// other player's place as a world place (coop_players.c "Another map" reads coop_map_on)
+int coop_map_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_MAP"); v = !(e && *e == '0'); }
+    return v;
+}
+uint16_t coop_map_here(void) { return coop_map_on() ? atomic_load_explicit(&my_map, memory_order_relaxed) : 0; }
 static int in_small_dungeon(Cpu *c) {
     uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
     int32_t ncomp = 0;

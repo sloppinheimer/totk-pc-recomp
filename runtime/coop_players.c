@@ -7184,8 +7184,9 @@ void coop_players_tick(Cpu *c) {
             // nothing here, so the stand-in keeps where it last stood in this map (at a shrine's entrance, the
             // elevator's), hidden, and no rule counts it (players_publish)
             uint16_t coop_map_here(void);
+            int coop_map_on(void);   // coop_notices.c: TOTK_COOP_MAP=0, every place a world place as before
             uint16_t here = coop_map_here();
-            int away = st.map != here || st.map == 0xffff;
+            int away = coop_map_on() && (st.map != here || st.map == 0xffff);
             s->map = st.map;
             if (away != s->away) {
                 atomic_fetch_add(&n_away_changes, 1);
