@@ -7,11 +7,12 @@ never reached. One line each, by name, so a morning's judging reads one table.
 Reads each game's totk.log in the session (1\\ and 2\\, as tools\\coop\\play_two.ps1 keeps them). Every feature is known
 by its own count lines, whose format strings below are copied from the runtime's rt_log calls: --check-formats says
 which of them no longer appear in runtime\\*.c, so a changed line is caught before a session is misread
-(tests\\coop_static_check.py could call it). session_report.py prints this table after the census, and
+(tests\\coop_static_check.py runs it, check 6). session_report.py prints this table after the census, and
 session_findings.py writes it into the session's findings file.
 
 Each field of a format is read as one of: act (the feature did its work), ref (a refusal: the feature turned something
-away on purpose, by a rule), fail (it meant to and could not), or - (not counted). A count line carries running totals
+away on purpose, by a rule), fail (it meant to and could not), info (shown, not judged: that its code was reached), or -
+(not counted). A count line carries running totals
 ("so far") unless marked: sum (a count of the last second or ten, added over the session) or max (a level, its
 highest). A field named in several lines is read as its highest last value. A feature with no count line in either game
 was never reached: switched off, not in that session's exe, or nothing came to it (most count lines print only once
@@ -26,6 +27,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 # (name, setting, [(format, [field spec per conversion])]); a spec is '-' or 'role:key' or 'role:key:sum|max'
 FEATURES = [
+    ('A real two-player fight', 'TOTK_COOP_EN_TWO_FIGHT', [
+        ("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held "
+         "back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here "
+         "with a player parked), in all",
+         ['act:choicechanges', 'ref:adopterrefused', 'ref:offersheld', 'act:slot0writes', 'act:noticedbyother',
+          'info:adoptercalls', 'info:adoptercallsparked'])]),
     ('Hit switches', 'TOTK_COOP_SWITCH', [
         ('coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, '
          'switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed '
@@ -205,7 +212,7 @@ FEATURES = [
          ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
           '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
 ]
-NOT_HERE = ['A real two-player fight (TOTK_COOP_EN_TWO_FIGHT): survey-builder\'s branch, not on main: no line to read yet']
+NOT_HERE = []
 
 HEAD = "New features (each game's count lines; game 1 = A, game 2 = B; tools/coop/session_features.py)"
 CONV = re.compile(r'%[-+ #0]*(?:\*|\d+)?(?:\.\d+)?(?:ll|l|h|z)?([diuxXfsc%])')
@@ -295,7 +302,7 @@ def read_game(log, ps):
 
 
 def totals(v):
-    t = {'act': 0, 'ref': 0, 'fail': 0}
+    t = {'act': 0, 'ref': 0, 'fail': 0, 'info': 0}
     for (role, _), x in v.items():
         t[role] += x
     return t
@@ -335,6 +342,8 @@ def table(ses):
                 s += '; refused %d (%s)' % (t['ref'], detail(v, 'ref'))
             if t['fail']:
                 s += '; FAILED %d (%s)' % (t['fail'], detail(v, 'fail'))
+            if t['info']:
+                s += '; seen %s' % detail(v, 'info')
             parts.append(s)
         tf = sum(totals(vals.get(fi, {}))['fail'] for vals, _ in games)
         verdict = ('acted, with failures' if act and tf else 'acted' if act else
