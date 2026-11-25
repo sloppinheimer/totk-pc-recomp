@@ -282,13 +282,16 @@ uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, N
 static struct { uint32_t until; uint8_t n; struct { uint32_t file; uint16_t node; } done[24]; } take[4096];
 static _Atomic uint32_t n_take_arm;
 // (coop_enemy_copy.c, at this game's take-over restart of the enemy's scheduler)
+// take[] is written by the actor threads that update the enemy's nodes, so it is read and written under own_lk.
 void en_seq_take_arm(int cell) {
     if (cell < 0 || cell >= 4096 || !take_on()) return;
+    plat_mutex_lock(&own_lk);
     take[cell].until = coop_sess_frame_no() + TAKE_FRAMES, take[cell].n = 0;
+    plat_mutex_unlock(&own_lk);
     atomic_fetch_add(&n_take_arm, 1);
 }
 // Counts per family (the actor's name) and graph file.
-typedef struct { char fam[40], file[64]; uint32_t fh, resumed, same, stale, mismatch, none; } TakeRow;
+typedef struct { char fam[40], file[64]; uint32_t fh, resumed, same, stale, mismatch, none, range, unentered; } TakeRow;
 static TakeRow take_rows[64];
 static PlatMutex take_lk = PLAT_MUTEX_INIT;
 static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int idx, int from, int to) {
@@ -301,21 +304,34 @@ static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int
         else if (take_rows[i].fh == fh && !strncmp(take_rows[i].fam, fam, sizeof take_rows[i].fam - 1)) r = &take_rows[i];
     }
     uint32_t k = 0;
-    if (r) k = ++*(what == 0 ? &r->resumed : what == 1 ? &r->same : what == 2 ? &r->stale : what == 3 ? &r->mismatch : &r->none);
+    if (r) k = ++*(what == 0 ? &r->resumed : what == 1 ? &r->same : what == 2 ? &r->stale : what == 3 ? &r->mismatch :
+                   what == 5 ? &r->range : what == 6 ? &r->unentered : &r->none);
     TakeRow row = r ? *r : (TakeRow){0};
     plat_mutex_unlock(&take_lk);
-    static const char *nm[] = {"resumed", "already there", "stale, skipped", "file or index mismatch, skipped", "not stated"};
+    static const char *nm[] = {"resumed", "already there", "stale, skipped", "file or index mismatch, skipped", "not stated",
+                               "stated child past the node's children, refused", "not entered here, skipped"};
     if (r && (k <= 3 || !(k % 50)))
-        rt_log("coop: en: seq: take-over: %s %llx node %u of %s: %s (child %d -> %d); this family and graph: %u resumed, %u already there, %u stale, %u mismatched, %u not stated",
-               fam, (unsigned long long)actor, idx, row.file, nm[what], from, to, row.resumed, row.same, row.stale, row.mismatch, row.none);
+        rt_log("coop: en: seq: take-over: %s %llx node %u of %s: %s (child %d -> %d); this family and graph: %u resumed, %u already there, %u stale, %u mismatched, %u not stated, %u past the children, %u not entered",
+               fam, (unsigned long long)actor, idx, row.file, nm[what], from, to, row.resumed, row.same, row.stale, row.mismatch, row.none, row.range, row.unentered);
 }
 static int child_result(uint64_t node, int slot);   // (below)
+static int child_count(uint64_t node);              // (below)
 // (an owned node's update in its take-over's window: 1 when it was moved)
 static int take_step(Cpu *c, int cell, uint64_t actor, uint64_t node, uint32_t file, uint16_t idx, uint8_t slot) {
-    if (!take_on() || (int32_t)(take[cell].until - coop_sess_frame_no()) < 0) return 0;
-    for (int i = 0; i < take[cell].n; i++) if (take[cell].done[i].file == file && take[cell].done[i].node == idx) return 0;
-    if (take[cell].n >= 24) return 0;
-    take[cell].done[take[cell].n].file = file, take[cell].done[take[cell].n].node = idx, take[cell].n++;
+    if (!take_on()) return 0;
+    {   // (each node once per take-over: its place in done[] taken under the lock, so two threads cannot both take it)
+        int mine = 0;
+        plat_mutex_lock(&own_lk);
+        if ((int32_t)(take[cell].until - coop_sess_frame_no()) >= 0 && take[cell].n < 24) {
+            int seen = 0;
+            for (int i = 0; i < take[cell].n && !seen; i++) seen = take[cell].done[i].file == file && take[cell].done[i].node == idx;
+            if (!seen) take[cell].done[take[cell].n].file = file, take[cell].done[take[cell].n].node = idx, take[cell].n++, mine = 1;
+        }
+        plat_mutex_unlock(&own_lk);
+        if (!mine) return 0;
+    }
+    // (not entered here: its Enter starts it at its first child, as the copy path leaves such a node in en_seq_hook)
+    if (slot == 0xff) { take_count(actor, node, file, 6, idx, -1, -1); return 0; }
     if (!atomic_load_explicit(&seq_copy[cell].frame, memory_order_acquire) || seq_copy[cell].n <= 0) { take_count(actor, node, file, 4, idx, slot, -1); return 0; }
     int64_t T = seq_copy[cell].T, ns = seq_copy[cell].ns;
     int n = seq_copy[cell].n, any_file = 0;
@@ -330,6 +346,9 @@ static int take_step(Cpu *c, int cell, uint64_t actor, uint64_t node, uint32_t f
     if (T - ns > TAKE_STALE_NS || !r.on) { take_count(actor, node, file, 2, idx, slot, -1); return 0; }
     int j = T >= r.since_ns - SEQ_HALF_NS ? (r.slot == 0xff ? -1 : r.slot) : (r.prev == 0xff ? -1 : r.prev);
     if (j < 0) { take_count(actor, node, file, 4, idx, slot, -1); return 0; }
+    // (j is the other game's number, up to 0xfe: checked against this node's own child count before any read by it)
+    int nc = child_count(node);
+    if (nc < 0 || j >= nc) { take_count(actor, node, file, 5, idx, slot, j); return 0; }
     if (child_result(node, j) < 0) { take_count(actor, node, file, 3, idx, slot, j); return 0; }   // (no child in that slot, read as child_result reads one)
     if (slot == j) { take_count(actor, node, file, 1, idx, slot, j); return 0; }
     coop_guest_call(c, MOD_MAIN_BASE + FN_SET_CHILD, node, (uint64_t)j, 0, 0);
@@ -383,17 +402,33 @@ static void held_give_up(int k) {   // (at the end of a hold: the node's own bit
     held_put_back(k, atomic_load_explicit(&held[k].node, memory_order_relaxed));
     held[k].orig = 0, held[k].since = 0, atomic_store_explicit(&held[k].node, 0, memory_order_relaxed);
 }
-// The running child's result, read as the node's update reads it (R74; the lifted main+0xa82ffc's first lines).
-static int child_result(uint64_t node, int slot) {
+// The node's definition ("body" in research enemy/gaps/R74-sequential-child-advance.md, main+0xa82ffc step 3) and its
+// graph's raw base: 0 when either cannot be read.
+static uint64_t node_def(uint64_t node, uint64_t *base_out) {
     uint64_t inst = coop_rd_ptr(node + 8), g = inst ? coop_rd_ptr(inst + 0x10) : 0;
-    if (!g) return -1;
+    if (!g) return 0;
     uint64_t defs = coop_rd_ptr(g + 0x48), base = coop_rd_ptr(g + 0x10);
     uint16_t idx = 0;
-    int32_t off = 0, o2 = 0;
-    uint8_t first = 0;
+    int32_t off = 0;
+    if (!defs || !base || !coop_rd(node + 0x1c, &idx, 2) || !coop_rd(defs + (uint64_t)idx * 0x3c + 0x14, &off, 4)) return 0;
+    if (base_out) *base_out = base;
+    return base + (uint64_t)(int64_t)off;
+}
+// The node's child count, u8 [body+0x94], as the game's own update (its last-child test) and main+0x244be0 (its
+// "slot >= child count" refusal) read it (R74). -1 when it cannot be read.
+static int child_count(uint64_t node) {
+    uint64_t def = node_def(node, NULL);
+    uint8_t n = 0;
+    return def && coop_rd(def + 0x94, &n, 1) ? n : -1;
+}
+// The running child's result, read as the node's update reads it (R74; the lifted main+0xa82ffc's first lines). -1 for
+// a slot outside the node's children, which is never read.
+static int child_result(uint64_t node, int slot) {
+    uint64_t inst = coop_rd_ptr(node + 8), base = 0, def = node_def(node, &base);
+    int32_t o2 = 0;
+    uint8_t first = 0, nc = 0;
     int16_t ci = 0;
-    if (!defs || !base || !coop_rd(node + 0x1c, &idx, 2) || !coop_rd(defs + (uint64_t)idx * 0x3c + 0x14, &off, 4)) return -1;
-    uint64_t def = base + (uint64_t)(int64_t)off;
+    if (!def || slot < 0 || !coop_rd(def + 0x94, &nc, 1) || slot >= nc) return -1;
     if (!coop_rd(def + 0x95, &first, 1) || !coop_rd(def + ((uint64_t)first + (uint64_t)slot) * 4 + 0xa4, &o2, 4) || !coop_rd(base + (uint64_t)(int64_t)o2, &ci, 2) || ci < 0) return -1;
     uint32_t cnt = 0;
     coop_rd(inst + 0x60, &cnt, 4);
