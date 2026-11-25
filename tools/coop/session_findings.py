@@ -3,9 +3,13 @@
     .venv\\Scripts\\python.exe tools\\coop\\session_findings.py <build\\sessions\\<start time>>
 
 Reads the mismatch checker's whole report kept beside the session (census_report.txt, written by
-tools/coop/session_report.py, which tools/coop/play_two.ps1 runs as a session closes) and writes its shots, uses, census
-and players findings, in docs/coop/move-tour-findings.md's three tables, to build/session-findings-<start time>.md, then
-prints one line: how many rows, and how many each owner has. session_report.py calls it at its end, so a play's misses
+tools/coop/session_report.py, which tools/coop/play_two.ps1 runs as a session closes) and writes its findings to
+build/session-findings-<start time>.md. Its shots, uses, census and players findings go in docs/coop/move-tour-findings.md's
+three tables. Every other line of check.py's FAIL list goes in a fourth: places, lag, stutter, animation, gear, deaths,
+hits, take-overs, poses, and the rest. The differences check.py held two seconds go in a fifth, one row each. The file
+then prints one line: check.py's verdict (PASS, FAIL with its count of lines, or NOT JUDGED), how many rows, and how many
+each owner has. Before, only the four sections were read: a play whose copies stood in the wrong place, held the wrong
+weapon or died wrongly said "0 sync misses (none)" (research enemy R77 4). session_report.py calls it at its end, so a play's misses
 reach the builders without anyone starting the report.
 
 The owner is a guess from the name, as the move tour's list was routed (docs/coop/move-tour-findings.md): net
@@ -62,6 +66,48 @@ def family(name):
     return '_'.join(p[:2]) if p[0] in ('Zonau', 'DungeonBoss') and len(p) > 1 else p[0]
 
 
+def verdict(text):
+    """check.py's verdict at the report's end: (word, [FAIL lines], [NOT JUDGED lines]); word PASS, FAIL, NOT JUDGED or
+    none (a report cut short, or not check.py's)"""
+    word, fails, nj, inf = 'none', [], [], False
+    for l in text.splitlines():
+        if l == 'FAIL:':
+            word, inf = 'FAIL', True
+            continue
+        if inf:
+            if l.startswith('  '):
+                fails.append(l.strip())
+                continue
+            inf = False
+        if l.startswith('NOT JUDGED: '):
+            nj.append(l[12:])
+            word = 'NOT JUDGED' if word == 'none' else word
+        elif l == 'PASS' and word == 'none':
+            word = 'PASS'
+    return word, fails, nj
+
+
+def verdict_line(text):
+    word, fails, nj = verdict(text)
+    if word == 'FAIL':
+        return 'check.py FAIL (%d lines)' % len(fails)
+    if word == 'NOT JUDGED':
+        return 'check.py NOT JUDGED (%s)' % '; '.join(nj)
+    return 'check.py PASS' if word == 'PASS' else 'check.py: no verdict in the report'
+
+
+HELD = re.compile(r'^  ([a-z][\w-]*)\s+(\S+) ([rp][0-9a-f]{16}): (.*)$')
+FOUR = ('shots: ', 'census: ', 'players: ', 'uses: ')   # (the FAIL lines of the four sections the first tables read)
+
+
+def guess(line):
+    """the owner guess for a line of the FAIL list or a held difference: by its first actor name"""
+    m = re.search(r'\b((?:Enemy|Animal|GameRomHorse|Horse|Weapon|Armor|Obj|DgnObj|SpObj|Miasma)\w*)', line)
+    n = m.group(1) if m else ''
+    o = owner(n, line)
+    return '?' if o == 'spawn' else o   # ('spawn' is a whole enemy made in one game, the census's: not these)
+
+
 def sections(text):
     """{head word: [lines]} of the checker report's sections the list is made from"""
     out, cur = {}, None
@@ -79,6 +125,23 @@ def sections(text):
 def rows(text):
     """[(table, family, finding, owner)]"""
     sec, out = sections(text), []
+    # (every line of check.py's FAIL list the four sections below do not give, and each difference held two seconds)
+    word, fails, _ = verdict(text)
+    for f in fails:
+        if f.startswith(FOUR) or SKIP.search(f):
+            continue
+        m = re.search(r'\b(Enemy_\S+)', f)
+        out.append(('checks', family(m.group(1)) if m else '(none named)', f, guess(f)))
+    held_sec = False
+    for l in text.splitlines():
+        if l.startswith('Once a second:'):
+            held_sec = True
+            continue
+        if held_sec and l and not l.startswith(' '):
+            break
+        m = HELD.match(l) if held_sec else None
+        if m and 'not counted' not in l and not SKIP.search(l):
+            out.append(('held', family(m.group(2)), l.strip(), guess(l)))
     for l in sec.get('Shots of pooled', []):
         s = l.strip()
         m = re.search(r'shot (\d+) times, replayed (\d+)', s)
@@ -116,7 +179,9 @@ def rows(text):
     return out
 
 
-TABLES = (('uses', 'Pooled shots and wakes (uses / shots)', 'owner'),
+TABLES = (('checks', "check.py's FAIL lines outside the four tables below (places, lag, stutter, animation, gear, deaths, hits, take-overs, poses)", 'owner'),
+          ('held', 'Differences held two seconds (once a second, copy against owner)', 'owner'),
+          ('uses', 'Pooled shots and wakes (uses / shots)', 'owner'),
           ('census', 'Made in one game (census)', 'owner'),
           ('effects', 'Effects and voices one game only, or counts apart (coverage2\'s count recheck first)', 'owner after'))
 
@@ -127,7 +192,8 @@ def write(ses, rs):
     cell = lambda t: t.replace('|', '/')
     lines = ['# Hand-play findings, session %s' % stamp, '',
              'From %s (the checker\'s whole report); tools/coop/session_findings.py. Owner: a guess from the name '
-             '(the docstring says how). Game 1 is A, game 2 is B.' % os.path.join(ses, 'census_report.txt'), '']
+             '(the docstring says how). Game 1 is A, game 2 is B.' % os.path.join(ses, 'census_report.txt'), '',
+             "**%s**" % VERDICT.get(ses, "check.py's verdict not read"), '']
     for key, head, col in TABLES:
         lines += ['## ' + head, '| family | finding | %s |' % col, '| --- | --- | --- |']
         mine = sorted((r for r in rs if r[0] == key), key=lambda r: (r[1], r[3]))
@@ -145,10 +211,13 @@ def write(ses, rs):
     return path
 
 
+VERDICT = {}   # (session folder -> its report's verdict line, for the file's head)
+
+
 def summary(ses, rs, path):
     by = Counter(r[3] for r in rs)
-    return 'session %s: %d sync misses (%s) in %s' % (
-        os.path.basename(os.path.normpath(ses)), len(rs),
+    return 'session %s: %s; %d sync misses (%s) in %s' % (
+        os.path.basename(os.path.normpath(ses)), VERDICT.get(ses, "check.py's verdict not read"), len(rs),
         ', '.join('%s %d' % (k, v) for k, v in by.most_common()) or 'none', os.path.relpath(path, ROOT))
 
 
@@ -157,7 +226,9 @@ def run(ses):
     if not os.path.exists(rep):
         return None, '%s: no census_report.txt (session_report.py writes it)' % ses
     with open(rep, encoding='utf-8', errors='replace') as fh:
-        rs = rows(fh.read())
+        text = fh.read()
+    VERDICT[ses] = verdict_line(text)
+    rs = rows(text)
     path = write(ses, rs)
     return path, summary(ses, rs, path)
 
