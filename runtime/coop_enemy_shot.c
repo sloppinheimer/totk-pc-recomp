@@ -55,6 +55,7 @@ typedef struct {
     Enid id; int64_t ns;
     int cell, tries, eu_tries;    // copy: the cell it is due on; prepares the game refused; frames its EU prepare waited
     uint8_t fruit;                // a prepare: its owner's equipment user woke the arrow's fruit with it (en_eu_prep_hook)
+    uint8_t res_asked;            // copy: its refused prepare asked its Shooter for a projectile (its record had none)
     uint64_t taken_ns;            // copy: when it was taken from the owner
     float va[3], vb[3];
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
@@ -67,6 +68,7 @@ typedef struct {
 // tour, build/moves-b1, Bokoblin_Bone: 79 NormalArrows woken in the owner's game only). A slot is 6.6 KB.
 #define SHOT_N 128
 static Shot shots[SHOT_N];
+static _Atomic uint32_t n_res_bound, n_res_late, n_res_made, n_res_refused, n_res_none;   // (the copy's prepares: "A record keeps its projectile")
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
@@ -926,8 +928,13 @@ void en_shot_phase0(void) {
         h->cell = e->cell;
         atomic_store(&h->state, 3);
     }
-    static uint64_t said;
+    static uint64_t said, said_res;
     uint64_t now = en_now();
+    if (now - said_res >= 10 * SEC && atomic_load(&n_taken)) {
+        said_res = now;
+        rt_log("coop: en: shots: reserves: %u copies' prepares woke their record's own projectile, %u of them after waiting; %u asked their Shooter for one (their record had none); %u refused with their own projectile there, %u with none",
+               atomic_load(&n_res_bound), atomic_load(&n_res_late), atomic_load(&n_res_made), atomic_load(&n_res_refused), atomic_load(&n_res_none));
+    }
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
         rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big, %u not stated (no free slot); %u taken from owners, %u made on copies, %u dropped (no copy here), %u not taken (no free slot); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare, %u stale prepared records put to sleep; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; shoots with no projectile here: %u asked for one, %u then had it, %u still none; %u shots of a projectile's own Shooter not stated",
@@ -960,7 +967,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     }
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt;
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0;
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -1070,14 +1077,40 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     sub_ok_set(rec_proj(r), tg > 0);
                 }
                 if (h->kind == 1 && (ret & 1)) tgt_give(c, r, h->tgt, 1);   // (after the prepare, which filled it from the copy's own list)
+                // A record keeps its projectile for good (its link at R+0x20, which the prepare wakes, and by which the
+                // relation keys a reserve: coop_enemy_rel.c walk_shooter, the record's index its index), so the copy's
+                // prepare of its owner's record wakes the same reserve, by its relation key, while the copy's Shooter
+                // has the records its owner's has. A record the copy's game made more of than its owner's did breaks
+                // that for every pooled shot after it, so one is asked for only when the record has no live projectile
+                // of its own (res_cnt: bound, made, refused).
+                uint64_t rp = h->kind == 1 ? rec_proj(r) : 0;
+                int32_t rps = 0;
+                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && rps >= 2 && rps <= 6;
+                if (h->kind == 1 && (ret & 1)) atomic_fetch_add(h->tries && !h->res_asked ? &n_res_late : &n_res_bound, 1);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request
                     // (main+0x1bfd6a8(S, key, count, flag), which an archer's graph asks all the time and a copy's never):
                     // asked here as the owner's game asks it, and the prepare is tried again for up to 150 frames (the first
-                    // arrow of a copy came after more than 45).
-                    if (!h->tries++) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 4, s, (uint64_t)h->key, (uint64_t)0xff, (uint64_t)1);
+                    // arrow of a copy came after more than 45). Not while the record has its own projectile: it is asleep
+                    // for a reason the prepare does not clear, or still awake from its last shot, and is tried again as it
+                    // is (a Rib's copy put to sleep for reason 0 was never woken, and the Shooter asked so made a fourth Rib
+                    // its owner never had: build/moves-b7-Giant_Bone, game B).
+                    if (!h->tries++) {
+                        if (!bound) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 4, s, (uint64_t)h->key, (uint64_t)0xff, (uint64_t)1), h->res_asked = 1, atomic_fetch_add(&n_res_made, 1);
+                        else h->res_asked = 0;
+                    }
                     memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                     continue;
+                }
+                if (h->kind == 1 && !(ret & 1)) {   // (given up: its own projectile never woke)
+                    uint32_t sm = 0;
+                    if (bound) coop_rd(rp + 0x28, &sm, 4);
+                    atomic_fetch_add(bound ? &n_res_refused : &n_res_none, 1);
+                    static _Atomic int said_rr;
+                    char pn[40] = "";
+                    if (atomic_fetch_add(&said_rr, 1) < 20)
+                        rt_log("coop: en: shot: the copy %llx's prepare of %08x/%d refused for %d frames: %s %s %llx, state %d, sleep reasons %03x", (unsigned long long)actor, h->key, h->idx, h->tries,
+                               bound ? "its record's own projectile" : "no projectile of its record, asked for one:", bound ? coop_actor_name(rp, pn, sizeof pn) : "-", (unsigned long long)rp, rps, sm & 0x7ff);
                 }
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 if (h->kind == 2 && !h->via) arrow_say(m, h->key, h->idx, 1, att, b33);

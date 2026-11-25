@@ -2114,6 +2114,15 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
 // copy that is a child of an enemy by the relation (coop_enemy_rel.c) is put to sleep by the same call a Stal head's
 // carry back makes (main+0x55251c(actor, 0)) when its owner's is asleep and it is awake. Its wake stays the replayed
 // prepare's, or for a head or the Stalnox's eye stal_head_follow's. Once a second at most per cell.
+// The reason it sleeps for is its waker's: an actor's sleep is a mask of reasons (bits 0 to 10 of actor+0x28), the sleep
+// call main+0x55251c(actor, k) sets bit k, the wake main+0x9d5414(actor, mask) clears the bits given and wakes it only
+// once none is left [read]. A Shooter's prepare wakes its record's projectile for reason 5 alone (main+0x1bf9af8 ->
+// main+0x2ba758(actor, pose, 5)) and is refused while any other bit stays [read], so a reserve is put to sleep for reason
+// 5, as its owner's Shooter leaves its own (its prepare would be refused there too otherwise), and a holder's child for
+// reason 0, as the carry back does. The first form gave every part reason 0: a Rib's copy put to sleep so was never woken
+// again by its next replayed prepare (answered 0), the copy's game asked its Shooter for another (main+0x1bfd6a8) and
+// made a fourth Rib its owner never had, and the owner's next throws flew in its game only (survey-builder's
+// build/moves-b7-Giant_Bone: Ribs a8a1a775 and f8cde686 at 32480 and 32490 asleep in game B, Rib 48fa2597 made in B).
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     if ((m->show_slp & 0x81) != 0x81) return;
     int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
@@ -2125,9 +2134,11 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
     *t = fr;
-    coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, actor, 0, 0, 0);
+    int coop_enemy_rel_reserve(uint64_t child);   // coop_enemy_rel.c
+    int why = coop_enemy_rel_reserve(actor) ? 5 : 0;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, actor, (uint64_t)why, 0, 0);
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep", name, (unsigned long long)actor);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep (reason %d, %s)", name, (unsigned long long)actor, why, why ? "a Shooter's reserve" : "a holder's child");
 }
 
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
