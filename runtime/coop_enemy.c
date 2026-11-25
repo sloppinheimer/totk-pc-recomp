@@ -656,7 +656,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (!e && !(e = en_alloc(id))) return 0;
     if (r) { if (!e->have_decl) e->hp = r->hp, memcpy(e->pose, r->pose, 28); rest_del(id); }
     uint64_t was = e->owner;
-    coop_mount_forget((int)(e - en_tab), -1);
+    coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
@@ -1751,10 +1751,19 @@ void coop_enemy_net(void) {
     STAGE(2);
     uint64_t now = en_now(), me = coop_ctr_me();
     int my_id = coop_net_id(), any = 0, bad = 0;
-    {   // (join and leave events: read from the peers' state below; the queue is only emptied)
+    {   // (join and leave events: read from the peers' state below, by incarnation and presence. One kind is not seen
+        // there: a player whose streams started again (coop_ctr.c "Streams started again") stays here under the same
+        // incarnation, while its game let this one go and now states everything it runs again; what was in flight both
+        // ways is lost. Its "left" event with its incarnation unchanged and still here: everything run here is stated
+        // to it again, as at a join (burst). Counted.)
         uint64_t inc;
         int id, joined;
-        while (coop_msg_peer_event(COOP_MSG_ENEMY, &inc, &id, &joined)) { }
+        static uint32_t n_restated;
+        while (coop_msg_peer_event(COOP_MSG_ENEMY, &inc, &id, &joined))
+            if (!joined && id >= 1 && id <= COOP_MAX_PLAYERS && inc && peer[id].inc == inc && peer[id].ready && coop_net_live(id) && coop_ctr_incarnation(id) == inc) {
+                peer[id].burst_owed = 1, peer[id].sync_end = 0, n_restated++;
+                rt_log("coop: en: player %d's streams started again: everything run here is stated to it again (%u times so far)", id, n_restated);
+            }
     }
     STAGE(3);
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {

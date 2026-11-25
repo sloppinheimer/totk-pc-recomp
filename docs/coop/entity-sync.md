@@ -271,6 +271,32 @@ Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the la
 | 54 | REQ_ANS | reliable | done or refused |
 | 55 | INDEX_END | reliable, bulk | end of a NEED-everything answer |
 
+## More than two players, and a player that drops out
+
+Sessions take up to 8 players (`COOP_MAX_PLAYERS`); every test has had 2. What was read for 3 or more (2026-11-25,
+by reading only):
+
+- **Fixed: streams after a one-sided silence** (`coop_ctr.c`, "Streams started again"). A player silent for 6 s here
+  had its streams dropped while it kept its own, and both directions of reliable traffic stopped for good when it was
+  heard again. Each link now has a generation in every packet's header. Counted on the ctr line: streams started
+  again, packets dropped as older. `tests/coop_ctr_gen_test.c` plays both cases with the net layer stubbed.
+- **Counted, not changed** (`coop_ctr.c`):
+  - the latest-only slots (`SLOTS` 1024) and the reliable inbox (`INBOX` 256) are shared by every player. The ctr
+    line now gives the slots in use, any slot under 2 s old given to another, and messages held for a full inbox.
+  - Every message goes once per player (the relay has no broadcast), so a game's upload grows with the player count.
+- **Read, holds for N players:**
+  - incarnations and routes by relay id (`coop_ctr_route`, `peers[COOP_MAX_PLAYERS + 1]`), with per-stream windows
+    and resends per player;
+  - the enemy hand-over: nearest of all players, ties by player number; claims ordered by epoch, then incarnation;
+  - the one roll: a game holds for any lower-numbered player's Link inside the record's radius (`roll_lower`);
+  - player arrays: per-slot arrays hold 8 and per-id arrays 9 (`coop_players.c`, `coop_elem.c`, `coop_enemy.c`).
+    The only "first other player" uses are test hooks (`TOTK_COOP_EN_TEST_OFFER_*`, `TOTK_COOP_TEST_FAR_COPY`, the
+    spawn tests).
+- **Not covered:**
+  - the census and the checker pair game A against game B only (`tools/coop/check.py`);
+  - the relay itself;
+  - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
+
 ## Settings
 
 | Setting | Default | What |

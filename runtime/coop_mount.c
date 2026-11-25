@@ -230,7 +230,8 @@ int coop_mount_msg_bytes(void) { return (int)sizeof(MMount); }
 
 // What the game that runs an entry last stated (a copy's), and what this game read of its own (an owned one's).
 static MMount mt[EN_N];
-static uint8_t mt_have[EN_N], mt_sent_ride[EN_N];
+static uint8_t mt_have[EN_N], mt_sent_ride[EN_N], mt_fresh[EN_N];   // (mt_fresh: an owner new to this game states its ride once, coop_mount_forget)
+static _Atomic uint32_t n_forget_ride, n_fresh_sent;
 static uint64_t mt_ns[EN_N];
 // What a copy's pre-calc applies (phase 0 writes it under the sequence; pre-calc on the actor's thread).
 typedef struct {
@@ -475,7 +476,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     memset(&m, 0, sizeof m);
     uint32_t seat = 0, type = 0;
     uint64_t rides = mount_of_rider(rider_of(e->actor), &seat, &type);
-    if (!seated && !rides && !mt_sent_ride[i]) return;   // (an enemy that rides nothing and has said so: nothing to send)
+    if (!seated && !rides && !mt_sent_ride[i] && !mt_fresh[i]) return;   // (an enemy that rides nothing and has said so: nothing to send)
     m.key = key_of_id(e->id), m.id = e->id, m.epoch = e->epoch;
     int16_t ri = en_of_actor(rides);
     if (rides && ri >= 0 && en_tab[ri].used) m.ride = en_tab[ri].id, m.ride_seat = (uint8_t)seat, m.ride_type = (uint8_t)type;
@@ -527,6 +528,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
     if (mount) { void coop_an_mount_sent(uint32_t bytes); coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
     mt_sent_ride[i] = m.ride.a != 0;
+    if (mt_fresh[i]) mt_fresh[i] = 0, atomic_fetch_add(&n_fresh_sent, 1);
 }
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
 void coop_mount_take(En *e, int from) {
@@ -564,11 +566,29 @@ void coop_mount_take(En *e, int from) {
     x->m = m, x->ride_actor = ra, x->on = 1;
     atomic_store_explicit(&x->seq, s0 + 2, memory_order_release);
 }
-// An entry freed or changing owner: nothing of an earlier owner is kept.
+// An entry freed or changing owner: nothing of an earlier owner is kept, the cell's shown ride included, and the new
+// owner, if it is this game, states its ride once, riding or not: a copy shows an owner's ride only once that owner
+// says, and an owner that rides nothing says nothing otherwise. Before, a change of owner kept the cell's ride (the
+// cell was passed as -1), and a Stal Bokoblin taken back as a copy was seated on its horse by its first owner's
+// statement of 40 s before, its horse 47 m from where its new owner stood; the new owner rode nothing and never said
+// so, and the copy stayed on that horse to the end, its rock throws 119 m from its owner's (build/moves-b10-
+// Bokoblin_Bone_D in the step2-refusals worktree, p1bb1ff65a1e3a63d, game A's "seated ... as its owner's rides" with
+// no statement of that epoch). Counted: rides cleared at a change of owner, and the new owners' first statements.
+// (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
     void coop_an_forget(int i);   // coop_animal.c
-    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, coop_an_forget(i);
-    if (cell >= 0 && cell < EN_MAP_N) mc[cell].on = 0;
+    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, coop_an_forget(i);
+    if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
+        MCell *x = &mc[cell];
+        if (x->m.ride.a) atomic_fetch_add(&n_forget_ride, 1);
+        uint32_t s0 = atomic_load_explicit(&x->seq, memory_order_relaxed);
+        atomic_store_explicit(&x->seq, s0 + 1, memory_order_release);
+        x->on = 0, x->ride_actor = 0;
+        atomic_store_explicit(&x->seq, s0 + 2, memory_order_release);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 20)
+            rt_log("coop: mount: cell %d's shown ride let go at a change of owner (%u rides cleared so far, %u new owners' first statements sent)", cell, atomic_load(&n_forget_ride), atomic_load(&n_fresh_sent));
+    }
 }
 
 // This Link put off its horse when two mounts crossed (spec 4.6); from phase 0, which has a Cpu.
