@@ -1240,7 +1240,11 @@ becomes in another save is **open**.
     2026-11-24, it had been taken for the spawn distance). A record's members are made only while the tracked position
     is within the record's rec+0x14 (xz) of its point (main+0x5399d0 at 0x539b2c), each after the confirm step
     main+0x53c7f0 (x0 M; the record M+0x88 + [M+0x62]*0x98: name pointer +0, point +0x70/+0x80/+0x90; the member is
-    made only when M+8 is set after it, 0x538100) **read** (2026-11-24). Every
+    made only when M+8 is set after it, 0x538100) **read** (2026-11-24). Such a member never has a placement hash:
+    the executor calls the create main+0x599670 with no job (x5 0) and no job callback (x7 0), so main+0x59c870
+    builds a run-time job (slot 0xffffffff) that sets +0x88 to all ones and +0xa4 to -1, and the block's callback
+    main+0x59a9f0 (vtable main+0x3946c48) writes only +0x40..+0x78, +0xd0, +0xf8 and +0x98 flags. So
+    `coop_world.c coop_actor_placed` takes it as made at run time in every game **read** (2026-11-25). Every
     Sequence/AutoPlacementAnimal* module and the bird, fish, insect, material and enemy auto-placements hold the node
     **read** (the animal builder, 2026-11-23).
   - "Near" enemies are made somewhere, then warp next to their target by their own AI (QueryCalcAppearPos
