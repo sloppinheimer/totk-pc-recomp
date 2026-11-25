@@ -68,6 +68,37 @@ Per Sage:
   - So its stand-in is drawn in its riding pose at its owner's place, in the air beside nothing [inference].
   - The construct's own attacks are not shown [inference].
 
+## Read since: can an avatar be held as a puppet? (2026-11-25)
+
+**Not safely by the enemy copy path as it is.**
+
+- **A Sage registers itself with the player, by name.** Each Sage's own brain runs the node OneShotAddFollowPlayer
+  (calc main+0xd3438c, vtable main+0x37ce308; its name getter main+0x24f5fd4) [read].
+  - The node hands its actor to the follower manager's register function, main+0xd344a0.
+  - That function puts the actor in its Sage's slot by actor name: Npc_Tulin_Sage or Sage_Soul_Rito in slot 0,
+    Npc_Goron_Yunbo_Sage slot 1, Npc_Zora_Prince_Sage slot 2, Npc_Gerudo_Queen_Young slot 3, Npc_RaumiGolem_Sage
+    slot 4. The slots sit at +0x1c8 + 0x120 * slot, guarded by the mutex at +0x10e8 [read].
+  - The manager comes from the scene's component 0x16, `[[S+0x1e8]+0x58]+0xb0`, through its vtable lookup
+    [read: main+0xd3438c].
+- **One slot per Sage, and a second avatar is deleted.**
+  - When the slot already holds a live actor (not in state 7..11), the register function keeps one of the two. It
+    decides by whether each was made with the "DynamicGenerateSage" reason (main+0x2af54d4).
+  - It deletes the other by main+0x2ae6d8c -> main+0x63baa8, the actor delete request: deleting bit +0x28 bit 17,
+    vtable +0xe0 [read].
+- **What a copy of the other player's Tulin would do** [inference from the above]:
+  - In a game that has its own Tulin out, the copy registering would get one of the two deleted, possibly that
+    player's own Tulin.
+  - In a game without one, the copy would become that player's own follower in the manager.
+- **Why the enemy copy path does not prevent it.** A copy's AI is switched off only once its interrupt graph has
+  started, or after 30 frames (`coop_enemy.h` EnCell.warm). The Sage's brain can run its add-follower node before
+  then [inference].
+- **What would make it safe** (not built):
+  - Refuse OneShotAddFollowPlayer (main+0xd3438c) for an actor that is a copy, with the node's result left as it
+    leaves a failed call. That is a hook, so a hook-list change.
+  - Switch the copy's AI off from its first calc.
+  - The other lookups of these names are not all read. One was: main+0x1db319c, a target pass over the follower
+    list. It works on the manager's list, which a refused copy is not in [read].
+
 ## What to read next (Ghidra, no runs)
 
 1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an
