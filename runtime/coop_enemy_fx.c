@@ -871,7 +871,13 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
             act_copy[cell].serial = q.serial;
             if (r >= 0) {
                 memcpy(act_copy[cell].action, q.action, sizeof q.action);   // (kept here: the users are given this name)
-                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = q.frame + (uint32_t)(age / 16666667ull);
+                // (named at its owner's frame when it was told, not that plus its time on the way: a trigger at an
+                // action's frame 0 alone, the Stal Bokoblins' Roar_Blow_Allways on Act Wait 0..0, fires only for a
+                // record named at 0, and the copies named theirs at 1 to 5, the 6-frame look and the wire's delay,
+                // and made about a third of their owners' in build/act-stal and act2-stal. Its effects come that
+                // late, as its other slots' do.)
+                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = q.frame;
+                (void)age;
                 coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, act_copy[cell].frame, (uint64_t)(uint32_t)r);
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
                 char nm[48];
