@@ -253,7 +253,9 @@ static char my_fuse[3][32];
 // players tick's: handed over under fuse_pend_lk with a sequence number. The tick works on its own copy, so its clear
 // never wipes a fuse the hook has just written.
 static PlatMutex fuse_pend_lk = PLAT_MUTEX_INIT;
-static struct { char name[32]; int slot; uint32_t seq; } fuse_pend;
+static struct { char name[32]; int slot; uint32_t seq; int64_t at_us; } fuse_pend;   // (at_us: the world clock at the fuse)
+static _Atomic uint32_t n_fuse_death_held;   // (made objects' deaths not told as destroys: destroy_watch)
+static int fuse_take_on(void);   // (TOTK_COOP_FUSE_TAKE, below)
 // This game's own made objects now fused to this Link's gear as the attachment (fuse_tick): no longer listed, and
 // prop_fn does not take one as a made object again while it is that actor under that name.
 static struct { uint64_t actor; char name[48]; } fused_own[8];
@@ -924,7 +926,7 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
             if (strcmp(att, my_fuse[k])) {
                 if (att[0] && frame_step_world_us() > 10000000) {   // (a fuse in play, not the save's gear at a load)
                     plat_mutex_lock(&fuse_pend_lk);
-                    snprintf(fuse_pend.name, sizeof fuse_pend.name, "%s", att), fuse_pend.slot = k, fuse_pend.seq++;
+                    snprintf(fuse_pend.name, sizeof fuse_pend.name, "%s", att), fuse_pend.slot = k, fuse_pend.seq++, fuse_pend.at_us = frame_step_world_us();
                     plat_mutex_unlock(&fuse_pend_lk);
                 }
                 memcpy(my_fuse[k], att, 32);
@@ -4627,6 +4629,26 @@ static void destroy_watch(uint64_t me) {
         int ng = mdied_n;
         memcpy(gone, mdied, sizeof gone), mdied_n = 0;
         plat_mutex_unlock(&mdied_lk);
+        // A made object of the name this Link fused within the last second, within 6 m of it, is the Fuse's source.
+        // Whether the Fuse ends its source with a death is not read (ExecutePlayerOneTouchBond has no functions in
+        // Ghidra). If it does, a destroy notice would set the copy off in every other game (copy_set_off: a fused bomb
+        // flower's blast). It is held back here, and its listing's end takes the copy away (fuse_tick "my made ...
+        // went away"). A death that comes a frame before its weapon's create is not caught. Counted.
+        char fname[32] = "";
+        int64_t fat = 0;
+        float lp[3];
+        plat_mutex_lock(&fuse_pend_lk);
+        memcpy(fname, fuse_pend.name, sizeof fname), fat = fuse_pend.at_us;
+        plat_mutex_unlock(&fuse_pend_lk);
+        if (ng && fname[0] && fuse_take_on() && frame_step_world_us() - fat < 1000000 && coop_rd(me + COOP_ACTOR_POS, lp, 12))
+            for (int i = 0; i < ng; i++) {
+                const float *q = gone[i].pos;
+                if (strcmp(gone[i].name, fname) || (q[0] - lp[0]) * (q[0] - lp[0]) + (q[1] - lp[1]) * (q[1] - lp[1]) + (q[2] - lp[2]) * (q[2] - lp[2]) > 36) continue;
+                uint32_t n = atomic_fetch_add(&n_fuse_death_held, 1) + 1;
+                rt_log("coop: fuse: my made %s (number %u) died as this Link fused it: not told as a destroy, its listing's end takes the copies away (%u so far)",
+                       gone[i].name, gone[i].id, n);
+                gone[i--] = gone[--ng];
+            }
         if (ng) {
             uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
             uint16_t h[2] = {(uint16_t)ng, 3};
