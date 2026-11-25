@@ -36,11 +36,17 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 static int kind_of(const char *nm);
 int coop_mount_kind(const char *nm);   // coop_mount.c
 int coop_enemy_test_kind(const char *nm);
+// A weak point's actor name, whichever case its "p" has: a Talus's ore and Gohma's are WeakPoint
+// (Enemy_DungeonBoss_Goron_WeakPoint), Colgera's Weakpoint (Enemy_DungeonBoss_Rito_Weakpoint, _Up, _Down, _Spike) [read:
+// the pack list, docs/coop/boss-fights.md #4]. Tested with "WeakPoint" alone, Colgera's took the Enemy_DungeonBoss_
+// prefix in kind_of and each became an enemy of its own with its own owner, where a weak point is its boss's part:
+// spawn-synced and keyed by its relation to its boss (coop_enemy_rel.c), owned with it (en_part_of).
+int coop_weak_point_name(const char *nm) { return nm && (strstr(nm, "WeakPoint") || strstr(nm, "Weakpoint")); }
 int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind the test setting TOTK_COOP_EN_KINDS takes in by a
     // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
     if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
-    return kind_of(nm) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
+    return kind_of(nm) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
 }
 
 int coop_enemy_new(void) {
@@ -130,7 +136,7 @@ static int kind_of(const char *nm) {
     // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
     // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
     // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
-    if (strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
+    if (coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
         strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention") ||
         !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;

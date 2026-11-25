@@ -51,3 +51,17 @@ synced, which the code contradicts.
   `MiasmaSwarm_LastDungeon`, so each is one enemy run by one game. The swarm's other code already takes them by the prefix
   (`strncmp(e->name, "MiasmaSwarm", 11)`). The first one taken is logged once per name ("a story Gloom Spawn, taken as one
   enemy"). Built, not run. Each still exists only where its own story placed it (#1).
+- **#4, a boss's weak points and parts** (parts-hang, 2026-11-25), one design for every boss: a part is its boss's holder
+  child, Shooter reserve or WeakPointUser entry, keyed alike in every game by that relation (coop_enemy_rel.c
+  walk_holder, walk_shooter, walk_weakpoints, run for every enemy) and owned with its boss (coop_enemy.c en_part_of).
+  Read in the runs: Colgera's thorns (holder slots Head_, Abdomen_, Tail_Thorns) and its tornadoes and spread bullets
+  (Shooter reserves) were keyed so (survey-bossshots2), and so was Gohma's weak point (holder slot WeakPoint, moves-b14);
+  the rematch Colgera has no weak-point actors, its weak points are its own states (BrokenWeakPoint_Tail_Small).
+  - Built: one weak-point test for every place that names them, `coop_weak_point_name` (WeakPoint or Weakpoint). The
+    temple Colgera's `_Weakpoint` actors took the `Enemy_DungeonBoss_` prefix and became enemies of their own; they are
+    now parts as Gohma's are.
+  - Counted: a boss's part (or a boss) the spawn sync sends by its place because no relation keys it ("sent by its
+    place: no relation keys it to its boss"), so a temple play names any part linked some other way.
+  - Not done: the Seized Construct's devices, which are Zonai devices of the device sync, not enemy parts, and showed
+    no relation in its spawn run (survey-boss1 zonaiboss-spawn); Yunobo's leg breaks on Gohma, which are not actors.
+  Built, not run.
