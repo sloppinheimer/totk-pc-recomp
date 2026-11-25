@@ -2890,14 +2890,17 @@ static uint64_t cct_k(uint64_t actor);
 // TOTK_COOP_EN_TAKE_RESUME), and the new owner gives its controller that gravity before its first calc. Counted: given,
 // already the same, not known (no character controller of the listed kind, or none stated).
 // No enemy graph is known to need it: no family's graphs hold OneShotPhysicsCctSetGravity, and the only gravity node is
-// the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale in their smash module, an Execute node that the new
-// owner's restarted scheduler runs again itself [read: research enemy/gaps/R19-data/nodes_all_families.tsv]; every
-// controller gravity logged is 0 -29 0 or 0 -19.72 0 (the resume lines of the tours). It was built for the Queen Gibdo's fall
-// (build/moves-b14-Gerudo_Underground in the step2-refusals worktree), which this did not cause: she has a controller
-// of the one listed class and gravity -29, her family (F23) has no gravity node, and her fall began at frame 0 of
-// SandstormAttack_Quick, the verb 148 (SpecialAttack01) the move tour forced in the take-over's frame, a move her old
-// owner never ran; after it every move of hers fell through the floor, as if what that move turns off stayed off
-// [seen]. Kept for the counts: a "given" in a play names a case. TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
+// the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale in their smash module [read: research
+// enemy/gaps/R19-data/nodes_all_families.tsv], an Execute node, which the new owner's own AI may run again (a guess:
+// the scheduler is not restarted mid-interrupt, see the take-over's restart below); every controller gravity logged
+// is 0 -29 0 or 0 -19.72 0 (the tours' resume lines, other enemies). It was built for the Queen Gibdo's fall
+// (build/moves-b14-Gerudo_Underground in the step2-refusals worktree), whose cause is not her gravity: her controller
+// fell at about 29 m/s^2 (her own records, 0.008 m more each frame) with no floor under it, and her family (F23) has no
+// gravity node. Her fall began at frame 0 of SandstormAttack_Quick, the verb 148 (SpecialAttack01) the move tour forced
+// in the take-over's frame, a move her old owner never ran, so the take-over and the move are not told apart; after
+// it every move of hers fell. Her controller set's byte +0x189 read 0x30 on each of game A's lines after it and 0x64,
+// 0x70 or 0x74 on every other line of hers in both games (bit 14 of Ctl+0x188 clear only there) [seen]; its writer
+// is not read. Kept for the counts: a "given" in a play names a case. TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
 static _Atomic uint32_t n_grav_set, n_grav_same, n_grav_unknown;
 static int grav_carry_on(void) {
     static int on = -1;
