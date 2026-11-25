@@ -220,7 +220,17 @@ void coop_an_second(void) {
         if (a || b || c || d || o)
             rt_log("coop: an: catch: %u of a copy here (%u told its owner), %u of this game's own animals (its death goes as any), %u ended here at another game's word, %u words late (not run here now)", a, b, o, c, d);
         uint32_t tr = atomic_exchange(&n_terror, 0), tn = atomic_exchange(&n_terror_noem, 0);
-        if (tr || tn) rt_log("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter)", tr, tn);
+        int at_other = 0, at_me = 0;   // (the animals this game runs whose target slot names a player: its stand-in, or this Link)
+        {
+            uint64_t me = coop_ctr_me();
+            uint8_t mine = (uint8_t)(1 + coop_net_id());
+            for (int i = 0; i < EN_N; i++) {
+                const En *e = &en_tab[i];
+                if (!e->used || e->owner != me || !en_kind_animal(e->kind) || !e->cur.tgt || e->cur.tgt == 0xff) continue;
+                if (e->cur.tgt == mine) at_me++; else at_other++;
+            }
+        }
+        if (tr || tn || at_other) rt_log("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter); animals run here targeting another player's stand-in now %d, this game's Link %d", tr, tn, at_other, at_me);
         uint32_t hl = atomic_exchange(&n_horse_left, 0);
         if (hl) rt_log("coop: an: left: %u horses the owned-horse manager removed here (a stable's register-and-leave, a put-away), ended in every game", hl);
         int coop_an_small_on(void);   // coop_mount.c
@@ -412,11 +422,13 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
 // did not flee the other player walking up). So in phase 0, each other player's stand-in here gives off terror as Link
 // does, level 1 (as the constant emitters, main+0x1c98b78), every other frame; a wolf in this game then turns on the
 // stand-in, its copy in that player's game plays the attack, and the blow lands there as a copy's armed blows do.
-// OFF by default (TOTK_COOP_AN_STANDIN_TERROR=1 on): the call on a stand-in's emitter has not been run. Counted.
+// On by default since 2026-11-25 (TOTK_COOP_AN_STANDIN_TERROR=0 off): the wolf place's run of that day
+// (build/survey-terror in this worktree, both games 59.8 and 59.9 fps) gave off 30 a second in each game with no crash
+// and no stand-in without an emitter. Counted, with the animals this game runs whose target names another player.
 
 void coop_an_standin_terror(Cpu *c) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_STANDIN_TERROR"); on = v && *v == '1'; }
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_STANDIN_TERROR"); on = !(v && *v == '0'); }
     if (!on || !coop_mounts_on() || (coop_sess_frame_no() & 1)) return;
     uint64_t coop_player_standin(int net_id);   // coop_players.c
     int me = coop_net_id();
