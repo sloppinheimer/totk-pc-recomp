@@ -1285,7 +1285,9 @@ static int rag_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     }
     return 1;
 }
-// From en_copy_hook at main+0x254d10's entry (x0 the XLink component, its actor at +0x70). 1: refused, a copy's.
+// From en_copy_hook at main+0x254d10's entry: x0 is the XLink component's RagdollReaction part (its slot masks at
+// +0x34 and +0x38, its records at +0x48), its actor at +0x70 (main+0x254d10 reads +0x70's +0x228, the actor's component
+// table) [read]. The part returns nothing. 1: refused, a copy's.
 int en_rag_hook(Cpu *c) {
     if (!rag_on() || !fx_on()) return 0;
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
