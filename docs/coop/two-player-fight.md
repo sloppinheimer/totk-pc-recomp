@@ -257,3 +257,25 @@ stand-in's actor is placed on the seat bone of this game's copy of the mount eac
 step and body_matrix: coop_mount_seat). two_choose reads the stand-in actor's own place, so it takes the seat, not the
 horse. A stand-in has no life component, so it reads alive mounted or not. **read**. That an enemy fights a mounted
 stand-in is not **seen**: the camp script has no ride.
+
+## 10. The struck flinch (coverage2, 2026-11-25, built, not run)
+
+- **The reaction is the owner's own already.** A blow of the other player's on a copy goes to the owner whole
+  (`coop_enemy_hit.c` "Blows whole", TOTK_COOP_EN_BLOW), and the owner adds it to its own enemy's hit list. Its own
+  calculator and reaction selector then take it: damage, weak point, flinch and knock-back, both attacker handles naming
+  the striker's stand-in. The flinch is the game's own automatic hit reaction (work-log.md "The whole blows' flinches are
+  the game's own") **read**; the Hinox play's blows were added and took their life in the owner's game **seen**. So
+  section 6's "the struck flinch and knock-back" needs no hand-over for the reaction itself.
+- **What was missing: the turn.** A game alone turns a struck enemy on its attacker. With one owner and two targets the
+  choice went by nearness, and the adopter refused the game's own switch to the striker, so only the struck hand-over
+  (an offer to the striker's game while the owner's Link is past 15 m) made it turn, by an owner change. **read**
+- **Built** (TOTK_COOP_EN_TWO_STRUCK, on): the freshest blow of either player wins the choice (two_choose), each blow
+  weighed once, held 3 s like any choice, then nearness again. The other player's blow is the owner's `hit_by` (set
+  when its forwarded blow lands). This game's own Link's blow on an enemy run here is noted by the contact filter
+  (`coop_contact.c`, the kept contacts whose attacker is this Link, one blow per attack id;
+  `coop_enemy_copy.c` coop_enemy_two_own_blow). So the enemy turns back to this game's Link when it strikes, as well
+  as to the other player. While the enemy's slot 0 names its striker here, the struck hand-over offer is held back;
+  an animal's struck offer stays (an animal notices only its own game's Link). Counted on the 5 s line ("two:
+  struck": turned to the other player, turned back to this game's Link, offers held), read by the session table.
+- **Not done:** the knock-back's direction from the stand-in's place (R40's second suspect) is unchanged. Whether
+  the turn reads well is for the tester's play.

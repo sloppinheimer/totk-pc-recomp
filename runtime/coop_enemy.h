@@ -117,7 +117,8 @@ typedef struct {
     uint64_t own_drop; uint32_t own_drop_id, own_drop_frame, own_ask_frame;   // (own_drop_id: its actor's id, +0x10, so another actor made at that address is not taken for it)   // (own_ask_frame: the slot check's first ask since that drop)   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
     _Atomic uint64_t pick_actor; _Atomic uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
-    _Atomic uint8_t two_choice; uint64_t two_since_ns; uint32_t two_try_frame, two_note_frame;   // the player (1 + net id) the owner chose for slot 0, since when, and the frames of the last write of the choice and of the last notice by the other player (coop_enemy_copy.c "One owner, two targets"; cleared at every bind)
+    _Atomic uint8_t two_choice; uint64_t two_since_ns, two_struck_ns; uint32_t two_try_frame, two_note_frame;
+    _Atomic uint64_t two_own_ns; _Atomic uint32_t two_own_aid;   // this game's Link's last blow on it while run here, and its attack id (coop_contact.c, coop_enemy_two_own_blow)   // the player (1 + net id) the owner chose for slot 0, since when, and the frames of the last write of the choice and of the last notice by the other player (coop_enemy_copy.c "One owner, two targets"; cleared at every bind; two_struck_ns the last blow, of either player, it weighed)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
     uint8_t show_hsm, show_hsm_on;   // its owner's head-shot mask (Life+0x114a) and whether it was stated (coop_enemy_hit.c, weak points)

@@ -281,6 +281,14 @@ static void contacts_filter(uint64_t dc) {
                     if (atomic_fetch_add(&said_k, 1) < 40) rt_log("coop: contact on the copy of %s kept: attacker %s (%s), striking object %s", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",
                                                                   ct_is_link(by) == 1 ? "this Link" : by ? "not this Link" : "none", w ? coop_actor_name(w, wn, sizeof wn) : "-");
                 }
+                // (this game's Link's blow on an enemy run here: noted for the two-player fight's struck turn,
+                // coop_enemy_copy.c two_choose, so the freshest blow of either player wins its choice)
+                if (!victim_copy && ct_is_link(by) == 1) {
+                    void coop_enemy_two_own_blow(uint64_t actor, uint32_t aid);
+                    uint32_t aid = 0;
+                    coop_rd(e + 0x38, &aid, 4);
+                    coop_enemy_two_own_blow(a, aid);
+                }
                 if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (void *)(uintptr_t)e, CONTACT_SZ);
                 keep++;
             }
