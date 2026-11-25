@@ -2309,6 +2309,12 @@ static const BkKey bk_keys[] = {
     // copy's AI never sets it, so a take-over in flight restarted its AI with the copy's False and it stood on air in
     // its ground wait, the tester's play of 2026-11-22: survey builder's take-over-mode note, research R59 a T key)
     {"Enemy_Drake", "IsFlying", BBT_BOOL},
+    // (a Like Like's confusion: its users' property trigger IsConfusePresentation (the key Confusion, both users) reads
+    // this actor-blackboard bool [read: the ELink and SLink users' property tables], which only its AI sets (the
+    // ControlConfusePresentaition module's ExecuteBlackboardSetBool while it is confused [read: its graph]); a copy runs
+    // no AI, so Confusion came 4 by the owner and 0 on the copy at each of the three Like Like places of survey-builder's
+    // move tour, build/moves-b7-LikeLike*, over the seconds one game ran it and the other showed it)
+    {"Enemy_LikeLike", "IsConfusePresentation", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
