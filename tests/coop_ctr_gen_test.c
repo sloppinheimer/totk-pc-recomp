@@ -3,7 +3,8 @@
 //  1. a player that starts its streams again (a greater generation) has this game's start again too: its message 0 is
 //     handed on, the readers hear it leave and come back, and a packet of its old generation is dropped;
 //  2. a player this game lets go of (6 s silent) and hears again under its old generation has its packets dropped
-//     until it goes by this game's greater one, and this game's packets to it carry that one.
+//     until it goes by this game's greater one, and this game's packets to it carry that one;
+//  3. a new incarnation on that id is taken at its own generation: its first packets are handed on, not dropped.
 // Build and run (MSYS2 UCRT64 clang): clang -std=gnu11 -I runtime tests/coop_ctr_gen_test.c -o build/coop_ctr_gen_test.exe
 #include <stdarg.h>
 #include <stdint.h>
@@ -48,7 +49,7 @@ int coop_net_ctr_take(void *out, int max, int *from) {
 }
 
 // ---- player 2's packets --------------------------------------------------------------------------------------------
-static const uint64_t INC2 = 0x2222222222222222ull;
+static uint64_t INC2 = 0x2222222222222222ull;
 static void from2(int type, int reliable, uint16_t seq, uint16_t gen, uint32_t body) {
     CtrHdr h;
     memset(&h, 0, sizeof h);
@@ -82,6 +83,7 @@ int main(void) {
     int n = drain(b, 256);
     CHECK(n == 70 && b[69] == 1069, "player 2's 70 messages handed on (%d)", n);
     events_of(-1);
+    t_ns += 3000000000ull;   // (past the 2 s in which two new games meet at the greater generation: a start again comes after 6 s of silence)
     // 1. Player 2 starts its streams again (generation 2): message 0, then a straggler of generation 1, then message 1.
     from2(201, 1, 0, 2, 5000);
     from2(200, 1, 70, 1, 1070);
@@ -108,6 +110,15 @@ int main(void) {
     n = drain(b, 256);
     CHECK(n == 1 && b[0] == 7000, "its message 0 of generation 3 is handed on (%d)", n);
     CHECK(stat_restart == 1, "no start again of this game's for its own let-go (%u)", stat_restart);
+    // 3. Another game joins on id 2 (a new incarnation), its generation 1 against this id's 3.
+    INC2 = 0x3333333333333333ull;
+    uint32_t stale0 = stat_stale;
+    from2(203, 1, 0, 1, 9000);
+    from2(203, 1, 1, 1, 9001);
+    tick();
+    n = drain(b, 256);
+    CHECK(n == 2 && b[0] == 9000 && b[1] == 9001 && stat_stale == stale0, "a new player's first messages at generation 1 are handed on (%d, %u dropped)", n, stat_stale - stale0);
+    CHECK(last_out_gen() == 1 && stat_restart == 1, "this game's packets to it carry its generation 1 (%u), no start again (%u)", last_out_gen(), stat_restart);
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

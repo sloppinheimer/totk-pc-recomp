@@ -1735,10 +1735,19 @@ void coop_enemy_net(void) {
     STAGE(2);
     uint64_t now = en_now(), me = coop_ctr_me();
     int my_id = coop_net_id(), any = 0, bad = 0;
-    {   // (join and leave events: read from the peers' state below; the queue is only emptied)
+    {   // (join and leave events: read from the peers' state below, by incarnation and presence. One kind is not seen
+        // there: a player whose streams started again (coop_ctr.c "Streams started again") stays here under the same
+        // incarnation, while its game let this one go and now states everything it runs again; what was in flight both
+        // ways is lost. Its "left" event with its incarnation unchanged and still here: everything run here is stated
+        // to it again, as at a join (burst). Counted.)
         uint64_t inc;
         int id, joined;
-        while (coop_msg_peer_event(COOP_MSG_ENEMY, &inc, &id, &joined)) { }
+        static uint32_t n_restated;
+        while (coop_msg_peer_event(COOP_MSG_ENEMY, &inc, &id, &joined))
+            if (!joined && id >= 1 && id <= COOP_MAX_PLAYERS && inc && peer[id].inc == inc && peer[id].ready && coop_net_live(id) && coop_ctr_incarnation(id) == inc) {
+                peer[id].burst_owed = 1, peer[id].sync_end = 0, n_restated++;
+                rt_log("coop: en: player %d's streams started again: everything run here is stated to it again (%u times so far)", id, n_restated);
+            }
     }
     STAGE(3);
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
