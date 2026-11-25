@@ -2017,9 +2017,13 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
 // back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
 // (mat_stalnox): its Mt_Eye and its slot Eye. TOTK_COOP_EN_STAL_HEAD=0 leaves it out.
-static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+static int stal_head_on(void) {   // (TOTK_COOP_EN_STAL_HEAD=0: off)
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
+    return on;
+}
+static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+    int on = stal_head_on();
     const char *const *kind = on && (m->show_mat & 0x80) ? mat_kind(name) : NULL;
     if (kind != mat_stal && kind != mat_stalnox) return;
     // (a Stal's head in its holder slot BoneHead, a Stalnox's eye in its slot Eye: mat_stalnox)
@@ -2061,8 +2065,22 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         blk[0x48] = 7;
         *t = fr;
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
-        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
-               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
+        // (refused: which step. The wake finds the slot's first entry whose own test, its vtable +0x10, takes it as asleep
+        // (main+0x1b1171c), then asks that entry to wake, its vtable +0x18 [read]. Game A refused one head 677 times in
+        // build/moves-b10-Bokoblin_Bone_D, a line each, with neither step named)
+        static _Atomic uint32_t n_ref, n_ref_none;
+        const char *why = "woken";
+        uint32_t sm = 0;
+        if (!r) {
+            uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + 0x1b1171c, holder, (uint64_t)(uintptr_t)&kp, 0, 0);
+            coop_rd(head + 0x28, &sm, 4);
+            why = ent ? "refused by the slot's entry's wake (its +0x18)" : "refused: no entry of the slot takes itself as asleep (their +0x10)";
+            if (!ent) atomic_fetch_add(&n_ref_none, 1);
+        }
+        uint32_t nr = r ? 0 : atomic_fetch_add(&n_ref, 1);
+        if (r || nr < 10 || !((nr + 1) % 100))
+            rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x, state %d, sleep reasons %03x): %s (refusals %u, %u of them no sleeping entry)", name,
+                   (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, (int)st, sm & 0x7ff, why, r ? atomic_load(&n_ref) : nr + 1, atomic_load(&n_ref_none));
     } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
         *sd |= 4;
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
@@ -2160,6 +2178,26 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     static uint32_t tried[4096];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
+    {   // A Stal's head or a Stalnox's eye follows its body's statement alone (stal_head_follow): while the body here is a
+        // copy whose owner shows the head off, the head is left awake, whatever its own entry's owner states. The two
+        // rules fought when the head's entry was run by the game that did not run its body: stal_head_follow woke the
+        // copy head, this put it back to sleep a frame later because the other game's head slept, 64 wakes of one head in
+        // game B (build/moves-b10-Bokoblin_Bone_D, the Stal and its horse changing owner 159 and 148 times).
+        uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+        char kn[32] = "";
+        uint64_t body = coop_enemy_rel_holder_parent(actor, kn, sizeof kn);
+        EnCell *bm = body && (!strcmp(kn, "BoneHead") || !strcmp(kn, "Eye")) ? en_cell_of(body) : NULL;
+        char bn[48];
+        // (only while stal_head_follow follows that body: its setting on and its kind one it follows, mat_stal or mat_stalnox)
+        const char *const *bk = bm && stal_head_on() ? mat_kind(coop_actor_name(body, bn, sizeof bn)) : NULL;
+        if (bm && (bk == mat_stal || bk == mat_stalnox) && atomic_load(&bm->state) == EM_COPY && (bm->show_mat & 0x81) == 0x80) {
+            static _Atomic uint32_t n_left;
+            uint32_t nl = atomic_fetch_add(&n_left, 1);
+            if (nl < 10 || !((nl + 1) % 100)) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps, but its body %llx shows its %s off: left awake (%u so far)", name, (unsigned long long)actor, (unsigned long long)body, kn, nl + 1);
+            *t = fr;
+            return;
+        }
+    }
     *t = fr;
     int coop_enemy_rel_reserve(uint64_t child);   // coop_enemy_rel.c
     int why = coop_enemy_rel_reserve(actor) ? 5 : 0;

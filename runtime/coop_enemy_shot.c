@@ -294,6 +294,7 @@ static uint32_t cnt_out_frame[EN_MAP_N];
 static void watch_add(uint64_t r, uint32_t key, int copy);
 static int block_here(const Shot *h, uint8_t *q, int *co_out);   // (below: the owner's request block rebuilt here)
 static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy);
+static void bf_add(uint64_t proj, uint64_t shooter, int copy, const char *bone);   // ("A held shot's bone follow", below)
 // An enemy's equipment: what slot k holds, and what is fused to it (the link at +0xb0 of the weapon's [comps+0x208]).
 static uint64_t held_of(uint64_t enemy, int k, int fused) {
     uint64_t eu = coop_rd_ptr(en_comps(enemy) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -872,6 +873,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     rt_dispatch(c);
     deep = 0;
     if (off != FN_SHOOT) tgt = tgt_who(rec_target(r));
+    if (off != FN_SHOOT && (c->x[0] & 1) && h && h->bone[0]) bf_add(rec_proj(r), coop_rd_ptr(s + 0x18), 0, h->bone);   // ("A held shot's bone follow")
     {
         static _Atomic int said;
         float rv[12] = {0};
@@ -1087,6 +1089,52 @@ static void jw_phase0(void) {
 }
 
 static void aim_owner_scan(void);   // ("A held shot's aim", below)
+// ---- A held shot's bone follow, for the record (parts-hang, 2026-11-25; the King Gleeok's beams at the root) -------------
+// A prepare with a track bone wakes its projectile at the shooter's root (main+0x1bf9af8: the place is the shooter's +0x2b4
+// when the block names a bone) [read]. The projectile's own Shootable state change binds its follower B ([proj+0x228]+0x18)
+// to the shooter's bone: main+0x1d30aa8, from the state's enter, links B+0x70 to the shooter, copies the bone name to
+// B+0x88, sets B+0x38 to -1 and its offset at B+0x40, only while the component's shooter link holds and B+0x70 is not
+// linked yet [read: a reader's Ghidra pass]. In the copy's game the Gleeok's small beams stayed at the root for every
+// pulse while the owner's went to the head within 3 frames (moves-gleeok4). Whether the copy's bind is skipped, or made and
+// then follows a stale pose, is not read: so each game records, 4 frames after each prepare with a bone, its projectile's
+// B+0x70 (whom it is linked to), B+0x38 and its distance from its shooter's root, owner and copy alike (counted).
+#define BF_N 32
+static struct { _Atomic uint64_t proj; uint64_t shooter; uint32_t frame; uint8_t copy; char bone[24]; } bfq[BF_N];
+static _Atomic uint32_t n_bf[2][3];   // [owner, copy][linked to its shooter, to another, not linked]
+static void bf_add(uint64_t proj, uint64_t shooter, int copy, const char *bone) {
+    if (!proj || !shooter) return;
+    for (int i = 0; i < BF_N; i++) {
+        uint64_t z = 0;
+        if (!atomic_compare_exchange_strong(&bfq[i].proj, &z, 1)) continue;
+        bfq[i].shooter = shooter, bfq[i].frame = coop_sess_frame_no(), bfq[i].copy = (uint8_t)copy;
+        snprintf(bfq[i].bone, sizeof bfq[i].bone, "%s", bone);
+        atomic_store(&bfq[i].proj, proj);
+        return;
+    }
+}
+static void bf_phase0(void) {
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0; i < BF_N; i++) {
+        uint64_t p = atomic_load(&bfq[i].proj);
+        if (p < 2 || fr - bfq[i].frame < 4) continue;
+        uint64_t b = coop_rd_ptr(en_comps(p) + 0x18), ref = b ? coop_rd_ptr(b + 0x70) : 0, to = ref > 0x10000 ? coop_rd_ptr(ref + 0x40) : 0;
+        int32_t bi = 0, st = 0;
+        float pp[3] = {0}, sp[3] = {0};
+        if (b) coop_rd(b + 0x38, &bi, 4);
+        coop_rd(p + COOP_ACTOR_STATE, &st, 4), coop_rd(p + COOP_ACTOR_POS, pp, 12), coop_rd(bfq[i].shooter + COOP_ACTOR_POS, sp, 12);
+        float d = sqrtf((pp[0] - sp[0]) * (pp[0] - sp[0]) + (pp[1] - sp[1]) * (pp[1] - sp[1]) + (pp[2] - sp[2]) * (pp[2] - sp[2]));
+        int w = !to ? 2 : to == bfq[i].shooter ? 0 : 1, cp = bfq[i].copy;
+        uint32_t n = atomic_fetch_add(&n_bf[cp][w], 1);
+        static _Atomic int said;
+        char pn[40];
+        if (atomic_fetch_add(&said, 1) < 40 || !((n + 1) % 200))
+            rt_log("coop: en: shot: bone follow: %s %s %llx (bone %s), 4 frames after its prepare: its follower %llx %s, bone index %d, state %d, %.2f m from its shooter's root (%s: %u to its shooter, %u to another, %u not linked)",
+                   cp ? "the copy's" : "the owner's", coop_actor_name(p, pn, sizeof pn), (unsigned long long)p, bfq[i].bone[0] ? bfq[i].bone : "-", (unsigned long long)b,
+                   w == 0 ? "linked to its shooter" : w == 1 ? "linked to another actor" : "not linked", (int)bi, (int)st, d, cp ? "copies" : "owners",
+                   atomic_load(&n_bf[cp][0]), atomic_load(&n_bf[cp][1]), atomic_load(&n_bf[cp][2]));
+        atomic_store(&bfq[i].proj, 0);
+    }
+}
 // A shot captured here, stated to every other game: its request block with its runs of zeros squeezed (phase 0).
 static void shot_state(Shot *h, Enid id, const char *name) {
     static MShot ms;
@@ -1199,7 +1247,8 @@ void en_shot_phase0(void) {
     watch_phase0();
     jw_phase0();
     aim_owner_scan();
-    cnt_owner_scan();   // (its held shots' aims to its copies: "A held shot's aim" below; under the enemy lock already)
+    cnt_owner_scan();
+    bf_phase0();   // (its held shots' aims to its copies: "A held shot's aim" below; under the enemy lock already)
     for (int i = 0; i < SHOT_N; i++) {
         Shot *h = &shots[i];
         if (atomic_load(&h->state) == 3 && h->id.b == EN_DRAGON_B) {   // (a dragon's, due on this game's dragon: en_shot_dragon_replay)
@@ -1503,6 +1552,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (h->sub) atomic_fetch_add(&n_sub_done, 1);
                 if (h->kind == 2) watch_add(r, h->key, 1), jw_add(actor, r, h->key, h->idx, 1);
                 if (h->kind == 1 && (ret & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
+                if (h->kind == 1 && (ret & 1) && h->bone[0]) bf_add(rec_proj(r), coop_rd_ptr(s + 0x18), 1, h->bone);   // ("A held shot's bone follow")
                 atomic_fetch_add(&n_done, 1);
             } else atomic_fetch_add(&n_miss, 1);
             if (r && atomic_load(&n_done) <= 16) {

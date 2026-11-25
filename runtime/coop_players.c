@@ -2687,6 +2687,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 static struct { uint64_t actor; uint32_t key, id; int seen, moved, born, made, touched, near_me, said, loot, said_why; float last[3]; char name[48]; } props[PROPS_N];
 static struct { uint64_t actor; int until; } driven[64];   // actors this game forces to another's report
 static int prop_tick;
+static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
 // Keys another game moves that this game does not update (an object at rest runs no per-actor calc, so it is not in
 // the live list: only about 70 actors were, none of the placed ones around the Link, 2026-11-05). Those are shown
 // as a copy instead; this game's own one stays where it was, so the object can show twice.
@@ -3289,7 +3290,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
                           : !strncmp(nm, "LightningStrike", 15) && coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync"
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
-                          : coop_ent_is(a) ? "the device sync's" : NULL;
+                          : coop_ent_is(a) ? "the device sync's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
     }
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;   // an arrow's fused material
@@ -4027,6 +4028,99 @@ static _Atomic uint32_t n_target_told, n_target_near;   // (Korok balloons and t
 // the Korok's count of them holds.
 #define TARGET_NEAR_M 8.0f
 typedef struct { const char *name; float p[3], best; uint64_t actor; } TargetNear;
+// ---- A tree's cut (the lead, 2026-11-25: "a tree one player cuts should fall or show as a stump in both games") ---------
+// A placed tree cut down goes (state 7 to 11), and its own lumber action makes its pieces in its place: a stump and a
+// trunk named after it (Obj_TreeBroadleaf_A_L_Stump, _Trunk; the actions "TrunkReplaceActor", "ExecuteLumneredTrunkReplace"
+// [read: their names only]). The destroy notice carried the tree alone, and the other game took its life (destroy_apply):
+// that left it standing, uncut (build/moves-b12-Giant_Bone_Night: game B "set off here too (life taken)" for tree
+// 31ecb4b9, no stump or trunk made in B), and a tree it did not find by its key stayed whole there ("not here" for
+// 56ed57f1 with both Links 12 to 20 m off). So the game where the tree went waits up to a second for its pieces at its
+// place, and tells the tree (COOP_OBJ_CUT) with its pieces after it (COOP_OBJ_CUTPIECE, each its name, place and
+// rotation). The other game finds its tree by its key, or else the live one of that name nearest the place within 2 m,
+// deletes it and makes the same pieces there by name; each falls or stands by its own physics. A tree this game cut
+// already (gone here) makes nothing. The pieces made so are kept out of the object mirror (prop_fn), as each game's
+// own trees are. Counted: cuts told, applied, made pieces, not found.
+#define CUTQ_N 8
+static struct { CoopObj tree; int tick; uint64_t old[4]; int n_old; } cutq[CUTQ_N];   // (old: its name's pieces there before it went)
+static int cutq_n;
+// (trees deleted here by a cut notice: their pieces are made, each name once, near the tree's place; valid 0 an empty
+// entry, so no key matches one before any cut)
+static struct { uint32_t key; int tick; uint8_t valid, made; char name[48]; float pos[3]; } cut_ok[16];
+static uint64_t cut_made[32];                           // (the pieces made here: not this game's made objects)
+static _Atomic uint32_t n_cut_told, n_cut_pieces_told, n_cut_applied, n_cut_near, n_cut_missing, n_cut_pieces_made, n_cut_pieces_failed;
+static int tree_whole(const char *nm) { return !strncmp(nm, "Obj_Tree", 8) && !strstr(nm, "_Stump") && !strstr(nm, "_Trunk"); }
+static int cut_piece_made(uint64_t a) { for (int i = 0; i < 32; i++) if (a && cut_made[i] == a) return 1; return 0; }
+static void m33_to_q(const float m[9], float q[4]) {   // (rows: m[0..2] the first; read back by q_to_m33, the same layout)
+    float t = m[0] + m[4] + m[8];
+    if (t > 0) { float s = sqrtf(t + 1.0f) * 2; q[3] = 0.25f * s, q[0] = (m[7] - m[5]) / s, q[1] = (m[2] - m[6]) / s, q[2] = (m[3] - m[1]) / s; }
+    else if (m[0] > m[4] && m[0] > m[8]) { float s = sqrtf(1.0f + m[0] - m[4] - m[8]) * 2; q[3] = (m[7] - m[5]) / s, q[0] = 0.25f * s, q[1] = (m[1] + m[3]) / s, q[2] = (m[2] + m[6]) / s; }
+    else if (m[4] > m[8]) { float s = sqrtf(1.0f + m[4] - m[0] - m[8]) * 2; q[3] = (m[2] - m[6]) / s, q[0] = (m[1] + m[3]) / s, q[1] = 0.25f * s, q[2] = (m[5] + m[7]) / s; }
+    else { float s = sqrtf(1.0f + m[8] - m[0] - m[4]) * 2; q[3] = (m[3] - m[1]) / s, q[0] = (m[2] + m[6]) / s, q[1] = (m[5] + m[7]) / s, q[2] = 0.25f * s; }
+}
+static void q_to_m33(const float q[4], float m[9]) {
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    m[0] = 1 - 2 * (y * y + z * z), m[1] = 2 * (x * y - z * w), m[2] = 2 * (x * z + y * w);
+    m[3] = 2 * (x * y + z * w), m[4] = 1 - 2 * (x * x + z * z), m[5] = 2 * (y * z - x * w);
+    m[6] = 2 * (x * z - y * w), m[7] = 2 * (y * z + x * w), m[8] = 1 - 2 * (x * x + y * y);
+}
+typedef struct { char pre[48]; float p[3]; CoopObj got[3]; uint64_t act[3]; int n; const uint64_t *old; int n_old; } CutFind;
+static void cut_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {   // (the tree's pieces at its place, within 3 m)
+    CutFind *f = arg;
+    float q[3];
+    int32_t st = 0;
+    (void)key;
+    size_t pl = strlen(f->pre);
+    if (f->n >= 3 || strncmp(nm, f->pre, pl) || nm[pl] != '_' || !coop_rd(a + COOP_ACTOR_POS, q, 12) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
+    for (int i = 0; i < f->n_old; i++) if (f->old[i] == a) return;   // (there before this cut began: an older cut's stump)
+    if (strcmp(nm + pl, "_Stump") && strcmp(nm + pl, "_Trunk")) return;   // (its two pieces only)
+    if ((q[0] - f->p[0]) * (q[0] - f->p[0]) + (q[1] - f->p[1]) * (q[1] - f->p[1]) + (q[2] - f->p[2]) * (q[2] - f->p[2]) > 9.0f) return;
+    for (int i = 0; i < f->n; i++) if (!strcmp(f->got[i].name, nm)) return;   // (one of each name: an Aligned trunk an enemy pulls is not the cut's)
+    if (strstr(nm, "_Aligned")) return;
+    f->act[f->n] = a;
+    CoopObj *o = &f->got[f->n++];
+    memset(o, 0, sizeof *o);
+    snprintf(o->name, sizeof o->name, "%s", nm);
+    memcpy(o->pos, q, 12);
+    float m[9];
+    if (coop_rd(a + COOP_ACTOR_ROT, m, 36)) m33_to_q(m, o->q);
+    else o->q[3] = 1;
+    o->flags = COOP_OBJ_CUTPIECE;
+}
+#define CUTMK_N 6
+static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames; char name[48]; } cutmk[CUTMK_N];
+static void cut_make(Cpu *c, const CoopObj *o) {
+    int k = -1;
+    for (int i = 0; i < CUTMK_N && k < 0; i++) if (!cutmk[i].state) k = i;
+    float m[9];
+    q_to_m33(o->q, m);
+    if (k < 0 || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) { atomic_fetch_add(&n_cut_pieces_failed, 1); return; }
+    memset(&cutmk[k], 0, sizeof cutmk[k]);
+    if (!coop_request_create(c, o->name, o->pos, m, cutmk[k].handle)) { atomic_fetch_add(&n_cut_pieces_failed, 1); return; }
+    cutmk[k].state = 1;
+    snprintf(cutmk[k].name, sizeof cutmk[k].name, "%s", o->name);
+}
+static void cut_tick(Cpu *c) {   // (the pieces' creates: claimed when made, released when not made in 3 s)
+    for (int k = 0; k < CUTMK_N; k++) {
+        if (cutmk[k].state != 1) continue;
+        int st = coop_handle_status(cutmk[k].handle);
+        if (st == 3) {
+            uint64_t ref = 0, a = coop_claim(c, cutmk[k].handle, cutmk[k].link, &ref);
+            static int at;
+            if (a) cut_made[at++ % 32] = a, atomic_fetch_add(&n_cut_pieces_made, 1);
+            else atomic_fetch_add(&n_cut_pieces_failed, 1), coop_handle_release(c, cutmk[k].handle);
+            cutmk[k].state = 0;
+        } else if (++cutmk[k].frames > 180) {
+            coop_handle_release(c, cutmk[k].handle), cutmk[k].state = 0, atomic_fetch_add(&n_cut_pieces_failed, 1);
+        }
+    }
+    static uint32_t said_at;
+    uint32_t told = atomic_load(&n_cut_told), app = atomic_load(&n_cut_applied);
+    if ((told || app) && told + app != said_at) {
+        said_at = told + app;
+        rt_log("coop: tree cut: %u cuts told (%u pieces), %u applied here (%u found by place, not key), %u not found; %u pieces made here, %u not made",
+               told, atomic_load(&n_cut_pieces_told), app, atomic_load(&n_cut_near), atomic_load(&n_cut_missing), atomic_load(&n_cut_pieces_made), atomic_load(&n_cut_pieces_failed));
+    }
+}
 static int dkilled_has(uint64_t a);
 static void target_near_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     TargetNear *t = arg;
@@ -4046,7 +4140,7 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int coop_contraption_made(uint64_t a);   // (a part made here from another player's record is theirs, not this game's)
     int coop_enemy_arrow_fruit(uint64_t a);   // (an enemy's arrow fruit is its enemy's in each game: coop_enemy_shot.c)
     if (coop_ent_is(a) || prop_skip(nm) || is_beam(nm) || !strncmp(nm, "Parasail", 8) || copy_of(a, &cs, &ck) || coop_is_resident(a) || old_item(a) ||
-        coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+        coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || cut_piece_made(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
     // (a Korok's balloon or target, FldObj_KorokTarget_A_01: a placed actor of its own, with a life and a death, mostly
     // shot from farther than 20 m: noted within TARGET_WATCH_M, so its break is told; docs/coop/puzzles-and-shrines.md
@@ -4158,6 +4252,21 @@ static void destroy_watch(uint64_t me) {
                 memcpy(o->q, &dwatch[i].wa, 8);
                 snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
                 coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
+            } else if (!ours && !dwatch[i].worn && tree_whole(dwatch[i].name) && cutq_n < CUTQ_N) {   // ("A tree's cut": told with its pieces)
+                CoopObj *o = &cutq[cutq_n].tree;
+                memset(o, 0, sizeof *o);
+                o->id = COOP_OBJ_KEYED | dwatch[i].key, o->flags = COOP_OBJ_CUT;
+                snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
+                coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
+                {   // (the pieces of its name already there: an older cut's, not this one's)
+                    static CutFind f0;
+                    memset(&f0, 0, sizeof f0);
+                    snprintf(f0.pre, sizeof f0.pre, "%s", o->name), memcpy(f0.p, o->pos, 12);
+                    coop_actors_all(cut_find_fn, &f0);
+                    cutq[cutq_n].n_old = f0.n;
+                    for (int j = 0; j < f0.n && j < 4; j++) cutq[cutq_n].old[j] = f0.act[j];
+                }
+                cutq[cutq_n++].tick = dtick;
             } else if (!ours && !dwatch[i].worn && ng < COOP_OBJS_PER_PACKET) {
                 CoopObj *o = &gone[ng++];
                 memset(o, 0, sizeof *o);
@@ -4198,6 +4307,23 @@ static void destroy_watch(uint64_t me) {
     }
     coop_actors_all(dwatch_fn, p);
     for (int i = 0; i < 512; i++) if (dwatch[i].actor && dtick - dwatch[i].seen > 60) dwatch[i].actor = 0;   // out of reach
+    if (going > 4 || dtick < quiet_until) cutq_n = 0;   // (an area going away: its trees are not cut)
+    for (int k = 0; k < cutq_n; k++) {   // ("A tree's cut": its pieces at its place, or none after a second)
+        static CutFind f;
+        memset(&f, 0, sizeof f);
+        snprintf(f.pre, sizeof f.pre, "%s", cutq[k].tree.name), memcpy(f.p, cutq[k].tree.pos, 12);
+        f.old = cutq[k].old, f.n_old = cutq[k].n_old;
+        coop_actors_all(cut_find_fn, &f);
+        if (f.n < 2 && dtick - cutq[k].tick < 60) continue;   // (both its stump and its trunk, or what is there after a second)
+        if (ng + 1 + f.n > COOP_OBJS_PER_PACKET) continue;   // (the next scan's packet)
+        if (!f.n) cutq[k].tree.flags = 0;   // (no pieces: a tree gone otherwise, told as before)
+        gone[ng++] = cutq[k].tree;
+        for (int j = 0; j < f.n; j++) f.got[j].id = cutq[k].tree.id, gone[ng++] = f.got[j];
+        atomic_fetch_add(&n_cut_told, 1), atomic_fetch_add(&n_cut_pieces_told, (uint32_t)f.n);
+        rt_log("coop: tree cut: %s (key %08x) was cut here, %d pieces at its place (%s%s%s): the others are told", cutq[k].tree.name, cutq[k].tree.id & ~COOP_OBJ_KEYED, f.n,
+               f.n > 0 ? f.got[0].name : "none", f.n > 1 ? ", " : "", f.n > 1 ? f.got[1].name : "");
+        cutq[k--] = cutq[--cutq_n];
+    }
     if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
     if (ng) {
@@ -4492,7 +4618,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         uint64_t now = plat_now_ns();
         if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
         if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-        if (n[from]++ >= 30) return;
+        if (!(o->flags & COOP_OBJ_CUTPIECE) && n[from]++ >= 30) return;   // (a tree and its pieces count as one: the pieces are bound to its cut below)
     }
     if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
         uint64_t bkey = (uint64_t)(uint32_t)from << 32 | o->id, now_ms = plat_now_ns() / 1000000;
@@ -4526,11 +4652,53 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
                                    made ? "one made here to go off" : !bomb ? "no explosive: nothing made" : near ? "none could be asked" : "farther than 150 m: nothing made", o->pos[0], o->pos[1], o->pos[2]);
         return;
     }
+    if (o->flags & COOP_OBJ_CUTPIECE) {   // ("A tree's cut": a piece, made here when its tree was deleted here by the notice)
+        // (only that cut tree's _Stump or _Trunk, within 4 m of its place, each once per cut: a repeated packet makes
+        // nothing twice, and no other name or place is made on a peer's word)
+        for (int i = 0; i < 16; i++) {
+            if (!cut_ok[i].valid || cut_ok[i].key != (o->id & ~COOP_OBJ_KEYED) || prop_tick - cut_ok[i].tick >= 120) continue;
+            size_t tl = strlen(cut_ok[i].name);
+            int bit = strncmp(o->name, cut_ok[i].name, tl) ? 0 : !strcmp(o->name + tl, "_Stump") ? 1 : !strcmp(o->name + tl, "_Trunk") ? 2 : 0;
+            float d2 = (o->pos[0] - cut_ok[i].pos[0]) * (o->pos[0] - cut_ok[i].pos[0]) + (o->pos[1] - cut_ok[i].pos[1]) * (o->pos[1] - cut_ok[i].pos[1]) +
+                       (o->pos[2] - cut_ok[i].pos[2]) * (o->pos[2] - cut_ok[i].pos[2]);
+            if (!bit || (cut_ok[i].made & bit) || !(d2 <= 16.0f)) { atomic_fetch_add(&n_cut_pieces_failed, 1); return; }
+            cut_ok[i].made |= (uint8_t)bit;
+            cut_make(c, o);
+            return;
+        }
+        return;
+    }
     KeyFind kf = {0};
     kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;
     void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
     coop_actors_all(keyfind_fn, &kf);
     uint64_t a = kf.actor[0];
+    if (o->flags & COOP_OBJ_CUT) {   // ("A tree's cut": its tree here by its key, or the live one of its name within 2 m)
+        if (!tree_whole(o->name)) { atomic_fetch_add(&n_cut_missing, 1); return; }   // (a cut names a whole tree, nothing else)
+        if (!a && isfinite(o->pos[0]) && isfinite(o->pos[1]) && isfinite(o->pos[2])) {
+            TargetNear tn = {.name = o->name, .p = {o->pos[0], o->pos[1], o->pos[2]}, .best = 4.0f};
+            coop_actors_all(target_near_fn, &tn);
+            if ((a = tn.actor)) atomic_fetch_add(&n_cut_near, 1);
+        }
+        char tn2[48];
+        int32_t tst = 0;
+        float tp[3];
+        if (!a || strcmp(coop_actor_name(a, tn2, sizeof tn2), o->name) || !coop_rd(a + COOP_ACTOR_STATE, &tst, 4) || tst < 2 || tst > 6 ||
+            !coop_rd(a + COOP_ACTOR_POS, tp, 12) || !near_sender(from, tp, 40.0f)) {   // (as any placed object's destroy: its sender's Link within 40 m)
+            atomic_fetch_add(&n_cut_missing, 1);
+            rt_log("coop: tree cut: player %d cut %s (key %08x): none standing here by its key or within 2 m, or its sender's Link over 40 m from it (cut here already, or not loaded): nothing made", from, o->name, o->id & ~COOP_OBJ_KEYED);
+            return;
+        }
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        dkilled[dkilled_n++ % 64] = a;
+        static int ca;
+        int ci = ca++ % 16;
+        cut_ok[ci].key = o->id & ~COOP_OBJ_KEYED, cut_ok[ci].tick = prop_tick, cut_ok[ci].valid = 1, cut_ok[ci].made = 0;
+        snprintf(cut_ok[ci].name, sizeof cut_ok[ci].name, "%s", o->name), memcpy(cut_ok[ci].pos, tp, 12);
+        atomic_fetch_add(&n_cut_applied, 1);
+        rt_log("coop: tree cut: player %d cut %s (key %08x): this game's deleted, its pieces made here", from, o->name, o->id & ~COOP_OBJ_KEYED);
+        return;
+    }
     char nm[48];
     int ktarget = target_watch_on() && !strncmp(o->name, "FldObj_KorokTarget", 18);   // (a Korok balloon or target: "E")
     if (!a && ktarget && isfinite(o->pos[0]) && isfinite(o->pos[1]) && isfinite(o->pos[2])) {
@@ -7168,7 +7336,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }

@@ -747,9 +747,37 @@ static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), (unsigned)m->hash, why);
 }
+// An enemy whose actor first shows up within 4 m of a Link, this game's or a stand-in, logged once per actor with what it
+// is and how it came: the tester's Stalnox play (bug list #5) saw "a giant skeleton spawns on Link and vanishes", and no
+// saved play's log holds it (only build/sessions/20261122-205154 had a Stalnox, a surface one never made by name). The
+// line names its key (a placement, a run-time key, none yet) and its cell's state, so the next play tells a create at a
+// Link's place from the game's own spawn there. Counted.
+static void near_link_note(EnCell *m, uint64_t actor, int st) {
+    static uint64_t said_actor[EN_MAP_N];
+    static _Atomic uint32_t n_near;
+    int ci = (int)(m - en_map);
+    if (ci < 0 || ci >= EN_MAP_N || said_actor[ci] == actor) return;
+    said_actor[ci] = actor;
+    float p[3], q[3];
+    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t coop_player_standin(int net_id);   // coop_players.c
+    for (int k = 0; k <= 8; k++) {   // (0 this game's Link; 1 to 8 the stand-ins by net id)
+        uint64_t l = !k ? coop_player_actor() : coop_player_standin(k);
+        if (!l || l == actor || !coop_rd(l + COOP_ACTOR_POS, q, 12)) continue;
+        float d = sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+        if (d > 4.0f) continue;
+        uint32_t n = atomic_fetch_add(&n_near, 1) + 1;
+        char nm[64];
+        if (n <= 60 || !(n % 100))
+            rt_log("coop: en: near a Link: %s %llx first shows up %.1f m from %s (cell state %d, key %08llx%s; %u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, d,
+                   !k ? "this game's Link" : "a stand-in", st, (unsigned long long)m->hash, !m->hash ? " none yet" : m->rt ? " run-time" : " placed", n);
+        return;
+    }
+}
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
     int st = atomic_load(&m->state);
+    near_link_note(m, actor, st);
     if (!m->hash) {   // (looked at again while it has none: a run-time enemy's key comes when the spawn sync has announced it)
         uint32_t coop_world_spawn_key(uint64_t a);   // coop_world.c
         m->hash = en_hash_of(actor), m->rt = 0;
