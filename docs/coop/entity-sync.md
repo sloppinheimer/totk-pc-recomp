@@ -249,6 +249,32 @@ with its kind. Copies replay it with the game's death request (main+0x1953184, G
 delete the part if the replay did not take it in a second. DEAD and GONE rows are dropped 10 s after the last
 statement of them.
 
+## A fused world object
+
+A player's Fuse takes a world object (a rock, a Zonai device, a shroom, a monster part on the ground) onto its weapon,
+shield or arrow (coop_players.c "A fused object").
+- **What the other game showed.** The fusing game makes its weapon again with the material's name (main+0xaf100c's 7th
+  argument) [read], and the other game's stand-in shows that weapon fused [seen: "owner's gear slot 0 is ... fused
+  with ..."]. The source object was not told. In build/sessions/20261120-192157, game 1 fused an
+  AsbObj_RockParts_C_S_01, and its log has neither a destroy notice nor a pick-up notice for it [seen]. So the other
+  game kept it lying there [inferred].
+- **What the Fuse does to its source: not read.** It may delete it or keep it as the attachment. The node,
+  ExecutePlayerOneTouchBond, sits in code Ghidra has made no functions of. The existing paths cover part of it:
+  - a copy of another player's object that goes away here is told to its owner whatever its name (the "went away here"
+    branch) [read];
+  - a placed object that goes within 20 m of the Link is told as destroyed, and the other game takes its life, which
+    breaks a rock rather than taking it away [read];
+  - neither path sees a source kept alive as the attachment.
+- **Built** (TOTK_COOP_FUSE_TAKE, on; =0 off; counted):
+  - When it runs: for up to a second after a fuse in play (not the save's gear at a load).
+  - The source: the object of the material's name within 6 m of this Link that went away, or that is now the attachment
+    of this Link's weapon, bow or shield ([[[W+0x228]+0x208]+0xb8]+0x40).
+  - A copy of another player's object is told to its owner as a pick-up (take_note) and no longer placed here.
+  - A placed or keyed object is told in OBJS kind 7. Each other game, from within 40 m of the sender, deletes its own of
+    that key, or of that name within 2 m of the place.
+  - Not covered: this game's own made object, fused; a fused arrow's material (the arrow code's).
+  - Built, not run.
+
 ## Messages
 
 Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the latest of each unreliable type per

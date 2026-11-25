@@ -246,6 +246,7 @@ static int8_t my_dye[COOP_GEAR_SLOTS] = {-1, -1, -1, -1, -1, -1};
 // string object: AsbObj_RockParts_C_S_01 for a rock-fused stick; "" none). The proxy's copy was made with "" and
 // showed no material.
 static char my_fuse[3][32];
+static struct { char name[32]; int tick, slot; } fuse_pend;   // ("A fused object": a fuse of this game's Link, its source still to find)
 
 // ---- the host's world. Time of day: the world manager [main+0x3a83968] +0x98 is the time object; +0x28 the second
 // of the day now (float, 0..86400), +0x48 the last time asked for. main+0x21cd794 (world manager, s0 = second of the
@@ -906,6 +907,9 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
             uint64_t ap = coop_rd_ptr(c->x[6]);
             if (ap) coop_rd(ap, att, sizeof att - 1);
             if (strcmp(att, my_fuse[k])) {
+                extern int coop_fuse_pend_tick(void);   // (below: prop_tick, or 0 before the world's first 10 s)
+                int pt = coop_fuse_pend_tick();
+                if (att[0] && pt) snprintf(fuse_pend.name, sizeof fuse_pend.name, "%s", att), fuse_pend.tick = pt, fuse_pend.slot = k;   // (a fuse in play, not the save's gear at a load)
                 memcpy(my_fuse[k], att, 32);
                 rt_log("coop: my gear slot %d (%s) is fused with %s", coop_gear_slot[k], name, att[0] ? att : "nothing");
             }
@@ -4100,7 +4104,7 @@ static int my_report(uint64_t a) {   // this game sends a as moved
 // taken when it has one (it breaks with its own effect), else deleted. More than 4 going in one scan is an area
 // going away (a fast travel, a save load): not told. Objects this game set off for another's notice are not told
 // back. Links, people, animals, enemies, arrows, chests and the like are left out (prop_skip), and copies.
-static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t wa; uint8_t worn, wrt, ws; } dwatch[512];
+static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t wa; uint8_t worn, wrt, ws; float pos[3]; } dwatch[512];
 // What an enemy wears (coop_enemy_copy.c coop_enemy_worn_list, "What an enemy wears, gone by a blow"): noted at each scan
 // with its enemy's identity and slot, by which its going is told (header word 5) instead of by this game's world key.
 // The counts are logged with each one told or taken.
@@ -4254,11 +4258,11 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;
     int free = -1;
     for (int i = 0; i < 512; i++) {
-        if (dwatch[i].actor == a) { dwatch[i].seen = dtick; worn_note(i, a); return; }
+        if (dwatch[i].actor == a) { dwatch[i].seen = dtick, memcpy(dwatch[i].pos, p, 12); worn_note(i, a); return; }
         if (free < 0 && !dwatch[i].actor) free = i;
     }
     if (free < 0) return;
-    dwatch[free].actor = a, dwatch[free].key = key & ~COOP_OBJ_KEYED, dwatch[free].seen = dtick;
+    dwatch[free].actor = a, dwatch[free].key = key & ~COOP_OBJ_KEYED, dwatch[free].seen = dtick, memcpy(dwatch[free].pos, p, 12);
     snprintf(dwatch[free].name, sizeof dwatch[free].name, "%s", nm);
     worn_note(free, a);
 }
@@ -4745,6 +4749,130 @@ static void hold_test(Cpu *c) {
     rt_log("coop: test: hold: the CarryBox after the fill: state %d, sleep reasons %03x; the UI's +0x658 bit 24 %d, +0x6e4 %d (the fill skipped when both); the other holder %s %llx",
            bst, why, (int)(g658 >> 24 & 1), g6e4, onm[0] ? onm : "(none)", (unsigned long long)oact);
     if (held) atomic_store(&hold_wait, 90);
+}
+// ---- A fused object (the lead, 2026-11-25) ----------------------------------------------------------------------------
+// A player's Fuse takes a world object onto its weapon, shield or arrow. The weapon is made again with the material's
+// name (main+0xaf100c's 7th argument; "my gear slot N is fused with X"), which the other games' stand-in shows; the source
+// object itself was not told: in build/sessions/20261120-192157 game 1 fused an AsbObj_RockParts_C_S_01 and its log has
+// neither a destroy nor a pick-up notice for it [seen]. Whether the Fuse deletes its source or keeps it as the
+// attachment is not read (the node ExecutePlayerOneTouchBond sits in code Ghidra has not made functions of) [not read].
+// So both are taken: for up to a second after a fuse in play (not the save's gear at a load), the source is the object
+// of the material's name within 6 m of this Link that went away (state 7 to 11, or another actor now) or is now the
+// attachment of this Link's weapon, bow or shield ([[[W+0x228]+0x208]+0xb8]+0x40). A copy of another player's object
+// is told to its owner as a pick-up (take_note) and is no longer placed here; a placed or keyed one is told to every
+// game (OBJS kind 7), and each deletes its own of that key, or of that name within 2 m of the place, from within 40 m
+// of the sender (rule 7), so it vanishes rather than breaks. A fused arrow's material is coop_players' arrow code's. This
+// game's own made object fused is not covered [its report as gone: not done]. Counted; TOTK_COOP_FUSE_TAKE=0 turns it off.
+static _Atomic uint32_t n_fuse_seen, n_fuse_copy, n_fuse_keyed, n_fuse_none, n_fuse_applied, n_fuse_far, n_fuse_missing;
+static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
+    struct { const char *name; float p[3], best; uint64_t actor; } *t = arg;
+    float q[3];
+    int32_t st = 0;
+    (void)key;
+    if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || dkilled_has(x)) return;
+    float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
+    if (d2 < t->best) t->best = d2, t->actor = x;
+}
+static int fuse_take_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_TAKE"); on = !(e && *e == '0'); }
+    return on;
+}
+int coop_fuse_pend_tick(void) { return frame_step_world_us() > 10000000 ? (prop_tick ? prop_tick : 1) : 0; }
+static uint64_t gear_attachment(uint64_t w) {   // (the actor fused to a gear item, 0 none)
+    uint64_t wc = w ? coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x208) : 0, ref = wc ? coop_rd_ptr(wc + 0xb8) : 0;
+    return ref ? coop_rd_ptr(ref + 0x40) : 0;
+}
+static int fused_or_gone(uint64_t a, const char *name, uint64_t att[3]) {
+    int32_t st = 0;
+    char nm[48];
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || strcmp(coop_actor_name(a, nm, sizeof nm), name)) return 1;
+    return a == att[0] || a == att[1] || a == att[2];
+}
+static void fuse_tick(Cpu *c) {
+    (void)c;
+    if (!fuse_pend.name[0]) return;
+    if (!fuse_take_on() || prop_tick - fuse_pend.tick > 60) {
+        if (fuse_take_on()) {
+            uint32_t n = atomic_fetch_add(&n_fuse_none, 1) + 1;
+            if (n <= 20) rt_log("coop: fuse: %s fused here: no source of the name found within 6 m (%u so far)", fuse_pend.name, n);
+        }
+        fuse_pend.name[0] = 0;
+        return;
+    }
+    uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
+    float mp[3];
+    if (!me || !coop_rd(me + COOP_ACTOR_POS, mp, 12)) return;
+    uint64_t att[3] = {gear_attachment(eq_item(eq, 0)), gear_attachment(eq_item(eq, 1)), gear_attachment(eq_item(eq, 2))};
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {   // (a copy of another player's object)
+        Slot *s = &slots[i];
+        if (s->state != LIVE) continue;
+        for (int k = 0; k < COOP_OBJS; k++) {
+            if (!s->mir[k].actor || strcmp(s->mir[k].name, fuse_pend.name)) continue;
+            float *q = s->mir[k].pos, d2 = (q[0] - mp[0]) * (q[0] - mp[0]) + (q[1] - mp[1]) * (q[1] - mp[1]) + (q[2] - mp[2]) * (q[2] - mp[2]);
+            if (d2 > 36 || !fused_or_gone(s->mir[k].actor, s->mir[k].name, att)) continue;
+            take_note(s->net_id, s->mir[k].id);
+            s->mir[k].state = 0, s->mir[k].actor = 0;
+            uint32_t n = atomic_fetch_add(&n_fuse_copy, 1) + 1;
+            rt_log("coop: fuse: %s fused here was player %d's object %u: its owner is told, as a pick-up (%u so far)", fuse_pend.name, s->net_id, s->mir[k].id, n);
+            fuse_pend.name[0] = 0;
+            return;
+        }
+    }
+    for (int i = 0; i < 512; i++) {   // (a placed or keyed object noted near this Link)
+        if (!dwatch[i].actor || dwatch[i].worn || strcmp(dwatch[i].name, fuse_pend.name)) continue;
+        float *q = dwatch[i].pos, d2 = (q[0] - mp[0]) * (q[0] - mp[0]) + (q[1] - mp[1]) * (q[1] - mp[1]) + (q[2] - mp[2]) * (q[2] - mp[2]);
+        if (d2 > 36 || !fused_or_gone(dwatch[i].actor, dwatch[i].name, att)) continue;
+        CoopObj o;
+        memset(&o, 0, sizeof o);
+        o.id = COOP_OBJ_KEYED | dwatch[i].key;
+        snprintf(o.name, sizeof o.name, "%s", dwatch[i].name);
+        memcpy(o.pos, dwatch[i].pos, 12);
+        uint8_t pk[4 + sizeof o];
+        uint16_t h[2] = {1, 7};
+        memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
+        coop_net_objs_send(pk, sizeof pk);
+        dkilled[dkilled_n++ % 64] = dwatch[i].actor;   // (its going here is the fuse's, not a destroy to tell)
+        dwatch[i].actor = 0;
+        uint32_t n = atomic_fetch_add(&n_fuse_keyed, 1) + 1;
+        rt_log("coop: fuse: %s (key %08x) fused here: every game is told to take its own away (%u so far)", o.name, o.id & ~COOP_OBJ_KEYED, n);
+        fuse_pend.name[0] = 0;
+        return;
+    }
+}
+static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: another player fused a placed or keyed object)
+    atomic_fetch_add(&n_fuse_seen, 1);
+    if (!fuse_take_on() || !(o->id & COOP_OBJ_KEYED) || deny_name(o->name) || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
+    KeyFind kf = {0};
+    kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;
+    void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
+    coop_actors_all(keyfind_fn, &kf);
+    uint64_t a = kf.actor[0];
+    char nm[48];
+    float ap[3];
+    if (a && (strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || !coop_rd(a + COOP_ACTOR_POS, ap, 12))) a = 0;
+    if (!a) {   // (the nearest live one of the name within 2 m of the place: TargetNear wants a life, so a plain scan)
+        typedef struct { const char *name; float p[3], best; uint64_t actor; } Near;
+        Near nr = {.name = o->name, .p = {o->pos[0], o->pos[1], o->pos[2]}, .best = 4.0f};
+        coop_actors_all(fuse_near_fn, &nr);
+        a = nr.actor;
+        if (a) coop_rd(a + COOP_ACTOR_POS, ap, 12);
+    }
+    if (!a || coop_is_resident(a) || fuse_on_held(a)) {
+        uint32_t n = atomic_fetch_add(&n_fuse_missing, 1) + 1;
+        if (n <= 20) rt_log("coop: fuse: player %d fused %s (key %08x): none of it here (%u so far)", from, o->name, o->id & ~COOP_OBJ_KEYED, n);
+        return;
+    }
+    if (!near_sender(from, ap, 40.0f)) {
+        uint32_t n = atomic_fetch_add(&n_fuse_far, 1) + 1;
+        if (n <= 20) rt_log("coop: fuse: player %d fused %s (key %08x): its Link is over 40 m from this game's: refused (%u so far)", from, o->name, o->id & ~COOP_OBJ_KEYED, n);
+        return;
+    }
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+    dkilled[dkilled_n++ % 64] = a;
+    uint32_t n = atomic_fetch_add(&n_fuse_applied, 1) + 1;
+    rt_log("coop: fuse: player %d fused %s (key %08x): this game's taken away (%u so far; %u refused far, %u not here)", from, o->name, o->id & ~COOP_OBJ_KEYED, n,
+           atomic_load(&n_fuse_far), atomic_load(&n_fuse_missing));
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks), the made
@@ -5263,6 +5391,15 @@ static void objs_receive(Cpu *c) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 coop_chest_receive(c, &o, from);
+            }
+            continue;
+        }
+        if (h[1] == 7) {   // a placed or keyed object another player fused ("A fused object")
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                o.name[sizeof o.name - 1] = 0;
+                fuse_apply(c, &o, from);
             }
             continue;
         }
@@ -7499,7 +7636,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), coop_recall_follow(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
