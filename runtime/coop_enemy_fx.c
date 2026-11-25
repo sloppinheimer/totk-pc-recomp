@@ -1015,8 +1015,10 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 // Run, Turn, WalkBackwards, all Run at frame 0, named from main+0x2890c0) came 20 more by its owner in
                 // build/moves-sp2.)
                 if (act_copy[cell].rec == r && !strcmp(act_copy[cell].action, q.action)) {
-                    if (eu) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
-                    if (su) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, su + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                    // (only on a user that holds that slot at that record, as main+0x253998 ends it only on the users its
+                    // slot masks name (+0x34, +0x38): main+0x2b93fc ends record 0 for an index past a user's records)
+                    if (eu && xl_slot_rec(eu, q.slot) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                    if (su && xl_slot_rec(su, q.slot) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, su + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
                     atomic_fetch_add_explicit(&n_act_reentered, 1, memory_order_relaxed);
                 }
                 memcpy(act_copy[cell].action, q.action, sizeof q.action);   // (kept here: the users are given this name)
