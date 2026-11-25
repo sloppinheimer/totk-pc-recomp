@@ -4601,6 +4601,12 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+### The sky dragons: one dragon each (2026-11-24, the tester's item; animal-builder)
+
+The four dragons a Link rides on (Farosh, Dinraal, Naydra, the Light Dragon): what each game does, the owner-and-copy
+design, what is built and what is still to read are in [dragons.md](dragons.md). Piece 1 (the three elemental dragons'
+flight, coop_dragon.c) is built, not run.
+
 ### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
 
 Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the
@@ -6207,6 +6213,7 @@ The read: the shared notes' frox-read-2026-11-23.md.
   dynamic after all), the guess is wrong: then what the hold turns away of its AI's first ticks (its utility root's
   OneShotCorrectPlacement and OneShotRegisterCreepMover) is read next, and that run counts as judged (FAIL).
 
+- A weapon an enemy drops made once in both games, and effects kept across a change of owner: [drops-and-handover-effects.md](drops-and-handover-effects.md) (2026-11-24).
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
@@ -6507,3 +6514,8 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   by name (90 and 93 %, against 60 of 352 and 120 of 343 before the foot and trigger fixes), and Horn_Attack_Ice is
   no longer among the missing. Left for the tester's eye: the horn's ice trail, the Molduga's dust, the Frox's inhale
   and its end, and the fort Talus's rise dust, in both windows.
+
+### A copy's shot had no target: the King Gleeok's ice pillars (2026-11-24, net-builder)
+
+The read, what is built (TOTK_COOP_EN_SHOT_TARGET, TOTK_COOP_EN_HELD_SUB) and what is not covered:
+[shot-targets.md](shot-targets.md). Kept apart because PLAN.md is at the content check's 1024 KiB limit.

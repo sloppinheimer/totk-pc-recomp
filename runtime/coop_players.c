@@ -1072,6 +1072,7 @@ int coop_ent_is(uint64_t a);                             // coop_ctn.c: an entit
 int coop_ctn_core(void);
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);    // coop_ent.c: an entity as the riders name it
 #define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
+#define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
 #define COPY_WARMUP 5   // ticks a copy runs its own update after it is made (arrow_copies)
 // Where a Link's bow is drawn: its model's world matrix (model +0x1f8, 3x4 rows), which the model push puts on the
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
@@ -1110,6 +1111,33 @@ static void take_note(int owner, uint32_t id) {
     uint16_t h[2] = {1, 1};
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, sizeof pk);
+}
+// ("A dropped weapon, once") An object of the owner's whose copy here a copy enemy picked up, as the owner's enemy did:
+// not made again while that copy is still in an enemy's hand here, though its owner lists it. The owner lists its
+// weapon in its enemy's hand as well, so in build/survey-droppick4 game A let go of 15 such copies and its next listing
+// made each of them again by name (Weapon_Sword_103, 106, 108 and 109 lying beside the copies holding their own). Not
+// told to the owner, whose own enemy holds it there too. Once the copy enemy lets go of it again (its owner's next
+// drop, which keeps the object's number), the entry ends and the object is wanted again, to be paired with that drop
+// (adopt_for).
+#define EHOLD_N 32
+static struct { int owner; uint32_t id; uint64_t actor; char name[48]; } ehold[EHOLD_N];
+static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name) {
+    int f = -1;
+    for (int i = 0; i < EHOLD_N && f < 0; i++) if (ehold[i].actor && ehold[i].owner == owner && ehold[i].id == id) f = i;
+    for (int i = 0; i < EHOLD_N && f < 0; i++) if (!ehold[i].actor) f = i;
+    if (f < 0) f = (int)(id % EHOLD_N);
+    ehold[f].owner = owner, ehold[f].id = id, ehold[f].actor = actor;
+    snprintf(ehold[f].name, sizeof ehold[f].name, "%s", name);
+}
+static int actor_is(uint64_t a, const char *name);   // (below)
+static int ehold_skip(int owner, uint32_t id) {
+    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+    for (int i = 0; i < EHOLD_N; i++) {
+        if (!ehold[i].actor || ehold[i].owner != owner || ehold[i].id != id) continue;
+        if (actor_is(ehold[i].actor, ehold[i].name) && coop_enemy_holder(ehold[i].actor)) return 1;
+        ehold[i].actor = 0;
+    }
+    return 0;
 }
 static void place_copy(Cpu *c, Slot *s, int k);
 int coop_held_here(uint64_t a);   // coop_ctn.c: this game's Link holds a with Ultrahand
@@ -1835,6 +1863,73 @@ static int actor_is(uint64_t a, const char *name) {   // alive, and of that name
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, nm, sizeof nm), name);
 }
 static int copy_alive(const Slot *s, int k) { return actor_is(s->mir[k].actor, s->mir[k].name); }
+// ---- A dropped weapon, once (coop_enemy_copy.c, the end of the file) ------------------------------------------------
+// A weapon a copy enemy dropped by its owner's word, kept 10 s for the owner's object of it: the first wanted copy of that
+// name within 3 m of it takes it as its copy instead of a make by name. One this game's Link picked up first is told to
+// the owner as a pick-up of that object (take_note), so its enemy cannot pick up a second. Not paired in 10 s and in no
+// hand: deleted (its owner's game had none to send).
+#define ADOPT_N 16
+static struct { uint64_t actor; char name[48]; uint32_t tick; } adopt[ADOPT_N];   // tick: the session frame it was dropped
+void coop_obj_adoptable(uint64_t a) {
+    if (!a) return;
+    int f = 0;
+    for (int i = 0; i < ADOPT_N; i++) {
+        if (adopt[i].actor == a) { f = i; break; }
+        if (!adopt[i].actor || adopt[i].tick < adopt[f].tick) f = i;
+    }
+    adopt[f].actor = a, adopt[f].tick = coop_sess_frame_no(), coop_actor_name(a, adopt[f].name, sizeof adopt[f].name);
+}
+static uint64_t gear_row_actor(uint64_t eq, int row);
+static uint64_t eq_of_actor(uint64_t actor);
+static int in_my_gear(uint64_t a) {
+    uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
+    for (int row = 0; eq && row < 24; row++) if (gear_row_actor(eq, row) == a) return 1;
+    return 0;
+}
+// 1: the wanted copy k is this game's own dropped one (adopted, or taken by this Link first: told to the owner)
+static int adopt_for(Slot *s, int k) {
+    void coop_enemy_drop_count(int k);
+    for (int i = 0; i < ADOPT_N; i++) {
+        uint64_t a = adopt[i].actor;
+        float p[3];
+        if (!a || strcmp(adopt[i].name, s->mir[k].name)) continue;
+        if (!actor_is(a, adopt[i].name) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { adopt[i].actor = 0; continue; }
+        float dx = p[0] - s->mir[k].pos[0], dy = p[1] - s->mir[k].pos[1], dz = p[2] - s->mir[k].pos[2];
+        if (dx * dx + dy * dy + dz * dz > 9.f) continue;
+        adopt[i].actor = 0;
+        if (in_my_gear(a)) {
+            rt_log("coop: slot %d: object %u (%s) is the copy's own drop this Link picked up first: the owner is told, nothing made", (int)(s - slots), s->mir[k].id, s->mir[k].name);
+            take_note(s->net_id, s->mir[k].id);
+            s->mir[k].state = 0, s->mir[k].actor = 0;
+            coop_enemy_drop_count(2);
+            return 1;
+        }
+        s->mir[k].actor = a, s->mir[k].state = 3, s->mir[k].ticks = 0;
+        rt_log("coop: slot %d: object %u (%s) is the copy's own drop here, %.1f m off: taken as its copy, none made", (int)(s - slots), s->mir[k].id, s->mir[k].name, sqrtf(dx * dx + dy * dy + dz * dz));
+        coop_enemy_drop_count(1);
+        return 1;
+    }
+    return 0;
+}
+void coop_deleted_here(uint64_t a);   // (below)
+static void adopt_sweep(Cpu *c) {   // (once a frame) drops never paired, 10 s on and in no hand: deleted
+    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+    void coop_enemy_drop_count(int k);
+    static uint32_t last;
+    uint32_t fr = coop_sess_frame_no();
+    if (fr == last) return;
+    last = fr;
+    for (int i = 0; i < ADOPT_N; i++) {
+        uint64_t a = adopt[i].actor;
+        if (!a || fr - adopt[i].tick < 600) continue;
+        adopt[i].actor = 0;
+        if (!actor_is(a, adopt[i].name) || coop_enemy_holder(a) || in_my_gear(a)) continue;
+        coop_deleted_here(a);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        rt_log("coop: a copy's own dropped %s was never paired with its owner's object in 10 s: deleted", adopt[i].name);
+        coop_enemy_drop_count(5);
+    }
+}
 // A player's copies when it goes: those made deleted, and the create requests still on their way released (wiped
 // with the table, they kept the actor manager's request records, which run out; code review, 2026-11-17).
 static void mir_release_all(Cpu *c, Slot *s) {
@@ -2085,6 +2180,7 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
                             s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
 }
 static void arrow_copies(Cpu *c, Slot *s) {
+    adopt_sweep(c);   // ("A dropped weapon, once")
     for (int k = 0; k < COOP_OBJS; k++) {   // copies whose arrow is gone
         if (!s->mir[k].state) continue;
         int still = 0;
@@ -2144,6 +2240,11 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // A copy let go is not taken for this game's own object while it goes away: a fused BombFruit's copy, left
         // after its blast, was sent back as a placed BombFruit this game moved, and the other game showed a copy of it,
         // a bomb that could go off there.
+        {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
+            uint64_t coop_enemy_holder(uint64_t actor);
+            int coop_enemy_drop_own(void);   // (only with drops on, TOTK_COOP_EN_DROP_OWN=1: off is the behaviour before them)
+            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_holder(s->mir[k].actor)) { ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
+        }
         if (s->mir[k].actor && copy_alive(s, k))   // (not another actor in its memory)
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
         if (s->mir[k].state == 2) continue;   // its create is still pending: claimed (then deleted) once it is there
@@ -2157,6 +2258,12 @@ static void arrow_copies(Cpu *c, Slot *s) {
             // 10 s alone was short for an owner in a menu, review 2 finding 14)
             for (int t = 0; t < 32; t++)
                 if (taken[t].owner == s->net_id && taken[t].id == o->id && taken[t].cap > taken_tick && taken[t].until < taken_tick + 90) taken[t].until = taken_tick + 90;
+            continue;
+        }
+        int coop_enemy_drop_own(void);
+        if (coop_enemy_drop_own() && ehold_skip(s->net_id, o->id)) {   // in a copy enemy's hand here (ehold; drops on only)
+            static int said_eh;
+            if (said_eh++ < 20) rt_log("coop: slot %d: object %u (%s) is still in a copy enemy's hand here: not made", (int)(s - slots), o->id, o->name);
             continue;
         }
         int went = 0;   // set off here already: not made again (one was, and went off a second time, see report_arrows)
@@ -2223,6 +2330,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 continue;
             }
         }
+        if (s->mir[k].state == 1 && adopt_for(s, k)) continue;   // ("A dropped weapon, once")
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
         // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
@@ -2247,6 +2355,18 @@ static void arrow_copies(Cpu *c, Slot *s) {
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
             if (coop_held_here(s->mir[k].actor) && obj_take_over(s, k)) continue;   // (held here: this game's now, plan 44.2 item 3)
+            {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
+                uint64_t coop_enemy_holder(uint64_t actor);
+                void coop_enemy_drop_count(int k);
+                int coop_enemy_drop_own(void);   // (drops on only, TOTK_COOP_EN_DROP_OWN=1)
+                if (coop_enemy_drop_own() && coop_enemy_holder(s->mir[k].actor)) {
+                    rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", (int)(s - slots), s->mir[k].id, s->mir[k].name);
+                    ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name);
+                    s->mir[k].state = 0, s->mir[k].actor = 0;
+                    coop_enemy_drop_count(4);
+                    continue;
+                }
+            }
             // picked up here? An arrow's copy too: awake, a stuck arrow's copy could be picked up again and again
             //
             if (pickable(s->mir[k].name) || strstr(s->mir[k].name, "Arrow")) {
@@ -3158,6 +3278,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     // What a dying enemy of this game's dropped, and a weapon one let go of: this game's made object wherever it is
     // (coop_enemy_loot.c; the rules below kept every such weapon, and loot far from this Link, in this game alone).
     { int coop_enemy_loot_thrown(uint64_t a); if (coop_enemy_loot_thrown(a)) return; }   // (what a copy threw here: this game's own, gone when it rests)
+    for (int i = 0; i < ADOPT_N; i++) if (adopt[i].actor == a) return;   // (what a copy dropped here by its owner's word: the copy of its owner's object to be, never this game's own: "A dropped weapon, once")
     int coop_enemy_loot_take(uint64_t a, const char *nm, int first);
     int loot = coop_enemy_loot_take(a, nm, first);
     int coop_enemy_within(const float p[3], float m);   // coop_world.c
@@ -4910,6 +5031,13 @@ static float ride_frame_s = 1 / 60.0f;   // the last frame's length on the world
 // (the stand-in's body has the ridden entity's velocity too, snap_velocity)
 static int ride_place(const Slot *s, float out[3]) {
     { int coop_mount_place(int net_id, float out[3]); if (coop_mount_place(s->net_id, out)) return 1; }   // on this game's copy of a horse (coop_mount.c)
+    if (s->ride_owner == COOP_RIDE_DRAGON) {   // on a body of this game's sky dragon (coop_dragon.c)
+        int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]);
+        float bp[3], br[9];
+        if (!coop_dragon_body_pose(s->ride_id, bp, br)) return 0;
+        for (int i = 0; i < 3; i++) out[i] = bp[i] + br[i * 3 + 0] * s->ride_off[0] + br[i * 3 + 1] * s->ride_off[1] + br[i * 3 + 2] * s->ride_off[2];
+        return 1;
+    }
     uint64_t a = s->ride_actor;
     float p[3], r[9];
     if (!s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id || !a) return 0;
@@ -4957,8 +5085,8 @@ static void ride_resolve(void) {
     int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
-        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id) {
-            s->ride_actor = 0;
+        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || s->ride_owner == COOP_RIDE_DRAGON || !s->ride_id) {
+            s->ride_actor = 0;   // (a dragon's body is found by ride_place itself: coop_dragon.c)
             continue;
         }
         // (kept for a second, a miss too, unless the actor found is gone or another at its address: findings 8 and 10)
@@ -5118,6 +5246,17 @@ static void ride_carry(Cpu *c, uint64_t me) {
     RideObj objs[64];
     float p[3], r[9];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
+    {   // On a sky dragon's body: stated in that body's frame; its own body carries this Link (coop_dragon.c)
+        int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]);
+        uint32_t did = 0;
+        float bp[3], br[9];
+        if (coop_dragon_ride_here(&did, bp, br)) {
+            float o[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]};
+            for (int j = 0; j < 3; j++) ride_off_now[j] = br[0 * 3 + j] * o[0] + br[1 * 3 + j] * o[1] + br[2 * 3 + j] * o[2];
+            ride_owner_now = COOP_RIDE_DRAGON, ride_id_now = did, riding = 0;
+            return;
+        }
+    }
     int n = ride_objects(objs, 64, p);
     static float stand_y;   // this Link's height above the object's origin, in its frame, when it stepped on
     const RideObj *on = NULL;
