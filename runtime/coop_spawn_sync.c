@@ -113,7 +113,8 @@ void coop_actor_marked(uint64_t a) {
         if (coop_mount_kind(nm)) born_add(a, 1);
         return;
     }
-    if (strncmp(nm, "Enemy_", 6) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
+    int coop_weak_point_name(const char *nm);   // coop_enemy.c
+    if (strncmp(nm, "Enemy_", 6) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
         strstr(nm, "SecretStone") || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
         return;
     born_add(a, 1);
@@ -410,6 +411,18 @@ static int spawn_send(uint64_t a, const char *nm) {
             rt_log("coop: spawn sync: %s %llx is a part of this game's copy %s %llx: its owner's game sends its own; not sent", nm,
                    (unsigned long long)a, coop_actor_name(par, pn, sizeof pn), (unsigned long long)par);
         return 0;
+    }
+    {   // (a boss's part, or a boss, sent by its place: no relation keys it to its boss here. A boss's weak points, thorns
+        // and shots are its holder children or Shooter reserves, keyed alike in every game by their relation and made by
+        // its own copy (Colgera's thorns and shots, Gohma's weak point: build/survey-bossshots2, moves-b14). One keyed by
+        // none is made by name in the other game beside that game's own: counted, so a temple play names any such part
+        // (docs/coop/boss-fights.md #4))
+        uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
+        static _Atomic uint32_t n_boss_place;
+        if (!strncmp(nm, "Enemy_DungeonBoss_", 18) && !coop_enemy_rel_key(a)) {
+            uint32_t nb = atomic_fetch_add(&n_boss_place, 1) + 1;
+            if (nb <= 20 || !(nb % 50)) rt_log("coop: spawn sync: %s %llx, a boss's part or a boss, is sent by its place: no relation keys it to its boss (%u so far)", nm, (unsigned long long)a, nb);
+        }
     }
     snprintf(sp.name, sizeof sp.name, "%s", nm), memcpy(sp.pos, p, 12), memcpy(sp.rot, r, 36);
     keyed_set(a, sp.key);

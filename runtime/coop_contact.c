@@ -174,8 +174,21 @@ static void contacts_filter(uint64_t dc) {
                 // Weapon_Sword_070 an enemy's slot still named, and every sword blow of its on a copy from then on was
                 // taken out here as that enemy's, 12 on two copies; the Armor_Dark Bokoblin it fought stood at 494 life
                 // for it while the other player's blows landed)
-                int mine = ct_is_link(by) == 1;
-                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && ((!mine && coop_enemy_holder(w)) || coop_enemy_shot_mirror(w))))) {
+                // (a projectile this game's Link recalls, rewound now or flying back within 3 s, is its blow, its own enemy's
+                // rock or not: coop_enemy_shot.c "A recalled projectile". Before, taken out as that enemy's own shot here,
+                // while the owner's game, whose rock was never recalled, had no such hit: the move did nothing)
+                int coop_enemy_recalled_here(uint64_t a);   // coop_enemy_shot.c
+                int recalled = coop_enemy_recalled_here(w) || coop_enemy_recalled_here(by);
+                int mine = ct_is_link(by) == 1 || recalled;
+                // (a projectile this game only follows on another game's recall: that game counts its hit; coop_players.c)
+                int coop_enemy_recall_followed(uint64_t a);   // coop_enemy_shot.c
+                if (!recalled && ((w && coop_enemy_recall_followed(w)) || (by && coop_enemy_recall_followed(by)))) {
+                    static _Atomic uint32_t n_rf;
+                    char an[48];
+                    if (atomic_fetch_add(&n_rf, 1) < 20) rt_log("coop: contact on %s by a projectile another game's Link recalls: taken out (that game counts it)", coop_actor_name(a, an, sizeof an));
+                    continue;
+                }
+                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && !recalled && ((!mine && coop_enemy_holder(w)) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_e, 1) < 20) rt_log("coop: contact on the copy of %s by another enemy (%s with %s): taken out (the game that runs the struck one counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
@@ -213,7 +226,13 @@ static void contacts_filter(uint64_t dc) {
                 if (victim_copy) {   // (what a copy keeps: this game's Link's blows and its world's own things; 40 lines)
                     void coop_contact_kept_note(uint64_t copy), coop_blow_out(uint64_t copy, uint64_t entry);
                     coop_contact_kept_note(a);
-                    if (ct_is_link(by) == 1) coop_blow_out(a, e);   // (this Link's blow: to its owner whole, coop_enemy_hit.c)
+                    if (ct_is_link(by) == 1 || recalled) coop_blow_out(a, e);   // (this Link's blow, or a rock it recalled: to its owner whole, coop_enemy_hit.c)
+                    if (recalled) {
+                        static _Atomic uint32_t n_rh;
+                        char an[48];
+                        uint32_t nr = atomic_fetch_add(&n_rh, 1) + 1;
+                        if (nr <= 20 || !(nr % 50)) rt_log("coop: contact on the copy of %s by a projectile this Link recalled: this Link's blow, sent whole (%u so far)", coop_actor_name(a, an, sizeof an), nr);
+                    }
                     static _Atomic int said_k;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_k, 1) < 40) rt_log("coop: contact on the copy of %s kept: attacker %s (%s), striking object %s", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",

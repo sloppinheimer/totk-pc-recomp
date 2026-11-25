@@ -4371,6 +4371,18 @@ static void destroy_watch(uint64_t me) {
                f.n > 0 ? f.got[0].name : "none", f.n > 1 ? ", " : "", f.n > 1 ? f.got[1].name : "");
         cutq[k--] = cutq[--cutq_n];
     }
+    if (going > 4 || dtick < quiet_until) { int coop_enemy_wp_gone(CoopObj *out, int max); CoopObj drop[COOP_OBJS_PER_PACKET]; while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {} return; }   // (an area going away: its weak points sent nothing)
+    {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
+        int coop_enemy_wp_gone(CoopObj *out, int max);
+        CoopObj wg[COOP_OBJS_PER_PACKET];
+        int nwg = coop_enemy_wp_gone(wg, COOP_OBJS_PER_PACKET);
+        if (nwg) {
+            uint8_t pk6[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)nwg, 6};
+            memcpy(pk6, h, 4), memcpy(pk6 + 4, wg, nwg * sizeof(CoopObj));
+            coop_net_objs_send(pk6, 4 + nwg * (int)sizeof(CoopObj));
+        }
+    }
     if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
     if (ng) {
@@ -4431,6 +4443,8 @@ static void worn_apply(Cpu *c, const CoopObj *o, int from) {
 // Another game's notice: its placed objects destroyed there go here too.
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
 // surroundings must be: its notices about this game's placed objects were taken anywhere (code review, 2026-11-17).
+int coop_players_near_sender(int from, const float p[3], float m);   // (below: for coop_enemy_rel.c's weak-point breaks)
+void coop_recall_follow(Cpu *c);   // coop_enemy_shot.c "A recalled projectile"
 static int near_sender(int from, const float p[3], float m) {
     NetState st;   // (the place it last reported, not its stand-in's: that lags behind a warp, or is being made again)
     uint64_t age;
@@ -4439,6 +4453,23 @@ static int near_sender(int from, const float p[3], float m) {
     float d2 = 0;
     for (int k = 0; k < 3; k++) d2 += (p[k] - sp[k]) * (p[k] - sp[k]);
     return d2 <= m * m;
+}
+int coop_players_near_sender(int from, const float p[3], float m) { return near_sender(from, p, m); }
+// (coop_enemy_shot.c "A recalled projectile": another game's recalled projectile, followed here) a's pose driven to a
+// place and rotation (rows) as a placed object another player moves is: marked driven, and force_to
+void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cleared and its body's velocity zeroed)
+    for (int i = 0; i < 64; i++) if (driven[i].actor == a) driven[i].until = prop_tick - 1, driven[i].actor = 0;
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    if (!body) return;
+    _Alignas(16) float z[4] = {0, 0, 0, 0};
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+}
+void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    float q[4];
+    mat_quat(rot, q);
+    set_driven(a);
+    force_to(c, a, pos, q);
 }
 // ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
 // An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,
@@ -5174,6 +5205,16 @@ static void objs_receive(Cpu *c) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 coop_chest_receive(c, &o, from);
+            }
+            continue;
+        }
+        if (h[1] == 6) {   // an enemy's weak point broken in another player's game (coop_enemy_rel.c coop_enemy_wp_apply)
+            void coop_enemy_wp_apply(const CoopObj *o, int from);
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                o.name[sizeof o.name - 1] = 0;
+                coop_enemy_wp_apply(&o, from);
             }
             continue;
         }
@@ -7400,7 +7441,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), coop_recall_follow(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);

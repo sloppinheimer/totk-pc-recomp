@@ -36,11 +36,19 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 static int kind_of(const char *nm);
 int coop_mount_kind(const char *nm);   // coop_mount.c
 int coop_enemy_test_kind(const char *nm);
+// A weak point's actor name, whichever case its "p" has. A Talus's ore and Gohma's are WeakPoint
+// (Enemy_DungeonBoss_Goron_WeakPoint); a weak point is its boss's part, spawn-synced and keyed by its relation to its
+// boss (coop_enemy_rel.c), owned with it (en_part_of), not an enemy of its own. The lower-case form was taken for
+// Colgera's Enemy_DungeonBoss_Rito_Weakpoint (_Up, _Down, _Spike); those are sub-models of its model file, not actors:
+// no actor pack has the name, and its weak points are Obj_ThinFilmBoard_WeakPoint_*_DungeonBoss_Rito boards its
+// WeakPointUser makes at its bones in each game [read: the RomFS index and its pack, docs/coop/boss-fights.md #4]. Kept
+// so either spelling is a part.
+int coop_weak_point_name(const char *nm) { return nm && (strstr(nm, "WeakPoint") || strstr(nm, "Weakpoint")); }
 int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind the test setting TOTK_COOP_EN_KINDS takes in by a
     // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
     if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
-    return kind_of(nm) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
+    return kind_of(nm) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
 }
 
 int coop_enemy_new(void) {
@@ -92,7 +100,14 @@ static int kind_of(const char *nm) {
                                        // Kohga's constructs, the Goron mid-boss, the sand worm, the dungeon practice construct,
                                        // the bee swarm; the Keese swarms come by "Enemy_Keese". What each was seen to do: spec B.32.)
                                        "Enemy_DungeonBoss_", "Enemy_Ganondorf", "Enemy_PhantomGanon", "Enemy_Kohga_", "Enemy_MiddleBoss_",
-                                       "Enemy_Sandworm", "Enemy_CDungeon_", "Enemy_Bee_Swarm" };
+                                       "Enemy_Sandworm", "Enemy_CDungeon_", "Enemy_Bee_Swarm",
+                                       // (2026-11-25, the lead: the Demon Dragon of the last fight, which no sync took, so each
+                                       // game fought its own. Its parts come by the generic path: its WeakPointUser's four
+                                       // Enemy_Dragon_Darkness_WeakPoint and its SecretStone, its Shooter's twelve Bullet_004 and
+                                       // its holder's Bullet_006 at Muzzle [read: its pack], keyed by their relation and left out
+                                       // above as parts. The exact name: coop_dragon.c takes the other dragons. Not run: the
+                                       // fight is reached only at the story's end; docs/coop/boss-fights.md #5)
+                                       "Enemy_Dragon_Darkness" };
     // Test (TOTK_COOP_EN_KINDS=<prefix>[,<prefix>...]): more kinds by the start of their actor names, for trying a family
     // (asked first: a name the default list leaves out, a boss's, can be tried this way).
     static const char *more;
@@ -103,6 +118,16 @@ static int kind_of(const char *nm) {
     // out, each game's own as before)
     if (gloom < 0) { const char *e = cfg_get("TOTK_COOP_EN_GLOOM"); gloom = !(e && *e == '0'); }
     if (gloom && (!strcmp(nm, "MiasmaSwarm") || !strcmp(nm, "MiasmaTentacle"))) return 100;
+    // (the story's two Gloom Spawn fights, the Deku Tree's and the last dungeon's, are the same swarm under their own
+    // names [read: the pack list, docs/coop/boss-fights.md #3]; matched by "MiasmaSwarm" alone they were each game's own,
+    // two bosses and two fights. The swarm's other code takes them by the prefix already (strncmp(e->name,
+    // "MiasmaSwarm", 11)). Said once per name, the first time one is taken)
+    if (gloom && (!strcmp(nm, "MiasmaSwarm_DekuTree") || !strcmp(nm, "MiasmaSwarm_LastDungeon"))) {
+        static _Atomic int said[2];
+        int k = nm[12] == 'L';
+        if (!atomic_exchange(&said[k], 1)) rt_log("coop: en: kinds: %s, a story Gloom Spawn, taken as one enemy (docs/coop/boss-fights.md #3)", nm);
+        return 100;
+    }
     for (const char *p = more; p && *p;) {
         const char *q = strchr(p, ',');
         size_t n = q ? (size_t)(q - p) : strlen(p);
@@ -120,12 +145,18 @@ static int kind_of(const char *nm) {
     // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
     // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
     // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
-    if (strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
+    if (coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
         strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention") ||
         !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
-        if (!strncmp(nm, pre[i], strlen(pre[i]))) return (int)i + 1;
+        if (!strncmp(nm, pre[i], strlen(pre[i]))) {
+            if (!strcmp(pre[i], "Enemy_Dragon_Darkness")) {   // (said once, the first time the Demon Dragon is taken)
+                static _Atomic int said;
+                if (!atomic_exchange(&said, 1)) rt_log("coop: en: kinds: %s, the Demon Dragon, taken as one enemy (docs/coop/boss-fights.md #5)", nm);
+            }
+            return (int)i + 1;
+        }
     return coop_mount_kind(nm);   // horses and land animals, with TOTK_COOP_MOUNTS=1 (coop_mount.c)
 }
 
