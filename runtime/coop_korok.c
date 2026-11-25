@@ -48,7 +48,10 @@
 #define BB_BOOLS 0x198
 #define BB_SET_BOOL 0xb37cc0   // the game's blackboard bool setter (bb, index, &value): coop_chest.c
 #define KN 128                 // Koroks noted here at once
-#define TOLD_N 1024            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all)
+#define TOLD_N 2048            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all; room
+                               // for one sender's junk up to its cap, PER_SENDER, beside the real ones)
+#define PER_SENDER 1008        // hashes one player's catch-up lists may add here in a session (the game's seeds, about 1,008)
+#define INL_N 8192             // the lists' ring: seven senders' full lists at once
 #define SETTLE_NS 2000000000ull  // a Korok counts as found here only after reading not-found this long since it loaded
 
 typedef struct { uint64_t hash; uint8_t player, kind, pad[6]; } MKorok;   // ENM_KOROK; kind 0 a hidden Korok, 1 a carry pair's passenger (in former padding)
@@ -71,7 +74,7 @@ static int reward_both(void) {
 
 static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
 static _Atomic uint32_t n_ev_seen, n_ev_never, ev_wait_sum_ms, ev_wait_max_ms;   // (the discovery event's waits here)
-static _Atomic uint32_t n_list_sent, n_list_hashes_sent, n_list_heard, n_list_hashes_heard, n_list_new, n_settle_wait;
+static _Atomic uint32_t n_list_sent, n_list_hashes_sent, n_list_heard, n_list_hashes_heard, n_list_new, n_settle_wait, n_list_capped, n_list_unrelayed;
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -241,21 +244,22 @@ static void carry_phase(uint64_t now_ns) {
 // ---- heard: another game's Korok found ----
 static _Atomic uint32_t in_w, in_r;
 static MKorok in_q[32];
-static _Atomic uint32_t inl_w, inl_r;   // (the catch-up lists' hashes: up to 2048 waiting)
-static uint64_t inl_q[2048];
+static _Atomic uint32_t inl_w, inl_r;   // (the catch-up lists' hashes and their senders: up to INL_N waiting)
+static struct { uint64_t hash; uint8_t from; } inl_q[INL_N];
+static uint32_t list_added[COOP_MAX_PLAYERS + 1];   // (phase 0: hashes each sender's lists added to told[], capped at PER_SENDER)
 int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     if (m->type != ENM_KOROK) return 0;
     if (on() && reward_both() && m->len > (int)sizeof(MKorok)) {   // (a catch-up list)
         MKorok h;
         uint32_t n = 0;
         memcpy(&h, m->d, sizeof h), memcpy(&n, h.pad + 2, 4);
-        if (h.hash || h.kind != KIND_LIST || h.player != m->from_id || m->from_id == coop_net_id() || n > LIST_MAX ||
-            m->len != (int)(sizeof(MKorok) + n * 8)) { atomic_fetch_add(&n_refused, 1); return 1; }
+        if (m->from_id < 1 || m->from_id > COOP_MAX_PLAYERS || h.hash || h.kind != KIND_LIST || h.player != m->from_id || m->from_id == coop_net_id() ||
+            n > LIST_MAX || m->len != (int)(sizeof(MKorok) + n * 8)) { atomic_fetch_add(&n_refused, 1); return 1; }
         atomic_fetch_add(&n_list_heard, 1);
         for (uint32_t i = 0; i < n; i++) {
             uint32_t w = atomic_load(&inl_w);
-            if (w - atomic_load(&inl_r) >= 2048) { atomic_fetch_add(&n_dropped, n - i); break; }
-            memcpy(&inl_q[w % 2048], m->d + sizeof(MKorok) + 8 * i, 8);
+            if (w - atomic_load(&inl_r) >= INL_N) { atomic_fetch_add(&n_dropped, n - i); break; }
+            memcpy(&inl_q[w % INL_N].hash, m->d + sizeof(MKorok) + 8 * i, 8), inl_q[w % INL_N].from = (uint8_t)m->from_id;
             atomic_store(&inl_w, w + 1);
             atomic_fetch_add(&n_list_hashes_heard, 1);
         }
@@ -284,6 +288,9 @@ void coop_korok_burst(int id) {
     uint32_t n = 0, total = 0;
     for (int i = 0; i <= nsent + ntold; i++) {
         uint64_t h = i < nsent ? sent_h[i] : i < nsent + ntold ? told[i - nsent] : 0;
+        // (a heard one is relayed only once this game has seen a Korok of that placement, set or already found: a hash
+        // that names no Korok, sent by a broken or modified game, goes no further than this game)
+        if (h && i >= nsent && i < nsent + ntold && !told_done[i - nsent]) { atomic_fetch_add(&n_list_unrelayed, 1); h = 0; }
         if (h && !(i >= nsent && has(sent_h, nsent, h))) memcpy(buf + sizeof(MKorok) + 8 * n, &h, 8), n++, total++;
         if (n == LIST_MAX || (i == nsent + ntold && n)) {
             MKorok hd;
@@ -320,17 +327,20 @@ void en_korok_phase0(Cpu *c) {
         }
     }
     for (uint32_t r = atomic_load(&inl_r), w = atomic_load(&inl_w); r != w; r++) {   // (the catch-up lists' hashes)
-        uint64_t h = inl_q[r % 2048];
+        uint64_t h = inl_q[r % INL_N].hash;
+        int from = inl_q[r % INL_N].from;
         atomic_store(&inl_r, r + 1);
         if (!h || has(told, ntold, h) || has(sent_h, nsent, h)) continue;   // (known already, or found here)
-        if (ntold < TOLD_N) told[ntold] = h, told_done[ntold] = 0, ntold++, atomic_fetch_add(&n_list_new, 1);
+        if (from < 1 || from > COOP_MAX_PLAYERS || list_added[from] >= PER_SENDER) { atomic_fetch_add(&n_list_capped, 1); continue; }   // (one sender's junk fills no more)
+        if (ntold < TOLD_N) told[ntold] = h, told_done[ntold] = 0, ntold++, list_added[from]++, atomic_fetch_add(&n_list_new, 1);
         else atomic_fetch_add(&n_full, 1);
     }
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];
     static uint64_t prev_z[KN];   // (since when it has read not-found, Appear and IsChecked both not true, in every scan; 0: not)
-    uint64_t now_ns = plat_now_ns(), zs[KN];
+    static uint64_t prev_z0[KN];  // (since when both have read 0, readable and not found, in every scan: a heard Korok's settle)
+    uint64_t now_ns = plat_now_ns(), zs[KN], zs0[KN];
     static int nprev;
     scan();
     carry_phase(now_ns);
@@ -349,9 +359,10 @@ void en_korok_phase0(Cpu *c) {
                    coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
         }
         int was = -2, wasc = -2;
-        uint64_t wasz = 0;
-        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k], wasz = prev_z[k];
+        uint64_t wasz = 0, wasz0 = 0;
+        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k], wasz = prev_z[k], wasz0 = prev_z0[k];
         zs[i] = ap != 1 && ck != 1 ? (wasz ? wasz : now_ns) : 0;
+        zs0[i] = ap == 0 && ck == 0 ? (wasz0 ? wasz0 : now_ns) : 0;   // (an unreadable read, -1, starts it again: a save still streaming in)
         int ti = -1;
         for (int k = 0; k < ntold; k++) if (told[k] == h) ti = k;
         // (found here: its blackboard IsChecked or its logic plug Appear turned true since the last look, both read twice a
@@ -381,7 +392,7 @@ void en_korok_phase0(Cpu *c) {
         }
         if (ti >= 0 && !told_done[ti]) {   // (found in another game: its own event here, by IsChecked)
             if (ap == 1 || ck == 1) { told_done[ti] = 1; atomic_fetch_add(&n_already, 1); continue; }   // (found here already: appeared, or checked)
-            if (!zs[i] || now_ns - zs[i] < SETTLE_NS) { atomic_fetch_add(&n_settle_wait, 1); continue; }   // (not-found for SETTLE_NS since it loaded first: its saved state may still come)
+            if (!zs0[i] || now_ns - zs0[i] < SETTLE_NS) { atomic_fetch_add(&n_settle_wait, 1); continue; }   // (read 0 for SETTLE_NS, both readable, since it loaded: its saved state may still come)
             told_done[ti] = 1;
             uint64_t bb = actor_bb(a);
             int ix = checked_index(bb, en_bb_hash("IsChecked"));
@@ -421,7 +432,7 @@ void en_korok_phase0(Cpu *c) {
         }
     }
     nprev = 0;
-    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_z[nprev] = zs[i], prev_a[nprev++] = kr[i].appear;
+    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_z[nprev] = zs[i], prev_z0[nprev] = zs0[i], prev_a[nprev++] = kr[i].appear;
     uint32_t wait = 0;
     for (int k = 0; k < ntold; k++) wait += !told_done[k];
     atomic_store(&n_waiting, wait);
@@ -435,9 +446,9 @@ void en_korok_phase0(Cpu *c) {
     }
     if ((atomic_load(&n_sent) || atomic_load(&n_told) || atomic_load(&n_list_heard) || atomic_load(&n_list_sent)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; catch-up lists: %u sent (%u Koroks), %u heard (%u Koroks, %u new here); scans a heard Korok waited to settle %u",
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; catch-up lists: %u sent (%u Koroks), %u heard (%u Koroks, %u new here); scans a heard Korok waited to settle %u; list hashes past a sender's cap %u, heard ones not relayed (not seen here) %u",
                atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused), atomic_load(&n_ev_seen),
                atomic_load(&n_ev_seen) ? atomic_load(&ev_wait_sum_ms) / 1000.0 / atomic_load(&n_ev_seen) : 0.0, atomic_load(&ev_wait_max_ms) / 1000.0, atomic_load(&n_ev_never),
-               atomic_load(&n_list_sent), atomic_load(&n_list_hashes_sent), atomic_load(&n_list_heard), atomic_load(&n_list_hashes_heard), atomic_load(&n_list_new), atomic_load(&n_settle_wait));
+               atomic_load(&n_list_sent), atomic_load(&n_list_hashes_sent), atomic_load(&n_list_heard), atomic_load(&n_list_hashes_heard), atomic_load(&n_list_new), atomic_load(&n_settle_wait), atomic_load(&n_list_capped), atomic_load(&n_list_unrelayed));
     }
 }
