@@ -1082,10 +1082,14 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 // prepare of its owner's record wakes the same reserve, by its relation key, while the copy's Shooter
                 // has the records its owner's has. A record the copy's game made more of than its owner's did breaks
                 // that for every pooled shot after it, so one is asked for only when the record has no live projectile
-                // of its own (res_cnt: bound, made, refused).
+                // of its own, for an enemy's part (res_cnt: bound, made, refused).
                 uint64_t rp = h->kind == 1 ? rec_proj(r) : 0;
                 int32_t rps = 0;
-                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && rps >= 2 && rps <= 6;
+                // (an enemy's part the relation keys: a Stalnox's bones, a Talus's arms. Arrows, rocks and bullets are no
+                // relation's, and are asked for as before: an arrow left lying stays its record's while its owner's
+                // graph asks for the next)
+                uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
+                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && rps >= 2 && rps <= 6 && coop_enemy_rel_key(rp);
                 if (h->kind == 1 && (ret & 1)) atomic_fetch_add(h->tries && !h->res_asked ? &n_res_late : &n_res_bound, 1);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request
