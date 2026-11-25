@@ -196,6 +196,11 @@ Counted in the "coop: sage:" line every 10 s:
 - A copy never reaches it, because its registration is refused. Were one to slip through, the reason would make the
   copy the one kept, so the copy's empty reason is the safer choice.
 
+**Runs (2026-11-25), both void.** Camp save, `TOTK_COOP_SAGES=1` in both games, nobody touching a copy.
+- build/sage-b1: no crash, 60 fps, no Sage state sent.
+- build/sage-b2, with the follower-slot line: both games found the follower manager, and all five slots were empty.
+  No Sage was out at load (the save holds the vows), so no copy was made.
+- Not told apart without a Sage out: dismissed Sages, or a misread slot. The read matches main+0xd344a0's own.
 **Parked (2026-11-25): the interaction read, and the crash run.** Both wait for the tester's play with
 `TOTK_COOP_SAGES=1` and a Sage out.
 - Where the read stands:
