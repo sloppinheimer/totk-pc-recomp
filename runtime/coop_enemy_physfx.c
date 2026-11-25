@@ -39,7 +39,7 @@
 // copies' own are counted ("chemical kept"). The wing flap's caller main+0x1c00de0 gets its handle from main+0x342228,
 // which writes the invalid form before the emit, and stores it in its record (main+0x1c00e48, main+0x1c00e78) and
 // reads nothing else [ghidra]: a refused one leaves that record an invalid handle, as an emit that found nothing does.
-// Off by default: TOTK_COOP_EN_PHYSFX=1 turns it on.
+// TOTK_COOP_EN_PHYSFX=0 turns it off (on by default since build/phx-b1 and build/phx-b2 judged it).
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -65,7 +65,7 @@ typedef struct { Enid id; uint32_t ev; uint8_t kind, mode, pad[2]; char key[48];
 
 static int phx_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX"); v = e && *e && *e != '0'; }   // (off unless set: not yet run)
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX"); v = !(e && *e == '0'); }
     return v;
 }
 static int phx_local(const char *key) {   // (a key each game makes for itself: TOTK_COOP_EN_PHYSFX_LOCAL)
@@ -95,8 +95,17 @@ static int phx_local(const char *key) {   // (a key each game makes for itself: 
 static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
     return from == 0x340ab8 || (from >= 0x7cb438 && from < 0x7cbd9c) || (from >= 0x1c00de0 && from < 0x1c00e94) || PHX_CHEM(from);
 }
-static int phx_caller(uint32_t from, uint32_t from2) {
+// And an enemy's ChemicalAttack (a Chuchu's burst): the action node main+0x233fc3c emits it through the by-key helper
+// main+0x6d24a4 (its call returning to main+0x233fdc0), which calls the search-and-emit wrapper for the effect (returning
+// to main+0x6d24e4) and the sound (main+0x6d2538) [ghidra]. The helper has 137 callers, so the node's own return, one
+// frame further up the stack, picks this one. build/phx-b2: the owners' ChemicalAttack 6 and 4 more than their copies'.
+// The node reads its handle pair (+0x40 of the node) after the emit only to place and size the event (main+0x28e33e8,
+// main+0x18d91ac, main+0x233fdf0), each of which checks the index for -1 and the generation first [ghidra]: a refused
+// one leaves the copy's node an invalid or ended handle, and nothing of its own. The carried one is made at the copy's
+// user's own place, at its key's own size: the owner's place and size are not carried.
+static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }
@@ -169,8 +178,10 @@ int coop_physfx_emit(Cpu *c) {
     for (; k < n && !kind; k++) kind = u == atomic_load_explicit(&phx_c_eu[k], memory_order_relaxed) ? 1 : u == atomic_load_explicit(&phx_c_su[k], memory_order_relaxed) ? 2 : 0;
     if (!kind) return 0;   // (no enemy of the sync's: nothing read)
     k--;
-    uint32_t from2 = from == 0x340ab8 ? main_off(c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0) : 0;   // (the stack's frame record)
-    if (!phx_caller(from, from2)) return 0;
+    uint64_t fp = from == 0x340ab8 && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
+    uint32_t from2 = fp ? main_off(coop_rd_ptr(fp + 8)) : 0, from3 = 0;
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
+    if (!phx_caller(from, from2, from3)) return 0;
     char key[48] = "";
     uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
     if (kp > 0x10000) coop_rd(kp, key, sizeof key - 1);
