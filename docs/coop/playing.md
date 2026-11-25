@@ -110,7 +110,8 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
   the Links, compared; `run_pair.ps1`, `run_session.ps1` and `play_two.ps1` run it at the end (`play_two.ps1` keeps
   it in `build/check_report.txt` and the session folder).
 - `tools/coop/run_pair.ps1`: two games on this PC in one session through a local relay (`server/coop_relay.py`).
-- `tools/coop/run_suite.ps1`: a few run_pair cases, each passed on log lines both games must print and on
+  Its exit code is check.py's verdict (0 PASS, 1 FAIL, 2 NOT JUDGED), or a guard's 10 to 19. `tools/coop/pair_verdict.ps1` reads that verdict from its output (`Get-CheckVerdict`, or `-RunTxt` on a kept one); every script that runs it takes check.py's FAIL as its own.
+- `tools/coop/run_suite.ps1`: a few run_pair cases, each passed on check.py's PASS (its NOT JUDGED leaves the case NOT JUDGED, a guard VOID), on log lines both games must print and on
   `sync_audit.py`'s comparison of the two games' audit files (players' places, gear, hands, fused materials, dyes as
   the game's create was given them, objects, a copy outliving its owner's actor, an effect sent too long, a Link's
   attack effect not shown about its stand-in, a stand-in standing while its owner moves over 3 m; places are not
