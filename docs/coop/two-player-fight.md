@@ -269,12 +269,13 @@ stand-in is not **seen**: the camp script has no ride.
 - **What was missing: the turn.** A game alone turns a struck enemy on its attacker. With one owner and two targets the
   choice went by nearness, and the adopter refused the game's own switch to the striker, so only the struck hand-over
   (an offer to the striker's game while the owner's Link is past 15 m) made it turn, by an owner change. **read**
-- **Built** (TOTK_COOP_EN_TWO_STRUCK, on): a blow of another player's newer than the last one weighed makes that player
-  the choice (two_choose), held 3 s like any choice, then nearness again. While the enemy's slot 0 names its striker
-  here, the struck hand-over offer is held back; an animal's struck offer stays (an animal notices only its own game's
-  Link). Counted on the 5 s line ("two: struck"), read by the session table.
-- **Not done:** this game's own Link's blow on an enemy whose choice is the other player's stand-in: whether the game's
-  switch to the striker then reaches the adopter and is refused is not read (the refusals counted 0 in both runs); the
-  knock-back's direction from the stand-in's place (R40's second suspect) is unchanged. Whether the turn reads well is
-  for the tester's play.
-
+- **Built** (TOTK_COOP_EN_TWO_STRUCK, on): the freshest blow of either player wins the choice (two_choose), each blow
+  weighed once, held 3 s like any choice, then nearness again. The other player's blow is the owner's `hit_by` (set
+  when its forwarded blow lands). This game's own Link's blow on an enemy run here is noted by the contact filter
+  (`coop_contact.c`, the kept contacts whose attacker is this Link, one blow per attack id;
+  `coop_enemy_copy.c` coop_enemy_two_own_blow). So the enemy turns back to this game's Link when it strikes, as well
+  as to the other player. While the enemy's slot 0 names its striker here, the struck hand-over offer is held back;
+  an animal's struck offer stays (an animal notices only its own game's Link). Counted on the 5 s line ("two:
+  struck": turned to the other player, turned back to this game's Link, offers held), read by the session table.
+- **Not done:** the knock-back's direction from the stand-in's place (R40's second suspect) is unchanged. Whether
+  the turn reads well is for the tester's play.

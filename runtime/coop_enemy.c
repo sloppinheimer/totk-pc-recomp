@@ -608,10 +608,10 @@ static void out_flush(void) {
         { void en_seq_counts(char *out, int n); char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 moved on, 0 held") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
         {   // (one owner, two targets: coop_enemy_copy.c)
-            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_held;
-            static uint32_t last_st[2];
-            uint32_t sv[2] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_held)};
-            if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1]);
+            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_held, en_two_struck_back;
+            static uint32_t last_st[3];
+            uint32_t sv[3] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_back), atomic_load(&en_two_struck_held)};
+            if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game's Link that struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1], sv[2]);
             memcpy(last_st, sv, sizeof sv);
             static uint32_t last[7];
             uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
@@ -816,7 +816,7 @@ static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
-    atomic_store(&m->two_choice, 0), m->two_struck_ns = 0;   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
+    atomic_store(&m->two_choice, 0), m->two_struck_ns = 0, atomic_store(&m->two_own_ns, 0), atomic_store(&m->two_own_aid, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
     atomic_store(&m->state, (uint8_t)state);
     m->retry = 0;
 }
