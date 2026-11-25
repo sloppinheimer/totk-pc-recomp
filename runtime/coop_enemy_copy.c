@@ -3355,7 +3355,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when);
 // returns 3, "not usable", without the write). An enemy that fights no player (0 or another actor in slot 0) is the
 // game's own business. The copies need nothing: STATE names the player, and a copy's slot 0 there is that player's Link.
 #define TWO_MARGIN_M 4.0f
-_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed;   // (counted: changes of choice, refusals at the adopter, offers held back, writes of slot 0, enemies noticed by the other player only)
+_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player;   // (counted: changes of choice, refusals at the adopter, offers held back, writes of slot 0, enemies noticed by the other player only)
 int en_two_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TWO_FIGHT"); on = !(v && *v == '0'); }
@@ -3447,6 +3447,12 @@ int en_two_adopt_hook(Cpu *c) {
     uint64_t actor = 0;
     if (!coop_rd(c->x[1] + 0x10, &actor, 8) || !actor) return 0;
     EnCell *m = en_cell_of(actor);
+    if (m) atomic_fetch_add(&en_two_calls, 1);   // (every call of the adopter on an enemy the mod knows: whether the door is reached at all)
+    if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) {   // (and on one run here whose parked actor is a player)
+        uint64_t r = coop_rd_ptr(c->x[2] + 8), a = r ? coop_rd_ptr(r + 0x40) : 0;
+        uint8_t w = brain_who(a);
+        if (w && w != 0xff) atomic_fetch_add(&en_two_calls_player, 1);
+    }
     uint8_t ch = m ? atomic_load(&m->two_choice) : 0;
     if (!m || !ch || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
     // (refused only while the choice is a player with an actor here now and slot 0 names a player: an enemy with slot 0

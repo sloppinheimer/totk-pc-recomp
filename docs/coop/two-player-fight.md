@@ -238,3 +238,22 @@ Judged on the checker's report and the pictures as every survey run is.
    hand-over) in build/phx-b1. **seen**
 3. 59.9 fps in both games (0 frames over 33 ms), no crash, FATAL 0. The checker's 13 findings are effect counts on two
    Juniors (87 to 95 % found) and 4 Rock_Weapon wakes in A only: the camp's usual kinds, not the target. **seen**
+
+**The second run, build/two-camp2** (2026-11-25, exe of 4de996e4, the review's fixes; **void**, ledgered "fall"): game
+B's Link fell 5.1 m after a strike put, and the run stopped there. Up to then the 5 s lines showed:
+- A: 6 changes of choice, 12 nearness offers held back, 11 writes of slot 0, and at one time 6 of 7 fighting enemies on
+  player 2's stand-in.
+- B: 10 changes, 15 held back, 15 writes, and at one time 6 of 8 on player 1's stand-in.
+- Both: **0 refusals** at the adopter, 59.7-59.8 fps, no crash.
+
+So two runs with enemies held on a stand-in for minutes saw no refusal. Either the game's switch rarely reaches the
+adopter for a player, or the hook is not reached. The generated f_7001866bf4 does start with FN_ENTER (**read**). The
+5 s line now counts every adopter call on an enemy the mod knows, and those on an enemy run here with a player parked
+("calls of the adopter"). The tester's next play shows which explanation holds; no third run was made under the tester's
+rule.
+
+**The mounted stand-in** (the lead gave this case, through animal-builder's note): while the other player rides, the
+stand-in's actor is placed on the seat bone of this game's copy of the mount each frame (coop_players.c, the placement
+step and body_matrix: coop_mount_seat). two_choose reads the stand-in actor's own place, so it takes the seat, not the
+horse. A stand-in has no life component, so it reads alive mounted or not. **read**. That an enemy fights a mounted
+stand-in is not **seen**: the camp script has no ride.

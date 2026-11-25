@@ -608,10 +608,10 @@ static void out_flush(void) {
         { void en_seq_counts(char *out, int n); char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 moved on, 0 held") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
         {   // (one owner, two targets: coop_enemy_copy.c)
-            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed;
-            static uint32_t last[5];
-            uint32_t v[5] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed)};
-            if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, in all", v[0], v[1], v[2], v[3], v[4]);
+            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player;
+            static uint32_t last[7];
+            uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
+            if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
             // (and whom the enemies run here fight now: slot 0 as STATE names it, this game's Link or another player's
             // stand-in, by name; the run's question in docs/coop/two-player-fight.md)
             uint64_t me = coop_ctr_me();
