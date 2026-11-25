@@ -1596,8 +1596,11 @@ static int owner_touch(const En *e, uint64_t now) {
 // Bokoblin_Middle dfd5a7b4 (B took it at A's offer, its Liftable state 2 at 97903.2), A's Link touched it 118 ms and
 // A took it by touch at 97903.66; B's lifter carried B's actor, now a copy, 6 m up off its owner's place for a second
 // and it then jumped 8.5 m back to it (check.py: stutter 2.3x, error max 8.8 m, the old owner's view back 2.75 m).
-static int owner_lifted(const En *e) {
-    if (!e->snap_w) return 0;
+// Only a state under OWNER_LIFT_AGE_NS old counts: a paused or silent owner's last lifted state would otherwise keep the
+// enemy from this game's touch until the paused take-over (the lead's review of b54d530db).
+#define OWNER_LIFT_AGE_NS 1000000000ull
+static int owner_lifted(const En *e, uint64_t now) {
+    if (!e->snap_w || !e->st_new_ns || now - e->st_new_ns > OWNER_LIFT_AGE_NS) return 0;
     uint8_t l = e->st[(e->snap_w - 1) % EN_SNAP_N].lift;
     return (l & 0x80) && (l & 0x7f) > 0 && (l & 0x7f) < 16;
 }
@@ -1860,10 +1863,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
         int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
         int own_touch = owner_touch(e, now) && (ops == COOP_SESS_RUNS ||
                         (ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns <= 60 * SEC));   // (not a silent one, nor one whose pause is not known: the review of cbc1408b)
-        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0 && owner_lifted(e)) {   // (lifted by its owner's game's lifter: kept there, owner_lifted; said once per enemy and epoch)
-            static uint64_t said_id; static uint32_t said_ep; static int said_n;
-            if ((said_id != e->id.a || said_ep != e->epoch) && said_n++ < 40)
-                said_id = e->id.a, said_ep = e->epoch, rt_log("coop: en: own: %s %016llx/%u epoch %u: this game's Link touches it, but its owner states it lifted (Liftable %u): kept there",
+        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0 && owner_lifted(e, now)) {   // (lifted by its owner's game's lifter: kept there, owner_lifted; said once per enemy and epoch, lift_kept_ep)
+            static int said_n;
+            if (e->lift_kept_ep != e->epoch + 1 && said_n++ < 200)
+                e->lift_kept_ep = e->epoch + 1, rt_log("coop: en: own: %s %016llx/%u epoch %u: this game's Link touches it, but its owner states it lifted (Liftable %u): kept there",
                                                              e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)(e->st[(e->snap_w - 1) % EN_SNAP_N].lift & 0x7f));
         } else if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
             {   // (what the take judged: how long ago the owner changed, and its newest state's age and touch bit)

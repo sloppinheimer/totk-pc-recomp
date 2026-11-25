@@ -238,6 +238,7 @@ typedef struct {
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
+    uint32_t lift_kept_ep;            // (a copy) its epoch + 1 when this game's touch last kept it with its lifting owner (coop_enemy.c own_pass), 0 none
     uint64_t part_back_ns;            // claimed as a part and lost to another game within 2 s: not claimed as a part again until then (coop_enemy.c)
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint8_t take_wait; int take_from; int32_t take_c0, take_last; uint64_t take_ns;   // (taken over here) 1 waiting for its old owner's life, 2 come; its own at the claim; the old owner's (coop_enemy_hit.c, "A hand-over's life")
