@@ -78,7 +78,7 @@ static int want_has(uint64_t h) {
             if (!v) break;
         }
         atomic_thread_fence(memory_order_acquire);
-        if (atomic_load_explicit(&want_seq, memory_order_relaxed) - s0 < 2) return found;
+        if (atomic_load_explicit(&want_seq, memory_order_relaxed) == s0) return found;   // (any rebuild meanwhile: read again)
         atomic_fetch_add(&n_want_retry, 1);
     }
     atomic_fetch_add(&n_want_gave_up, 1);
@@ -91,9 +91,10 @@ static int forced_at(uint64_t h) {
     for (int k = 0; k < FORCED_N; k++) if (atomic_load_explicit(&forced[k], memory_order_relaxed) == h) return k;
     return -1;
 }
-static void forced_add(uint64_t h) {
-    if (forced_at(h) >= 0) return;
-    for (int k = 0; k < FORCED_N; k++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&forced[k], &z, h)) return; }
+static int forced_add(uint64_t h) {   // 1 marked (or already), 0 the table is full
+    if (forced_at(h) >= 0) return 1;
+    for (int k = 0; k < FORCED_N; k++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&forced[k], &z, h)) return 1; }
+    return 0;
 }
 static void forced_drop(uint64_t h) { int k = forced_at(h); if (k >= 0) atomic_store(&forced[k], 0); }
 // The marks of the last 5 s whose entry ended: until the game's own re-judge has deleted the actor, it is not taken
@@ -110,7 +111,13 @@ int en_placed_forced(uint64_t hash) {
     return 0;
 }
 
-static _Atomic uint32_t n_made, n_refused, n_kept, n_back, n_unknown, n_guard, n_cond, n_masked;
+static _Atomic uint32_t n_made, n_refused, n_kept, n_back, n_unknown, n_guard, n_cond, n_masked, n_full;
+// rt_call (runtime/hostfn.c) writes x0 to x(n-1) and the answer into x0, and puts back only x30 and pc: a hook that
+// calls the game and then lets the hooked function run (return 0) puts its argument registers back first (the lead's
+// review of daeb4ca19: absent_here's getter call left x0 the getter's answer and x1 its byte's address).
+typedef struct { uint64_t x[8]; } ArgRegs;
+static void args_keep(const Cpu *c, ArgRegs *a) { memcpy(a->x, c->x, sizeof a->x); }
+static int args_back(Cpu *c, const ArgRegs *a) { memcpy(c->x, a->x, sizeof a->x); return 0; }
 void en_placed_guarded(void) { atomic_fetch_add(&n_guard, 1); }
 
 static int map_hash(uint64_t P, uint64_t *h) {   // the placement's hash, when it came from the map (the game's own guard)
@@ -148,24 +155,33 @@ static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
     for (int k = 0; s && k < 63 && coop_rd(s + (uint64_t)k, &nm[k], 1) && nm[k]; k++) {}
     nm[63] = 0;
     (void)c;
-    rt_log("coop: en: placed: %016llx %s: %s (made %u, refused %u, by conditions %u, create-mask set %u, kept %u, its own again %u, flag not found %u, takes refused %u, set reads again %u, given up %u)", (unsigned long long)h, nm[0] ? nm : "-", what,
-           atomic_load(&n_made), atomic_load(&n_refused), atomic_load(&n_cond), atomic_load(&n_masked), atomic_load(&n_kept), atomic_load(&n_back), atomic_load(&n_unknown), atomic_load(&n_guard),
+    rt_log("coop: en: placed: %016llx %s: %s (made %u, refused %u, by conditions %u, create-mask set %u, marks full %u, kept %u, its own again %u, flag not found %u, takes refused %u, set reads again %u, given up %u)", (unsigned long long)h, nm[0] ? nm : "-", what,
+           atomic_load(&n_made), atomic_load(&n_refused), atomic_load(&n_cond), atomic_load(&n_masked), atomic_load(&n_full), atomic_load(&n_kept), atomic_load(&n_back), atomic_load(&n_unknown), atomic_load(&n_guard),
            atomic_load(&n_want_retry), atomic_load(&n_want_gave_up));
 }
 
 // main+0x66aa70(P, w1): whether the map-unit service makes P. 1: answered here (x0 the answer).
+// [read: Ghidra 2026-11-25, its decompile whole] It uses its argument's address only for field reads (local_a8 = P, read
+// again at +0x98) and passes it on only to main+0x38e30 (the "switched off" notice: reads +0x88, +0xa8 and calls the
+// object at +0x80, none of P's address), main+0x2b04908 and main+0x2b049d4 (the Presence's turn to true: under bit 2,
+// which the copy has cleared, so not reached for it), and P+0x40, the place, to the field's virtual +0x290 (a read of
+// three floats). So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
+// more by the game's own ask on P right after, as the game makes it on every pass.
+static int ask_on_p(Cpu *c, const ArgRegs *a) { return args_back(c, a); }   // (the game's own ask on P, its own arguments back)
 int en_placed_ask_hook(Cpu *c) {
     static __thread int deep;
     static __thread _Alignas(16) uint8_t pc_[0x100];
-    uint64_t P = c->x[0], h = 0;
+    ArgRegs a;
+    args_keep(c, &a);
+    uint64_t P = a.x[0], h = 0;
     if (deep || !en_placed_on() || !map_hash(P, &h) || !want_has(h)) return 0;
     int ab = absent_here(c, P);
-    if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return 0; }
-    if (!ab) { forced_drop(h); return 0; }   // (present here: the game's own placement as before)
-    if (!coop_rd(P, pc_, sizeof pc_)) return 0;
+    if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return ask_on_p(c, &a); }
+    if (!ab) { forced_drop(h); return ask_on_p(c, &a); }   // (present here: the game's own placement as before)
+    if (!coop_rd(P, pc_, sizeof pc_)) return ask_on_p(c, &a);
     uint32_t f14;
     memcpy(&f14, pc_ + 0x14, 4), f14 &= ~4u, memcpy(pc_ + 0x14, &f14, 4);   // (its Presence left out, on the copy)
-    uint64_t x1 = c->x[1];
+    args_back(c, &a);
     c->x[0] = (uint64_t)(uintptr_t)pc_;
     deep = 1, c->pc = MOD_MAIN_BASE + FN_ASK;
     rt_dispatch(c);
@@ -175,11 +191,14 @@ int en_placed_ask_hook(Cpu *c) {
         memcpy(&st, pc_ + 0x98, 4);
         if (st & 1) { static _Atomic int once; atomic_fetch_add(&n_refused, 1); if (!atomic_exchange(&once, 1)) say(c, P, h, "absent here by its flag and saved as gone here: not placed"); }
         else atomic_fetch_add(&n_cond, 1);   // (its time or weather conditions: left as they are)
-        c->x[0] = P, c->x[1] = x1;
-        deep = 1, c->pc = MOD_MAIN_BASE + FN_ASK;
-        rt_dispatch(c);
-        deep = 0;
-        return 1;
+        return ask_on_p(c, &a);
+    }
+    int was = forced_at(h) >= 0;
+    if (!forced_add(h)) {   // (no room to mark it, so nothing would keep it or keep it from being owned: not placed)
+        static _Atomic int once;
+        atomic_fetch_add(&n_full, 1);
+        if (!atomic_exchange(&once, 1)) say(c, P, h, "the marks are full: left to the game's own ask");
+        return ask_on_p(c, &a);
     }
     present_now(c, P);
     uint32_t st = 0;
@@ -189,22 +208,25 @@ int en_placed_ask_hook(Cpu *c) {
         atomic_fetch_add(&n_masked, 1);
         if (!atomic_exchange(&once, 1)) say(c, P, h, "placed for the other game's enemy, but its record holds another bit that stops the make");
     }
-    if (forced_at(h) < 0) atomic_fetch_add(&n_made, 1), forced_add(h), say(c, P, h, "absent here by its flag, placed for the other game's enemy (its copy)");
+    if (!was) atomic_fetch_add(&n_made, 1), say(c, P, h, "absent here by its flag, placed for the other game's enemy (its copy)");
     c->x[0] = 1;
     return 1;
 }
 // main+0x639f90(P): an actor's placement's Presence judged again; answered here only for its delete check's call
-// (main+0x9550f0, which reads P+0x98 bit 1 just after it and deletes with reason 10 when set; the call's own answer is
-// not read there). 1: answered here.
+// (main+0x9550f0, which reads P+0x98 bit 1 just after it and deletes with reason 10 when set). [read: Ghidra 2026-11-25]
+// main+0x9550f0 calls it as a statement, `if (*(int *)(P + 0xc) != 0) FUN_7100639f90(P);`, and reads only P+0x98 after
+// it: its answer is not read. 1: answered here.
 #define REJUDGE_RET 0x9559d0
 int en_placed_rejudge_hook(Cpu *c) {
-    uint64_t P = c->x[0], h = 0;
+    ArgRegs a;
+    args_keep(c, &a);
+    uint64_t P = a.x[0], h = 0;
     if (!en_placed_on() || c->x[30] != MOD_MAIN_BASE + REJUDGE_RET || !map_hash(P, &h) || forced_at(h) < 0) return 0;
     if (!want_has(h)) return 0;   // (its entry ended: the game's own judge, which deletes it for its flag)
     int ab = absent_here(c, P);
     if (ab <= 0) {   // (present here now, or not known: the game's own)
         if (!ab) forced_drop(h), atomic_fetch_add(&n_back, 1), say(c, P, h, "its flag says present here now: the game's own placement");
-        return 0;
+        return args_back(c, &a);
     }
     present_now(c, P);
     c->x[0] = 0;
