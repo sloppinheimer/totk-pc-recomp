@@ -6507,3 +6507,8 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   by name (90 and 93 %, against 60 of 352 and 120 of 343 before the foot and trigger fixes), and Horn_Attack_Ice is
   no longer among the missing. Left for the tester's eye: the horn's ice trail, the Molduga's dust, the Frox's inhale
   and its end, and the fort Talus's rise dust, in both windows.
+
+### A copy's shot had no target: the King Gleeok's ice pillars (2026-11-24, net-builder)
+
+The read, what is built (TOTK_COOP_EN_SHOT_TARGET, TOTK_COOP_EN_HELD_SUB) and what is not covered:
+[shot-targets.md](shot-targets.md). Kept apart because PLAN.md is at the content check's 1024 KiB limit.

@@ -758,6 +758,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_GONE_EVERY 30
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
+static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
 static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 int coop_census_on(void) {
@@ -812,7 +813,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
                 if (!cen_track[h].actor) break;   // (the end of its probe: never noted)
                 if (cen_track[h].actor == a && cen_track[h].gen == g0) { seen = 1; break; }
             }
-            if (seen) continue;
+            if (seen) { cen_again++; continue; }   // (counted in the "mkagain" line)
         }
         coop_rd(a + COOP_ACTOR_STATE, &st, 4);
         if (ne < 0)
@@ -949,6 +950,11 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mklost\",\"n\":%u}\n", lost);
         fq_put(ln, o), lost_said = lost;
     }
+    static uint32_t again_said;
+    if (cen_again != again_said) {   // (how many marks were of an actor already noted: no "mk" line for them)
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mkagain\",\"n\":%u}\n", cen_again);
+        fq_put(ln, o), again_said = cen_again;
+    }
     (void)me;
 }
 // ---- The players' census (docs/coop/census.md): what each Link plays, against its stand-in in the other game. A stand-in
@@ -967,7 +973,7 @@ static void link_cmd(uint64_t a, char out[40]) {   // (slot 0's command name, ""
 }
 static void players_frame(uint64_t me) {
     int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max);   // coop_standin_anim.c
-    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; char cmd[40]; } pl[PL_N];
+    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; float w[PL_SLOTS]; char cmd[40]; } pl[PL_N];
     uint64_t co[PL_N];
     int ids[PL_N], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
     co[k] = me, ids[k] = coop_net_id(), k++;
@@ -982,7 +988,13 @@ static void players_frame(uint64_t me) {
         float w[PL_SLOTS];
         int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
         for (int j = 0; j < n; j++) {
-            if (idx[j] == pl[id].idx[j]) continue;
+            // A start: another clip in the slot, or the same clip weighted again. A stand-in keeps the clip of a slot its
+            // owner let go of and plays it at weight 0 (coop_anim_apply), so its owner's next start of that clip there
+            // is the same clip weighted again: the Link's sword-charge hold (clip 451) restarts in slot 2 after a let-go
+            // every 0.8 s, and none of its 12 restarts had a "pa" line on the stand-in in build/survey-players1.
+            int rise = idx[j] == pl[id].idx[j] && !(pl[id].w[j] >= 0.05f) && w[j] >= 0.05f;
+            pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
+            if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
             if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
