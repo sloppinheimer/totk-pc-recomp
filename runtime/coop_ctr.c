@@ -18,13 +18,19 @@
 // A lost message (docs/coop/internet-play.md). A stream hands its messages on in order, so one lost message holds every
 // later one on its stream until it comes again. Sent again only at its timeout (1.5 srtt + 4 rttvar), that was 330 to
 // 760 ms at an 80 to 150 ms round trip with 1 % loss, in 40 to 50 % of the 5 s windows (build/inet-80, inet-150).
-// So a control message (channel 0: the enemy sync's, claims, hits) of up to DUP_MAX bytes is sent twice, the second
-// DUP_NS after the first, while its stream has at most DUP_FLIGHT in flight: one loss then costs nothing. Both are lost
-// about once in 10,000 at 1 % loss only if losses are independent, as the test link's are; a real link loses in bursts,
-// and a burst longer than DUP_NS takes both, which leaves the early send below. A burst (more in flight) and the bulk channel are sent once: their time is
-// their size, and doubling it would add to the wait it is meant to cut. The copy is no new try: the round trip is still
-// timed from the first send (a copy that alone arrived adds DUP_NS to one sample), and the receiver drops the second as a
-// repeat, as it drops any. An ACK is sent again once, DUP_NS after it, unless a newer one went meanwhile: a lost ACK
+// So a control message (channel 0: the enemy sync's, claims, hits) of up to DUP_MAX bytes is sent again DUP_NS after
+// its first send, and a third time 2 DUP_NS after it while its stream has at most DUP_FLIGHT in flight: a loss then
+// costs nothing unless it takes every send. A real link loses in bursts, which take sends close together, so the copies
+// are spread over a burst's length, not 10 ms apart as they were (a copy at the next tick, one or two packets later).
+// tests/coop_ctr_loss_test.c case 7 measures it: both ends of this file over a 150 ms round trip losing 1 % in bursts,
+// by packet (2 to 5 in a row) and by time (outages of 5 to 60 ms). Messages waiting over a round trip more than the
+// one-way delay, out of 6000 lone ones every 50 ms and 6000 in bursts of 40 every 2 s, the mean of 10 seeds: with one
+// copy at 10 ms while 16 or fewer were in flight (bursts sent once), lone 124 and 92, bursts 406 and 92; with these, lone
+// 54 and 11, bursts 21 and 12. Its cost there: 13.8 KiB/s of reliable data against 8.2. A burst gets its one copy too:
+// a lost message of a burst held all after it about 1.4 round trips; its third send it does not get, nor does the bulk
+// channel any. The copies are no new tries: the round trip is still timed from the first send (a copy that alone
+// arrived adds up to 2 DUP_NS to one sample), and the receiver drops the later ones as repeats, as it drops any, so an
+// older build takes them as it did. An ACK is sent again once, ACK_AGAIN_NS after it, unless a newer one went meanwhile: a lost ACK
 // of a stream that then goes quiet was answered only by the message's timeout and a repeat (build/inet-150f: the
 // sender's longest wait for an ACK stayed near 500 ms with the copies on). Otherwise a message is also sent again as soon as an ACK shows a message sent after it arrived and it did not, and one round trip
 // and a quarter have gone by since it was sent (the time its own ACK would have taken; the quarter for a path that
@@ -67,9 +73,10 @@ typedef struct {   // an ACK's payload: the stream's next expected number, which
                          // bytes, read with this 0; an older build reads the first 12 of this one)
 } CtrAck;
 #define CTR_ACK_OLD 12   // (the ACK's length before bits_hi)
-#define DUP_NS 10000000ull   // a control message's second send, 10 ms after its first ("A lost message")
+#define DUP_NS 20000000ull   // a control message's second send, 20 ms after its first, and its third, 40 ms ("A lost message")
 #define DUP_MAX 256          // ... when it is no longer than this
-#define DUP_FLIGHT 16        // ... and its stream has no more than this in flight
+#define DUP_FLIGHT 16        // ... and for the third, while its stream has no more than this in flight
+#define ACK_AGAIN_NS 10000000ull   // an ACK's second send, 10 ms after it
 _Static_assert(sizeof(CtrAck) == 16, "CTR ACK size");
 
 #define WIN 64        // messages in flight per stream (and kept out of order per stream)
@@ -78,7 +85,7 @@ _Static_assert(sizeof(CtrAck) == 16, "CTR ACK size");
 #define SLOTS 1024    // latest-only slots (the entity sync keeps one pose per island of each player: coop_ent_own.c)
 #define PAYLOAD (COOP_CTR_MAX - (int)sizeof(CtrHdr))
 
-typedef struct { uint16_t seq; uint8_t type, flags; int len, tries, early, dup; uint64_t sent_ns, first_ns; uint8_t d[PAYLOAD]; } OutMsg;   // (early: sends on a later one's ACK, "A lost message")
+typedef struct { uint16_t seq; uint8_t type, flags; int len, tries, early, dup; uint64_t sent_ns, first_ns; uint8_t d[PAYLOAD]; } OutMsg;   // (early: sends on a later one's ACK; dup: its copies looked at, 0 to 2; "A lost message")
 typedef struct { uint8_t type, flags; int len; uint8_t d[PAYLOAD]; } PendMsg;
 typedef struct {
     uint16_t next;                 // the number the next new message gets
@@ -560,7 +567,7 @@ static void send_acks(void) {   // (lock held) one ACK per stream that is owed o
             CtrHdr h;
             header(&h, COOP_CTR_ACK, 0, 0);
             raw_send(id, &h, &a, sizeof a);
-            in->ack_owed = 0, in->ack_again_ns = again ? 0 : now + DUP_NS;
+            in->ack_owed = 0, in->ack_again_ns = again ? 0 : now + ACK_AGAIN_NS;
         }
 }
 
@@ -573,10 +580,13 @@ static void resend(void) {   // (lock held) messages unacknowledged past their t
             for (int k = 0; k < WIN; k++) {
                 OutMsg *m = &p->out[ch].win[k];
                 if (!p->out[ch].used[k]) continue;
-                if (!m->dup && m->tries == 1 && now - m->sent_ns >= DUP_NS) {
-                    m->dup = 1;   // (looked at once, DUP_NS after its first send: a message of a burst stays sent once)
-                    if (ch == 0 && m->len <= DUP_MAX && p->out[ch].n <= DUP_FLIGHT) {
-                        CtrHdr h;   // ("A lost message": a control message's second send; sent_ns and tries left as they are)
+                if (m->dup < 2 && m->tries == 1 && now - m->sent_ns >= (m->dup + 1) * DUP_NS) {
+                    // ("A lost message": a control message's copies, each looked at once, at DUP_NS and 2 DUP_NS after its
+                    // first send; the third only while its stream has DUP_FLIGHT or fewer in flight. sent_ns and tries
+                    // are left as they are)
+                    int third = m->dup++;
+                    if (ch == 0 && m->len <= DUP_MAX && (!third || p->out[ch].n <= DUP_FLIGHT)) {
+                        CtrHdr h;
                         header(&h, m->type, m->flags, m->seq);
                         raw_send(id, &h, m->d, m->len);
                         stat_dup++, win_dup++;
@@ -709,7 +719,7 @@ void coop_ctr_tick(void) {
         win_msgs = win_most_flight = win_most_pend = win_most_resends = win_early = win_dup = win_held = 0, win_most_held_ns = 0, win_most_ack_ns = 0;
         plat_mutex_unlock(&lock);
         if (wm || wh)
-            rt_log("coop: ctr: streams the last 5 s: %u reliable messages, at most %u in flight (of %d) and %u waiting for the window (of %d) in one stream, the longest first send to ACK %.0f ms, the most sends of one %u, %u sent again on a later one's ACK (%u since the start), %u sent twice; srtt %.0f ms; heard: %u held behind an earlier one, the longest %.0f ms",
+            rt_log("coop: ctr: streams the last 5 s: %u reliable messages, at most %u in flight (of %d) and %u waiting for the window (of %d) in one stream, the longest first send to ACK %.0f ms, the most sends of one %u, %u sent again on a later one's ACK (%u since the start), %u copies sent; srtt %.0f ms; heard: %u held behind an earlier one, the longest %.0f ms",
                    wm, wf, WIN, wp, PENDING, wa / 1e6, wr + 1, we, stat_early, wd, srtt * 1e3, wh, whn / 1e6);
     }
 }

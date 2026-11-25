@@ -157,10 +157,58 @@ How to read the table:
 `runtime/coop_ctr.c`, "A lost message"; [entity-sync.md](entity-sync.md), "A lost reliable message", has the rules;
 `tests/coop_ctr_loss_test.c` checks each. On the wire:
 
-- control messages go twice;
+- control messages go two or three times (since "Burst loss", below);
 - ACKs go twice;
 - the ACK grew from 12 to 16 bytes (`bits_hi`). Both directions read the other build's ACK.
 - No new message type and no version change.
+
+## Burst loss
+
+A real link loses packets in bursts, and the test link loses them one at a time. Two stalls were left on a burst:
+
+- a loss inside a burst of more than 16 messages held its stream about 1.4 round trips, as a burst was sent once;
+- a burst of losses took both sends of a doubled message, 10 ms (one tick) apart.
+
+`tests/coop_ctr_loss_test.c` case 7 measures them without a game.
+- Both ends are `coop_ctr.c`: this game sends to itself as a third player.
+- The link: a 150 ms round trip with up to 20 ms jitter, 1 % loss in each direction.
+- Two loss models: bursts of 2 to 5 packets (Gilbert-Elliott), and outages of 5 to 60 ms.
+- The traffic: a lone 120-byte message every 50 ms, and a burst of 40 every 2 s. A declaration is about 120 bytes.
+- Each figure is the mean of 10 seeds of 300 s, with its range.
+
+The fix (`coop_ctr.c` "A lost message"):
+- every control message of up to 256 bytes gets a copy 20 ms after its first send, bursts included;
+- it gets a third send at 40 ms while its stream has 16 or fewer in flight.
+
+Messages that waited over a round trip more than the one-way delay, of 6000 of each kind a run:
+
+| | Lone, by packet | Bursts, by packet | Lone, by time | Bursts, by time | Data sent |
+|---|---|---|---|---|---|
+| Before (one copy at 10 ms, 16 or fewer in flight) | 124 (78 to 162) | 406 (316 to 571) | 92 (73 to 105) | 92 (0 to 240) | 8.2 KiB/s |
+| Fix | 54 (38 to 69) | 21 (0 to 80) | 11 (3 to 21) | 12 (0 to 80) | 13.8 KiB/s |
+
+The p99 wait past one way:
+
+| | Lone, by packet | Bursts, by packet | Lone, by time | Bursts, by time |
+|---|---|---|---|---|
+| Before | 216 ms | 261 ms | 203 ms | 157 ms |
+| Fix | 133 ms | 101 ms | 43 ms | 51 ms |
+
+- The case holds the fix under limits the code before it fails: lone 75 and bursts 60 by packet, lone 30 and bursts
+  40 by time.
+- What these were measured against:
+  - Copying a burst alone took its stalls from 406 to about 95, by packet.
+  - The copy at 20 ms, two ticks, over 10 ms took outage stalls of lone messages from about 90 to 37.
+  - The third send took them to 11.
+  - Sending again on 3 later ones taken, without waiting the quarter round trip, sent many needlessly on a link that
+    reorders, and was left out.
+- Cost: about 1.7 times the reliable data in this traffic. The games' own control traffic is 15 to 18 messages a
+  second (inet-150h), a few KiB/s more.
+- Not measured: a link with a capacity limit, where a burst's copies queue behind it. Nor any game run.
+- What still waits over a round trip, by packet, is mostly a lone message all three of whose sends died, about 20 a
+  run, and those behind it.
+- On the wire: only more repeats of the same messages, which every build drops as repeats. No new message type, no
+  version change.
 
 ## Open
 
@@ -220,5 +268,4 @@ How to read the table:
     - On LAN and at 80 ms it was 2 within 4.5 m, the rest 18 m or more off.
   - Why they gathered on A's Link at 150 ms is not in the logs. Two 150 ms runs against one each at LAN and 80 ms do
     not show that the delay causes it.
-- A loss inside a burst still holds its stream for about 1.4 round trips.
 
