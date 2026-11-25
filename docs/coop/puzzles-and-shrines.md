@@ -564,3 +564,33 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - Its hit on the copy enemy reaches the owner through the hit sync.
   - In the owner's game its own rock flies on toward the caster's stand-in: the two games show different rocks.
   - Left by the lead's call (2026-11-25); the next item if the tester notices it.
+
+## One fight, not one story: boss phase flags (2026-11-25, read; built, not run)
+
+- **The tester's rule:** the story is each player's own, but a fight two players are in together is one fight.
+- **What a phase is** [read: the 1.4.3 Banc placements' Presence, the logic modules]:
+  - A bool world flag that gates the arena's placements: walls, areas, the next wave, the rematch bosses, and the next
+    phase's EventRequestActor (Dm_GA_0030, 0032, 0028, MainChallenge_BeforeVSGanon in the finale).
+  - The finale's waves are set by Set_Ganondorf_ArmyBattle_*: TriggerGameDataSetBoolTrue on an AND over the wave's
+    enemies, under the MainChallenge step DefeatMonsterArmy. So a wave follows its enemies' deaths, which the enemy sync
+    carries, and both games mostly set it themselves within moments. The EventRequestActor appears with the flag and
+    asks for its event, so the phase's cutscene follows in each game.
+- **The flags** (coop_gamedata.c boss_names, 31): the plain flags among the arenas' Presence flags.
+  - Arenas: the finale (MinusField E-4), the Wind and Fire temples' bosses, the Fire and Water mid-bosses, the Spirit
+    boss, the three maze bosses, and the Korok forest's colosseum.
+  - The "_Exp" flags are expressions of story flags, never set, so they are left out.
+- **Built** (coop_gamedata.c "One fight, not one story"; TOTK_COOP_BOSS_FLAGS=0 off):
+  - Shared on its own path, with TOTK_COOP_SHARE_WORLD off too, and with no catch-up.
+  - **Sending:** a game sends a listed flag it sets to true while another player stands in its map (the map field)
+    within 200 m of its Link. Sets are caught from the bool queue at GameDataMgr::calc and from the event-flag setter's
+    hook. Each is sent three times ("BOSS" packets on the HIT channel).
+  - **Taking:** a game takes a flag only while its own Link stands in the sender's map within 200 m of the sender's
+    Link, through the game's own bool queue.
+  - **Counted:** sent, taken, already set, not sent (nobody in this fight), not taken (this Link not in it).
+  - **The cutscene's delay:** "event '...' starts here N s after a phase flag taken from another game / set by this
+    game".
+- **Not done:**
+  - A phase cutscene that the second game would only get from the taken flag: its own EventRequestActor runs its own
+    event, so it plays there too, at most the network's delay later. The count shows any longer wait.
+  - The arena limits are "the same map, within 200 m of each other", not the arena's own outline. The arena outlines
+    are map data, and would have to come from the RomFS at run time, not from the repository.
