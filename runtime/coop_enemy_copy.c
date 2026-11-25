@@ -3332,6 +3332,24 @@ static void held_rebuild(void) {
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
             if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            // (but still the slot's own thing: the link's id word is the actor's generation, or the actor has an
+            // equipment component ([comps+0x208], which every held thing seen has: the grass, the rod). A link left on a
+            // reused record named another actor made there: in build/survey-grass1 an Octorok's slot 7, after its grass
+            // went, named an Animal_Heron_A made 60 m off at that moment, with no component; read as held, it went into
+            // the held table and the contact rules as the Octorok's)
+            if (s < EN_EQ_N) {
+                uint32_t lid = 0, wg = 0;
+                int same = coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &lid, 4) && coop_rd(w + 0x10, &wg, 4) && lid == wg;
+                if (!same && !coop_rd_ptr(en_comps(w) + 0x208)) {
+                    static _Atomic uint32_t n_stale;
+                    uint32_t k0 = atomic_fetch_add(&n_stale, 1);
+                    char en[48], wn[40];
+                    if (k0 < 20 || !((k0 + 1) % 100))
+                        rt_log("coop: en: equip: %s slot %d names %s (%llx), not its own (another generation, no equipment component): left out (%u so far)",
+                               coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn), (unsigned long long)w, k0 + 1);
+                    continue;
+                }
+            }
             int lk = 0;
             for (int j = 0; j < nlh && !lk && !(s == EN_EQ_N && th == 2); j++) lk = lh[j] == w;
             if (lk) {
@@ -6470,7 +6488,38 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
     for (int i = 0; i < 4; i++) out[i] *= n;
 }
 
+// Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
+// (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
+// AI hides again in a new one while the other game shows its copy: the case of a copy given its owner's slot-7 thing by
+// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_players.c destroy_watch).
+static void grass_drop_test(Cpu *c) {
+    static int at = -2, done;
+    static uint64_t first_ns, who;
+    if (at == -2) { const char *v = cfg_get("TOTK_COOP_EN_TEST_GRASS_DROP"); at = v && *v ? atoi(v) : -1; }
+    if (at < 0 || done) return;
+    uint64_t now = en_now();
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        char nm[48];
+        if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || (who && a != who) ||
+            strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_Octarock", 14))
+            continue;
+        uint64_t g = equip_held(coop_rd_ptr(en_comps(a) + 0x230), 7);
+        if (!g) continue;
+        if (!who) { who = a, first_ns = now; return; }
+        if (now - first_ns < (uint64_t)at * SEC) return;
+        done = 1;
+        char gn[40] = "";
+        coop_actor_name(g, gn, sizeof gn);
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, g, 0, 0, 0);
+        rt_log("coop: en: test: %s %llx's slot-7 %s %llx deleted, %d s after this game first ran it with one (the delete answered %llu)", nm,
+               (unsigned long long)a, gn, (unsigned long long)g, at, (unsigned long long)(r & 1));
+        return;
+    }
+}
 void en_copy_phase0(Cpu *c) {
+    grass_drop_test(c);
     { void en_hitfx_phase0(Cpu *c); en_hitfx_phase0(c); }   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
     { void en_physfx_phase0(Cpu *c); en_physfx_phase0(c); }   // (the enemies' physics and contact effects told, and the other games' made on the copies: coop_enemy_physfx.c)
     coop_mount_phase0(c);
