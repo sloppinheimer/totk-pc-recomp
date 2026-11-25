@@ -165,7 +165,9 @@ static void contacts_filter(uint64_t dc) {
         if (on < 0) { const char *e = cfg_get("TOTK_COOP_COPY_BREAK"); on = !(e && *e == '1'); }
         int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_enemy_role(uint64_t actor), coop_enemy_shot_mirror(uint64_t proj);
         uint64_t coop_enemy_holder(uint64_t actor);
-        if (coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a)) {
+        int coop_obj_breakable(const char *nm);   // coop_players.c: a tree, crate, barrel, ore deposit or breakable boulder
+        char vn[48];
+        if (coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a) && coop_obj_breakable(coop_actor_name(a, vn, sizeof vn))) {
             static _Atomic uint32_t n_out, n_kept_link;
             int keep = 0;
             for (int k = 0; k < cnt; k++) {

@@ -4205,10 +4205,12 @@ static struct { CoopObj tree; int tick; uint64_t old[4]; int n_old, far; } cutq[
 // dense forest lists hundreds of far trees each scan, and a linear search took up to a million compares every 10 ticks
 // on the game thread (the lead's review). A removed entry is a tombstone (TW_DEAD) until the table is rebuilt (more
 // than a quarter tombstones). An entry is live when its actor is above TW_DEAD.
+static struct { uint32_t key; int at; } dsent[32];   // (destroy_watch: told already; an actor going away was seen twice, or in both watches)
+static int dsent_n;
 #define TWATCH_N 2048
 #define TWATCH_LIVE 1024
 #define TW_DEAD 1ull
-static struct { uint64_t actor; uint32_t key; char name[48]; int seen, struck; } twatch[TWATCH_N];   // (struck: dtick of this game's enemy's last blow, 0 a far tree)
+static struct { uint64_t actor, struck_ns; uint32_t key; char name[48]; int seen; } twatch[TWATCH_N];   // (struck_ns: when this game's enemy last struck it, 0 a far tree)
 static int tw_live, tw_dead;
 static _Atomic uint32_t n_tw_noted, n_tw_full, n_tw_told, n_tw_nopieces, n_tw_streamed, n_tw_rehash;
 static uint32_t tw_home(uint64_t a) { return (uint32_t)(((a >> 4) * 0x9E3779B97F4A7C15ull) >> 53) & (TWATCH_N - 1); }   // (11 bits)
@@ -4217,19 +4219,19 @@ static void tw_del(int i) {
     if (twatch[i].actor <= TW_DEAD) return;
     twatch[i].actor = TW_DEAD, tw_live--, tw_dead++;
 }
-static void tw_put(uint64_t a, uint32_t key, const char *nm, int seen, int struck) {   // (a new one: the caller knows it is absent and there is room)
+static void tw_put(uint64_t a, uint32_t key, const char *nm, int seen, uint64_t struck_ns) {   // (a new one: the caller knows it is absent and there is room)
     uint32_t i = tw_home(a);
     while (twatch[i].actor > TW_DEAD) i = (i + 1) & (TWATCH_N - 1);
     if (twatch[i].actor == TW_DEAD) tw_dead--;
-    twatch[i].actor = a, twatch[i].key = key, twatch[i].seen = seen, twatch[i].struck = struck;
+    twatch[i].actor = a, twatch[i].key = key, twatch[i].seen = seen, twatch[i].struck_ns = struck_ns;
     snprintf(twatch[i].name, sizeof twatch[i].name, "%s", nm);
     tw_live++;
 }
 static void tw_rehash(void) {
-    static struct { uint64_t actor; uint32_t key; char name[48]; int seen, struck; } old[TWATCH_N];
+    static struct { uint64_t actor, struck_ns; uint32_t key; char name[48]; int seen; } old[TWATCH_N];
     memcpy(old, twatch, sizeof old);
     tw_clear();
-    for (int i = 0; i < TWATCH_N; i++) if (old[i].actor > TW_DEAD) tw_put(old[i].actor, old[i].key, old[i].name, old[i].seen, old[i].struck);
+    for (int i = 0; i < TWATCH_N; i++) if (old[i].actor > TW_DEAD) tw_put(old[i].actor, old[i].key, old[i].name, old[i].seen, old[i].struck_ns);
     atomic_fetch_add(&n_tw_rehash, 1);
 }
 static int far_trees_on(void) {
@@ -4237,15 +4239,15 @@ static int far_trees_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_FAR_TREES"); on = !(e && *e == '0'); }
     return on;
 }
-// struck: 0 for a far tree (noted by its distance), else the dtick of this game's enemy's blow on a placed object
-static void twatch_note(uint64_t a, const char *nm, uint32_t key, int now, int struck) {
+// struck_ns: 0 for a far tree (noted by its distance), else when this game's enemy struck a placed breakable
+static void twatch_note(uint64_t a, const char *nm, uint32_t key, int now, uint64_t struck_ns) {
     if (a <= TW_DEAD) return;
     uint32_t i = tw_home(a);
     for (int n = 0; n < TWATCH_N && twatch[i].actor; n++, i = (i + 1) & (TWATCH_N - 1))   // (to the first empty slot: past tombstones)
-        if (twatch[i].actor == a) { twatch[i].seen = now; if (struck) twatch[i].struck = struck; return; }
+        if (twatch[i].actor == a) { twatch[i].seen = now; if (struck_ns) twatch[i].struck_ns = struck_ns; return; }
     if (tw_live >= TWATCH_LIVE) { atomic_fetch_add(&n_tw_full, 1); return; }
     if (tw_dead > TWATCH_N / 4) tw_rehash();
-    tw_put(a, key & ~COOP_OBJ_KEYED, nm, now, struck);
+    tw_put(a, key & ~COOP_OBJ_KEYED, nm, now, struck_ns);
     atomic_fetch_add(&n_tw_noted, 1);
 }
 // ---- A placed object this game's enemy breaks (the lead, 2026-11-25) ----
@@ -4256,18 +4258,43 @@ static void twatch_note(uint64_t a, const char *nm, uint32_t key, int now, int s
 // 7..11) within 10 s of the blow is a break by that blow and is told as a destroy (OBJS kind 3; the gone log takes
 // it). An area going away (more than 4 far ones going in one scan) tells none. A break within 20 m of this Link is
 // dwatch's, as before, and the told-already list keeps it to one notice. Counted.
+// The ring keeps the blow's time, taken where the blow is seen: the ring is drained only at destroy_watch's scan
+// (every 10th tick), and an object a blow breaks at once is going (state 7..11) by then. It is told at the drain when
+// its blow is fresh, as the lead's review of 36dad3037 asked (the drain took only standing ones, and such a break was
+// never told). The breakables (coop_obj_breakable) are what the copy's blow is refused on (coop_contact.c), and what
+// this path tells: nothing else's break is refused in a copy's game, so nothing else needs telling.
 #define TW_STRUCK_N 32
 static PlatMutex tw_struck_lk = PLAT_MUTEX_INIT;
-static uint64_t tw_struck_in[TW_STRUCK_N];
+static struct { uint64_t a, ns; } tw_struck_in[TW_STRUCK_N];
 static int tw_struck_n;
-static _Atomic uint32_t n_tw_struck, n_tw_struck_lost, n_tw_struck_told, n_tw_struck_late;
+static _Atomic uint32_t n_tw_struck, n_tw_struck_lost, n_tw_struck_told, n_tw_struck_late, n_tw_struck_at_once;
 void coop_players_struck_by_mine(uint64_t a) {   // (any thread: the hit update's)
+    uint64_t now = plat_now_ns();
     plat_mutex_lock(&tw_struck_lk);
-    int dup = 0;
-    for (int i = 0; i < tw_struck_n; i++) dup |= tw_struck_in[i] == a;
-    if (!dup && tw_struck_n < TW_STRUCK_N) tw_struck_in[tw_struck_n++] = a;
-    else if (!dup) atomic_fetch_add(&n_tw_struck_lost, 1);
+    int dup = -1;
+    for (int i = 0; i < tw_struck_n && dup < 0; i++) if (tw_struck_in[i].a == a) dup = i;
+    if (dup >= 0) tw_struck_in[dup].ns = now;
+    else if (tw_struck_n < TW_STRUCK_N) tw_struck_in[tw_struck_n].a = a, tw_struck_in[tw_struck_n++].ns = now;
+    else atomic_fetch_add(&n_tw_struck_lost, 1);
     plat_mutex_unlock(&tw_struck_lk);
+}
+// A placed object that breaks under a blow and that destroy_watch tells: a tree, a crate (Kibako*), a barrel (any name
+// with Barrel: Barrel, BarrelBomb*, DgnObj_*Barrel*), an ore deposit (Obj_Mineral*), a breakable boulder
+// (Obj_RockBroken*). The families were read from the RomFS's actor packs; none falls under deny_name, deny_prefix or
+// prop_skip's fixed names, so each passes destroy_apply and glog_name_ok on arrival. Not a switch, crystal, door, Korok
+// target or NPC: a copy's blow on those is kept, as before (the lead's review of d655a261d).
+static int tree_whole(const char *nm);   // (below, "A tree's cut")
+int coop_obj_breakable(const char *nm) {
+    return nm && (tree_whole(nm) || !strncmp(nm, "Kibako", 6) || strstr(nm, "Barrel") || !strncmp(nm, "Obj_Mineral", 11) || !strncmp(nm, "Obj_RockBroken", 14));
+}
+// (one struck object's break, told: into gone, with dsent and its count; o filled by the caller)
+static void struck_told(const CoopObj *o, const float *p) {
+    dsent[dsent_n % 32].key = o->id & ~COOP_OBJ_KEYED, dsent[dsent_n % 32].at = dtick, dsent_n++;
+    uint32_t n = atomic_fetch_add(&n_tw_struck_told, 1) + 1;
+    if (n <= 40 || n % 50 == 0)
+        rt_log("coop: %s (key %08x) broken by this game's enemy, %.0f m from this Link: the others are told (%u told, %u of them gone at the drain, %u gone over 10 s after the blow, %u struck, %u lost: the ring full)",
+               o->name, o->id & ~COOP_OBJ_KEYED, sqrtf((o->pos[0] - p[0]) * (o->pos[0] - p[0]) + (o->pos[1] - p[1]) * (o->pos[1] - p[1]) + (o->pos[2] - p[2]) * (o->pos[2] - p[2])),
+               n, atomic_load(&n_tw_struck_at_once), atomic_load(&n_tw_struck_late), atomic_load(&n_tw_struck), atomic_load(&n_tw_struck_lost));
 }
 static int cutq_n;
 // (trees deleted here by a cut notice: their pieces are made, each name once, near the tree's place; valid 0 an empty
@@ -4716,13 +4743,11 @@ static void destroy_watch_timed(uint64_t me) {
     if (d > worst) worst = d;
     if (!since) since = t0;
     if (t0 - since >= 60000000000ull) {
-        rt_log("coop: destroy watch: %u ticks in the last minute, %.2f ms in all, %.3f ms the longest; far trees watched %d (%u not noted: full, %u table rebuilds)",
+        rt_log("coop: destroy watch: %u calls in the last minute (one a tick, its scan every 10th), %.2f ms in all, %.3f ms the longest; far trees watched %d (%u not noted: full, %u table rebuilds)",
                calls, total / 1e6, worst / 1e6, tw_live, atomic_load(&n_tw_full), atomic_load(&n_tw_rehash));
         since = t0, total = 0, worst = 0, calls = 0;
     }
 }
-static struct { uint32_t key; int at; } dsent[32];   // (destroy_watch: told already; an actor going away was seen twice, or in both watches)
-static int dsent_n;
 static void destroy_watch(uint64_t me) {
     {   // (the made objects killed since the last tick: told at once, whatever the scan's own beat or quiet)
         CoopObj gone[COOP_OBJS_PER_PACKET];
@@ -4837,27 +4862,41 @@ static void destroy_watch(uint64_t me) {
         }
         dwatch[i].actor = 0;
     }
-    {   // ("A placed object this game's enemy breaks") the ring, into twatch
-        uint64_t sa[TW_STRUCK_N];
+    {   // ("A placed object this game's enemy breaks", "A tree felled anywhere")
+        // the ring: a standing one into twatch with its blow's time; one going already (state 7..11) with a blow under
+        // 10 s old is a break by it, told below with the far ones
+        uint64_t now_ns = plat_now_ns();
+        struct { uint64_t a, ns; } sa[TW_STRUCK_N];
         int nsa;
         plat_mutex_lock(&tw_struck_lk);
         nsa = tw_struck_n, memcpy(sa, tw_struck_in, sizeof sa), tw_struck_n = 0;
         plat_mutex_unlock(&tw_struck_lk);
         uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c (the key coop_actors_all gives)
+        CoopObj dg[TW_STRUCK_N];
+        int ndg = 0;
         for (int i = 0; i < nsa && far_trees_on(); i++) {
             char nm[48];
             Slot *cs;
             int ck;
             int32_t st = 0;
             uint32_t key;
-            if (!coop_rd(sa[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_name(sa[i], nm, sizeof nm)[0] || tree_whole(nm) || coop_ent_is(sa[i]) ||
-                prop_skip(nm) || deny_name(nm) || is_beam(nm) || copy_of(sa[i], &cs, &ck) || coop_is_resident(sa[i]) || dkilled_has(sa[i]) || !(key = coop_actor_world_key(sa[i])))
+            uint64_t x = sa[i].a;
+            if (!coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 11 || !coop_actor_name(x, nm, sizeof nm)[0] || !coop_obj_breakable(nm) || tree_whole(nm) ||
+                coop_ent_is(x) || prop_skip(nm) || deny_name(nm) || copy_of(x, &cs, &ck) || coop_is_resident(x) || dkilled_has(x) || !(key = coop_actor_world_key(x)))
                 continue;
-            twatch_note(sa[i], nm, key, dtick, dtick ? dtick : 1);
             atomic_fetch_add(&n_tw_struck, 1);
+            if (st <= 6) { twatch_note(x, nm, key, dtick, sa[i].ns); continue; }
+            if (now_ns - sa[i].ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); continue; }
+            int ours = 0;
+            for (int k = 0; k < 32; k++) ours |= dsent[k].key == (key & ~COOP_OBJ_KEYED) && dtick - dsent[k].at < 120;
+            if (ours) continue;
+            CoopObj *o = &dg[ndg++];
+            memset(o, 0, sizeof *o);
+            o->id = COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED);
+            snprintf(o->name, sizeof o->name, "%s", nm);
+            coop_rd(x + COOP_ACTOR_POS, o->pos, 12);
+            for (int j = 0; j < 512; j++) if (dwatch[j].actor == x) dwatch[j].actor = 0;   // (told here: not again by dwatch)
         }
-    }
-    {   // ("A tree felled anywhere") the far trees noted before: still there?
         int fi[TWATCH_N > 64 ? 64 : TWATCH_N], nf = 0, nfgo = 0;
         for (int i = 0; i < TWATCH_N; i++) {
             if (twatch[i].actor <= TW_DEAD) continue;
@@ -4874,29 +4913,33 @@ static void destroy_watch(uint64_t me) {
             }
             tw_del(i);
         }
-        if (nfgo > 4) atomic_fetch_add(&n_tw_streamed, (uint32_t)nf);   // (an area going: none told)
+        // An area going away: more than 4 far ones going in one scan, the struck ones going at the drain among them, or
+        // dwatch's own signs (more than 4 near ones going, or the quiet after a warp or a load). None is told then.
+        int far_quiet = nfgo + ndg > 4 || going > 4 || dtick < quiet_until;
+        if (far_quiet) atomic_fetch_add(&n_tw_streamed, (uint32_t)(nf + ndg));
+        for (int j = 0; j < ndg && !far_quiet; j++) {
+            if (ng >= COOP_OBJS_PER_PACKET) break;
+            gone[ng++] = dg[j];
+            atomic_fetch_add(&n_tw_struck_at_once, 1);
+            struck_told(&dg[j], p);
+        }
         for (int j = 0; j < nf; j++) {
             int i = fi[j];
-            if (twatch[i].struck) {   // (a placed object this game's enemy struck: a break when it goes within 10 s of the blow)
-                if (nfgo > 4) { tw_del(i); continue; }
-                if (dtick - twatch[i].struck > 600) { atomic_fetch_add(&n_tw_struck_late, 1); tw_del(i); continue; }
+            if (twatch[i].struck_ns) {   // (a placed breakable this game's enemy struck: a break when it goes within 10 s of the blow)
+                if (far_quiet) { tw_del(i); continue; }
+                if (now_ns - twatch[i].struck_ns > 10000000000ull) { atomic_fetch_add(&n_tw_struck_late, 1); tw_del(i); continue; }
                 if (ng < COOP_OBJS_PER_PACKET) {
-                    dsent[dsent_n % 32].key = twatch[i].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
                     CoopObj *o = &gone[ng++];
                     memset(o, 0, sizeof *o);
                     o->id = COOP_OBJ_KEYED | twatch[i].key;
                     snprintf(o->name, sizeof o->name, "%s", twatch[i].name);
                     coop_rd(twatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
-                    uint32_t n = atomic_fetch_add(&n_tw_struck_told, 1) + 1;
-                    if (n <= 40 || n % 50 == 0)
-                        rt_log("coop: %s (key %08x) broken by this game's enemy, %.0f m from this Link: the others are told (%u told, %u gone over 10 s after the blow, %u struck, %u lost: the ring full)",
-                               o->name, twatch[i].key, sqrtf((o->pos[0] - p[0]) * (o->pos[0] - p[0]) + (o->pos[1] - p[1]) * (o->pos[1] - p[1]) + (o->pos[2] - p[2]) * (o->pos[2] - p[2])),
-                               n, atomic_load(&n_tw_struck_late), atomic_load(&n_tw_struck), atomic_load(&n_tw_struck_lost));
+                    struck_told(o, p);
                 }
                 tw_del(i);
                 continue;
             }
-            if (nfgo <= 4 && cutq_n < CUTQ_N) {
+            if (!far_quiet && cutq_n < CUTQ_N) {
                 dsent[dsent_n % 32].key = twatch[i].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
                 CoopObj *o = &cutq[cutq_n].tree;
                 memset(o, 0, sizeof *o);
@@ -4940,8 +4983,11 @@ static void destroy_watch(uint64_t me) {
     }
     { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); coop_actors_recent(dwatch_fn, p); }   // (the shared look: coop_world.c)
     for (int i = 0; i < 512; i++) if (dwatch[i].actor && dtick - dwatch[i].seen > 60) dwatch[i].actor = 0;   // out of reach
-    for (int i = 0; i < TWATCH_N; i++)   // (a tree unloaded, or within 20 m now: dwatch's; a struck one 10 s after its last blow)
-        if (twatch[i].actor > TW_DEAD && (twatch[i].struck ? dtick - twatch[i].struck > 600 : dtick - twatch[i].seen > 60)) tw_del(i);
+    {
+        uint64_t now_ns = plat_now_ns();
+        for (int i = 0; i < TWATCH_N; i++)   // (a tree unloaded, or within 20 m now: dwatch's; a struck one 10 s after its last blow)
+            if (twatch[i].actor > TW_DEAD && (twatch[i].struck_ns ? now_ns - twatch[i].struck_ns > 10000000000ull : dtick - twatch[i].seen > 60)) tw_del(i);
+    }
     if (going > 4 || dtick < quiet_until) cutq_n = 0;   // (an area going away: its trees are not cut)
     for (int k = 0; k < cutq_n; k++) {   // ("A tree's cut": its pieces at its place, or none after a second)
         static CutFind f;

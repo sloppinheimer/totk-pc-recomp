@@ -339,22 +339,32 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     gone log takes it when the tree stands within 150 m of that game's Link (glog_tick).
   - Counted on its log line: told, gone with no pieces, in an area going, noted, not noted (the watch full).
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
-  - A contact on a placed actor that the enemy sync does not know is taken out, counted. That covers a contact
+  - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
     mirrored shot. The owner's game breaks its own and tells it.
+  - The breakables are coop_obj_breakable: a tree, a crate (Kibako*), a barrel (a name with Barrel), an ore deposit
+    (Obj_Mineral*) and a breakable boulder (Obj_RockBroken*), read from the RomFS's actor packs. A copy's blow on
+    anything else (a switch, crystal, door, Korok target or NPC) is kept, as before.
+  - None of those names falls under deny_prefix, deny_name's substrings or prop_skip's fixed names, checked against
+    every actor pack name. So each passes destroy_apply and glog_name_ok on arrival [read]. A live destroy needs the
+    sender's Link within 40 m; a farther one goes to the gone log and is applied within 150 m of the receiver's Link.
   - Read: in b12, A's copy of the Stalnox felled A's own trees with its held trunk 0.4 s after its TreeAttack
     event, and the same second A's Link was struck with that trunk as the striking object. The owner, B, broke
     other trees, and each game answered the other's notice "not here" [seen].
   - A blow whose attacker is this game's Link is kept, even with a copy's dropped weapon.
 - **A placed object this game's enemy breaks** (coop_players.c, under TOTK_COOP_FAR_TREES): told from anywhere
   loaded, by the trees' rule, since the copy no longer breaks it.
-  - contacts_filter hands each placed actor that the enemy sync does not know to the tick, when it is struck by an
+  - contacts_filter hands each such breakable to the tick, with the blow's time taken there, when it is struck by an
     enemy this game decides for or by what one holds. The hand-over is a locked ring of 32; when it is full, an
     actor is lost and counted.
-  - The tick notes it in the far watch with the blow's time.
-  - Its going (state 7..11) within 10 s of the blow is told as a destroy (OBJS kind 3), and the gone log takes it.
-  - More than 4 far objects going in one scan is an area going away, and none is told.
-  - Counted: told, gone over 10 s after the blow, struck, lost.
+  - The tick drains the ring at destroy_watch's scan (every 10th tick). A standing one goes into the far watch.
+    One already going (state 7..11) with a blow under 10 s old was broken by it and is told at once; before, such a
+    break was skipped.
+  - A watched one going within 10 s of its blow is told as a destroy (OBJS kind 3), and the gone log takes it.
+  - None is told while the area seems to be going away: more than 4 far trees or struck objects going in one scan
+    (those found going at the drain included), more than 4 near objects going, or destroy_watch's quiet after a
+    warp or a load.
+  - Counted: told, of them gone at the drain, gone over 10 s after the blow, struck, lost.
 - Not covered:
   - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
     object's holder are read), when it breaks a placed object far from this Link;
