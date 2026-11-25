@@ -462,8 +462,9 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
 }
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
+__thread int coop_check_quiet;   // (set by coop_enemy_physfx.c around its make of an owner's carried emit: no "x" or "s")
 void coop_check_emit(Cpu *c, int sound) {
-    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || coop_check_quiet) return;
     uint64_t a = user_actor(c->x[0], sound ? 2 : 1);
     char id[24];
     if (!a || !any_ident(a, id, sizeof id)) return;

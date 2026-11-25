@@ -4526,6 +4526,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # tower run: B took a lookout over at 50841.9 and its own AI put the horn away at 50842.35, while the 50842 line
         # still named A; it was counted as the copy's extra.
         ow = owner.get(e['a'], {}).get(int(e['t']))
+        # (in the second of a take-over, the owner by the take-over's moment, not the second's line: the Hinox move tour
+        # (step2-refusals worktree, build/moves-giant2): A took p9e17d over at 10927.44 and made Throw_front at 10927.65,
+        # which the 10927 line, naming B, counted as A's, a copy's, extra)
+        s = int(e['t'])
+        tk = sorted((x, h) for h in (0, 1) for x in takes_at[h].get(e['a'][1:], []) if s <= x < s + 1)
+        if tk:
+            before = [h for x, h in tk if x <= e['t']]
+            ow = before[-1] if before else 1 - tk[0][1]
         fr = e.get('from')
         if ow is not None and ow != g and e['w'] in 'dp' and not e.get('src') and fr is not None and int(fr, 16) == NODE_DP:
             if not e.get('by_ai'):
@@ -4634,8 +4642,16 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # there, its AS not updated. The Bokoblin move tour (step2-refusals worktree, build/moves-bokoblin1):
                 # every one of the 24 owner-only jump and v_noise, and the Vo_HornAttack_Pre_02, pawing and
                 # Moriblin_Catch at 7638, fell in A's menu stands 7578.4 to 7582.4 and 7636.9 to 7640.0)
-                if g == ow and e['w'] in 'dpyt' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
-                        and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
+                # (the copy's same event made when its world ran again, within half a second of the stand's end, is
+                # that one made late: its first AS update after the stand runs the triggers the clip passed in it. The
+                # Hinox move tour (build/moves-giant2): A made the throw's Throw_front, Throw_rear, PreThrowStone and
+                # Vo_PreSmall at 10927.65 to 10927.96 in B's menu stand, B's copy all four at 10929.19 as it ended)
+                st = next(((a, b) for a, b in stood[o] if a - 0.3 <= e['t'] <= b + MATCH_S), None) if g == ow and e['w'] in 'dpyt' and near(o, i, e['t']) else None
+                if st and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
+                    late = next((x for x in E[o] if not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key']
+                                 and e['t'] <= x['t'] <= st[1] + 0.5), None)
+                    if late:
+                        late['used'] = late['load'] = 1
                     in_stand[0] += 1
                     e['used'] = 1
                     continue
@@ -4694,6 +4710,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     continue
                 if appearing(g, e):
                     at_load[0] += 1
+                    continue
+                # (nor one made while its owner's game stood, which made none then, the copy running on at its owner's
+                # last pace; nor one in the copy's own game's stand or in the half second after it, its first AS update
+                # after the stand running the triggers the clip passed there. The Hinox move tour (build/moves-giant2): B
+                # owned p9e17d and stood in its menu from 10926.6; A's copy stepped at 10926.90, and B, a copy by then,
+                # made that step at 10929.32 as its stand ended. Left out and counted with the owner's in the stands)
+                if e['w'] in 'yt' and (any(a <= e['t'] <= b for a, b in stood[ow]) or any(a <= e['t'] <= b + 0.5 for a, b in stood[g])):
+                    in_stand[0] += 1
                     continue
                 if copy_start(g, e):
                     at_copy_start[0] += 1
