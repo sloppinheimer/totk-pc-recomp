@@ -83,7 +83,7 @@ typedef struct {
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
-    uint64_t own_d8; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, and whether that was read while this game ran it)
+    uint64_t own_d8, own_g, own_ns; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, the animation player it was read from and when, and whether that was read while this game ran it)
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
     _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
     uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)

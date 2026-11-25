@@ -7979,10 +7979,14 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t rv = 0, rs = 0;
                 if (bsa) coop_rd(bsa + 0x24, &f24, 4), coop_rd(bsa + 0x1a88 + 0xc26, &rs, 1);
                 if (rec) coop_rd(rec + 0x11a, &rv, 1);
-                if (have && m->own_have)
+                // (counted only against a line of the same animation player within 2 s: in the beh-p4 unarmed record an
+                // insect made again under its id and taken over printed the new G+0xd8 less the old actor's, 2^64 - 1636
+                // runs, and a Bokoblin claimed after it rested counted from its last line before the rest, 70 runs in 59
+                // calc entries; check.py read both as an update made twice in a frame)
+                if (have && m->own_have && m->own_g == g && now - m->own_ns <= 2 * SEC && d8 >= m->own_d8)
                     rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries, %u of the runs ours, %u entries in the reduced body, %u driven through the 0xc4 pause mask) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
                            (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
-                m->own_d8 = d8, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
+                m->own_d8 = d8, m->own_g = g, m->own_ns = now, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
             }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }
             // (ten samples a second; every frame while it moves faster than 4 m/s, so the report can place a fast enemy)
