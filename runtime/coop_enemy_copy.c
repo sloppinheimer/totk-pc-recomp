@@ -8204,6 +8204,7 @@ void en_copy_phase0(Cpu *c) {
                 EqCreate s;
                 if (eq_create_state(e->actor, eq_kind_of(k), &s)) eq_create_text(&s, st, sizeof st);
                 unsigned drives = atomic_load(&m->eq_drives);
+                if (eq[k]) { void coop_census_maker(uint64_t actor, int tag); coop_census_maker(equip_held(coop_rd_ptr(en_comps(e->actor) + 0x230), k), 2); }   // (the census: made by the equipment sync, coop_check.c)
                 if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first; %u updates made in the reduced body so far", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0, drives);
                 else if (!said) {
                     atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k)), m->eq_said |= (uint8_t)(1u << k);
