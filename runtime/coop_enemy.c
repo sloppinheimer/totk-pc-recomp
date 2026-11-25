@@ -899,6 +899,119 @@ static int en_reserve_child(uint64_t actor) {
     uint32_t pb = 0;
     return coop_enemy_rel_parent(actor, &pa, &pb);
 }
+
+// ---- Groups by the map's links (the finale read, 2026-11-25; docs/coop/boss-fights.md) --------------------------------
+// A placement's map links are kept in one table, [[main+0x395dfe8]+0x240] (its count at +0x20, entries of 0x20 at +0x28):
+// a placement record P's first link is the entry [P+0xf0], and each entry holds the next index at +0 (0x7fffffff ends),
+// the source at +8 (the same along one chain) and the target's placement record at +0x10, whose +0x20 is its actor
+// binding (bits 0 and 1 flags) [read: main+0x267b79c, a walk of them looking for an "IsBoss" target; main+0x2b04a58 makes
+// an actor link from a target's record; QueryPhantomGanonGetBattleInfo, main+0x26d525c, reaches its army manager by its
+// links]. An actor's own record is [actor+0x370] (en_hash_of). The finale's two groups are made so: Enemy_Ganondorf_Miasma
+// links to its four Ganondorf_Miasma_Parturition, and each of the five Enemy_PhantomGanon links to
+// Enemy_Army_Manager_005_Uncleared, which holds their meta AI (who attacks when) and is no enemy of the sync [read: E-4].
+// Their members were each owned by whichever game was nearest, so the boss's AI hid and showed clones another game ran,
+// and two games' meta AIs each gave one Phantom Ganon a turn. So, as a part follows its enemy (en_part_of), a placed
+// enemy is owned with (TOTK_COOP_EN_LINK_GROUPS, on unless 0):
+//   - the boss whose map links name it (a boss's linked minions; the boss one of lg_boss's names), unless either is a
+//     mount (coop_mount_claim's);
+//   - or, when it and others link to the same Phantom Ganon army manager (Enemy_Army_Manager_005*, the one whose
+//     ArmyManagerParam has IsPhantomGanonMode and holds the meta AI; no enemy of the sync), the one of them with the
+//     least placement hash, so one game runs the whole army and its meta AI's turns are the only ones.
+// Only these two: links between ordinary enemies are common and mean other things (in all the Banc files, Bokoblin to
+// Bokoblin by Reference 270 and by RespawnFlagSyncLink 250, Bokoblin to a fort Golem 84, an Aerocuda's Lift 45: a lookout
+// is no minion of its Talus, and the rider rule already owns it with its platform). The army managers' members are
+// 330 enemies over the map (Bokoblins 142, Zonai constructs 92, Moblins 22, Lizalfos 18, Gibdos 16, the five Phantom
+// Ganons and others) [read: a count over the Banc files, 2026-11-25]. Those are not grouped: an enemy fights the player
+// of the game that runs it (the hand-over's notes), and an army spread over a camp would ignore the other player where
+// that game does not run it; the Phantom Ganons fight in one arena under one meta AI.
+// Rebuilt once a second in phase 0 under en_lock; counted, and each new member logged once.
+static int link_groups_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_LINK_GROUPS"); on = !(v && *v == '0'); }
+    return on;
+}
+static int16_t lg_parent[EN_N];   // 1 + the entry it is owned with, 0 none
+static uint8_t lg_why[EN_N];      // 1 a linked minion, 2 a member of a manager's group
+static uint64_t lg_ns;
+static int lg_boss(const char *n) {   // (a boss whose linked placed enemies are its minions)
+    static const char *const pre[] = {"Enemy_Ganondorf", "Enemy_DungeonBoss_", "Enemy_MiddleBoss_", "Enemy_Kohga_", "Enemy_CDungeon_"};
+    for (size_t k = 0; k < sizeof pre / sizeof *pre; k++) if (!strncmp(n, pre[k], strlen(pre[k]))) return 1;
+    return 0;
+}
+static uint32_t n_lg_minion, n_lg_army, n_lg_mount;
+static int lg_targets(uint64_t P, uint64_t *out, int max) {   // the targets' placement records of P's map links
+    uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dfe8), g = gp ? coop_rd_ptr(gp) : 0, tab = g ? coop_rd_ptr(g + 0x240) : 0;
+    uint32_t n = 0, i = 0x7fffffff;
+    uint64_t arr = tab ? coop_rd_ptr(tab + 0x28) : 0, src0 = 0;
+    if (!arr || !coop_rd(tab + 0x20, &n, 4) || !coop_rd(P + 0xf0, &i, 4)) return 0;
+    int k = 0;
+    for (int guard = 0; i != 0x7fffffff && i < n && k < max && guard < 64; guard++) {
+        uint64_t e = arr + (uint64_t)i * 0x20, src = 0, tgt = 0;
+        if (!coop_rd(e + 8, &src, 8)) break;
+        if (!guard) src0 = src;
+        else if (src != src0) break;   // (another source's chain)
+        if (coop_rd(e + 0x10, &tgt, 8) && tgt > 0x10000) out[k++] = tgt;
+        if (!coop_rd(e, &i, 4)) break;
+    }
+    return k;
+}
+static void lg_refresh(uint64_t now) {
+    if (lg_ns && now - lg_ns < SEC) return;
+    lg_ns = now;
+    int coop_mount_kind(const char *nm);   // coop_mount.c
+    static int16_t was[EN_N];
+    memcpy(was, lg_parent, sizeof was);
+    memset(lg_parent, 0, sizeof lg_parent), memset(lg_why, 0, sizeof lg_why);
+    enum { ARMY_N = 16, ARMY_M = 16 };
+    struct { uint64_t mgr; int n; int16_t m[ARMY_M]; } army[ARMY_N];
+    int na = 0;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->id.b == EN_RT || e->life != EN_LIVE || e->cell < 0 || !en_alive(e->actor, e->gen)) continue;
+        uint64_t P = coop_rd_ptr(e->actor + 0x370), tg[16];
+        int nt = P ? lg_targets(P, tg, 16) : 0;
+        for (int t = 0; t < nt; t++) {
+            uint64_t ta = coop_rd_ptr(tg[t] + 0x20) & ~3ull;
+            if (ta < 0x10000 || ta == e->actor) continue;
+            EnCell *bm = en_cell_of(ta);
+            int16_t j = bm ? atomic_load(&bm->en) : -1;
+            if (j >= 0 && j < EN_N && en_tab[j].used && j != i && en_tab[j].life == EN_LIVE) {   // a linked minion of e, when e is a boss
+                if (!lg_boss(e->name)) continue;
+                if (coop_mount_kind(e->name) || coop_mount_kind(en_tab[j].name)) { n_lg_mount++; continue; }
+                if (lg_parent[j] || lg_parent[i] == 1 + j) continue;   // (one owner group each; no pair both ways)
+                lg_parent[j] = (int16_t)(1 + i), lg_why[j] = 1;
+                continue;
+            }
+            char nm[48];
+            if (bm || strncmp(coop_actor_name(ta, nm, sizeof nm), "Enemy_Army_Manager_005", 22)) continue;   // (the Phantom Ganon army manager, no entry of the sync)
+            int a = 0;
+            while (a < na && army[a].mgr != ta) a++;
+            if (a == na && na < ARMY_N) army[na].mgr = ta, army[na].n = 0, na++;
+            if (a < na && army[a].n < ARMY_M) {
+                int dup = 0;
+                for (int q = 0; q < army[a].n; q++) dup |= army[a].m[q] == i;
+                if (!dup) army[a].m[army[a].n++] = (int16_t)i;
+            }
+        }
+    }
+    for (int a = 0; a < na; a++) {   // (each manager's members owned with the least placement hash among them)
+        if (army[a].n < 2) continue;
+        int16_t anc = army[a].m[0];
+        for (int q = 1; q < army[a].n; q++) if (en_tab[army[a].m[q]].id.a < en_tab[anc].id.a) anc = army[a].m[q];
+        for (int q = 0; q < army[a].n; q++) {
+            int16_t mi = army[a].m[q];
+            if (mi != anc && !lg_parent[mi]) lg_parent[mi] = (int16_t)(1 + anc), lg_why[mi] = 2;
+        }
+    }
+    for (int i = 0; i < EN_N; i++) {
+        if (!lg_parent[i] || lg_parent[i] == was[i]) continue;
+        uint32_t k = lg_why[i] == 1 ? n_lg_minion++ : n_lg_army++;
+        const En *b = &en_tab[lg_parent[i] - 1];
+        if (k < 40 || !((k + 1) % 100))
+            rt_log("coop: en: own: %s %016llx is owned with %s %016llx: %s (%u linked minions, %u army members so far; %u mount pairs left out)", en_tab[i].name, (unsigned long long)en_tab[i].id.a, b->name, (unsigned long long)b->id.a,
+                   lg_why[i] == 1 ? "its map links name it, its boss's" : "it and that one link to the same army manager", n_lg_minion, n_lg_army, n_lg_mount);
+    }
+}
 static int talus_body(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint"); }
 static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     if (!parts_on()) return -1;
@@ -929,6 +1042,14 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
                 e->part_of = (int16_t)(b - en_tab + 1), e->part_sure = 1;
                 return (int)(b - en_tab);
             }
+        }
+    }
+    if (link_groups_on() && e->id.b != EN_RT) {   // (a group by the map's links: "Groups by the map's links")
+        lg_refresh(now);
+        int k = lg_parent[e - en_tab] - 1;
+        if (k >= 0 && k < EN_N && en_tab[k].used && &en_tab[k] != e && en_tab[k].life == EN_LIVE) {
+            e->part_of = (int16_t)(k + 1), e->part_sure = 1;
+            return k;
         }
     }
     const char *n = e->name;
