@@ -106,9 +106,14 @@ typedef struct {
     uint64_t frame_ns;                // this game's frame stamp (coop_sess_frame_ns) of the frame pos and rot were read
                                       // in, at phase 0 (coop_players.c, coop_players_phase0); 0 none. The stand-in is
                                       // shown at its owner's T on it (owner_smoothed), as the enemy copies are
+    float cam_pos[3], cam_dirz[3];    // this game's camera, as its own camera queries answer (coop_enemy_copy.c
+    float cam_look[3][3];             // coop_cam_pack; two-player-fight.md section 11): QueryCameraGetGameCameraWorldPosition's
+    uint32_t cam_have;                // Position and DIrZ, QueryCameraGetCameraWorldDirectionVector's three vectors
+                                      // (LookVector first); cam_have bit 0 the first two, bit 1 the three, 0 none.
+                                      // Added in net version 50 before any play of it, so with no new version.
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 536 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 600 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 
