@@ -4895,7 +4895,12 @@ Read from survey's records (build\moves-r1 in its worktree), no runs.
   AS[0]/Move_Normal, Vo_PreSmall of AS[0]'s attacks [read: the SLink2 tables]. The copy lets its own step back fire
   when its owner's slot clock fell under the same command (slots_apply's again, which sets as_back). A Hinox's
   Move_Normal cross-fades walk and run controllers under one command, so its owner's clock falls while its owner's
-  XLink frame does not [guess: the owner's own step-back fires were 1 to 3 against the copy's 27 and 9]. Not fixed yet.
+  XLink frame does not [guess: the owner's own step-back fires were 1 to 3 against the copy's 27 and 9]. **Fixed**
+  (the owner's real event): the owner reads its AS[k] records at its pre-calc and tells a frame that stepped back
+  under the same name (ENM_ASBACK 122, reliable); the copy's game lets its copy's own step back on that slot through
+  within 30 frames, once, and slots_apply's clock fall no longer does. Slot index and frames bounded; a word for
+  another enemy on the cell dropped (counted). Counted in "en: fx: AS step back:" lines. TOTK_COOP_EN_ASBACK=0 off.
+  Built, self-test passed, not run.
 - **The Hinox record's 15 s with no animation update** are two insects', not the Hinox's [seen]: Animal_Insect_H run
   by A with its calcs driven through the 0xc4 pause mask (actor+0x3fc 0x2e140), and Animal_Insect_I run by B with no
   mask and no update (its cause not read). Left a FAIL: the owner-side rule is there to catch parks like these.
