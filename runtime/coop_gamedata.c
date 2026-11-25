@@ -1327,12 +1327,16 @@ static void slog_check(uint64_t gmd) {
 // the next phase could stand a phase apart. So the flags below are shared on their own, with TOTK_COOP_SHARE_WORLD off too,
 // and only within the fight: a game sends one it sets (to true: a phase reached) while another player stands in its map
 // (coop_notices.c's map field) within BOSS_NEAR_M of its Link, and takes one only while its own Link stands in the sender's
-// map within BOSS_NEAR_M of the sender's Link (the sender's place in the packet). Outside a fight each game keeps its own:
+// map within BOSS_NEAR_M of the sender's Link, both as this game sees that player (its NetState: coop_players_near_sender
+// and the map it states), never as the packet says (README rule 7). Outside a fight each game keeps its own:
 // nothing here is caught up later. The list: the plain flags among the arenas' Presence flags (the finale in MinusField E-4,
 // the Wind and Fire temples' bosses, the Fire and Water mid-bosses, the Spirit boss, the three maze bosses, the Korok
 // forest's colosseum); the "_Exp" flags are expressions of story flags, never set, and so left out. A wave's flag follows
 // its enemies' deaths, which the enemy sync carries, so both games mostly set it themselves within moments; the share
-// covers the rest. The phase's cutscene is each game's own event (its EventRequestActor appears with the flag): counted
+// covers the rest. The list holds some flags that stay set for good (the maze bosses' BossKilledOnce,
+// SageOfSoul_DungeonBoss_Defeated, SageOfFire_Defeat_Boss, DefeatGanondorf_ArmyClear): deliberately (the lead, 2026-11-25),
+// as with a Korok found, two players in one arena fought that boss together and both get its defeat, and only through the
+// fight's gate above. The phase's cutscene is each game's own event (its EventRequestActor appears with the flag): counted
 // here from the flag taken (or set) to an event's start in this game (coop_story.c's read). TOTK_COOP_BOSS_FLAGS=0: off.
 #define BOSS_KIND 0x53534f42u   // "BOSS"
 #define BOSS_NEAR_M 200.0f
@@ -1349,21 +1353,30 @@ static const char *const boss_names[] = {
 };
 #define BOSS_N ((int)(sizeof boss_names / sizeof *boss_names))
 static uint32_t boss_hash[BOSS_N];
+static _Atomic int boss_hash_ready;   // (set last, with release: a reader on another thread sees every hash once it reads 1)
 typedef struct { uint32_t kind; uint16_t map, n; float pos[3]; uint32_t hash[8]; } BossPacket;   // the sender's map and Link place; flags set to true
 static struct { uint32_t hash; uint64_t first_ns, next_ns; uint8_t left; } boss_out[16];
 static struct { uint32_t hash; int from; } boss_in[16];
 static int boss_in_n;
 static PlatMutex boss_lock = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_boss_sent, n_boss_taken, n_boss_same, n_boss_far_out, n_boss_far_in, n_boss_ev;
-static uint64_t boss_mark_ns;   // (the last flag taken or set here: an event start after it is counted as its phase's)
-static int boss_mark_taken;
+static _Atomic uint64_t boss_mark_ns;   // (the last flag taken or set here, from the setter's thread or calc's: an event start after it is counted as its phase's)
+static _Atomic int boss_mark_taken;
 static int boss_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_BOSS_FLAGS"); v = !(e && *e == '0'); }
     return v;
 }
 static int boss_find(uint32_t h) {
-    if (!boss_hash[0]) for (int i = 0; i < BOSS_N; i++) boss_hash[i] = mm3(boss_names[i]);
+    if (!atomic_load_explicit(&boss_hash_ready, memory_order_acquire)) {
+        static PlatMutex once = PLAT_MUTEX_INIT;
+        plat_mutex_lock(&once);
+        if (!atomic_load_explicit(&boss_hash_ready, memory_order_relaxed)) {
+            for (int i = 0; i < BOSS_N; i++) boss_hash[i] = mm3(boss_names[i]);
+            atomic_store_explicit(&boss_hash_ready, 1, memory_order_release);
+        }
+        plat_mutex_unlock(&once);
+    }
     for (int i = 0; i < BOSS_N; i++) if (boss_hash[i] == h) return i;
     return -1;
 }
@@ -1392,7 +1405,7 @@ static int boss_peer_near(void) {   // another player in this game's map within 
 static void boss_note(uint32_t h, uint8_t v, uint64_t now) {   // this game set a listed flag
     int k = boss_find(h);
     if (k < 0 || v != 1) return;
-    boss_mark_ns = now, boss_mark_taken = 0;
+    atomic_store(&boss_mark_taken, 0), atomic_store(&boss_mark_ns, now);
     if (!boss_peer_near()) { atomic_fetch_add(&n_boss_far_out, 1); return; }
     plat_mutex_lock(&boss_lock);
     int f = -1;
@@ -1419,9 +1432,13 @@ static int boss_take(const void *data, int n, int from) {   // (the packet loop)
     if (!boss_on() || p->n > 8 || n != (int)offsetof(BossPacket, hash) + p->n * 4 || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
     uint16_t map;
     float q[3];
-    if (!boss_me(&map, q) || map != p->map || !isfinite(p->pos[0]) || !isfinite(p->pos[1]) || !isfinite(p->pos[2])) { atomic_fetch_add(&n_boss_far_in, p->n); return 1; }
-    float dx = p->pos[0] - q[0], dy = p->pos[1] - q[1], dz = p->pos[2] - q[2];
-    if (dx * dx + dy * dy + dz * dz > BOSS_NEAR_M * BOSS_NEAR_M) { atomic_fetch_add(&n_boss_far_in, p->n); return 1; }
+    NetState st;
+    uint64_t age = 0;
+    int coop_players_near_sender(int from, const float p[3], float m);   // coop_players.c: this game's own view of that player
+    if (!boss_me(&map, q) || !coop_net_remote(from, &st, &age) || st.map != map || !coop_players_near_sender(from, q, BOSS_NEAR_M)) {
+        atomic_fetch_add(&n_boss_far_in, p->n);
+        return 1;
+    }
     plat_mutex_lock(&boss_lock);
     for (int i = 0; i < p->n && boss_in_n < 16; i++) if (boss_find(p->hash[i]) >= 0) boss_in[boss_in_n].hash = p->hash[i], boss_in[boss_in_n++].from = from;
     plat_mutex_unlock(&boss_lock);
@@ -1450,7 +1467,7 @@ static void boss_calc(uint64_t gmd, uint64_t me, uint64_t now) {   // GameDataMg
         if (k < 0 || idx < 0) continue;
         if (bool_value(gmd, idx)) { atomic_fetch_add(&n_boss_same, 1); continue; }
         if (!push_bool(gmd, 1, h)) break;   // (the queue full: next frame)
-        boss_mark_ns = now, boss_mark_taken = 1;
+        atomic_store(&boss_mark_taken, 1), atomic_store(&boss_mark_ns, now);
         uint32_t c = atomic_fetch_add(&n_boss_taken, 1) + 1;
         rt_log("coop: boss: player %d's %s taken here: this fight's next phase (%u taken)", boss_in[done].from, boss_names[k], c);
     }
@@ -1462,11 +1479,12 @@ static void boss_calc(uint64_t gmd, uint64_t me, uint64_t now) {   // GameDataMg
         static char was[64];
         char ev[64];
         coop_story_event_name(ev, sizeof ev);
-        if (ev[0] && strcmp(ev, was) && boss_mark_ns && now - boss_mark_ns < 30000000000ull) {
+        uint64_t mark = atomic_load(&boss_mark_ns);
+        if (ev[0] && strcmp(ev, was) && mark && now - mark < 30000000000ull) {
             uint32_t c = atomic_fetch_add(&n_boss_ev, 1) + 1;
-            rt_log("coop: boss: event '%s' starts here %.1f s after a phase flag %s (%u such)", ev, (double)(now - boss_mark_ns) / 1e9,
-                   boss_mark_taken ? "taken from another game" : "set by this game", c);
-            boss_mark_ns = 0;
+            rt_log("coop: boss: event '%s' starts here %.1f s after a phase flag %s (%u such)", ev, (double)(now - mark) / 1e9,
+                   atomic_load(&boss_mark_taken) ? "taken from another game" : "set by this game", c);
+            atomic_store(&boss_mark_ns, 0);
         }
         snprintf(was, sizeof was, "%s", ev);
     }
