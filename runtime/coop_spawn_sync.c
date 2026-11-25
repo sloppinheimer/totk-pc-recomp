@@ -468,22 +468,6 @@ static int spawn_send(uint64_t a, const char *nm) {
     // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
     if (!pkey && reserve_child_name(nm)) return 0;
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
-    // (a place key another live actor here holds already: several made at one spot at once take one key by name and
-    // place, and the others got one copy for all. moves-r7's Bokoblin_D: B's Depths made three Enemy_Bokoblin_Bone_Junior
-    // at -4271.8 -388.4 3322.4 in one frame, all sent as f61215f2; A made one, B's enemy sync claimed one ("another actor
-    // here holds its entry" for the others), and two Stalkoblins ran in B alone for the whole run, throwing rocks and
-    // striking A's stand-in with no copy in A. The next one takes the key folded with its count: the k-th made there in
-    // a game gets the same key in every game that makes them, so one made in both still pairs by its key (spawn_take))
-    if (!pkey) {
-        uint32_t salt = 0, base = sp.key;
-        while (salt < 15 && key_held_by_other(sp.key, a)) {
-            uint32_t h = (base ^ ++salt) * 16777619u;
-            sp.key = h ? h : 1;
-        }
-        static _Atomic int said;
-        if (salt && atomic_fetch_add(&said, 1) < 20)
-            rt_log("coop: spawn sync: %s %llx: its place key %08x is another live actor's here; keyed %08x (number %u made there)", nm, (unsigned long long)a, base, sp.key, salt + 1);
-    }
     {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
         // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
         int coop_story_event_playing(void);   // coop_story.c
@@ -507,7 +491,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             st < 2 || st > 6)
             continue;
         if (pkey && made_held[k].key != pkey) continue;   // (an arm takes only its own key's copy)
-        if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;
+        if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;   // (sp.key is still the place key here: the salt below comes after this match)
         uint32_t key = made_held[k].key;
         int from = made_held[k].from;
         for (int i = 0; i < KEYED_N; i++)
@@ -521,6 +505,35 @@ static int spawn_send(uint64_t a, const char *nm) {
         rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one made here for player %d, which goes", nm,
                key, from);
         return 0;
+    }
+    // (a place key another live actor here holds already: several made at one spot at once take one key by name and
+    // place, and the others got one copy for all. moves-r7's Bokoblin_D: B's Depths made three Enemy_Bokoblin_Bone_Junior
+    // at -4271.8 -388.4 3322.4 in one frame, all sent as f61215f2; A made one, B's enemy sync claimed one ("another actor
+    // here holds its entry" for the others), and two Stalkoblins ran in B alone for the whole run, throwing rocks and
+    // striking A's stand-in with no copy in A. The next one takes the key folded with a count: the first count whose key
+    // no live actor here holds. That pairs by count only: the count depends on which actors here are keyed and alive when
+    // this one is sent, not on the order the game made them, so of siblings made at one spot the games may pair the k-th
+    // of one with another of the other's, and the state of one lands on a sibling (the same name at the same spot). One
+    // made in both games alone still pairs by its place key (spawn_take). Taken after the match above, which looks for a
+    // copy made here for another game under the place key itself, at any distance, so a copy carried off its spot is
+    // still taken over and not answered with a second enemy under a salted key (the lead's review of 02b0114c0).)
+    if (!pkey) {
+        uint32_t salt = 0, base = sp.key;
+        while (salt < 15 && key_held_by_other(sp.key, a)) {
+            uint32_t h = (base ^ ++salt) * 16777619u;
+            sp.key = h ? h : 1;
+        }
+        static _Atomic uint32_t said, capped;
+        if (salt == 15 && key_held_by_other(sp.key, a)) {   // (16 alive at one spot under one name: sent under a held key, one copy for two)
+            uint32_t k = atomic_fetch_add(&capped, 1);
+            rt_log("coop: spawn sync: %s %llx: its place key %08x and its 15 counted keys are all live actors' here; sent under %08x, which another holds (%u so far)",
+                   nm, (unsigned long long)a, base, sp.key, k + 1);
+        } else if (salt) {
+            uint32_t k = atomic_fetch_add(&said, 1);
+            if (k < 20 || !((k + 1) % 100))
+                rt_log("coop: spawn sync: %s %llx: its place key %08x is another live actor's here; keyed %08x (number %u made there; %u so far)",
+                       nm, (unsigned long long)a, base, sp.key, salt + 1, k + 1);
+        }
     }
     uint64_t par = part_of_copy(a);
     if (par) {   // (a part this game's copy of an enemy made, not one made here for another game's: not sent, part_of_copy says why)
