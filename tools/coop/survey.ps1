@@ -85,7 +85,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [string]$Setup = '', [switch]$Moves,
       [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '', [switch]$Spawn, [switch]$Kill)
 $ErrorActionPreference = 'Stop'
 # (-Moves: the scripts without the Earthwake, survey_a_moves.txt says why, unless a script is given)
@@ -365,6 +365,23 @@ foreach ($x in $todo) {
             # (a verb step is held past its period until it is performed, 10 s at most: coop_enemy_act.c VERB_CAP_US; and
             # the first step waits up to 20 s for its enemy)
             $runSecs = [Math]::Max(60, 40 + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
+            # (-Setup <name>: the behaviour tour, tools\coop\behaviour_setups.txt: the setup's spawns and equipment, nothing
+            # asked of the enemy, each Link put 2, 6, 15 and 30 m from it in turn without a swing; the run as long as the
+            # setup says, the matrix of its rows after it, tools\coop\behaviour_matrix.py. The lead's plan of 2026-11-25)
+            $bh = $null
+            if ($Setup) {
+                if (-not $Spawn) { throw "-Setup needs -Spawn: the setup's enemy is made on the family's arena" }
+                $bh = @(Get-Content (Join-Path $PSScriptRoot 'behaviour_setups.txt') | Where-Object { $_ -notmatch '^\s*#' -and $_ -match '\|' } |
+                        ForEach-Object { , @($_ -split '\|' | ForEach-Object { $_.Trim() }) } | Where-Object { $_[0] -eq $x.f -and $_[1] -eq $Setup }) | Select-Object -First 1
+                if (-not $bh -or -not $bh[2]) { throw "SETUP: no runnable setup '$Setup' for $($x.f) in tools\coop\behaviour_setups.txt" }
+                $bhFirst = @($bh[4] -split ',')[0]
+                $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
+                $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|')"
+                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (game A only: it makes the enemy; a hand-over must not equip it twice)
+                $mvWait = ''; $stopWhen = ''; $stopGrace = 3
+                $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
+                "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put 2/6/15/30 m from the $bhFirst in turn"
+            }
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
             $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
@@ -372,7 +389,7 @@ foreach ($x in $todo) {
             # the family's enemy it runs nearest its Link, and the run ends 25 s after the first kill, so the death and its
             # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
             # ragdoll on death in the copy's game)
-            if ($Kill -and $mvN) {
+            if ($Kill -and $mvN -and -not $bh) {
                 $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
                 $runSecs += 25
                 # (or the tour ended early, its enemy gone: then no kill comes)
@@ -410,6 +427,10 @@ foreach ($x in $todo) {
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
         if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
+        if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
+            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
+            $strB = "$mvSet;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+        }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
@@ -502,7 +523,16 @@ foreach ($x in $todo) {
     # run from passing. VOID when S is under 80 % of M', or M' under half of M: a tour that did not do its moves judges
     # nothing of them (the lead's rule of 2026-11-25))
     $tourLine = ''; $tourVoid = ''; $tourOpen = ''; $tourHeld = ''
-    if ($Moves) {
+    if ($Moves -and $bh) {   # (-Setup: the matrix of the setup's rows, every row shown; its last line the batch line's part)
+        $mx = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'behaviour_matrix.py') (Join-Path $root $rel) (Join-Path $PSScriptRoot 'behaviour_setups.txt') $x.f $Setup 2>&1 | ForEach-Object { "$_" })
+        $mx | Where-Object { $_ -notmatch '^BEHAVIOURS: ' } | ForEach-Object { "  $_" }
+        $mx | Set-Content (Join-Path $root "$rel\matrix.txt")
+        $ml = @($mx | Where-Object { $_ -match '^BEHAVIOURS: ' }) | Select-Object -Last 1
+        $tourLine = if ($ml) { $ml -replace '^BEHAVIOURS: ', '' } else { 'no matrix line (behaviour_matrix.py failed)' }
+        if (-not $ml) { $tourVoid = $tourLine } elseif ($ml -match '; VOID: (.*)$') { $tourVoid = "the setup failed: $($Matches[1])" }
+        if ($ml -match 'not on the copy ([1-9]\d*)') { $fail += "$($Matches[1]) behaviours the enemy performed not shown on its copy (matrix.txt)" }
+        if ($ml -match 'missing \(not picked\) (\d+), setup unproven (\d+)' -and ([int]$Matches[1] + [int]$Matches[2])) { $tourOpen = "$($Matches[1]) behaviours not picked, $($Matches[2]) setups unproven" }
+    } elseif ($Moves) {
         $best = @{}; $what = @{}; $mN = 0
         $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'preempted at once' = 3; 'performed' = 4 }
         foreach ($g in 'A', 'B') {

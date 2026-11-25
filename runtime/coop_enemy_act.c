@@ -1974,3 +1974,190 @@ int en_appear_hook(Cpu *c) {
                base[0], base[1], base[2], dme, (unsigned long long)node);
     return 1;
 }
+
+// ---- The behaviour tour (survey.ps1 -Behaviours, the lead's plan of 2026-11-25) --------------------------------------
+// Test (TOTK_COOP_TEST_BEHAVE=<prefixes>, '|'-separated, both games): nothing is asked of the enemy; its own brain and
+// picker run, and each enemy whose name begins with one of the prefixes is watched each calc and its changes logged,
+// stamped with the PC clock (en_now, the clock of the "en: pos" lines) so the two games' lines line up:
+// - the enemy this game runs: the sequence its scheduler runs (sched+0xb80, its index in its brain verb's container,
+//   as seq_record reads it), how long it ran and what took over; slot 0's verb with its action started (+0x4c, +0x7c
+//   bit 0) and how long it held; its brain verb (BSA+0x58); a reaction (BSA+0x26a8, R74);
+// - every one, run here or a copy: slot 0's AS command (the animation player's first slot) and its equipment by slot.
+// A record that ran and an AS command that played are each also said as a move tour's step ("test: moves: step N of
+// 0: ...", "<name> <actor>: step N started", "... ends: performed"), the lines check.py's step judge reads, so each is
+// judged on its copy as a tour's step is.
+// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[;...]: the first enemy of the first prefix this game runs is given each, once,
+// 3 s after it is first watched, by the equipment create main+0xaf100c called as the copy's equip replay calls it
+// (coop_enemy_copy.c; kind 0 weapon, 7 bow, 8 shield): a test-made enemy gets no equipment (research G8 3.1; 13 of
+// 15 spawn tours held nothing).
+static _Atomic int beh_step;   // (the windows said as steps, numbered across both kinds)
+static void beh_window(const char *name, uint64_t actor, const char *what, int *n_out) {
+    int n = atomic_fetch_add(&beh_step, 1) + 1;
+    *n_out = n;
+    rt_log("coop: test: moves: step %d of 0: %s", n, what);
+    rt_log("coop: test: moves: %s %llx: step %d started", name, (unsigned long long)actor, n);
+}
+static void beh_window_end(int n, const char *what, double ran_s, double min_s) {
+    if (n > 0) rt_log("coop: test: moves: step %d of 0 (%s) ends: %s (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
+}
+static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
+    static _Alignas(16) uint8_t st[2][0x60];
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    if (!eu) return 0;
+    for (int j = 0; j < 2; j++) {
+        memset(st[j], 0, 0x60);
+        snprintf((char *)st[j] + 0x10, 0x40, "%s", j ? "" : name);
+        uint64_t tp = (uint64_t)(uintptr_t)(st[j] + 0x10);
+        int32_t cap = 0x40;
+        memcpy(st[j], &tp, 8), memcpy(st[j] + 8, &cap, 4);
+    }
+    uint64_t sp0 = c->sp, sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t stack[6] = {0, 0, 0, (uint64_t)(uint32_t)-1, 0, (uint64_t)(uint32_t)-1};   // arguments 9 to 14
+    memcpy((void *)(uintptr_t)sp, stack, sizeof stack);
+    c->sp = sp;
+    uint64_t r = rt_call(c, MOD_MAIN_BASE + 0xaf100c, 8, eu, (uint64_t)kind, (uint64_t)(uintptr_t)st[0], (uint64_t)1, (uint64_t)(uint32_t)-1,
+                         (uint64_t)(uint32_t)-1, (uint64_t)(uintptr_t)st[1], (uint64_t)1);
+    c->sp = sp0;
+    return r;
+}
+void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
+    static int on = -1;
+    static char pfx[256], eqs[256];
+    if (on < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_BEHAVE"), *q = cfg_get("TOTK_COOP_TEST_BEHAVE_EQUIP");
+        snprintf(pfx, sizeof pfx, "%s", v ? v : ""), snprintf(eqs, sizeof eqs, "%s", q ? q : "");
+        on = pfx[0] != 0;
+        if (on) rt_log("coop: test: beh: watching %s (nothing asked of them)%s%s", pfx, eqs[0] ? "; the first run here given " : "", eqs);
+    }
+    if (!on || !actor) return;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    int hit = 0;
+    for (const char *p = pfx; *p && !hit; ) {
+        const char *e = strchr(p, '|');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        hit = l && !strncmp(nm, p, l);
+        p = e ? e + 1 : p + l;
+    }
+    if (!hit) return;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_NEW || st == EM_FREE) return;
+    int own = st != EM_COPY;
+    static struct {
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given;
+        char as[40], eq[EN_EQ_N][40];
+    } w[32];
+    int k = -1;
+    for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
+    for (int i = 0; i < 32 && k < 0; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0;
+            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0;
+            for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
+            rt_log("coop: test: beh: %s %llx id %016llx (%s) watched", nm, (unsigned long long)actor, (unsigned long long)w[i].id, own ? "run here" : "a copy");
+        }
+    }
+    if (k < 0) return;
+    uint64_t now = en_now();
+    double t = now / 1e9;
+    const char *who = own ? "run here" : "a copy";
+    {   // (slot 0's AS command, in both games)
+        char cmd[40] = "";
+        uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+        uint64_t s0 = g ? coop_rd_ptr(coop_rd_ptr(g + 0x20)) : 0, p = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
+        if (p && coop_rd(p, cmd, sizeof cmd - 1)) { cmd[sizeof cmd - 1] = 0; for (char *q = cmd; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; } }
+        else cmd[0] = 0;
+        if (strcmp(cmd, w[k].as)) {
+            double ran = w[k].as_ns ? (now - w[k].as_ns) / 1e9 : 0;
+            rt_log("coop: test: beh: t %.3f %s %llx (%s): AS %s (after %s, %.2f s)", t, nm, (unsigned long long)actor, who, cmd[0] ? cmd : "-", w[k].as[0] ? w[k].as : "-", ran);
+            if (own) {
+                char wh[64];
+                snprintf(wh, sizeof wh, "AS %s", w[k].as);
+                beh_window_end(w[k].as_n, wh, ran, 0.2), w[k].as_n = 0;
+                snprintf(wh, sizeof wh, "AS %s", cmd);
+                if (cmd[0]) beh_window(nm, actor, wh, &w[k].as_n);
+            }
+            snprintf(w[k].as, sizeof w[k].as, "%s", cmd), w[k].as_ns = now;
+        }
+    }
+    {   // (its equipment, by slot, in both games)
+        char held[EN_EQ_N][40];
+        uint8_t es[EN_EQ_N];
+        int8_t shown[EN_EQ_N];
+        memset(held, 0, sizeof held);
+        en_read_equip(actor, held, es, shown);
+        for (int s = 0; s < EN_EQ_N; s++)
+            if (strcmp(held[s], w[k].eq[s])) {
+                rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment slot %d %s -> %s", t, nm, (unsigned long long)actor, who, s, w[k].eq[s][0] ? w[k].eq[s] : "-", held[s][0] ? held[s] : "-");
+                snprintf(w[k].eq[s], sizeof w[k].eq[s], "%s", held[s]);
+            }
+    }
+    if (!own) return;
+    uint64_t bsa = en_bsa(actor);
+    if (!bsa) return;
+    {   // (the equipment asked for the first enemy run here, once, 3 s on)
+        static _Atomic int given;
+        int z = 0;
+        const char *bar = strchr(pfx, '|');   // (the first prefix's enemy: its partners are watched, not equipped)
+        size_t l0 = bar ? (size_t)(bar - pfx) : strlen(pfx);
+        if (eqs[0] && !w[k].given && !strncmp(nm, pfx, l0) && now - w[k].first_ns > 3000000000ull && atomic_compare_exchange_strong(&given, &z, 1)) {
+            w[k].given = 1;
+            char lst[256];
+            snprintf(lst, sizeof lst, "%s", eqs);
+            for (char *it = strtok(lst, ";"); it; it = strtok(NULL, ";")) {
+                int kind = atoi(it);
+                const char *an = strchr(it, ':');
+                if (!an) continue;
+                uint64_t r = beh_eq_create(c, actor, kind, an + 1);
+                rt_log("coop: test: beh: t %.3f %s %llx: given %s by the equipment create, kind %d (it answered %llx)", t, nm, (unsigned long long)actor, an + 1, kind, (unsigned long long)r);
+            }
+        }
+    }
+    uint32_t bv = 0;
+    coop_rd(bsa + 0x58, &bv, 4);
+    if ((int)bv != w[k].bv) {
+        rt_log("coop: test: beh: t %.3f %s %llx: brain verb %d -> %u", t, nm, (unsigned long long)actor, w[k].bv, bv);
+        w[k].bv = (int)bv;
+    }
+    uint8_t rx = 0;
+    coop_rd(bsa + 0x26a8, &rx, 1);
+    if ((int)rx != w[k].rx) {
+        rt_log("coop: test: beh: t %.3f %s %llx: reaction byte BSA+0x26a8 %d -> %u", t, nm, (unsigned long long)actor, w[k].rx, rx);
+        w[k].rx = (int)rx;
+    }
+    uint64_t sched = bsa + 0x1a88, cur = coop_rd_ptr(sched + 0xb80);
+    if (cur != w[k].rec) {
+        int ix = -1;
+        uint32_t n = 0;
+        uint64_t r0 = seq_record(sched, bv, 0, &n);
+        if (r0 && cur >= r0 && cur < r0 + (uint64_t)n * 0x120 && !((cur - r0) % 0x120)) ix = (int)((cur - r0) / 0x120);
+        double ran = w[k].rec_ns ? (now - w[k].rec_ns) / 1e9 : 0;
+        char wh[64];
+        snprintf(wh, sizeof wh, "own pick seq %d of brain verb %d", w[k].ix, w[k].bv);
+        if (w[k].rec) {
+            int sts = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, w[k].rec, 0, 0, 0) & 0xff);
+            rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %d ended after %.2f s (its graph's status %d), then %s seq %d", t, nm, (unsigned long long)actor, w[k].ix, w[k].bv, ran, sts,
+                   cur ? "record" : "no record", ix);
+            beh_window_end(w[k].rec_n, wh, ran, 0.5), w[k].rec_n = 0;
+        }
+        if (cur) {
+            rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %u (record %llx)", t, nm, (unsigned long long)actor, ix, bv, (unsigned long long)cur);
+            snprintf(wh, sizeof wh, "own pick seq %d of brain verb %u", ix, bv);
+            beh_window(nm, actor, wh, &w[k].rec_n);
+        }
+        w[k].rec = cur, w[k].ix = ix, w[k].rec_ns = now;
+    }
+    {   // (slot 0's verb while its action is started: which move of the picked container plays, and how long)
+        uint64_t sl = coop_rd_ptr(bsa + 0x1f0);
+        uint32_t v = 0, f = 0;
+        int vb = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && (f & 1) ? (int)v : -1;
+        if (vb != w[k].verb) {
+            if (w[k].verb >= 0)
+                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d ran %.2f s", t, nm, (unsigned long long)actor, w[k].verb, (now - w[k].vb_ns) / 1e9);
+            if (vb >= 0) rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started", t, nm, (unsigned long long)actor, vb);
+            w[k].verb = vb, w[k].vb_ns = now;
+        }
+    }
+}
