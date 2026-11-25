@@ -8,7 +8,12 @@
 2. Every hooked address in runtime/coop_hooks.h is main+offset written as 0x70 and eight hex digits, and none is listed
    twice (an extra digit never matches; three hooks were dead that way).
 3. Each TOTK_COOP_TEST_* setting the runtime reads is set by a script in tools/coop (rule 6): listed, not failed.
-Exit 1 when check 1 or 2 fails.
+4. No co-op function calls rt_call without keeping the caller's registers: rt_call sets x0..x(n-1), leaves its answer in
+   x0 and restores only x30 and pc, so a hook that called it and then let the original run gave the original its
+   arguments overwritten (the lead's review, 2026-11-25). Each rt_call( in runtime/coop_*.c is in a function that copies
+   c->x away before it and back after it (memcpy(..., c->x / memcpy(c->x, ...); coop_guest_call and coop_guest_call6
+   (runtime/coop_game.c) do so for their callers.
+Exit 1 when check 1, 2 or 4 fails.
 """
 import re
 import sys
@@ -38,6 +43,25 @@ for a in dups:
     print(f'FAIL hook address {a} is listed twice')
 fail |= bool(bad or dups)
 print(f'hook addresses: {len(addrs)} checked')
+
+nrt = 0
+for p, s in src.items():
+    lines = s.split('\n')
+    for i, l in enumerate(lines):
+        if 'rt_call(' not in l or l.lstrip().startswith('//') or re.match(r'\s*uint64_t rt_call\(', l):
+            continue
+        j = i
+        while j > 0 and not re.match(r'^[A-Za-z].*\)\s*\{\s*$', lines[j]):
+            j -= 1
+        k = i
+        while k < len(lines) - 1 and lines[k] != '}':
+            k += 1
+        before, after = '\n'.join(lines[j:i + 1]), '\n'.join(lines[i:k + 1])
+        nrt += 1
+        if not (re.search(r'memcpy\(\s*\w+\s*,\s*c->x\s*,', before) and re.search(r'memcpy\(\s*c->x\s*,', after)):
+            print(f"FAIL {p.name}:{i + 1}: rt_call without the caller's registers kept around it (use coop_guest_call, or save c->x)")
+            fail = 1
+print(f'rt_call sites in co-op code: {nrt} checked')
 
 read = set()
 for s in src.values():

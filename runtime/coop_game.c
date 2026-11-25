@@ -115,6 +115,20 @@ int coop_is_resident(uint64_t actor) {
 
 uint64_t coop_player_actor(void) { return coop_resident_named("Player", NULL); }
 
+// A guest call from co-op code, the caller's registers kept: rt_call sets x0..x(n-1) and leaves the answer in x0, and
+// restores only x30 and pc, so a hook that called it and then let the original run gave the original its arguments
+// overwritten (the lead's review, 2026-11-25: a crash in a branch's placed copies). These save and restore x0..x30 and
+// sp around the call; co-op code calls these, or saves the registers itself around rt_call (tests/coop_static_check.py,
+// check 4, fails on any other).
+uint64_t coop_guest_call6(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 6, a0, a1, a2, a3, a4, a5);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    return r;
+}
 uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
     uint64_t saved_x[31], sp0 = c->sp;
     memcpy(saved_x, c->x, sizeof saved_x);
