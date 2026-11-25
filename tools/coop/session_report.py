@@ -108,6 +108,9 @@ def main():
     # (the same misses as rows for the builders, each with an owner guess, in build\session-findings-<start time>.md:
     # tools\coop\session_findings.py; play_two.ps1 runs this report as a session closes, so nobody has to start it)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    # (and each feature new since net 48: acted, refused or failed, or never reached, by its own count lines)
+    import session_features
+    print('\n'.join(session_features.table(ses)))
     import session_findings
     _, line = session_findings.run(ses)
     print(line)
