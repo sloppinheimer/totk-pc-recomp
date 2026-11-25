@@ -2557,6 +2557,11 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
 // actor is left at its place, where a flying arrow is not picked up, and the game's own flight start is run once on
 // the copy's flight object; once it has stood ARROW_STILL ticks (stuck), the trail is stopped by its handles
 // (main+0x6e34e8, which checks each half first) and the copy goes under again. Counted.
+// Its physics body is not moved with it: place_copy still sets the body 300 m under it every tick (SetTransform on the
+// body, the arrow branch), so nothing in this game is touched, pushed or set off by the copy in flight; its calc is
+// frozen, so its flight update casts no hits either [read: place_copy]. Only the actor's place is its own then: a
+// pick-up goes by it, so for the moment it flies a Link standing in its path could be offered it (a nocked or stuck
+// one, which is how a copy was taken before, stays under).
 #define ARROW_FLY_M 0.3f
 #define ARROW_STILL 6
 static _Atomic uint32_t n_trail_made, n_trail_noobj, n_trail_ended;
