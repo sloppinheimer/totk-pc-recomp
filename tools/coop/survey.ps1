@@ -309,7 +309,7 @@ foreach ($x in $todo) {
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)
-        $runSecs = $Seconds; $killSet = ''
+        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3
         if ($Moves) {
             $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
             $mvTxt = Join-Path $root "$rel\moves.txt"
@@ -356,17 +356,18 @@ foreach ($x in $todo) {
             # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
             # after the run's, build/moves-b8-*)
             $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
-            # (-Kill: after the tour's last step, each game kills the family's enemy it runs nearest its Link
-            # (TOTK_COOP_EN_TEST_KILL, coop_enemy_hit.c, whose clock starts when that game first runs an enemy, so it fires
-            # at or after the run's same second), and the run is 25 s longer, so the death and its ragdoll are seen by
-            # check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not ragdoll on death in
-            # the copy's game)
+            # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
+            # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
+            $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
+            # (-Kill: 2 s after each game's tour is done (TOTK_COOP_EN_TEST_KILL=tour+2, coop_enemy_hit.c), that game kills
+            # the family's enemy it runs nearest its Link, and the run ends 25 s after the first kill, so the death and its
+            # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
+            # ragdoll on death in the copy's game)
             if ($Kill -and $mvN) {
-                # (a spawn tour's enemy is made at 30 s, so its game may first run an enemy then: 15 s earlier there)
-                $killAt = $runSecs - $(if ($Spawn) { 25 } else { 10 })
-                $killSet = "TOTK_COOP_EN_TEST_KILL=$killAt,$mvPfx"
+                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
                 $runSecs += 25
-                "  kill: the nearest $mvPfx* at $killAt s after each game first runs an enemy; the run $runSecs s"
+                $stopWhen += '||*:is made to lose all its life'; $stopGrace = 25
+                "  kill: the nearest $mvPfx* 2 s after each game's tour is done; the run ends 25 s after the kill, $runSecs s at most"
             }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
@@ -376,6 +377,7 @@ foreach ($x in $todo) {
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
                    '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
         if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
+        if ($stopWhen) { $args6 += @('-StopWhen', $stopWhen, '-StopGrace', "$stopGrace") }
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
         # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)

@@ -1024,6 +1024,8 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     }
     return k;
 }
+// Whether this game's move tour has stepped past its last step (TOTK_COOP_EN_TEST_KILL=tour+<s>, coop_enemy_hit.c).
+int coop_moves_done(void) { return mv_n > 0 && atomic_load(&mv_step) >= mv_n; }
 // An action sequence asked as the scheduler starts one, its pick's conditions left out [read: main+0x46edd4, 0x46f770,
 // 0x4e10dc]. The scheduler at BSA+0x1a88 keeps per brain verb v a container ([sched+0x58+v*0x30+0x20]: +0x10 the count,
 // +0x18 the records, 0x120 bytes each). Its picker main+0x46f770 tests the records' conditions from a start index and

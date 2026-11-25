@@ -95,7 +95,7 @@ param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][st
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
       [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
       [string]$ADir = 'build\v143', [string]$Tag = '', [int]$Port = 41900, [int]$Row = 0,
-      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512', [string]$StopWhen = '', [int]$StopGrace = 3)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -169,6 +169,7 @@ if (-not $Rejudge) {
             '-ScriptA', $ScriptA, '-ScriptB', $ScriptB, '-EnvA', $envA, '-EnvB', $envB, '-BDir', $BDir, '-ADir', $aRel, '-Port', "$Port", '-Row', "$Row",
             '-OutputRes', $OutputRes, '-RenderScale', $RenderScale, '-ShadowRes', $ShadowRes, '-ShotsA', $ShotsA, '-ShotsB', $ShotsB, '-ShotsDir', $shots, '-ShotsSmall')
     if ($Tag) { $rp += @('-Tag', $Tag) }
+    if ($StopWhen) { $rp += @('-StopWhen', $StopWhen, '-StopGrace', "$StopGrace") }   # (run_pair.ps1's early stop: survey.ps1 -Moves ends at the tour's end)
     if ($RunId) { $rp += @('-RunId', $RunId) } elseif ($Label) { $rp += @('-RunId', $Label) }   # (-RunId: the ledger's name for the run, else the label)
     $rpOut = @(powershell @rp)
     # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
