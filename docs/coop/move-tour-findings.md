@@ -108,6 +108,33 @@ Roar_Blow_Allways 55 to 59 (Bokoblin_Bone, Bokoblin_Bone_D), the Gloom Spawn and
 (gleeok1 to 4). The rows above that they explain are marked; the WarpOut and beam counts paired in both games and made
 no row. A Link's own FallFlap in the Treant run is a Link's, not the tour's.
 
+## The spawn tours' misses (moblin-builder, 2026-11-25; build/moves-sp1, moves-sp2)
+
+Read in the records, the XLink data (tour reader: each key's trigger slot) and Ghidra; built, not run.
+- **Vo_SmallDamage owner only on Bokoblins** (Bokoblin_D 10, Bokoblin_Archer 13, bystanders in Toby_S). Its
+  triggers are on the Bokoblin user's RagdollReaction slot (HeadSmallDamage, HeadSmallDamage_WhileAttacking) and on
+  Act Interrupt* actions. The owner's every one came from the slot's naming (main+0x288df0). A copy is not hit, its
+  ragdoll never reacts, and nothing carried the slot. **Fixed:** coop_enemy_fx.c "A copy's RagdollReaction slot"
+  (ENM_RAGXL 120, one message a change, at most one an enemy a frame), and a copy's own naming of the slot is refused
+  (main+0x254d10), so a blow the copy shows in its own game does not voice twice. The same slot holds the Vo_Damage_S of the Lizalfos, the Yiga and the
+  Constructs (追撃, 反応なし), so their damage voices should pair too.
+- **Vo_MagicStart 662 more on a Yiga Blademaster's copy** (Zonau_Robot_S). The copy's own trigger pass (main+0x3916e0)
+  fired its Act/BasicAttack frame-0 trigger every 2 to 3 frames through the owner's 4.4 s attack: the copy's Act record
+  frame was written by the Act carry and by another writer in turn, and went back each time. **Fixed:** the carry
+  stops moving a slot's frame once it finds one it did not write (coop_enemy_fx.c xl_frame_move; counted). The other
+  writer is read as the copy's own XLink Act part (main+0x253998), not seen running.
+- **Kohga's Vehicle_Appear_Car and Vehicle_Disappear_Car never on the copy**, under either owner. They come from an AI
+  node that places its emit at a position or a matrix (calc main+0x25216a4), which the effect carry left out.
+  **Fixed:** that node is hooked and stated with its place, and the copy's game puts its emit there by the node's own
+  calls (ENM_FX at the MFxAt length).
+- **Toby_S, stuck in Pre_Attack at clock 0 and the copy 6 m off:** the tour's own. The stuck 2 s is step 4's hold
+  (verb 46, world 55.0 to 57.0 s), and the 6 m is step 5's (verb 106, 60.2 to 62.2 s). sp1 ran on the forcing that
+  re-entered the action every frame (above).
+- **The Depths Gleeok's Tongue** (every Depths run): Tongue sits on looping idle clips (AS[2] Wait and Fly_Hover at
+  frames 15 and 116, AS[1] Attack_Tail). The counts are 107 against 127, most pairs within 0.1 s, and the extras are
+  on both sides: a rate, as the flaps above. Its likely cause, the copy's clip restarted by something unread, is an
+  open item of the shared clip path (work-log.md, "not a loop wrap"). Not fixed here.
+
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
   Keese_S, Bokoblin_Archer, Zonau_Robot_Lookout_S, Rito_Underground, Toby_D, Zonau_Robot_S (no ready stand),
