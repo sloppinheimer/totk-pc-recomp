@@ -3381,6 +3381,8 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         uint8_t n6 = brain_who(brain_slot_actor(brain_slot(actor, 6)));
         if (bsa) coop_rd(bsa + 0x58, &v, 4);
         if (v == 0x35 && n6 && n6 != 0xff && n6 - 1 != coop_net_id()) {
+            if (coop_sess_frame_no() - m->two_try_frame < 30) return;   // (once a second at most, as below)
+            m->two_try_frame = coop_sess_frame_no();
             uint8_t gv = m->grace_verb, gt = m->grace_tgt;
             m->grace_verb = 0, m->grace_tgt = n6;
             brain_hold(c, actor, m, "noticed by the other player only");
@@ -3421,7 +3423,10 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         ch = best, m->two_since_ns = now, atomic_store(&m->two_choice, ch);
         atomic_fetch_add(&en_two_changes, 1);
     }
-    if (ch != cur) {   // (slot 0 names another player than the choice: the choice written, as a take-over's)
+    uint32_t fr = coop_sess_frame_no();
+    if (ch != cur && fr - m->two_try_frame >= 30) {   // (slot 0 names another player than the choice: the choice written, as a take-over's;
+        // once a second at most, so a fill that keeps failing is not tried and logged every frame)
+        m->two_try_frame = fr;
         uint8_t gv = m->grace_verb, gt = m->grace_tgt;
         m->grace_verb = 0, m->grace_tgt = ch;
         brain_hold(c, actor, m, "the owner's choice");
@@ -3429,12 +3434,12 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         atomic_fetch_add(&en_two_written, 1);
     }
 }
-// (main+0x1866bf4's entry: x1 + 4 the enemy, x2 the parked entry's actor link, whose reference is at +8 and its actor at
+// (main+0x1866bf4's entry: [x1 + 0x10] the enemy (x1 points to u32s, so the decompile's param_2 + 4 is 16 bytes on: it is what main+0x1859ce0 takes the target holder from), x2 the parked entry's actor link, whose reference is at +8 and its actor at
 // [reference+0x40]) a player that is not the owner's choice is not adopted: 3 returned, nothing written
 int en_two_adopt_hook(Cpu *c) {
     if (!en_two_on() || !coop_enemy_new()) return 0;
     uint64_t actor = 0;
-    if (!coop_rd(c->x[1] + 4, &actor, 8) || !actor) return 0;
+    if (!coop_rd(c->x[1] + 0x10, &actor, 8) || !actor) return 0;
     EnCell *m = en_cell_of(actor);
     uint8_t ch = m ? atomic_load(&m->two_choice) : 0;
     if (!m || !ch || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
