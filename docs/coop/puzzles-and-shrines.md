@@ -386,3 +386,30 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     is now taken with the sender within 130 m, as it is told from up to 120 m.
 - **H**: no code. coop_contact.c filters only contacts on stand-ins and known enemies, so a stand-in's blow reaches a
   map switch. Whether the switch flips is for the tester's play.
+
+## Temples' own stages on the map field (2026-11-25, built, not run) [read; the stage names an estimate]
+
+- **A temple is placed twice** in the 1.4.3 Banc files:
+  - **In the world:** Banc/MainField/LargeDungeon (Wind, Water, Thunder) and Banc/MinusField/LargeDungeon (Fire), at
+    the world's coordinates (Wind at x -2976..-2745, y 1485..2086). A player walks into these, and the map stays the
+    world, as it should.
+  - **As stages of their own:** Banc/LargeDungeon/LargeDungeon<Fire|Water|Wind|Thunder|Soul|HyruleCastle>, in a local
+    frame within about 300 m of the origin. Banc/LargeDungeon/StartPos names them for the bosses
+    (StartPos_LargeDungeonFire_Boss, _DefeatBoss), the castle (StartPos_CDungeon073) and the prologue
+    (StartPos_HyruleCastleIncident). Soul and HyruleCastle have no world copy.
+- **How the game says which stage it has loaded:** QueryBancGetCurrentNormalizedBancName (its execute main+0x25e1474)
+  calls main+0x1995210 on a {buffer, capacity} pair.
+  - That function walks the scene chain [[main+0x395ff38]+0x28]+0x150 down to the innermost stage and copies its
+    name (+0x158).
+  - Otherwise it takes the loaded path without its folders and extension (main+0x511d40).
+  - It uses nothing of the pair but the buffer and its capacity.
+- **Built** (coop_notices.c banc_name, temple_map):
+  - Once a second each game reads that name.
+  - A name `LargeDungeon<X>` is map 0xff00 + 1..6, held 0.5 s before it counts, as a shrine's entry is; 0xfeff is
+    another LargeDungeon name. A shrine stays 1 + n; a temple stage comes first.
+  - Every new name is logged (`coop: map: the stage loaded is ...`), and entries are counted ("temple stages
+    entered").
+  - TOTK_COOP_MAP=0 turns it off with the rest of the map field.
+- **[estimate]** That the name of a temple's own stage reads `LargeDungeon<X>` follows from the file names. The first
+  play's `the stage loaded is` lines show the real names: MainField and MinusField in the world, and something for a
+  shrine.
