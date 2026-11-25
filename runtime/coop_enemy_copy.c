@@ -3266,11 +3266,15 @@ int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
 // that actor is or is held by: a flame from a rod's ruby has no link back to anyone in a copy's game.
 // So do the projectiles of such a projectile's own Shooter, one level down (TOTK_COOP_EN_HELD_SUB, on unless 0), when
 // that projectile's last shot has a player for its target in this game (coop_enemy_shot.c en_shot_sub_ok: the owner's
-// stated one, a copy's linked one). The King Gleeok's huge beams keep their Drake_Icicles and Drake_Lightnings so, and
+// stated one, a copy's linked one), or whatever its target under TOTK_COOP_EN_SUB_SHOT, which makes them the owner's alone
+// (coop_enemy_shot.c "A projectile's own shots"); never under a record's projectile that is an enemy of its own (a
+// Stalnox's bone), whose Shooter is its own. The King Gleeok's huge beams keep their Drake_Icicles and Drake_Lightnings so, and
 // each game's beam then makes its own. Held, they are not taken by the object sync (coop_enemy_holds): before, window
 // 1's lightnings were sent as made objects, and with window 2's beam making its own, window 2 would show both and send
 // its own back. A beam with no such target here leaves its shots to the object sync, as before.
 int en_shot_sub_ok(uint64_t proj);   // coop_enemy_shot.c
+int en_shot_sub_carry_on(void);      // coop_enemy_shot.c: a projectile's own shots are its parent's owner's in every game, so
+                                     // held whatever its target ("A projectile's own shots")
 static int held_sub_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HELD_SUB"); on = !(e && *e == '0'); }
@@ -3289,7 +3293,7 @@ static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t 
         for (int k = 0; k < cnt; k++) {
             uint64_t ref = coop_rd_ptr(arr + (uint64_t)k * 0xf8 + 0x28), proj = ref ? coop_rd_ptr(ref + 0x40) : 0;
             if (proj > 0x10000) held_put(t, by, proj, holder);
-            if (proj > 0x10000 && !depth && held_sub_on() && en_shot_sub_ok(proj)) held_shooter_at(t, by, proj, holder, 1);
+            if (proj > 0x10000 && !depth && held_sub_on() && (en_shot_sub_carry_on() || en_shot_sub_ok(proj)) && !en_cell_of(proj)) held_shooter_at(t, by, proj, holder, 1);
         }
     }
 }
@@ -3713,7 +3717,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             if (!m0 && a0 > 0x10000) {   // (the Shooter of a thing an enemy holds)
                 uint64_t h0 = coop_enemy_holder(a0);
                 m0 = h0 ? en_cell_of(h0) : NULL;
-                if (m0 && held_sub_on() && en_shot_sub_ok(a0) && c->x[1] > 0x10000) {   // (what it shoots is that enemy's too, in either game: held_shooter_at)
+                if (m0 && held_sub_on() && (en_shot_sub_carry_on() || en_shot_sub_ok(a0)) && c->x[1] > 0x10000) {   // (what it shoots is that enemy's too, in either game: held_shooter_at)
                     uint64_t pref = coop_rd_ptr(c->x[1] + 0x28);
                     en_held_add(pref ? coop_rd_ptr(pref + 0x40) : 0, h0);
                 }

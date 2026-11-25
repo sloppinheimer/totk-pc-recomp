@@ -62,6 +62,8 @@ typedef struct {
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t bare;                 // a shoot: its owner's record was not prepared before it (state +0xdf not 1), a shot with no prepare
     uint16_t seq;                 // its number among its enemy's stated shots in its owner's game (shot_seq)
+    uint8_t sub;                  // a shot of a projectile's own Shooter: that projectile is record pkey/pidx of via's Shooter
+    uint32_t pkey; int32_t pidx;
     uint8_t q[Q_SZ];
 } Shot;
 // The shots waiting: those captured here until they are stated (the next phase 0), and those taken from an owner until
@@ -77,7 +79,9 @@ static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refu
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
 
-typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, bare; uint16_t seq; uint8_t want, pad2; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
+// (sub: 1 for a shot of a projectile's own Shooter, that projectile the one of record pkey/pidx of the Shooter via names:
+// "A projectile's own shots")
+typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, bare; uint16_t seq; uint8_t want, sub; uint32_t pkey; int32_t pidx; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
 // A Shooter's sleep (fn main+0x1bfa698, 0x1bfa87c, 0x1bfa4e0: "A Shooter put to sleep" below), or its slot's records in
 // use (fn main+0x1bfd6a8: a1 the slot key, a2 the count; "A copy's pool in step").
@@ -108,7 +112,8 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 //   - no target stated (0): a target the copy's reused record still holds from before is released;
 //   - a target that is no player (0xff): left as the copy's own.
 // Whether a shot's projectile has its owner's target here decides where that projectile's own shots are shown
-// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at): only then does each game's projectile make its own, and the object
+// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at), when TOTK_COOP_EN_SUB_SHOT=0 (with it on they are the owner's
+// alone, "A projectile's own shots"): only then does each game's projectile make its own, and the object
 // sync leaves them; otherwise the object sync takes them as before.
 #define TGT_WAIT 3
 static int tgt_on(void) {
@@ -199,7 +204,7 @@ static const char *bone_text(const char *s) {
 }
 
 static Shot *shot_take(void) {
-    for (int i = 0; i < SHOT_N; i++) { int f = 0; if (atomic_compare_exchange_strong(&shots[i].state, &f, 1)) return &shots[i]; }
+    for (int i = 0; i < SHOT_N; i++) { int f = 0; if (atomic_compare_exchange_strong(&shots[i].state, &f, 1)) return shots[i].sub = 0, shots[i].pkey = 0, shots[i].pidx = 0, &shots[i]; }
     return NULL;
 }
 // The record's slot key and index in a Shooter's first table (S+0x20, count S+0x2c, 0x38 a slot: +0 key, +8 record
@@ -298,6 +303,44 @@ static uint64_t via_actor(uint64_t enemy, uint8_t via) {
     if (!via) return enemy;
     int k = (via & 0x7f) - 1;
     return k >= 0 && k < EN_EQ_N ? held_of(enemy, k, via & 0x80) : 0;
+}
+
+// ---- A projectile's own shots ------------------------------------------------------------------------------------------
+// Some projectiles shoot too, with a Shooter of their own: the King Gleeok's huge ice beam rains its Drake_Icicles, a
+// Mucktorok's beams theirs. Before, each game's projectile made its own once it had its owner's target (en_shot_sub_ok),
+// so the two games' rains fell apart, and where the copy's projectile had no such target its shots were left to the
+// object sync. Now (TOTK_COOP_EN_SUB_SHOT, on unless 0) they are the parent's owner's, as its own shots are: the owner
+// states each of them with the record whose projectile shot it (pkey/pidx of the Shooter via names, sub 1), the copy
+// makes it on its own projectile of that record, and a copy's projectile's own calls are refused (en_shot_copy_hook),
+// each kind counted. The bytes a second they take are logged with the shot counts.
+static _Atomic uint32_t n_sub_stated, n_sub_unparented, n_sub_done, n_sub_noproj, n_sub_refused;
+static _Atomic uint64_t n_sub_bytes;
+static uint64_t sub_sec, sub_sec_b, sub_peak, sub_first_ns, sub_last_ns;   // (shot_state, phase 0)
+int en_shot_sub_carry_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SUB_SHOT"); on = !(e && *e == '0'); }
+    return on;
+}
+// The record of enemy's own Shooter, or of the Shooter of what it holds or has fused, whose projectile is proj: 1 found,
+// with its Shooter's via and its key and index.
+static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key, int32_t *idx) {
+    if (proj < 0x10000) return 0;
+    for (int v = 0; v <= 2 * EN_EQ_N; v++) {
+        uint8_t vv = v == 0 ? 0 : v <= EN_EQ_N ? (uint8_t)v : (uint8_t)(0x80 | (v - EN_EQ_N));
+        uint64_t of = via_actor(enemy, vv), s = of ? coop_rd_ptr(en_comps(of) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
+        int32_t n = 0;
+        if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) continue;
+        for (int i = 0; i < n; i++) {
+            uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
+            int32_t cnt = 0;
+            if (!arr || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+            for (int j = 0; j < cnt; j++) {
+                uint64_t ref = coop_rd_ptr(arr + (uint64_t)j * 0xf8 + 0x28);
+                if (ref && coop_rd_ptr(ref + 0x40) == proj) return *via = vv, coop_rd(tab + (uint64_t)i * 0x38, key, 4), *idx = j, 1;
+            }
+        }
+    }
+    return 0;
 }
 
 // Where a request block's 32 parameter cells start (0: the block is not laid out as known). The list header sits at Q+8 in
@@ -690,8 +733,8 @@ static void prep_hist(uint64_t actor, int copy) {   // its own Shooter's prepare
 // where its owner's game had one, and the next shot woke that second one again (ThunderRodLv1Thunder woken 6 and 2
 // times in one game only in survey-builder's move tour, build/moves-b4; 4 and 6 in net-builder's build/moves-net3, both
 // with the ExpandThunderRodBallElectricWaterField doubled in the copy's game). Each refused call is counted, and the
-// first callers are logged by their return address. A projectile's own Shooter (a beam's icicles) is let be: the
-// copy's projectile makes its own shots (en_shot_hook's notes). TOTK_COOP_EN_COPY_SHOT=0: not refused (still counted).
+// first callers are logged by their return address. TOTK_COOP_EN_COPY_SHOT=0: not refused (still counted). A projectile's
+// own Shooter (a beam's icicles) is refused here under TOTK_COOP_EN_SUB_SHOT ("A projectile's own shots"), else let be.
 static __thread int tl_replay;
 static _Atomic uint32_t n_copy_own, n_copy_own_let;
 static int copy_shot_on(void) {
@@ -704,6 +747,17 @@ int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
     uint64_t s = c->x[0], shooter = coop_rd_ptr(s + 0x18), actor = atomic_load(&m->actor);
     int mine = shooter == actor;
     for (int k = 0; !mine && k < EN_EQ_N; k++) mine = held_of(actor, k, 0) == shooter || held_of(actor, k, 1) == shooter;
+    if (!mine && en_shot_sub_carry_on()) {   // (its projectile's own: its owner's come by the replay, "A projectile's own shots")
+        uint8_t pv = 0; uint32_t pk = 0; int32_t pi = 0;
+        if (sub_parent(actor, shooter, &pv, &pk, &pi)) {
+            uint32_t k = atomic_fetch_add(&n_sub_refused, 1);
+            char an[48], sn[48];
+            if (k < 8) rt_log("coop: en: shot: the copy %s %llx's projectile %s (record %08x/%d, shooter %u) %s on its own Shooter: refused (its owner's comes by the shot replay)",
+                              coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, coop_actor_name(shooter, sn, sizeof sn), pk, (int)pi, pv, off == FN_SHOOT ? "shoots" : "prepares");
+            c->x[0] = 0;
+            return 1;
+        }
+    }
     if (!mine) { atomic_fetch_add(&n_copy_own_let, 1); return 0; }
     atomic_fetch_add(&n_copy_own, 1);
     {   // (the first callers, each return address once)
@@ -733,10 +787,29 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     uint64_t s = c->x[0], r = c->x[1], q = off == FN_SHOOT ? c->x[2] : c->x[3], shooter = coop_rd_ptr(s + 0x18), actor = atomic_load(&m->actor);
     uint8_t via = 0;   // (the Shooter of the enemy itself, or of something it holds: a fire rod's flame is its ruby's shot)
     for (int k = 0; shooter != actor && !via && k < EN_EQ_N; k++) via = held_of(actor, k, 0) == shooter ? (uint8_t)(1 + k) : held_of(actor, k, 1) == shooter ? (uint8_t)(0x80 | (1 + k)) : 0;
-    if (shooter != actor && !via) {
-        // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
-        // calls are routed here. Not stated: the copy's own projectile makes its own, once it has its target (rec_target's
-        // notes; the King Gleeok's ice beam rains its icicles so). Counted, and each projectile's name logged once.
+    uint8_t sub = 0;
+    uint32_t pkey = 0;
+    int32_t pidx = 0;
+    // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
+    // calls are routed here. Stated with its parent record ("A projectile's own shots").
+    if (shooter != actor && !via && en_shot_sub_carry_on()) {
+        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1;
+        else {   // (no record of the enemy's names it: not stated, as below; each projectile's name logged once, the first 8)
+            atomic_fetch_add(&n_sub_unparented, 1);
+            static _Atomic uint64_t useen[8];
+            static _Atomic int usaid;
+            int was = 0, at;
+            for (int k = 0; k < 8; k++) was |= atomic_load_explicit(&useen[k], memory_order_relaxed) == shooter;
+            if (!was && (at = atomic_fetch_add(&usaid, 1)) < 8) {
+                atomic_store(&useen[at], shooter);
+                char an[48], sn[48];
+                rt_log("coop: en: shot: %s's held %s %s with its own Shooter but is no record's projectile of the enemy or what it holds: not stated", coop_actor_name(actor, an, sizeof an), coop_actor_name(shooter, sn, sizeof sn), off == FN_SHOOT ? "shoots" : "prepares");
+            }
+        }
+    }
+    if (shooter != actor && !via && !sub) {
+        // Not stated (TOTK_COOP_EN_SUB_SHOT=0, or no parent record found): the copy's own projectile makes its own, once it
+        // has its target (rec_target's notes). Counted, and each projectile's name logged once.
         atomic_fetch_add(&n_sub, 1);
         static _Atomic uint64_t seen[8];
         static _Atomic int said;
@@ -749,7 +822,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         }
         return 0;
     }
-    atomic_store_explicit(off == FN_SHOOT ? &m->fire_frame : &m->prep_frame, coop_sess_frame_no(), memory_order_relaxed);   // (an aimed shot under way: coop_enemy.c handover)
+    if (!sub) atomic_store_explicit(off == FN_SHOOT ? &m->fire_frame : &m->prep_frame, coop_sess_frame_no(), memory_order_relaxed);   // (an aimed shot under way: coop_enemy.c handover; a projectile's own shots are none)
     uint8_t tgt = off == FN_SHOOT ? tgt_who(rec_target(r)) : 0;   // (a shoot's target is in the record before the call; a prepare's after it)
     uint8_t rst = 1;
     if (off == FN_SHOOT && r > 0x10000) coop_rd(r + 0xdf, &rst, 1);   // (the record's state before the shoot: 1 prepared)
@@ -768,7 +841,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     }
     char att[48] = "-";
     int b33 = -1;
-    if (off == FN_SHOOT && !via) {   // (the fruit its equipment user woke at this record's prepare: fruit_noted; the link is empty by the shoot)
+    if (off == FN_SHOOT && !via && !sub) {   // (the fruit its equipment user woke at this record's prepare: fruit_noted; the link is empty by the shoot)
         char nm[48];
         uint32_t k0 = 0; int32_t i0 = 0;
         eu_ready(actor, nm, sizeof nm, &b33);
@@ -795,15 +868,17 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
     h->fruit = 0, h->tgt = tgt, h->bare = off == FN_SHOOT && rst != 1, h->dragon = 0, h->want = (uint8_t)slot_used(s, h->key);
     h->seq = ++own_seq[m - en_map];   // (its number: a copy makes its sleeps and shots in this order)
-    if (h->kind == 1) {   // (prep_hist: counted in each frame for a second from now)
+    h->sub = sub, h->pkey = pkey, h->pidx = pidx;
+    if (sub) atomic_fetch_add(&n_sub_stated, 1);
+    if (h->kind == 1 && !sub) {   // (prep_hist: counted in each frame for a second from now)
         int ci = (int)(m - en_map), at = -1;
         for (int k = 0; k < 16 && at < 0; k++) if (own_shooting[k].cell == ci + 1) at = k;
         for (int k = 0; k < 16 && at < 0; k++) if (!own_shooting[k].cell || coop_sess_frame_no() - own_shooting[k].frame > 60) at = k;
         if (at >= 0) own_shooting[at].cell = ci + 1, own_shooting[at].frame = coop_sess_frame_no();
     }
     if (h->kind == 2) sub_ok_set(rec_proj(r), tgt && tgt != 0xff);   // (its projectile's own shots: en_shot_sub_ok)
-    if (h->kind == 1 && tl_in_eu) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
-    if (h->kind == 2 && !via) arrow_say(m, h->key, h->idx, 0, att, b33);
+    if (h->kind == 1 && tl_in_eu && !sub) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
+    if (h->kind == 2 && !via && !sub) arrow_say(m, h->key, h->idx, 0, att, b33);
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
     h->cell = -1;
     atomic_fetch_add(&n_cap, 1);
@@ -995,7 +1070,7 @@ static void aim_owner_scan(void);   // ("A held shot's aim", below)
 static void shot_state(Shot *h, Enid id, const char *name) {
     static MShot ms;
     memset(&ms, 0, offsetof(MShot, z));
-    ms.id = id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr, ms.tgt = h->tgt, ms.bare = h->bare, ms.seq = h->seq, ms.want = h->want;
+    ms.id = id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr, ms.tgt = h->tgt, ms.bare = h->bare, ms.seq = h->seq, ms.want = h->want, ms.sub = h->sub, ms.pkey = h->pkey, ms.pidx = h->pidx;
     memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.bone, h->bone, BONE_SZ);
     // The block's named parameters: a list header (capacity u32, pointer to the cells, count i32) at Q+8 in a
     // shoot's block and at Q+0x18 in a prepare's, then 32 cells of 0xc8 bytes (type u32 +0, pointer to the name
@@ -1033,6 +1108,14 @@ static void shot_state(Shot *h, Enid id, const char *name) {
         n += 4 + lit, at += lit;
     }
     if (ok) ms.len = (uint16_t)n, en_send_all(ENM_PROJ, &ms, (int)offsetof(MShot, z) + n), atomic_fetch_add(&n_sent, 1);
+    if (ok && h->sub) {   // (phase 0: the bytes, the busiest second's and the span from the first to the last)
+        uint64_t b = (uint64_t)offsetof(MShot, z) + (uint64_t)n, t = en_now();
+        atomic_fetch_add(&n_sub_bytes, b);
+        if (t / SEC != sub_sec) sub_sec = t / SEC, sub_sec_b = 0;
+        if ((sub_sec_b += b) > sub_peak) sub_peak = sub_sec_b;
+        if (!sub_first_ns) sub_first_ns = t;
+        sub_last_ns = t;
+    }
     else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
     if (ok && atomic_load(&n_sent) <= 12)
         rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via, n);
@@ -1134,8 +1217,17 @@ void en_shot_phase0(void) {
         h->cell = e->cell;
         atomic_store(&h->state, 3);
     }
-    static uint64_t said, said_res;
+    static uint64_t said, said_res, said_sub, sub_sum_then;
     uint64_t now = en_now();
+    {   // (a projectile's own shots: every 2 s while any count moved)
+        uint64_t sum = atomic_load(&n_sub_bytes) + atomic_load(&n_sub_stated) + atomic_load(&n_sub_done) + atomic_load(&n_sub_refused) + atomic_load(&n_sub_unparented) + atomic_load(&n_sub_noproj);
+        if (now - said_sub >= 2 * SEC && sum != sub_sum_then) {
+            uint64_t b = atomic_load(&n_sub_bytes), span = sub_last_ns - sub_first_ns;
+            rt_log("coop: en: shots: a projectile's own: %u stated, %llu bytes, %llu in the busiest second, %llu a second from the first to the last (%llu ms); %u with no record of the enemy's found (not stated); on copies %u made, %u with no awake projectile of the record here, %u of the copy's own refused",
+                   atomic_load(&n_sub_stated), (unsigned long long)b, (unsigned long long)sub_peak, (unsigned long long)(span >= SEC ? b * SEC / span : b), (unsigned long long)(span / 1000000), atomic_load(&n_sub_unparented), atomic_load(&n_sub_done), atomic_load(&n_sub_noproj), atomic_load(&n_sub_refused));
+            said_sub = now, sub_sum_then = sum;
+        }
+    }
     if (now - said_res >= 10 * SEC && atomic_load(&n_taken)) {
         said_res = now;
         rt_log("coop: en: shots: reserves: %u copies' prepares woke their record's own projectile, %u of them after waiting; %u grew their slot for it (their record had none); %u refused with their own projectile there, %u with none",
@@ -1173,7 +1265,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
             return 1;
         }
     }
-    h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want;
+    h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
     h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0;
@@ -1219,12 +1311,28 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_load_explicit(&h->state, memory_order_relaxed) != 3 || h->cell != cell || h->kind != pass) continue;
             if (pass == 2) {   // (a shoot waits for the prepare of its record that is still being tried)
                 int waits = 0;
-                for (int k = 0; k < SHOT_N; k++) waits |= k != i && atomic_load_explicit(&shots[k].state, memory_order_relaxed) == 3 && shots[k].cell == cell && shots[k].kind == 1 && shots[k].key == h->key && shots[k].idx == h->idx;
+                for (int k = 0; k < SHOT_N; k++) waits |= k != i && atomic_load_explicit(&shots[k].state, memory_order_relaxed) == 3 && shots[k].cell == cell && shots[k].kind == 1 && shots[k].key == h->key && shots[k].idx == h->idx &&
+                                 shots[k].via == h->via && shots[k].sub == h->sub && (!h->sub || (shots[k].pkey == h->pkey && shots[k].pidx == h->pidx));
                 if (waits) continue;
             }
             if (h->id.b != EN_DRAGON_B) shs_make(c, actor, m, h->seq, 1);   // (its owner's sleeps before this shot first: "A shot's number")
             if (h->kind == 1) copy_prep_frame[cell] = coop_sess_frame_no();
-            uint64_t of = via_actor(actor, h->via), s = of ? coop_rd_ptr(en_comps(of) + 0x448) : 0, r = s ? rec_at(s, h->key, h->idx) : 0;
+            uint64_t of = via_actor(actor, h->via), s = of ? coop_rd_ptr(en_comps(of) + 0x448) : 0;
+            if (h->sub) {   // (a projectile's own shot: on this game's projectile of the parent record, while it is awake)
+                uint64_t pj = s ? rec_proj(rec_at(s, h->pkey, h->pidx)) : 0;
+                int32_t ps = 0;
+                s = pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 ? coop_rd_ptr(en_comps(pj) + 0x448) : 0;
+                if (!s) {   // (its parent's prepare or shoot still to be made here: it waits for it, up to 150 frames)
+                    int waits = 0;
+                    for (int k = 0; k < SHOT_N && !waits; k++) {
+                        int st = atomic_load_explicit(&shots[k].state, memory_order_relaxed);
+                        waits = k != i && (st == 2 || st == 3) && !shots[k].actor && !shots[k].sub && enid_eq(shots[k].id, h->id) && shots[k].via == h->via && shots[k].key == h->pkey && shots[k].idx == h->pidx;
+                    }
+                    if (waits && h->tries++ < 150) continue;
+                    atomic_fetch_add(&n_sub_noproj, 1);
+                }
+            }
+            uint64_t r = s ? rec_at(s, h->key, h->idx) : 0;
             static __thread _Alignas(16) uint8_t q[Q_SZ];
             static __thread _Alignas(16) float va[4], vb[4];
             uint64_t ret = 0;
@@ -1254,9 +1362,9 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(x, c->x, sizeof x);
                 char att[48] = "-";
                 int b33 = -1;
-                if (h->kind == 2 && !h->via) { char nm[48]; eu_ready(actor, nm, sizeof nm, &b33); fruit_noted(m, h->key, h->idx, att, sizeof att); }   // (the fruit its own EU prepare woke for this record)
+                if (h->kind == 2 && !h->via && !h->sub) { char nm[48]; eu_ready(actor, nm, sizeof nm, &b33); fruit_noted(m, h->key, h->idx, att, sizeof att); }   // (the fruit its own EU prepare woke for this record)
                 int eu_done = 0;
-                if (h->kind == 1 && h->fruit && !h->via && fruit_on()) {   // (its owner's woke a fruit: the equipment user's own prepare, which wakes the copy's)
+                if (h->kind == 1 && h->fruit && !h->via && !h->sub && fruit_on()) {   // (its owner's woke a fruit: the equipment user's own prepare, which wakes the copy's)
                     int w = eu_prep_copy(c, actor, m, s, h, &ret);
                     if (w == 2) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc; continue; }   // (a record of the key still prepared: tried again next frame)
                     eu_done = w == 1;
@@ -1333,7 +1441,8 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                                bound ? "its record's own projectile" : "no projectile of its record, its slot grown to its owner's count:", bound ? coop_actor_name(rp, pn, sizeof pn) : "-", (unsigned long long)rp, rps, sm & 0x7ff);
                 }
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-                if (h->kind == 2 && !h->via) arrow_say(m, h->key, h->idx, 1, att, b33);
+                if (h->kind == 2 && !h->via && !h->sub) arrow_say(m, h->key, h->idx, 1, att, b33);
+                if (h->sub) atomic_fetch_add(&n_sub_done, 1);
                 if (h->kind == 2) watch_add(r, h->key, 1), jw_add(actor, r, h->key, h->idx, 1);
                 if (h->kind == 1 && (ret & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
                 atomic_fetch_add(&n_done, 1);
