@@ -125,6 +125,9 @@ The tester's, unless marked as the lead's. Newest first.
 
 - 2026-11-25 (the lead, overnight): the two-player fight goes in on by default after two camp runs; the Sages get
   one more run from a save with them out, then wait for the tester's play.
+- 2026-11-25 (the lead, overnight): an enemy fighting the far player is let drop to the near game at its next gap
+  between attacks (two-player-fight.md section 6); that game fights the far player's stand-in. No LOD hold is built
+  unless the play shows such a fight breaking off.
 - 2026-11-25 (the lead, within the tester's story rule): a boss fight two players are in together is one fight. The
   flags its phase events set are shared while both are in that arena's map; the story outside the fight stays per
   player.
