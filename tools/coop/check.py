@@ -4603,6 +4603,10 @@ def main():
                         and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)
                         and not any(t0 <= x[0] <= t1 for t0, t1 in stood[1 - who]) and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
+            # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
+            # while who ran it, at the copy's delay)
+            own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
+            r['copy_frozen'] = copy_frozen(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
             if not r.get('frames'):
                 continue
             measured += 1
@@ -5697,6 +5701,41 @@ def clip_uneven(rows):
     return (bad / n, n) if n >= 60 else (None, n)
 
 
+COPY_FROZEN_STEPS = 4   # a copy's clip standing this many frame steps while its owner's clip moves is a finding
+
+
+def copy_frozen(cop, own, lag):
+    """the stretches a copy's clip stood while its owner's moved (the lead's rule of 2026-11-25: a frozen enemy or animal
+    on that player's screen, which clip_uneven leaves out, as it skips a stretch whose clip never moves): runs of
+    COPY_FROZEN_STEPS or more frame steps of one command (frames 8 to 25 ms apart) whose clock did not step, where the
+    owner's frames over the same window moved back by `lag` (the copy's delay), one frame trimmed at each end for the
+    delay's jitter, stepped the owner's clock COPY_FROZEN_STEPS times or more (a step of one command's clock, or a new
+    command). cop: the copy's frames judged (seen_cop), own: the owner's while it ran the enemy, both sorted, rows as
+    series() gives them. A hit-stop, a clip held at its end, or a stand of the owner's own leaves the owner still too,
+    and is not one. Returns [(start, frames, seconds)]"""
+    ots = [x[0] for x in own]
+    out = []
+    k = 1
+    while k < len(cop):
+        if not (cop[k][3] == cop[k - 1][3] and cop[k][3] != '00000000' and 0.008 <= cop[k][0] - cop[k - 1][0] <= 0.025 and abs(cop[k][4] - cop[k - 1][4]) < 1e-4):
+            k += 1
+            continue
+        j = k
+        while j < len(cop) and cop[j][3] == cop[k - 1][3] and 0.008 <= cop[j][0] - cop[j - 1][0] <= 0.025 and abs(cop[j][4] - cop[j - 1][4]) < 1e-4:
+            j += 1
+        steps = j - k   # (zero steps from cop[k - 1] to cop[j - 1])
+        if steps >= COPY_FROZEN_STEPS:
+            t0, t1 = cop[k - 1][0] - lag, cop[j - 1][0] - lag
+            a, b = bisect.bisect_left(ots, t0), bisect.bisect_right(ots, t1)
+            ow = own[a + 1:b - 1] if b - a > 2 else []
+            moved = sum(1 for q in range(1, len(ow)) if 0 < ow[q][0] - ow[q - 1][0] <= 0.05 and
+                        ((ow[q][3] == ow[q - 1][3] and ow[q][4] - ow[q - 1][4] > 1e-3) or ow[q][3] != ow[q - 1][3]))
+            if moved >= COPY_FROZEN_STEPS:
+                out.append((cop[k - 1][0], steps + 1, cop[j - 1][0] - cop[k - 1][0]))
+        k = j + 1
+    return out
+
+
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
@@ -5765,6 +5804,13 @@ def report_motion(i, who, r, names, fail):
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip held or jumped in {cu * 100:.0f} % of its frame steps, its owner's in {(ou or 0) * 100:.0f} %")
         if ou is not None and ou > CLIP_UNEVEN_OWN:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the owner's clip held or jumped in {ou * 100:.0f} % of its frame steps")
+    cf = r.get('copy_frozen') or []
+    if cf:
+        print(f"      the copy's clip stood while its owner's moved: {len(cf)} times: "
+              + '; '.join(f'from {t:.2f}, {n} frames ({s:.2f} s)' for t, n, s in cf[:8]) + (' ...' if len(cf) > 8 else ''))
+        t, n, s = max(cf, key=lambda x: x[1])
+        fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip stood while its owner's moved, {len(cf)} times, "
+                    f"the longest {n} frames ({s:.2f} s) from {t:.2f}")
     print(f"      command same {cs * 100:.0f} % of frames" if cs is not None else '      command: none played',
           f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured',
           f"; {r['stand_left']} copy frames left out (either game stood)" if r.get('stand_left') else '')
