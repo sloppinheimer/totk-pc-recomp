@@ -23,11 +23,16 @@
 //     (0x800783) were only that bit, and main+0x2b049d4(P, &0) when it was set (present_now, below, makes the same).
 // So for a placement whose hash is a live enemy another game runs and states (its entry here, owned by that game, of
 // this life), and whose Presence is absent in this game:
-//   - the service's ask is answered with the Presence left out (P+0x14 bit 2 cleared for the call): its conditions and
-//     its saved flag still decide. Made, its actor carries the hash, and the enemy sync binds it as that entry's copy
-//     (coop_enemy.c cell_resolve), as any copy;
-//   - the delete check's re-judge answers present (the flag's hash cleared for the call, so it changes nothing; then
-//     present_now), so it is not deleted for its flag;
+//   - the service's ask is answered as the game would answer it with no Presence: the original is run on a copy of P
+//     (0x100 bytes, the page's stride) whose P+0x14 bit 2 is cleared, so its conditions and its saved flag decide and P
+//     itself is not written; on yes the game's own turn-to-present is made on P (present_now). Made, its actor carries the
+//     hash, and the enemy sync binds it as that entry's copy (coop_enemy.c cell_resolve), as any copy;
+//   - the delete check's re-judge (only that caller: main+0x9550f0's call, return address main+0x9559d0) is answered
+//     present without running it: present_now on P. So it is not deleted for its flag;
+// P itself is written only as the game writes it there (bit 1 of P+0x98 by an atomic and, the two calls), on the thread
+// that runs the game's own call: the service's ask, or the actor's own delete check.
+// [guess: that main+0x66aa70 reads its placement only through its argument, so a copy of it answers as P would; read
+// over its decompile, no use of the address but field reads, local_a8 = param_1 read again at +0x98]
 //   - it is never owned by this game (coop_enemy.c take: an enemy this game would not place is not its own); when the
 //     entry ends (its owner lets it go or leaves, or another life starts) the hash leaves the set, and the game's own
 //     next re-judge deletes it for its flag.
@@ -47,7 +52,6 @@
 
 void rt_dispatch(Cpu *c);
 #define FN_ASK 0x66aa70
-#define FN_REJUDGE 0x639f90
 
 int en_placed_on(void) {
     static int on = -1;
@@ -55,17 +59,29 @@ int en_placed_on(void) {
     return on;
 }
 
-// The hashes of the placed enemies other games run and state here (phase 0 writes the one not being read, then flips).
+// The hashes of the placed enemies other games run and state here. Phase 0 writes buffer (seq + 1) & 1 and then bumps
+// seq; a reader reads buffer seq & 1 and reads again (counted) when seq moved by 2 or more meanwhile, which means the
+// buffer it read may have been written under it.
 #define WANT_N 1024
 static uint64_t want[2][WANT_N];
-static _Atomic int want_cur;
+static _Atomic uint32_t want_seq;
+static _Atomic uint32_t n_want_retry, n_want_gave_up;
 static int want_has(uint64_t h) {
     if (!h || h == ~0ull) return 0;
-    const uint64_t *t = want[atomic_load_explicit(&want_cur, memory_order_acquire)];
-    for (uint32_t k = 0, i = (uint32_t)(h * 0x9e3779b97f4a7c15ull >> 54); k < WANT_N; k++, i = (i + 1) & (WANT_N - 1)) {
-        if (t[i] == h) return 1;
-        if (!t[i]) return 0;
+    for (int tries = 0; tries < 4; tries++) {
+        uint32_t s0 = atomic_load_explicit(&want_seq, memory_order_acquire);
+        const uint64_t *t = want[s0 & 1];
+        int found = 0;
+        for (uint32_t k = 0, i = (uint32_t)(h * 0x9e3779b97f4a7c15ull >> 54); k < WANT_N; k++, i = (i + 1) & (WANT_N - 1)) {
+            uint64_t v = __atomic_load_n(&t[i], __ATOMIC_RELAXED);
+            if (v == h) { found = 1; break; }
+            if (!v) break;
+        }
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&want_seq, memory_order_relaxed) - s0 < 2) return found;
+        atomic_fetch_add(&n_want_retry, 1);
     }
+    atomic_fetch_add(&n_want_gave_up, 1);
     return 0;
 }
 // The hashes whose actor this game made against its own Presence (for the take guard and the counts).
@@ -94,7 +110,7 @@ int en_placed_forced(uint64_t hash) {
     return 0;
 }
 
-static _Atomic uint32_t n_made, n_refused, n_kept, n_back, n_unknown, n_guard;
+static _Atomic uint32_t n_made, n_refused, n_kept, n_back, n_unknown, n_guard, n_cond, n_masked;
 void en_placed_guarded(void) { atomic_fetch_add(&n_guard, 1); }
 
 static int map_hash(uint64_t P, uint64_t *h) {   // the placement's hash, when it came from the map (the game's own guard)
@@ -132,53 +148,66 @@ static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
     for (int k = 0; s && k < 63 && coop_rd(s + (uint64_t)k, &nm[k], 1) && nm[k]; k++) {}
     nm[63] = 0;
     (void)c;
-    rt_log("coop: en: placed: %016llx %s: %s (made %u, refused %u, kept %u, its own again %u, flag not found %u, takes refused %u)", (unsigned long long)h, nm[0] ? nm : "-", what,
-           atomic_load(&n_made), atomic_load(&n_refused), atomic_load(&n_kept), atomic_load(&n_back), atomic_load(&n_unknown), atomic_load(&n_guard));
+    rt_log("coop: en: placed: %016llx %s: %s (made %u, refused %u, by conditions %u, create-mask set %u, kept %u, its own again %u, flag not found %u, takes refused %u, set reads again %u, given up %u)", (unsigned long long)h, nm[0] ? nm : "-", what,
+           atomic_load(&n_made), atomic_load(&n_refused), atomic_load(&n_cond), atomic_load(&n_masked), atomic_load(&n_kept), atomic_load(&n_back), atomic_load(&n_unknown), atomic_load(&n_guard),
+           atomic_load(&n_want_retry), atomic_load(&n_want_gave_up));
 }
 
 // main+0x66aa70(P, w1): whether the map-unit service makes P. 1: answered here (x0 the answer).
 int en_placed_ask_hook(Cpu *c) {
     static __thread int deep;
+    static __thread _Alignas(16) uint8_t pc_[0x100];
     uint64_t P = c->x[0], h = 0;
     if (deep || !en_placed_on() || !map_hash(P, &h) || !want_has(h)) return 0;
     int ab = absent_here(c, P);
     if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return 0; }
     if (!ab) { forced_drop(h); return 0; }   // (present here: the game's own placement as before)
-    uint32_t *f14 = (uint32_t *)(uintptr_t)(P + 0x14);
-    __atomic_fetch_and(f14, ~4u, __ATOMIC_SEQ_CST);   // (its Presence left out of this one ask)
+    if (!coop_rd(P, pc_, sizeof pc_)) return 0;
+    uint32_t f14;
+    memcpy(&f14, pc_ + 0x14, 4), f14 &= ~4u, memcpy(pc_ + 0x14, &f14, 4);   // (its Presence left out, on the copy)
+    uint64_t x1 = c->x[1];
+    c->x[0] = (uint64_t)(uintptr_t)pc_;
     deep = 1, c->pc = MOD_MAIN_BASE + FN_ASK;
     rt_dispatch(c);
     deep = 0;
-    __atomic_fetch_or(f14, 4u, __ATOMIC_SEQ_CST);
-    if (c->x[0] & 1) {
-        present_now(c, P);
-        if (forced_at(h) < 0) atomic_fetch_add(&n_made, 1), forced_add(h), say(c, P, h, "absent here by its flag, placed for the other game's enemy (its copy)");
-    } else {
+    if (!(c->x[0] & 1)) {   // (no for the copy too: the game's own ask on P, which answers as it always did)
         uint32_t st = 0;
-        coop_rd(P + 0x98, &st, 4);
+        memcpy(&st, pc_ + 0x98, 4);
         if (st & 1) { static _Atomic int once; atomic_fetch_add(&n_refused, 1); if (!atomic_exchange(&once, 1)) say(c, P, h, "absent here by its flag and saved as gone here: not placed"); }
+        else atomic_fetch_add(&n_cond, 1);   // (its time or weather conditions: left as they are)
+        c->x[0] = P, c->x[1] = x1;
+        deep = 1, c->pc = MOD_MAIN_BASE + FN_ASK;
+        rt_dispatch(c);
+        deep = 0;
+        return 1;
     }
+    present_now(c, P);
+    uint32_t st = 0;
+    coop_rd(P + 0x98, &st, 4);
+    if (st & 0x840401) {   // (another of the bits that stop the service's make: counted, the read's (b))
+        static _Atomic int once;
+        atomic_fetch_add(&n_masked, 1);
+        if (!atomic_exchange(&once, 1)) say(c, P, h, "placed for the other game's enemy, but its record holds another bit that stops the make");
+    }
+    if (forced_at(h) < 0) atomic_fetch_add(&n_made, 1), forced_add(h), say(c, P, h, "absent here by its flag, placed for the other game's enemy (its copy)");
+    c->x[0] = 1;
     return 1;
 }
-// main+0x639f90(P): an actor's placement's Presence judged again (its delete check). 1: answered here.
+// main+0x639f90(P): an actor's placement's Presence judged again; answered here only for its delete check's call
+// (main+0x9550f0, which reads P+0x98 bit 1 just after it and deletes with reason 10 when set; the call's own answer is
+// not read there). 1: answered here.
+#define REJUDGE_RET 0x9559d0
 int en_placed_rejudge_hook(Cpu *c) {
-    static __thread int deep;
     uint64_t P = c->x[0], h = 0;
-    if (deep || !en_placed_on() || !map_hash(P, &h) || forced_at(h) < 0) return 0;
+    if (!en_placed_on() || c->x[30] != MOD_MAIN_BASE + REJUDGE_RET || !map_hash(P, &h) || forced_at(h) < 0) return 0;
     if (!want_has(h)) return 0;   // (its entry ended: the game's own judge, which deletes it for its flag)
     int ab = absent_here(c, P);
     if (ab <= 0) {   // (present here now, or not known: the game's own)
         if (!ab) forced_drop(h), atomic_fetch_add(&n_back, 1), say(c, P, h, "its flag says present here now: the game's own placement");
         return 0;
     }
-    uint32_t *fc = (uint32_t *)(uintptr_t)(P + 0xc), flag = __atomic_exchange_n(fc, 0u, __ATOMIC_SEQ_CST);   // (no flag for this one call: it changes nothing)
-    deep = 1, c->pc = MOD_MAIN_BASE + FN_REJUDGE;
-    rt_dispatch(c);
-    deep = 0;
-    __atomic_store_n(fc, flag, __ATOMIC_SEQ_CST);
-    uint64_t r = c->x[0];
     present_now(c, P);
-    c->x[0] = r;
+    c->x[0] = 0;
     uint32_t k = atomic_fetch_add(&n_kept, 1);
     if (!k || !((k + 1) % 6000)) say(c, P, h, "kept against its flag (the other game's enemy)");
     return 1;
@@ -188,9 +217,9 @@ int en_placed_rejudge_hook(Cpu *c) {
 void en_placed_phase0(void) {
     if (!en_placed_on()) return;
     uint64_t me = coop_ctr_me();
-    int to = !atomic_load_explicit(&want_cur, memory_order_relaxed);
-    uint64_t *t = want[to];
-    memset(t, 0, sizeof want[0]);
+    uint32_t seq = atomic_load_explicit(&want_seq, memory_order_relaxed);
+    uint64_t *t = want[(seq + 1) & 1];
+    for (int k = 0; k < WANT_N; k++) __atomic_store_n(&t[k], 0, __ATOMIC_RELAXED);
     int n = 0;
     for (int i = 0; i < EN_N && n < WANT_N / 2; i++) {
         const En *e = &en_tab[i];
@@ -199,9 +228,9 @@ void en_placed_phase0(void) {
         if (!id || coop_sess_peer(id) == COOP_SESS_GONE) continue;
         uint64_t h = e->id.a;
         for (uint32_t k = 0, j = (uint32_t)(h * 0x9e3779b97f4a7c15ull >> 54); k < WANT_N; k++, j = (j + 1) & (WANT_N - 1))
-            if (!t[j]) { t[j] = h, n++; break; } else if (t[j] == h) break;
+            if (!t[j]) { __atomic_store_n(&t[j], h, __ATOMIC_RELAXED), n++; break; } else if (t[j] == h) break;
     }
-    atomic_store_explicit(&want_cur, to, memory_order_release);
+    atomic_store_explicit(&want_seq, seq + 1, memory_order_release);
     for (int k = 0; k < FORCED_N; k++) {   // (an entry ended: its forced mark goes, and the game's next re-judge deletes the actor)
         uint64_t h = atomic_load_explicit(&forced[k], memory_order_relaxed);
         if (!h || want_has(h)) continue;
