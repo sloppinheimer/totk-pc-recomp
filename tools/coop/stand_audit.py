@@ -1,7 +1,8 @@
 """tools/coop/stand_audit.py <survey_places.ps1> <family,...>: for each family's place, game B's spot against its enemies' first
 places in the records at that place, and the recorded Link stands nearby that are at least 12 m from every one of them.
 
-A stand: a game's own Link (links[me-1] of the "s" lines) still (under 0.3 m) for 2 s or more, then walking 1 m or more
+A stand: a game's own Link (links[0] of the "s" lines; "me" is its player number, and game B's links[1] is game A's
+Link's stand-in there) still (under 0.3 m) for 2 s or more, then walking 1 m or more
 with no jump of over 6 m between two lines (a put). Records: every check.jsonl under the main checkout's build folder and every
 worktree's build folder. Written for the move tour, whose B spots put near an enemy that moved on it voided three runs."""
 import json, math, re, sys
@@ -41,9 +42,9 @@ for root in roots:
                 if not line.startswith('{"k":"s"'): continue
                 try: r = json.loads(line)
                 except ValueError: continue
-                L = r.get('links') or []; me = r.get('me', 1)
-                if len(L) < me: continue
-                p, t = L[me - 1], r['t']
+                L = r.get('links') or []
+                if not L: continue
+                p, t = L[0], r['t']
                 near = [f for f, c in cent.items() if d(p, c) < 150]
                 for f in near:
                     # (every one of its counted names: the first alone missed the Moblin place's Enemy_Moriblin_Middle)
