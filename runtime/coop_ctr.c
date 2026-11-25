@@ -19,8 +19,9 @@
 // later one on its stream until it comes again. Sent again only at its timeout (1.5 srtt + 4 rttvar), that was 330 to
 // 760 ms at an 80 to 150 ms round trip with 1 % loss, in 40 to 50 % of the 5 s windows (build/inet-80, inet-150).
 // So a control message (channel 0: the enemy sync's, claims, hits) of up to DUP_MAX bytes is sent twice, the second
-// DUP_NS after the first, while its stream has at most DUP_FLIGHT in flight: one loss then costs nothing, and both are
-// lost about once in 10,000 at 1 % loss. A burst (more in flight) and the bulk channel are sent once: their time is
+// DUP_NS after the first, while its stream has at most DUP_FLIGHT in flight: one loss then costs nothing. Both are lost
+// about once in 10,000 at 1 % loss only if losses are independent, as the test link's are; a real link loses in bursts,
+// and a burst longer than DUP_NS takes both, which leaves the early send below. A burst (more in flight) and the bulk channel are sent once: their time is
 // their size, and doubling it would add to the wait it is meant to cut. The copy is no new try: the round trip is still
 // timed from the first send (a copy that alone arrived adds DUP_NS to one sample), and the receiver drops the second as a
 // repeat, as it drops any. An ACK is sent again once, DUP_NS after it, unless a newer one went meanwhile: a lost ACK
