@@ -194,11 +194,17 @@ What decides it, for the Bokoblin family:
     the parser main+0x2b8ce14: the field pointer is stored just before each name).
   - [LOD+0x84] is the squared distance to the nearest viewer's point, which is 5 m in front of a render camera
     (R51 1.2, 1.3). It is this game's camera, not its Link and not the enemy's target.
+  - The area class (LOD+0xac, main+0x63f3a0..0x641e68): 5 within AreaNearDistance + the actor's radius (10 m + r), 4
+    within AreaNearDistance x AreaMiddle0DistanceScale + r (50 m + r), 3 within [LOD+0x58], 2 within twice [LOD+0x58],
+    1 beyond. What [LOD+0x58] holds is **not read**.
   - The manager's skip pass (main+0x63de50) sets the skip bit (LOD+0xbc bit 4) for an enemy out of every camera's
-    view or occluded, and for one in view in area class 1 (R51 1.4). An enemy so skipped becomes a rescue candidate
-    (LOD+0xbf bit 1, added to a list by priority at main+0x648a1c) only if, with EnableRescueDistanceLimit,
-    [LOD+0x84] < CalcSkipRescueDistance^2 (the read of +0x54 at main+0x64817c; compare at main+0x648180..0x648198).
-    Beyond 50 m it is never rescued and, with no forced interval, skipped every frame.
+    view or occluded (area class not 0), and for one in view only in area class 1, beyond twice [LOD+0x58], unless
+    LOD+0xb0 bit 24 (main+0x6481f4; R51 1.4). An enemy out of view (view class 1, area class 3 or more) or occluded
+    (view class 2) so skipped becomes a rescue candidate (LOD+0xbf bit 1, added to a list by priority at
+    main+0x648a1c) only if, with EnableRescueDistanceLimit, [LOD+0x84] < CalcSkipRescueDistance^2 (the read of +0x54
+    at main+0x64817c; compare at main+0x648180..0x648198). Out of view or occluded beyond 50 m it is never rescued and,
+    with no forced interval, skipped every frame. The branches for out of view in area class 1 or 2
+    (main+0x6489b0) and for a skipped enemy in view (main+0x64934c) are **not read**.
   - The skip bit gives the 0x40 pause mask (gate C), and under it the calc skips the BSA tick (G1-runners step 14,
     main+0x420ff0): no brain, no Utility runner, no action scheduler.
   - The game's own exemption is the hold LOD+0x90 (R51 1.5). The AI update (update_A, main+0x443b08) sets it itself:
@@ -206,35 +212,45 @@ What decides it, for the Bokoblin family:
     running), reason 6 while any of the five action slots holds a verb whose attribute word (BSA+0x4e0 + verb*0x10 + 8)
     has bit 0, the Attack attribute (build/re/enemy/verbs README). Each is cleared by the same update when it no longer
     holds. A held enemy is left out of the skip pass, so its calc runs.
-  - Not read: the area-class bands exactly (when an enemy in view is class 1), the rescue's budget, the far gate's
-    radius [X+0x264].
-- **So a fighting enemy keeps its calc only while it attacks or is interrupted, not because it fights.** No rescue by
-  target exists: the rescue distance is to this game's camera. A battle brain verb holds nothing; the Bokoblin's AI
-  holds its LOD only through the two reasons above (its graph's own LOD nodes are the pickup and camp-eat ones, research
-  R19 node census). Between two attacks (a battle wait, an approach, a strafe) the hold is cleared; if this game's
-  camera point is then more than 50 m away and the enemy is out of view (or in view and far), the next manager update
-  skips it, its AI stops, and nothing re-sets the hold, since the update that would is the one skipped. **read**; that
-  it plays out so in a game is a **guess** (no run).
-- **What the hand-over does then.** The owner's game stops entering the enemy's runners, so cell_runs fails within 90
-  frames and the owner offers it ("this game no longer runs it") half a second later. The game whose camera is within
-  50 m (the player it fights) takes it, as in two-notice1. The offer comes between two attacks, not in a swing (the hold
-  covers the swing and any interrupt), and the taker keeps the fight by the take-over's slot-0 fill (B.6, R10).
-  **read** (the code paths); the outcome is a **guess**.
+  - Not read: [LOD+0x58], the rescue's budget, the far gate's radius [X+0x264]; the other 33 callers of the hold
+    (main+0x4e6a4c; R51 counts 19 with reason 1 alone); only update_A's two were opened.
+- **So a fighting enemy keeps its calc only while it attacks or is interrupted, as far as read.** The rescue distance
+  is to this game's camera, not to the enemy's target, so no rescue by target exists in the code read. The Bokoblin's
+  AI holds its LOD only through the two reasons above, and its graphs' own LOD nodes are the pickup and camp-eat ones
+  (research R19 node census). That no other hold caller acts for a fight is a **guess** (not opened); R47 saw owners
+  playing battle clips thinned at 10 to 20 m (**seen**), which fits. Between two attacks (a battle wait, an approach, a
+  strafe) the hold is cleared; if this game's camera point is then more than 50 m away and the enemy is out of view or
+  occluded, the next manager update skips it, its AI stops, and nothing re-sets the hold, since the update that would
+  is the one skipped. **read**; that it plays out so in a game is a **guess** (no run). An enemy in view of the owner's
+  camera is skipped only beyond twice [LOD+0x58], a bound not read, so for a fight the owner watches, 50 m is not the
+  bound.
+- **The asked case: an enemy fighting the far player.** Say game F owns an enemy that fights F's player from afar (an
+  archer, or a fight F's camera has turned away from) while the other player N stands near it. When F's camera point
+  is over 50 m from the enemy and the enemy is out of F's view or occluded (or in view beyond twice [LOD+0x58]), it
+  **does drop**: at its next gap between attacks F's game stops entering its runners, cell_runs fails within 90
+  frames, F offers it ("this game no longer runs it") half a second later, and N's game, which runs it, takes it. The
+  hold covers a swing and an interrupt, so the drop does not come inside one. N's game then fills slot 0 at the take-over
+  with the enemy's old target, F's stand-in there (facts/enemies.md 6.6, R10; **read** there, not re-read here), and
+  whether it keeps fighting F's stand-in or turns to N's Link is section 5's choice in N's game. To keep such a fight
+  with F instead, the remedy is the hold (R51 2: F's game sets a reason number the game does not use while the enemy's
+  slot 0 names a stand-in): the lead's call.
+- **Other families not read.** Only the Bokoblin Junior's LODParam was read. A family with a NoCalcSkipUtility graph
+  (Lynel, Hinox, Frox, Talus, Gleeok: G1-runners) enters main+0x50b404 on the paused path (G1 step 16), which may keep
+  run_frame fresh: cell_runs would then never fail, and no offer would be made. It would be a frozen enemy, not a
+  hand-over. **not read**
 - **Seen in two-notice1.** Game A's Link stood 56 to 83 m from the camp's ten enemies. A's game stopped running every
   one of them within seconds of its put, the nearest at 56 m. They stood idle, and nothing had noticed anyone. In the
   camp fights both Links were within about 15 m and both games ran the enemies. **seen**
 
-So, as read: an enemy is run only by a game whose camera point is within 50 m of it, or that sees it near, and an
-owner farther than that offers it within about two seconds, a fighting enemy at its next gap between attacks.
-- The nearness offer (the other Link 6 m nearer for 6 s, within 35 m) acts only while both cameras are inside that
-  50 m.
+So, as read: a Bokoblin out of view or occluded is run only by a game whose camera point is within 50 m of it (one
+in view: up to twice [LOD+0x58], not read). An owner farther than that offers it within about two seconds; a fighting
+enemy is offered at its next gap between attacks.
+- The nearness offer (the other Link 6 m nearer for 6 s, within 35 m) acts only while both games still run it.
 - Beyond it, the "no longer runs it" offer moves the enemy as soon as the owner's game stops running it.
-- So an enemy that only the other player is near, idle or fighting that player, is in practice run by that player's
-  game (section 9, two-notice1). For section 5's design this is the wanted end: an owner far from a fight it runs for
-  the other player gives it to that player's game. If an owner must keep such a fight, the hold (R51 2, "hold the
-  LOD", a reason number the game does not use) is the game's own way to keep its calc.
-- Not settled: the far gate's radius [X+0x264], what CalcRadius does, the area-class bands. A cheap check: one line
-  per second of [LOD+0x84], LOD+0x90, LOD+0xbc bit 4 and whether a runner was entered, for a Bokoblin fighting the
+- So an enemy that only the other player is near, idle or fighting, is in practice run by that player's game
+  (section 9, two-notice1).
+- Not settled: [LOD+0x58], the far gate's radius [X+0x264], what CalcRadius does. A cheap check: one line per second
+  of [LOD+0x84], +0xac, +0xad, +0x90, +0xbc bit 4 and whether a runner was entered, for a Bokoblin fighting the
   stand-in as the owner's Link walks away (no such run made).
 
 ## 7. Open, and what settles each
