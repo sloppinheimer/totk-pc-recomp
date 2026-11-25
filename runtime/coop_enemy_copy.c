@@ -3695,6 +3695,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x50ad74: actor = coop_rd_ptr(c->x[0] + 0x18); break;
     case 0x1920: {   // a node's tick: none may run for a switched-off actor
         if (ai_hide_on() && c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
+        { int coop_sage_node_tick(uint64_t node); if (coop_sage_node_tick(c->x[0])) return 1; }   // (a node of a Sage copy: refused, coop_sage.c; nothing read while none is made)
         if (!tl_off_actor) return 0;
         uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
         actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
@@ -3819,7 +3820,14 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     default: return 0;
     }
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m) return 0;
+    if (!m) {   // (a Sage copy, no actor of this sync's: every runner and its action request turned away, coop_sage.c)
+        int coop_sage_is_copy(uint64_t actor);
+        void coop_sage_turned(void);
+        if (!coop_sage_is_copy(actor)) return 0;
+        coop_sage_turned();
+        if (off == 0x50ad74) c->x[0] = 2;   // what a caller of a request without a slot gets
+        return 1;
+    }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() || !atomic_load_explicit(&m->warm, memory_order_relaxed)) {

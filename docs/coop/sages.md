@@ -136,6 +136,39 @@ of the code for adrp+add/ldr.
 None of these walks the world's actors by name to find a Sage, so a copy kept out of the manager is found by none
 [read; the four vow-table users read only as far as that table's load].
 
+## Built (2026-11-25): Sage copies (`runtime/coop_sage.c`, ENM_SAGE 115)
+
+How it works:
+- **The owner's side.** Every 6 frames, it reads its follower manager's five slots and sends each avatar (never a vow
+  or a copy) that is live, drawn and within 80 m. Each one carries its place, turn, frame stamp and 7 animation
+  slots.
+- **The viewer's side.** The viewer makes each avatar by name.
+  - It shows it at its owner's time T (the stand-in's clock) and plays its slots.
+  - It deletes it when its owner stops sending it for 2 s, when the owner's stand-in is hidden (another map, a
+    cutscene), or when it is farther than 100 m from this game's Link.
+  - It asks for one again at most every 2 s.
+- **Never thinks.** The copy's brain is emptied at each calc from the first one, and only after its runner record is
+  checked as the copy's own.
+  - Its runners, its action request and its node ticks are turned away.
+  - Its follower registration is refused by a new hook on main+0xd3438c (in `COOP_HOOKED_EN`).
+  - A copy found in this game's follower slot anyway is deleted.
+- **Fixed owner.** It is no entry of the enemy sync, and the census leaves it out.
+- **Animation masks.** A Sage's mask offsets are kept out of the list that guards the offsets other players send for
+  their Link stand-ins (`coop_standin_anim.c` anim_bind_off).
+
+Counted in the "coop: sage:" line every 10 s:
+- the bytes a second it sends;
+- the states it hears, and those it refuses as bad;
+- the copies it makes, deletes, and makes again after they went;
+- runner calls turned away, node ticks refused, brains emptied, and brain records not found;
+- follower registrations refused, and copies found in a follower slot;
+- slots the copy's own graph rewrote between two plays.
+
+Built, not run. Unread:
+- whether creating an avatar by name (with an empty create reason, where the game's own create passes
+  "DynamicGenerateSage") is safe;
+- whether this game's Link can use a copy: a Sage's skill prompt, Yunobo's ride, or mounting Mineru's construct.
+
 ## What to read next (Ghidra, no runs)
 
 1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an

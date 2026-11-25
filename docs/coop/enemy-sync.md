@@ -125,6 +125,10 @@ the last change is put back.
 
 ### 4. Copied
 
+(A Sage copy, `coop_sage.c`, is no actor of this sync, but the same hook turns its runners, its action request and its
+node ticks away, `coop_enemy_calc` empties its brain from its first calc, and the hook on main+0xd3438c refuses its
+follower registration: docs/coop/sages.md.)
+
 A copy does not think. `coop_enemy_copy.c en_copy_hook` turns away its behaviour-graph runners (main+0x50b404,
 0x2beb80, 0x42e0c8, 0x44ff30) and its action request (main+0x50ad74), and refuses any node tick (main+0x1920) on its
 thread. `four_writes` empties its interrupt graph's runner before each calc. Its main body is made static.

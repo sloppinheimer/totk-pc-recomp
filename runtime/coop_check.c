@@ -810,6 +810,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         int32_t st = 0;
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         if (near_link(p, lp, nl) > CENSUS_M) continue;
+        { int coop_sage_is_copy(uint64_t actor); if (coop_sage_is_copy(a)) continue; }   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and
             // 141 of game A's 196 actors had two or more lines in build/survey-census2)
             uint32_t g0 = 0;

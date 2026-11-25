@@ -357,7 +357,9 @@ enum {
 // enm_numbers_once refuses a number taken twice (a duplicate case is a compile error), both from this one list: a new
 // ENM_* is added here and nowhere else. (ENM_KOROK, 113, was added to enm_numbers_once and not to reader_of's own list
 // of numbers, so it went to the entity reader and no game heard a find: the lead's review of f019f0d2a.)
-#define ENM_ALL(X)     X(ENM_STATE) X(ENM_ARM) X(ENM_DECL) X(ENM_PLAY) X(ENM_SHS) X(ENM_HIT) X(ENM_ACT) X(ENM_OUTCOME) X(ENM_DEATH)     X(ENM_DEATH_END) X(ENM_MOUNT) X(ENM_TOMBS) X(ENM_CLAIM) X(ENM_LIFT) X(ENM_REST) X(ENM_OFFER) X(ENM_GONE) X(ENM_NEED)     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE)     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK)     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX)     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH)
+#define ENM_ALL(X)     X(ENM_STATE) X(ENM_ARM) X(ENM_DECL) X(ENM_PLAY) X(ENM_SHS) X(ENM_HIT) X(ENM_ACT) X(ENM_OUTCOME) X(ENM_DEATH)     X(ENM_DEATH_END) X(ENM_MOUNT) X(ENM_TOMBS) X(ENM_CLAIM) X(ENM_LIFT) X(ENM_REST) X(ENM_OFFER) X(ENM_GONE) X(ENM_NEED)     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE)     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK)     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX)     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE)
+// ENM_SAGE (115), latest-only: a player's Sages near its Link, for their copies in the other games (coop_sage.c).
+#define ENM_SAGE 115
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104

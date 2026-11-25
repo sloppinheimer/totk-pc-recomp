@@ -1597,6 +1597,16 @@ void coop_players_phase0(void) {
         atomic_store(&s->t_ns, coop_sess_clock(s->net_id, 16666667ull, &T, NULL, NULL) && T > 0 ? T : 0);
     }
 }
+// For coop_sage.c: whether a player's stand-in is not shown here (its owner in another map or in a cutscene), and its
+// owner's time T of this frame on the reports' frame stamps (0: none yet), at which its Sage copies are shown too.
+int coop_player_unshown(int net_id) {
+    Slot *s = slot_for(SRC_NET, net_id);
+    return !s || s->state != LIVE || s->away || s->ev_kind == 2;
+}
+int64_t coop_player_t_ns(int net_id) {
+    Slot *s = slot_for(SRC_NET, net_id);
+    return s ? atomic_load(&s->t_ns) : 0;
+}
 static int owner_smoothed(Slot *s, float m[12]) {
     if (puppet_delay_ms() <= 0) return 0;
     float pos[3], q[4];
@@ -7169,7 +7179,8 @@ void coop_players_tick(Cpu *c) {
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
-        { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
+        { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }
+        { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }
     zonai_test(c, me);
