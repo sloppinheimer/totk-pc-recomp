@@ -456,6 +456,67 @@ int coop_mount_claim(const En *e) {
     return sitter_of(e->actor, NULL, NULL) != 0;
 }
 
+// ---- A player's own horse (research: side-session notes horse-overrides-whistle.md, 2026-11-25) ---------------------------
+// The owned-horse manager makes a player's horse by name with instance values from the save (main+0x981330,
+// main+0x981ac8, main+0x1fbdb90, main+0x1fbeb60, main+0xd20394: Horse_OverwriteFamiliarity, Life_InitMaxLife,
+// OverwriteColorType, OverwriteFootType, UidHash). The horse component's init (main+0xc2a2cc) takes the coat and the feet
+// from those, and with none (-1, a horse made by name) draws them from the global random generator (coat 0..30 or
+// 0..40, feet 0..2) [read]. So a copy made by name showed another coat and other feet. The live values: the horse
+// component H = [comps+0x2d0] (its actor at H+0x18), coat s32 H+0x20, feet s32 H+0x24 [read: written by the init; H's
+// place inferred from three readers]. The spawn sync sends them with the horse (coop_spawn_sync.c spawn_send) and makes
+// the copy with them (spawn_make).
+int coop_horse_look(uint64_t a, int *coat, int *feet) {
+    uint64_t h = a ? coop_rd_ptr(en_comps(a) + 0x2d0) : 0;
+    int32_t c = -1, f = -1;
+    if (!h || coop_rd_ptr(h + 0x18) != a || !coop_rd(h + 0x20, &c, 4) || !coop_rd(h + 0x24, &f, 4)) return 0;
+    if (c < 0 || c > 250 || f < 0 || f > 14) return 0;
+    *coat = c, *feet = f;
+    return 1;
+}
+// Its UidHash: the blackboard's u64 section (bb+0x5d0: count +0, values +8, a hash table +0x30 of {u32 hash, s32 index}
+// of size +0x3c), key murmur3_32("UidHash") = 0xc1f63e8c [read: the section's place, the notes above; the hash computed
+// as Horse_IsRide's 0x9f7690f3 is]. Not 0: a player's own horse, made in this game from its save; a copy made by name
+// has none.
+static uint64_t horse_uid(uint64_t a) {
+    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    uint64_t tab = bb ? coop_rd_ptr(bb + 0x5d0 + 0x30) : 0, vals = bb ? coop_rd_ptr(bb + 0x5d0 + 8) : 0;
+    int32_t size = 0, count = 0;
+    if (!tab || !vals || !coop_rd(bb + 0x5d0 + 0x3c, &size, 4) || !coop_rd(bb + 0x5d0, &count, 4) || size <= 0 || size > 4096) return 0;
+    uint32_t at = 0xc1f63e8cu % (uint32_t)size;
+    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
+        struct { uint32_t hash; int32_t index; } e;
+        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return 0;
+        if (e.hash != 0xc1f63e8cu) continue;
+        uint64_t v = 0;
+        if (e.index < 0 || e.index >= count || !coop_rd(vals + 8 * (uint64_t)e.index, &v, 8)) return 0;
+        return v == ~0ull ? 0 : v;
+    }
+    return 0;
+}
+int coop_mount_owned_horse(uint64_t a) { return horse_uid(a) != 0; }
+// The whistle reaches only the whistler's own horse, as a message from the owned-horse manager to that horse, and only
+// its own AI's node (SelectorHorseNotRidden, main+0xcc4004 and its calc main+0xcbd0c4) brings it to the player [read:
+// main+0x241b870 -> main+0x241b9bc -> main+0x1fc04c0 (500 m) -> message 0x4e950000]. A copy's AI does not run, so a
+// player's horse run by the other game did not come to its whistle. So a player's own horse is its game's: the game that
+// runs it does not offer it by distance or blow (coop_enemy.c handover), and a game whose copy is its player's own horse
+// (UidHash here) takes it back from another that runs it while no one rides it (own_pass, below) for at least 5 s, unless
+// that game's horse is its own player's too (both games on one save: the MOUNT mark, pad[0] bit 0), where whoever runs it
+// keeps it. Riding is as before: the rider's game claims it (coop_mount_claim), and its owner refuses no claim for this.
+static _Atomic uint32_t n_own_back, n_own_kept;
+int coop_mount_own_back(const En *e, uint64_t now) {
+    if (!ride_on() || e->cell < 0 || e->kind != KIND_HORSE || !e->actor || now - e->owner_ns < 5000000000ull) return 0;
+    int i = (int)(e - en_tab);
+    if (!mt_have[i] || mt[i].rider || (mt[i].pad[0] & 1) || !horse_uid(e->actor)) return 0;
+    uint32_t k = atomic_fetch_add(&n_own_back, 1) + 1;
+    if (k <= 20 || !(k % 50)) rt_log("coop: mount: %s %016llx is this game's player's own horse, run by another game with no one on it: taken back (%u so far)", e->name, (unsigned long long)e->id.a, k);
+    return 1;
+}
+int coop_mount_own_keep(const En *e) {   // (coop_enemy.c handover: not offered by distance or blow)
+    if (!ride_on() || e->cell < 0 || e->kind != KIND_HORSE || !e->actor || !horse_uid(e->actor)) return 0;
+    atomic_fetch_add(&n_own_kept, 1);
+    return 1;
+}
+
 // ---- Phase 0: read and send, take and show (coop_enemy_copy.c en_copy_phase0) ---------------------------------------------
 static uint64_t key_of_id(Enid id) {
     uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
@@ -504,7 +565,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
         else if (mt_have[i]) memcpy(m.gait, mt[i].gait, sizeof m.gait);
         for (int k = 0; k < GAIT_N; k++) if (!isfinite(m.gait[k])) m.gait[k] = 0;
         m.ngait = (uint8_t)n;
-        if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack);
+        if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack), m.pad[0] = horse_uid(e->actor) ? 1 : 0;   // (pad[0] bit 0: its player's own horse here)
     }
     int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack);
     if (changed && (m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride)))

@@ -139,6 +139,17 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
   manager (SeqOneShotInitializeOwnedHorseMgr, main+0x981330 and main+0x981ac8) makes the last-ridden horse as a **new
   actor by name** with overrides from the save; the stable's "take out" does the same. The whistle moves the existing
   horse (inferred). `Horse_IsRide` and `Horse_Is_LastRidden_Owned` are game-data flags of the player. **read**
+- **Its look and the whistle** (2026-11-25, a reader's pass; notes in the lead's side-session notes,
+  horse-overrides-whistle.md) **read**: the owned-horse manager's creates (main+0x981330, 0x981ac8, 0x1fbdb90,
+  0x1fbeb60, 0xd20394) pass OverwriteColorType and OverwriteFootType; the horse component's init (main+0xc2a2cc) takes
+  them and, with none (-1, a horse made by name), draws the coat (0..30, or 0..40) and the feet (0..2) from the global
+  random generator. The live values: the horse component [comps+0x2d0] (inferred), coat s32 +0x20, feet s32 +0x24.
+  The blackboard's s32 section is bb+0xa8 and its u64 section bb+0x5d0 (UidHash, key 0xc1f63e8c). The whistle:
+  ExecutePlayerWhistle's enter (main+0x241b870) asks the manager (main+0x1fc04c0, 500 m), which sends message
+  0x4e950000 to its own horse; the horse's own node SelectorHorseNotRidden (main+0xcc4004, calc main+0xcbd0c4) brings
+  it: a copy, its AI off, does not come. QueryHorseIsCalled is a stub in 1.4.3.
+  **Built** (not run): the copy is made with its owner's coat and feet (coop_spawn_sync.c horse_create), and a player's
+  own horse stays with its game unless the other player rides it (coop_mount.c coop_mount_own_keep, own_back).
 - No "wild or tamed" flag exists in a horse's parameters; taming is calming the rodeo state, and registration at a
   stable gives the horse a `UidHash` and a list entry (inferred). **read**
 
