@@ -426,10 +426,10 @@ Chuchus and Octoroks, are not in that count). **read** (data), unless marked.
 | QueryGetResidentPlayerPos (Chuchu.die.impl, Frox interruptdie) | Chuchu (494, and spawned ones), Frox (147) | the death module measures to this game's Link: within 10 m 4, beyond 8, then the elemental burst | **fixed** (below) |
 | QueryPhysicsIsPlayerHitSensor (Golem ExecuteNoHitForAttack) | Golem (337) | by name a type test of a contact | not decoded |
 | ExecuteAPCBowLockOnCameraLookPosOffsetOverride (LikeLike hugehit) | Like Like (203) | the local bow camera's look offset | the camera's own, per game |
-| QueryCameraGetGameCameraWorldPosition (OctarockBase_SpringOutPrepare) | Octorok (190) | the local camera's place, in its spring-out | not decoded; the owner's camera decides |
-| QueryCameraGetCameraWorldDirectionVector (Wizzrobe nocalcskip utility; a Hinox local module) | Wizzrobe (72), Hinox (70) | Hinox: the camera's look against its bone-to-slot-0 line (by its shape an "is it aimed at" test) | not decoded; the owner's camera decides |
+| QueryCameraGetGameCameraWorldPosition (OctarockBase_SpringOutPrepare) | Octorok (190) | the eye of the camera block [[main+0x395e090]] (from its view matrix, +0x4380) and the vector at +0x43d0 (DIrZ): the Octorok comes up within 30 m of that place, turned by DIrZ's XZ **read** (Ghidra, the graph) | **fixed** (below) |
+| QueryCameraGetCameraWorldDirectionVector (Wizzrobe nocalcskip utility; a Hinox local module) | Wizzrobe (72), Hinox (70) | three rows of the "3D" camera's matrix (found through [[main+0x395eea8]]+0x28), LookVector first: the Wizzrobe inverts it for a place before the camera, the Hinox dots it with the line from slot 0's place to its bone ("is it looked at") **read** (machine code, the graphs) | **fixed** (below) |
 | OneShotPerceptionsetSetIsReceiveResidentEmitters (EnemyCommon waitbeforeforcebattle) | 130 actors of 15 families reach it, but the plug IsStartForceBattle is wired in 55 placements in 7 Depths map sections only | at the plug's rise, one sight search with resident emitters: slot 0 = this game's Link; then the brain's verb, where the choice's hold takes over **guess** | rare; left |
-| SelectorMoveToCameraFrontXZ (a Lynel local module) | Lynel (34) | moves toward the front of the local camera from slot 0 | not decoded |
+| SelectorMoveToCameraFrontXZ (a Lynel local module) | Lynel (34) | moves toward the front of the local camera from slot 0: its functions (main+0x277682c, +0x2776edc, +0x2776fa4) read the camera block inline, two fields of it and its whole view frustum (+0x42e0..+0x44a4) **read** (Ghidra) | left: a pose does not answer a frustum |
 | QueryZonauBlockMasterCalcShotBaseHeightInCamera, QueryIsNearDungeonBossRitoThornsToPlayer | Flux Construct, the Rito boss | the local camera; the resident player | bosses; left |
 
 No Keese placement wires the force battle, and no Keese graph has another of these nodes; flee from a player goes
@@ -442,7 +442,16 @@ through the enemy's own receiver (QueryPerceptionIsPlayerDiscoveredBySenseType, 
   [node+0x20 & ~3] and [node+0x28] through main+0xaecd98 **read** (Ghidra). Counted on the 5 s line ("two: player
   place": asks by enemies run here, answers with the other player's), read by the session table. A hook-list change
   regenerates every function.
+- **Built** (TOTK_COOP_EN_TWO_CAMERA, on; net version 50 widened before any play of it, so no new version): each game
+  sends its own camera as its two camera queries answer it (coop_cam_pack, coop_enemy_copy.c: the queries run on nodes
+  of its own; NetState cam_pos, cam_dirz, cam_look, cam_have), and both queries (main+0x2603630, +0x260327c) are hooked:
+  for an enemy run here whose choice (or slot 0) is another player whose stand-in is here, they answer with that player's
+  camera when its state is under 1 s old and in this game's map, through the game's own output setters; anything else
+  runs the game's own. Counted on the 5 s line ("two: camera"), read by the session table. The pick of the player is
+  the one the player-place hook uses (two_node_other, the node's actor read guarded).
+- **Not done (camera):** the Lynel's selector (above); the view tests: the Octorok's spring-out also asks whether its
+  appear place is in view (QueryUserPerceptionIsInsideSphereAnyPos, feeding its delete condition), which still asks
+  this game's camera (TOTK_COOP_EN_ANY_VIEW covers the plain class only, vtable main+0x38d9330); what +0x43d0 is (by
+  its name the camera's Z axis) is read raw, not decoded: the answer is the other game's same field either way.
 - **Not done:** whether the choice still names the killer when the die module runs (two_choose clears a choice when
-  slot 0 names no player; the hook then falls back to slot 0, then to the game's own). The camera rows: each reads the
-  camera of the game that runs the enemy, so only the owner's camera counts; a fix would need the other player's
-  camera sent, and none of them was decoded.
+  slot 0 names no player; the hook then falls back to slot 0, then to the game's own). The camera rows: answered above, but for the Lynel.

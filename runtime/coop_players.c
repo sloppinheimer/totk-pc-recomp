@@ -8306,6 +8306,7 @@ void coop_players_tick(Cpu *c) {
         { int coop_story_owner(const CoopAnim *anim); st.flags |= (uint32_t)(coop_story_owner(st.anim) & 3) << 17; }   // (its event's kind: coop_story.c)
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
+        { void coop_cam_pack(Cpu *c, NetState *st); coop_cam_pack(c, &st); }   // (this game's camera, for an enemy run elsewhere that fights this Link: coop_enemy_copy.c)
         coop_net_publish(&st);
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)

@@ -41,6 +41,10 @@ FEATURES = [
         ("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the "
          "other player's (the enemy's choice), in all",
          ['info:asked', 'act:answeredother'])]),
+    ("The camera asked by an enemy fighting the other player", 'TOTK_COOP_EN_TWO_CAMERA', [
+        ("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera "
+         "(the enemy's choice), in all",
+         ['info:asked', 'act:answeredother'])]),
     ("An enemy's vehicle held up in the copy's game", 'TOTK_COOP_EN_CARRY_HOLD', [
         ("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest "
          "%llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than "

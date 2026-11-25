@@ -3546,19 +3546,32 @@ static int en_two_ppos_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TWO_PLAYERPOS"); v = !(e && *e == '0'); }
     return v;
 }
-#define FN_NODE_OWNER 0x6bc918     // (an AI node's actor: [[[node+8]+8]+0x1f8])
+#define FN_NODE_SET_VEC3 0xaece30  // (an AI node's vec3 output: [out & ~3] = the vector)
 #define FN_NODE_SET_BOOL 0xaecd98  // (an AI node's bool output: the call the query makes with node+0x28)
-int en_two_ppos_hook(Cpu *c) {
-    if (!en_two_on() || !en_two_ppos_on()) return 0;
-    uint64_t node = c->x[0], actor = coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_OWNER, node, 0, 0, 0);
-    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+// The player an enemy run here fights, for the queries that read this game's Link or camera: its choice, or with none
+// slot 0's player, when that is another player whose stand-in is here (1 + its id); 0 when it is this game's Link or
+// no player. *actor is the node's actor when that is an enemy run here, else 0. The node's actor is read as
+// main+0x6bc918 reads it ([[[node+8]+8]+0x1f8]) but guarded: these queries are generic classes other graphs reach too.
+static uint8_t two_node_other(uint64_t node, uint64_t *actor) {
+    uint64_t ctrl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0, a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    *actor = 0;
     if (!m) return 0;
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_FREE || st == EM_COPY || st == EM_NEW) return 0;   // (run here only)
-    atomic_fetch_add(&en_two_ppos_asked, 1);
+    *actor = a;
     uint8_t who = atomic_load(&m->two_choice);
-    if (!who || who == 0xff || !two_actor(who)) who = brain_who(brain_slot_actor(brain_slot(actor, 0)));
-    if (!who || who == 0xff || who - 1 == coop_net_id()) return 0;   // (no player, or this game's Link: the game's own)
+    if (!who || who == 0xff || !two_actor(who)) who = brain_who(brain_slot_actor(brain_slot(a, 0)));
+    if (!who || who == 0xff || who - 1 == coop_net_id() || !two_actor(who)) return 0;   // (no player, or this game's Link: the game's own)
+    return who;
+}
+int en_two_ppos_hook(Cpu *c) {
+    if (!en_two_on() || !en_two_ppos_on()) return 0;
+    uint64_t node = c->x[0], actor = 0;
+    uint8_t who = two_node_other(node, &actor);
+    if (!actor) return 0;
+    atomic_fetch_add(&en_two_ppos_asked, 1);
+    if (!who) return 0;
     uint64_t sa = two_actor(who), out = 0;
     float p[3], was[3];
     if (!sa || !coop_rd(node + 0x20, &out, 8) || !(out &= ~3ull) || !coop_rd(out, was, 12) || !coop_rd(sa + COOP_ACTOR_POS, p, 12)) return 0;
@@ -3572,6 +3585,97 @@ int en_two_ppos_hook(Cpu *c) {
                coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1);
     return 1;
 }
+
+// The camera (two-player-fight.md section 11). Two AI queries read this game's camera:
+// - QueryCameraGetGameCameraWorldPosition (main+0x2603630) takes the camera block at [[main+0x395e090]]: its Position
+//   output [node+0x20] is the place its view matrix (+0x4380, 3x4) puts the eye at, its DIrZ [node+0x28] the vector at
+//   +0x43d0, its bool [node+0x30] true [read: Ghidra 2026-11-25]. In enemy graphs it is the Octorok's spring-out
+//   (OctarockBase_SpringOutPrepare: the Octorok comes up within 30 m of that place, turned by DIrZ's XZ) [read: the graph].
+// - QueryCameraGetCameraWorldDirectionVector (main+0x260327c) finds the "3D" camera through [[main+0x395eea8]]+0x28 and
+//   writes three rows of its matrix (obj +0x28, +0x8, +0x18) to [node+0x20], [node+0x28], [node+0x30], after clearing
+//   its bool [node+0x38], which it sets once the camera is found [read: the machine code]. LookVector is the first: the
+//   Wizzrobe's nocalcskip utility (inverted, a place before the camera) and a Hinox module (its dot with the line from
+//   slot 0's place to its bone: "is it looked at") read it [read: the graphs].
+// With two players an enemy run here fighting the other player still met this game's camera. So each game sends what
+// both queries answer for its own camera (coop_cam_pack: the game's own two queries run on nodes of its own, in the
+// state sent 30 times a second), and for an enemy run here whose choice (or slot 0) is another player whose stand-in
+// is here, the queries answer with that player's camera, if its state is under a second old and in this game's map;
+// anything else is the game's own. Not answered: the Lynel's move to the camera's front (its selector reads the block
+// inline, with the view frustum) and the view tests (QueryUserPerceptionIsInsideSphere*: TOTK_COOP_EN_ANY_VIEW).
+// TOTK_COOP_EN_TWO_CAMERA=0: as before (and nothing sent). Counted.
+_Atomic uint32_t en_two_cam_asked, en_two_cam_other;
+static int en_two_cam_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TWO_CAMERA"); v = !(e && *e == '0'); }
+    return v;
+}
+#define CAM_POS_QUERY 0x2603630
+#define CAM_DIR_QUERY 0x260327c
+static __thread int tl_cam_own;   // (this thread runs the queries for coop_cam_pack: the hooks let them be)
+void coop_cam_pack(Cpu *c, NetState *st) {
+    if (!en_two_on() || !en_two_cam_on()) return;
+    static __thread _Alignas(16) uint64_t fk[8];
+    static __thread _Alignas(16) float v[5][4];
+    static __thread _Alignas(16) uint32_t ok[2];   // (the bool setter writes a byte at its pointer & ~3)
+    uint64_t pc0 = c->pc, blk = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395e090));
+    uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395eea8));
+    tl_cam_own = 1;
+    if (blk) {   // (Position, DIrZ, the bool: plain pointers, so the outputs' change mark is not touched)
+        memset(fk, 0, sizeof fk), memset(v, 0, sizeof v), ok[0] = 0;
+        fk[4] = (uint64_t)(uintptr_t)v[0], fk[5] = (uint64_t)(uintptr_t)v[1], fk[6] = (uint64_t)(uintptr_t)&ok[0];
+        coop_guest_call(c, MOD_MAIN_BASE + CAM_POS_QUERY, (uint64_t)(uintptr_t)fk, 0, 0, 0);
+        if (ok[0]) memcpy(st->cam_pos, v[0], 12), memcpy(st->cam_dirz, v[1], 12), st->cam_have |= 1;
+    }
+    if (mgr && coop_rd_ptr(mgr + 0x28)) {   // (the three vectors, then the bool at +0x38)
+        memset(fk, 0, sizeof fk), memset(v, 0, sizeof v), ok[1] = 0;
+        fk[4] = (uint64_t)(uintptr_t)v[2], fk[5] = (uint64_t)(uintptr_t)v[3], fk[6] = (uint64_t)(uintptr_t)v[4], fk[7] = (uint64_t)(uintptr_t)&ok[1];
+        coop_guest_call(c, MOD_MAIN_BASE + CAM_DIR_QUERY, (uint64_t)(uintptr_t)fk, 0, 0, 0);
+        if (ok[1]) for (int k = 0; k < 3; k++) memcpy(st->cam_look[k], v[2 + k], 12);
+        if (ok[1]) st->cam_have |= 2;
+    }
+    tl_cam_own = 0;
+    c->pc = pc0;
+}
+// (another player's camera as it sent it: its cam_have bits, 0 when old, in another map or not sent)
+static uint32_t cam_of(uint8_t who, NetState *st) {
+    uint64_t age = 0;
+    uint16_t coop_map_here(void);
+    if (!coop_net_remote(who - 1, st, &age) || age > SEC || st->map != coop_map_here()) return 0;
+    return st->cam_have;
+}
+static int cam_answer(Cpu *c, int dir) {
+    if (tl_cam_own || !en_two_on() || !en_two_cam_on()) return 0;
+    uint64_t node = c->x[0], actor = 0;
+    uint8_t who = two_node_other(node, &actor);
+    if (!actor) return 0;
+    atomic_fetch_add(&en_two_cam_asked, 1);
+    static __thread NetState st;
+    static __thread _Alignas(16) float v[4];
+    if (!who || !(cam_of(who, &st) & (dir ? 2u : 1u))) return 0;
+    if (dir) {
+        coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_BOOL, node + 0x38, 0, 0, 0);
+        for (int k = 0; k < 3; k++) {
+            memcpy(v, st.cam_look[k], 12);
+            coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_VEC3, node + 0x20 + 8 * (uint64_t)k, (uint64_t)(uintptr_t)v, 0, 0);
+        }
+        coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_BOOL, node + 0x38, 1, 0, 0);
+    } else {
+        memcpy(v, st.cam_pos, 12);
+        coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_VEC3, node + 0x20, (uint64_t)(uintptr_t)v, 0, 0);
+        memcpy(v, st.cam_dirz, 12);
+        coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_VEC3, node + 0x28, (uint64_t)(uintptr_t)v, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_BOOL, node + 0x30, 1, 0, 0);
+    }
+    atomic_fetch_add(&en_two_cam_other, 1);
+    static _Atomic int said;
+    char an[48] = "";
+    if (atomic_fetch_add(&said, 1) < 30)
+        rt_log("coop: en: two: %s %llx asked the camera's %s: answered with player %u's camera (its choice), not this game's",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, dir ? "direction" : "place", who - 1);
+    return 1;
+}
+int en_two_campos_hook(Cpu *c) { return cam_answer(c, 0); }
+int en_two_camdir_hook(Cpu *c) { return cam_answer(c, 1); }
 
 static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     // Nothing is asked of a brain whose graph has not started (B.37). A verb asked with force of an actor made a moment
