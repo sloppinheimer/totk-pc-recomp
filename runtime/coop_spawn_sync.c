@@ -100,10 +100,19 @@ int coop_spawn_at_mark_on(void) {
 }
 // (a whole enemy only: a part, a bullet or a weak point, goes as before, by spawn_scan once its relation to its enemy is
 // known, coop_enemy_rel.c; sent from the mark 0.3 s on it could go under a place key before that)
+// An animal of the sync (coop_mount.c coop_mount_kind: land animals, horses, and birds and fish with TOTK_COOP_AN_SMALL)
+// goes the same way: area-made animals are the auto placement's members too, and the roll-wolves run of 2026-11-24 had
+// two Animal_Fox_A made in A and never sent (no "spawn sync" line names an animal in A's log) while B held its own for
+// A's roll (build/roll-wolves in moblin-builder's worktree; why spawn_scan did not send them is logged now: animal_not_sent).
 void coop_actor_marked(uint64_t a) {
     if (!coop_spawn_at_mark_on() || !a) return;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
+    int coop_mount_kind(const char *nm);   // coop_mount.c
+    if (!strncmp(nm, "Animal_", 7) || !strncmp(nm, "GameRomHorse", 12)) {
+        if (coop_mount_kind(nm)) born_add(a, 1);
+        return;
+    }
     if (strncmp(nm, "Enemy_", 6) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
         strstr(nm, "SecretStone") || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
         return;
@@ -321,8 +330,20 @@ static int reserve_child_name(const char *nm) {
     return 0;
 }
 static _Atomic uint32_t n_copy_not_sent;   // (actors the enemy sync binds as another game's copy: not announced)
+// Why an animal of the sync made here was not sent, once per name and reason (the roll-wolves foxes, above coop_actor_marked).
+static void animal_not_sent(const char *nm, const char *why) {
+    static struct { uint32_t h; } said[64];
+    if (strncmp(nm, "Animal_", 7)) return;
+    uint32_t h = 2166136261u;
+    for (const char *q = nm; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    for (const char *q = why; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    for (int k = 0; k < 64; k++) {
+        if (said[k].h == h) return;
+        if (!said[k].h) { said[k].h = h; rt_log("coop: spawn sync: %s made here not sent: %s (said once per name and reason)", nm, why); return; }
+    }
+}
 static int spawn_send(uint64_t a, const char *nm) {
-    if (coop_actor_placed(a)) return 0;   // placed in the map: every game has it
+    if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
         // key reached keyed[] (its make's claim comes later than the 0.3 s of a create mark's hand-over) would go back to
         // its owner's game as a new enemy; the lead's review of 4314878ce)
@@ -333,7 +354,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             return 0;
         }
     }
-    if (keyed_of(a)) return 0;         // known by a key already (sent, a copy, or taken over)
+    if (keyed_of(a)) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
     for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a) return 0;
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made[k].state && made[k].actor == a) ours = 1;
@@ -341,7 +362,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
-    if (ours) return 0;
+    if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
     uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder or reserve child's relation key
     uint32_t pkey = coop_enemy_rel_key(a);
     if (!pkey) pkey = part_key(a, nm);   // (a Talus arm before its Talus's tables were walked: its Talus's and its name's, above)

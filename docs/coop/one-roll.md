@@ -110,10 +110,21 @@ recorded stands only, 45 fps floor, the game logs kept):
   above 0 for an Animal_ name; each animal A's auto placement made is a copy in B by the spawn sync.
 - *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
   in both, unpaired); else the pass says only that the setting changes nothing there.
-- Not covered by the pass: herons and other birds, insects and fish stay each game's own for now (no channel, not
-  held): a later item, not dropped, since the tester asked for every animal synced (TOTK_COOP_AN_SMALL, "Animals: one
-  world"); when they get a channel, coop_enemy_fx.c roll_kind takes them too (animal-builder tells first); what each game made before
-  the run's put; the Links 400 m apart (the no-hold case: a later run).
+- Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
+  run). Insects stay each game's own (1,973 placed; the table of EN_N entries cannot hold them where they gather).
+- *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL=1`, off by default): the birds and fish made one
+  by one (coop_mount.c small_animals: little birds, herons, crows, gulls, hawks, pigeons, fish; not the swarms) are
+  animals of the sync (KIND_SMALL): one owner and a copy, the animals' rates and budget (coop_animal.c), and, as the spawn
+  sync announces them, held by the one roll (roll_kind). A bird's take-off deletes it by its flee module
+  (main+0x2239e74 calling main+0x63b6b0): ended in every game as an AI delete is (ENM_AN_LEFT). A catch on a copy
+  (the death request of cause 7, PickedUp) keeps the item in the catcher's pouch, puts the copy away, and tells the owner
+  (ENM_AN_CATCH, 105), which ends its own as an AI delete; a catch of the owner's own is its death, sent as any. Counted:
+  "an: catch" and, every 10 s, "an: small" (birds and fish run here and copies).
+- *Area-made animals sent at their create mark* (2026-11-25): the auto placement's members are not handed over at the
+  getActor hook, and the create mark took only Enemy_ names, so an area-made animal was sent only by the half-second scan.
+  The roll-wolves run's two Animal_Fox_A in A only were never sent at all; the mark now takes every animal kind
+  (coop_spawn_sync.c coop_actor_marked), and spawn_send logs once per name why it did not send an animal ("made here not
+  sent: ..."), so the next run says which test held them.
 - *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
   tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
   once; the mirror sends up to 256 objects and the receiver makes 32 a second.
