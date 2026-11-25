@@ -468,6 +468,8 @@ static void receive(void) {   // (lock held)
             } else if (h.gen) peers[from].gen = h.gen, peers[from].fresh_ns = plat_now_ns(), stat_gen_given++;
             peers[from].last_inc = h.inc;
         }
+        // (a packet of generation 0, an unreliable one to everyone or an older build's, is not judged: one sent before a
+        // start may still be taken, which for a latest-only state is one stale update, overwritten by the next)
         if (h.gen && peers[from].gen && h.gen != peers[from].gen && peers[from].fresh_ns && plat_now_ns() - peers[from].fresh_ns < 2000000000ull) {
             if ((int16_t)(h.gen - peers[from].gen) > 0) peers[from].gen = h.gen;   // (both new to each other: the greater, nothing dropped)
         } else if (h.gen && peers[from].gen && h.gen != peers[from].gen) {   // ("Streams started again")

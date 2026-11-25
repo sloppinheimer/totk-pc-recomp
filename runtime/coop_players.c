@@ -1139,7 +1139,7 @@ static void take_note(int owner, uint32_t id) {
 // told to the owner, whose own enemy holds it there too. Once the copy enemy lets go of it again (its owner's next
 // drop, which keeps the object's number), the entry ends and the object is wanted again, to be paired with that drop
 // (adopt_for).
-static _Atomic uint32_t n_pick_wait_hand, n_pick_wait_out;   // (an adopted drop's wait for its pick-up here: arrow_copies)
+static _Atomic uint32_t n_pick_wait_hand, n_pick_wait_out, n_pick_wait_link;   // (an adopted drop's wait for its pick-up here: arrow_copies)
 #define EHOLD_N 32
 static struct { int owner; uint32_t id; uint64_t actor; char name[48]; } ehold[EHOLD_N];
 static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name) {
@@ -2206,7 +2206,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (!s->mir[k].state) continue;
         int still = 0;
         for (int j = 0; j < COOP_OBJS && !still; j++) still = s->objs_want[j].id == s->mir[k].id;
-        if (still) continue;
+        if (still) { s->mir[k].pick_wait = 0; continue; }   // (listed again, as after its owner's next drop: a later wait starts anew)
         if (s->mir[k].state == 3 && s->mir[k].keep_until > taken_tick) continue;   // (handed over here: obj_handover_apply)
         // A copy that is a part of a build (coop_ctn.c took it in where it stood) is the build's while it is one: not
         // deleted when its owner stops sending it as a plain object.
@@ -2276,6 +2276,22 @@ static void arrow_copies(Cpu *c, Slot *s) {
             // by chance.) Counted: waits ended in a hand here, waits run out.
             if (coop_enemy_drop_own() && s->mir[k].adopted && s->mir[k].state == 3 && copy_alive(s, k)) {
                 if (!s->mir[k].pick_wait) s->mir[k].pick_wait = taken_tick + 90;
+                {   // This Link picked it up meanwhile, while its owner's enemy holds the owner's: two in two hands. The
+                    // pick-up itself is not refused (what keeps a lying item from a Link's pick-up is not read); it is
+                    // settled as a pick-up by this Link first is (adopt_for): the owner is told, its own goes, and one
+                    // weapon remains, this Link's. Counted (the lead's review of 09dd12d5: "refuse" asked, not built).
+                    uint64_t me = coop_player_actor(), my_eq = me ? eq_of_actor(me) : 0;
+                    int mine = 0;
+                    for (int row = 0; my_eq && row < 24 && !mine; row++) mine = gear_row_actor(my_eq, row) == s->mir[k].actor;
+                    if (mine) {
+                        atomic_fetch_add(&n_pick_wait_link, 1);
+                        rt_log("coop: slot %d: the copy of object %u (%s), waiting for its pick-up here, was picked up by this Link: the owner is told (%u so far)",
+                               (int)(s - slots), s->mir[k].id, s->mir[k].name, atomic_load(&n_pick_wait_link));
+                        take_note(s->net_id, s->mir[k].id);
+                        s->mir[k].state = 0, s->mir[k].actor = 0;
+                        continue;
+                    }
+                }
                 if (taken_tick < s->mir[k].pick_wait) continue;
                 atomic_fetch_add(&n_pick_wait_out, 1);
                 static int said_pw;
