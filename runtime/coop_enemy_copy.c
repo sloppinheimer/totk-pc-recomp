@@ -5666,7 +5666,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint64_t od = m->own_drop;
                 int32_t os = 0;
                 char on[48] = "";
-                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6;
+                // (alive and still the same actor: in build/survey-droppick4 game A the drop's address held a MergedActorD100
+                // by then, "another name", and a sword was made by name while the copy held nothing)
+                uint32_t oid = 0;
+                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && coop_rd(od + 0x10, &oid, 4) && oid == m->own_drop_id;
                 int mine = live && equip_held(eu, 0) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
                 int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
                 // (kept while the copy's own slot 0 still holds it, its let-go not done; tried once otherwise)
@@ -5891,6 +5894,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 void coop_enemy_drop_count(int k);
                 coop_obj_adoptable(held);
                 m->own_drop = held, m->own_drop_frame = coop_sess_frame_no();
+                if (!coop_rd(held + 0x10, &m->own_drop_id, 4)) m->own_drop_id = 0;
                 coop_enemy_drop_count(0);
                 rt_log("coop: en: equip: the copy %llx drops its own %s (slot %d), as its owner's enemy did (the call answered %llx): kept for the owner's object of it", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), slot, (unsigned long long)r);
             } else if (eu && held) {

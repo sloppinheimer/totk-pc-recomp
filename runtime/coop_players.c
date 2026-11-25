@@ -1111,6 +1111,33 @@ static void take_note(int owner, uint32_t id) {
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, sizeof pk);
 }
+// ("A dropped weapon, once") An object of the owner's whose copy here a copy enemy picked up, as the owner's enemy did:
+// not made again while that copy is still in an enemy's hand here, though its owner lists it. The owner lists its
+// weapon in its enemy's hand as well, so in build/survey-droppick4 game A let go of 15 such copies and its next listing
+// made each of them again by name (Weapon_Sword_103, 106, 108 and 109 lying beside the copies holding their own). Not
+// told to the owner, whose own enemy holds it there too. Once the copy enemy lets go of it again (its owner's next
+// drop, which keeps the object's number), the entry ends and the object is wanted again, to be paired with that drop
+// (adopt_for).
+#define EHOLD_N 32
+static struct { int owner; uint32_t id; uint64_t actor; char name[48]; } ehold[EHOLD_N];
+static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name) {
+    int f = -1;
+    for (int i = 0; i < EHOLD_N && f < 0; i++) if (ehold[i].actor && ehold[i].owner == owner && ehold[i].id == id) f = i;
+    for (int i = 0; i < EHOLD_N && f < 0; i++) if (!ehold[i].actor) f = i;
+    if (f < 0) f = (int)(id % EHOLD_N);
+    ehold[f].owner = owner, ehold[f].id = id, ehold[f].actor = actor;
+    snprintf(ehold[f].name, sizeof ehold[f].name, "%s", name);
+}
+static int actor_is(uint64_t a, const char *name);   // (below)
+static int ehold_skip(int owner, uint32_t id) {
+    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+    for (int i = 0; i < EHOLD_N; i++) {
+        if (!ehold[i].actor || ehold[i].owner != owner || ehold[i].id != id) continue;
+        if (actor_is(ehold[i].actor, ehold[i].name) && coop_enemy_holder(ehold[i].actor)) return 1;
+        ehold[i].actor = 0;
+    }
+    return 0;
+}
 static void place_copy(Cpu *c, Slot *s, int k);
 int coop_held_here(uint64_t a);   // coop_ctn.c: this game's Link holds a with Ultrahand
 int coop_ctn_part(uint64_t a);    // coop_ctn.c: a part of a build known here
@@ -2212,7 +2239,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // a bomb that could go off there.
         {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
             uint64_t coop_enemy_holder(uint64_t actor);
-            if (s->mir[k].actor && copy_alive(s, k) && coop_enemy_holder(s->mir[k].actor)) { s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
+            if (s->mir[k].actor && copy_alive(s, k) && coop_enemy_holder(s->mir[k].actor)) { ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
         }
         if (s->mir[k].actor && copy_alive(s, k))   // (not another actor in its memory)
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
@@ -2227,6 +2254,11 @@ static void arrow_copies(Cpu *c, Slot *s) {
             // 10 s alone was short for an owner in a menu, review 2 finding 14)
             for (int t = 0; t < 32; t++)
                 if (taken[t].owner == s->net_id && taken[t].id == o->id && taken[t].cap > taken_tick && taken[t].until < taken_tick + 90) taken[t].until = taken_tick + 90;
+            continue;
+        }
+        if (ehold_skip(s->net_id, o->id)) {   // in a copy enemy's hand here (ehold)
+            static int said_eh;
+            if (said_eh++ < 20) rt_log("coop: slot %d: object %u (%s) is still in a copy enemy's hand here: not made", (int)(s - slots), o->id, o->name);
             continue;
         }
         int went = 0;   // set off here already: not made again (one was, and went off a second time, see report_arrows)
@@ -2323,6 +2355,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 void coop_enemy_drop_count(int k);
                 if (coop_enemy_holder(s->mir[k].actor)) {
                     rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", (int)(s - slots), s->mir[k].id, s->mir[k].name);
+                    ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name);
                     s->mir[k].state = 0, s->mir[k].actor = 0;
                     coop_enemy_drop_count(4);
                     continue;

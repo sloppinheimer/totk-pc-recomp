@@ -283,7 +283,7 @@ static EnCell *map_touch(uint64_t actor) {
         memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
         atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
         for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
-        m->own_drop = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
+        m->own_drop = 0, m->own_drop_id = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
         atomic_store(&m->eq_pick_frame, 0), atomic_store(&m->eq_watch, 0), atomic_store(&m->eq_pend, 0), atomic_store(&m->eq_drives, 0), m->eq_said = 0;
         m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
         { void en_act_forget(int cell); en_act_forget((int)(m - en_map) + 1); }   // (none of an earlier actor's requests)
