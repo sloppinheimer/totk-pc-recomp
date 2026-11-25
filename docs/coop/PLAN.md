@@ -188,7 +188,9 @@ Owned by a builder unless marked.
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
 - Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
-  fused world object"). Left: a rate cap on its notice, and this game's own made object fused (parts-builder).
+  fused world object"). Its notice's rate cap (30 a second a sender, coop_players.c fuse_apply) and this game's own
+  made object fused (no longer listed, so the copies go; fuse_tick, 7ad40b64e) are built, not yet seen in play.
+  Not covered: a fused arrow's material; a source's death a frame before its weapon's create.
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
   thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
