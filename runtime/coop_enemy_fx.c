@@ -703,13 +703,20 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
 //   states it to the other games (ENM_ACTXL, latest-only, on a change and once a second, with the frames since), and a
 //   copy's game names the users' record of that slot on a new serial (main+0x2b7b308, the frame its owner had) and moves
 //   its frame by one each pre-calc (main+0x2b7b374), as the poll does.
-// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted.
+// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is off by default
+// (TOTK_COOP_EN_ACTXL=1 on): in the tours of c15a04b1 main+0x2b808f4 was never called, so the owner's Act names come
+// some other way, not yet read, and the part has carried nothing.
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; char slot[8], action[40]; } MActXl;
 #define ACTXL_KEY 0x4143544c00000000ull
 static struct { uint32_t serial, frame0, sent_at; char slot[8], action[40]; } act_own[4096];   // (the owner's)
 static struct { uint64_t actor; uint32_t serial, frame, look; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied;
+static int actxl_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = e && *e == '1'; }
+    return on;
+}
 static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Skl[0..3] records: the first's index and how many follow it)
     int n = 0;
     *first = -1;
@@ -745,16 +752,49 @@ void en_actxl_seen(Cpu *c) {
             rt_log("coop: en: fx: the poll's listener asked: %s %llx, slot %s action %s (%u asks, %u of an enemy of the sync, %u of one run here)", nm, (unsigned long long)actor, sl, an,
                    k + 1, atomic_load(&n_enemy), atomic_load(&n_owned));
     }
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !sl[0] || !an[0]) return;
+    if (!actxl_on() || !m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !sl[0] || !an[0]) return;
     int cell = (int)(m - en_map) & 4095;
     memcpy(act_own[cell].slot, sl, sizeof sl), memcpy(act_own[cell].action, an, sizeof an);
     act_own[cell].serial++, act_own[cell].frame0 = coop_sess_frame_no(), act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
 }
+// (test: who names the users' slots. main+0x2b7b308 (xl, name, frame, index) and main+0x28e8618 (user, name, frame,
+// index) counted by caller, name and index; the tours of c15a04b1 saw no call of main+0x2b808f4, yet the owner's Bone
+// Moblin head made its Act Wait bites. TOTK_COOP_EN_XLSET_COUNT=1; each new caller, name and index logged, then every
+// 2000th of one, and every 20000th call the table's size.)
+void en_xlset_seen(Cpu *c, uint64_t off) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_XLSET_COUNT"); on = e && *e == '1'; }
+    if (!on) return;
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    static struct { uint64_t fn, lr; uint32_t idx, n; char name[28]; } tab[256];
+    static uint32_t used, calls;
+    char nm[28] = "";
+    if (c->x[1] > 0x10000) coop_rd(c->x[1], nm, sizeof nm - 1);
+    uint64_t lr = c->x[30] >= MOD_MAIN_BASE ? c->x[30] - MOD_MAIN_BASE : c->x[30];
+    uint32_t idx = (uint32_t)c->x[3];
+    int k = -1, fresh = 0;
+    uint32_t n = 0, total, sz;
+    plat_mutex_lock(&lk);
+    for (uint32_t i = 0; i < used; i++)
+        if (tab[i].fn == off && tab[i].lr == lr && tab[i].idx == idx && !strcmp(tab[i].name, nm)) { k = (int)i; break; }
+    if (k < 0 && used < 256) {
+        k = (int)used++, fresh = 1;
+        tab[k].fn = off, tab[k].lr = lr, tab[k].idx = idx, tab[k].n = 0;
+        memcpy(tab[k].name, nm, sizeof nm);
+    }
+    if (k >= 0) n = ++tab[k].n;
+    total = ++calls, sz = used;
+    plat_mutex_unlock(&lk);
+    if (fresh || (k >= 0 && !(n % 2000)))
+        rt_log("coop: en: fx: slot name set: main+0x%llx from main+0x%llx, name %s, index %u (%u of these, %u calls, %u kinds)", (unsigned long long)off,
+               (unsigned long long)lr, nm, idx, n, total, sz);
+    else if (!(total % 20000)) rt_log("coop: en: fx: slot name set: %u calls, %u kinds", total, sz);
+}
 static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: a new action at once, else once a second)
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
-    if (!act_own[cell].serial || (act_own[cell].sent_at && fr - act_own[cell].sent_at < 60)) return;
+    if (!actxl_on() || !act_own[cell].serial || (act_own[cell].sent_at && fr - act_own[cell].sent_at < 60)) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     MActXl q = {0};
@@ -791,7 +831,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         uint32_t k = atomic_fetch_add_explicit(&n_skl, 1, memory_order_relaxed);
         if (k < 3 || !((k + 1) % 0x4000)) rt_log("coop: en: fx: a copy's XLink users given its Skl slots (%u so far)", k + 1);
     }
-    if (en_test_skip('Q')) return;
+    if (en_test_skip('Q') || !actxl_on()) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint32_t fr = coop_sess_frame_no();
