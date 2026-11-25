@@ -993,6 +993,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
                 atomic_store(&keyed[i].actor, 0);
                 rt_log("coop: spawn sync: %08x gone in player %d game: deleted here", sp->key, from);
+                return;
             }
             if (sp->kind == SPAWN_GONE) break;
             return;   // (have it)
