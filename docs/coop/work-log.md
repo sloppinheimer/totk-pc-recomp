@@ -4900,7 +4900,11 @@ Read from survey's records (build\moves-r1 in its worktree), no runs.
   under the same name (ENM_ASBACK 122, reliable); the copy's game lets its copy's own step back on that slot through
   within 30 frames, once, and slots_apply's clock fall no longer does. Slot index and frames bounded; a word for
   another enemy on the cell dropped (counted). Counted in "en: fx: AS step back:" lines. TOTK_COOP_EN_ASBACK=0 off.
-  Built, self-test passed, not run.
+  Built, self-test passed, not run. The review's three points (2026-11-25): the owner's retry looks again only for
+  the slots not found, so a found slot's step back in that frame is told; either order works (a step back of the
+  copy's held before its word waits 12 frames and is given then, the frame it was held at alone in that pre-calc so
+  the pass reads it as a step back), each order counted on the "given its AS slots" line; and words are counted per
+  slot, each used once within 12 frames, not a bit kept 30 frames.
 - **The Hinox record's 15 s with no animation update** are two insects', not the Hinox's [seen]: Animal_Insect_H run
   by A with its calcs driven through the 0xc4 pause mask (actor+0x3fc 0x2e140), and Animal_Insect_I run by B with no
   mask and no update (its cause not read). Left a FAIL: the owner-side rule is there to catch parks like these.
