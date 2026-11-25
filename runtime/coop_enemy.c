@@ -1121,14 +1121,18 @@ static void handover(En *e, uint64_t now) {
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
-        if (!gone && fight && !(struck && struck_any_test())) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays)
+        if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    // An animal struck by another game's player is offered to that game even with this game's Link near: an animal
+    // notices only its own game's Link (design 8), so its reaction to the blow, a Kokko's count to its anger and the
+    // swarm at the one who struck it, can run only where the striker is (coop_enemy_hit.c, a blow of no damage). The
+    // budget below still holds two players striking it by turns.
+    if (!pk && !(struck && (struck_any || an)) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (steady && !struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }

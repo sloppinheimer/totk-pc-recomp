@@ -112,6 +112,18 @@ recorded stands only, 45 fps floor, the game logs kept):
   in both, unpaired); else the pass says only that the setting changes nothing there.
 - Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
   run).
+- *The Kokko* (2026-11-25, PLAN "Animals: one world" design 10) [read]: its angry swarm is Kokko_Simple shots of the
+  angry Kokko's Shooter (research animals/C 6c), and a Kokko is an animal entry, so the enemies' shot sync already
+  states them and the copy's pool follows its owner's requests (coop_enemy_shot.c, no kind gate). Its egg is a drop
+  with no death: the drop-now main+0x1b55b48 calls main+0x1c77af8, which makes the items through main+0x1c78060, where
+  coop_enemy_loot.c notes every drop of a dropper that is no copy, so the owner's egg is announced as any drop. What
+  was missing: a hit on another game's Kokko. A Kokko is invincible with a damage reaction, so its copy loses no life
+  and the life-based hit forward sent nothing. Now a blow of this Link kept on an animal's copy with no life lost goes
+  to its owner as a blow of no damage (coop_enemy_hit.c, at most once in half a second), the owner notes who struck it,
+  and the struck rule offers an animal to the striker's game even with the owner's Link near (coop_enemy.c), so the
+  striker's next blows count to the anger there and the swarm is at that player in both games. The blow that hands it
+  over is not counted toward the anger [inferred: the count lives in the owner's selector, main+0x2756bac, not read].
+  Kokko_IsAngry and the raging music stay per game. Counted in "en: hits" (animals struck with no life lost).
 - *Insects and bird swarms* (2026-11-25, built, not run; under TOTK_COOP_AN_SMALL, on): the insects are animals of the
   sync, taken into the table only within 60 m of a Link, this game's or another's (coop_enemy.c, the cell's admission;
   one farther is asked again in half a second and stays its game's own till then: 1,973 are placed, more than EN_N holds
