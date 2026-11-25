@@ -259,8 +259,28 @@ static EnCell *map_touch(uint64_t actor) {
     uint64_t tag = actor ^ ((uint64_t)gen << 44);
     _Atomic uint64_t *no = &not_ours[(map_h(actor) >> 3) & 8191];
     if (atomic_load_explicit(no, memory_order_relaxed) == tag) return NULL;
+    // (an insect far from every Link: asked again in half a second, not refused for its life; below)
+    static _Atomic uint64_t far_tag[1024];
+    static _Atomic uint32_t far_frame[1024];
+    uint32_t fh = (map_h(actor) >> 3) & 1023;
+    if (atomic_load_explicit(&far_tag[fh], memory_order_relaxed) == tag && coop_sess_frame_no() - atomic_load_explicit(&far_frame[fh], memory_order_relaxed) < 30) return NULL;
     char nm[64] = "";
     int kind = kind_of(coop_actor_name(actor, nm, sizeof nm));
+    // An insect is taken only within AN_INSECT_M of a Link, this game's or another's (coop_mount.c small_animals: more are
+    // placed than the table holds where they gather); a far one stays this game's own until a Link comes near.
+    #define AN_INSECT_M 60.0f
+    if (kind == KIND_SMALL && !strncmp(nm, "Animal_Insect_", 14)) {
+        int coop_an_near_link(const float p[3], float r);
+        void coop_an_insect_seen(int in);
+        float p[3];
+        int near = coop_rd(actor + COOP_ACTOR_POS, p, 12) && coop_an_near_link(p, AN_INSECT_M);
+        coop_an_insect_seen(near);
+        if (!near) {
+            atomic_store_explicit(&far_frame[fh], coop_sess_frame_no(), memory_order_relaxed);
+            atomic_store_explicit(&far_tag[fh], tag, memory_order_relaxed);
+            return NULL;
+        }
+    }
     if (!kind) {
         // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
         // one world")

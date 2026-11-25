@@ -101,16 +101,25 @@ static int is_horse(const char *nm) {
 // 2026-11-25, inside the animals' budget TOTK_COOP_AN_KBS; =0 off). Every actor of the
 // classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
 // the area-made ones then go under the one roll (coop_enemy_fx.c roll_kind takes what the spawn sync announces), so one
-// game rolls them. Left out: the swarms (Animal_*_Swarm: one actor of up to 100 members, the flock carry's, design 5),
-// their cadavers' prepared birds go as the swarm's; the insects (1,973 placed, research animals/B Q6), which a table of
-// EN_N entries cannot hold where they gather, and Animal_Insect_EP, an effect. The bodies are character controllers moved
-// only by AI nodes, so the copy switch and put hold them [read: research animals/B Q1].
+// game rolls them. Since 2026-11-25 (the lead's word: all animals synced) also the insects, taken into the enemy table
+// only within AN_INSECT_M of a Link (coop_enemy.c, the cell's admission; 1,973 are placed, research animals/B Q6, more
+// than its EN_N entries hold where they gather), and the bird swarms (Animal_*_Swarm: one actor of up to 100 members,
+// which coop_enemy_flock.c carries, design 5; their cadavers are the swarm's holder children, keyed by the relation as a
+// Keese swarm's are, coop_enemy_rel.c). Left out: Animal_Insect_EP, an effect with no body or AI. The birds', fish's and
+// insects' bodies are character controllers moved only by AI nodes, so the copy switch and put hold them [read:
+// research animals/B Q1].
 static const char *const small_animals[] = {
     "Animal_LittleBird_A", "Animal_LittleBird_B", "Animal_LittleBird_C", "Animal_LittleBird_D", "Animal_LittleBird_E", "Animal_LittleBird_F",
     "Animal_LittleBird_G", "Animal_Heron_A", "Animal_Heron_B", "Animal_Crow_A", "Animal_Gull_A", "Animal_Hawk_A", "Animal_Pigeon_A",
     "Animal_Pigeon_B", "Animal_Fish_A", "Animal_Fish_AA", "Animal_Fish_AC", "Animal_Fish_B", "Animal_Fish_C", "Animal_Fish_D",
     "Animal_Fish_E", "Animal_Fish_F", "Animal_Fish_G", "Animal_Fish_H", "Animal_Fish_I", "Animal_Fish_J", "Animal_Fish_L",
     "Animal_Fish_M", "Animal_Fish_X", "Animal_Fish_Z",
+    "Animal_Crow_Swarm", "Animal_Gull_Swarm", "Animal_Pigeon_Swarm", "Animal_Pigeon_B_Swarm",
+    // (the insects: every one made one by one, research horses/H1-data H1_origin_per_actor.tsv, family insect)
+    "Animal_Insect_A", "Animal_Insect_AA", "Animal_Insect_AB", "Animal_Insect_AG", "Animal_Insect_AH", "Animal_Insect_AI", "Animal_Insect_B",
+    "Animal_Insect_C", "Animal_Insect_E", "Animal_Insect_F", "Animal_Insect_G", "Animal_Insect_H", "Animal_Insect_I", "Animal_Insect_K",
+    "Animal_Insect_M", "Animal_Insect_N", "Animal_Insect_NA", "Animal_Insect_O", "Animal_Insect_P", "Animal_Insect_Q", "Animal_Insect_R",
+    "Animal_Insect_S", "Animal_Insect_T", "Animal_Insect_X", "Animal_Insect_Z",
 };
 int coop_an_small_on(void) {
     static int on = -1;

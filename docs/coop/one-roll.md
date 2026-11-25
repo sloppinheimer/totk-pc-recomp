@@ -111,7 +111,16 @@ recorded stands only, 45 fps floor, the game logs kept):
 - *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
   in both, unpaired); else the pass says only that the setting changes nothing there.
 - Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
-  run). Insects stay each game's own (1,973 placed; the table of EN_N entries cannot hold them where they gather).
+  run).
+- *Insects and bird swarms* (2026-11-25, built, not run; under TOTK_COOP_AN_SMALL, on): the insects are animals of the
+  sync, taken into the table only within 60 m of a Link, this game's or another's (coop_enemy.c, the cell's admission;
+  one farther is asked again in half a second and stays its game's own till then: 1,973 are placed, more than EN_N holds
+  where they gather). The bird swarms (Crow, Gull, Pigeon, Pigeon_B) are animals of the sync too, and the flock carry
+  (coop_enemy_flock.c) states their members: up to 120 in two messages (part 1 under its own key), and an animal's
+  swarm only when its STATE goes (its tier) and at most every other frame, its bytes charged to the animals' budget
+  beside its STATE's (coop_animal.c coop_an_flock_sent). A swarm's cadaver birds are its holder children, keyed by the
+  relation as a Keese swarm's (coop_enemy_rel.c). Counted in "an: small": insects taken in near a Link and asks far
+  from every Link; the flock's own 10 s line.
 - *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL`, on by default, =0 off): the birds and fish made one
   by one (coop_mount.c small_animals: little birds, herons, crows, gulls, hawks, pigeons, fish; not the swarms) are
   animals of the sync (KIND_SMALL): one owner and a copy, the animals' rates and budget (coop_animal.c), and, as the spawn

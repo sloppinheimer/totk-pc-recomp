@@ -43,13 +43,14 @@
 
 #define FLOCK_KEY 0x666c6f6b00000000ull   // "flok": this message's latest-only key, beside the enemy's state key
 #define FLOCK_N 60                         // members a message carries (18 bytes each, within one message)
+#define FLOCK_PARTS 2                      // messages a swarm's members go in (a bird swarm has up to 100: research animals/B Q4)
 #define FLOCK_SLOTS 16                     // swarm copies kept at once
 #define FN_MODEL_UPDATE 0x24cc30           // a model instance's own update, as the member's update calls it last
 #define FN_SWARM_AS_PLAY 0x1b567b8         // (A, &command, ignore the same, slot, 0, 0; s0 the rate): a command on every member's instance
 #define FN_AS_COMMAND 0x2ad40c             // (instance, slot) -> its current command's name
 
 typedef struct { int16_t p[3]; int16_t q[4]; uint8_t alpha, flags; uint16_t scale; } FMember;   // p in cm; q x y z w over 32767; scale over 4096
-typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pad[3]; int32_t live; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none
+typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, part, pad[2]; int32_t live; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none; part: its members from part * FLOCK_N
 
 int flock_on(void) {   // (said once, so check.py judges the flocks only in a run with the carry on)
     static _Atomic int on = -1;
@@ -84,18 +85,35 @@ static void as_command(Cpu *c, uint64_t inst, char out[32]) {
     else out[0] = 0;
     for (int i = 0; i < 31 && out[i]; i++) if ((unsigned char)out[i] < 0x20 || (unsigned char)out[i] > 0x7e) { out[0] = 0; break; }
 }
+uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
+static uint64_t flock_key(Enid id, int part) { return en_state_key(id) ^ FLOCK_KEY ^ ((uint64_t)part << 24); }   // (part 0: the key as before)
+static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int part);
 static int16_t q16(float x, float k) {
     float v = x * k;
     return (int16_t)(v > 32767.f ? 32767 : v < -32767.f ? -32767 : lrintf(v));
 }
 
-// The owner, at phase 0 for each enemy it runs: its members stated, every other frame.
+// The owner, at phase 0 for each enemy it runs: its members stated, every other frame; a swarm of more than FLOCK_N in
+// two messages (part 1 under its own key). An animal's (a bird swarm, coop_mount.c) goes only when its STATE does
+// (due: its tier in the animals' rates, coop_animal.c) and at most every other frame, and its bytes are charged to
+// the animals' budget with its STATE's (the return: the bytes sent): sent as a Keese swarm's, every other frame in two
+// messages of about 1.1 KB, one bird swarm would take 66 KB a second of the 80 KB budget [inferred: by the sizes].
 static _Atomic uint64_t n_sent, n_taken, n_bad, n_put;
-void en_flock_owner(Cpu *c, Enid id, uint64_t actor) {
-    if (!flock_on() || (coop_sess_frame_no() & 1)) return;
+static uint32_t last_frame[EN_MAP_N];   // (an animal's swarm: the frame its members were last stated, by cell)
+int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due) {
+    uint32_t fr = coop_sess_frame_no();
+    if (!flock_on()) return 0;
+    if (!animal && (fr & 1)) return 0;
+    if (animal && (!due || cell < 0 || cell >= EN_MAP_N || fr - last_frame[cell] < 2)) return 0;
     uint64_t tab;
     int n = members_of(actor, &tab);
-    if (!n) return;
+    if (!n) return 0;
+    if (animal) last_frame[cell] = fr;
+    int bytes = 0;
+    for (int part = 0; part < FLOCK_PARTS && part * FLOCK_N < n; part++) bytes += flock_send(c, id, actor, tab, n, part);
+    return bytes;
+}
+static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int part) {
     MFlock f;
     memset(&f, 0, offsetof(MFlock, m));
     float pose[7];
@@ -104,7 +122,7 @@ void en_flock_owner(Cpu *c, Enid id, uint64_t actor) {
     { uint64_t A; as_command(c, as_first(actor, &A), f.cmd); }
     { uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498); if (s) coop_rd(s + 0x9c, &f.live, 4); }   // (its live count: main+0x1c1595c lowers it at each kill)
     int k = 0;
-    for (int i = 0; i < n && k < FLOCK_N; i++) {
+    for (int i = part * FLOCK_N; i < n && k < FLOCK_N; i++) {
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
         float w[12], r[9], q[4], sc = 1.f, al = 0.f;
         uint8_t fl = 1;
@@ -121,16 +139,18 @@ void en_flock_owner(Cpu *c, Enid id, uint64_t actor) {
         float s4 = (isfinite(sc) ? sc : 1.f) * 4096.f;
         o->scale = (uint16_t)(s4 < 0 ? 0 : s4 > 65535.f ? 65535 : lrintf(s4));
     }
-    uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
-    f.key = en_state_key(id) ^ FLOCK_KEY, f.id = id, f.ns = (int64_t)coop_sess_frame_ns(), f.n = (uint8_t)k;
-    if (coop_ctr_send(0, ENM_FLOCK, 0, &f, (int)(offsetof(MFlock, m) + k * sizeof(FMember)))) atomic_fetch_add(&n_sent, 1);
+    f.key = flock_key(id, part), f.id = id, f.ns = (int64_t)coop_sess_frame_ns(), f.n = (uint8_t)k, f.part = (uint8_t)part;
+    int len = (int)(offsetof(MFlock, m) + k * sizeof(FMember));
+    if (!coop_ctr_send(0, ENM_FLOCK, 0, &f, len)) return 0;
+    atomic_fetch_add(&n_sent, 1);
+    return len;
 }
 
 // The copy's side: per swarm copy, its owner's two newest messages and the instant to show. Written in phase 0 only
 // (en_flock_copy, under en_lock) and read in the copy's pre-calc (en_flock_write), which runs while phase 0 may hold
 // the lock (new_copy_place in coop_enemy_copy.c says so), so by a seqlock as nc_seq there: a slot's seq is odd while it
 // is written, and the reader takes its copy of the slot only if seq was even and unchanged across it.
-typedef struct { int cell; uint32_t gen; MFlock a, b; int have; int64_t T; uint32_t t_frame; } FSlot;
+typedef struct { int cell; uint32_t gen; MFlock a[FLOCK_PARTS], b[FLOCK_PARTS]; int have, have_p[FLOCK_PARTS]; int64_t T; uint32_t t_frame; } FSlot;
 static FSlot fs[FLOCK_SLOTS];
 static _Atomic uint32_t fs_seq[FLOCK_SLOTS];
 static int slot_of(int cell, int make) {   // (phase 0 only)
@@ -163,19 +183,20 @@ static int slot_read(int cell, FSlot *out) {
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, with its owner's T it shows this frame).
 void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T) {
     if (!flock_on() || cell < 0 || cell >= EN_MAP_N) return;
-    MFlock f;
-    uint64_t age = 0;
-    uint64_t en_state_key(Enid id);
-    int len = coop_ctr_latest(owner_peer, ENM_FLOCK, en_state_key(id) ^ FLOCK_KEY, &f, sizeof f, &age);
-    if (len < (int)offsetof(MFlock, m) || age > 1000000000ull) return;
-    if (!enid_eq(f.id, id) || f.n > FLOCK_N || len != (int)(offsetof(MFlock, m) + f.n * sizeof(FMember))) { atomic_fetch_add(&n_bad, 1); return; }
-    int s = slot_of(cell, 1);
-    if (s < 0) return;
-    atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
-    if (!fs[s].have) fs[s].a = f, fs[s].b = f, fs[s].have = 1, atomic_fetch_add(&n_taken, 1);
-    else if (f.ns > fs[s].b.ns) fs[s].a = fs[s].b, fs[s].b = f, atomic_fetch_add(&n_taken, 1);
-    fs[s].T = T, fs[s].t_frame = coop_sess_frame_no();
-    atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
+    for (int part = 0; part < FLOCK_PARTS; part++) {
+        static _Thread_local MFlock f;
+        uint64_t age = 0;
+        int len = coop_ctr_latest(owner_peer, ENM_FLOCK, flock_key(id, part), &f, sizeof f, &age);
+        if (len < (int)offsetof(MFlock, m) || age > 1000000000ull) continue;
+        if (!enid_eq(f.id, id) || f.n > FLOCK_N || f.part != part || len != (int)(offsetof(MFlock, m) + f.n * sizeof(FMember))) { atomic_fetch_add(&n_bad, 1); continue; }
+        int s = slot_of(cell, 1);
+        if (s < 0) return;
+        atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
+        if (!fs[s].have_p[part]) fs[s].a[part] = f, fs[s].b[part] = f, fs[s].have_p[part] = 1, atomic_fetch_add(&n_taken, 1);
+        else if (f.ns > fs[s].b[part].ns) fs[s].a[part] = fs[s].b[part], fs[s].b[part] = f, atomic_fetch_add(&n_taken, 1);
+        fs[s].have = 1, fs[s].T = T, fs[s].t_frame = coop_sess_frame_no();
+        atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
+    }
 }
 static void unq(const int16_t q[4], float out[4]) {
     float n = 0;
@@ -202,17 +223,14 @@ static int cmd_ok(const char *n) {
 static struct { int cell; uint32_t gen; char played[32], bad[32]; uint32_t at; } fw[FLOCK_SLOTS];
 void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     if (!flock_on() || cell < 0 || cell >= EN_MAP_N) return;
-    static _Thread_local FSlot sl;   // (2 KB: kept off the stack)
+    static _Thread_local FSlot sl;   // (4 KB: kept off the stack)
     int s = slot_read(cell, &sl);
     if (s < 0 || coop_sess_frame_no() - sl.t_frame > 30) return;
     if (fw[s].cell != cell || fw[s].gen != sl.gen) memset(&fw[s], 0, sizeof fw[s]), fw[s].cell = cell, fw[s].gen = sl.gen;
-    const MFlock *a = &sl.a, *b = &sl.b;
-    float u = b->ns > a->ns ? (float)(sl.T - a->ns) / (float)(b->ns - a->ns) : 1.f;
-    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    if (!sl.have_p[0]) return;
+    const MFlock *b = &sl.b[0];
     uint64_t tab;
-    int n = members_of(actor, &tab);
-    if (n > b->n) n = b->n;
-    if (n > a->n) n = a->n;
+    int nall = members_of(actor, &tab), n = 0;
     float pose[7];
     en_pose_of(actor, pose);
     {   // its live count, as its owner's (with the members' flags below: the kills are its owner's)
@@ -220,10 +238,19 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         int32_t lv = b->live;
         if (sc && lv >= 0 && lv <= 255) memcpy((void *)(uintptr_t)(sc + 0x9c), &lv, 4);
     }
-    for (int i = 0; i < n; i++) {
+    float u = 1.f;
+    for (int part = 0; part < FLOCK_PARTS; part++) {
+    if (!sl.have_p[part]) continue;
+    const MFlock *pa = &sl.a[part], *pb = &sl.b[part];
+    u = pb->ns > pa->ns ? (float)(sl.T - pa->ns) / (float)(pb->ns - pa->ns) : 1.f;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    int np = pb->n < pa->n ? pb->n : pa->n, base = part * FLOCK_N;
+    for (int k = 0; k < np && base + k < nall; k++) {
+        int i = base + k;
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
         if (!m) continue;
-        const FMember *x = &a->m[i], *y = &b->m[i];
+        n++;
+        const FMember *x = &pa->m[k], *y = &pb->m[k];
         float qa[4], qb[4], q[4], r[9], w[12], dot = 0, nq = 0;
         unq(x->q, qa), unq(y->q, qb);
         for (int j = 0; j < 4; j++) dot += qa[j] * qb[j];
@@ -251,6 +278,7 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         memcpy((void *)(uintptr_t)(M + 0x240), &d, 1);
         coop_guest_call(c, MOD_MAIN_BASE + FN_MODEL_UPDATE, M, 0, 0, 0);
         atomic_fetch_add(&n_put, 1);
+    }
     }
     do {   // the members' command, as its owner's: played on all of them when this copy's first differs, once in 15 frames
         char *played = fw[s].played;
