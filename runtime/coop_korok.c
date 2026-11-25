@@ -21,6 +21,13 @@
 // - TOTK_COOP_KOROK_REWARD=solver: nothing is sent or set; each player finds each Korok in their own world. A reveal
 //   without the event and the seed would need the AI's own Appear global, which no blackboard reaches.
 // TOTK_COOP_KOROK=0 turns it all off.
+// - A player who joins late, comes back, or loads again (the enemy sync's burst, coop_enemy.c burst) is sent every Korok
+//   found here and every one heard of in the session (a list, kind 2 of ENM_KOROK, its sender's own number in it: a find
+//   relayed for a player gone since is still taken), so its game sets its own and gives that player the seed and the
+//   event for each found before it came. An older build drops the list (its length is not MKorok's).
+// - A Korok heard of is set only once it has read not-found for SETTLE_NS since it loaded, as a find here is told: one
+//   found long ago in this player's own save streams in reading not-found for a few frames, and set then it played the
+//   discovery event and gave the seed again. Counted ("waited to settle").
 //
 // [estimate] A logic plug's id is taken as murmur3_32 of its name, as the blackboard keys are (coop_ctn.c): the first
 // Korok seen logs the ids and what each reads, so a session's log confirms it ("coop: korok: plugs").
@@ -46,6 +53,8 @@
 
 typedef struct { uint64_t hash; uint8_t player, kind, pad[6]; } MKorok;   // ENM_KOROK; kind 0 a hidden Korok, 1 a carry pair's passenger (in former padding)
 #define KIND_CARRY 1
+#define KIND_LIST 2   // (a catch-up list: an MKorok with hash 0, kind 2, pad[2..5] the count n, then n placement hashes)
+#define LIST_MAX 120  // (hashes in one list message)
 
 uint32_t en_bb_hash(const char *name);   // coop_enemy_copy.c: murmur3_32
 
@@ -61,6 +70,7 @@ static int reward_both(void) {
 }
 
 static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
+static _Atomic uint32_t n_list_sent, n_list_hashes_sent, n_list_heard, n_list_hashes_heard, n_list_new, n_settle_wait;
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -229,8 +239,26 @@ static void carry_phase(uint64_t now_ns) {
 // ---- heard: another game's Korok found ----
 static _Atomic uint32_t in_w, in_r;
 static MKorok in_q[32];
+static _Atomic uint32_t inl_w, inl_r;   // (the catch-up lists' hashes: up to 2048 waiting)
+static uint64_t inl_q[2048];
 int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     if (m->type != ENM_KOROK) return 0;
+    if (on() && reward_both() && m->len > (int)sizeof(MKorok)) {   // (a catch-up list)
+        MKorok h;
+        uint32_t n = 0;
+        memcpy(&h, m->d, sizeof h), memcpy(&n, h.pad + 2, 4);
+        if (h.hash || h.kind != KIND_LIST || h.player != m->from_id || m->from_id == coop_net_id() || n > LIST_MAX ||
+            m->len != (int)(sizeof(MKorok) + n * 8)) { atomic_fetch_add(&n_refused, 1); return 1; }
+        atomic_fetch_add(&n_list_heard, 1);
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t w = atomic_load(&inl_w);
+            if (w - atomic_load(&inl_r) >= 2048) { atomic_fetch_add(&n_dropped, n - i); break; }
+            memcpy(&inl_q[w % 2048], m->d + sizeof(MKorok) + 8 * i, 8);
+            atomic_store(&inl_w, w + 1);
+            atomic_fetch_add(&n_list_hashes_heard, 1);
+        }
+        return 1;
+    }
     if (!on() || !reward_both() || m->len != (int)sizeof(MKorok)) return 1;
     {   // (from another player here, and the player it names: a message of this game's own, or naming another, is dropped)
         MKorok k;
@@ -243,6 +271,30 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     memcpy(&in_q[w % 32], m->d, sizeof(MKorok));
     atomic_store(&in_w, w + 1);
     return 1;
+}
+
+// The catch-up list to player id (coop_enemy.c burst, phase 0 as en_korok_phase0): every Korok found here and every one
+// heard of, LIST_MAX to a message, this game's own number in each.
+void coop_korok_burst(int id) {
+    if (!on() || !reward_both() || (!nsent && !ntold)) return;
+    void en_send(int id, int type, const void *d, int len);   // coop_enemy.c
+    static uint8_t buf[sizeof(MKorok) + LIST_MAX * 8];
+    uint32_t n = 0, total = 0;
+    for (int i = 0; i <= nsent + ntold; i++) {
+        uint64_t h = i < nsent ? sent_h[i] : i < nsent + ntold ? told[i - nsent] : 0;
+        if (h && !(i >= nsent && has(sent_h, nsent, h))) memcpy(buf + sizeof(MKorok) + 8 * n, &h, 8), n++, total++;
+        if (n == LIST_MAX || (i == nsent + ntold && n)) {
+            MKorok hd;
+            memset(&hd, 0, sizeof hd);
+            hd.player = (uint8_t)coop_net_id(), hd.kind = KIND_LIST, memcpy(hd.pad + 2, &n, 4);
+            memcpy(buf, &hd, sizeof hd);
+            en_send(id, ENM_KOROK, buf, (int)(sizeof(MKorok) + n * 8));
+            atomic_fetch_add(&n_list_sent, 1);
+            n = 0;
+        }
+    }
+    atomic_fetch_add(&n_list_hashes_sent, total);
+    rt_log("coop: korok: catch-up to player %d: %u Koroks (%d found here, %d heard of)", id, total, nsent, ntold);
 }
 
 // Phase 0, every 15 frames (coop_enemy_copy.c en_copy_phase0)
@@ -264,6 +316,13 @@ void en_korok_phase0(Cpu *c) {
             if (ntold < TOLD_N) told[ntold] = k.hash, told_done[ntold] = 0, ntold++, atomic_fetch_add(&n_told, 1);
             else atomic_fetch_add(&n_full, 1);
         }
+    }
+    for (uint32_t r = atomic_load(&inl_r), w = atomic_load(&inl_w); r != w; r++) {   // (the catch-up lists' hashes)
+        uint64_t h = inl_q[r % 2048];
+        atomic_store(&inl_r, r + 1);
+        if (!h || has(told, ntold, h) || has(sent_h, nsent, h)) continue;   // (known already, or found here)
+        if (ntold < TOLD_N) told[ntold] = h, told_done[ntold] = 0, ntold++, atomic_fetch_add(&n_list_new, 1);
+        else atomic_fetch_add(&n_full, 1);
     }
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
@@ -319,8 +378,9 @@ void en_korok_phase0(Cpu *c) {
                    (unsigned long long)h, by_ck ? "IsChecked" : "", by_ck && by_ap ? " and Appear" : by_ap ? "Appear" : "", n);
         }
         if (ti >= 0 && !told_done[ti]) {   // (found in another game: its own event here, by IsChecked)
+            if (ap == 1 || ck == 1) { told_done[ti] = 1; atomic_fetch_add(&n_already, 1); continue; }   // (found here already: appeared, or checked)
+            if (!zs[i] || now_ns - zs[i] < SETTLE_NS) { atomic_fetch_add(&n_settle_wait, 1); continue; }   // (not-found for SETTLE_NS since it loaded first: its saved state may still come)
             told_done[ti] = 1;
-            if (ap == 1 || ck == 1) { atomic_fetch_add(&n_already, 1); continue; }   // (found here already: appeared, or checked)
             uint64_t bb = actor_bb(a);
             int ix = checked_index(bb, en_bb_hash("IsChecked"));
             static uint8_t one = 1;
@@ -344,9 +404,9 @@ void en_korok_phase0(Cpu *c) {
                atomic_load(&n_carry_start), atomic_load(&n_carry_clear), atomic_load(&n_carry_sent), atomic_load(&n_carry_heard), atomic_load(&n_carry_both),
                atomic_load(&n_carry_not), CARRY_WAIT_NS / 1e9);
     }
-    if ((atomic_load(&n_sent) || atomic_load(&n_told)) && now - said_ns > 30000000000ull) {
+    if ((atomic_load(&n_sent) || atomic_load(&n_told) || atomic_load(&n_list_heard) || atomic_load(&n_list_sent)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender)",
-               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused));
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender); catch-up lists: %u sent (%u Koroks), %u heard (%u Koroks, %u new here); scans a heard Korok waited to settle %u",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused), atomic_load(&n_list_sent), atomic_load(&n_list_hashes_sent), atomic_load(&n_list_heard), atomic_load(&n_list_hashes_heard), atomic_load(&n_list_new), atomic_load(&n_settle_wait));
     }
 }
