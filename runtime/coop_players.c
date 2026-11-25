@@ -4196,7 +4196,7 @@ static void destroy_watch(uint64_t me) {
         memcpy(prev, o, sizeof(uint64_t) * (size_t)worn_now_n), memcpy(prev_ha, ha, sizeof(uint64_t) * (size_t)worn_now_n), memcpy(prev_sl, sl, (size_t)worn_now_n);
         for (int k = 0; k < worn_now_n; k++) worn_now[k].obj = o[k], worn_now[k].ha = ha[k], worn_now[k].rt = rt[k], worn_now[k].slot = sl[k];
     }
-    coop_actors_all(dwatch_fn, p);
+    { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); coop_actors_recent(dwatch_fn, p); }   // (the shared look: coop_world.c)
     for (int i = 0; i < 512; i++) if (dwatch[i].actor && dtick - dwatch[i].seen > 60) dwatch[i].actor = 0;   // out of reach
     if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
@@ -4586,7 +4586,7 @@ static void props_receive(Cpu *c) {
     if (need && prop_tick - last_scan >= 15) {   // every actor, at rest too: at most twice a second
         void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
         last_scan = prop_tick;
-        coop_actors_all(keyfind_fn, &kf);
+        { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); coop_actors_recent(keyfind_fn, &kf); }   // (the shared look: coop_world.c)
         for (int i = 0; i < kf.n; i++)
             if (kf.actor[i] && !key_cached(kf.key[i], want[i]->name)) {
                 static int slot;

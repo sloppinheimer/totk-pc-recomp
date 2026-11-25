@@ -297,6 +297,37 @@ by reading only):
   - the relay itself;
   - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
 
+## Per-frame cost: walks of the actor pool
+
+Read 2026-11-25, without new runs.
+
+- **What a walk costs.** A walk of the reference pool (`coop_world.c`, `coop_actors_all`) reads every slot up to 4096
+  empty ones past the last live actor. For each live actor it reads the name (two reads), the state and the place,
+  each through `coop_rd`. That makes some tens of thousands of guest reads a walk (an estimate: not measured before
+  this change).
+- **How many walks ran.** Each user walked on its own, about fifteen a second in all:
+
+  | User | Rate |
+  |---|---|
+  | the destroyed-object watch (`coop_players.c`) | 6 a second |
+  | the Korok scan (`coop_korok.c`, a walk of its own) | 4 a second |
+  | the props' key find | up to 4 a second |
+  | the lift scan (`coop_story.c`) | 2 a second |
+  | the part and carry finds | 1 a second each |
+  | finds on events | as they come |
+
+- **What changed.** The periodic users now share one look, taken at most every 10 frames (`coop_actors_recent`,
+  `coop_actors_recent_st` for the Korok scan's state 1):
+  - About 6 looks a second replace about 16 walks.
+  - Each user sees what it saw before, at most 10 frames old, which its own beat already allowed.
+  - The finds on events still walk when they ask, so an actor made this frame is there.
+- **Lines in the log.** Every 10 s, two `coop: actors:` lines:
+  - the walks on events and the shared looks, their time in milliseconds and the longest, the scans served, the
+    slots read, and the live actors;
+  - the live enemies' list (made again every 3 ticks over 16384 cells), its time and the longest.
+- **Not changed.** The per-copy shot passes (`en_shot_precalc`, about 128 slots read a copy per frame) and the
+  enemy table's per-entry phase 0 work: small against a walk.
+
 ## Settings
 
 | Setting | Default | What |
