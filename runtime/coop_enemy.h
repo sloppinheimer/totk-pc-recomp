@@ -92,6 +92,7 @@ typedef struct {
     uint8_t lift_end;    // in this thrown state of the copy's (PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
     uint8_t clip_gate_prev, lod_held;   // (lod_held: this game holds the enemy's LOD with LOD_HOLD_N, lod_hold)   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
+    _Atomic uint64_t own_live_ns;   // (an enemy this game runs) when (en_now) a calc entry last found its clip updated, or not held by its game's own reduced body or gate C (clip_drive; coop_enemy.c an_still)
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t warm_turned;     // runner entries turned away in its warm-up, before its interrupt graph started (coop_enemy_copy.c en_copy_hook)
     uint8_t ev_perf, ev_ease;         // a copy playing its part in this game's story event (1; 2 given up, EV_CAP), and its ease back after it (coop_enemy_copy.c "A copy in a story event")
