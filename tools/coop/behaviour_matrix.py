@@ -24,6 +24,7 @@ VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
+LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
 SPAWN = re.compile(r'coop: spawn (\S+) at [-\d.]+ [-\d.]+ [-\d.]+ \(Link.*request (queued|refused)')
 
@@ -68,14 +69,14 @@ def read_game(path):
             m = WATCHED.search(l)
             if m:
                 acts.setdefault(m.group(2), {'id': m.group(3), 'name': m.group(1), 'own': m.group(4) == 'run here',
-                                             'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
+                                             'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': [], 'layer': []})
                 continue
             m = T_LINE.search(l)
             if not m:
                 continue
             t, ptr, rest = float(m.group(1)), m.group(3), m.group(5)
             last_t = max(last_t, t)
-            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
+            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': [], 'layer': []})
             if m.group(4):
                 a['own'] = m.group(4) == 'run here'
             x = AS.search(rest)
@@ -103,6 +104,10 @@ def read_game(path):
             x = VERB_ON.search(rest)
             if x:
                 a['verbs'].append([t, None, int(x.group(1))])
+                continue
+            x = LAYER.search(rest)
+            if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
+                a['layer'].append((t, int(x.group(2), 16)))
                 continue
             x = RELEASE.search(rest)
             if x:   # (research enemy R75: L+0x174 at the release, 2 throw, 3 ThrowObjectByKey)
@@ -164,6 +169,11 @@ def main():
             print(f"  {r['label']}: not set up ({k[1:]})")
             continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
+        if k == 'thrown':
+            for gi, g in enumerate(games):
+                for ptr, a in g[0].items():
+                    if a['own']:
+                        wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10]
         for gi, _, a in owners:
             if k.startswith('s') and ':' in k:
                 v, s = (int(x) for x in k[1:].split(':'))
@@ -200,14 +210,18 @@ def main():
                 print(f"  {r['label']}: missing (not picked)")
             continue
         n['performed'] += 1
-        # (shown on the copy: the copy's AS commands, or its slot, in its owner's window)
+        if k == 'thrown':   # (any watched actor run here whose body went to layer 0x10; shown when its copy's did too)
+            pass
         gi, t0, t1, a = wins[0]
         cp = copies.get((1 - gi, a['id']))
         if not cp:
             n['nocopy'] += 1
             print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: not judged (game {'AB'[1 - gi]} logged no copy of {a['id']})")
             continue
-        if k.startswith('eq'):
+        if k == 'thrown':
+            ok = any(ly == 0x10 and t0 - PRE_S <= t <= t1 + LAG_S for t, ly in cp['layer'])
+            miss = [] if ok else ["its copy's layer 0x10"]
+        elif k.startswith('eq'):
             s = int(k[2:])
             ok = any(sl == s and new != '-' for _, sl, new in cp['eq'])
             miss = [] if ok else [f'slot {s} filled']

@@ -2075,7 +2075,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
     } w[32];
     int k = -1;
@@ -2083,11 +2083,13 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0;
             for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
-            rt_log("coop: test: beh: %s %llx id %016llx (%s) watched", nm, (unsigned long long)actor, (unsigned long long)w[i].id, own ? "run here" : "a copy");
+            uint32_t a3f0 = 0;
+            coop_rd(actor + 0x3f0, &a3f0, 4);   // (the id a Lifter keeps of what it threw, L+0x1c8: research enemy R75)
+            rt_log("coop: test: beh: %s %llx id %016llx (%s) watched; +0x3f0 %x", nm, (unsigned long long)actor, (unsigned long long)w[i].id, own ? "run here" : "a copy", a3f0);
         }
     }
     if (k < 0) return;
@@ -2124,6 +2126,15 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment slot %d %s -> %s", t, nm, (unsigned long long)actor, who, s, w[k].eq[s][0] ? w[k].eq[s] : "-", held[s][0] ? held[s] : "-");
                 snprintf(w[k].eq[s], sizeof w[k].eq[s], "%s", held[s]);
             }
+    }
+    {   // (its rigid body's layer, both games: a thrown actor's "Thrown" state sets it to 0x10, research enemy R75 [a
+        // candidate, unproven for a Lifter's throw]; rb = [P+0x60], P = [[[actor+0x228]+0x50]+0x20] + 0x150, layer rb+0x8c)
+        uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
+        uint32_t ly = 0;
+        if (rb && coop_rd(rb + 0x8c, &ly, 4) && (int)ly != w[k].layer) {
+            if (w[k].layer >= 0) rt_log("coop: test: beh: t %.3f %s %llx (%s): rigid body layer %x -> %x%s", t, nm, (unsigned long long)actor, who, w[k].layer, ly, ly == 0x10 ? " (thrown)" : "");
+            w[k].layer = (int)ly;
+        }
     }
     if (!own) { w[k].own_ns = 0; return; }
     if (!w[k].own_ns) w[k].own_ns = now;   // (run here since: a take-over restarts its brain and scheduler)
@@ -2200,8 +2211,10 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (L && coop_rd(L + 0x98, &ls, 4)) {
             ls &= 0xff;
             if (ls != w[k].lift) {
-                coop_rd(L + 0xc8, &hb, 4), coop_rd(L + 0x174, &how, 4), coop_rd(L + 0x168, vel, 12);
-                rt_log("coop: test: beh: t %.3f %s %llx: lifter state %d -> %d (bound handle %x)%s", t, nm, (unsigned long long)actor, w[k].lift, ls, hb, ls == 3 ? "; it holds an actor" : "");
+                uint32_t tid = 0;
+                coop_rd(L + 0xc8, &hb, 4), coop_rd(L + 0x174, &how, 4), coop_rd(L + 0x168, vel, 12), coop_rd(L + 0x1c8, &tid, 4);
+                rt_log("coop: test: beh: t %.3f %s %llx: lifter state %d -> %d (bound handle %x; +0x174 %d, +0x1c8 %x: the thrown actor's +0x3f0 after a throw)%s", t, nm, (unsigned long long)actor, w[k].lift, ls, hb, how, tid,
+                       ls == 3 ? "; it holds an actor" : "");
                 if (w[k].lift == 3 && ls != 3)
                     rt_log("coop: test: beh: t %.3f %s %llx: lifter released: how %d (%s), velocity %.2f %.2f %.2f", t, nm, (unsigned long long)actor, how,
                            how == 1 ? "drop" : how == 2 ? "throw" : how == 3 ? "ThrowObjectByKey" : how == 4 ? "fall" : "?", vel[0], vel[1], vel[2]);
