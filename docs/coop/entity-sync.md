@@ -322,6 +322,56 @@ shield or arrow (coop_players.c "A fused object").
     - a death that comes a frame before its weapon's create.
   - Built, not run.
 
+## A felled tree and a copy's blow on the world
+
+The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
+take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
+
+- **A tree felled anywhere** (coop_players.c, TOTK_COOP_FAR_TREES, on; =0 off):
+  - A whole tree beyond destroy_watch's 20 m, anywhere loaded here, is noted in its own watch (twatch: up to 1024 trees, keyed by actor in a
+    2048-slot open-addressed table, so a dense forest costs a probe per tree, not a search). destroy_watch's time is
+    logged once a minute ("coop: destroy watch: ... ms in all, ... ms the longest; far trees watched ...").
+  - Its going is told as a cut, with its pieces (OBJS kind 3), and goes into the gone log as a near cut does.
+  - A far tree also goes when its area streams out, which makes no pieces. So a far tree is told only when its
+    Stump or Trunk is found at its place within a second. More than 4 far trees going in one scan is taken as an
+    area going away, and none is told. The near guards (a warp, a load, more than 4 near objects going) hold.
+  - Each other game takes it live when the sender's Link is within 40 m of the tree (destroy_apply). Otherwise the
+    gone log takes it when the tree stands within 150 m of that game's Link (glog_tick).
+  - Counted on its log line: told, gone with no pieces, in an area going, noted, not noted (the watch full).
+- **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
+  - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
+    whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
+    mirrored shot. The owner's game breaks its own and tells it.
+  - The breakables are coop_obj_breakable: a tree, a crate (Kibako*), a barrel (a name with Barrel), an ore deposit
+    (Obj_Mineral*) and a breakable boulder (Obj_RockBroken*), read from the RomFS's actor packs. A copy's blow on
+    anything else (a switch, crystal, door, Korok target or NPC) is kept, as before.
+  - None of those names falls under deny_prefix, deny_name's substrings or prop_skip's fixed names, checked against
+    every actor pack name. So each passes destroy_apply and glog_name_ok on arrival [read]. A live destroy needs the
+    sender's Link within 40 m; a farther one goes to the gone log and is applied within 150 m of the receiver's Link.
+  - Read: in b12, A's copy of the Stalnox felled A's own trees with its held trunk 0.4 s after its TreeAttack
+    event, and the same second A's Link was struck with that trunk as the striking object. The owner, B, broke
+    other trees, and each game answered the other's notice "not here" [seen].
+  - A blow whose attacker is this game's Link is kept, even with a copy's dropped weapon.
+- **A placed object this game's enemy breaks** (coop_players.c, under TOTK_COOP_FAR_TREES): told from anywhere
+  loaded, by the trees' rule, since the copy no longer breaks it.
+  - contacts_filter hands each such breakable to the tick, with the blow's time taken there, when it is struck by an
+    enemy this game decides for or by what one holds. The hand-over is a locked ring of 32; when it is full, an
+    actor is lost and counted.
+  - The tick drains the ring at destroy_watch's scan (every 10th tick). A standing one goes into the far watch.
+    One already going (state 7..11) with a blow under 10 s old was broken by it and is told at once; before, such a
+    break was skipped.
+  - A watched one going within 10 s of its blow is told as a destroy (OBJS kind 3), and the gone log takes it.
+  - None is told while the area seems to be going away: more than 4 far trees or struck objects going in one scan
+    (those found going at the drain included), more than 4 near objects going, or destroy_watch's quiet after a
+    warp or a load.
+  - Counted: told, of them gone at the drain, gone over 10 s after the blow, struck, lost.
+- Not covered:
+  - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
+    object's holder are read), when it breaks a placed object far from this Link;
+  - a blast's damage (not on the contact list);
+  - a strike shown from another game still fells nothing, by design (the felling game tells it).
+- Built, not run.
+
 ## Messages
 
 Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the latest of each unreliable type per
