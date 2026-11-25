@@ -103,6 +103,16 @@ static int kind_of(const char *nm) {
     // out, each game's own as before)
     if (gloom < 0) { const char *e = cfg_get("TOTK_COOP_EN_GLOOM"); gloom = !(e && *e == '0'); }
     if (gloom && (!strcmp(nm, "MiasmaSwarm") || !strcmp(nm, "MiasmaTentacle"))) return 100;
+    // (the story's two Gloom Spawn fights, the Deku Tree's and the last dungeon's, are the same swarm under their own
+    // names [read: the pack list, docs/coop/boss-fights.md #3]; matched by "MiasmaSwarm" alone they were each game's own,
+    // two bosses and two fights. The swarm's other code takes them by the prefix already (strncmp(e->name,
+    // "MiasmaSwarm", 11)). Said once per name, the first time one is taken)
+    if (gloom && (!strcmp(nm, "MiasmaSwarm_DekuTree") || !strcmp(nm, "MiasmaSwarm_LastDungeon"))) {
+        static _Atomic int said[2];
+        int k = nm[12] == 'L';
+        if (!atomic_exchange(&said[k], 1)) rt_log("coop: en: kinds: %s, a story Gloom Spawn, taken as one enemy (docs/coop/boss-fights.md #3)", nm);
+        return 100;
+    }
     for (const char *p = more; p && *p;) {
         const char *q = strchr(p, ',');
         size_t n = q ? (size_t)(q - p) : strlen(p);
