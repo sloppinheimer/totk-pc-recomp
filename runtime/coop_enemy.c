@@ -303,7 +303,7 @@ static EnCell *map_touch(uint64_t actor) {
         if (a > 1 || !atomic_compare_exchange_strong(&en_map[h].actor, &a, actor)) continue;
         m = &en_map[h];
         atomic_store(&m->gen, gen), atomic_store(&m->en, -1);
-        atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0);
+        atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0), atomic_store(&m->warm_turned, 0);
         m->born_frame = coop_sess_frame_no();
         m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
         m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->show_on = 0, m->new_put = 0;
@@ -956,6 +956,12 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     return best;
 }
 static void take(En *e, const char *why, uint64_t now) {
+    {   // (a placed enemy this game would not place by its own flags is shown here as another game's, never owned here:
+        // coop_enemy_placed.c)
+        int en_placed_forced(uint64_t hash);
+        void en_placed_guarded(void);
+        if (e->id.b != EN_RT && en_placed_forced(e->id.a)) { en_placed_guarded(); return; }
+    }
     if (!en_apply_owner(e->id, coop_ctr_me(), e->epoch + 1, why)) return;
     e->have_decl = 1, e->hold_until_ns = 0;
     e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
@@ -2073,6 +2079,7 @@ void coop_enemy_phase0(Cpu *c) {
     { void en_pose_phase0(void); en_pose_phase0(); }   // coop_enemy_pose.c
     { void en_loot_phase0(Cpu *c); en_loot_phase0(c); }   // coop_enemy_loot.c
     { void en_rel_phase0(void); en_rel_phase0(); }        // coop_enemy_rel.c: each enemy's holder and reserve children
+    { void en_placed_phase0(void); en_placed_phase0(); }  // coop_enemy_placed.c: placed enemies other games run here
     part_tombs_phase0(c, coop_sess_frame_no());          // a placed part its enemy's AI deleted (an Evermean's tree)
     { void en_fx_phase0(Cpu *c); en_fx_phase0(c); }       // coop_enemy_fx.c
     out_flush();

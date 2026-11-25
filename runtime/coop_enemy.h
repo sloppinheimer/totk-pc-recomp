@@ -90,6 +90,7 @@ typedef struct {
     uint8_t clip_gate_prev, lod_held;   // (lod_held: this game holds the enemy's LOD with LOD_HOLD_N, lod_hold)   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
+    _Atomic uint32_t warm_turned;     // runner entries turned away in its warm-up, before its interrupt graph started (coop_enemy_copy.c en_copy_hook)
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked
     // What pre-calc shows (phase 0 writes it under the sequence, pre-calc reads it whole).
     _Atomic uint32_t seq;
