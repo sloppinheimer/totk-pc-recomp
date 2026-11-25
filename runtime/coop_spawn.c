@@ -710,7 +710,8 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // rotating ground (coop_world.c): the Rotate logic and AI nodes' updates and enters, their turn helper, the turn
     // set, and the blackboard byte read the logic node takes its switch from
     if (addr == MOD_MAIN_BASE + 0x1cf0260 || addr == MOD_MAIN_BASE + 0x1cf0160 || addr == MOD_MAIN_BASE + 0x2329170 || addr == MOD_MAIN_BASE + 0x2329078 ||
-        addr == MOD_MAIN_BASE + 0x298a20c || addr == MOD_MAIN_BASE + 0x2988330 || addr == MOD_MAIN_BASE + 0x1b13c9c) {
+        addr == MOD_MAIN_BASE + 0x298a20c || addr == MOD_MAIN_BASE + 0x2988330 || addr == MOD_MAIN_BASE + 0x1b13c9c ||
+        addr == MOD_MAIN_BASE + 0x2329edc || addr == MOD_MAIN_BASE + 0x1cf0668) {   // (and the WaveLoop AI and logic nodes' updates)
         int coop_ground_hook(Cpu *c, uint64_t off);
         return coop_ground_hook(c, addr - MOD_MAIN_BASE);
     }

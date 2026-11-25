@@ -476,3 +476,34 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **If the play shows "not delivered":** the mirror did not bring the other game's passenger to its friend. The
   next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
   ExecuteKorokCarryGoal / StartReceiver first.
+
+## Shrine machinery on a clock (2026-11-25, read; WaveLoop built, not run)
+
+- **What runs on a clock** [read: the 1.4.3 Banc files]: only the GroundControlActor loops.
+  - 20 in 8 shrines: Dungeon053 has 10 WaveLoop platforms; 007 has 3 RailLoops carrying IR beam devices; 043 a
+    RailLoop and a Rotate carrying a jump board; 004 a Rotate (a pile and a board); 044 a WaveLoop carrying an
+    AncientBallSwitch; 048 a rotating floor; 042 a rotating cylinder; 066 a WaveLoop carrying a SwitchTarget.
+  - The world has 24 Rotate and 2 WaveLoop more.
+- **What follows a switch instead:**
+  - SimpleMoveTo (47 in 15 shrines) makes one move, started by its logic.
+  - The shrines' logic timers (HoldGeneralDelayBool 117 in 63 graphs, HoldGeneralTimerSwitch 28 in 18) count from a
+    switch.
+  - These follow switch state (H), not a clock.
+- **Rotate was already synced:** coop_ground.c, TOTK_COOP_GROUND, since 2026-11-07. The host sends each node's angle,
+  speed and switch bytes, and the others' updates take them.
+- **WaveLoop, built** (coop_ground.c "Swaying ground", TOTK_COOP_WAVE=0 off):
+  - Its helper (main+0x298ac9c) keeps six phases at +0x38..+0x4c, each moved on by 2 pi x time / its cycle.
+  - Its enter (main+0x298a800) takes each phase from where the group stands, so two games' swings stand apart by their
+    load times.
+  - Both nodes' updates are hooked: logic main+0x1cf0668 (helper node+0x28, actor node+8), and AI main+0x2329edc
+    (helper node+0x20, actor [[[node+8]+8]+0x1f8]).
+  - The host sends the phases ten times a second ("WV" packets on the HIT channel). Each other game's update takes them,
+    moved on to now by its own cycles, only when they stand more than 0.05 rad apart.
+  - Counted: nodes adopted, phases put right, statements sent. Each node is logged once with its key (`coop: wave:`).
+- **RailLoop, not built:** 4, in Dungeon007 and 043.
+  - Its logic update (main+0x1cf0c04) moves the group's matrix toward a target matrix.
+  - Where it keeps its place on the rail (the node it heads to, and its progress) is not read yet.
+  - Its state is the next read: the same pattern then applies.
+- **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
+  For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
+  phases the same, that place is on the platform in both games.
