@@ -173,13 +173,29 @@ How to read the table:
   - The spread from run to run is wider than any change from the fix. One LAN run is not enough to say the delay makes
     it worse.
   - The rule (`coop_enemy.c` own_pass): a game takes an enemy whose owner does not state its own Link's touch,
-    EnState.gb bit 1, read as the copy shows it (`show_gb`, set when the copy plays a state at its lag).
-  - The cause: right after a take-over, the game that lost the enemy still shows a state from before the change. That
-    state does not carry the new owner's touch bit, so its own Link's touch takes the enemy straight back. The window is
-    about the lag plus one way, so it grows with the delay. [guess: read from the logs' order and the code. That the
-    bit seen is stale at that moment is not logged.]
-  - A fix to consider: judge the touch by the newest state heard from the current owner under the current epoch,
-    and wait for one before claiming.
-- The census at 150 ms: weapons made in one game only, 10 to 11 names against 4 on LAN. Not read.
+    EnState.gb bit 1. Until this fix that bit was read from `show_gb`, which holds what this game last played as a copy.
+  - Cause, read in the code and the logs: `show_gb` is not cleared at a change of owner. So the game that has just
+    lost the enemy judges the new owner's touch by the state of the owner before it. When that game had taken the
+    enemy by touch, the bit was clear, so its own Link's touch took the enemy straight back.
+    - In inet-150g's Talus run (void for a fall at a put; its logs still read), 6 of 12 changes were such a retake:
+      "another game's now", then "taken over by this game (this game's Link stands on it)" in the same pass, in both
+      games.
+    - One more in inet-150. None in the LAN, 80 ms and inet-150h runs.
+  - Fix (`coop_enemy.c` owner_touch): the touch is read from the newest state of the current owner and epoch. Until
+    one comes, nothing is claimed by touch, for at most 1 s. Built, not run.
+  - Not settled: the other half of the touch takes. Each touch take now logs how long ago the owner changed, the
+    contact's length, and the age and touch bit of the owner's newest state ("touch take of").
+  - What stays: a Link that lands after the other game's Link claims the enemy when the owner's bit has not reached its
+    game 100 ms after the landing. The newest state is one way of the link old: 75 ms at 150 ms, plus jitter.
+- The census at 150 ms: weapons made in one game only, 10 to 11 names against 4 on LAN. Read, not fixed.
+  - They are made in game B near enemies game A runs: inet-150 B's five at 65047.05 came in one frame, by five
+    enemies. Game A made no weapon in that window. Its enemies' weapons existed already, so their drops are no make.
+  - Game B's log names them as the object mirror's copies of A's dropped weapons ("a copy of object 2
+    (Weapon_Sword_108) is here"), between copies dropping and picking up weapons as their owners did.
+  - Mirror copies of objects in B: 3 on LAN, 1 at 80 ms, 10 and 8 in the 150 ms runs. Copies dropping a weapon: 2, 2,
+    7 and 5. The census rows follow that count.
+  - So the rows are most likely the census reading the mirror's copies as makes; it already leaves NormalArrow out
+    for that reason. Why game A's enemies drop and pick up more at 150 ms is not read. [inference: not every row was
+    matched to a mirror line.]
 - A loss inside a burst still holds its stream for about 1.4 round trips.
 
