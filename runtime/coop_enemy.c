@@ -780,6 +780,9 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
+    // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
+    // clip_drive kept no owner's mark; the lead's review of c3f385df4)
+    if (owner == me && e->cell >= 0) atomic_store(&en_map[e->cell].own_live_ns, e->owner_ns);
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
     if (was && was != owner) e->changes++, n_changes++;
     // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
@@ -1847,7 +1850,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->offered && e->offer_to && now - e->offer_ns >= 2 * SEC)
                     e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
                 if (e->offered && !e->offer_to && !e->offer_all) e->offered = 0, en_log_own(e, "offer withdrawn", "an animal goes to a nearer player's game alone");
-                if (!e->offered && now - e->notrun_ns >= SEC / 2 && now >= e->no_offer_until_ns) {
+                // (and HAND_HOLD after a take, as the still offer above: two players circling it at the 6 m edge would pass
+                // it on at every crossing, up to the budget's 3 in 65 s; the lead's review of c3f385df4)
+                if (!e->offered && now - e->notrun_ns >= SEC / 2 && now >= e->no_offer_until_ns && now - e->owner_ns >= HAND_HOLD * SEC) {
                     float dm, db;
                     int to = an_nearer(e, AN_GAIN_M, &dm, &db);
                     if (!to || !an_offer(e, to, now, "this game no longer runs", dm, db)) {
