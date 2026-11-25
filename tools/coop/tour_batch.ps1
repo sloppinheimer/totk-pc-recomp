@@ -5,7 +5,7 @@
 # is not logged.
 #   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn] [-Kill]
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
-      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [string]$Note = '')
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -26,29 +26,39 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
     # (build\tour-stop.flag in this checkout stops the batch between two runs, the slot free: the lead's word,
     # 2026-11-25, so the tester can have the slot for a play within minutes)
     if (Test-Path (Join-Path $root 'build\tour-stop.flag')) { "STOPPED by build\tour-stop.flag before $f"; break }
-    $s = Claim-Slot -Name $Name
-    try {
-        if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
-        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'survey.ps1'), '-Moves', '-Families', $f,
-               '-Records', $Records, '-RunId', $run)
-        if ($Spawn) { $a += '-Spawn' }
-        if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
-        $env:COOP_RUN_BY = $Name
-        $ErrorActionPreference = 'Continue'
-        $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
-        $ErrorActionPreference = 'Stop'
-    } finally { Release-Slot -Name $Name }
-    $out | Set-Content (Join-Path $root "$Records\$f.batch.txt")
-    $v = @($out | Where-Object { $_ -match "^\s*$([regex]::Escape($f)) \| " }) | Select-Object -Last 1
-    "$f : $(if ($v) { $v.Substring(0, [Math]::Min(400, $v.Length)) } else { '(no verdict line)' })"
-    if (@($out | Where-Object { $_ -match 'GUARD: ' }).Count) { continue }   # (run_pair.ps1 logged it)
+    # (a place the tour's pre-check refuses (its stands under 12 m from its enemies, or on no recorded floor) is toured
+    # on its realm's arena instead, as -Spawn does, unless -NoFallback; the refusal is printed either way. Six of the
+    # re-tour's first nine families were refused and passed unnoticed in the batch's lines, the lead, 2026-11-25)
+    $sp = [bool]$Spawn
+    while ($true) {
+        $s = Claim-Slot -Name $Name
+        try {
+            if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
+            $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'survey.ps1'), '-Moves', '-Families', $f,
+                   '-Records', $Records, '-RunId', $run)
+            if ($sp) { $a += '-Spawn' }
+            if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
+            $env:COOP_RUN_BY = $Name
+            $ErrorActionPreference = 'Continue'
+            $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
+            $ErrorActionPreference = 'Stop'
+        } finally { Release-Slot -Name $Name }
+        $out | Set-Content (Join-Path $root "$Records\$f$(if ($sp -and -not $Spawn) { '.spawn' }).batch.txt")
+        $v = @($out | Where-Object { $_ -match "^\s*$([regex]::Escape($f)) \| " }) | Select-Object -Last 1
+        "$f$(if ($sp -and -not $Spawn) { ' (spawn, its place refused)' }) : $(if ($v) { $v.Substring(0, [Math]::Min(400, $v.Length)) } else { '(no verdict line)' })"
+        if ($v -match 'REFUSED by the tour') {
+            "REFUSED: $f$(if ($sp) { ' (spawn tour)' }) was not run: $(($v -split 'REFUSED by the tour''s pre-check, not run: ')[-1])"
+            if (-not $sp -and -not $NoFallback) { "  $f : toured on its realm's arena instead (-Spawn)"; $sp = $true; Start-Sleep 12; continue }
+        }
+        break
+    }    if (@($out | Where-Object { $_ -match 'GUARD: ' }).Count) { continue }   # (run_pair.ps1 logged it)
     if (-not $v -or $v -match 'REFUSED by the tour') { continue }
     $parts = $v -split ' \| '
     $verdict = if ($parts.Count -ge 3) { $parts[2] } else { $v }
     if ($verdict -match '^(PASS|FAIL)') {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result judged -Note "move tour$(if ($Spawn) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result judged -Note "move tour$(if ($sp) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
     } else {
         $why = if ($verdict -match 'FELL') { 'fall' } elseif ($verdict -match 'fight') { 'nofight' } else { 'other' }
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result void -Reason $why -Note "move tour$(if ($Spawn) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result void -Reason $why -Note "move tour$(if ($sp) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
     }
 }
