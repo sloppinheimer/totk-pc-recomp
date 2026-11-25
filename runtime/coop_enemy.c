@@ -1568,7 +1568,26 @@ static void handover(En *e, uint64_t now) {
 // part's enemy for a part) is not offered by distance, by a blow or to a lifter while this game runs it, and is claimed
 // by this game after TOUCH_CLAIM_NS of unbroken contact while another game runs it, unless that game states that its own
 // Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.
+// That statement is read from the newest state of the current owner and epoch (owner_touch), never from show_gb, which
+// holds what this game last played as a copy: in a game that has just lost the enemy it is the state of the owner
+// before it, and for a game that had taken it by touch its bit 1 was clear by construction. The Talus
+// (Enemy_Golem_Junior) at a 150 ms round trip (build/inet-150g, Golem) changed owner 12 times in one run, 6 of them so:
+// "another game's now" followed in the same pass, no state taken between, by "taken over by this game (this game's
+// Link stands on it)", its Link still on it, in both games (one in build/inet-150, none in the LAN and 80 ms runs).
+// The other touch takes are not read to a cause: each is now logged with the owner's newest state (own_pass).
+// Until a state of the new epoch comes the owner's touch is not known and nothing is claimed by touch, for at most
+// OWNER_TOUCH_WAIT_NS: within 40 m an owner states an enemy every frame (coop_enemy_copy.c, the pace notes), so its
+// first state comes one way of the link after its claim; an owner that states nothing for that long states no touch.
+// What stays: a Link that lands on an enemy after another game's Link still claims it if the owner's touch bit has not
+// reached this game TOUCH_CLAIM_NS after the landing, the newest state being one way of the link old (75 ms at a
+// 150 ms round trip, plus its jitter), against 100 ms.
 #define TOUCH_CLAIM_NS 100000000ull
+#define OWNER_TOUCH_WAIT_NS 1000000000ull
+// 1: the owner states its own Link's touch, or its first state since the change has not come yet; 0: it states none.
+static int owner_touch(const En *e, uint64_t now) {
+    if (e->snap_w) return (e->st[(e->snap_w - 1) % EN_SNAP_N].gb & 2) != 0;   // (the ring takes only the current epoch's states: coop_enemy_copy.c)
+    return now - e->owner_ns < OWNER_TOUCH_WAIT_NS;
+}
 static int rider_follows_on(void) {   // ("A rider goes with its platform", own_pass)
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDER_FOLLOWS"); on = !(v && *v == '0'); }
@@ -1826,9 +1845,17 @@ static void own_pass(uint64_t now, uint32_t frame) {
         // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
         // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
         int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
-        int own_touch = (en_map[e->cell].show_gb & 2) && (ops == COOP_SESS_RUNS ||
+        int own_touch = owner_touch(e, now) && (ops == COOP_SESS_RUNS ||
                         (ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns <= 60 * SEC));   // (not a silent one, nor one whose pause is not known: the review of cbc1408b)
         if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
+            {   // (what the take judged: how long ago the owner changed, and its newest state's age and touch bit)
+                static int said_tt;
+                const EnState *ns = e->snap_w ? &e->st[(e->snap_w - 1) % EN_SNAP_N] : NULL;
+                if (said_tt++ < 60)
+                    rt_log("coop: en: own: touch take of %s %016llx/%u epoch %u: owner changed %lld ms ago, contact %lld ms, %u states of this epoch, newest from %lld ms ago gb %02x",
+                           e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, (long long)((now - e->owner_ns) / 1000000), (long long)((now - tch_since) / 1000000),
+                           e->snap_w, ns ? (long long)((e->st_new_ns ? now - e->st_new_ns : 0) / 1000000) : -1ll, ns ? ns->gb : 0);
+            }
             take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
             continue;
         }
@@ -1851,7 +1878,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!(en_map[e->cell].show_gb & 2) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!owner_touch(e, now) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);
