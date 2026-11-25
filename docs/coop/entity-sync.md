@@ -328,7 +328,9 @@ The lead's decision of 2026-11-25: one game decides what its own strike or swing
 take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
 
 - **A tree felled anywhere** (coop_players.c, TOTK_COOP_FAR_TREES, on; =0 off):
-  - A whole tree beyond destroy_watch's 20 m, anywhere loaded here, is noted in its own watch (twatch, 1024 trees).
+  - A whole tree beyond destroy_watch's 20 m, anywhere loaded here, is noted in its own watch (twatch: up to 1024 trees, keyed by actor in a
+    2048-slot open-addressed table, so a dense forest costs a probe per tree, not a search). destroy_watch's time is
+    logged once a minute ("coop: destroy watch: ... ms in all, ... ms the longest; far trees watched ...").
   - Its going is told as a cut, with its pieces (OBJS kind 3), and goes into the gone log as a near cut does.
   - A far tree also goes when its area streams out, which makes no pieces. So a far tree is told only when its
     Stump or Trunk is found at its place within a second. More than 4 far trees going in one scan is taken as an

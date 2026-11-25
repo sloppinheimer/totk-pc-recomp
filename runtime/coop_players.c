@@ -4201,23 +4201,50 @@ static struct { CoopObj tree; int tick; uint64_t old[4]; int n_old, far; } cutq[
 // a warp, a load, more than 4 near objects going). Each other game takes it live when its sender's Link is within 40 m
 // (destroy_apply), otherwise from the gone log when the tree stands within GLOG_REACH_M of its Link (glog_tick).
 // Counted. TOTK_COOP_FAR_TREES=0: only within 20 m, as before.
-#define TWATCH_N 1024
+// twatch is keyed by actor in an open-addressed table (linear probing, a power of two in size, at most half full): a
+// dense forest lists hundreds of far trees each scan, and a linear search took up to a million compares every 10 ticks
+// on the game thread (the lead's review). A removed entry is a tombstone (TW_DEAD) until the table is rebuilt (more
+// than a quarter tombstones). An entry is live when its actor is above TW_DEAD.
+#define TWATCH_N 2048
+#define TWATCH_LIVE 1024
+#define TW_DEAD 1ull
 static struct { uint64_t actor; uint32_t key; char name[48]; int seen; } twatch[TWATCH_N];
-static _Atomic uint32_t n_tw_noted, n_tw_full, n_tw_told, n_tw_nopieces, n_tw_streamed;
+static int tw_live, tw_dead;
+static _Atomic uint32_t n_tw_noted, n_tw_full, n_tw_told, n_tw_nopieces, n_tw_streamed, n_tw_rehash;
+static uint32_t tw_home(uint64_t a) { return (uint32_t)(((a >> 4) * 0x9E3779B97F4A7C15ull) >> 53) & (TWATCH_N - 1); }   // (11 bits)
+static void tw_clear(void) { memset(twatch, 0, sizeof twatch), tw_live = 0, tw_dead = 0; }
+static void tw_del(int i) {
+    if (twatch[i].actor <= TW_DEAD) return;
+    twatch[i].actor = TW_DEAD, tw_live--, tw_dead++;
+}
+static void tw_put(uint64_t a, uint32_t key, const char *nm, int seen) {   // (a new one: the caller knows it is absent and there is room)
+    uint32_t i = tw_home(a);
+    while (twatch[i].actor > TW_DEAD) i = (i + 1) & (TWATCH_N - 1);
+    if (twatch[i].actor == TW_DEAD) tw_dead--;
+    twatch[i].actor = a, twatch[i].key = key, twatch[i].seen = seen;
+    snprintf(twatch[i].name, sizeof twatch[i].name, "%s", nm);
+    tw_live++;
+}
+static void tw_rehash(void) {
+    static struct { uint64_t actor; uint32_t key; char name[48]; int seen; } old[TWATCH_N];
+    memcpy(old, twatch, sizeof old);
+    tw_clear();
+    for (int i = 0; i < TWATCH_N; i++) if (old[i].actor > TW_DEAD) tw_put(old[i].actor, old[i].key, old[i].name, old[i].seen);
+    atomic_fetch_add(&n_tw_rehash, 1);
+}
 static int far_trees_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_FAR_TREES"); on = !(e && *e == '0'); }
     return on;
 }
 static void twatch_note(uint64_t a, const char *nm, uint32_t key, int now) {
-    int free = -1;
-    for (int i = 0; i < TWATCH_N; i++) {
+    if (a <= TW_DEAD) return;
+    uint32_t i = tw_home(a);
+    for (int n = 0; n < TWATCH_N && twatch[i].actor; n++, i = (i + 1) & (TWATCH_N - 1))   // (to the first empty slot: past tombstones)
         if (twatch[i].actor == a) { twatch[i].seen = now; return; }
-        if (free < 0 && !twatch[i].actor) free = i;
-    }
-    if (free < 0) { atomic_fetch_add(&n_tw_full, 1); return; }
-    twatch[free].actor = a, twatch[free].key = key & ~COOP_OBJ_KEYED, twatch[free].seen = now;
-    snprintf(twatch[free].name, sizeof twatch[free].name, "%s", nm);
+    if (tw_live >= TWATCH_LIVE) { atomic_fetch_add(&n_tw_full, 1); return; }
+    if (tw_dead > TWATCH_N / 4) tw_rehash();
+    tw_put(a, key & ~COOP_OBJ_KEYED, nm, now);
     atomic_fetch_add(&n_tw_noted, 1);
 }
 static int cutq_n;
@@ -4654,6 +4681,24 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
                atomic_load(&n_gl_capped), atomic_load(&n_gl_old), atomic_load(&n_gl_sent), atomic_load(&n_gl_msgs_sent), atomic_load(&n_gl_dropped), atomic_load(&n_gl_msgs_dropped));
     }
 }
+static void destroy_watch(uint64_t me);
+// destroy_watch's time on the game thread (the lead's review of the far trees: a play shows the cost), once a minute:
+// its scans (every 10th tick does the work), their time in all and the longest, and the far trees watched.
+static void destroy_watch_timed(uint64_t me) {
+    static uint64_t since, total, worst;
+    static uint32_t calls;
+    uint64_t t0 = plat_now_ns();
+    destroy_watch(me);
+    uint64_t d = plat_now_ns() - t0;
+    total += d, calls++;
+    if (d > worst) worst = d;
+    if (!since) since = t0;
+    if (t0 - since >= 60000000000ull) {
+        rt_log("coop: destroy watch: %u ticks in the last minute, %.2f ms in all, %.3f ms the longest; far trees watched %d (%u not noted: full, %u table rebuilds)",
+               calls, total / 1e6, worst / 1e6, tw_live, atomic_load(&n_tw_full), atomic_load(&n_tw_rehash));
+        since = t0, total = 0, worst = 0, calls = 0;
+    }
+}
 static struct { uint32_t key; int at; } dsent[32];   // (destroy_watch: told already; an actor going away was seen twice, or in both watches)
 static int dsent_n;
 static void destroy_watch(uint64_t me) {
@@ -4701,7 +4746,7 @@ static void destroy_watch(uint64_t me) {
     static int quiet_until;
     float jump = (p[0] - last_p[0]) * (p[0] - last_p[0]) + (p[1] - last_p[1]) * (p[1] - last_p[1]) + (p[2] - last_p[2]) * (p[2] - last_p[2]);
     if (me != last_me || jump > 30 * 30) {
-        memset(dwatch, 0, sizeof dwatch), memset(twatch, 0, sizeof twatch);
+        memset(dwatch, 0, sizeof dwatch), tw_clear();
         quiet_until = dtick + 180;
     }
     last_me = me, memcpy(last_p, p, 12);
@@ -4773,7 +4818,7 @@ static void destroy_watch(uint64_t me) {
     {   // ("A tree felled anywhere") the far trees noted before: still there?
         int fi[TWATCH_N > 64 ? 64 : TWATCH_N], nf = 0, nfgo = 0;
         for (int i = 0; i < TWATCH_N; i++) {
-            if (!twatch[i].actor) continue;
+            if (twatch[i].actor <= TW_DEAD) continue;
             int32_t st = 0;
             char nm[48];
             int same = coop_rd(twatch[i].actor + COOP_ACTOR_STATE, &st, 4) && !strcmp(coop_actor_name(twatch[i].actor, nm, sizeof nm), twatch[i].name);
@@ -4785,7 +4830,7 @@ static void destroy_watch(uint64_t me) {
                 for (int k = 0; k < 32; k++) ours |= dsent[k].key == twatch[i].key && dtick - dsent[k].at < 120;
                 if (!ours && nf < 64) { fi[nf++] = i; continue; }   // (cleared below)
             }
-            twatch[i].actor = 0;
+            tw_del(i);
         }
         if (nfgo > 4) atomic_fetch_add(&n_tw_streamed, (uint32_t)nf);   // (an area going: none told)
         for (int j = 0; j < nf; j++) {
@@ -4805,7 +4850,7 @@ static void destroy_watch(uint64_t me) {
                 for (int q = 0; q < f0.n && q < 4; q++) cutq[cutq_n].old[q] = f0.act[q];
                 cutq[cutq_n].far = 1, cutq[cutq_n++].tick = dtick;
             }
-            twatch[i].actor = 0;
+            tw_del(i);
         }
     }
     {
@@ -4834,7 +4879,7 @@ static void destroy_watch(uint64_t me) {
     }
     { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); coop_actors_recent(dwatch_fn, p); }   // (the shared look: coop_world.c)
     for (int i = 0; i < 512; i++) if (dwatch[i].actor && dtick - dwatch[i].seen > 60) dwatch[i].actor = 0;   // out of reach
-    for (int i = 0; i < TWATCH_N; i++) if (twatch[i].actor && dtick - twatch[i].seen > 60) twatch[i].actor = 0;   // (unloaded, or within 20 m now: dwatch's)
+    for (int i = 0; i < TWATCH_N; i++) if (twatch[i].actor > TW_DEAD && dtick - twatch[i].seen > 60) tw_del(i);   // (unloaded, or within 20 m now: dwatch's)
     if (going > 4 || dtick < quiet_until) cutq_n = 0;   // (an area going away: its trees are not cut)
     for (int k = 0; k < cutq_n; k++) {   // ("A tree's cut": its pieces at its place, or none after a second)
         static CutFind f;
@@ -8140,7 +8185,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
