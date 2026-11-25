@@ -346,9 +346,18 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     event, and the same second A's Link was struck with that trunk as the striking object. The owner, B, broke
     other trees, and each game answered the other's notice "not here" [seen].
   - A blow whose attacker is this game's Link is kept, even with a copy's dropped weapon.
+- **A placed object this game's enemy breaks** (coop_players.c, under TOTK_COOP_FAR_TREES): told from anywhere
+  loaded, by the trees' rule, since the copy no longer breaks it.
+  - contacts_filter hands each placed actor that the enemy sync does not know to the tick, when it is struck by an
+    enemy this game decides for or by what one holds. The hand-over is a locked ring of 32; when it is full, an
+    actor is lost and counted.
+  - The tick notes it in the far watch with the blow's time.
+  - Its going (state 7..11) within 10 s of the blow is told as a destroy (OBJS kind 3), and the gone log takes it.
+  - More than 4 far objects going in one scan is an area going away, and none is told.
+  - Counted: told, gone over 10 s after the blow, struck, lost.
 - Not covered:
-  - a placed object other than a tree that the owner's enemy breaks over 20 m from the owner's Link: it is no
-    longer broken by the copy, and the owner does not tell it (destroy_watch's 20 m);
+  - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
+    object's holder are read), when it breaks a placed object far from this Link;
   - a blast's damage (not on the contact list);
   - a strike shown from another game still fells nothing, by design (the felling game tells it).
 - Built, not run.

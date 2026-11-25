@@ -165,7 +165,7 @@ static void contacts_filter(uint64_t dc) {
         if (on < 0) { const char *e = cfg_get("TOTK_COOP_COPY_BREAK"); on = !(e && *e == '1'); }
         int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_enemy_role(uint64_t actor), coop_enemy_shot_mirror(uint64_t proj);
         uint64_t coop_enemy_holder(uint64_t actor);
-        if (on && coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a)) {
+        if (coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a)) {
             static _Atomic uint32_t n_out, n_kept_link;
             int keep = 0;
             for (int k = 0; k < cnt; k++) {
@@ -173,7 +173,10 @@ static void contacts_filter(uint64_t dc) {
                 uint64_t h = w ? coop_enemy_holder(w) : 0;
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
-                if (copys) {
+                // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
+                // loaded, coop_players.c "A placed object this game's enemy breaks")
+                if (!copys && ((by && coop_enemy_role(by) == 1) || (h && coop_enemy_role(h) == 1))) { void coop_players_struck_by_mine(uint64_t a); coop_players_struck_by_mine(a); }
+                if (copys && on) {
                     uint32_t n = atomic_fetch_add(&n_out, 1) + 1;
                     char an[48], bn[48], wn[48];
                     if (n <= 20 || n % 100 == 0)
