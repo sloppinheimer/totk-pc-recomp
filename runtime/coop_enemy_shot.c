@@ -169,7 +169,7 @@ static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
     if (!tgt_on() || !r) return 0;
     if (!who) {   // (none stated: a target left from the record's last use is let go)
         int32_t id = -1;
-        if (coop_rd(r + 0x48, &id, 4) && id != -1) rt_call(c, MOD_MAIN_BASE + 0x1aff9c, 1, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
+        if (coop_rd(r + 0x48, &id, 4) && id != -1) coop_guest_call(c, MOD_MAIN_BASE + 0x1aff9c, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
         return 0;
     }
     if (who == 0xff) { atomic_fetch_add(&n_tgt_other, 1); return 0; }
@@ -180,7 +180,7 @@ static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
         return 0;
     }
     if (rec_target(r) == want) { atomic_fetch_add(&n_tgt_had, 1); return 1; }
-    rt_call(c, MOD_MAIN_BASE + 0x14f334, 3, r + 0x38, want, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x14f334, r + 0x38, want, 0, 0);
     int ok = rec_target(r) == want;
     atomic_fetch_add(ok ? &n_tgt_given : &n_tgt_refused, 1);
     static _Atomic int said;
@@ -274,7 +274,7 @@ static int slot_grow(Cpu *c, uint64_t s, uint32_t key, int want, int at_bind, ui
     if (want > cap) want = cap;
     if (want <= own) return 0;
     int n = want - own - (cur == -1), direct = n < 1;
-    if (!direct) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 3, s, (uint64_t)key, (uint64_t)(uint8_t)n, 0);
+    if (!direct) coop_guest_call(c, MOD_MAIN_BASE + 0x1bfd6a8, s, (uint64_t)key, (uint64_t)(uint8_t)n, 0);
     else ST32(sl + 0x24, (uint32_t)own), ST8(sl + 0x34, (uint8_t)want), atomic_fetch_add(&n_grow_direct, 1);
     uint8_t now = 0;
     int32_t cur2 = 0;
@@ -622,7 +622,7 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
     uint32_t key = 0;
     static _Atomic int said;
     if (!eu || !coop_rd_ptr(eu + 0x1620) || !coop_rd(eu + 0x3ef8, &key, 4) || key != h->key) return 0;
-    if (rt_call(c, MOD_MAIN_BASE + 0x1bfb2bc, 2, s, (uint64_t)h->key, 0, 0) & 1) {   // (a record of the key still prepared or held)
+    if (coop_guest_call(c, MOD_MAIN_BASE + 0x1bfb2bc, s, (uint64_t)h->key, 0, 0) & 1) {   // (a record of the key still prepared or held)
         // After 5 frames: another record of the key still prepared here (state byte +0xdf 1) is one its owner has put
         // away. An archer nocks one arrow at a time, and the owner's next prepare comes after it slept or shot the
         // last; so the copy's is put to sleep as the owner's was (main+0x1bfa698(S, key, index)), and the prepare is
@@ -643,7 +643,7 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
                         uint8_t rs = 0;
                         coop_rd(arr + (uint64_t)j * 0xf8 + 0xdf, &rs, 1);
                         if (j < 32) { size_t l = strlen(st); snprintf(st + l, sizeof st - l, "%u", rs > 9 ? 9 : rs); }
-                        if (rs == 1 && j != h->idx) rt_call(c, MOD_MAIN_BASE + 0x1bfa698, 3, s, (uint64_t)h->key, (uint64_t)(uint32_t)j, 0), put++;
+                        if (rs == 1 && j != h->idx) coop_guest_call(c, MOD_MAIN_BASE + 0x1bfa698, s, (uint64_t)h->key, (uint64_t)(uint32_t)j, 0), put++;
                     }
                 }
             atomic_fetch_add(&n_eu_stale, (uint32_t)put);
@@ -655,14 +655,14 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: a record still prepared after 30 frames: the bare prepare, no fruit", (unsigned long long)actor, h->key, (int)h->idx);
         return 0;
     }
-    if (!(rt_call(c, MOD_MAIN_BASE + 0x1b7be9c, 1, eu, 0, 0, 0) & 1) || !(rt_call(c, MOD_MAIN_BASE + 0x3e322c, 2, eu, 3, 0, 0) & 1)) {
+    if (!(coop_guest_call(c, MOD_MAIN_BASE + 0x1b7be9c, eu, 0, 0, 0) & 1) || !(coop_guest_call(c, MOD_MAIN_BASE + 0x3e322c, eu, 3, 0, 0) & 1)) {
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: its equipment user not ready (the gate or the drawn bow): the bare prepare, its owner's fruit not woken", (unsigned long long)actor, h->key, (int)h->idx);
         return 0;
     }
     uint64_t w = 0;
     if (coop_rd(eu + 0x4600, &w, 8) && (w >> 33 & 1)) w &= ~(1ull << 33), memcpy((void *)(uintptr_t)(eu + 0x4600), &w, 8);
     tl_eu_ours = 1, tl_force_s = s, tl_force_idx = h->idx;
-    *ret = rt_call(c, MOD_MAIN_BASE + FN_EU_PREP, 1, eu, 0, 0, 0);
+    *ret = coop_guest_call(c, MOD_MAIN_BASE + FN_EU_PREP, eu, 0, 0, 0);
     tl_eu_ours = 0, tl_force_s = 0;
     int32_t got = -1;
     coop_rd(eu + 0x3efc, &got, 4);
