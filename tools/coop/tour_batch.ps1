@@ -10,6 +10,18 @@ param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
+# (one batch per checkout: build\tour-batch.lock holds the running batch's process id, and a batch started while that
+# process is alive and still a tour_batch refuses (exit 2). Two batches of one builder shared the slot unnoticed and
+# halved the run rate, the lead, 2026-11-25. A lock left by a batch that died is stale and taken over.)
+$lock = Join-Path $root 'build\tour-batch.lock'
+if (Test-Path $lock) {
+    $held = (Get-Content $lock -Raw).Trim()
+    if ($held -match '^\d+$' -and [int]$held -ne $PID) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId = $held" -ErrorAction SilentlyContinue
+        if ($p -and $p.CommandLine -match 'tour_batch') { "REFUSED: another tour_batch (process $held) runs in this checkout; stop it with build\tour-stop.flag first"; exit 2 }
+    }
+}
+Set-Content $lock "$PID"
 . (Join-Path $PSScriptRoot 'slot_claim.ps1')
 $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
 $first = $true
@@ -64,3 +76,4 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result void -Reason $why -Note "move tour$(if ($sp) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
     }
 }
+if ((Test-Path $lock) -and (Get-Content $lock -Raw).Trim() -eq "$PID") { Remove-Item $lock }
