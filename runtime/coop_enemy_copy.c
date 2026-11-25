@@ -2402,15 +2402,37 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
 // again by its next replayed prepare (answered 0), the copy's game asked its Shooter for another (main+0x1bfd6a8) and
 // made a fourth Rib its owner never had, and the owner's next throws flew in its game only (survey-builder's
 // build/moves-b7-Giant_Bone: Ribs a8a1a775 and f8cde686 at 32480 and 32490 asleep in game B, Rib 48fa2597 made in B).
+// A part this game has just woken is left awake for PART_WOKE_GRACE frames: the replayed prepare wakes it as its owner's
+// did, but the owner's state that comes with it can still be the one from before that prepare (the state's delay is 50 to
+// 90 ms), and it said asleep. In build/moves-r2 (Golem_D, the re-tour) a Talus's thrown arms were woken by the copy's
+// replayed prepare at 88943.7 and put back to sleep in the same moment ("awake while its owner's sleeps: put to sleep
+// (reason 5)"); part_wake_follow's wake a second later found another reason holding them, and the replayed throw at
+// 88945.1 was made on sleeping arms, so game A showed no arm thrown while game B's flew (the arms 3 to 20 m apart while
+// one slept, then asleep 17 m apart). Counted ("just woken here").
+#define PART_WOKE_GRACE 60
+static _Atomic uint32_t n_part_grace;
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
+    // (a sleeping actor has no calc, so this is not called while it sleeps: a wake is seen as the first call after a gap,
+    // or the first for this actor on the cell)
+    static uint32_t seen_at[4096], woke_at[4096];
+    static uint64_t seen_actor[4096];
+    int cell = (int)(m - en_map) & 4095;
+    uint32_t fr = coop_sess_frame_no();
+    if (seen_actor[cell] != actor || fr - seen_at[cell] > 4) woke_at[cell] = fr ? fr : 1;
+    seen_actor[cell] = actor, seen_at[cell] = fr;
     if ((m->show_slp & 0x81) != 0x81) return;
     int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
     uint64_t pa = 0;
     uint32_t pb = 0;
     int32_t st = 0;
     if (!coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !coop_enemy_rel_parent(actor, &pa, &pb)) return;
+    if (fr - woke_at[cell] < PART_WOKE_GRACE) {   // (just woken here: above)
+        uint32_t k = atomic_fetch_add(&n_part_grace, 1);
+        if (k < 20 || !((k + 1) % 200)) rt_log("coop: en: part: the copy %s %llx was woken here %u frames ago while its owner's state says asleep: left awake for now, as that state may be from before its owner's own wake (%u so far)", name, (unsigned long long)actor, fr - woke_at[cell], k + 1);
+        return;
+    }
     static uint32_t tried[4096];
-    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    uint32_t *t = &tried[cell];
     if (*t && fr - *t < 60) return;
     {   // A Stal's head or a Stalnox's eye follows its body's statement alone (stal_head_follow): while the body here is a
         // copy whose owner shows the head off, the head is left awake, whatever its own entry's owner states. The two
