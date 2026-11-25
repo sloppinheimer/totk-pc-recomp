@@ -842,7 +842,10 @@ uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of a
 // main+0x253998 computes it, at the send) and its AI frame's own step per pre-calc (the last move it read within one
 // action, kept across actions; 0 before any); the copy names its record at that frame and moves it by that step.
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float step; char slot[8], action[40]; } MActXl;
-#define ACTXL_KEY 0x4143544c00000000ull
+// (the key changed with the step: the word without it has the same size, 88 bytes, so an older build's would be read with
+// its slot's bytes as the step; under another key the two never meet. The commit review of 24afd860b)
+#define ACTXL_KEY 0x4143544d00000000ull
+#define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
 static struct { uint64_t actor; uint32_t serial, look; float frame, step; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered;
@@ -1000,8 +1003,8 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         MActXl q;
         uint64_t age = ~0ull;
         int got = owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
-                  q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id);
-        if (got && q.step > 0.0f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
+                  q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id) && q.frame <= ACTXL_FRAME_MAX;
+        if (got && q.step >= 0.05f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
         if (got && q.serial != act_copy[cell].serial) {
             q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
             int r = xl_slot_rec(eu, q.slot);
