@@ -1441,11 +1441,38 @@ int en_rag_hook(Cpu *c) {
 // its copy. The Act slot is its owner's on a copy (ACTXL, above), so the part is refused there, as the RagdollReaction
 // part is (en_rag_hook). It returns nothing. Off with ACTXL (TOTK_COOP_EN_ACTXL=0, TOTK_COOP_EN_TEST_SKIP=Q). 1: refused.
 static _Atomic uint32_t n_actpart_own;
-static _Atomic uint64_t xlc_of[4096], xlc_actor[4096];   // (each cell's XLink component, as main+0x253998's x0 gave it: copy_as_poll)
+// (test: which way each side's users hear their AS slots. The XLink component's update main+0x2526e4 names the AS
+// records itself, from each slot's playing node, only when its +0x18 has bits 13 and 14 (main+0x252790: renamed when
+// the node's id changes, by the node's name from the anim's name table, else the node's own frame written) [read:
+// main+0x252a40 to main+0x252bf0, main+0x2531e0]; a copy's are named by copy_as_poll from the slot's command name and
+// clock. In build/moves-r1 (Zonau_Robot_S) the copy's SpearSpinAttackWalk triggers (Mvmt_ML, ZonauPower_MS, a loop
+// each 0.466 s) began 0.38 s before its owner's and ran a loop longer, Mvmt_ML 74 and ZonauPower_MS 64 more on the copy,
+// all from the trigger pass (main+0x3916e0), while those made at naming (main+0x2890c0) matched in count. If the
+// owner's are named by node and the copy's by command [inferred, not seen], that is the shift. Said here for the first
+// three of each name and role: the component's +0x18 and whether both bits are set.)
+static void xlc_say(uint64_t comp, uint64_t actor, EnCell *m) {
+    static struct { uint32_t h; uint8_t n[2]; } tab[128];
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    char nm[48];
+    uint32_t h = 2166136261u, fl = 0;
+    int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY, say = 0;
+    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < 128; i++) {
+        if (tab[i].h && tab[i].h != h) continue;
+        tab[i].h = h;
+        if (tab[i].n[copy] < 3) tab[i].n[copy]++, say = 1;
+        break;
+    }
+    plat_mutex_unlock(&lk);
+    if (say && coop_rd(comp + 0x18, &fl, 4))
+        rt_log("coop: en: fx: AS naming: %s %llx (%s): its XLink component's +0x18 %08x: %s", nm, (unsigned long long)actor, copy ? "copy" : "run here", fl,
+               (fl & 0x6000) == 0x6000 ? "it names its AS slots by node itself" : "it does not name its AS slots");
+}
 int en_actpart_hook(Cpu *c) {
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (m) { int cell = (int)(m - en_map) & 4095; atomic_store_explicit(&xlc_of[cell], c->x[0], memory_order_relaxed), atomic_store_explicit(&xlc_actor[cell], actor, memory_order_relaxed); }
+    if (m) xlc_say(c->x[0], actor, m);
     if (!actxl_on() || en_test_skip('Q')) return 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     uint32_t k = atomic_fetch_add_explicit(&n_actpart_own, 1, memory_order_relaxed);
@@ -1602,32 +1629,8 @@ static void asb_take(EnCell *m, uint8_t n[4]) {   // (the copy's pre-calc: the s
     }
     atomic_fetch_add(&n_asb_used, (uint32_t)(n[0] + n[1] + n[2] + n[3]));
 }
-// The owner's users hear their AS slots from the XLink component's own update: main+0x2526e4, when its +0x18 has
-// bits 13 and 14 (main+0x252790), names each AS record from the slot's playing node (the node index at slot+0xc0 into
-// the anim object's node table, 0xb0 an entry; renamed when the node's id at +0 changes, by the node's name from the
-// anim's name table, at the slot's frame +0x100; else the node's own frame written to the records) [read:
-// main+0x252a40 to main+0x252bf0 and main+0x2531e0]. The poll below names them from the slot's command name and moves
-// them by the slot's clock. Where the copy's own component runs that part too, the records had two writers of their
-// frame: in build/moves-r1 (Zonau_Robot_S) the copy's SpearSpinAttackWalk triggers (Mvmt_ML, ZonauPower_MS, one each
-// 0.466 s loop) began 0.38 s before its owner's and ran a loop longer, Mvmt_ML 74 and ZonauPower_MS 64 more on the copy,
-// all from the trigger pass (main+0x3916e0), while the ones made at naming (main+0x2890c0) matched exactly (119 and 64
-// in each game), so it was the frames, not the names [the second writer inferred, not seen]. So a copy whose
-// component names its AS slots itself (its +0x18 read where en_actpart_hook last saw it) is not polled; one whose
-// component does not is polled as before. Counted ("named by its own component").
-static _Atomic uint32_t n_asp_self;
-static int copy_as_self(uint64_t actor, int cell) {
-    uint64_t comp = atomic_load_explicit(&xlc_of[cell], memory_order_relaxed);
-    uint32_t fl = 0;
-    if (!comp || atomic_load_explicit(&xlc_actor[cell], memory_order_relaxed) != actor || coop_rd_ptr(comp + 0x70) != actor || !coop_rd(comp + 0x18, &fl, 4)) return 0;
-    return (fl & 0x6000) == 0x6000;
-}
 static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (en_test_skip('X')) return;
-    if (!en_test_skip('A') && copy_as_self(actor, cell)) {   // (TOTK_COOP_EN_TEST_SKIP=A: polled anyway, as before)
-        uint32_t k = atomic_fetch_add_explicit(&n_asp_self, 1, memory_order_relaxed);
-        if (k < 3 || !((k + 1) % 0x4000)) { char nm[48]; rt_log("coop: en: fx: the copy %s %llx's AS slots named by its own component, not polled (%u such pre-calcs; %u polled)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, atomic_load(&n_as_poll)); }
-        return;
-    }
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
     __uint128_t v[2];
