@@ -5799,6 +5799,23 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                            (unsigned long long)actor, i, cmd, owc, mine, m->give_still ? "stood" : "moved", k);
             }
         }
+        // (and a fall of more than GIVE_FALL after the owner's stated clock stood STOOD_NS under one command: a clip that
+        // stood, its own game's LOD having parked it, cannot be cross-fading to a lower clock, so its owner's AI played it
+        // again. Insect_H effb34b6 again: its new owner B parked it too, its stated Wait standing at 2.66 from 100809.5
+        // to 100811.47, then B's AI played Wait from 0; the fall of 2.66, under 6, read as a copy ahead, and A's copy
+        // stood at 2.658 for 14 frames as the catch-up waited at rate 0. A crossfade of a moving clip keeps the 6 above)
+        #define STOOD_NS 250000000ull
+        uint64_t wns = en_now();
+        if (!again && !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && m->was_moved_ns[i] && wns - m->was_moved_ns[i] >= STOOD_NS
+            && owc < owas - GIVE_FALL && !en_test_skip('p')) {
+            again = 1;
+            static _Atomic uint32_t n_stood;
+            uint32_t k = atomic_fetch_add(&n_stood, 1) + 1;
+            if (k <= 40 || !(k % 200))
+                rt_log("coop: en: clip: the copy %llx's slot %d: its owner's %s stood at %.1f for %.2f s and now plays from %.1f: played again here (%u so far)",
+                       (unsigned long long)actor, i, cmd, owas, (double)(wns - m->was_moved_ns[i]) / 1e9, owc, k);
+        }
+        if (m->was_cmd[i] != o->cmd || fabsf(owc - m->was_clk[i]) > 1e-3 || !m->was_moved_ns[i]) m->was_moved_ns[i] = wns;
         if (m->give_on && frame - m->give_frame >= GIVE_FRAMES) m->give_on = 0;
         m->was_cmd[i] = o->cmd, m->was_clk[i] = owc;
         if (again) {
@@ -5957,6 +5974,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     }
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     memset(m->was_cmd, 0, sizeof m->was_cmd);   // (a copy again later takes its first state's clocks afresh)
+    memset(m->was_moved_ns, 0, sizeof m->was_moved_ns);
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
