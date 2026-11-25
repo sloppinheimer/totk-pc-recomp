@@ -9,6 +9,26 @@ Its specification and the older design pages were removed on 2026-11-17 (their g
 names one of their sections. Where anything and the code differ, the code is what runs. Code is cited as file and function. "Not confirmed" means the code says it but no run this page could check shows
 it.
 
+## What a player who joins late or comes back gets (read 2026-11-25)
+
+A joiner misses what is sent once and not kept. Each sync, read:
+
+- **Enemies, horses, animals:** the enemy sync's burst on a join, a return, or a load: claims, declarations,
+  tombstones (enemies killed, kept for the Blood Moon's life number), resting records. Boss modes ride their STATE.
+- **Koroks found:** sent to the joiner in the same burst (`coop_korok.c coop_korok_burst`, 2026-11-25), and a heard
+  Korok is set only after it has read not-found for 2 s since it loaded, so one in the joiner's save is not given again.
+- **Entities (devices, glued or grabbed map objects):** every island owned here is stated at a join. DEAD and GONE rows
+  last 10 s, so a joiner does not hear of a placed map entity destroyed earlier (as below).
+- **Destroyed placed objects and cut trees:** told once, to the games there, and taken only where the object stands
+  loaded with its destroyer's Link within 40 m (`coop_players.c destroy_apply`). A joiner, or a game that had not
+  loaded it, keeps it whole. Not fixed: the lead's decision (the game keeps them gone by its per-object save flags, the
+  ground of the shared world progress, off by default).
+- **Shared world progress** (`coop_gamedata.c`: chests opened, shrines, quest and boss flags): its own catch-up on a
+  join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
+- **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
+  within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
+- **Not read:** placed objects moved whose mover has left the area; worn objects gone (OBJS kind 5).
+
 ## In one paragraph
 
 Every entity has one id for life and one **owner**, the game that simulates it. Entities joined by glue form an
