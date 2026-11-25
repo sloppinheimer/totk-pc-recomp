@@ -3273,7 +3273,9 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why);   // coop_enemy_loot.c: a noted drop's reason, for its record
     {
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
+        int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+                          : !strncmp(nm, "LightningStrike", 15) && coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync"
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
                           : coop_ent_is(a) ? "the device sync's" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
