@@ -7019,10 +7019,13 @@ static void shield_fuse_fn(uint64_t a, void *arg) {
         !strncmp(nm, "Enemy_", 6) ||   // (an enemy standing at the shield is not fused to it: a skeleton in a Link's place was taken for one, a play session, 2026-11-17)
         !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4) ||   // (a scene's or a character's actor is never a material: the fairy that revives a Link,
                                                                 // Dm_Npc_RevivalFairy, was taken for one in the second camp play, 2026-11-18)
-        !strcmp(nm, "EventCamera") || shot_effect_name(nm))    // (nor an event's camera, nor a field of the element system or a fused
+        strstr(nm, "Camera") || shot_effect_name(nm))         // (nor a camera, nor a field of the element system or a fused
         return;                                                 // material's: the survey's Bokoblin_Bone runs took EventCamera (sixth run) and an electric
                                                                 // jelly's ExpandChuchuJellyElectricField (second and seventh) for the shield's, and the audit
-                                                                // found the other game's Link without it)
+                                                                // found the other game's Link without it. CameraXLinkControl, a helper that goes with this
+                                                                // Link (deny_name), was taken for it 3 times in internet-play's inet-150 camp with this
+                                                                // Link at 2 to 20 life: each change sent the gear, and the other game's stand-in deleted
+                                                                // its shield and made it again, 6 times in under a second each)
     Slot *cs;
     int ck;
     if (copy_of(a, &cs, &ck) || is_driven(a)) return;   // (not a copy, or this game's own one moved to another's report)

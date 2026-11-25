@@ -187,18 +187,29 @@ How to read the table:
     contact's length, and the age and touch bit of the owner's newest state ("touch take of").
   - What stays: a Link that lands after the other game's Link claims the enemy when the owner's bit has not reached its
     game 100 ms after the landing. The newest state is one way of the link old: 75 ms at 150 ms, plus jitter.
-- The census at 150 ms: 10 to 11 names made in one game only, mostly weapons, against 4 on LAN. 7 of inet-150's 11 are gone.
+- The census at 150 ms: 10 to 11 names made in one game only, mostly weapons, against 4 on LAN. 7 of inet-150's 11
+  are gone.
   - Most were the object mirror's copies, in game B, of weapons game A's enemies dropped, and the weapons made in B
     when a copy enemy took such a copy up. A made none: its weapons existed already.
   - The census now leaves both out, matched by name, time and place to the sync audit's list of the mirror's copies
     (`check.py` mirror_copies; docs/coop/census.md). It leaves out 13 of B's makes in inet-150, 9 in inet-150g, 3 on
     LAN and 1 at 80 ms.
-  - Rows left at 150 ms, not read:
-    - inet-150: Weapon_Shield_004, 6 in B, each gone within a second where B's Link's own shield went, while a camp
-      enemy's slot named "a Link's" shield; Obj_BreakBoxIron, 2 in B.
-    - inet-150g: ElectricalFruit, 16 in A.
-    - Single rows below the finding limit.
-  - Item_Meat_01 is unpaired in every run, LAN too.
+  - Rows left, read (built, not run):
+    - Weapon_Shield_004, 6 in B in inet-150, is a flicker of A's stand-in's shield in B. [read] A's shield fuse scan
+      (`coop_players.c` shield_fuse_fn) took CameraXLinkControl, a helper at A's Link, for a fused material 3 times,
+      with A's Link at 2 to 20 life. Each change sent A's gear, and B's stand-in deleted its shield and made it again.
+      The scan now skips any camera, as `deny_name` already does for the object sync. Why that helper stood within
+      0.8 m of the shield then is not read.
+    - ElectricalFruit, 16 in A in inet-150g: B's copy of A's archer replayed all 16 shots, 14 as bare arrows with no
+      fruit. [read] Each waited 30 frames on "a record still prepared". The game's test (main+0x1bfb340) counts a
+      record as prepared by its +0xde being 1, or its +0xe0 set and its +0xdf 1. The copy's stale scan
+      (`coop_enemy_shot.c` eu_prep_copy) read only +0xdf, so it never put the holding record to sleep. It now uses
+      the game's test. [guess] Why only this run met such a record.
+    - Item_Meat_01, in B in every run, LAN too: not a miss the copies could have shown. [read] B's Link reached the
+      camp first and B claimed its Bokoblins. Their camp meal made the meat in hand, gone within 0.6 s as they saw the
+      Link. A's copies of them appeared about 4 s later. The census no longer judges a thing made and gone before the
+      other game listed its nearest enemy. Whether a copy shows its owner's meal meat is not tested.
+    - Obj_BreakBoxIron, 2 in B in inet-150, and single rows below the finding limit: not read.
 - Why game A's enemies dropped more weapons at 150 ms: a shock while wet, the game's own drop.
   - In both 150 ms runs, A's own Guard_Middle shot an ElectricalFruit at A's Link in the rain. Its water field shocked
     five wet enemies A ran, twice, and each dropped what it held: 10 shocks and 8 to 10 drops, against 2 shocks and 2
