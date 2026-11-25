@@ -730,13 +730,23 @@ void en_actxl_seen(Cpu *c) {
     if (en_test_skip('Q')) return;
     uint64_t poll = c->x[0], arg = c->x[1], actor = poll > 0x10000 ? coop_rd_ptr(poll + 0x80) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || arg < 0x10000) return;
-    uint64_t sp = coop_rd_ptr(arg), ap = coop_rd_ptr(arg + 8);
-    int cell = (int)(m - en_map) & 4095;
+    uint64_t sp = arg > 0x10000 ? coop_rd_ptr(arg) : 0, ap = arg > 0x10000 ? coop_rd_ptr(arg + 8) : 0;
     char sl[8] = "", an[40] = "";
     if (sp > 0x10000) coop_rd(sp, sl, sizeof sl - 1);
     if (ap > 0x10000) coop_rd(ap, an, sizeof an - 1);
-    if (!sl[0] || !an[0]) return;
+    {   // (each call, whose it is: the tours of 2338a088 sent no Act word, and did not say whether the call came at all)
+        static _Atomic uint32_t n_calls, n_enemy, n_owned;
+        uint32_t k = atomic_fetch_add_explicit(&n_calls, 1, memory_order_relaxed);
+        if (m) atomic_fetch_add_explicit(&n_enemy, 1, memory_order_relaxed);
+        if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) atomic_fetch_add_explicit(&n_owned, 1, memory_order_relaxed);
+        char nm[48] = "-";
+        if (actor > 0x10000) coop_actor_name(actor, nm, sizeof nm);
+        if (k < 20 || !((k + 1) % 1000))
+            rt_log("coop: en: fx: the poll's listener asked: %s %llx, slot %s action %s (%u asks, %u of an enemy of the sync, %u of one run here)", nm, (unsigned long long)actor, sl, an,
+                   k + 1, atomic_load(&n_enemy), atomic_load(&n_owned));
+    }
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !sl[0] || !an[0]) return;
+    int cell = (int)(m - en_map) & 4095;
     memcpy(act_own[cell].slot, sl, sizeof sl), memcpy(act_own[cell].action, an, sizeof an);
     act_own[cell].serial++, act_own[cell].frame0 = coop_sess_frame_no(), act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
