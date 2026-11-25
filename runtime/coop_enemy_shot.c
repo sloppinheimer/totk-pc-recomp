@@ -2429,10 +2429,53 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
     }
     return 0;
 }
+// A regenerate is half of its node's work. The UFO form's regenerate node (enter main+0x249b3b8, update main+0x249b400)
+// keeps the count it was given at node+0x20 and its flag byte at [node+0x28], calls main+0x1c3c808 once as it enters,
+// which discards each of those slots' fallen blocks (it attaches the block back, sets the block's own blackboard bool
+// IsDisconnectFromParent and lets the slot's link go, main+0x1c3c9e0 and main+0x1c39bb8), and then calls
+// main+0x1c3cb04(component, the count, the flag) at each of its updates until it answers true, which gives each of
+// those slots its block again (main+0x1c3cfb8 per slot, which tests the block's IsRelated) [read: the lifted node and
+// Ghidra]. The copy was given the first call alone, so its slots were emptied and never filled: in build/moves-r1
+// (Zonau_BlockMaster_S, the re-tour on main bebe77623) the owner's every regenerate made 5 blocks at the UFO and took the
+// 5 fallen ones away 1.4 s later, while the copy, from its take-over at 87293, made none and took away none after
+// 87296, its fallen blocks left strewn on the ground (the tester's "VERY desynced"; B's picture at 125004 against A's).
+// So the copy runs the node's update after a replayed regenerate: main+0x1c3cb04 with the same count and flag at each
+// pre-calc until it answers true, for at most FX_REFILL_MAX pre-calcs, ended by the next regenerate (which starts its
+// own). Its three float arguments the node does not set (it passes whatever its float registers hold; only a block in
+// state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
+#define FX_REFILL 0x1c3cb04
+#define FX_REFILL_MAX 600
+static struct { uint64_t actor; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
+static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout;
+static void fx_refill_tick(Cpu *c, uint64_t actor, int cell, const char *nm) {
+    if (!fx_refill[cell].on) return;
+    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
+    // (another actor on the cell, or a refill left from before this copy ran as its owner a while: dropped)
+    if (!comp || fx_refill[cell].actor != actor || coop_sess_frame_no() - fx_refill[cell].start > 2 * FX_REFILL_MAX) { fx_refill[cell].on = 0; return; }
+    __uint128_t v[3] = {c->v[0], c->v[1], c->v[2]};
+    memset(&c->v[0], 0, sizeof c->v[0] * 3);
+    int was = tl_flux;
+    tl_flux = 1;
+    uint64_t done = coop_guest_call(c, MOD_MAIN_BASE + FX_REFILL, comp, (uint64_t)(uint32_t)fx_refill[cell].n, (uint64_t)(uint32_t)fx_refill[cell].flag, 0) & 1;
+    tl_flux = was;
+    c->v[0] = v[0], c->v[1] = v[1], c->v[2] = v[2];
+    fx_refill[cell].frames++;
+    if (!done && fx_refill[cell].frames < FX_REFILL_MAX) return;
+    fx_refill[cell].on = 0;
+    uint32_t k = atomic_fetch_add(done ? &n_fx_refill_done : &n_fx_refill_timeout, 1) + 1;
+    static _Atomic uint32_t said;
+    if (atomic_fetch_add(&said, 1) < 40 || !(k % 100))
+        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d)", nm, (unsigned long long)actor, fx_refill[cell].n,
+               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX);
+}
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!flux_on()) return;
     int cell = (int)(m - en_map) + 1;
+    {   // (the refill of a regenerate made earlier, before this frame's calls: a new regenerate below starts its own)
+        int16_t ei = atomic_load(&m->en);
+        fx_refill_tick(c, actor, cell - 1, ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
+    }
     for (int round = 0; round < FXQ; round++) {
         int best = -1;
         for (int k = 0; k < FXQ; k++)
@@ -2465,5 +2508,9 @@ void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         tl_flux = was;
         atomic_fetch_add(&n_fx_made, 1);
         fx_line("its owner's, made on the copy:", nm, &q);
+        if (q.fn == FX_REGEN) {   // (its node's update next: the refill, above)
+            fx_refill[cell - 1].actor = actor, fx_refill[cell - 1].n = q.a, fx_refill[cell - 1].flag = q.b, fx_refill[cell - 1].frames = 0, fx_refill[cell - 1].start = coop_sess_frame_no(), fx_refill[cell - 1].on = 1;
+            atomic_fetch_add(&n_fx_refill_start, 1);
+        }
     }
 }
