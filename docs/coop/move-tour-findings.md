@@ -17,32 +17,32 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 ## Pooled shots and wakes (uses / shots)
 | family | finding | owner |
 | --- | --- | --- |
-| Lizalfos (b2) | Lizalfos_IceBall woken 5 and ExpandIceField 6 in B only; NormalArrow 15 in B unmatched | net |
-| Chuchu_D | Ice Lizalfos ExpandIceField shot 3 in B only | net |
-| Wizzrobe | ThunderRodLv1Thunder woken 6 A / 2 B unmatched | net (copy-shot refusal) |
-| Wizzrobe_S | ThunderRodLv1Thunder woken 15/12 and shot 5/5 unmatched | net (copy-shot refusal) |
+| Lizalfos (b2) | Lizalfos_IceBall woken 5 and ExpandIceField 6 in B only; NormalArrow 15 in B unmatched | net: the ice balls fixed by the shoot request (a bare shoot asks its Shooter for the ball, counted; in main since the 2026-11-24 batch); the arrows not read |
+| Chuchu_D | Ice Lizalfos ExpandIceField shot 3 in B only | net: likely the same ice-ball case (the shoot request); not rerun |
+| Wizzrobe | ThunderRodLv1Thunder woken 6 A / 2 B unmatched | net: fixed by the copy-shot refusal (dd4f6335; build/moves-net4 matched) |
+| Wizzrobe_S | ThunderRodLv1Thunder woken 15/12 and shot 5/5 unmatched | net: covered by the copy-shot refusal (the same rod's pool); not rerun |
 | Zonau_Robot | NormalArrow woken 99 A / 3 B unmatched (49 paired); BeamosBeam 1 in B only | net |
 | Zonau_Robot_D | Rock_Weapon shot 5 and woken 4 in A only | net |
 | Golem_Fort_D | NormalArrow woken 17/17 unmatched (81 paired), the cliff Bokoblins' | net |
 | Moriblin (moriblin3) | NormalArrow woken 2/9 unmatched (67 paired) | net |
 | Lynel_D | NormalArrow woken 1 in A only | net |
 | Keese_D (void run) | a Chuchu's shot (3893906e) shot 1, replayed 0; NormalArrow 2/3 unmatched | net |
-| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net |
-| Gerudo_Underground | DungeonBoss_Gerudo_Beam woken 5 in A only (38 paired) | net |
+| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net, not fixed: no stated shot names it (the census has makes and sleeps only, maker not known). Gloom-hands: the 7 are in the copy's game (A took 122 shots and made 122), so the copy's own Shooter calls, now refused and counted by the copy-shot refusal and 6944937c's refusal of a copy's own sleeps (TOTK_COOP_EN_COPY_SHS), are the likely source [guess: which Shooter wakes it not read]. Gloom (b4): the 1 is in the owner's game while A dropped 120 of 122 shots for want of a copy: a missing copy, not a shot |
+| Gerudo_Underground | DungeonBoss_Gerudo_Beam woken 5 in A only (38 paired) | net: ruled out as a desync. One beam actor sleeps and wakes about every frame in both games (b14: A 47 sleeps and 46 wakes, B 40 and 39, in the same seconds), the Lynel flame's sleep-then-prepare; the census, one look in 3 frames, catches a different share of the toggles in each game. All 139 shots were made on the copy. The order fixes c5f1b564 and 6944937c apply; nothing more built |
 | DungeonBoss_Underground | Mucktorok SharkFin bullets woken 1/2, Shark 0/1 unmatched | moblin (sub-shot carry) |
 | Golem_D | Talus arm shots 3 against 2 replayed (two keys); arm wakes 10 in A only, 2 in B only | parts |
 | Golem_Fort_D | Talus arm wakes 2 in A only | parts |
 | Giant_Bone | Enemy_Giant_Bone_Rib woken 2 in A only (its shooter the Stalnox) | parts (routed) |
-| Bokoblin_Bone_D | Stal Bokoblin heads woken 23 in B only; Rock_Weapon shot 6/6 and woken 4/4, none paired | parts (heads), net (rocks) |
+| Bokoblin_Bone_D | Stal Bokoblin heads woken 23 in B only; Rock_Weapon shot 6/6 and woken 4/4, none paired | parts (heads); the rocks ruled out for net: the throws come at the same times in both games (41814.26/41814.19, 41820.08/41820.01, 41823.06/41822.99 s), but the thrower p1bb1ff65a1e3a63d stands 119 m apart in the two games (A -3988 -362 3619, B -3995 -362 3500), so nothing pairs: a place or identity desync of that Stal, for parts or the spawn sync |
 
 ## Made in one game (census)
 | family | finding | owner |
 | --- | --- | --- |
-| Zombie, Wizzrobe_S | shock-fruit fields (ExpandFruitElectricWaterField, ExpandFruitElectricField) 55/54 and 35/33 made in B only, no enemy within 30 m | net (arrow fruit, as the Boss camp's) |
+| Zombie, Wizzrobe_S | shock-fruit fields (ExpandFruitElectricWaterField, ExpandFruitElectricField) 55/54 and 35/33 made in B only, no enemy within 30 m | ruled out for net, no arrow: in b3 both games make the pair of fields again and again at the same two points (-3548.8 143.9 2591.6, -3549.2 144.1 2590.7), 35 m above and 50 m from both Links, which stand still: A 27 times, B 82, and nothing else is censused there. A source each game runs on its own (a lying shock fruit or a world object [guess: not read]) at its own rate; for coverage2 or the element sync |
 | Zombie_Boss | ExpandFruitElectricWaterField 4 and ExpandItemEnemyElectricField 4 in B only, by an Electric Keese | net |
-| Lizalfos (b2) | ElectricalFruit 32 A / 4 B unpaired | net |
-| Treant | ThunderRodLv1Thunder made 24 in B only (a Wizzrobe Senior near) | net |
-| Wizzrobe_S | ExpandThunderRodBallElectricWaterField 5 in A only | net |
+| Lizalfos (b2) | ElectricalFruit 32 A / 4 B unpaired | net, not fixed: one fruit per arrow pairs (73 paired; 88 of 89 arrows carried their fruit on both). The extras are one burst: about 55 made and gone in 2 s in A, the owner, right after the Guard Lizalfos's shock arrow at 15640.3 s, against 6 in B [guess: the fruit bursting where the arrow landed, which differs per game; not read]. b2 ran before EU_STALE and the arrow fixes; the fruit archer is in the tester's hand play (the lead, 2026-11-24) |
+| Treant | ThunderRodLv1Thunder made 24 in B only (a Wizzrobe Senior near) | net: likely covered by the copy-shot refusal (the Wizzrobe's rod pool, as above); not rerun |
+| Wizzrobe_S | ExpandThunderRodBallElectricWaterField 5 in A only | net: covered with the thunder in part: in build/moves-net4 (with the refusal) 6 paired, 1 made in A only and 1 woken in B only remain; not read further |
 | LikeLike_S | LightningStrike 2 in B only (sky) | cov2 (routed) |
 | Gloom | MiasmaTentacle 10 in A only; EnemyShockWave and PhantomGanon_Miasma_Sphere 2 in A only | moblin (routed) |
 | Gloom-hands | MiasmaTentacle 5/5, ShockWave 1/1, Miasma_Sphere 1/1 unpaired; Item_Material_11 3 in A only | moblin |
