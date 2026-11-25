@@ -464,6 +464,15 @@ sleep entries.
   animation graph uses it for is **open**.
 - Time: the animation dt is the calc's dt scaled by the per-actor time rate actor+0x280 (hit-stop, bow slow motion,
   flurry rush) and by [[comps+0x40]+0x98]. **read**
+- The per-actor frame driver main+0x2f1554 [read, 2026-11-25]:
+  - Each actor has a time layer (u32 actor+0x530, or its vtable +0x1b8). G = [[main+0x395da70]] holds 16 layer rates at
+    G+0xb0 (stride 8) and a game speed at G+0x130.
+  - The driver writes layer[k] / layer[0] to actor+0x280, sets the thread's step to G+0x10 x layer[k] x G+0x130, and
+    runs the actor's whole calc (vtable +0x188) with the frame's step times that. So a layer's slow slows the actor's
+    AI, moves and animation alike.
+  - A world slow (bow, flurry rush) lowers layer 0, and an enemy in layer 0 then reads actor+0x280 = 1. Its rate against
+    real time is actor+0x280 x layer[0] x G+0x130.
+  - Not read: which actors are in which layer, who writes the layer table, and whether a layer is free.
 - The owner plays most commands after its AS_update (shown from its next frame). **read**
 
 ### 5.3 Events

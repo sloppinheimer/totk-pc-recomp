@@ -855,13 +855,49 @@ static void slots_read(uint64_t actor, EnState *st, int learn) {
 // first 0.15 s, not from its next second. Replayed on that Keese's record, its copy's phase p95 over those 4 s would be
 // 0.023 s (0.067 s stated after 20 frames, 0.400 s with no state sent for it), against 0.467 s at the stated rate
 // [read: the scratch replay of A's frame lines, its states once a second as sent].
+// The actor's time rate against real time is stated in each slot's trate and the pace is measured against it, so a copy
+// plays its owner's slow motion from the frame it starts to the frame it ends (the pace alone caught it after 8 to 16
+// frames, smoothed), and the pace keeps saying only how its owner's game stepped the clip (its LOD). [read: the per-actor
+// frame driver main+0x2f1554] Each actor has a time layer (u32 actor+0x530, or its vtable +0x1b8); G = [[main+0x395da70]]
+// holds 16 layer rates at G+0xb0 (stride 8) and a game speed at G+0x130. The driver writes layer[k] / layer[0] to
+// actor+0x280 and runs the actor's whole calc (vtable +0x188: its AI, its moves, its animation) with the frame's step
+// times that, the thread's step being G+0x10 x layer[k] x G+0x130. A world slow (bow, flurry rush: the causes at
+// main+0x362dd98, HitStop, Guard, Bow, Scope, PreAvoid, Avoid, AvoidAttack, EventSlow1..4) lowers layer 0, and an enemy in
+// layer 0 reads actor+0x280 = 1: so the rate against real time is actor+0x280 x layer[0] x the game speed.
+// TOTK_COOP_EN_SLOW_STATE=0: not stated, the pace as before.
+static int slow_state_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOW_STATE"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint32_t n_slow_stated, n_slow_played;   // (states with an owner's slowed enemy; copies' slots played slowed by it)
+static void slow_say(void) {   // (the 30 s line of both sides)
+    static _Atomic uint64_t said_ns;
+    uint64_t now = plat_now_ns(), was = atomic_load(&said_ns);
+    if ((atomic_load(&n_slow_stated) || atomic_load(&n_slow_played)) && now - was > 30000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now))
+        rt_log("coop: en: slow: %u states of this game's slowed enemies (time rate under 1), %u frames a copy here played its owner's slow motion",
+               atomic_load(&n_slow_stated), atomic_load(&n_slow_played));
+}
 static void slots_pace(En *e, EnState *s, double dt, uint32_t frame) {
     int next = e->pace_frame + 1 == frame;
     e->pace_frame = frame;
+    float tr = 1.0f;
+    if (slow_state_on()) {
+        uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395da70), G = gp ? coop_rd_ptr(gp) : 0;
+        float l0 = 1, sp = 1;
+        if (!coop_rd(e->actor + 0x280, &tr, 4) || !isfinite(tr) || tr < 0 || tr > 4) tr = 1.0f;
+        if (G && coop_rd(G + 0xb0, &l0, 4) && coop_rd(G + 0x130, &sp, 4) && isfinite(l0) && isfinite(sp) && l0 >= 0 && l0 <= 4 && sp >= 0 && sp <= 4) tr *= l0 * sp;
+    }
+    uint8_t trb = slow_state_on() ? (uint8_t)(1 + (tr > 1 ? 1 : tr) * 254 + 0.5f) : 0;
+    if (trb && trb < 250) atomic_fetch_add(&n_slow_stated, 1);
+    if ((trb > e->trate_said ? trb - e->trate_said : e->trate_said - trb) > 25 && !e->send_burst) e->send_burst = 1;   // (a slow begun or ended: sent now)
+    e->trate_said = trb;
+    slow_say();
     for (int k = 0; k < EN_SLOT_N; k++) {
         EnSlot *o = &s->sl[k];
+        o->trate = trb;
         if (k >= s->nslot || !o->cmd || !(o->rate > 0) || o->cur >= EN_CTRL_N) { e->pace_cmd[k] = 0; continue; }
-        float clk = o->c[o->cur].clock, want = (float)(o->rate * dt * 30.0);
+        float clk = o->c[o->cur].clock, want = (float)(o->rate * (tr > 1 ? 1 : tr) * dt * 30.0);
         if (!next || o->cmd != e->pace_cmd[k] || o->cur != e->pace_cur[k] || !(dt > 0.001 && dt < 0.1)) {
             e->pace_cmd[k] = o->cmd, e->pace_cur[k] = o->cur, e->pace_clk[k] = clk, e->pace_got[k] = e->pace_want[k] = 0, e->pace_n[k] = 0, e->pace_said[k] = 0;
             continue;
@@ -7147,6 +7183,10 @@ void en_copy_phase0(Cpu *c) {
             if (sl->sl[k].pace && (run_on || !en_test_skip('y'))) {
                 rate *= (sl->sl[k].pace - 1) / 254.0;
                 if (!k && run_on) e->st_paced++, e->st_pace = sl->sl[k].pace;
+            }
+            if (sl->sl[k].trate && sl->sl[k].trate < 255) {   // (its owner's slow motion: slots_pace)
+                rate *= (sl->sl[k].trate - 1) / 254.0;
+                if (!k && sl->sl[k].trate < 250) atomic_fetch_add(&n_slow_played, 1), slow_say();
             }
             if (!(k < 32 && stood >> k & 1))
                 for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);

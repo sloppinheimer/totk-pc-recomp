@@ -680,6 +680,7 @@ For finding a fault (tests):
 | `TOTK_COOP_KOROK_REWARD` | `both` (default): the other game writes IsChecked on its own Korok of that placement, so its own discovery event gives that player the seed and the save flag; a Korok not loaded waits until it loads; `solver`: nothing is sent or set |
 | `TOTK_COOP_TARGET_WATCH` | on (`0` off): destroy_watch notes Korok balloons and targets (`FldObj_KorokTarget*`) within 120 m of this Link, not 20, so one shot from afar is told as broken (`coop_players.c dwatch_fn`; "E"); the other game takes it with the sender within 130 m, and by the nearest of its name within 8 m when its key is not found there (a pinwheel's or rail's) |
 | `TOTK_COOP_WAVE` | on (`0` off): a swaying ground's six phases (GroundControlActor_WaveLoop) taken from the host, as a turning ground's angle is (`coop_ground.c`, "Swaying ground"; docs/coop/puzzles-and-shrines.md "Shrine machinery on a clock") |
+| `TOTK_COOP_EN_SLOW_STATE` | on (`0` off): the owner states each enemy's time rate against real time in each slot's `trate` (actor+0x280 x layer 0's rate x the game speed), and its pace is measured against it, so a copy plays its owner's hit-stop, bow and flurry-rush slow motion from its first frame to its last (`coop_enemy_copy.c` slots_pace; facts/enemies.md 5.2) |
 
 ## Checks
 

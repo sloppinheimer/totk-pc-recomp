@@ -45,7 +45,10 @@ typedef struct {
 typedef struct {
     uint32_t cmd, play_no;            // the command's name hash, the number of the play that set it
     float rate;
-    uint8_t cur, n, pace, pad;        // pace: how fast its owner's game moved the clock, 1 + 254 x a part of the rate (0 not stated)
+    uint8_t cur, n, pace, trate;      // pace: how fast its owner's game moved the clock, 1 + 254 x a part of the rate (0 not stated);
+                                      // trate: its actor's time rate against real time (actor+0x280 x layer 0's rate x the game
+                                      // speed: hit-stop, bow and flurry-rush slow), 1 + 254 x the rate up to 1, 0 not stated
+                                      // (coop_enemy_copy.c slots_pace; in the former pad byte)
     struct { float clock, weight; } c[EN_CTRL_N];
 } EnSlot;
 #define EN_EQ_N 8         // equipment slots
@@ -240,7 +243,7 @@ typedef struct {
     uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (PLAN.md step 6.1's plateau run)
     uint32_t st_paced; uint8_t st_pace;   // since the motion line: frames run on past the newest state at a stated pace, and slot 0's last (slots_pace)
     // (run here) each slot's clock steps as its game made them, against its stated rate (slots_pace)
-    float pace_got[EN_SLOT_N], pace_want[EN_SLOT_N], pace_clk[EN_SLOT_N]; uint32_t pace_cmd[EN_SLOT_N], pace_frame; uint8_t pace_cur[EN_SLOT_N], pace_n[EN_SLOT_N], pace_said[EN_SLOT_N];
+    float pace_got[EN_SLOT_N], pace_want[EN_SLOT_N], pace_clk[EN_SLOT_N]; uint32_t pace_cmd[EN_SLOT_N], pace_frame; uint8_t pace_cur[EN_SLOT_N], pace_n[EN_SLOT_N], pace_said[EN_SLOT_N], trate_said;
 } En;
 
 extern PlatMutex en_lock;
