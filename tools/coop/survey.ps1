@@ -1,4 +1,4 @@
-﻿# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -316,8 +316,9 @@ foreach ($x in $todo) {
             if (-not $romfsDir -or -not $verbsTsv) { throw "-Moves needs the extracted RomFS and build\re\enemy\verbs\action_verbs_ids.tsv" }
             # (rule 4 checked before the pair starts: tools\coop\tour_precheck.py finds the place's own enemies within the
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
-            # isn't empty; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f 2>&1 | ForEach-Object { "$_" })
+            # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
+            # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
+            $pc = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($PutB) { "B=$PutB" }) 2>&1 | ForEach-Object { "$_" })
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }

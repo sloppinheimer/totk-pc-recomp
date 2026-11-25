@@ -3,6 +3,7 @@ an enemy the tour can act on is placed where the tour reaches it, and that the t
 the run needs is placed and the script reaches it") checked before a run, not found by one.
 
     .venv\\Scripts\\python tools\\coop\\tour_precheck.py <romfs dir> <verbs tsv> <survey_places.ps1> <family,...>
+        [A=x,y,z] [B=x,y,z] | [@<puts file>]
 
 For each family:
   - the enemy the tour is for: one of the place's own enemies (a name its names match, a trailing wildcard as a
@@ -12,7 +13,15 @@ For each family:
     folders), as the tour matches the running enemy's name: the map places the Treant as Enemy_Treant_Broadleaf_Dummy
     and the games run Enemy_Treant_Broadleaf. Else, at a place no record has, the nearest the map's Banc files place
     (the field, sky, Depths, caves and dungeons; their merged static objects left out);
-  - its moves and battle sequences, as tools/coop_move_list.py reads them for that name: at least one.
+  - its moves and battle sequences, as tools/coop_move_list.py reads them for that name: at least one;
+  - each Link's put (the place's own spot, or A=/B= as survey.ps1 -PutA/-PutB give it, or a puts file's line
+    "family|A x,y,z or -|B x,y,z or -") on a recorded floor: a place a game's own Link came to rest on in some run's
+    record (still 2 s or more; links[0] of its "s" lines) within FLOOR_XZ m across and FLOOR_DY m in height, so the
+    put lands on ground a Link has stood on, not on a map coordinate. A cave's or the Depths' floor is one a Link stood on
+    there, after the load (a Link still 2 s on nothing falls). 13 of the day's 19 void runs were a Link that moved off its put
+    (place) or fell (fall): puts 3 m above a guessed floor (build/moves-b5-*, b6-*) and spots a fight pushed a Link from;
+  - each put 12 m or more from the place's own enemies (their map placements and first places in the records): the
+    Lynel, Moblin and Fort Talus pushed a Link off a put 1 to 6 m from them (build/moves-four1, b1, b2, b3).
 The tour's prefix is taken from the names found there. A prefix taken from the place's names missed the enemy twice: the Moblin
 place's counted list begins with Enemy_Moriblin_Junior and the place has Enemy_Moriblin_Middle (build/moves-moriblin2),
 and the Depths Hinox place's the same (Enemy_Giant_Junior first, Enemy_Giant_Middle placed).
@@ -30,6 +39,7 @@ import byml   # noqa: E402
 import coop_move_list as ml   # noqa: E402
 
 REACH = 40.0
+FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
 BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/LargeDungeon/', 'Banc/NormalStage/')
 CACHE_V = '# tour_precheck banc v1'
 
@@ -100,6 +110,61 @@ def seen_in_records(main, wants):
     return seen
 
 
+def floors(main, cache):
+    """[(x, y, z, still seconds, record, line)]: every place a game's own Link stayed still 2 s or more in any run record
+    (links[0] of the "s" lines; within 0.3 m) and did not then drop, cached per record by its size and time."""
+    old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    new, out = {}, []
+    roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
+    for root in roots:
+        for fp in root.rglob('check.jsonl'):
+            try:
+                st = fp.stat()
+            except OSError:
+                continue
+            key, sig = str(fp), [st.st_size, int(st.st_mtime)]
+            if key in old and old[key][0] == sig:
+                rows = old[key][1]
+            else:
+                rows, s0 = [], None
+                try:
+                    fh = open(fp, encoding='utf-8', errors='replace')
+                except OSError:
+                    continue
+                with fh:
+                    for ln, line in enumerate(fh, 1):
+                        if not line.startswith('{"k":"s"'):
+                            continue
+                        try:
+                            r = json.loads(line)
+                        except ValueError:
+                            continue
+                        if not r.get('links'):
+                            continue
+                        p, t = r['links'][0], r.get('world', r['t'])
+                        if s0 is None or math.dist(p, s0[0]) > 0.3:
+                            # (a spell that ends in a drop of more than 0.8 m was a put held in the air, not a floor:
+                            # the dry runs' puts 3 m up were held still 2 s, then fell, build/dry-stands2)
+                            if s0 is not None and s0[2] - s0[1] >= 2 and p[1] > s0[0][1] - 0.8:
+                                rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
+                            s0 = [p, t, t, ln]
+                        else:
+                            s0[2] = t
+                    if s0 is not None and s0[2] - s0[1] >= 2:
+                        rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
+            new[key] = [sig, rows]
+            out += [(x, y, z, dur, key, ln) for x, y, z, dur, ln in rows]
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(new), encoding='utf-8')
+    return out
+
+
+def floor_at(fl, put):
+    """The recorded floor under a put: the still place within FLOOR_XZ m across nearest it in height, or None."""
+    c = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= FLOOR_XZ]
+    return min(c, key=lambda f: abs(put[1] - f[1])) if c else None
+
+
 def places(ps1):
     txt = ps1.read_text(encoding='utf-8')
     out = {}
@@ -139,7 +204,7 @@ def move_count(rom, verbs, brain, actor):
 
 
 def main():
-    if len(sys.argv) != 5:
+    if len(sys.argv) < 5:
         sys.exit(__doc__)
     rom = RomFS(Path(sys.argv[1]))
     verbs = ml.read_verbs(sys.argv[2])
@@ -149,6 +214,17 @@ def main():
     main_dir = repo_main()
     banc = banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     fams = [f for f in sys.argv[4].split(',') if f]
+    puts = {}   # family -> {A or B: x,y,z}
+    for arg in sys.argv[5:]:
+        if arg.startswith('@'):
+            for l in Path(arg[1:]).read_text(encoding='utf-8-sig').splitlines():
+                q = l.split('\t')[0].split('|')
+                if len(q) >= 3:
+                    puts.setdefault(q[0], {}).update({k: v for k, v in zip('AB', q[1:3]) if v != '-'})
+        elif arg[:2] in ('A=', 'B='):
+            for f in fams:
+                puts.setdefault(f, {})[arg[0]] = arg[2:]
+    fl = floors(main_dir, main_dir / 'build' / 'tour_precheck_floors2.json')
     res, need_rec, found, mapped = {}, {}, {}, {}
     for f in fams:
         x = pl.get(f)
@@ -187,8 +263,27 @@ def main():
             continue
         n, where = found[f][:2]
         nm, ns = move_count(rom, verbs, brain, n)
-        res[f] = ('REFUSE: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n) if nm + ns == 0
-                  else 'OK: %s; %d moves and %d sequences for it' % (where, nm, ns))
+        if nm + ns == 0:
+            res[f] = 'REFUSE: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
+            continue
+        # (the puts: on a recorded floor, and clear of the place's own enemies)
+        x = pl[f]
+        ens = [p for n2, p, h, _ in banc if own(x)(n2)] + [v[1] for v in seen.get(f, {}).values()]
+        bad = []
+        for k in 'AB':
+            ps = puts.get(f, {}).get(k) or x[k.lower()]
+            pt = tuple(float(v) for v in ps.split(','))
+            fo = floor_at(fl, pt)
+            if not fo:
+                bad.append('%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ))
+            elif abs(pt[1] - fo[1]) > FLOOR_DY:
+                bad.append('%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5]))
+            near_en = min((math.dist(pt, q) for q in ens), default=None)
+            if near_en is not None and near_en < CLEAR:
+                bad.append('%s put %s: %.1f m from one of its enemies' % (k, ps, near_en))
+        res[f] = ('REFUSE: %s; %s' % (where, '; '.join(bad)) if bad
+                  else 'OK: %s; %d moves and %d sequences for it; both puts on recorded floors, %d m or more from its enemies' % (
+                      where, nm, ns, CLEAR))
     bad = 0
     for f in fams:
         print('%s: %s' % (f, res[f]))
