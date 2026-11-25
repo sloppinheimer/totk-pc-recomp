@@ -252,6 +252,7 @@ static EnCell *map_touch(uint64_t actor) {
         // another actor in a gone one's memory: the cell starts again, and phase 0 lets the old binding go
         void en_act_forget(int cell);   // coop_enemy_act.c: its action queues (the old actor's requests) let go of
         en_act_forget((int)(m - en_map) + 1);
+        atomic_store(&m->pick_actor, 0), atomic_store(&m->pick_arg, 0);   // (a pick-up asked of the old actor's copy: not the new actor's)
         atomic_store(&m->en, -1);
         atomic_store(&m->state, EM_FREE);
         atomic_store(&m->actor, 1);
@@ -259,8 +260,34 @@ static EnCell *map_touch(uint64_t actor) {
     uint64_t tag = actor ^ ((uint64_t)gen << 44);
     _Atomic uint64_t *no = &not_ours[(map_h(actor) >> 3) & 8191];
     if (atomic_load_explicit(no, memory_order_relaxed) == tag) return NULL;
+    // (an insect far from every Link: asked again in half a second, not refused for its life; below)
+    // (keyed by actor and generation, 8192 slots of two ways, by a multiplicative hash of the key: many insects on a
+    // few slots of a 1024 table asked again every frame; the lead's review of 5e937e896)
+    static _Atomic uint64_t far_tag[8192];
+    static _Atomic uint32_t far_frame[8192];
+    uint32_t fh = (uint32_t)((tag * 0x9e3779b97f4a7c15ull) >> 51) & 8190;
+    uint32_t fnow = coop_sess_frame_no();
+    for (int w = 0; w < 2; w++)
+        if (atomic_load_explicit(&far_tag[fh + w], memory_order_relaxed) == tag && fnow - atomic_load_explicit(&far_frame[fh + w], memory_order_relaxed) < 30) return NULL;
     char nm[64] = "";
     int kind = kind_of(coop_actor_name(actor, nm, sizeof nm));
+    // An insect is taken only within AN_INSECT_M of a Link, this game's or another's (coop_mount.c small_animals: more are
+    // placed than the table holds where they gather); a far one stays this game's own until a Link comes near.
+    #define AN_INSECT_M 60.0f
+    if (kind == KIND_SMALL && !strncmp(nm, "Animal_Insect_", 14)) {
+        int coop_an_near_link(const float p[3], float r);
+        void coop_an_insect_seen(int in);
+        float p[3];
+        int near = coop_rd(actor + COOP_ACTOR_POS, p, 12) && coop_an_near_link(p, AN_INSECT_M);
+        coop_an_insect_seen(near);
+        if (!near) {   // (into its own way, else the one asked longer ago)
+            int w = atomic_load_explicit(&far_tag[fh + 1], memory_order_relaxed) == tag ? 1 : atomic_load_explicit(&far_tag[fh], memory_order_relaxed) == tag ? 0
+                  : (fnow - atomic_load_explicit(&far_frame[fh + 1], memory_order_relaxed)) > (fnow - atomic_load_explicit(&far_frame[fh], memory_order_relaxed)) ? 1 : 0;
+            atomic_store_explicit(&far_frame[fh + w], fnow, memory_order_relaxed);
+            atomic_store_explicit(&far_tag[fh + w], tag, memory_order_relaxed);
+            return NULL;
+        }
+    }
     if (!kind) {
         // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
         // one world")
@@ -320,7 +347,7 @@ static EnRest rest[EN_REST_N];
 static EnTomb tomb[EN_TOMB_N];
 static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
-static uint32_t n_full, n_dropped, n_changes, n_full_ent;   // (n_full_ent: the entry table alone, of n_full's three tables)
+static uint32_t n_full, n_dropped, n_changes, n_full_ent, n_part_back;   // (n_full_ent: the entry table alone, of n_full's three tables; n_part_back: parts lost within 2 s of their claim, en_apply_owner)
 
 static En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
@@ -662,6 +689,15 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (!e && !(e = en_alloc(id))) return 0;
     if (r) { if (!e->have_decl) e->hp = r->hp, memcpy(e->pose, r->pose, 28); rest_del(id); }
     uint64_t was = e->owner;
+    // (a part this game claimed for its enemy under 2 s ago and now another game's: both games claim it, each for an
+    // enemy it runs. This one stops claiming it as a part for 30 s: "Parts claimed by two games", own_pass)
+    if (was == me && owner != me && e->part_take_ns && en_now() - e->part_take_ns < 2 * SEC) {
+        e->part_back_ns = en_now() + 30 * SEC, n_part_back++;
+        int pk = e->part_of - 1;
+        if (n_part_back <= 40 || !(n_part_back % 100))
+            rt_log("coop: en: own: %s %016llx claimed here as a part of %s %016llx and taken by another game within 2 s: not claimed as a part for 30 s (%u times so far)",
+                   e->name, (unsigned long long)e->id.a, pk >= 0 && en_tab[pk].used ? en_tab[pk].name : "?", pk >= 0 && en_tab[pk].used ? (unsigned long long)en_tab[pk].id.a : 0ull, n_part_back);
+    }
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
@@ -747,9 +783,37 @@ static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), (unsigned)m->hash, why);
 }
+// An enemy whose actor first shows up within 4 m of a Link, this game's or a stand-in, logged once per actor with what it
+// is and how it came: the tester's Stalnox play (bug list #5) saw "a giant skeleton spawns on Link and vanishes", and no
+// saved play's log holds it (only build/sessions/20261122-205154 had a Stalnox, a surface one never made by name). The
+// line names its key (a placement, a run-time key, none yet) and its cell's state, so the next play tells a create at a
+// Link's place from the game's own spawn there. Counted.
+static void near_link_note(EnCell *m, uint64_t actor, int st) {
+    static uint64_t said_actor[EN_MAP_N];
+    static _Atomic uint32_t n_near;
+    int ci = (int)(m - en_map);
+    if (ci < 0 || ci >= EN_MAP_N || said_actor[ci] == actor) return;
+    said_actor[ci] = actor;
+    float p[3], q[3];
+    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t coop_player_standin(int net_id);   // coop_players.c
+    for (int k = 0; k <= 8; k++) {   // (0 this game's Link; 1 to 8 the stand-ins by net id)
+        uint64_t l = !k ? coop_player_actor() : coop_player_standin(k);
+        if (!l || l == actor || !coop_rd(l + COOP_ACTOR_POS, q, 12)) continue;
+        float d = sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+        if (d > 4.0f) continue;
+        uint32_t n = atomic_fetch_add(&n_near, 1) + 1;
+        char nm[64];
+        if (n <= 60 || !(n % 100))
+            rt_log("coop: en: near a Link: %s %llx first shows up %.1f m from %s (cell state %d, key %08llx%s; %u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, d,
+                   !k ? "this game's Link" : "a stand-in", st, (unsigned long long)m->hash, !m->hash ? " none yet" : m->rt ? " run-time" : " placed", n);
+        return;
+    }
+}
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
     int st = atomic_load(&m->state);
+    near_link_note(m, actor, st);
     if (!m->hash) {   // (looked at again while it has none: a run-time enemy's key comes when the spawn sync has announced it)
         uint32_t coop_world_spawn_key(uint64_t a);   // coop_world.c
         m->hash = en_hash_of(actor), m->rt = 0;
@@ -850,6 +914,17 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
         if (e->actor && coop_enemy_rel_parent(e->actor, &pa, &pb)) {
             Enid pid = {pa, pb, 0};
             En *b = en_find(pid);
+            // (not a rider in its mount's holder: a ridden horse goes to its rider's game (coop_mount_claim), and with
+            // the rider taken as the horse's part the two rules pulled the pair opposite ways, each game holding one
+            // and claiming the other every second: Stal Bokoblin 3524ff392aea3115 and its horse 2c037d15 changed owner
+            // 159 and 148 times in one run, build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree. The
+            // mount's rule alone decides the pair; counted)
+            int coop_mount_kind(const char *nm);   // coop_mount.c: 0 not a mount
+            if (b && b != e && b->life == EN_LIVE && coop_mount_kind(b->name)) {
+                static uint32_t n_rider;
+                if (!(n_rider++ % 100)) rt_log("coop: en: own: %s %016llx rides %s %016llx: not its part, its mount goes with it instead (%u looks)", e->name, (unsigned long long)e->id.a, b->name, (unsigned long long)b->id.a, n_rider);
+                b = NULL;
+            }
             if (b && b != e && b->life == EN_LIVE) {
                 e->part_of = (int16_t)(b - en_tab + 1), e->part_sure = 1;
                 return (int)(b - en_tab);
@@ -1107,14 +1182,32 @@ static void handover(En *e, uint64_t now) {
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
-        if (!gone && fight && !(struck && struck_any_test())) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays)
+        if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    // An animal struck by another game's player is offered to that game even with this game's Link near: an animal
+    // notices only its own game's Link (design 8), so its reaction to the blow, a Kokko's count to its anger and the
+    // swarm at the one who struck it, can run only where the striker is (coop_enemy_hit.c, a blow of no damage). But not
+    // while this game's own Link strikes it too (a blow of this Link's in the last AN_STRUCK_HOLD_S with this Link within
+    // AN_STRUCK_NEAR_M of it): two players taking turns would pass it back and forth every 3 s (the lead's review of
+    // f13bead54). Then it stays here, and its anger and swarm are at this game's Link, the one its own AI notices; the
+    // offers held back are counted.
+    #define AN_STRUCK_HOLD_S 4
+    #define AN_STRUCK_NEAR_M 8.f
+    if (struck && an && !pk && lb && now >= lb && now - lb < AN_STRUCK_HOLD_S * SEC && dm <= AN_STRUCK_NEAR_M) {
+        static _Atomic uint32_t n_held;
+        uint32_t k = atomic_fetch_add(&n_held, 1) + 1;
+        if (k <= 20 || !(k % 100))
+            rt_log("coop: en: hand: %s %016llx struck by player %d is kept here: this game's Link struck it too, %.1f s ago, %.1f m off (%u offers held so far)", e->name,
+                   (unsigned long long)e->id.a, struck, (now - lb) / 1e9, dm, k);
+        e->near_since_ns = 0;
+        return;
+    }
+    if (!pk && !(struck && (struck_any || an)) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (steady && !struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }
@@ -1402,7 +1495,13 @@ static void own_pass(uint64_t now, uint32_t frame) {
             int resting = e->life == EN_DYING && e->cell >= 0 && e->actor && en_reserve_child(e->actor) &&
                           ((coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6) || atomic_load(&en_map[e->cell].woke));
             int pk = (e->life == EN_LIVE || resting) && e->cell >= 0 ? en_part_of(e, now) : -1;
-            if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE) {
+            // Parts claimed by two games: each game names a part's enemy from its own reading (the game's relation of a
+            // holder slot or reserve, else name and place), and a part each game took for an enemy it runs was claimed by
+            // both every second: a Stal Bokoblin changed owner 159 times in one run by this rule alone (build/moves-
+            // b10-Bokoblin_Bone_D in the step2-refusals worktree, 3524ff392aea3115, "a part goes with its enemy" in both
+            // games). The game that loses a part within 2 s of claiming it backs off for 30 s (en_apply_owner), so the
+            // last claim stands; counted and logged with the enemy this game named.
+            if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE && now >= e->part_back_ns) {
                 if (!e->part_take_ns || now - e->part_take_ns >= SEC) e->part_take_ns = now, take(e, "its enemy is this game's: a part goes with its enemy", now);
                 continue;
             }
@@ -1998,6 +2097,7 @@ int coop_enemy_calc(Cpu *c) {
         if (in && now > in + 3 * SEC && now > out + 3 * SEC && now > said + 10 * SEC && atomic_compare_exchange_strong(&said_ns, &said, now))
             rt_log("coop: en: the net tick has not come round for %.1f s: it %s (stage %d)", (double)(now - in) / 1e9, out >= in ? "is not called" : "stands inside the enemy sync", atomic_load(&tick_stage));
     }
+    { int coop_sage_calc(Cpu *c, uint64_t actor); if (coop_sage_calc(c, actor)) return 0; }   // (a Sage copy: its brain emptied from its first calc, coop_sage.c)
     EnCell *m = actor ? map_touch(actor) : NULL;
     if (!m) return 0;
     atomic_store_explicit(&m->frame, coop_sess_frame_no(), memory_order_relaxed);

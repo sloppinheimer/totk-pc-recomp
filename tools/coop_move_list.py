@@ -69,12 +69,18 @@ def action_roots(romfs, actor):
     # AnimaloidEnemyBase.action.root, with no attacks), so the global ones are read as well.
     # The actor's own name too: the Yiga rider's root is AI/Enemy_Assassin_Junior_Rider.action.root.ainb, named with
     # underscores, which the family-word pattern alone left out (its list came out empty).
-    names = {actor.split('_')[1] if actor.startswith('Enemy_') else actor, actor}
+    # Every leading run of its words is tried, not the first word alone: a Flux Construct (Enemy_Zonau_BlockMaster_Middle,
+    # its pack's roots Zonau_BlockMaster_UFOBattle.actionseq and Enemy_Zonau_BlockMaster.interruptseq) has its root as
+    # AI/Zonau_BlockMaster.action.root.ainb, and its list had no move, only its battle sequences (build/moves-b14-Zonau_BlockMaster_D).
+    def heads(s):
+        w = (s[len('Enemy_'):] if s.startswith('Enemy_') else s).split('_')
+        return {'_'.join(w[:i]) for i in range(1, len(w) + 1)}
+    names = {actor} | heads(actor)
     if key in romfs.files:
         for name in romfs.pack(key):
-            m = re.search(r'/([A-Za-z0-9]+)_[^/]*\.actionseq\.root\.ainb$', name)
+            m = re.search(r'/([A-Za-z0-9_]+)\.(?:actionseq|interruptseq)\.root\.ainb$', name)
             if m:
-                names.add(m.group(1))
+                names |= heads(m.group(1)) | {m.group(1)}
     glob = next((p for p in romfs.files if p.startswith('Pack/AI.Global.Product.') and p.endswith('.pack.zs')), None)
     have = {n for _, n, _ in out}
     for name, b in (romfs.pack(glob).items() if glob else ()):

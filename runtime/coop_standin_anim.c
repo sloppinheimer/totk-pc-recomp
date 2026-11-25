@@ -19,7 +19,7 @@
 #include "layout.h"
 #include "platform/platform.h"
 
-static uint16_t anim_bind_off(uint64_t g, uint64_t b);
+static uint16_t anim_bind_off(uint64_t g, uint64_t b, int learn);
 static uint64_t anim_graph_of(uint64_t a);
 
 // The animation play TotK Online calls on its stand-in (read for behaviour only): the object Q = [G+0x28], G =
@@ -53,7 +53,7 @@ static int bind_allowed(uint16_t off) {
     unsigned j = off / 8;
     return (atomic_load_explicit(&bind_ok[j / 64], memory_order_relaxed) >> (j % 64)) & 1;
 }
-static uint16_t anim_bind_off(uint64_t g, uint64_t b) {
+static uint16_t anim_bind_off(uint64_t g, uint64_t b, int learn) {   // (learn: a mask of this game's own Link, kept as one a peer may name; a Sage's is not, coop_sage.c)
     static __thread struct { uint64_t g, b; uint16_t off; } cache[8];
     if (!g || !b) return 0;
     for (int i = 0; i < 8; i++) if (cache[i].g == g && cache[i].b == b) return cache[i].off;
@@ -64,7 +64,7 @@ static uint16_t anim_bind_off(uint64_t g, uint64_t b) {
             if (gw[j] > 0x100000000ull && gw[j] < 0x8000000000ull && coop_rd_ptr(gw[j] + 0xc0) == b) off = (uint16_t)(j * 8);
     static __thread int next;
     cache[next].g = g, cache[next].b = b, cache[next].off = off, next = (next + 1) & 7;
-    if (off) atomic_fetch_or_explicit(&bind_ok[off / 8 / 64], 1ull << (off / 8 % 64), memory_order_relaxed);
+    if (off && learn) atomic_fetch_or_explicit(&bind_ok[off / 8 / 64], 1ull << (off / 8 % 64), memory_order_relaxed);
     return off;
 }
 // A layer object of the kind the known mask layers are (its first word, the class's table, equals one of theirs):
@@ -149,7 +149,11 @@ int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max) {
 // own chooses another (it has no Player component). Each slot's body mask goes as where it is in the graph
 // (anim_bind_off) and is played with the stand-in's own mask from there (TotK Online sends its partial-bind index
 // and flags; read for behaviour only).
-void coop_anim_pack(uint64_t me, CoopAnim *out) {
+#define ANIM_PACK_K 8   // (rate states: 0 this Link, 1 to 5 its Sages, coop_sage.c)
+static void anim_pack_k(uint64_t me, CoopAnim *out, int k);
+void coop_anim_pack(uint64_t me, CoopAnim *out) { anim_pack_k(me, out, 0); }
+void coop_anim_pack_k(uint64_t actor, CoopAnim *out, int k) { if (k > 0 && k < ANIM_PACK_K) anim_pack_k(actor, out, k); }
+static void anim_pack_k(uint64_t me, CoopAnim *out, int k) {
     AnimSlot s[COOP_ANIM_SLOTS];
     int n = anim_read(anim_player_of(me), s, COOP_ANIM_SLOTS);
     {   // How many slots this Link's animation player has, and which past the 7 sent carry weight (a two-handed weapon's
@@ -160,7 +164,7 @@ void coop_anim_pack(uint64_t me, CoopAnim *out) {
         int na = anim_read(anim_player_of(me), all, 24);
         uint32_t mask = 0;
         for (int i = COOP_ANIM_SLOTS; i < na; i++) if (all[i].idx != 0xffff && all[i].w > 0.001f) mask |= 1u << i;
-        if (mask != last_mask && said < 80) {
+        if (k == 0 && mask != last_mask && said < 80) {
             last_mask = mask, said++;
             char b[200] = "";
             for (int i = COOP_ANIM_SLOTS; i < na; i++)
@@ -174,16 +178,21 @@ void coop_anim_pack(uint64_t me, CoopAnim *out) {
     // pass and sent 0: every other state stopped the stand-in's clips, and the easing pulled them on again (the tester's
     // session, "still quite choppy", 2026-11-07). World time: the clips step with the frames.
     enum { RATE_SPAN_US = 30000 };
-    static float ref_f[COOP_ANIM_SLOTS], last_rate[COOP_ANIM_SLOTS];
-    static int64_t ref_w[COOP_ANIM_SLOTS];
-    static uint16_t ref_i[COOP_ANIM_SLOTS] = {[0 ... COOP_ANIM_SLOTS - 1] = 0xffff};
+    static float ref_fk[ANIM_PACK_K][COOP_ANIM_SLOTS], last_rate_k[ANIM_PACK_K][COOP_ANIM_SLOTS];
+    static int64_t ref_wk[ANIM_PACK_K][COOP_ANIM_SLOTS];
+    static uint16_t ref_ik[ANIM_PACK_K][COOP_ANIM_SLOTS];
+    static int ref_init;
+    if (!ref_init) { memset(ref_ik, 0xff, sizeof ref_ik); ref_init = 1; }
+    float *ref_f = ref_fk[k], *last_rate = last_rate_k[k];
+    int64_t *ref_w = ref_wk[k];
+    uint16_t *ref_i = ref_ik[k];
     int64_t w = frame_step_world_us();
     if (w < 0) w = (int64_t)(plat_now_ns() / 1000);
     for (int i = 0; i < COOP_ANIM_SLOTS; i++) {
         CoopAnim a = {.idx = 0xffff};
         if (i < n && s[i].idx != 0xffff && s[i].w == s[i].w && s[i].f == s[i].f) {
             float wt = s[i].w < 0 ? 0 : s[i].w > 1 ? 1 : s[i].w;
-            a.idx = s[i].idx, a.weight = (uint16_t)lroundf(wt * 65535), a.frame = s[i].f, a.bind = anim_bind_off(g, s[i].bind);
+            a.idx = s[i].idx, a.weight = (uint16_t)lroundf(wt * 65535), a.frame = s[i].f, a.bind = anim_bind_off(g, s[i].bind, k == 0);
             if (ref_i[i] != s[i].idx || w < ref_w[i]) {   // a new clip: its rate from the next span
                 ref_i[i] = s[i].idx, ref_f[i] = s[i].f, ref_w[i] = w, last_rate[i] = 0;
             } else if (s[i].f < ref_f[i]) {             // looped: the rate it had, measured again from here
@@ -238,7 +247,8 @@ static void anim_watch(uint16_t idx, float sent, float fr, float age) {
 // (Two sets a frame were measured; both ease from the same clock.)
 #define ANIM_SNAP 4.0f
 #define ANIM_EASE_HZ 6.0f   // the share of the gap closed a second
-static struct { uint64_t standin, ns; uint16_t idx[COOP_ANIM_SLOTS]; float f[COOP_ANIM_SLOTS]; } aclock[COOP_MAX_PLAYERS];
+#define ACLOCK_N (COOP_MAX_PLAYERS * 6)   // (the stand-ins and their owners' Sage copies, coop_sage.c)
+static struct { uint64_t standin, ns; uint16_t idx[COOP_ANIM_SLOTS]; float f[COOP_ANIM_SLOTS]; } aclock[ACLOCK_N];
 static int anim_clock(uint64_t standin, float *dt) {   // the stand-in's clock, and the seconds since its last set
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ANIM_EASE"); on = !(e && *e == '0'); }
@@ -247,7 +257,7 @@ static int anim_clock(uint64_t standin, float *dt) {   // the stand-in's clock, 
     uint64_t now = plat_now_ns();
     // (an entry not set for 5 s is free: a stand-in made again has a new address, and with every entry held by gone
     // ones two stand-ins took entry 0 from each other each call, so neither eased; code review, 2026-11-17)
-    for (int j = 0; j < COOP_MAX_PLAYERS && k < 0; j++) {
+    for (int j = 0; j < ACLOCK_N && k < 0; j++) {
         if (aclock[j].standin == standin) k = j;
         else if ((!aclock[j].standin || now - aclock[j].ns > 5000000000ull) && free < 0) free = j;
     }

@@ -130,27 +130,22 @@ static uint64_t sent_h[TOLD_N];
 static int nsent;
 static int has(const uint64_t *v, int n, uint64_t h) { for (int i = 0; i < n; i++) if (v[i] == h) return 1; return 0; }
 
+// (from the shared look of every actor, coop_world.c coop_actors_recent_st, at most 10 frames old: it walked the pool
+// itself every 15 frames before; its state read again here)
+static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *arg) {
+    (void)key, (void)st0, (void)arg;
+    if (nkr >= KN || strncmp(nm, "Npc_HiddenKorok", 15)) return;
+    int32_t st = 0;
+    uint32_t g = 0;
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6 || !coop_rd(a + 0x10, &g, 4)) return;
+    uint64_t h = en_hash_of(a);
+    if (!h) return;
+    kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, kr[nkr].checked = -2, nkr++;
+}
 static void scan(void) {   // (every hidden Korok actor live here, its own state 1 to 6: a hidden one stands at state 1)
-    uint64_t ref = 0;
+    void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     nkr = 0;
-    if (!coop_resident_named("Player", &ref) || !ref) return;
-    uint32_t id = 0;
-    if (!coop_rd(ref + 0x48, &id, 4)) return;
-    uint64_t base = ref - (uint64_t)(id & 0xffff) * 0x60;
-    for (int i = 0, gap = 0; i < 65536 && gap < 4096 && nkr < KN; i++) {
-        uint64_t r = base + (uint64_t)i * 0x60, a = 0;
-        if (!coop_rd(r + 0x40, &a, 8)) break;
-        char nm[48] = "";
-        if (!a || (a & 7) || !coop_actor_name(a, nm, sizeof nm) || !nm[0]) { gap++; continue; }
-        gap = 0;
-        if (strncmp(nm, "Npc_HiddenKorok", 15)) continue;
-        int32_t st = 0;
-        uint32_t g = 0;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6 || !coop_rd(a + 0x10, &g, 4)) continue;
-        uint64_t h = en_hash_of(a);
-        if (!h) continue;
-        kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, kr[nkr].checked = -2, nkr++;
-    }
+    coop_actors_recent_st(1, scan_one, NULL);
 }
 
 // ---- heard: another game's Korok found ----
