@@ -86,7 +86,7 @@ real bugs before merge, several of them crashes or security holes).
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
-  ([map-markers.md](map-markers.md)). Temples' insides are not covered by the map field yet (being built). Each link
+  ([map-markers.md](map-markers.md)). Temple boss stages and the castle count as maps of their own too. Each link
   carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
   ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
   a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
@@ -172,10 +172,11 @@ Owned by a builder unless marked.
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines.
-- Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
-  story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
-  player whose story is further along than the other's); more than two players; internet play beyond the
-  one lag study.
+- Shrine machinery driven by time (water levels, moving floors; rail platforms parked): parts-builder, from
+  2026-11-25.
+- Quest-made enemies and objects seen from the other game, and a player whose story is further along than the
+  other's: moblin-builder, from 2026-11-25.
+- Not started: more than two players; internet play beyond the one lag study.
 
 ## Enemy message numbers
 
