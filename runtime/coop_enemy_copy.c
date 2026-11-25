@@ -2417,9 +2417,16 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
 // its parent's (its update dependency, research enemy/moves Talus-arms.md section 4). A first try took a wake as
 // the first calc after a gap of more than 4 frames, which a part calced less often (a throttled far actor, a slow frame,
 // a game in its menu while the frame number runs on) would have read at every call and never slept (the lead's review).
+// Any wake here is given the grace, whatever woke the part (the replayed prepare, part_wake_follow's own wake, or another
+// of this game's): a part read asleep and then awake within PART_WOKE_GRACE frames is not put to sleep in that time.
+// Only a copy's part whose parent is a copy here is stamped: part_wake_follow runs in en_copy_precalc's copy branch, and
+// reads the records of that parent's Shooter alone; a part of another parent is never given the grace.
 // Threads: both run at an actor's calc entry on that actor's own thread (coop_enemy.c coop_enemy_calc, main+0x41bb20):
-// the stamp on the parent's, the test on the part's, which can be two threads at once, so the stamp and its actor are
-// atomics; tried[] below is the part's own cell's, written by its calc alone.
+// the stamp on the parent's, the test on the part's, which can be two threads at once. The stamp is a frame and an actor,
+// two atomics: the writer clears the frame before it writes another actor to the cell, and the reader reads the frame,
+// the actor, then the frame again and takes the stamp only when both frames are the same and not 0, so a cell taken
+// over by another actor is never read with the frame of the one before (the lead's review). tried[] below is the part's
+// own cell's, written by its calc alone.
 #define PART_WOKE_GRACE 60
 static _Atomic uint32_t n_part_grace;
 static _Atomic uint32_t part_asleep_at[4096];
@@ -2433,8 +2440,9 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     uint32_t pb = 0;
     int32_t st = 0;
     if (!coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !coop_enemy_rel_parent(actor, &pa, &pb)) return;
-    uint32_t sa = atomic_load_explicit(&part_asleep_at[cell], memory_order_acquire);
-    if (sa && atomic_load_explicit(&part_asleep_actor[cell], memory_order_relaxed) == actor && fr - sa < PART_WOKE_GRACE) {   // (just woken here: above)
+    uint32_t sa = atomic_load(&part_asleep_at[cell]);   // (the frame, the actor, the frame again: above)
+    uint64_t sw = atomic_load(&part_asleep_actor[cell]);
+    if (sa && atomic_load(&part_asleep_at[cell]) == sa && sw == actor && fr - sa < PART_WOKE_GRACE) {   // (just woken here: above)
         uint32_t k = atomic_fetch_add(&n_part_grace, 1);
         if (k < 20 || !((k + 1) % 200)) rt_log("coop: en: part: the copy %s %llx was read asleep here %u frames ago and is awake while its owner's state says asleep: left awake for now, as that state may be from before its owner's own wake (%u so far)", name, (unsigned long long)actor, fr - sa, k + 1);
         return;
@@ -2508,8 +2516,8 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
             int32_t st = 0;
             int asleep = coop_rd(p + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
             if (asleep) {   // (read asleep this frame: part_sleep_follow's stamp)
-                atomic_store_explicit(&part_asleep_actor[k], p, memory_order_relaxed);
-                atomic_store_explicit(&part_asleep_at[k], fr ? fr : 1, memory_order_release);
+                if (atomic_load(&part_asleep_actor[k]) != p) atomic_store(&part_asleep_at[k], 0), atomic_store(&part_asleep_actor[k], p);
+                atomic_store(&part_asleep_at[k], fr ? fr : 1);   // (seq_cst throughout: the reader's order above holds)
             }
             if (!on) continue;
             if ((pm->show_slp & 0x81) != 0x80 || !asleep) { awake_since[k] = 0; continue; }

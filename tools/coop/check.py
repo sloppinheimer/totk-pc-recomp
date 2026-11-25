@@ -657,11 +657,12 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # sleep follow puts a copy's part to sleep without its death (coop_enemy_copy.c part_sleep_follow). In
             # build/moves-r2 Golem_Fort the four arms asleep in both read 2 to 15 m apart for 60 to 70 s as "pos",
             # "rot", "drawn" and "dead", and 0.3 m apart again once the next prepare woke them (Golem_Fort_D at 89351).
-            # One asleep and one awake is still judged: that is the replayed prepare's wake lost)
+            # Its place, turn, life and death are left out; whether it is drawn is still compared (drawn_cmp below), as
+            # an arm shown in one game and hidden in the other is seen, asleep or not. One asleep and one awake is
+            # judged whole: that is the replayed prepare's wake lost)
             # (a part by its row's "part", or by its name, PARTS: an awake or dying part's row is a whole one, with no "part")
-            if (a.get('part') or b.get('part') or any(pt.match(a.get('n', '')) for _, pt in PARTS)) and a.get('st') in (3, 6) and b.get('st') in (3, 6):
-                PART_ASLEEP[0] += 1
-                continue
+            asleep_both = (bool(a.get('part') or b.get('part') or any(pt.match(a.get('n', '')) for _, pt in PARTS))
+                           and a.get('st') in (3, 6) and b.get('st') in (3, 6))
             compared += 1
             roles = a['r'] + b['r']
             # (an enemy made at run time, "r" key, new ("n") in a game within RT_WAIT_S of its first line there: the spawn
@@ -687,6 +688,24 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             kc = 0 if cop is a else 1
             if roles.count('o') == 1 and roles.count('c') == 1 and any(x <= snap[kc]['t'] <= y for x, y in stood[kc]):
                 in_stand.append((i, s))
+                continue
+            def drawn_cmp(a, b, roles):
+                lka, lkb = own_link
+                near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
+                # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+                # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+                # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+                # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+                # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+                pair = roles.count('o') == 1 and roles.count('c') == 1
+                hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+                vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+                if a['hide'] != b['hide'] or (vis_differs and near_both):
+                    seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            if asleep_both:
+                PART_ASLEEP[0] += 1
+                if all(k in x for x in (a, b) for k in ('hide', 'vis')):
+                    drawn_cmp(a, b, roles)
                 continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
             # (a quadruped's gait, PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
@@ -748,18 +767,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # m of a Link read 1 in both games [guess: it is that game's own draw or LOD state, by its camera; its writer
             # is not read]. Compared at any distance, it gave the fifth and sixth Chuchu runs' "drawn" findings. The
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
-            lka, lkb = own_link
-            near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
-            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
-            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
-            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
-            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
-            pair = roles.count('o') == 1 and roles.count('c') == 1
-            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
-            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
-            if a['hide'] != b['hide'] or (vis_differs and near_both):
-                seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            drawn_cmp(a, b, roles)
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
             # the sync, which runs only what a game runs, carries nothing of it (R30 2, PLAN.md step 3). In the eighth
@@ -4260,7 +4268,7 @@ def main():
         print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
               f"{'/'.join(SNAP_KEYS)})")
     if PART_ASLEEP[0]:
-        print(f"  ({PART_ASLEEP[0]} part rows of a second left out of the place, turn, life and drawn compare: the part asleep in both games)")
+        print(f"  ({PART_ASLEEP[0]} part rows of a second left out of the place, turn, life and death compare, drawn still compared: the part asleep in both games)")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):

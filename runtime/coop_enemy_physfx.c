@@ -108,9 +108,12 @@ static int phx_local(const char *key) {   // (a key each game makes for itself: 
 // Chemical_Electricity against the copies' 0.
 #define PHX_CHEM(f) ((f) >= 0x18d895c && (f) < 0x18d8d9c)
 // And the reaction system's: main+0x2b53610 walks up to three entries of a reaction (two of its own and the request's)
-// and has each emit its asset through main+0x2b53918, whose emit main+0x2b4f2b0 calls its user's virtual with x8 its
-// handle out on its own stack, the call returning to main+0x2b4f2e0, which copies that handle into its record and returns
-// 2 [ghidra]. A Talus's ReactionEffect (a container of contact smoke gated on its contact-speed property, its ELink
+// and has each emit its asset through main+0x2b53918, whose emit main+0x2b4f2b0 calls its user's virtual with its
+// handle out on its own stack as the returned value (x8, sp+8 there), the call returning to main+0x2b4f2e0, which copies
+// that handle into its record and returns 2 [ghidra]. With x30 still main+0x2b4f2e0 here, the virtual came to
+// main+0x340b94 by a branch, not a call: the thunk main+0x342228 does so, moving x8 to x2 and writing the invalid handle
+// there first [ghidra], so x2 here is that handle out [guess: that thunk is this virtual; the other branches to
+// main+0x340b94 are not read]. A Talus's ReactionEffect (a container of contact smoke gated on its contact-speed property, its ELink
 // user's: on no AS slot or property trigger) comes so, at a body press and the ragdoll's landings, and a copy, whose
 // body is posed and not simulated, never made it: build/moves-r2's three Talus runs had the owner A's 4, 5 and 9 and none
 // in the copies' game, and over every moves-* run of the survey this caller made only ReactionEffect and an Octorok's
