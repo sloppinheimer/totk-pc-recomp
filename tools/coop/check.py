@@ -3451,7 +3451,7 @@ CENSUS_OWN = [
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
     mk, rm, links, lost = [], [], [], 0
-    live, by_id = set(), {}
+    live, by_id = {}, {}   # (live: address -> name)
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost
@@ -3467,9 +3467,12 @@ def census_lines(d):
             if k == 'mk':
                 # (one per actor: the game marks one created more than once, at state 3 and again at 4, and records
                 # before 2026-11-24's fix wrote a line each time; a new line for an address counts again only after its rm)
-                if r.get('id') in live:
+                # (keyed by address and name: an address made again under another name is another actor, the old one's rm
+                # not seen. pose-pack's build/phx-b2 Toby: 5 of B's 14 guards' FireFruit at addresses of things made before,
+                # left out, so 5 of A's 14 stood unpaired)
+                if live.get(r.get('id')) == r.get('n'):
                     continue
-                live.add(r.get('id'))
+                live[r.get('id')] = r.get('n')
                 mk.append(r)
                 by_id[r.get('id')] = r
             elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
@@ -3479,7 +3482,8 @@ def census_lines(d):
                     if r.get('by', '').startswith('rel:'):
                         m['by'] = r['by']
             elif k == 'rm':
-                live.discard(r.get('id'))
+                if live.get(r.get('id')) == r.get('n'):
+                    del live[r.get('id')]
                 rm.append(r)
             elif k == 's':
                 links.append((r['t'], r.get('links') or []))
@@ -3612,7 +3616,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                     used[g].add(k), used[o].add(m)
                     by.setdefault(n, [0, 0, 0, None, None, 0, 0])[2] += 1
                     continue
-            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
+            # (by its place as made or its place 10 frames on, whichever is nearer: a pooled or carried thing is made at a
+            # parked place and moved there a frame later, in one game and not the other. pose-pack's build/phx-b1: 4 of
+            # B's 14 guards' FireFruit made at -38.6 131.7 546.6 and at its guard by the line, 4 of A's left unpaired)
+            pd = lambda x, y: min(dist(pl(x), pl(y)), dist(x['p'], y['p']))
+            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and pd(x, r) <= CENSUS_PAIR_M]
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
             if m is not None:
@@ -3622,7 +3630,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             mk_id = r.get('by', '')
             if mk_id.startswith(('rel:', 'near:')):   # (the second pass: the same maker, by its identity in both games)
                 cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('by') == mk_id and
-                        abs(x['t'] - r['t']) <= CENSUS_MAKER_S and dist(pl(x), pl(r)) <= CENSUS_MAKER_M]
+                        abs(x["t"] - r["t"]) <= CENSUS_MAKER_S and pd(x, r) <= CENSUS_MAKER_M]
                 m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
                 if m is not None:
                     used[g].add(k), used[o].add(m)
@@ -3864,6 +3872,15 @@ def uses_judged(args, fail, game_names=('A', 'B')):
             if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
                 continue
             dd.append(r)
+        # (a wake of a name this game shot within the second before is that shot's projectile waking from its pool: the
+        # shot is the use, judged once. Seen by the 3-frame look in one game and missed in the other, it was a use "in
+        # one game only": pose-pack's build/phx-b2, B's PlayerShockWave woken 0.03 s after B's shoot of it, A's shoot
+        # with no wake seen)
+        shots = defaultdict(list)
+        for r in dd:
+            if r.get('shot'):
+                shots[r['n']].append(r['t'])
+        dd = [r for r in dd if r.get('shot') or not any(0 <= r['t'] - t <= 1.0 for t in shots.get(r['n'], ()))]
         W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
@@ -4333,8 +4350,9 @@ def shots_aim(EA, EB, owner, names, fail):
                 continue
             x = min(near, key=lambda y: abs(y['t'] - o['t']))
             pairs += 1
-            da = [o['aim'][k] - o['p'][k] for k in range(3)]
-            db = [x['aim'][k] - x['p'][k] for k in range(3)]
+            # (a sample with no aim point, its shootable's not set, is judged by its place alone: runtime/coop_check.c ev_flush)
+            da = [o['aim'][k] - o['p'][k] for k in range(3)] if o.get('aim') else [0.0] * 3
+            db = [x['aim'][k] - x['p'][k] for k in range(3)] if x.get('aim') else [0.0] * 3
             na, nb = math.sqrt(sum(v * v for v in da)), math.sqrt(sum(v * v for v in db))
             ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
             off = dist(o['p'], x['p'])

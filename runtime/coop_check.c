@@ -415,7 +415,7 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
 void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     char id[24];
-    if (!enemy || !any_ident(enemy, id, sizeof id)) return;
+    if (!enemy || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]) || !any_ident(enemy, id, sizeof id)) return;
     Ev *e = ev_take();
     if (!e) return;
     e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
@@ -616,8 +616,13 @@ static void ev_flush(FILE *f) {
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
         else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
-        else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
-                                         e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
+        else if (e->kind == 'j') {
+            fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f]", e->aid, (int)e->idx, e->shot, e->cls, e->v[0], e->v[1], e->v[2]);
+            // (an aim point not set is nan in its x, the rest 0: pose-pack's build/phx-b2, a Chuchu_Ice's shot wrote
+            // "aim":[nan,0.000,0.000], which no JSON reader takes. Left out then: check.py judges that sample by its place)
+            if (isfinite(e->v[3]) && isfinite(e->v[4]) && isfinite(e->v[5])) fprintf(f, ",\"aim\":[%.3f,%.3f,%.3f]", e->v[3], e->v[4], e->v[5]);
+            fputs("}\n", f);
+        }
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }
