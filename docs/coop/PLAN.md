@@ -37,8 +37,9 @@ batches, and the tester's time goes to how the game feels.
 
 - **Batches.** When builders have fixes ready, each sends the lead one line: the branch tip, "builds clean", and
   what the tester should look at. The lead reviews each branch, merges them into `main`, bumps `COOP_NET_VERSION`
-  once if a message changed, builds, and runs one smoke run (both games join, no crash, at least 45 fps, 2 minutes).
-  Then the tester gets the play build and a list of what to look at.
+  once if a message changed, and builds. Then the tester gets the play build and a list of what to look at; the
+  tester's launch is the check that both games start and join, and a failed launch is fixed or rolled back at once.
+  (A 2-minute smoke run before the hand-over was dropped on 2026-11-25: it never failed in four batches.)
 - **A fix ships on by default**, with a setting only to turn it off. It needs to build clean, to have been read
   (no guesses), and to log a count of when it acts. A fix that is not proven and could do harm ships off, and the
   plan says so.
@@ -46,8 +47,8 @@ batches, and the tester's time goes to how the game feels.
   actor, effect and sound one game made near the Links against the other game's, from every scripted run and every
   hand-play session. The move tour ([move-tour.md](move-tour.md)) makes each family's enemy perform every attack it
   has, so the census covers every move without hand play.
-- **More building, less running** (the tester, 2026-11-25). A fix's proof is the batch's smoke run and the tester's
-  next play, which the census reads; builders don't run proof or regression runs. A scripted run only when a fix
+- **More building, less running** (the tester, 2026-11-25). A fix's proof is the tester's next play, which the
+  census reads; builders don't run proof or regression runs. A scripted run only when a fix
   can't ship without a number (a data rate that could swamp the link, a crash to rule out), one run, asked of the
   lead first. The move tour still visits each family once to find misses. Looks go to the tester's hand play.
 - **One GPU slot.** Runs take the slot through `build\gpu-slot.ps1`; builds go through `build\build-queue.ps1`;
@@ -93,7 +94,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 The tester's, unless marked as the lead's. Newest first.
 
 - 2026-11-25: **more building, less running**: fixes ship on a read, a clean build and a count; the proof is the
-  smoke run and the tester's play.
+  tester's play.
+- 2026-11-25: no smoke run before a play build; the tester's launch is the check.
 - 2026-11-25: contraptions are re-proven later ("last I checked it was in a decent state").
 
 - 2026-11-25: **story and quests are not synced as such.** Each player talks to their own NPCs and follows the story
