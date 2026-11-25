@@ -62,6 +62,9 @@ static int event_now(char *name, int n) {   // this game's playing event: its ki
     return EV_OTHER;
 }
 
+// This game's playing event's name ("" none), for coop_korok.c's count of how long a discovery event waited.
+int coop_story_event_name(char *name, int n) { return event_now(name, n); }
+
 // The owner's side, once a state: the kind for NetState flags bits 17..18. While in an event it also counts the
 // states whose sent clips did not move for a second (every weighted slot's clip and frame as a second before): if
 // the talks' clips do not go through the model's animation player (coop_standin_anim.c coop_anim_pack), this count

@@ -519,3 +519,78 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
   For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
   phases the same, that place is on the platform in both games.
+
+## The discovery event in the other game (2026-11-25, read; counted, not run)
+
+- G's "both" makes the other game's own discovery event (DmF_SY_HideCharaDiscovery) run whenever the solver finds a
+  Korok. **The game waits for a fitting moment itself** [read, the player's AI]:
+  - Player.action.root has an InterruptWaitForEventStart state.
+  - Player.scheduler.reactionpreevent picks the pre-event pose by what the player is doing: Wait, Ride, RideRobot,
+    RideDragon, Manipulate, Swim or Crouch.
+  - So the receiver adds no gate of its own. [estimate: whether a fight or a glide holds the event back is not read;
+    the count below shows it]
+- **Counted** (coop_korok.c): from this game's IsChecked write to the event playing here, read by pose-pack's
+  coop_story.c (`coop_story_event_name`).
+  - Each wait is logged: "discovery event plays here N s after".
+  - One not played within 120 s is logged and counted.
+  - The 30 s line gives the average and the longest wait.
+- **The stand-in through the event:** coop_story.c (pose-pack, in main since net 48) hides a stand-in while its
+  player is in a "Dm*" cutscene, and this event is one. Nothing more is needed here.
+
+## Recall on what another game drives (2026-11-25, read; built, not run)
+
+- **The game** [read]:
+  - Recall's "being rewound" is on the same component the Ultrahand hold uses, [comps+0x480]: its word +0x150, bit 3.
+    QueryActorSpecialPowerIsRewindingByReverseRecorder's execute, main+0x25c33b4, reads it through main+0x1b0ef0c.
+  - Only a game's own Link rewinds in it: a co-op Link's abilities do not run in the viewer's game (coop_game.c).
+  - No clean remote start was found: the Player's own AI runs it (ExecutePlayerReverseRecorder), with its own target
+    pick (main+0x1bd0138).
+- **Before:** a copy of another game's object was put at its owner's place every tick (the object mirror's
+  place_copy), or held at the other game's last report for 5 s (keyed placed objects, props_hold), or kept by its
+  island's owner (a build's part). A Recall on it was pulled back each tick.
+- **Built** (coop_ctn.c coop_rewound_here, coop_hand_has; TOTK_COOP_RECALL=0 off):
+  - "Rewound here" counts as "held here" wherever a hold hands an object over:
+    - the object mirror's take-over of a copy (obj_take_over);
+    - a placed object becoming this game's to send (prop_fn);
+    - the 5 s hold at another game's report, which now also skips a held object, so a grab in those 5 s is no longer
+      pulled back;
+    - the entity sync's held island, and its never-take-from-the-hand guard.
+  - The old owner's game then makes its own actor the copy, as for a grab, and shows the flight back.
+  - Counted per place: `coop: recall: ... rewound by this Link: this game's to move now`.
+  - [estimate] The object's recorded track lives on its actor, which stays across the handover, so the rewind goes on.
+- **Open: an enemy's thrown rock sent back.**
+  - A copy enemy's throw makes the caster's game's own projectile (the shot sync replays it), so the caster can
+    already Recall it there.
+  - Its hit on the copy enemy reaches the owner through the hit sync.
+  - In the owner's game its own rock flies on toward the caster's stand-in: the two games show different rocks.
+  - Left by the lead's call (2026-11-25); the next item if the tester notices it.
+
+## One fight, not one story: boss phase flags (2026-11-25, read; built, not run)
+
+- **The tester's rule:** the story is each player's own, but a fight two players are in together is one fight.
+- **What a phase is** [read: the 1.4.3 Banc placements' Presence, the logic modules]:
+  - A bool world flag that gates the arena's placements: walls, areas, the next wave, the rematch bosses, and the next
+    phase's EventRequestActor (Dm_GA_0030, 0032, 0028, MainChallenge_BeforeVSGanon in the finale).
+  - The finale's waves are set by Set_Ganondorf_ArmyBattle_*: TriggerGameDataSetBoolTrue on an AND over the wave's
+    enemies, under the MainChallenge step DefeatMonsterArmy. So a wave follows its enemies' deaths, which the enemy sync
+    carries, and both games mostly set it themselves within moments. The EventRequestActor appears with the flag and
+    asks for its event, so the phase's cutscene follows in each game.
+- **The flags** (coop_gamedata.c boss_names, 31): the plain flags among the arenas' Presence flags.
+  - Arenas: the finale (MinusField E-4), the Wind and Fire temples' bosses, the Fire and Water mid-bosses, the Spirit
+    boss, the three maze bosses, and the Korok forest's colosseum.
+  - The "_Exp" flags are expressions of story flags, never set, so they are left out.
+- **Built** (coop_gamedata.c "One fight, not one story"; TOTK_COOP_BOSS_FLAGS=0 off):
+  - Shared on its own path, with TOTK_COOP_SHARE_WORLD off too, and with no catch-up.
+  - **Sending:** a game sends a listed flag it sets to true while another player stands in its map (the map field)
+    within 200 m of its Link. Sets are caught from the bool queue at GameDataMgr::calc and from the event-flag setter's
+    hook. Each is sent three times ("BOSS" packets on the HIT channel).
+  - **Taking:** a game takes a flag only while its own Link stands in the sender's map within 200 m of the sender's
+    Link, through the game's own bool queue.
+  - **Counted:** sent, taken, already set, not sent (nobody in this fight), not taken (this Link not in it).
+  - **The cutscene's delay:** "event '...' starts here N s after a phase flag taken from another game / set by this
+    game".
+- **Not done:**
+  - A phase cutscene that the second game would only get from the taken flag: its own EventRequestActor runs its own
+    event, so it plays there too, at most the network's delay later. The count shows any longer wait.
+  - The arena limits are "the same map, within 200 m of each other", not the arena's own outline. The arena outlines
+    are map data, and would have to come from the RomFS at run time, not from the repository.

@@ -147,7 +147,7 @@ static void loose_fn(uint64_t a, void *arg) {
     LooseDev *free_row = NULL;
     coop_actor_name(a, nm, sizeof nm);
     if (strncmp(nm, "SpObj_", 6) || strstr(nm, "Capsule") || !ctn_alive(a) || coop_ent_is(a) || coop_is_copy(a) || coop_actor_placed(a)) return;
-    if (coop_held_here(a)) return;   // (what this Link holds with Ultrahand is never taken from its hand)
+    if (coop_hand_has(a, -1)) return;   // (what this Link holds with Ultrahand, or rewinds with Recall, is never taken from it)
     uint32_t gen = ctn_gen_of(a);
     for (int i = 0; i < 96; i++) {
         if (loose_dev[i].actor == a && loose_dev[i].gen == gen) { loose_dev[i].seen = 1; return; }

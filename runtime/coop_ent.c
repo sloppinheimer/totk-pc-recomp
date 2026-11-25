@@ -262,14 +262,14 @@ int ent_this_link_rides(const Ent *e) { return ride_root >= 0 && uf_find(ent_i(e
 static void link_read(void) {
     link_actor_now = coop_player_actor();
     held_actor = 0, held_root = ride_root = -1;
-    if (held_hint && coop_held_here(held_hint)) held_actor = held_hint; else held_hint = 0;
+    if (held_hint && coop_hand_has(held_hint, RECALL_SITE_ENT)) held_actor = held_hint; else held_hint = 0;   // (held, or rewound with Recall)
     // (the grab hook's hint is one way to it; four times a second every entity here is asked too, so that a hold is
     // found whatever the hook saw)
     static int64_t scan_ms;
     if (!held_actor && link_actor_now && ent_ms() - scan_ms > 250) {
         scan_ms = ent_ms();
         for (int i = 0; i < ENT_N && !held_actor; i++)
-            if (ents[i].used && ents[i].actor && coop_held_here(ents[i].actor)) held_actor = held_hint = ents[i].actor;
+            if (ents[i].used && ents[i].actor && coop_hand_has(ents[i].actor, RECALL_SITE_ENT)) held_actor = held_hint = ents[i].actor;
     }
     Ent *h = held_actor ? ent_by_actor(held_actor) : NULL;
     if (h) held_root = (int16_t)uf_find(ent_i(h));
