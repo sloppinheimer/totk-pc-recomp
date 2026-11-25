@@ -202,8 +202,9 @@ Owned by a builder unless marked.
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
 114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
-117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; merged), 121 (the owner's Construct death-piece event, OneShotRRCRqeustAddEntityDynamicBody; moblin-builder, on its
-branch). The next free number is 122. Every number is in `ENM_ALL`
+117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; merged), 121 (ENM_DYNBODY, the owner's Construct death-piece event, OneShotRRCRqeustAddEntityDynamicBody; merged
+), 122 (ENM_ASBACK, the owner's AS slot frame stepping back under the same name; moblin-builder, on its branch).
+The next free number is 123. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.
