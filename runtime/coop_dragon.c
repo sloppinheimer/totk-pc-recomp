@@ -268,7 +268,8 @@ static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok, int fo
         if (!ok[id]) { d->peer_bind_have[id] = 0; continue; }
         const MDragon *m = &got[id];
         if (d->seen_have[id] && m->drops != d->seen_drops[id] && m->hold_min) {   // another game dropped one: hold this game's next off as long
-            atomic_store(&d->want_hold, m->hold_min), atomic_fetch_add(&d->want_hold_sn, 1);
+            // (at most a day: a hold is no longer than the param's interval, and a number from a packet holds nothing longer)
+            atomic_store(&d->want_hold, m->hold_min > 1440 ? 1440u : m->hold_min), atomic_fetch_add(&d->want_hold_sn, 1);
             atomic_store(&peer_drop_frame, frame ? frame : 1);
             atomic_fetch_add(&n_part_held, 1);
         }
@@ -351,8 +352,9 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
             if (!(rm >> k & 1)) continue;
             uint64_t s = slots + (uint64_t)k * 0x18, o = coop_rd_ptr(s + 8);
             if (o && (made >> k & 1)) {   // (its item let go as the module lets them all go out of range)
-                uint64_t vt = coop_rd_ptr(o);
-                if (vt && !(coop_guest_call(c, coop_rd_ptr(vt + 0x38), o, 0, 0, 0) & 1)) coop_guest_call(c, coop_rd_ptr(vt + 0x68), o, 0, 0, 0);
+                uint64_t vt = coop_rd_ptr(o), f_gone = vt ? coop_rd_ptr(vt + 0x38) : 0, f_go = vt ? coop_rd_ptr(vt + 0x68) : 0;
+                if (!f_gone || !f_go) continue;   // (not the holder's object: left alone)
+                if (!(coop_guest_call(c, f_gone, o, 0, 0, 0) & 1)) coop_guest_call(c, f_go, o, 0, 0, 0);
                 uint64_t z = 0;
                 memcpy((void *)(uintptr_t)(s + 8), &z, 8);
             }
