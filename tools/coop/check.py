@@ -3635,6 +3635,10 @@ FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts diffe
 def fx_count_ok(a, b):
     """the owner's count of an effect key against its copy's: the same, give or take what the run's ends and the time
     window leave over (the lead, 2026-11-24: more than about 10 % and 2 apart is a finding)"""
+    if a > 0 and b == 0:
+        # (a key the owner made and the copy's game never: an attack done once or twice in a run, a grab, a throw, a
+        # special, is exactly what the tolerance hid; always a finding. The lead, 2026-11-25)
+        return False
     d = abs(a - b)
     return d <= FX_TOL_N or d <= FX_TOL_FRAC * max(a, b)
 
@@ -4467,6 +4471,7 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+    steps_judged(args, EA, EB, ser, names, fail)   # (a move tour's each performed step: its effects and voices on its copy)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
@@ -4575,6 +4580,115 @@ HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+
 SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
 SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+
+
+# ---- The move tour, step by step (the lead, 2026-11-25): each performed step's effects and voices on its copy.
+# The count compare above judges a whole run; in a move tour a move is done once, so a key a step made once or twice
+# on its owner and never on its copy hid inside the count tolerance. A tour run's logs say each step: "test: moves:
+# step N of M: verb V ...", "<enemy> <actor>: step N started", "step N of M (verb V on slot S) ends: performed ..."
+# (coop_enemy_act.c's tour). Those lines carry no time: each is stamped with the last "en: pos:" line of an enemy that
+# game runs before it (POS_OWN, the PC clock), so a step's window starts at most a frame early. The game that
+# performed it ran the enemy; its actor is named by the "en: clip: <id> <actor>" lines. For each performed step, every
+# effect and voice key (made by any path, "y" and "t") its owner's game made on that enemy from the step's start to
+# its end (the next step's start: the move plays on past its 0.5 s hold) is looked for on the copy in the other game from TOUR_PRE_S before the start to TOUR_LAG_S after the end
+# (the pose stream's delay, about 0.1 s, and a trigger late in a clip); footsteps and the like (census_common) are
+# left out. A step whose copy the other game did not show (no frame row of it in the window) is not judged. Hand play
+# has no such lines and keeps the count compare alone.
+TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+): (.*)$')
+TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
+TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of \d+ \((.*?)\) ends: (.*)$')
+CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
+TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the tour puts a step every 5 s)
+
+
+def tour_steps(lines):
+    """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
+    last, steps, cur, actor_id, ons, what = None, [], {}, {}, [], '?'
+    for l in lines:
+        m = POS_OWN.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = TOUR_STEP_ON.search(l)
+        if m and last is not None:
+            ons.append(last)
+        m = CLIP_ACTOR.search(l)
+        if m:
+            actor_id.setdefault(m.group(2), m.group(1))
+            continue
+        if 'test: moves:' not in l:
+            continue
+        m = TOUR_STEP_ON.search(l)
+        if m:
+            what = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3))
+        m = TOUR_STARTED.search(l)
+        if m and last is not None:
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': last, 'what': what}
+            cur[s['n']] = s
+            steps.append(s)
+            continue
+        m = TOUR_ENDS.search(l)
+        if m:   # (a tour from 2026-11-25 on says how each step ended; an older one only that it started)
+            s = cur.pop(int(m.group(1)), None)
+            if s:
+                s['what'] = m.group(2)
+                if not m.group(3).startswith('performed'):
+                    steps.remove(s)
+    for s in steps:
+        s['id'] = actor_id.get(s['actor'])
+        # (the move plays out past its hold, which ends 0.5 s in: the window runs to the next step's start, at most
+        # TOUR_STEP_MAX_S, so an attack's later voices and effects are its own step's)
+        nxt = next((t for t in ons if t > s['t1']), None)
+        s['t1'] = min(nxt if nxt is not None else s['t1'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
+    return steps
+
+
+def steps_judged(args, EA, EB, ser, names, fail):
+    lines = [log_lines(d) for d in args[:2]]
+    if not any('test: moves: step' in l for L in lines for l in L):
+        return
+    E = [EA, EB]
+    verb_name = {}
+    mv = os.path.join(os.path.dirname(os.path.abspath(args[0])), 'moves.txt')
+    if os.path.exists(mv):
+        with open(mv, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                p = l.split()
+                if len(p) >= 2 and p[0].isdigit():
+                    verb_name.setdefault(p[0], p[1])
+    print("The move tour, step by step (each performed step's effects and voices, its owner's against its copy's game):")
+    shown_n = miss_n = unj = 0
+    for g in (0, 1):
+        o = 1 - g
+        for s in tour_steps(lines[g]):
+            vm = re.search(r'verb (\d+)', s['what'])
+            label = f"step {s['n']} ({s['what']}" + (f", {verb_name[vm.group(1)]}" if vm and vm.group(1) in verb_name else '') + ')'
+            if not s['id']:
+                print(f"  {label} in {'AB'[g]} on {s['name']} {s['actor']}: not judged (no clip line names its enemy)")
+                unj += 1
+                continue
+            i = next((k for k in ser[o] if k[1:] == s['id']), None)
+            rows = ser[o].get(i, []) if i else []
+            if not any(s['t0'] <= r[0] <= s['t1'] + TOUR_LAG_S for r in rows):
+                print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
+                unj += 1
+                continue
+            own = sorted({e['key'] for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
+                          and s['t0'] <= e['t'] <= s['t1']})
+            cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
+                  and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
+            missing = [k for k in own if k not in cp]
+            if not own:
+                print(f"  {label} in {'AB'[g]}: its owner made no effect or voice in the step ({s['t1'] - s['t0']:.2f} s)")
+                continue
+            if missing:
+                miss_n += 1
+                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {missing} (of {len(own)}: {own[:10]})")
+                fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} made none of {missing[:8]}")
+            else:
+                shown_n += 1
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)")
+    print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}")
 
 
 def shots_aim(EA, EB, owner, names, fail):
@@ -5011,10 +5125,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for v in fx.values():
                 v[1], v[3], v[4], v[5] = 0, 0, [], []
             places = {}
+            never = defaultdict(list)   # (enemy, owner) -> [keys its owner made that its copy's game never did]
             for (i, ow, k), (n_own, n_cp, t_own, t_cp) in cnt.items():
                 v = fx[(i, ow)]
                 d = n_own - n_cp
                 ok = fx_count_ok(n_own, n_cp)
+                if n_own > 0 and n_cp == 0 and not census_common(k):
+                    never[(i, ow)].append(f'{k} {n_own}')
                 v[1] += n_own if ok else min(n_own, n_cp)
                 v[3] += 0 if ok else max(0, -d)
                 common = kinds == 'yt' and census_common(k)
@@ -5032,6 +5149,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if ts:
                     places[(i, ow, k)] = min(ts)
             FX_PLACES.update(places)
+            for (i, ow), ks in sorted(never.items()):
+                fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): {what[1]} its owner made and the copy's game never did: {', '.join(sorted(ks)[:8])}")
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
             if (miss or ext) and kinds in ('xs', 'yt'):
                 CENSUS_FX.append((i, names.get(i, '?'), ow, 'effects by key' if kinds == 'xs' else 'effects made', list(miss), list(ext)))
