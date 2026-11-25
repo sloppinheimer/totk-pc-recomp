@@ -118,6 +118,10 @@ real bugs before merge, several of them crashes or security holes).
   hook's rt_call without the caller's registers kept, and on a message type sent with no reader.
 - **Trees and shrine machinery** (since net 49). A tree one player cuts falls in every game. Swaying and rotating
   shrine platforms follow the lowest player id in that map. Rail platforms (4, in two shrines) are parked.
+- **Internet play** ([internet-play.md](internet-play.md)). Measured at an 80 and a 150 ms round trip with 1 % loss:
+  60 fps, no blow lost or doubled. Since 401d1cfd8 a lost reliable message no longer holds its stream for a timeout.
+  Open: a Talus both Links stand on changes owner more often over the link than on a LAN (net-builder), and the
+  census at 150 ms is unread.
 
 ## Decisions
 
