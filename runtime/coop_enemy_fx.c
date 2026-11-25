@@ -847,8 +847,8 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float ste
 #define ACTXL_KEY 0x4143544d00000000ull
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
-static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_other;
+static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; uint8_t hold; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
+static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_other, n_act_resync, n_act_held;
 static int actxl_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = !(e && *e == '0'); }
@@ -882,7 +882,10 @@ static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its
     }
     if (act == 0x11c && !coop_rd(o + 0x4c, &act, 4)) return;
     int fresh = act != act_last[cell].act || f < act_last[cell].frame || !act_own[cell].serial;
-    if (!fresh && f > act_last[cell].frame && f - act_last[cell].frame < 8.0f) act_own[cell].step = f - act_last[cell].frame;   // (its own step, one action's)
+    if (!fresh && f > act_last[cell].frame && f - act_last[cell].frame < 8.0f) {   // (its own step, one action's)
+        if (act_own[cell].step <= 0.0f) act_own[cell].sent_at = 0;   // (the first step known: told now, not at the second's resend, as the first word carried none)
+        act_own[cell].step = f - act_last[cell].frame;
+    }
     act_last[cell].act = act, act_last[cell].frame = f;
     if (!fresh) return;
     char an[40] = "";
@@ -1005,6 +1008,17 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         int got = owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
                   q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id) && q.frame <= ACTXL_FRAME_MAX;
         if (got && q.step >= 0.05f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
+        if (got && q.serial == act_copy[cell].serial && act_copy[cell].rec >= 0 && act_copy[cell].action[0] && act_copy[cell].step > 0.0f) {
+            // (the same action told again, once a second: its frame then, plus its steps since this game heard it at
+            // about 60 pre-calcs a second, against the copy's. Behind by more than 3 steps: moved forward to it (the
+            // triggers between come as they are crossed). Ahead: held one pre-calc a look, never moved back, as a frame
+            // lower than the record's last is the action gone back to the trigger pass, which stops its fired events.)
+            uint64_t af = age / 16666667ull;
+            if (af > 120) af = 120;   // (a word kept over 2 s: its frame not run further than that)
+            float want = (float)q.frame + act_copy[cell].step * (float)af, slack = 3.0f * act_copy[cell].step;
+            if (want > act_copy[cell].frame + slack) act_copy[cell].frame = want - act_copy[cell].step, atomic_fetch_add_explicit(&n_act_resync, 1, memory_order_relaxed);
+            else if (act_copy[cell].frame > want + slack) act_copy[cell].hold = 1, atomic_fetch_add_explicit(&n_act_held, 1, memory_order_relaxed);
+        }
         if (got && q.serial != act_copy[cell].serial) {
             q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
             int r = xl_slot_rec(eu, q.slot);
@@ -1036,8 +1050,9 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
                 char nm[48];
                 if (k < 20 || !((k + 1) % 600) || act_say(1, actor))
-                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u, moved %.2f a pre-calc (%u given, %u of them the same action again, ended first)", coop_actor_name(actor, nm, sizeof nm),
-                           (unsigned long long)actor, q.slot, q.action, q.frame, act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f, k + 1, atomic_load(&n_act_reentered));
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u, moved %.2f a pre-calc (%u given, %u of them the same action again, ended first; frames moved up to the owner's %u times, held %u times)", coop_actor_name(actor, nm, sizeof nm),
+                           (unsigned long long)actor, q.slot, q.action, q.frame, act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f, k + 1, atomic_load(&n_act_reentered),
+                           atomic_load(&n_act_resync), atomic_load(&n_act_held));
                 return;
             }
             if (act_say(2, actor)) {
@@ -1071,7 +1086,8 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 rt_log("coop: en: fx: the copy %s %llx: its Act record (%s) read frame %d (last %d) where this game wrote %d: another writer (%u so far)", coop_actor_name(actor, nm, sizeof nm),
                        (unsigned long long)actor, act_copy[cell].action, cur, prev, act_copy[cell].wrote, k + 1);
         }
-        act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
+        if (act_copy[cell].hold) act_copy[cell].hold = 0;   // (ahead of its owner: this pre-calc's step left out)
+        else act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
         act_copy[cell].wrote = (int32_t)act_copy[cell].frame;
         coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)act_copy[cell].wrote, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
     }
