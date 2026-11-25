@@ -2160,6 +2160,23 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     static uint32_t tried[4096];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
+    {   // A Stal's head or a Stalnox's eye follows its body's statement alone (stal_head_follow): while the body here is a
+        // copy whose owner shows the head off, the head is left awake, whatever its own entry's owner states. The two
+        // rules fought when the head's entry was run by the game that did not run its body: stal_head_follow woke the
+        // copy head, this put it back to sleep a frame later because the other game's head slept, 64 wakes of one head in
+        // game B (build/moves-b10-Bokoblin_Bone_D, the Stal and its horse changing owner 159 and 148 times).
+        uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+        char kn[32] = "";
+        uint64_t body = coop_enemy_rel_holder_parent(actor, kn, sizeof kn);
+        EnCell *bm = body && (!strcmp(kn, "BoneHead") || !strcmp(kn, "Eye")) ? en_cell_of(body) : NULL;
+        if (bm && atomic_load(&bm->state) == EM_COPY && (bm->show_mat & 0x81) == 0x80) {
+            static _Atomic uint32_t n_left;
+            uint32_t nl = atomic_fetch_add(&n_left, 1);
+            if (nl < 10 || !((nl + 1) % 100)) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps, but its body %llx shows its %s off: left awake (%u so far)", name, (unsigned long long)actor, (unsigned long long)body, kn, nl + 1);
+            *t = fr;
+            return;
+        }
+    }
     *t = fr;
     int coop_enemy_rel_reserve(uint64_t child);   // coop_enemy_rel.c
     int why = coop_enemy_rel_reserve(actor) ? 5 : 0;
