@@ -318,9 +318,10 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($PutB) { "B=$PutB" }) 2>&1 | ForEach-Object { "$_" })
+            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($PutB) { "B=$PutB" }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
+            if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
             if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }
             "  pre-check: $pcLine"
             $actor = ($pcPfx -split ' ')[3]
@@ -335,7 +336,9 @@ foreach ($x in $todo) {
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
-            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 20)
+            # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
+            # after the run's, build/moves-b8-*)
+            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
         }
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($PutA) { $PutA } else { $x.a }), '-PutB', $(if ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
