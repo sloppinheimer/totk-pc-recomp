@@ -969,6 +969,7 @@ static uint32_t mv_verb[MOVES_N], mv_slot[MOVES_N], mv_count[MOVES_N];
 static uint8_t mv_seq[MOVES_N];
 static int mv_n;
 static _Atomic int mv_step = -1, mv_took, mv_started;
+static _Atomic uint32_t tv_kept, tv_reasked;   // (a hold's later requests: the verb kept without the force; asked again, the verb dropped)
 static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char *prefix) {
     const char *v = cfg_get("TOTK_COOP_TEST_MOVES");
     char list[1024] = "";
@@ -1010,7 +1011,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     if (k >= mv_n) {
         int was = atomic_exchange(&mv_step, mv_n);
         if (was != mv_n && was >= 0)
-            rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each)", atomic_load(&mv_took), mv_n, atomic_load(&mv_started));
+            rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
         return mv_n;
     }
     if (atomic_exchange(&mv_step, k) != k) {
@@ -1263,7 +1264,23 @@ void en_test_verb_req(Cpu *c) {
         float lp[3];
         if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12)) memcpy(rq, lp, 12);
     }
-    if (first || tvb) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);
+    // (a hold's later requests are asked with the force only when the slot no longer runs the verb with its action
+    // started (+0x4c, +0x7c bit 0, as moves_answer reads it): the force on every request re-entered the action each
+    // frame, and its enter's own effects with it: the Yiga rider put its bow away and drew it 240 times in its 2 s hold
+    // in survey-builder's build/moves-b13-Assassin_Rider, which the census then read as the enemy's. Without the force
+    // the request still names the verb, so the game's own choice does not take the slot. TOTK_COOP_TEST_MOVES_REFORCE=1:
+    // the force on every request of the hold, as before.)
+    int force = first;
+    if (!first && tvb) {
+        static int every = -1;
+        if (every < 0) { const char *e = cfg_get("TOTK_COOP_TEST_MOVES_REFORCE"); every = e && *e == '1'; }
+        uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
+        uint32_t hv = 0, hf = 0;
+        int holds = sl && coop_rd(sl + 0x4c, &hv, 4) && coop_rd(sl + 0x7c, &hf, 4) && hv == tvv && (hf & 1);
+        force = every || !holds;
+        atomic_fetch_add(holds ? &tv_kept : &tv_reasked, 1);
+    }
+    if (force) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);
     if (first) {
         c->x[2] |= 1;
         atomic_store(&tv[k].first, 0);
