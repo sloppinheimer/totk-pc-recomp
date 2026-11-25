@@ -95,7 +95,7 @@ param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][st
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
       [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
       [string]$ADir = 'build\v143', [string]$Tag = '', [int]$Port = 41900, [int]$Row = 0,
-      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512', [string]$StopWhen = '', [int]$StopGrace = 3)
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512', [string]$StopWhen = '', [int]$StopGrace = 3, [switch]$NoEarthwake)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -197,6 +197,9 @@ $cases = @(
     @{n = "B's pause: B offers its enemies as its world stands, A takes them"; pause = 'B'; want = @("B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')},
     @{n = "A's pause: A offers its enemies as its world stands, B takes them"; pause = 'A'; want = @("A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')}
 )
+# (-NoEarthwake: scripts that cast none, the move tour's survey_a_moves.txt and survey_b_moves.txt; their two cases
+# were each listed "broken off" in every row otherwise)
+if ($NoEarthwake) { $cases = @($cases | Where-Object { -not $_.burst }) }
 # (a pause: the first "this Link is paused" after that game's scripted PLUS, and how many enemies the game ran then,
 # from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
 # (nth: B pauses twice, at its 27 s and again at its 64 s after taking A's enemies at A's pause, so one of the two has

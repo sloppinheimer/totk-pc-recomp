@@ -381,6 +381,7 @@ foreach ($x in $todo) {
                    '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
         if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
         if ($stopWhen) { $args6 += @('-StopWhen', $stopWhen, '-StopGrace', "$stopGrace") }
+        if ($ScriptA -like '*_moves.txt' -and $ScriptB -like '*_moves.txt') { $args6 += '-NoEarthwake' }   # (no cast, so no case of it)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
         # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)
