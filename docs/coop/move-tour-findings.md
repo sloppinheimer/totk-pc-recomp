@@ -45,7 +45,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Lizalfos (b2) | ElectricalFruit 32 A / 4 B unpaired | net, not fixed: one fruit per arrow pairs (73 paired; 88 of 89 arrows carried their fruit on both). The extras are one burst: about 55 made and gone in 2 s in A, the owner, right after the Guard Lizalfos's shock arrow at 15640.3 s, against 6 in B [guess: the fruit bursting where the arrow landed, which differs per game; not read]. b2 ran before EU_STALE and the arrow fixes; the fruit archer is in the tester's hand play (the lead, 2026-11-24) |
 | Treant | ThunderRodLv1Thunder made 24 in B only (a Wizzrobe Senior near) | net: likely covered by the copy-shot refusal (the Wizzrobe's rod pool, as above); not rerun |
 | Wizzrobe_S | ExpandThunderRodBallElectricWaterField 5 in A only | net: covered with the thunder in part: in build/moves-net4 (with the refusal) 6 paired, 1 made in A only and 1 woken in B only remain; not read further |
-| LikeLike_S | LightningStrike 2 in B only (sky) | cov2 (routed) |
+| LikeLike_S | LightningStrike 2 in B only (sky) | cov2: **fixed before the rejudge** (2026-11-25, read). The strikes are the element sync's: 12 pair at the same spots in both games. The 2 are an echo: B's own strike near the Like Like (31322.1 s, 31332.6 s) was shown in A by the element sync, A's object mirror sent that shown strike as A's make ("I made LightningStrike"), and B made a copy beside its own. 6cf96d141 (on main, after this tour) has the mirror skip a shown strike (coop_elem.c coop_elem_shown_strike, coop_players.c prop_fn). Not rerun |
 | Gloom | MiasmaTentacle 10 in A only; EnemyShockWave and PhantomGanon_Miasma_Sphere 2 in A only | moblin (routed) |
 | Gloom-hands | MiasmaTentacle 5/5, ShockWave 1/1, Miasma_Sphere 1/1 unpaired; Item_Material_11 3 in A only | moblin |
 | Giant_Bone | a Rib made 1 in B only | parts: **fixed, built, not rerun**: the same cause and fix as the woken Rib above (b58a53d39) |
@@ -64,27 +64,37 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Zonau_BlockMaster_D (b17) | the Flux Construct's blocks (Zonau_BlockMaster_Block_Middle) 5 made in B only (52 paired) | parts |
 | Zonau_BlockMaster_S (b17) | its blocks (Block_Senior) 26 made in A only (56 paired) | parts |
 
-## Effects and voices one game only, or counts apart (all cov2 first: the count recheck)
-| family | finding | owner after |
+## Effects and voices one game only, or counts apart (rejudged by count, coverage2, 2026-11-25)
+
+Every run below rejudged with main's check.py (it now compares an enemy's effects by count per key over the run, owner
+against copy, and leaves out a copy's first second). All the tours ran before the Act carry (ENM_ACTXL 112, which gives
+a copy's XLink users its owner's AI action, the Act slot) and the copy-shot refusal. An effect only the owner makes is
+what a copy's Act slot would start, so each "still" row is a miss on the tour's exe, and whether ACTXL covers it is for
+the next tour. Not read here: which slot each trigger sits on (the Treant's are named below, the rest are not).
+
+| family | finding | rejudged |
 | --- | --- | --- |
-| LikeLike | WaitDrool, Confusion, Spit_Loop, VomitWeapon | moblin (Act slot; no Act carry in the run) |
-| Zombie, Zombie_D | Gibdo GillMove, Vo_WalkShrinking, BoneVibration; Vo_Attack 3-5 more in A | moblin |
-| Zombie_Boss | Moth Gibdo Flap 8-9 and Vo_HoveringWander owner only | moblin |
-| Horablin | Dig, GrabAndShoot_AttackThrowCreep_Start, Vo_Roof_GrabRock; the Dark's anger voices | moblin |
-| Treant | Evermean BasicAttack, Move_Water, Leaves/Wood | moblin (routed: waits for cov2) |
-| Wizzrobe | Hand, Doron, Summon, Warp | moblin |
-| Golem_Fort (fort3) | Talus Unite, RepairPullOut, ReactionEffect, Rub, Debris; arms' Death_Disappear in A only | moblin / parts |
-| Golem_D, Golem_Fort_D | arm Death_Disappear 18 / 4 more in A, MiasmaAura 9 more; Wood_Creak 30 more in B | parts |
-| Bokoblin_Bone_D | Stal horses' ReinBridle and SpursWeak 100s more in one game; StalBokoblin roar 16-191 more | animal (horse), moblin (roar). **Horses: built, a34829098 (on main)**: the copies' slot 0 was empty under their owners' Move_Ridden (b10's anim findings), the fault of the quadruped driver test, now on by default (TOTK_COOP_AN_DRIVER=0 off); that the rein and spur effects ride that clip is inferred, so the effect counts are for the next tour to confirm |
-| Zonau_Robot, Zonau_Robot_D | construct Sensor, SearchFanLaserStart 90 more in A, Run 5-94 more, Mvmt_Rattle | moblin |
-| Zonau_Golem | Sensor 6-7 more in A | moblin |
-| Gloom-hands | tentacles' MiasmaGround 5-7 and Bone_Mvmt 4-5 more in B; the swarm's Vo_Attack_L 6 more in B | moblin |
-| Assassin_Rider | the rider's Vo_Damage_S 48 more in A | moblin |
-| Keese, Keese_D | Keese Flap 48/25 apart, VoFlyWait 3 | moblin |
-| Lynel_D | Vo_Roar_Move 9 more in A | moblin |
-| Giant_Bone_Night | the Stalnox bones' Land:Obj 6-7 more in A | pose |
-| Lizalfos (b2) | Vo_Jump, SknSmall/SknBig, Throw, the Guard's PlayPipe, an Aerocuda's flap | moblin |
-| Zonau_BlockMaster_D, _S (b17) | Cube_Attack_Pre 55 and 57 more in A; UFOShot_Block_Stanby 6 and UFO_Shot 4 more in B | moblin |
+| Treant | Evermean BasicAttack, Move_Water, Leaves/Wood | **still, owner only:** on both Evermeans and either owner, BasicAttack (3 to 6 a run) and Move_Water with its sound Water_Move (3 to 9) are made by the owner and never by the copy. Both come from the per-user trigger pass main+0x390670 (BasicAttack from its call at main+0x3916e0, the same call the copy's paired Leaves, Wood and Land come from; Move_Water from main+0x3921f4, a branch gated on the trigger record's +0x1c byte) [read: records and Ghidra]. BasicAttack is the AI action of that name [inferred: an Act-slot trigger, ACTXL's]. Land and the Leaves/Wood extras are gone by count (the extras were likely the copy's game's own Link's blows on it [inferred: not read]) |
+| LikeLike | WaitDrool, Confusion, Spit_Loop, VomitWeapon | **still:** Confusion 4 owner only. The rest are gone by count |
+| Zombie, Zombie_D | Gibdo GillMove, Vo_WalkShrinking, BoneVibration; Vo_Attack 3-5 more in A | **still:** Vo_Attack 3 to 5 owner only on four Gibdos; Vo_Damage 9 owner only (Zombie). GillMove 3 more on a copy (information). The rest are gone |
+| Zombie_Boss | Moth Gibdo Flap 8-9 and Vo_HoveringWander owner only | **not a miss:** Flap is 6 to 8 apart in both directions (owner more and copy more), a rate, not a missing trigger. Vo_HoveringWander is gone |
+| Horablin | Dig, GrabAndShoot_AttackThrowCreep_Start, Vo_Roof_GrabRock; the Dark's anger voices | **still:** the Dark Horriblin's AnglyHitArm_01 6 owner only. The rest are gone (b2's and b3's runs) |
+| Wizzrobe | Hand, Doron, Summon, Warp | **still:** Hand 7 and 15, Doron 5 and 7, owner only under either owner. Summon and Warp are gone |
+| Golem_Fort (fort3) | Talus Unite, RepairPullOut, ReactionEffect, Rub, Debris; arms' Death_Disappear in A only | **still:** ReactionEffect 3 owner only; RubShort 3 more on the copy (information). The rest are gone, and b2's and b3's runs have no row |
+| Golem_D, Golem_Fort_D | arm Death_Disappear 18 / 4 more in A, MiasmaAura 9 more; Wood_Creak 30 more in B | **still, parts:** the arms' Death_Disappear 18 and 4 and MiasmaAura 9 owner only; Wood_Creak 30 more on the copy |
+| Bokoblin_Bone_D | Stal horses' ReinBridle and SpursWeak 100s more in one game; StalBokoblin roar 16-191 more | **still:** the roar 16 owner only (ACTXL measured it, enemy-sync.md 112); the horses as before (animal, built). New by count: the detached heads' Roll and Land 3 to 15 owner only (pose), and one head's MiasmaAura 63 and BlownOff 41 on the copy only |
+| Zonau_Robot, Zonau_Robot_D | construct Sensor, SearchFanLaserStart 90 more in A, Run 5-94 more, Mvmt_Rattle | **still:** Sensor and SearchFanLaserStart 8 to 90, Run 5 to 94 and ZonauPower_S_02 4 to 14 owner only; Mvmt_Rattle 6 and 13 and ZonauStringParticle 3 and 4 on the copy only. b11's run has no row |
+| Zonau_Golem | Sensor 6-7 more in A | **still:** Sensor 6 and 7 owner only |
+| Gloom-hands | tentacles' MiasmaGround 5-7 and Bone_Mvmt 4-5 more in B; the swarm's Vo_Attack_L 6 more in B | **still,** as listed (owner only) |
+| Assassin_Rider | the rider's Vo_Damage_S 48 more in A | **copy more:** the 48 are in the copy's game (B ran the rider), so the copy makes a damage voice its owner does not. Not an owner-only trigger; not read |
+| Keese, Keese_D | Keese Flap 48/25 apart, VoFlyWait 3 | **still:** Flap 48 and 25 owner only (Keese_D, under either owner). VoFlyWait 3 is on the copy (Keese) |
+| Lynel_D | Vo_Roar_Move 9 more in A | **still:** 9 owner only |
+| Giant_Bone_Night | the Stalnox bones' Land:Obj 6-7 more in A | **still, pose:** Land:Obj 6 and 7 owner only on four bones; Vo_Damage_S 5 owner only |
+| Lizalfos (b2) | Vo_Jump, SknSmall/SknBig, Throw, the Guard's PlayPipe, an Aerocuda's flap | **still:** Vo_Damage_S 10 and Vo_Die 3 owner only (Lizalfos_Middle). Chemical_Electricity is 3 and 4 apart in both directions (not a miss). The rest are gone |
+| Zonau_BlockMaster_D, _S (b17) | Cube_Attack_Pre 55 and 57 more in A; UFOShot_Block_Stanby 6 and UFO_Shot 4 more in B | **still:** Cube_Attack_Pre 55 and 57 owner only; the UFO shots 6 and 4 on the copy only |
+| Golem_Little (b2) | (new by count) | RubHigh 5 and 6 on the copy only (information) |
+
+The rejudged reports: coverage2's scratchpad, not kept; rerun `tools/coop/check.py <run>/A <run>/B` on any of them.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
