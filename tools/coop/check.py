@@ -4585,6 +4585,7 @@ def main():
             # while who ran it, at the copy's delay)
             own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
             r['copy_frozen'] = copy_frozen(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
+            r['copy_overrun'] = copy_overrun(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
             if not r.get('frames'):
                 continue
             measured += 1
@@ -5706,6 +5707,51 @@ def copy_frozen(cop, own, lag):
     return out
 
 
+COPY_OVERRUN_STEPS = 3   # a copy's clip past its owner's play's end by more than this many of its frame steps is a finding
+
+
+def copy_overrun(cop, own, lag):
+    """the plays a copy's clip ran past its owner's (the lead's rule of 2026-11-25: a copy showing an action finishing
+    that its owner did not): each play of the owner's (frames of one command, 50 ms apart at most, its clock not falling)
+    that ended, by a new command, a new play of the same one or its clock standing its last COPY_FROZEN_STEPS steps or
+    more, its last clock L; the copy's frames of that command over the play's window moved on by `lag` (and 0.15 s past
+    its end, as the copy shows the end late); a copy clock over L by more than COPY_OVERRUN_STEPS of the play's frame
+    steps (the median of its moving steps) is one. A play cut by the window's end (a hand-over, the record's end) with
+    its clock still moving is not judged, nor frames in either game's stand (the caller's seen_cop): Bokoblin_Middle
+    dfd5a7b4's copy in build/beh-p4-unarmed-bokoblin ran 0.94 past its owner's 16.000 while both worlds stood. cop: the
+    copy's judged frames, own: the owner's while it ran the enemy, both sorted. Returns [(the copy's first frame over,
+    its clock over L, L)]"""
+    out = []
+    k = 0
+    while k < len(own):
+        j = k + 1
+        # (a play ends at a new command, a gap, or its clock falling: a new play of the same command, as an insect's
+        # Wait looping from 50 back to 0)
+        while j < len(own) and own[j][3] == own[k][3] and own[j][0] - own[j - 1][0] <= 0.05 and own[j][4] >= own[j - 1][4] - 1e-3:
+            j += 1
+        play = own[k:j]
+        cmd = own[k][3]
+        nxt_other = j < len(own) and own[j][0] - own[j - 1][0] <= 0.05 and (own[j][3] != cmd or own[j][4] < own[j - 1][4] - 1e-3)
+        held = len(play) > COPY_FROZEN_STEPS and all(abs(play[q][4] - play[q - 1][4]) < 1e-4 for q in range(len(play) - COPY_FROZEN_STEPS, len(play)))
+        mov = sorted(play[q][4] - play[q - 1][4] for q in range(1, len(play)) if play[q][4] - play[q - 1][4] > 1e-4)
+        if cmd != '00000000' and (nxt_other or held) and mov and len(play) > COPY_FROZEN_STEPS:
+            step, last, first = mov[len(mov) // 2], play[-1][4], play[0][4]
+            t0, t1 = play[0][0] + lag, play[-1][0] + lag + 0.15
+            win = [x for x in cop if t0 <= x[0] <= t1 and x[3] == cmd]
+            # (only a copy that was in this play: one of its frames there inside the owner's clock range, and after it a
+            # clock over the end by more than COPY_OVERRUN_STEPS steps. A copy runs on at its pace past its newest state
+            # until the next comes (en_copy_phase0), so at a loop's restart or a command's end it shows one to three frames
+            # more: in build/beh-p4-unarmed-bokoblin and build/beh-p4-spear 0.96 to 1.47 units at 0.5 a frame, insects'
+            # loops and one Bokoblin_Middle play, with every other play within a frame; a copy at 78 against a play of 0 to
+            # 2 never joined it, a skipped or restarted play, which another measure judges)
+            q = next((n for n, x in enumerate(win) if first - 1e-3 <= x[4] <= last + 1e-3), None)
+            over = [x for x in win[q:] if x[4] > last + COPY_OVERRUN_STEPS * step] if q is not None else []
+            if over:
+                out.append((over[0][0], max(x[4] for x in over), last))
+        k = j
+    return out
+
+
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
@@ -5781,6 +5827,13 @@ def report_motion(i, who, r, names, fail):
         t, n, s = max(cf, key=lambda x: x[1])
         fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip stood while its owner's moved, {len(cf)} times, "
                     f"the longest {n} frames ({s:.2f} s) from {t:.2f}")
+    co = r.get('copy_overrun') or []
+    if co:
+        print(f"      the copy's clip ran past its owner's end: {len(co)} plays: "
+              + '; '.join(f'from {t:.2f}, to {m:.3f} against {l:.3f}' for t, m, l in co[:8]) + (' ...' if len(co) > 8 else ''))
+        t, m, l = max(co, key=lambda x: x[1] - x[2])
+        fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip ran past its owner's end in {len(co)} plays, "
+                    f"the most {m - l:.2f} units ({m:.3f} against {l:.3f}) from {t:.2f}")
     print(f"      command same {cs * 100:.0f} % of frames" if cs is not None else '      command: none played',
           f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured',
           f"; {r['stand_left']} copy frames left out (either game stood)" if r.get('stand_left') else '')
