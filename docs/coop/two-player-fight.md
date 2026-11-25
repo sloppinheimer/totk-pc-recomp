@@ -165,8 +165,8 @@ and each refusal at main+0x1866bf4; a Bokoblin whose owner's Link stands 20 m of
   choice made within 3 s of the game's own change is put back. **read** (the rule)
 - **Still needs the hand-over** (R21 5, **guess** unless marked): an idle enemy noticed only by the other player (the
   notice sees only the owner's Link, **read**); the struck flinch and knock-back (the hitter's physics); enemies whose
-  nodes read the local camera or the resident player (bosses, Assassin, Dragon, Octarock, the cave master, **read**
-  R21 2b); force-battle receivers (bit 3), whose graph searches slot 0 from the resident list itself; latency for melee
+  nodes read the local camera or the resident player (listed and sorted in section 11; the resident player's place
+  answered with the choice's there); force-battle receivers (bit 3), whose graph searches slot 0 from the resident list itself; latency for melee
   against a far player; Kohga-like two-actor fights. The "struck" offer and the "no longer runs it" and load offers
   stay as they are.
 - **The take-over itself** is unchanged: B.6's fill of slot 0 at a change of owner is what the owner's hold extends.
@@ -411,3 +411,38 @@ stand-in is not **seen**: the camp script has no ride.
   struck": turned to the other player, turned back to this game's Link, offers held), read by the session table.
 - **Not done:** the knock-back's direction from the stand-in's place (R40's second suspect) is unchanged. Whether
   the turn reads well is for the tester's play.
+
+## 11. Nodes that read this game's Link or camera (coverage2, 2026-11-25, one fix built, not run)
+
+Section 6's last leftover: enemy graph nodes that read the resident player or the local camera instead of slot 0, so
+with two targets they still act on this game's Link. Found with the enemy census (research `enemy/tools/census.pkl`:
+node classes per graph reached by each of 221 enemy actors) and sorted by how many map placements the families
+reaching them have (all `Banc/*.bcett.byml`: 8,926 enemy placements; enemies the auto-placement spawns, many Keese,
+Chuchus and Octoroks, are not in that count). **read** (data), unless marked.
+
+| node (graph) | families (placements) | what it does with "the player" | here |
+|---|---|---|---|
+| ExecuteActorFixPlayerLookPos (Lizalfos basicattack, ActorCommon FixPlayerLookPos) | Lizalfos (924), Zonai constructs (539), Hinox, CDungeon | writes the node's LookPosOffset into the actor's own component (+0xe4; NaN at leave): where a Link's look goes on this actor, not a target **read** Ghidra main+0x220c254 | nothing to do |
+| QueryGetResidentPlayerPos (Chuchu.die.impl, Frox interruptdie) | Chuchu (494, and spawned ones), Frox (147) | the death module measures to this game's Link: within 10 m 4, beyond 8, then the elemental burst | **fixed** (below) |
+| QueryPhysicsIsPlayerHitSensor (Golem ExecuteNoHitForAttack) | Golem (337) | by name a type test of a contact | not decoded |
+| ExecuteAPCBowLockOnCameraLookPosOffsetOverride (LikeLike hugehit) | Like Like (203) | the local bow camera's look offset | the camera's own, per game |
+| QueryCameraGetGameCameraWorldPosition (OctarockBase_SpringOutPrepare) | Octorok (190) | the local camera's place, in its spring-out | not decoded; the owner's camera decides |
+| QueryCameraGetCameraWorldDirectionVector (Wizzrobe nocalcskip utility; a Hinox local module) | Wizzrobe (72), Hinox (70) | Hinox: the camera's look against its bone-to-slot-0 line (by its shape an "is it aimed at" test) | not decoded; the owner's camera decides |
+| OneShotPerceptionsetSetIsReceiveResidentEmitters (EnemyCommon waitbeforeforcebattle) | 130 actors of 15 families reach it, but the plug IsStartForceBattle is wired in 55 placements in 7 Depths map sections only | at the plug's rise, one sight search with resident emitters: slot 0 = this game's Link; then the brain's verb, where the choice's hold takes over **guess** | rare; left |
+| SelectorMoveToCameraFrontXZ (a Lynel local module) | Lynel (34) | moves toward the front of the local camera from slot 0 | not decoded |
+| QueryZonauBlockMasterCalcShotBaseHeightInCamera, QueryIsNearDungeonBossRitoThornsToPlayer | Flux Construct, the Rito boss | the local camera; the resident player | bosses; left |
+
+No Keese placement wires the force battle, and no Keese graph has another of these nodes; flee from a player goes
+through the enemy's own receiver (QueryPerceptionIsPlayerDiscoveredBySenseType, which a sensed stand-in satisfies).
+
+- **Built** (TOTK_COOP_EN_TWO_PLAYERPOS, on): QueryGetResidentPlayerPos (main+0x2661614) is hooked. For an enemy run
+  here whose choice (or, with none, slot 0) is another player whose stand-in is here, the node's place output is that
+  stand-in's place (actor +0x2b4) and its found bool true; anything else (no enemy the sync knows, a copy, this game's
+  Link chosen) runs the game's own. The query reads ResidentActorMgr's last entry through main+0x1fc9f6c and writes
+  [node+0x20 & ~3] and [node+0x28] through main+0xaecd98 **read** (Ghidra). Counted on the 5 s line ("two: player
+  place": asks by enemies run here, answers with the other player's), read by the session table. A hook-list change
+  regenerates every function.
+- **Not done:** whether the choice still names the killer when the die module runs (two_choose clears a choice when
+  slot 0 names no player; the hook then falls back to slot 0, then to the game's own). The camera rows: each reads the
+  camera of the game that runs the enemy, so only the owner's camera counts; a fix would need the other player's
+  camera sent, and none of them was decoded.

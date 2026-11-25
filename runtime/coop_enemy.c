@@ -613,6 +613,11 @@ static void out_flush(void) {
             uint32_t sv[3] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_back), atomic_load(&en_two_struck_held)};
             if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game's Link that struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1], sv[2]);
             memcpy(last_st, sv, sizeof sv);
+            extern _Atomic uint32_t en_two_ppos_asked, en_two_ppos_other;
+            static uint32_t last_pp[2];
+            uint32_t pv[2] = {atomic_load(&en_two_ppos_asked), atomic_load(&en_two_ppos_other)};
+            if (memcmp(pv, last_pp, sizeof pv)) rt_log("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the other player's (the enemy's choice), in all", pv[0], pv[1]);
+            memcpy(last_pp, pv, sizeof pv);
             static uint32_t last[7];
             uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
             if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
