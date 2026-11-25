@@ -531,6 +531,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_gone_msg(const CoopCtrMsg *m); if (coop_gone_msg(m)) return 1; }   // coop_players.c: the session's destroys, in a burst
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
+    { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
     if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
@@ -784,7 +785,11 @@ static void actxl_send(uint64_t actor, EnCell *m);   // (below, "A copy's Skl an
 static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's RagdollReaction slot")
 static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
 static void asb_take(EnCell *m, uint8_t n[4]);       // (the same: how many step backs its owner told per slot)
-void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m); }   // (en_copy_precalc: the same line for an enemy run here)
+void en_fx_owned(uint64_t actor, EnCell *m) {
+    void en_holdkid_owned(uint64_t actor, EnCell *m);   // coop_enemy_rel.c: its holder children made by its graph, told
+    en_holdkid_owned(actor, m);
+    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m);
+}   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
 // object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
 // ([[AS+0x20] + 0x48 k] + 0x10, main+0x2ad40c) and frame, and gives a changed name to the effect and sound users
@@ -1791,6 +1796,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
+    { void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
     if (!fx_on()) return;
     copy_as_poll(c, actor, m, (cell - 1) & 4095);
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act and RagdollReaction slots, above; the calc's v0 and v1 put back)
