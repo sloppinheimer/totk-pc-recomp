@@ -3525,6 +3525,48 @@ int en_two_adopt_hook(Cpu *c) {
     return 1;
 }
 
+// The resident player's place (two-player-fight.md section 6, "nodes that read the resident player"). The AI query
+// QueryGetResidentPlayerPos (main+0x2661614) takes this game's ResidentActorMgr's last entry (main+0x1fc9f6c), that is
+// this game's Link, and writes its place (actor +0x2b4) to its output [node+0x20 & ~3] and true to its bool [node+0x28,
+// main+0xaecd98] [read: Ghidra 2026-11-25]. Of all enemy graphs it is in two death modules: Chuchu.die.impl (15 Chuchu
+// actors: their elemental burst takes 4 within 10 m of that place, 8 beyond) and the Frox's interruptdie (3 actors)
+// [read: the enemy census, research enemy/tools census.pkl]. With two players an enemy fighting the other player still
+// measured to this game's Link. So for an enemy run here whose choice (or, with none, slot 0) is another player whose
+// stand-in is here, the query answers with that stand-in's place; anything else is the game's own.
+// TOTK_COOP_EN_TWO_PLAYERPOS=0: as before. Counted.
+_Atomic uint32_t en_two_ppos_asked, en_two_ppos_other;
+static int en_two_ppos_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TWO_PLAYERPOS"); v = !(e && *e == '0'); }
+    return v;
+}
+#define FN_NODE_OWNER 0x6bc918     // (an AI node's actor: [[[node+8]+8]+0x1f8])
+#define FN_NODE_SET_BOOL 0xaecd98  // (an AI node's bool output: the call the query makes with node+0x28)
+int en_two_ppos_hook(Cpu *c) {
+    if (!en_two_on() || !en_two_ppos_on()) return 0;
+    uint64_t node = c->x[0], actor = coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_OWNER, node, 0, 0, 0);
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m) return 0;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_FREE || st == EM_COPY || st == EM_NEW) return 0;   // (run here only)
+    atomic_fetch_add(&en_two_ppos_asked, 1);
+    uint8_t who = atomic_load(&m->two_choice);
+    if (!who || who == 0xff || !two_actor(who)) who = brain_who(brain_slot_actor(brain_slot(actor, 0)));
+    if (!who || who == 0xff || who - 1 == coop_net_id()) return 0;   // (no player, or this game's Link: the game's own)
+    uint64_t sa = two_actor(who), out = 0;
+    float p[3], was[3];
+    if (!sa || !coop_rd(node + 0x20, &out, 8) || !(out &= ~3ull) || !coop_rd(out, was, 12) || !coop_rd(sa + COOP_ACTOR_POS, p, 12)) return 0;
+    memcpy((void *)(uintptr_t)out, p, 12);
+    coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_SET_BOOL, node + 0x28, 1, 0, 0);
+    atomic_fetch_add(&en_two_ppos_other, 1);
+    static _Atomic int said;
+    char an[48] = "";
+    if (atomic_fetch_add(&said, 1) < 30)
+        rt_log("coop: en: two: %s %llx asked the resident player's place: answered with player %u's (its choice), not this game's Link's",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1);
+    return 1;
+}
+
 static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     // Nothing is asked of a brain whose graph has not started (B.37). A verb asked with force of an actor made a moment
     // before ran a node of a graph that was not there: the game died in the node's tick (main+0x1920, reading 0x1f),
