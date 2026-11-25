@@ -844,8 +844,8 @@ uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of a
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float step; char slot[8], action[40]; } MActXl;
 #define ACTXL_KEY 0x4143544c00000000ull
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t serial, look; float frame, step; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
-static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered;
+static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
+static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_other;
 static int actxl_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = !(e && *e == '0'); }
@@ -979,7 +979,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         act_copy[cell].actor = actor;
         int first;
         act_copy[cell].nskl = (int8_t)skl_count(eu, su, &first), act_copy[cell].skl_rec = (int8_t)first;
-        act_copy[cell].rec = -1;
+        act_copy[cell].rec = -1, act_copy[cell].wrote = -1;   // (wrote: the frame this game last wrote, -1 none)
     }
     if (act_copy[cell].nskl > 0 && !en_test_skip('K')) {
         _Alignas(16) uint8_t fp[0x90] = {0};   // (our poll: what main+0x2b80194 reads of one, above)
@@ -1027,7 +1027,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 // record named at 0, and the copies named theirs at 1 to 5, the 6-frame look and the wire's delay,
                 // and made about a third of their owners' in build/act-stal and act2-stal. Its effects come that
                 // late, as its other slots' do.)
-                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = (float)q.frame;
+                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = (float)q.frame, act_copy[cell].wrote = (int32_t)q.frame;
                 (void)age;
                 coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, q.frame, (uint64_t)(uint32_t)r);
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
@@ -1045,8 +1045,32 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         }
     }
     if (act_copy[cell].rec >= 0 && act_copy[cell].action[0]) {   // (moved by its owner's step; one a pre-calc before any is heard, as before)
+        // (test: another writer of the record's frame. The trigger pass main+0x390670 takes a frame lower than the
+        // record's last (+0x24 under +0x28) as the action gone back: it stops each fired trigger's event that is not a
+        // loop's and lets the held ones ask again, so a frame written by two hands in turn stops and remakes a held
+        // trigger's event at each pass [read]. build/moves-sp2's Construct copy made its SpinAttack ZonauPower_S_02 (a
+        // held trigger at 54 and 68) at every frame for 4 and 5 s where its owner made 2, while the Lookout's copy in the
+        // same tour made its pairs. Whose write that would be is not read: counted here, the record's frame as found
+        // against the one this game wrote last.)
+        uint64_t us = xl_slot_rec(su, "Act") == act_copy[cell].rec ? su : eu, recp = 0;
+        if (us) {
+            uint32_t bi = 0;
+            coop_rd(us + 0xb0, &bi, 4);
+            uint64_t buf = coop_rd_ptr(us + 0xb8 + 8ull * (bi < 2 ? bi : 0)), recs = buf ? coop_rd_ptr(buf + 0x38) : 0;
+            uint32_t nr = 0;
+            if (recs && coop_rd(buf + 0x30, &nr, 4) && (uint32_t)act_copy[cell].rec < nr) recp = coop_rd_ptr(recs + 8ull * (uint64_t)act_copy[cell].rec);
+        }
+        int32_t cur = 0, prev = 0;
+        if (recp && act_copy[cell].wrote >= 0 && coop_rd(recp + 0x24, &cur, 4) && coop_rd(recp + 0x28, &prev, 4) && cur != act_copy[cell].wrote) {
+            uint32_t k = atomic_fetch_add_explicit(&n_act_other, 1, memory_order_relaxed);
+            char nm[48];
+            if (k < 10 || !((k + 1) % 1000))
+                rt_log("coop: en: fx: the copy %s %llx: its Act record (%s) read frame %d (last %d) where this game wrote %d: another writer (%u so far)", coop_actor_name(actor, nm, sizeof nm),
+                       (unsigned long long)actor, act_copy[cell].action, cur, prev, act_copy[cell].wrote, k + 1);
+        }
         act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)(int)act_copy[cell].frame, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
+        act_copy[cell].wrote = (int32_t)act_copy[cell].frame;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)act_copy[cell].wrote, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
     }
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
