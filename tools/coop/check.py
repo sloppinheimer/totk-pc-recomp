@@ -1334,6 +1334,44 @@ POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll (?:\(or streamed\) )?pose
 POSE_BIG = re.compile(r"coop: en: pose: (\S+)'s skeleton of (\d+) bones is not sent")
 
 
+DYNB_LINE = re.compile(r'coop: en: dynbody: (\S+) [0-9a-f]+ \((run here|copy)\) .*?\(told (\d+), taken (\d+), put on copies (\d+), queue full (\d+), stale (\d+), no ragdoll component (\d+), refused: [^)]* (\d+)\)')
+
+
+def dynbody_judged(args, S, fail):
+    """A death's pieces made dynamic (coop_enemy_pose.c "A death's pieces made dynamic"): a Construct's death module
+    asks its ragdoll component to make its pieces dynamic, with no ragdoll state (it stays 0), so poses_judged never
+    sees such a death. The game that runs the enemy logs "(run here) tells", the copy's game "(copy) given", each line
+    with the game's totals (told, taken, put on copies, and what was dropped). FAIL: a game told pieces of an enemy
+    whose family the other game showed as a copy in its seconds' lines, and the other game put none; and any entry the
+    copy's game refused (an entity not its copy's, a vector out of bounds). Returns the count."""
+    told, put, bad, fams = [0, 0], [0, 0], [0, 0], [set(), set()]
+    for g, d in enumerate(args):
+        for l in log_lines(d):
+            m = DYNB_LINE.search(l)
+            if not m:
+                continue
+            told[g], put[g], bad[g] = max(told[g], int(m.group(3))), max(put[g], int(m.group(5))), max(bad[g], int(m.group(9)))
+            if m.group(2) == 'run here':
+                fams[g].add(m.group(1))
+    if not any(told):
+        return 0
+    n = 0
+    print('Death pieces made dynamic (an owner tells, the copy\'s game puts them on its copy):')
+    for g in (0, 1):
+        if not told[g]:
+            continue
+        shown = {e.get('n') for s in S[1 - g] for e in s.get('a', []) if e.get('r') == 'c'}
+        seen = sorted(f for f in fams[g] if f in shown)
+        print(f'  {"AB"[g]} told {told[g]} ({", ".join(sorted(fams[g]))}); {"AB"[1 - g]} put {put[1 - g]}, refused {bad[1 - g]}')
+        if seen and not put[1 - g]:
+            n += 1
+            fail.append(f'{"AB"[g]} told the death pieces of {", ".join(seen)}, which {"AB"[1 - g]} showed as copies, and {"AB"[1 - g]} put none')
+        if bad[1 - g]:
+            n += 1
+            fail.append(f'{"AB"[1 - g]} refused {bad[1 - g]} death-piece entries (an entity not its copy\'s, or a vector out of bounds)')
+    return n
+
+
 def poses_judged(args, S, names, fail):
     """A ragdoll the other game was shown: while an enemy a game runs is in any ragdoll state (its seconds' line "rag"
     above 0 with role "o"), that game sends its pose and the copy's game puts it (coop_enemy_pose.c, whose lines count
@@ -4440,6 +4478,7 @@ def main():
     clip_idle(args, (SA, SB), stood, names, fail)
     owner_changes(owner, names, fail, [offers_to_of(log_lines(d)) for d in args])
     poses_judged(args, (SA, SB), names, fail)
+    dynbody_judged(args, (SA, SB), fail)
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
