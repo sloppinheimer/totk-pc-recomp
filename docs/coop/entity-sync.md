@@ -300,7 +300,19 @@ shield or arrow (coop_players.c "A fused object").
   - A copy of another player's object is told to its owner as a pick-up (take_note) and no longer placed here.
   - A placed or keyed object is told in OBJS kind 7. Each other game, from within 40 m of the sender, deletes its own of
     that key, or of that name within 2 m of the place.
-  - Not covered: this game's own made object, fused; a fused arrow's material (the arrow code's).
+  - This game's own made object (sent by number) is told by its listing. Every other game deletes the copy of a made
+    object its owner no longer lists, which takes it away the way a pick-up does. A destroy notice by number would set
+    the copy off instead (a fused bomb flower's blast) [read: arrow_copies, copy_set_off].
+    - One that went away was let go by the props report already.
+    - One kept as the attachment is let go then, and is not taken as made again.
+    - Logged as "went away" or "kept as the attachment", which also answers what the Fuse does to its source.
+  - Kind 7 gets at most 30 a second from each sender, with its own budget beside the destroy notices', counted.
+  - The pending fuse is handed from the gear hook (any guest thread) to the players tick under a lock with a sequence
+    number.
+  - Not covered:
+    - a fused arrow's material (the arrow code's);
+    - a made object the Fuse kills with a death: its death hook would tell it as a destroy, which sets the copy off.
+      Whether the Fuse does that is not read.
   - Built, not run.
 
 ## Messages
