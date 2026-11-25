@@ -559,6 +559,10 @@ def travel_loads(S):
     return out
 
 
+SNAP_KEYS = ('p', 'q', 'r', 'st', 'hp', 'ds', 'rag')   # (what compare_snaps reads of each enemy row)
+SHORT_ROWS = [0]   # (row pairs left out of compare_snaps for want of one of those: a part's)
+
+
 def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
     """{(kind, id): [(t, detail)]} of differences that held two paired seconds in a row (or count from one second:
     `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
@@ -633,6 +637,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     seen[('missing', i)].append((s, f"in {'A' if a else 'B'} only, {hdist(x['p'], lk):.0f} m from {'B' if a else 'A'}'s Link"))
                 else:
                     far[i].append(s)
+                continue
+            # (a row without an enemy's whole set, a part's: the Gloom Hands' MiasmaTentacle rows carry id, name, place,
+            # role, state and "part" alone, no rotation or life. Not judged here, counted and said; the check of the parts'
+            # "part" rows judges them. One such row raised KeyError 'q' and sank the whole run's judgement:
+            # pose-pack's build/phx-b5 and the tseq-gloom run)
+            if any(k not in x for x in (a, b) for k in SNAP_KEYS):
+                SHORT_ROWS[0] += 1
                 continue
             compared += 1
             roles = a['r'] + b['r']
@@ -882,7 +893,7 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                     runs.append((fr[a][0], fr[b][0], 'frames'))
                 k = j + 1
             # (beyond 40 m of every Link the record has only the seconds' lines: equal ones a second apart)
-            sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c']
+            sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c' and 'q' in a and 'anim' in a]   # (not a part's row: compare_snaps)
             k = 0
             while k < len(sn):
                 j = k
@@ -4037,6 +4048,9 @@ def main():
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
         [stood_of(d) for d in args], ser)
+    if SHORT_ROWS[0]:
+        print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
+              f"{'/'.join(SNAP_KEYS)})")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
