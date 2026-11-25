@@ -342,6 +342,9 @@ enum {
 // ENM_SEEN (107), latest-only: a copy's game has its copy inside its camera's view, to its owner (coop_enemy_copy.c "Any
 // player's camera").
 #define ENM_SEEN 107
+// ENM_ACTXL (112), latest-only: the AI's Act slot action of an enemy, from its owner to the copies' games, which give it
+// to the copy's XLink users (coop_enemy_fx.c "A copy's Skl and Act slots")
+#define ENM_ACTXL 112
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104

@@ -100,6 +100,7 @@ typedef struct {
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
+    int layer;                         // its owner's map layer, NetState flags bits 15..16 (coop_player_layer)
     float phys_pos[3];                 // puppet mode: where its physics step put it (before placement), for snap
     int since_snap;                    // ticks since its body was last teleported
     float body_pos[3], body_rot[9];    // its physics body's position and rotation (mLastTransform)
@@ -976,6 +977,13 @@ int coop_player_actors(uint64_t *actors, int *net_ids, int max) {
         if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].actor)
             actors[n] = slots[i].actor, net_ids[n] = slots[i].net_id, n++;
     return n;
+}
+// A remote player's map layer as its own minimap last showed it (NetState flags bits 15..16): 0 not known, 1 the surface,
+// 2 the Depths, 3 the sky (coop_markers.c)
+int coop_player_layer(int net_id) {
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].net_id == net_id) return slots[i].layer;
+    return 0;
 }
 int coop_player_positions_ids(float (*out)[3], int *ids, int max) {
     plat_mutex_lock(&pub_lock);
@@ -3677,6 +3685,16 @@ static uint64_t fix_board_of(uint32_t id) {
         if (fixes[f].enemy && fixes[f].fold == fold && (int)(id & 1) < fixes[f].nb) return fixes[f].board[id & 1];
     return 0;
 }
+// A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
+int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip(nm); }
+static void prop_bound_fn(uint64_t a, void *arg) {   // (an item this game's auto placement made, at rest: coop_enemy_loot_bound)
+    char nm[48];
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    coop_actor_name(a, nm, sizeof nm);
+    uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3]);   // coop_world.c
+    prop_fn(a, nm, coop_world_actor_key(a, nm, p), 1, arg);
+}
 static int report_props(uint64_t me, CoopObj *out, int max) {
     void coop_actors_keyed(void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     prop_tick++;
@@ -3684,6 +3702,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     memset(&ps, 0, sizeof ps);
     if (!coop_rd(me + COOP_ACTOR_POS, ps.me, 12)) return 0;
     coop_actors_keyed(prop_fn, &ps);
+    { void coop_enemy_loot_bound(void (*fn)(uint64_t, void *), void *arg); coop_enemy_loot_bound(prop_bound_fn, &ps); }   // (coop_enemy_loot.c: the auto placement's items, at rest too)
     fix_tick();   // (the objects fixed to an enemy, above)
     const float *me_p = ps.me;
     // More at once: a load or a streamed-in area, the world's own. A glider made 6+ at once (its parts): 20. And none
@@ -6971,6 +6990,7 @@ void coop_players_tick(Cpu *c) {
             uint8_t hb = 0;
             if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= 1u << 14;
         }
+        { int coop_markers_my_layer(void); st.flags |= (uint32_t)(coop_markers_my_layer() & 3) << 15; }   // (its map layer: coop_markers.c)
         shield_fuse_tick(me, my_eq);
         audit_tick(c, me, cur, n_objs, &st);
         void coop_check_tick(Cpu *c, uint64_t me);   // coop_check.c: the mismatch checker's record
@@ -7253,6 +7273,7 @@ void coop_players_tick(Cpu *c) {
             if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
             if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
+            if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
         }
         // The actor fused to its shield at its owner's size: a fused material is drawn at full size otherwise.
         if (s->state == LIVE && st.fuse[2][0] && st.shield_fuse_scale[0] > 0) proxy_fuse_scale(s, st.shield_fuse_scale);

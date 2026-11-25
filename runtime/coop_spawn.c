@@ -795,6 +795,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // entry comes back here, and each drop item was noted twice; code review, 2026-11-17)
         static __thread int depth;
         if (!depth) { void coop_enemy_loot_create(Cpu *c); coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
+        if (!depth) { void coop_enemy_roll_create(Cpu *c); coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
         int coop_ent_hook(Cpu *c, uint64_t addr);
         depth++;
         int ran = coop_ent_hook(c, addr);

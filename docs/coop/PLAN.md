@@ -62,6 +62,14 @@ It was replaced by copies that play and never think (2026-11-15) without a side-
 The steps (6.1 onward, each with its gate and pass) are in [plan-steps.md](plan-steps.md): PLAN.md had reached the
 content check's 1024 KiB limit. New notes go into a topic doc under docs/coop/, with one pointer line here.
 
+### The one roll by the member's own radius, and the rolled items announced (2026-11-24; the moblin builder)
+
+Its reading, design, the review of 48cd9d5e4 and the proof pass: [one-roll.md](one-roll.md).
+
+### The map markers by layer (the tester's design, 2026-11-24; the moblin builder)
+
+Its design and readings: [map-markers.md](map-markers.md).
+
 ## Suppressions to convert
 
 The tester's standing rule (2026-11-20): when a copy does something its owner did not, the fix is to send what really
