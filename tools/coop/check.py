@@ -4590,20 +4590,23 @@ SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, r
 # game runs before it (POS_OWN, the PC clock), so a step's window starts at most a frame early. The game that
 # performed it ran the enemy; its actor is named by the "en: clip: <id> <actor>" lines. For each performed step, every
 # effect and voice key (made by any path, "y" and "t") its owner's game made on that enemy from the step's start to
-# its end (the next step's start: the move plays on past its 0.5 s hold) is looked for on the copy in the other game from TOUR_PRE_S before the start to TOUR_LAG_S after the end
-# (the pose stream's delay, about 0.1 s, and a trigger late in a clip); footsteps and the like (census_common) are
+# its own logged end (its "ends" line: in the move tour said as the next step begins, so the move plays on past its
+# 0.5 s hold; in survey's behaviour tour, "step N of 0", a record's or AS command's real end, however long it ran) is
+# looked for on the copy in the other game from TOUR_PRE_S before the start to TOUR_LAG_S after the end (the pose
+# stream's delay, about 0.1 s, and a trigger late in a clip). Only a step with no end line is capped, at
+# TOUR_STEP_MAX_S (an older move tour: to the next step's start); footsteps and the like (census_common) are
 # left out. A step whose copy the other game did not show (no frame row of it in the window) is not judged. Hand play
 # has no such lines and keeps the count compare alone.
 TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+): (.*)$')
 TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
 TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of \d+ \((.*?)\) ends: (.*)$')
 CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
-TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the tour puts a step every 5 s)
+TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step with no end line: the older tour put a step every 5 s)
 
 
 def tour_steps(lines):
     """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
-    last, steps, cur, actor_id, ons, what = None, [], {}, {}, [], '?'
+    last, steps, cur, actor_id, ons, what, of0 = None, [], {}, {}, [], '?', False
     for l in lines:
         m = POS_OWN.search(l)
         if m:
@@ -4620,26 +4623,28 @@ def tour_steps(lines):
             continue
         m = TOUR_STEP_ON.search(l)
         if m:
-            what = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3))
+            what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) == '0'
         m = TOUR_STARTED.search(l)
         if m and last is not None:
-            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': last, 'what': what}
-            cur[s['n']] = s
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}
+            cur.setdefault(s['n'], []).append(s)
             steps.append(s)
             continue
         m = TOUR_ENDS.search(l)
         if m:   # (a tour from 2026-11-25 on says how each step ended; an older one only that it started)
-            s = cur.pop(int(m.group(1)), None)
-            if s:
+            for s in cur.pop(int(m.group(1)), []):
                 s['what'] = m.group(2)
+                s['t1'] = last
                 if not m.group(3).startswith('performed'):
                     steps.remove(s)
     for s in steps:
         s['id'] = actor_id.get(s['actor'])
-        # (the move plays out past its hold, which ends 0.5 s in: the window runs to the next step's start, at most
-        # TOUR_STEP_MAX_S, so an attack's later voices and effects are its own step's)
-        nxt = next((t for t in ons if t > s['t1']), None)
-        s['t1'] = min(nxt if nxt is not None else s['t1'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
+        if s['t1'] is not None and s['t1'] >= s['t0']:
+            continue
+        # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
+        # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
+        nxt = None if s['of0'] else next((t for t in ons if t > s['t0']), None)
+        s['t1'] = min(nxt if nxt is not None else s['t0'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
     return steps
 
 
