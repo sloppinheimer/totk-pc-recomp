@@ -171,6 +171,28 @@ Read in the records and Ghidra; built, self-test passed, not run.
   and the copy's game makes it only if its own element made none of that key within 300 ms; else it waits that long
   and makes it late. Counted on the "made on its copy" line.
 
+## The behaviour proofs' voices (moblin-builder, 2026-11-25; survey's build/beh-p4-spear, beh-p4-unarmed-bokoblin)
+The step judge's misses, read by who makes each key in the owner's game (the emit's caller and the SLink2 triggers).
+The runs predate the AS bridge put-back and the chemical pairing (survey's exe 10c0fab75).
+- **The Moblin's Wait_Blow / Suck roars** (Run, PickUp, Turn): every one fell in a scripted pause of the copy's
+  game ("A's pause: A offers its enemies as its world stands"; the stand-in's "its world paused" line). A paused game's
+  copies run their calc and no AS_update, about 1.75 s, so they show nothing then. Not a sync miss. **The judge** now
+  leaves such spans out (check.py game_pauses: frame records in which three in four copies' AS_update counts and the
+  stand-ins' places held, 0.25 s or longer, spans under 0.5 s apart joined; they match the "world paused" lines, two a
+  game in each record). moves-r4/Moriblin's step 15 Eat, reported as missing, fell in game B's pause too.
+- **v_Attack_l_a of a thrown Bokoblin** (seven throws): it is the XLink slot LiftableState's action Thrown at frame 5,
+  not an AS trigger. The XLink update names that slot from the actor's own Liftable state, and a copy is thrown only in
+  its owner's game, so its slot was never named Thrown. **Fixed** (coop_enemy_fx.c "A copy's LiftableState slot"):
+  on a copy the slot is named by its owner's stated Liftable and counted as the game counts it.
+- **HornAttack and Vo_AttackRotate** (twice): AS[0]/HornAttack at frame 0. Its owner plays HornAttack for 0.02 s
+  between HornAttackStart and HornAttackRise; the copy's AS played it too, but its XLink users were given nothing
+  while the slot waited for its update, and the slot held HornAttackRise when the wait ended. **Fixed** (coop_enemy_fx.c
+  copy_as_make): the first new name a waiting slot held is given at 0 before the one it holds then.
+- **Vo_SmallDamage at a throw's landing** (three times): 0.385 s into the landing clip, from the trigger pass; read as
+  Act/InterruptThrownToOnGround at frame 11 (11 frames at 30 a second), which the Act carry (ENM_ACTXL) gives the copy.
+  Why the copy's did not fire is not read: the copies' Act lines are capped before those throws. Open.
+- AttackNoWeapon in NoWeaponAttack: in a pause, as above.
+
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
   Keese_S, Bokoblin_Archer, Zonau_Robot_Lookout_S, Rito_Underground, Toby_D, Zonau_Robot_S (no ready stand),

@@ -4736,8 +4736,59 @@ def tour_steps(lines):
     return steps
 
 
+TOUR_PAUSE_S = 0.25   # (a copy game's frames with no copy's animation updated, this long: that game paused)
+
+
+def game_pauses(d):
+    """the spans a game showed nothing: frame records in which no copy's animation updated (each copy's AS_update count,
+    the first field of its "ct", the same as in its previous frame), TOUR_PAUSE_S or longer. A game in a menu or a load
+    still writes its frame records; its world does not move (beh-p4-unarmed-bokoblin, game A from 97955.84 for 1.75 s,
+    "its world paused" in its log, every copy's count held)"""
+    # (two copies at least, and the other players' stand-ins, placed each frame from their owners' streams, not moved:
+    # one far copy whose calc the game thins holds its count while that game runs, which read as a pause)
+    path = logf(d, 'check.jsonl')
+    spans, last, start, prev_t, last_sl = [], {}, None, None, None
+    if not os.path.exists(path):
+        return spans
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"f"' not in line or '"ct"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            ct, t, sl = r.get('ct') or {}, r.get('t', 0), r.get('sl')
+            # (a copy in its first frame has no count to hold yet: a hand-over made in the pause turns enemies into copies)
+            # (three in four held: in such a pause a copy's count still moved now and then, A's Juniors in
+            # beh-p4-unarmed-bokoblin, so one copy's count does not end it)
+            nh = sum(last.get(i, v[0]) == v[0] for i, v in ct.items())
+            held = len(ct) >= 2 and 4 * nh >= 3 * len(ct) and (not sl or sl == last_sl)
+            last_sl = sl
+            for i, v in ct.items():
+                last[i] = v[0]
+            if held and start is None:
+                start = prev_t if prev_t is not None else t
+            elif not held and start is not None:
+                if prev_t - start >= TOUR_PAUSE_S:
+                    spans.append((start, prev_t))
+                start = None
+            prev_t = t
+    if start is not None and prev_t - start >= TOUR_PAUSE_S:
+        spans.append((start, prev_t))
+    # (spans under 0.5 s apart are one pause: the hand-over a pause makes turns this game's enemies into copies partway)
+    merged = []
+    for a, b in spans:
+        if merged and a - merged[-1][1] < 0.5:
+            merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return merged
+
+
 def steps_judged(args, EA, EB, ser, names, fail):
     lines = [log_lines(d) for d in args[:2]]
+    pauses = [game_pauses(d) for d in args[:2]]
     if not any('test: moves: step' in l for L in lines for l in L):
         return
     E = [EA, EB]
@@ -4766,8 +4817,16 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
                 unj += 1
                 continue
-            own = sorted({e['key'] for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
-                          and s['t0'] <= e['t'] <= s['t1']})
+            own_ev = [e for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
+                      and s['t0'] <= e['t'] <= s['t1']]
+            # (a key its owner made only while the copy's game was paused is not looked for: that game showed nothing)
+            paused = lambda t: any(a - TOUR_PRE_S <= t <= b + TOUR_LAG_S for a, b in pauses[o])
+            own = sorted({e['key'] for e in own_ev if not paused(e['t'])})
+            in_pause = sorted({e['key'] for e in own_ev} - set(own))
+            if in_pause and not own:
+                print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]} paused while its owner made {in_pause[:8]})")
+                unj += 1
+                continue
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
             missing = [k for k in own if k not in cp]
@@ -4780,7 +4839,7 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} made none of {missing[:8]}")
             else:
                 shown_n += 1
-                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)")
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}")
 
 

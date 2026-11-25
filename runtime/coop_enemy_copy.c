@@ -4733,6 +4733,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x254d10: { int en_rag_hook(Cpu *c); return en_rag_hook(c); }   // coop_enemy_fx.c: a copy's own RagdollReaction naming refused
     case 0x253cb0: { int en_asbridge_hook(Cpu *c); return en_asbridge_hook(c); }   // coop_enemy_fx.c: a copy's own AS bridge's frames put back
     case 0x253998: { int en_actpart_hook(Cpu *c); return en_actpart_hook(c); }   // coop_enemy_fx.c: a copy's own Act naming refused
+    case 0x1b94504: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 1); }   // coop_enemy_fx.c: a copy's LiftableState named by its owner's Liftable
+    case 0x1b945ac: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 0); }   // coop_enemy_fx.c: and its frame
     case 0x24f40d0: { int en_holdkid_hook(Cpu *c, int del); return en_holdkid_hook(c, 0); }   // coop_enemy_rel.c: an owner's holder child made, carried
     case 0x24f30fc: { int en_holdkid_hook(Cpu *c, int del); return en_holdkid_hook(c, 1); }   // coop_enemy_rel.c: and its delete
     case 0x25aafec: case 0x25216a4: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
