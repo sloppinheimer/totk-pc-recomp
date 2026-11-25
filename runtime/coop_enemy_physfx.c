@@ -426,6 +426,8 @@ static void phx_handover(Cpu *c) {
 
 // Phase 0 (coop_enemy_copy.c en_copy_phase0, under en_lock): the users the hook compares; what was queued, then this
 // game's held ones that ended, told; the other games' told ones made or ended on the copies here.
+static uint32_t snd_peak, snd_wait_frames, snd_ends_waited, snd_makes_waited;   // (the send budget's numbers: en_physfx_phase0's line)
+static int snd_budget;
 void en_physfx_phase0(Cpu *c) {
     if (!phx_on()) return;
     phx_cache_tick();
@@ -482,18 +484,9 @@ void en_physfx_phase0(Cpu *c) {
     phx_out_n = w;
     int left_e = phx_end_n, left_m = w;
     plat_mutex_unlock(&phx_lk);
-    // (the send budget's numbers: the most told in a frame, the frames that left some for the next, and the ends and
-    // makes so left, each counted at every frame it waited; a line every 10 s while any changed)
-    static uint32_t peak, wait_frames, ends_waited, makes_waited, said[4];
-    static uint64_t said_ns;
-    if ((uint32_t)n > peak) peak = (uint32_t)n;
-    if (left_e || left_m) wait_frames++, ends_waited += (uint32_t)left_e, makes_waited += (uint32_t)left_m;
-    if (t0 - said_ns >= 10000000000ull && (peak != said[0] || wait_frames != said[1] || ends_waited != said[2] || makes_waited != said[3])) {
-        said_ns = t0, said[0] = peak, said[1] = wait_frames, said[2] = ends_waited, said[3] = makes_waited;
-        rt_log("coop: en: physfx: sends: at most %u told in a frame (budget %d now, %d at most); %u frames left some for the next: ends waiting a frame %u, makes %u (frame-counts); %u makes dropped; a stalled player's makes not sent %u, its ends kept %u (sent later %u, dropped %u); dropped with no player to tell %u",
-               peak, budget, PHX_SEND_MAX, wait_frames, ends_waited, makes_waited, atomic_load(&n_drop_out), atomic_load(&n_peer_skipped),
-               atomic_load(&n_miss_kept), atomic_load(&n_miss_sent), atomic_load(&n_miss_dropped), atomic_load(&n_drop_alone));
-    }
+    if ((uint32_t)n > snd_peak) snd_peak = (uint32_t)n;
+    if (left_e || left_m) snd_wait_frames++, snd_ends_waited += (uint32_t)left_e, snd_makes_waited += (uint32_t)left_m;
+    snd_budget = budget;
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (served[id] && miss[id].n) {   // (its missed ends first, as its room allows past this frame's)
             int k = rooms[id] - PHX_SEND_KEEP - n;
@@ -517,6 +510,21 @@ void en_physfx_phase0(Cpu *c) {
                    s + (uint32_t)n, atomic_load(&n_drop_out), atomic_load(&n_drop_end), atomic_load(&n_untracked), atomic_load(&n_local), atomic_load(&n_chem_kept), atomic_load(&n_hand_asked));
     }
 told:;
+    {   // (the send budget's numbers, a line every 10 s while any changed: the most told in a frame, the frames that left
+        // some for the next and the ends and makes so left (each counted at every frame it waited), and the drops and
+        // keeps of a stalled player's and of a game with no player to tell, which the drain path counts too: the lead's
+        // review of 4c4df6c35)
+        static uint64_t said_ns, said_sig;
+        uint64_t tn = plat_now_ns();
+        uint64_t sig = (uint64_t)snd_peak + snd_wait_frames * 3ull + snd_ends_waited * 5ull + snd_makes_waited * 7ull + atomic_load(&n_drop_out) * 11ull + atomic_load(&n_peer_skipped) * 13ull +
+                       atomic_load(&n_miss_kept) * 17ull + atomic_load(&n_miss_sent) * 19ull + atomic_load(&n_miss_dropped) * 23ull + atomic_load(&n_drop_alone) * 29ull;
+        if (tn - said_ns >= 10000000000ull && sig != said_sig) {
+            said_ns = tn, said_sig = sig;
+            rt_log("coop: en: physfx: sends: at most %u told in a frame (budget %d now, %d at most); %u frames left some for the next: ends waiting a frame %u, makes %u (frame-counts); %u makes dropped; a stalled player's makes not sent %u, its ends kept %u (sent later %u, dropped %u); dropped with no player to tell %u",
+                   snd_peak, snd_budget, PHX_SEND_MAX, snd_wait_frames, snd_ends_waited, snd_makes_waited, atomic_load(&n_drop_out), atomic_load(&n_peer_skipped),
+                   atomic_load(&n_miss_kept), atomic_load(&n_miss_sent), atomic_load(&n_miss_dropped), atomic_load(&n_drop_alone));
+        }
+    }
     uint64_t now = plat_now_ns();
     static uint64_t aged_at;
     if (now - aged_at > 1000000000ull) {   // (once a second: ended ones freed, live old ones taken as loops, and one heard no end for PHX_HELD_MAX_NS, or whose enemy is no longer a copy here, stopped)
