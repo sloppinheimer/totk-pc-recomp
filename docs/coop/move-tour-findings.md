@@ -139,6 +139,32 @@ Read in the records, the XLink data (tour reader: each key's trigger slot) and G
   that steps back mid-clip is held. The cause is in work-log.md, "AS frames that step back". The owner's 10 unpaired
   (7 in Fly_Hover at 117 to 415, 3 in another clip) are not explained.
 
+## The field batch's effects and voices (moblin-builder, 2026-11-25; build/moves-r3)
+
+Bokoblin_D (the new arena) and Bokoblin_Archer (its rows before step 24 only: its enemy died there; its four extras
+fell at 90611 to 90629, step 24 began at 90702). The Gleeok's Tongue rows are the old Depths arena's own and left out.
+Read in the records and Ghidra; built, self-test passed, not run.
+- **HornAttackStart and Vo_HornAttack_Pre_01 again on every Bokoblin copy** (13 and 5 more on Bokoblin_D's two
+  owners' copies, 4 on the Archer's), with PunchVoice (9), v_PreAttack_l_0 (3): all frame-0 triggers of AS[0] actions
+  (HornAttackStart, NoWeaponAttack, JumpAttackStart), all from the copy's trigger pass (0x3916e0), never the owner's.
+  Each fell in the frame the copy named the next action, 1.43 s after its paired naming: the owner's HornAttackStart
+  ran 43 frames into HornAttack, and the copy's game made it again just before naming HornAttack. Its frame-3 and
+  later triggers (pawing, Vo_HornAttack_Pre_02) did not come again, so the record was written the new clip's first
+  frames (0 to 2) under the old action. No owner's step-back word was near (none told between 90169 and 90197), so
+  copy_as_make did not let it through. The writer: the copy's own XLink update runs (its RagdollReaction part was
+  refused 20000 times on B's copies [seen]), and its AS bridge main+0x253cb0 writes each AS[k] record (int) of the
+  slot's frame whenever the slot's command is not new [read], so in the frames copy_as_make waits for a played slot it
+  wrote the new clip's frames under the old name [guess: that this write is the one; the counts below say]. **Fixed**
+  (coop_enemy_fx.c "A copy's own AS bridge"): the bridge runs, and the frames it writes on the records copy_as_make
+  gives are put back, so those have one writer (TOTK_COOP_EN_ASBRIDGE=0 leaves them). The "given its AS slots" line
+  counts the bridge's runs, its frames put back and the records it named, and a read-back: a record's frame found
+  other than the one given last (any other writer).
+- **Chemical_Fire twice on the burning Bokoblin's copy** (3 burns): its owner's carried one (0x340ab8) and its own
+  element's (0x18d823c) about 80 ms later. A copy's chemical emits are not refused, as its element reads their
+  handle (coop_enemy_physfx.c). **Fixed** (coop_enemy_physfx.c "One chemical event"): the owner marks a chemical one,
+  and the copy's game makes it only if its own element made none of that key within 300 ms; else it waits that long
+  and makes it late. Counted on the "made on its copy" line.
+
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
   Keese_S, Bokoblin_Archer, Zonau_Robot_Lookout_S, Rito_Underground, Toby_D, Zonau_Robot_S (no ready stand),

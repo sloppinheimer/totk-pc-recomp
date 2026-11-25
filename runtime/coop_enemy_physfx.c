@@ -188,6 +188,31 @@ static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
 static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused, n_gone_dropped, n_gone_other, n_peer_skipped, n_miss_kept, n_miss_sent, n_miss_dropped, n_drop_alone;
 static __thread int phx_inside;
+// One chemical event (survey's build/moves-r3, Bokoblin_D): a copy's own chemical element is let make its emits (above),
+// and its owner's were carried too, so a burning copy showed Chemical_Fire twice: its owner's carried one about 20 ms
+// after the owner's, and its own element's about 80 ms after that, at each of the three burns [seen: the emits'
+// callers, 0x340ab8 for the carried one and the element's 0x18d823c]. Its element runs its own way and does not always
+// make one: build/moves-b2's copies made none of their owners' 9 Chemical_Electricity. So the owner marks a chemical
+// one it tells (PHX_F_CHEM in the word's pad, 0 from an older build: made at once as before), and the copy's game
+// makes it only when its copy's own element made none of that key and kind within PHX_CHEM_PAIR_NS of it: a carried one
+// that finds such an own one is not made, else it waits that long for one, and is made when none came (late by that
+// much). Each own one pairs one carried one. One whose end came while it waited is made and not held (a one-shot that
+// ends by itself; a loop by its name is dropped, as nothing would end it). Counted on the "made on its copy" line.
+#define PHX_F_CHEM 1
+#define PHX_CHEM_N 64
+#define PHX_CHEM_PAIR_NS 300000000ull
+static struct { Enid id; uint64_t ns; uint8_t kind, used; char key[48]; } chem_own[PHX_CHEM_N];   // (a copy's own chemical emits, under phx_lk)
+static struct { uint64_t from, ns; MPhysFx m; uint8_t used, ended; } chem_wait[PHX_CHEM_N];   // (carried ones waiting for the copy's own; phase 0 only)
+static _Atomic uint32_t n_chem_paired, n_chem_waited, n_chem_late, n_chem_ended, n_chem_full;
+static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now, int hold);   // (below: a told one made on its copy)
+static int chem_own_take(Enid id, uint8_t kind, const char *key, uint64_t since) {   // (an own one of that key at or after since, taken: 1)
+    int hit = 0;
+    plat_mutex_lock(&phx_lk);
+    for (int q = 0; q < PHX_CHEM_N && !hit; q++)
+        if (chem_own[q].used && chem_own[q].ns >= since && chem_own[q].kind == kind && enid_eq(chem_own[q].id, id) && !strcmp(chem_own[q].key, key)) chem_own[q].used = 0, hit = 1;
+    plat_mutex_unlock(&phx_lk);
+    return hit;
+}
 
 // The enemies of the sync with their users, read at phase 0 (phx_cache_tick, under en_lock and phx_lk) for the hook,
 // which compares a user with them unlocked and takes phx_lk only on a match, to read the rest.
@@ -340,7 +365,7 @@ int coop_physfx_emit(Cpu *c) {
         int live = hp > 0x10000 && coop_rd(hp, h, 8) && phx_alive(h);
         plat_mutex_lock(&phx_lk);
         int queued = put(phx_out, &phx_out_n, PHX_OUT, &n_drop_out, id, ev, (uint8_t)kind, 1, key);
-        if (queued) phx_out_ns[phx_out_n - 1] = plat_now_ns();
+        if (queued) phx_out_ns[phx_out_n - 1] = plat_now_ns(), phx_out[phx_out_n - 1].pad[0] = PHX_CHEM(from) ? PHX_F_CHEM : 0;
         if (queued && live) {   // (a live event whose make is queued: kept, to tell its end; none free: counted, the copy's game stops it by age)
             int j = 0;
             while (j < PHX_LIVE && phx_live[j].used) j++;
@@ -359,7 +384,22 @@ int coop_physfx_emit(Cpu *c) {
         if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: the copy of %s %016llx, ridden: its own '%s' not made: its owner's are carried (%u so far)", name, (unsigned long long)id.a, key, q + 1);
         return 1;
     }
-    if (PHX_CHEM(from)) { atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed); return 0; }   // (the element reads its handle: not refused, above)
+    if (PHX_CHEM(from)) {   // (the element reads its handle: not refused, above; kept for its owner's carried one, "One chemical event")
+        atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed);
+        if (!gone_copy) {
+            uint64_t t = plat_now_ns();
+            plat_mutex_lock(&phx_lk);
+            int j = 0;
+            for (int q = 0; q < PHX_CHEM_N; q++) {   // (a free place, else the oldest)
+                if (!chem_own[q].used) { j = q; break; }
+                if (chem_own[q].ns < chem_own[j].ns) j = q;
+            }
+            chem_own[j].used = 1, chem_own[j].id = id, chem_own[j].kind = (uint8_t)kind, chem_own[j].ns = t;
+            snprintf(chem_own[j].key, sizeof chem_own[j].key, "%s", key);
+            plat_mutex_unlock(&phx_lk);
+        }
+        return 0;
+    }
     // (a copy here: its own refused, its owner's carried instead)
     if (gone_copy) {   // (a copy whose entry has just left the table: above)
         if (phx_other_actor(g_actor, g_gen, NULL)) { atomic_fetch_add_explicit(&n_gone_other, 1, memory_order_relaxed); return 0; }   // (another actor in its memory since the frame began: its own)
@@ -568,13 +608,24 @@ told:;
             else if (now - held[j].ns > PHX_LOOP_NS) held[j].loop = 1;
         }
     }
-    static _Alignas(16) char key[48];
+    for (int q = 0; q < PHX_CHEM_N; q++) {   // (carried chemical ones waiting: "One chemical event")
+        if (!chem_wait[q].used) continue;
+        if (chem_own_take(chem_wait[q].m.id, chem_wait[q].m.kind, chem_wait[q].m.key, chem_wait[q].ns - PHX_CHEM_PAIR_NS)) { chem_wait[q].used = 0, atomic_fetch_add_explicit(&n_chem_paired, 1, memory_order_relaxed); continue; }
+        if (now - chem_wait[q].ns <= PHX_CHEM_PAIR_NS) continue;
+        chem_wait[q].used = 0;
+        if (chem_wait[q].ended && strstr(chem_wait[q].m.key, "Loop")) { atomic_fetch_add_explicit(&n_chem_ended, 1, memory_order_relaxed); continue; }
+        atomic_fetch_add_explicit(&n_chem_late, 1, memory_order_relaxed);
+        phx_make(c, chem_wait[q].from, &chem_wait[q].m, now, !chem_wait[q].ended);
+    }
     while (atomic_load(&phx_in_r) != atomic_load(&phx_in_w)) {
         uint32_t r = atomic_load(&phx_in_r);
         uint64_t from = phx_in[r % PHX_IN].from;
         MPhysFx m = phx_in[r % PHX_IN].m;
         atomic_store(&phx_in_r, r + 1);
         if (m.mode == 2) {
+            int w = 0;
+            for (int q = 0; q < PHX_CHEM_N && !w; q++) if (chem_wait[q].used && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev && enid_eq(chem_wait[q].m.id, m.id)) chem_wait[q].ended = 1, w = 1;
+            if (w) continue;   // (its make still waits: made then, not held)
             for (int j = 0; j < PHX_HELD; j++) if (held[j].actor && held[j].from == from && held[j].ev == m.ev && enid_eq(held[j].id, m.id)) {
                 stop(c, j);
                 atomic_fetch_add_explicit(&n_ended, 1, memory_order_relaxed);
@@ -583,9 +634,28 @@ told:;
             continue;
         }
         if (phx_local(m.key)) { atomic_fetch_add_explicit(&n_local, 1, memory_order_relaxed); continue; }   // (the copy makes its own)
+        if (m.pad[0] & PHX_F_CHEM) {   // (a chemical one: made only if the copy's own element makes none, "One chemical event")
+            if (chem_own_take(m.id, m.kind, m.key, now - PHX_CHEM_PAIR_NS)) { atomic_fetch_add_explicit(&n_chem_paired, 1, memory_order_relaxed); continue; }
+            int q = 0;
+            while (q < PHX_CHEM_N && chem_wait[q].used) q++;
+            if (q < PHX_CHEM_N) {
+                chem_wait[q].used = 1, chem_wait[q].ended = 0, chem_wait[q].from = from, chem_wait[q].ns = now, chem_wait[q].m = m;
+                atomic_fetch_add_explicit(&n_chem_waited, 1, memory_order_relaxed);
+                continue;
+            }
+            atomic_fetch_add_explicit(&n_chem_full, 1, memory_order_relaxed);   // (no place to wait: made now)
+        }
+        phx_make(c, from, &m, now, 1);
+    }
+}
+// A told one made on the copy of its enemy here (hold: kept to be stopped at its end; 0, an end already heard).
+static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now, int hold) {
+    static _Alignas(16) char key[48];
+    MPhysFx m = *mp;
+    {
         int i = copy_entry(m.id, from);
         uint64_t eu = 0, su = 0, actor = i >= 0 ? en_tab[i].actor : 0;
-        if (!actor || !users_of(actor, &eu, &su) || !(m.kind == 1 ? eu : su)) { atomic_fetch_add_explicit(&n_no_copy, 1, memory_order_relaxed); continue; }
+        if (!actor || !users_of(actor, &eu, &su) || !(m.kind == 1 ? eu : su)) { atomic_fetch_add_explicit(&n_no_copy, 1, memory_order_relaxed); return; }
         int j = held_place(c);
         memset(held[j].h, 0, sizeof held[j].h);
         held[j].h[0] = held[j].h[8] = 0xff, held[j].h[2] = held[j].h[3] = held[j].h[10] = held[j].h[11] = 0xff;   // (both halves blank, index -1)
@@ -600,11 +670,14 @@ told:;
         phx_inside = 0, coop_check_quiet = 0;
         int16_t hix;
         memcpy(&hix, held[j].h + (m.kind == 1 ? 2 : 10), 2);
-        if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; continue; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)
+        if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; return; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)
+        if (!hold) held[j].actor = 0;   // (its end already heard: left to end by itself)
         uint32_t k = atomic_fetch_add_explicit(&n_made, 1, memory_order_relaxed);
         if (k < 10 || (k & 4095) == 0)
-            rt_log("coop: en: physfx: %s %016llx's '%s' (%s) made on its copy (%u made, %u ended, %u of the copies' own refused; %u left no handle (a one-shot gone at once, or nothing found by its key); dropped heard %u, no copy here %u, held ones stopped to make room %u short and %u loops, stopped by age or hand-over %u)",
+            rt_log("coop: en: physfx: %s %016llx's '%s' (%s) made on its copy (%u made, %u ended, %u of the copies' own refused; %u left no handle (a one-shot gone at once, or nothing found by its key); dropped heard %u, no copy here %u, held ones stopped to make room %u short and %u loops, stopped by age or hand-over %u; "
+                   "chemical ones: %u not made as the copy's own element made it, %u waited for it, %u made after the wait, %u loops ended while waiting dropped, %u made at once with no place to wait)",
                    en_tab[i].name, (unsigned long long)m.id.a, key, m.kind == 1 ? "effect" : "sound", k + 1, atomic_load(&n_ended), atomic_load(&n_refused), atomic_load(&n_unmade),
-                   atomic_load(&n_drop_in), atomic_load(&n_no_copy), atomic_load(&n_evicted), atomic_load(&n_evicted_loop), atomic_load(&n_aged));
+                   atomic_load(&n_drop_in), atomic_load(&n_no_copy), atomic_load(&n_evicted), atomic_load(&n_evicted_loop), atomic_load(&n_aged),
+                   atomic_load(&n_chem_paired), atomic_load(&n_chem_waited), atomic_load(&n_chem_late), atomic_load(&n_chem_ended), atomic_load(&n_chem_full));
     }
 }
