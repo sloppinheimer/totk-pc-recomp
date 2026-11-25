@@ -776,7 +776,20 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                         return False
                     return bool(k < len(pa_['anim']) and pa_['anim'][k][0] == cmd and pa_['anim'][k][1] < 0.01)
                 young = [c is not None and c < fresh and not stuck(g, c, cmd) for g, (c, cmd) in enumerate(((cx, x), (cy, y)))]
-                if x != y and not any(young):
+                # (a command begun within twice that delay, while the other game still shows the very command this one
+                # showed the second before: the other has not reached the change yet. The Construct Senior's blink in
+                # build/moves-sp2 (slot 2, Mat_EyeOn and Mat_EyeOff in turn every 1 to 2 s) read A Mat_EyeOff 2.5 and
+                # 2.0 against B's Mat_EyeOn 38.5 and 38.0 at 72944 and 72947, A's Mat_EyeOn the second before each, the
+                # copy 2.5 units behind its owner throughout (its lag 70 to 73 ms, and each game samples on its own
+                # first frame of the second), and was called out of step)
+                # The other's clock must be that command's own, played on: this game's clock of it the second before plus
+                # a second's units less the delay, within the delay (B's 38.5 against A's 11.0 + 30 - 2.1)
+                def behind(g):
+                    c, other, pr, oc = ((cx, y, pa, cy), (cy, x, pb, cx))[g]
+                    if not (c is not None and c < 2 * fresh and pr and other and oc is not None and k < len(pr['anim']) and pr['anim'][k][0] == other):
+                        return False
+                    return abs(oc - (pr['anim'][k][1] + clip_rate - fresh)) <= fresh
+                if x != y and not any(young) and not behind(0) and not behind(1):
                     seen[('anim', i)].append((s, f'slot {k}: A {x or "-"} B {y or "-"}'))
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
