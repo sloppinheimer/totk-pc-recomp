@@ -66,7 +66,7 @@ typedef struct {
 // tour, build/moves-b1, Bokoblin_Bone: 79 NormalArrows woken in the owner's game only). A slot is 6.6 KB.
 #define SHOT_N 128
 static Shot shots[SHOT_N];
-static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take;
+static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, pad2[5]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
@@ -498,12 +498,46 @@ int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
 }
 // (the copy's replay of a prepare whose owner woke a fruit) 1 made by the EU prepare (*ret its answer), 2 wait a frame,
 // 0 not made (the bare prepare follows)
+static int stale_on(void) {   // (TOTK_COOP_EN_EU_STALE, on unless 0: eu_prep_copy's stale prepared records)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_EU_STALE"); on = !(e && *e == '0'); }
+    return on;
+}
+static _Atomic uint32_t n_eu_stale;
 static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, uint64_t *ret) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     uint32_t key = 0;
     static _Atomic int said;
     if (!eu || !coop_rd_ptr(eu + 0x1620) || !coop_rd(eu + 0x3ef8, &key, 4) || key != h->key) return 0;
     if (rt_call(c, MOD_MAIN_BASE + 0x1bfb2bc, 2, s, (uint64_t)h->key, 0, 0) & 1) {   // (a record of the key still prepared or held)
+        // After 5 frames: another record of the key still prepared here (state byte +0xdf 1) is one its owner has put
+        // away. An archer nocks one arrow at a time, and the owner's next prepare comes after it slept or shot the
+        // last; so the copy's is put to sleep as the owner's was (main+0x1bfa698(S, key, index)), and the prepare is
+        // tried again. Before, the copy waited 30 frames and fell back to the bare prepare, and the arrow's fused fruit
+        // was its owner's only: 65 such prepares in a Stal camp (net-builder's tour, build/moves-net1, Bokoblin_Bone),
+        // 52 at survey-builder's Lizalfos place (build/moves-b2, ElectricalFruit). A record in flight (state 2) is let be.
+        if (h->eu_tries == 5 && stale_on()) {
+            uint64_t tab = coop_rd_ptr(s + 0x20);
+            int32_t n = 0, put = 0;
+            char st[64] = "";
+            if (tab && coop_rd(s + 0x2c, &n, 4) && n > 0 && n <= 64)
+                for (int i = 0; i < n; i++) {
+                    uint32_t k = 0;
+                    int32_t cnt = 0;
+                    uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
+                    if (!arr || !coop_rd(tab + (uint64_t)i * 0x38, &k, 4) || k != h->key || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+                    for (int j = 0; j < cnt; j++) {
+                        uint8_t rs = 0;
+                        coop_rd(arr + (uint64_t)j * 0xf8 + 0xdf, &rs, 1);
+                        if (j < 32) { size_t l = strlen(st); snprintf(st + l, sizeof st - l, "%u", rs > 9 ? 9 : rs); }
+                        if (rs == 1 && j != h->idx) rt_call(c, MOD_MAIN_BASE + 0x1bfa698, 3, s, (uint64_t)h->key, (uint64_t)(uint32_t)j, 0), put++;
+                    }
+                }
+            atomic_fetch_add(&n_eu_stale, (uint32_t)put);
+            static _Atomic int said3;
+            if (atomic_fetch_add(&said3, 1) < 20)
+                rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d waits on a prepared record: its records' states %s; %d other prepared put to sleep as its owner's were", (unsigned long long)actor, h->key, (int)h->idx, st, put);
+        }
         if (h->eu_tries++ < 30) return 2;
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: a record still prepared after 30 frames: the bare prepare, no fruit", (unsigned long long)actor, h->key, (int)h->idx);
         return 0;
@@ -766,9 +800,9 @@ void en_shot_phase0(void) {
     uint64_t now = en_now();
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
-        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big, %u not stated (no free slot); %u taken from owners, %u made on copies, %u dropped (no copy here), %u not taken (no free slot); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; %u shots of a projectile's own Shooter not stated",
-               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_full_cap), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_full_take), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare),
-               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_shs_waited), atomic_load(&n_sub));
+        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big, %u not stated (no free slot); %u taken from owners, %u made on copies, %u dropped (no copy here), %u not taken (no free slot); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare, %u stale prepared records put to sleep; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; shoots with no projectile here: %u asked for one, %u then had it, %u still none; %u shots of a projectile's own Shooter not stated",
+               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_full_cap), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_full_take), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare), atomic_load(&n_eu_stale),
+               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_shs_waited), atomic_load(&n_shoot_req), atomic_load(&n_shoot_req_ok), atomic_load(&n_shoot_req_none), atomic_load(&n_sub));
     }
 }
 
@@ -871,6 +905,21 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         if (!h->tries++) atomic_fetch_add(&n_tgt_waited, 1);
                         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                         continue;
+                    }
+                    {   // A shoot whose record has no projectile here: made on request first, as a refused prepare's is
+                        // (below). Some shots are shot with no prepare: an Ice Lizalfos's breath shoots its ice balls
+                        // record by record (785be7ce/0 to /5), and the owner's graph asks main+0x1bfd6a8 for more balls,
+                        // which a copy's never does. A record past the balls the copy's pool had made shot nothing, and
+                        // the ball showed in the owner's game only (5 Lizalfos_IceBall and 6 ExpandIceField woken in
+                        // one game in survey-builder's move tour, build/moves-b2). Asked once, then tried up to 30 frames.
+                        uint64_t pj = rec_proj(r);
+                        int32_t ps = 0;
+                        if (!(pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6) && h->eu_tries < 30) {
+                            if (!h->eu_tries++) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 4, s, (uint64_t)h->key, (uint64_t)0xff, (uint64_t)1), atomic_fetch_add(&n_shoot_req, 1);
+                            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                            continue;
+                        }
+                        if (h->eu_tries) atomic_fetch_add(pj && ps >= 2 && ps <= 6 ? &n_shoot_req_ok : &n_shoot_req_none, 1);
                     }
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                     sub_ok_set(rec_proj(r), tg > 0);
