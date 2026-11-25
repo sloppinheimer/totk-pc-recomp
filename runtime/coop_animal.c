@@ -178,7 +178,9 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_
 // dropped). The tiers go 40 to a line, by the entry's state key.
 static _Atomic uint32_t drv_n[5];   // (coop_an_driver_hook: not run, run for an event, run as named, every call, passed as no copy of a stated command)
 static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own;
+static uint32_t down10, states10, bytes10;   // (the budget's drops and the animals' sends over the last ten seconds: "an: small")
 void coop_an_second(void) {
+    down10 += sec_down, states10 += sec_states, bytes10 += sec_bytes;
     {   // (the catches of birds and fish, TOTK_COOP_AN_SMALL, and how many of them the table holds now)
         uint32_t a = atomic_exchange(&n_catch_seen, 0), b = atomic_exchange(&n_catch_sent, 0), c = atomic_exchange(&n_catch_ended, 0),
                  d = atomic_exchange(&n_catch_late, 0), o = atomic_exchange(&n_caught_own, 0);
@@ -191,7 +193,9 @@ void coop_an_second(void) {
             uint64_t me = coop_ctr_me();
             for (int i = 0; i < EN_N; i++)
                 if (en_tab[i].used && en_tab[i].kind == KIND_SMALL) { if (en_tab[i].owner == me) own++; else copy++; }
-            rt_log("coop: an: small: %d birds and fish run here, %d copies of another game's (table %d entries)", own, copy, EN_N);
+            rt_log("coop: an: small: %d birds and fish run here, %d copies of another game's (table %d entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier by it",
+                   own, copy, EN_N, states10, bytes10 / 10240u, budget_bps() / 1024u, down10);
+            down10 = states10 = bytes10 = 0;
         }
     }
     {   // (how often the quadruped copies' driver test acted, by reason: a fix's own count, the test-run rules' rule 10)
@@ -328,7 +332,7 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     return 1;
 }
 
-// ---- A catch on a copy (message 105, ENM_AN_CATCH; PLAN.md "Animals: one world", design item 4) -----------------------
+// ---- A catch on a copy (message 114, ENM_AN_CATCH; PLAN.md "Animals: one world", design item 4) -----------------------
 // A bird or fish caught goes into the picker's pouch and asks its death with cause 7, PickedUp (main+0x1bd7ce4 ->
 // main+0x1b4b738(D, 7, 0, 0): no drop, its respawn flag cleared) [read: research animals/B Q3]. On a copy the pouch
 // add runs, but its death component refuses the request (coop_enemy_hit.c en_hit_precalc sets D+0x2c's 0x81 on a copy),

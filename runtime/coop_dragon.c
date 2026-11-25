@@ -25,7 +25,7 @@
 // Left out on purpose, each counted: the Light Dragon (five rails switched by quest flags, its events; piece 1 takes
 // the three with one rail and no rail flag); a dragon in mode 2 (a free flight) or with its mover off in either game; a
 // rail whose point count, closed flag or direction differ from the owner's. The parts and the back items: dr_items
-// below. Off by default; TOTK_COOP_DRAGONS=1 on.
+// below. On by default (the lead's word, 2026-11-25: the tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -106,7 +106,7 @@ int coop_dragon_is(uint64_t a) {
 }
 static int dragons_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_DRAGONS"); on = e && *e == '1'; }   // (off by default until a run near a dragon has judged it)
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_DRAGONS"); on = !(e && *e == '0'); }   // (on unless 0: the lead's word, 2026-11-25)
     return on;
 }
 

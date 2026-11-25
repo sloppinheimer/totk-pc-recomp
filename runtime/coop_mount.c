@@ -97,7 +97,8 @@ static int is_horse(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
 // Birds and fish, as one animal each in every game (PLAN.md "Animals: one world", design item 1; the lead's queue of
-// 2026-11-25: herons, little birds, fish), on their own setting TOTK_COOP_AN_SMALL (off by default). Every actor of the
+// 2026-11-25: herons, little birds, fish), on their own setting TOTK_COOP_AN_SMALL (on by default, the lead's word of
+// 2026-11-25, inside the animals' budget TOTK_COOP_AN_KBS; =0 off). Every actor of the
 // classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
 // the area-made ones then go under the one roll (coop_enemy_fx.c roll_kind takes what the spawn sync announces), so one
 // game rolls them. Left out: the swarms (Animal_*_Swarm: one actor of up to 100 members, the flock carry's, design 5),
@@ -113,7 +114,7 @@ static const char *const small_animals[] = {
 };
 int coop_an_small_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_AN_SMALL"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_AN_SMALL"); on = !(e && *e == '0'); }
     return on;
 }
 int coop_mount_kind(const char *nm) {

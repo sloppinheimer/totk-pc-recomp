@@ -112,14 +112,15 @@ recorded stands only, 45 fps floor, the game logs kept):
   in both, unpaired); else the pass says only that the setting changes nothing there.
 - Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
   run). Insects stay each game's own (1,973 placed; the table of EN_N entries cannot hold them where they gather).
-- *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL=1`, off by default): the birds and fish made one
+- *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL`, on by default, =0 off): the birds and fish made one
   by one (coop_mount.c small_animals: little birds, herons, crows, gulls, hawks, pigeons, fish; not the swarms) are
   animals of the sync (KIND_SMALL): one owner and a copy, the animals' rates and budget (coop_animal.c), and, as the spawn
   sync announces them, held by the one roll (roll_kind). A bird's take-off deletes it by its flee module
   (main+0x2239e74 calling main+0x63b6b0): ended in every game as an AI delete is (ENM_AN_LEFT). A catch on a copy
   (the death request of cause 7, PickedUp) keeps the item in the catcher's pouch, puts the copy away, and tells the owner
-  (ENM_AN_CATCH, 105), which ends its own as an AI delete; a catch of the owner's own is its death, sent as any. Counted:
-  "an: catch" and, every 10 s, "an: small" (birds and fish run here and copies).
+  (ENM_AN_CATCH, 114), which ends its own as an AI delete; a catch of the owner's own is its death, sent as any. Counted:
+  "an: catch" and, every 10 s, "an: small" (birds and fish run here and copies; all animals' states, KB a second
+  against the 80 KB budget, and the frames the budget dropped one a tier).
 - *Area-made animals sent at their create mark* (2026-11-25): the auto placement's members are not handed over at the
   getActor hook, and the create mark took only Enemy_ names, so an area-made animal was sent only by the half-second scan.
   The roll-wolves run's two Animal_Fox_A in A only were never sent at all; the mark now takes every animal kind

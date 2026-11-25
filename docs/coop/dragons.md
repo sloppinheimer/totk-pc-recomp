@@ -143,7 +143,8 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    no number from a packet can hold phase 0 in a loop (the lead's review). A game whose own mover cannot be read now
    still keeps the owner and the game it follows, and states its distance alone.
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
-   Off by default until a run near a dragon has judged it; TOTK_COOP_DRAGONS=1 on.
+   On by default since 2026-11-25 (the lead's word under the tester's rule, more building and less running: the
+   tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
 
 **Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's
 place comes from (a game that saves while holding a copy); the attacker type of a mirror's arrow (whether a copy arrow

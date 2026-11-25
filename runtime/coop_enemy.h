@@ -348,9 +348,9 @@ enum {
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
-// ENM_AN_CATCH (105), reliable: a bird or fish copy this game's Link caught, to the game that runs it, which ends its own
+// ENM_AN_CATCH (114), reliable (105 is left unused: older builds may still give it an old meaning; the lead, 2026-11-25): a bird or fish copy this game's Link caught, to the game that runs it, which ends its own
 // as ENM_AN_LEFT does (coop_animal.c "A catch on a copy").
-#define ENM_AN_CATCH 105
+#define ENM_AN_CATCH 114
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
