@@ -26,6 +26,9 @@ typedef struct { uint16_t def; uint8_t slot, fl; float t, len; } EnNode;   // an
 
 typedef struct { uint64_t a; uint32_t b, zero; } Enid;   // placed: (placement hash, life number); made at run time: (the spawn sync's key, EN_RT)
 #define EN_RT 0x80000001u
+// A sky dragon's id in the shots' messages (coop_dragon.c; no entry of the table): ("DRAG0" | its index, EN_DRAGON_B).
+#define EN_DRAGON_B 0x80000002u
+#define EN_DRAGON_A(i) (0x4452414730000000ull | (uint64_t)(i))
 static inline int enid_eq(Enid x, Enid y) { return x.a == y.a && x.b == y.b; }
 
 enum { EN_LIVE = 1, EN_DYING, EN_DEAD, EN_UNSYNCED };
@@ -339,6 +342,8 @@ enum {
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
+// ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
+#define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200
 #define KIND_ANIMAL 201

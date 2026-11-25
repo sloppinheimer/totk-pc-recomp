@@ -48,6 +48,7 @@ typedef struct {
     uint8_t flag;                 // the shoot's flag argument
     char bone[BONE_SZ];           // a prepare's track bone name (what Q+8 points to)
     uint8_t via;                  // whose Shooter: 0 the enemy's own; 1 + k what its equipment slot k holds; 0x80 | (1 + k) what is fused to that
+    uint8_t dragon;               // capture: 1 + the sky dragon's index (coop_dragon.c) when a dragon shot it, 0 an enemy
     uint32_t key; int32_t idx;    // the record: its slot's key hash and its index in the slot
     uint32_t index_arg;           // prepare's third argument
     uint64_t actor, q_addr;       // capture: the enemy; where the block stood in the owner's game
@@ -68,6 +69,7 @@ typedef struct {
 static Shot shots[SHOT_N];
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
+static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, pad2[5]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
@@ -219,6 +221,7 @@ static uint64_t rec_at(uint64_t s, uint32_t key, int32_t idx) {
 }
 
 static void watch_add(uint64_t r, uint32_t key, int copy);
+static int block_here(const Shot *h, uint8_t *q, int *co_out);   // (below: the owner's request block rebuilt here)
 static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy);
 // An enemy's equipment: what slot k holds, and what is fused to it (the link at +0xb0 of the weapon's [comps+0x208]).
 static uint64_t held_of(uint64_t enemy, int k, int fused) {
@@ -631,7 +634,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
-    h->fruit = 0, h->tgt = tgt;
+    h->fruit = 0, h->tgt = tgt, h->dragon = 0;
     if (h->kind == 2) sub_ok_set(rec_proj(r), tgt && tgt != 0xff);   // (its projectile's own shots: en_shot_sub_ok)
     if (h->kind == 1 && tl_in_eu) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
     if (h->kind == 2 && !via) arrow_say(m, h->key, h->idx, 0, att, b33);
@@ -640,6 +643,100 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     atomic_fetch_add(&n_cap, 1);
     atomic_store(&h->state, 2);
     return 1;
+}
+
+// ---- The sky dragons' shots (docs/coop/dragons.md, piece 2) -----------------------------------------------------------
+// A dragon is no entry of the enemy table and every game runs its AI (coop_dragon.c), whose only work is to shoot: its
+// graph (AI/Enemy_Dragon_*.root.ainb, the module DragonShootBullet.module) prepares a fireball (ExecuteShooterPrepare-
+// WithTarget, the target slot 0: this game's Link) and shoots it (OneShotShooterShoot), through the same two calls as an
+// enemy's [read: the module's nodes]. So the game that runs a dragon makes them and states them as an enemy's shots,
+// with the dragon's id (EN_DRAGON_A, EN_DRAGON_B); a game whose dragon follows another game's does not make its own
+// (the call refused, as a copy's refused calls in coop_enemy_act.c answer 0: no record prepared) and makes the owner's
+// on its own Shooter, [[dragon+0x228]+0x448], at the time it shows that owner at, in the dragon's own calc
+// (en_shot_dragon_replay, from coop_dragon.c coop_dragon_precalc at its component update's entry). A dragon no other game runs keeps its own shots.
+static __thread int tl_dragon_replay;   // (this game's replay of an owner's call: let through)
+int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
+    static __thread int deep;
+    int coop_dragon_index(uint64_t a), coop_dragon_runs_here(int i), coop_dragon_copy_peer(int i);   // coop_dragon.c
+    int i = deep || tl_dragon_replay ? -1 : coop_dragon_index(actor);
+    if (i < 0 || (off != FN_PREPARE && off != FN_SHOOT)) return 0;
+    uint64_t s = c->x[0];
+    if (coop_rd_ptr(s + 0x18) != actor) return 0;   // (the dragon's own Shooter only)
+    if (!coop_dragon_runs_here(i)) {
+        if (!coop_dragon_copy_peer(i)) return 0;   // (no other game's dragon to follow: its own)
+        atomic_fetch_add(&n_dr_refused, 1);
+        c->x[0] = 0;
+        return 1;
+    }
+    uint64_t r = c->x[1], q = off == FN_SHOOT ? c->x[2] : c->x[3];
+    uint32_t index_arg = (uint32_t)c->x[2];
+    float va[3] = {0}, vb[3] = {0};
+    uint8_t flag = (uint8_t)c->x[4];
+    if (off == FN_SHOOT) coop_rd(c->x[3], va, 12), coop_rd(c->x[5], vb, 12);
+    Shot *h = q > 0x10000 ? shot_take() : NULL;
+    if (h && !coop_rd(q, h->q, Q_SZ)) atomic_store(&h->state, 0), h = NULL;
+    if (h) {
+        uint64_t fp = 0;
+        memset(h->bone, 0, BONE_SZ);
+        if (off != FN_SHOOT) { memcpy(&fp, h->q + 8, 8); for (int k = 0; fp && k < BONE_SZ - 1 && coop_rd(fp + (uint64_t)k, &h->bone[k], 1) && h->bone[k]; k++) {} }
+        h->bone[BONE_SZ - 1] = 0;
+    }
+    deep = 1, c->pc = MOD_MAIN_BASE + off;
+    rt_dispatch(c);
+    deep = 0;
+    if (!h) return 1;
+    if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }
+    h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = 0, h->fruit = 0, h->dragon = (uint8_t)(1 + i);
+    h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns(), h->cell = -1;
+    memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
+    atomic_fetch_add(&n_dr_cap, 1);
+    atomic_store(&h->state, 2);
+    return 1;
+}
+// In the dragon's calc (coop_dragon.c coop_dragon_precalc): the owner's due shots made on this game's dragon i, a prepare before a
+// shoot of its record; a prepare whose fireball is not ready is asked for (main+0x1bfd6a8, as an enemy copy's) and
+// tried again for up to 150 frames.
+void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor) {
+    uint64_t s = actor ? coop_rd_ptr(en_comps(actor) + 0x448) : 0;
+    for (int pass = 1; pass <= 2; pass++)
+        for (int i = 0; i < SHOT_N; i++) {
+            Shot *h = &shots[i];
+            if (atomic_load_explicit(&h->state, memory_order_relaxed) != 3 || h->cell != -2 - di || h->kind != pass) continue;
+            if (pass == 2) {
+                int waits = 0;
+                for (int k = 0; k < SHOT_N; k++) waits |= k != i && atomic_load_explicit(&shots[k].state, memory_order_relaxed) == 3 && shots[k].cell == h->cell && shots[k].kind == 1 && shots[k].key == h->key && shots[k].idx == h->idx;
+                if (waits) continue;
+            }
+            uint64_t r = s && coop_rd_ptr(s + 0x18) == actor ? rec_at(s, h->key, h->idx) : 0;
+            if (!r) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
+            static __thread _Alignas(16) uint8_t q[Q_SZ];
+            static __thread _Alignas(16) float va[4], vb[4];
+            int co = 0;
+            if (block_here(h, q, &co) >= 0) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
+            uint64_t here = (uint64_t)(uintptr_t)q, ret = 0;
+            memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            tl_dragon_replay = 1;
+            if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
+            else ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
+            if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
+                if (!h->tries++) rt_call(c, MOD_MAIN_BASE + 0x1bfd6a8, 4, s, (uint64_t)h->key, (uint64_t)0xff, (uint64_t)1);
+                tl_dragon_replay = 0;
+                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                continue;
+            }
+            tl_dragon_replay = 0;
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            if (atomic_fetch_add(&n_dr_done, 1) < 12)
+                rt_log("coop: dragon: shot: %llx %s its fireball %08x/%d as its owner's did (the call answered %llx)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, (unsigned long long)ret);
+            atomic_store(&h->state, 0);
+        }
+}
+// The dragons' shot counts since the last call (coop_dragon.c's line): captured here, this game's own refused, the
+// owners' made here, dropped.
+void en_shot_dragon_counts(uint32_t out[4]) {
+    out[0] = atomic_exchange(&n_dr_cap, 0), out[1] = atomic_exchange(&n_dr_refused, 0), out[2] = atomic_exchange(&n_dr_done, 0), out[3] = atomic_exchange(&n_dr_miss, 0);
 }
 
 // The record: where a shot projectile is 1, 10, 30 and 60 frames after its shoot, in the game that shot it and on a copy
@@ -718,6 +815,52 @@ static void jw_phase0(void) {
 }
 
 static void aim_owner_scan(void);   // ("A held shot's aim", below)
+// A shot captured here, stated to every other game: its request block with its runs of zeros squeezed (phase 0).
+static void shot_state(Shot *h, Enid id, const char *name) {
+    static MShot ms;
+    memset(&ms, 0, offsetof(MShot, z));
+    ms.id = id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr, ms.tgt = h->tgt;
+    memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.bone, h->bone, BONE_SZ);
+    // The block's named parameters: a list header (capacity u32, pointer to the cells, count i32) at Q+8 in a
+    // shoot's block and at Q+0x18 in a prepare's, then 32 cells of 0xc8 bytes (type u32 +0, pointer to the name
+    // +8, the name's capacity 0x80 +0x10, the name +0x14, the value +0x98..0xc8). A shoot's are its InitPos,
+    // Velocity, Range, MotionProperty and Level. Cells past the count and each name's bytes after its end are
+    // stack leftovers: zeroed, or nothing squeezes. A cell's pointer to its own name and its capacity are
+    // the same in every block: left out, and written again where the block is rebuilt. (The first version
+    // took a shoot's cells to start at Q+0x30 as a prepare's do and zeroed each next cell's type and name
+    // pointer: a copy's rod got its flame's Range and no Velocity, and the flame ended where it began.)
+    int co = cells_at(h->q, h->q_addr, h->kind), cnt = 0;
+    if (co) memcpy(&cnt, h->q + co - 8, 4);
+    for (int k = 0; co && k < 32; k++) {
+        uint8_t *cell = h->q + co + k * 0xc8, *text = cell + 0x14;
+        if (k >= cnt) { memset(cell, 0, 0xc8); continue; }
+        size_t len = strnlen((const char *)text, 0x80);
+        memset(text + len, 0, 0x80 - len);
+        memset(cell + 4, 0, 4), memset(cell + 0x94, 0, 4);   // (padding)
+        uint64_t tp;
+        uint32_t cap;
+        memcpy(&tp, cell + 8, 8), memcpy(&cap, cell + 0x10, 4);
+        if (tp == h->q_addr + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14 && cap == 0x80) memset(cell + 8, 0, 12);
+    }
+    if (co && !en_test_skip('x')) texts_inline(h, co, cnt, name);   // (TOTK_COOP_EN_TEST_SKIP=x: not)
+    foreign_note(h, co, name);
+    // the block with its runs of zeros squeezed: (count of zeros u16, count of bytes u16, the bytes) ...
+    int n = 0, at = 0, ok = 1;
+    while (at < Q_SZ && ok) {
+        int z = 0, lit = 0;
+        while (at + z < Q_SZ && !h->q[at + z]) z++;
+        at += z;
+        while (at + lit < Q_SZ && !(h->q[at + lit] == 0 && at + lit + 8 <= Q_SZ && !memcmp(h->q + at + lit, "\0\0\0\0\0\0\0\0", 8))) lit++;
+        if (n + 4 + lit > (int)sizeof ms.z) { ok = 0; break; }
+        ms.z[n] = (uint8_t)z, ms.z[n + 1] = (uint8_t)(z >> 8), ms.z[n + 2] = (uint8_t)lit, ms.z[n + 3] = (uint8_t)(lit >> 8);
+        memcpy(ms.z + n + 4, h->q + at, (size_t)lit);
+        n += 4 + lit, at += lit;
+    }
+    if (ok) ms.len = (uint16_t)n, en_send_all(ENM_PROJ, &ms, (int)offsetof(MShot, z) + n), atomic_fetch_add(&n_sent, 1);
+    else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    if (ok && atomic_load(&n_sent) <= 12)
+        rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via, n);
+}
 void en_shot_phase0(void) {
     uint64_t me = coop_ctr_me();
     watch_phase0();
@@ -725,6 +868,11 @@ void en_shot_phase0(void) {
     aim_owner_scan();   // (its held shots' aims to its copies: "A held shot's aim" below; under the enemy lock already)
     for (int i = 0; i < SHOT_N; i++) {
         Shot *h = &shots[i];
+        if (atomic_load(&h->state) == 3 && h->id.b == EN_DRAGON_B) {   // (a dragon's, due on this game's dragon: en_shot_dragon_replay)
+            int coop_dragon_copy_peer(int i);   // coop_dragon.c
+            if (!coop_dragon_copy_peer((int)(h->id.a & 0xff)) || en_now() - h->taken_ns > 3 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1);
+            continue;
+        }
         if (atomic_load(&h->state) == 3) {
             // A shot due on a copy is freed only by that copy's pre-calc; a copy taken over, let go, unloaded or dead
             // never ran it, and after 16 such shots no shot was captured or taken in any game for the session, while a
@@ -736,54 +884,26 @@ void en_shot_phase0(void) {
             continue;
         }
         if (atomic_load(&h->state) != 2) continue;
+        if (h->actor && h->dragon) {   // a dragon this game runs (en_shot_dragon_hook): stated to everyone
+            static const char *const dn[3] = { "Enemy_Dragon_Fire", "Enemy_Dragon_Ice", "Enemy_Dragon_Electric" };
+            Enid id = { EN_DRAGON_A(h->dragon - 1), EN_DRAGON_B, 0 };
+            shot_state(h, id, h->dragon <= 3 ? dn[h->dragon - 1] : "a dragon");
+            atomic_store(&h->state, 0);
+            continue;
+        }
+        if (!h->actor && h->id.b == EN_DRAGON_B) {   // taken from a dragon's owner: due when this game shows it at the shot's time
+            int coop_dragon_copy_peer(int i);   // coop_dragon.c: the game this game's dragon follows, 0 none
+            int di = (int)(h->id.a & 0xff), pid = (h->id.a & ~0xffull) == EN_DRAGON_A(0) ? coop_dragon_copy_peer(di) : 0;
+            if (!pid) { if (en_now() - h->taken_ns > 2 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1); continue; }
+            if (peer_T[pid] && peer_T[pid] < h->ns && en_now() - h->taken_ns < SEC) continue;
+            h->cell = -2 - di;
+            atomic_store(&h->state, 3);
+            continue;
+        }
         if (h->actor) {   // captured here: stated to everyone
             EnCell *m = en_cell_of(h->actor);
             int16_t ei = m ? atomic_load(&m->en) : -1;
-            if (ei >= 0 && en_tab[ei].used && en_tab[ei].owner == me) {
-                static MShot ms;
-                memset(&ms, 0, offsetof(MShot, z));
-                ms.id = en_tab[ei].id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr, ms.tgt = h->tgt;
-                memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.bone, h->bone, BONE_SZ);
-                // The block's named parameters: a list header (capacity u32, pointer to the cells, count i32) at Q+8 in a
-                // shoot's block and at Q+0x18 in a prepare's, then 32 cells of 0xc8 bytes (type u32 +0, pointer to the name
-                // +8, the name's capacity 0x80 +0x10, the name +0x14, the value +0x98..0xc8). A shoot's are its InitPos,
-                // Velocity, Range, MotionProperty and Level. Cells past the count and each name's bytes after its end are
-                // stack leftovers: zeroed, or nothing squeezes. A cell's pointer to its own name and its capacity are
-                // the same in every block: left out, and written again where the block is rebuilt. (The first version
-                // took a shoot's cells to start at Q+0x30 as a prepare's do and zeroed each next cell's type and name
-                // pointer: a copy's rod got its flame's Range and no Velocity, and the flame ended where it began.)
-                int co = cells_at(h->q, h->q_addr, h->kind), cnt = 0;
-                if (co) memcpy(&cnt, h->q + co - 8, 4);
-                for (int k = 0; co && k < 32; k++) {
-                    uint8_t *cell = h->q + co + k * 0xc8, *text = cell + 0x14;
-                    if (k >= cnt) { memset(cell, 0, 0xc8); continue; }
-                    size_t len = strnlen((const char *)text, 0x80);
-                    memset(text + len, 0, 0x80 - len);
-                    memset(cell + 4, 0, 4), memset(cell + 0x94, 0, 4);   // (padding)
-                    uint64_t tp;
-                    uint32_t cap;
-                    memcpy(&tp, cell + 8, 8), memcpy(&cap, cell + 0x10, 4);
-                    if (tp == h->q_addr + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14 && cap == 0x80) memset(cell + 8, 0, 12);
-                }
-                if (co && !en_test_skip('x')) texts_inline(h, co, cnt, en_tab[ei].name);   // (TOTK_COOP_EN_TEST_SKIP=x: not)
-                foreign_note(h, co, en_tab[ei].name);
-                // the block with its runs of zeros squeezed: (count of zeros u16, count of bytes u16, the bytes) ...
-                int n = 0, at = 0, ok = 1;
-                while (at < Q_SZ && ok) {
-                    int z = 0, lit = 0;
-                    while (at + z < Q_SZ && !h->q[at + z]) z++;
-                    at += z;
-                    while (at + lit < Q_SZ && !(h->q[at + lit] == 0 && at + lit + 8 <= Q_SZ && !memcmp(h->q + at + lit, "\0\0\0\0\0\0\0\0", 8))) lit++;
-                    if (n + 4 + lit > (int)sizeof ms.z) { ok = 0; break; }
-                    ms.z[n] = (uint8_t)z, ms.z[n + 1] = (uint8_t)(z >> 8), ms.z[n + 2] = (uint8_t)lit, ms.z[n + 3] = (uint8_t)(lit >> 8);
-                    memcpy(ms.z + n + 4, h->q + at, (size_t)lit);
-                    n += 4 + lit, at += lit;
-                }
-                if (ok) ms.len = (uint16_t)n, en_send_all(ENM_PROJ, &ms, (int)offsetof(MShot, z) + n), atomic_fetch_add(&n_sent, 1);
-                else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", en_tab[ei].name);
-                if (ok && atomic_load(&n_sent) <= 12)
-                    rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u): stated (%d bytes)", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via, n);
-            }
+            if (ei >= 0 && en_tab[ei].used && en_tab[ei].owner == me) shot_state(h, en_tab[ei].id, en_tab[ei].name);
             atomic_store(&h->state, 0);
             continue;
         }
@@ -824,12 +944,39 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     if (!ok) { atomic_store(&h->state, 0); return 1; }
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt;
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now();
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
 }
 
+// The owner's request block rebuilt in q, for this game's call: pointers into the block go where the block is now, and
+// the cells' own pointers and capacities are written again. -1 ready; else the first text cell that still points into
+// the owner's memory (the call is then not made: texts_inline).
+static int block_here(const Shot *h, uint8_t *q, int *co_out) {
+    memcpy(q, h->q, Q_SZ);
+    uint64_t here = (uint64_t)(uintptr_t)q;
+    for (int k = 0; k + 8 <= Q_SZ; k += 8) {
+        uint64_t v;
+        memcpy(&v, q + k, 8);
+        // (a prepare's block has the track bone's name at +8, which the record keeps at +0x50: into the game's image the
+        // pointer is the same in every game; any other is given this game's text of the name)
+        if (k == 8 && h->kind == 1 && v && !(v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull) && !(v >= h->q_addr && v < h->q_addr + Q_SZ)) v = (uint64_t)(uintptr_t)bone_text(h->bone);
+        else if (v >= h->q_addr && v < h->q_addr + Q_SZ) v = v - h->q_addr + here;
+        else continue;
+        memcpy(q + k, &v, 8);
+    }
+    int co = cells_at(h->q, h->q_addr, h->kind);
+    for (int k = 0; co && k < 32; k++) {
+        uint8_t *cell = q + co + k * 0xc8;
+        uint64_t tp;
+        uint32_t cap = 0x80;
+        memcpy(&tp, cell + 8, 8);
+        if (!tp) tp = here + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14, memcpy(cell + 8, &tp, 8), memcpy(cell + 0x10, &cap, 4);
+    }
+    *co_out = co;
+    return texts_foreign(q, here, co);
+}
 // ---- The copy's own thread: the stated call on its own record ---------------------------------------------------------------
 void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map);
@@ -852,28 +999,10 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     uint64_t pref = coop_rd_ptr(r + 0x28);
                     en_held_add(pref ? coop_rd_ptr(pref + 0x40) : 0, actor);
                 }
-                memcpy(q, h->q, Q_SZ);
                 uint64_t here = (uint64_t)(uintptr_t)q;
-                for (int k = 0; k + 8 <= Q_SZ; k += 8) {   // pointers into the block go where the block is now
-                    uint64_t v;
-                    memcpy(&v, q + k, 8);
-                    // (a prepare's block has the track bone's name at +8, which the record keeps at +0x50: into the game's
-                    // image the pointer is the same in every game; any other is given this game's text of the name)
-                    if (k == 8 && h->kind == 1 && v && !(v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull) && !(v >= h->q_addr && v < h->q_addr + Q_SZ)) v = (uint64_t)(uintptr_t)bone_text(h->bone);
-                    else if (v >= h->q_addr && v < h->q_addr + Q_SZ) v = v - h->q_addr + here;
-                    else continue;
-                    memcpy(q + k, &v, 8);
-                }
-                int co = cells_at(h->q, h->q_addr, h->kind);
-                for (int k = 0; co && k < 32; k++) {   // the cells' own pointers and capacities
-                    uint8_t *cell = q + co + k * 0xc8;
-                    uint64_t tp;
-                    uint32_t cap = 0x80;
-                    memcpy(&tp, cell + 8, 8);
-                    if (!tp) tp = here + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14, memcpy(cell + 8, &tp, 8), memcpy(cell + 0x10, &cap, 4);
-                }
+                int co = 0;
                 {   // (a text cell still pointing into the owner's memory: the call is not made; texts_inline)
-                    int bad = texts_foreign(q, here, co);
+                    int bad = block_here(h, q, &co);
                     if (bad >= 0) {
                         static _Atomic int said;
                         if (atomic_fetch_add(&said, 1) < 10)

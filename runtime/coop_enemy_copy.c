@@ -3651,6 +3651,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
                 }
             }
             if (m0 && en_shot_hook(c, off, m0)) return 1;
+            if (!m0 && a0 > 0x10000) { int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor); if (en_shot_dragon_hook(c, off, a0)) return 1; }   // (a sky dragon's: coop_enemy_shot.c)
         }
         static int on = -1;
         static _Atomic int said;
@@ -3902,7 +3903,10 @@ static int deck_now(uint64_t body, float pe[3], float re[9], float pn[3], float 
 }
 static uint64_t body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // (the owner) the listed enemy whose body enemy E stands on: its actor and that body, 0 none
-static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out) {
+// dragons: also a sky dragon (coop_dragon.c), which is no listed enemy, for this Link's own touch only (docs/coop/dragons.md:
+// the game whose Link stands on one runs it).
+static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out, int dragons) {
+    int coop_dragon_is(uint64_t a);   // coop_dragon.c
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(E + 0x228) + 0x50) + 0x20), h = ctl ? coop_rd_ptr(ctl + 0x10) : 0, P = h ? coop_rd_ptr(h + 8) : 0;
     // (the contact list by the game's own getter, main+0x298f9cc(P), as the node gets it; its iterator main+0x525574(X)
     // writes its result through x8, the node's sp+0x18 [read: the lifted call site in f_70026dc5ec])
@@ -3931,7 +3935,7 @@ static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out) {
         else { if (!cur || cur == head || cur == lend) break; ent = cur; }
         uint64_t body = coop_guest_call(c, MOD_MAIN_BASE + 0x297eb8c, ent, 0, 0, 0), a = body_actor(body), ct = coop_rd_ptr(ent);
         float nrm[3] = {0};
-        if (a && a != E && en_cell_of(a) && ct && coop_rd(ct + 0x0c, nrm, 12) && isfinite(nrm[1]) && fabsf(nrm[1]) > best_ny) best_ny = fabsf(nrm[1]), best = a, best_body = body;
+        if (a && a != E && (en_cell_of(a) || (dragons && coop_dragon_is(a))) && ct && coop_rd(ct + 0x0c, nrm, 12) && isfinite(nrm[1]) && fabsf(nrm[1]) > best_ny) best_ny = fabsf(nrm[1]), best = a, best_body = body;
         if (!list) {   // (the next entry kept: as the node's loop skips)
             for (idx++; idx < end; idx++) {
                 uint64_t e2 = base + (uint64_t)idx * 0x10, c2 = coop_rd_ptr(e2);
@@ -4009,6 +4013,7 @@ static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy
     if (!climbing) return 0;
     return a && a != A && en_cell_of(a) ? a : 0;
 }
+static uint64_t tch_body;   // (phase 0) the body of tch_raw this Link stands on, 0 a climb or none
 static uint64_t tch_raw, tch_last_ns, tch_run_ns, tch_run_last;   // (phase 0, under the enemy lock) the actor, when last; the current unbroken contact's start and last frame
 static int tch_climb;
 // Once a phase 0, before the ownership pass (coop_enemy.c coop_enemy_phase0): what this Link touches now, held 1 s.
@@ -4045,7 +4050,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
         if ((a = link_climbed(A, &verb)) != 0) climb = 1;
-        else a = support_of(c, A, &body);
+        else a = support_of(c, A, &body, 1);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
     }
     if (a) {
@@ -4062,7 +4067,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         if (gap < 40000000ull) gap = 40000000ull;
         if (a != tch_raw || !tch_run_ns || now - tch_run_last > gap) tch_run_ns = now;
         tch_run_last = now;
-        tch_raw = a, tch_last_ns = now, tch_climb = climb;
+        tch_raw = a, tch_last_ns = now, tch_climb = climb, tch_body = climb ? 0 : body;
         // (the frames after a take-over of what this Link touches: its speed and the climb's state, for the pass
         // condition; the enemy's own speed beside it, its main body's)
         EnCell *m = en_cell_of(a);
@@ -4090,6 +4095,9 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         tch_raw = 0;
     }
 }
+// The body of the actor this Link stands on now (0 none, a climb, or no contact this second): the sky dragons' rider
+// (coop_dragon.c coop_dragon_ride_here).
+uint64_t en_touch_body(uint64_t now) { return tch_raw && now - tch_last_ns < SEC ? tch_body : 0; }
 // The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
 // start (0 when this Link does not touch it now: the 1 s hold alone).
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {
@@ -4183,7 +4191,7 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
         if ((rg && coop_rd(rg + 0x20, &rs, 4) && rs) || s->rag || (s->lift & 0x80 && (s->lift & 0x7f))) { s->sup_on = 0, e->sup_actor = 0; return; }
     }
     if ((frame + (uint32_t)e->cell) % 3 == 0) {
-        uint64_t body = 0, A = support_of(c, e->actor, &body);
+        uint64_t body = 0, A = support_of(c, e->actor, &body, 0);
         int k = -1;
         if (A) {
             uint64_t b[64];
@@ -6711,6 +6719,7 @@ void en_copy_phase0(Cpu *c) {
         en_shot_T(id, have_t[id] ? T[id] : 0);
     }
     nc_publish(T, have_t, me);   // (the places a new copy's first pre-calc is put at: new_copy_put)
+    { void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int *have_t); coop_dragon_frame(c, T, delay, have_t); }   // (the sky dragons' flight and shots: coop_dragon.c)
     if (rec && nb_n) {   // (the entries read before their actor appeared, and their time: the lead's review of 35c84507)
         rt_log("coop: en: copy pass: %u reads of entries whose actor has not appeared, %.3f ms in all in the last second; %d places for new copies", nb_n, (double)nb_ns / 1e6, nc_n);
         nb_n = 0, nb_ns = 0;
@@ -7003,6 +7012,7 @@ void en_copy_phase0(Cpu *c) {
                n_copy, n_held, turned, leaks, n_owned, passed_sum), passed_sum = 0;
     if (rec && st_n) rt_log("coop: en: sent: %u states, %u bytes in the last second (to each peer)", st_n, st_bytes), st_n = st_bytes = 0;
     if (rec) { void coop_an_second(void); coop_an_second(); }   // (the animals' share of it and their tiers: coop_animal.c)
+    if (rec) { void coop_dragon_second(void); coop_dragon_second(); }   // (the sky dragons' counts: coop_dragon.c)
     if (rec) st_say();
 }
 

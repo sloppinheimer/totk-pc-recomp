@@ -4601,6 +4601,12 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+### The sky dragons: one dragon each (2026-11-24, the tester's item; animal-builder)
+
+The four dragons a Link rides on (Farosh, Dinraal, Naydra, the Light Dragon): what each game does, the owner-and-copy
+design, what is built and what is still to read are in [dragons.md](dragons.md). Piece 1 (the three elemental dragons'
+flight, coop_dragon.c) is built, not run.
+
 ### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
 
 Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the

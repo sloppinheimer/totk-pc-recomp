@@ -809,6 +809,27 @@ static int all_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     return n;
 }
 int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) { return all_bodies(c, actor, out, max); }   // (the enemy sync's riders, coop_enemy_copy.c)
+// An actor's bodies in an order every game has the same: the main body, the controller's, the named array and the
+// entity sets, each an array walked by its index, the sets those of the pack's ControllerSetParam in its order (local
+// ones, then the provider's by the game's own index) [read: all_bodies' sources; inferred: each array is filled in the
+// pack's order, as the files are]. Left out: the sensor sets and the extra holder's two linked lists, whose order is the
+// order their nodes were added in, which this does not show to be the same in every game. A sky dragon's 31 bodies
+// (its RigidBodyControllerEntityParam Enemy_Dragon_Body) are an entity set. For the dragons' riders (coop_dragon.c).
+int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
+    int n = 0;
+    uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20) : 0;
+    if (!ctl) return 0;
+    ab_add(out, &n, max, coop_rd_ptr(ctl + 0x150));
+    uint64_t H = coop_rd_ptr(ctl + 0x10), P = H ? coop_rd_ptr(H + 8) : 0;
+    if (P) ab_add(out, &n, max, coop_rd_ptr(P + 0x18));
+    int32_t hn = 0;
+    if (H && coop_rd(H + 0x10, &hn, 4) && hn >= 1) {
+        uint64_t arr = coop_rd_ptr(H + 0x18);
+        for (int i = 0; arr && i < hn && i < AB_CAP; i++) ab_add(out, &n, max, coop_rd_ptr(arr + 8 * (uint64_t)i));
+    }
+    ab_sets(c, ctl, 0, out, &n, max);
+    return n;
+}
 // the record holders of every body of an actor, of both physics worlds
 // (of: when given, of[i] is set to `who` for each record added: the actor the log names for it)
 static int actor_holders(Cpu *c, uint64_t a, uint64_t *out, int n, int max, uint64_t *of, uint64_t who) {
