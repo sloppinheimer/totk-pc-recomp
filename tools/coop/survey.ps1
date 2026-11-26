@@ -519,7 +519,11 @@ foreach ($x in $todo) {
             # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
             # (a Link is put back only once it stands over 30 m from the enemy, coop_notices.c TOTK_COOP_TEST_STRIKE_FAR:
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
-            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
+            # (a place's "near", metres: A's Link is put that far from the enemy whenever it stands 3 m farther, for an
+            # attack that reaches only a Link that near. night-moves/LikeLike's swallow, two "h" rows on a Link at its
+            # EatAttack, never came with both Links 13 to 16 m off: NOT JUDGED, no blow of the family on a Link)
+            $mvLeashA = if ($x.near) { "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,$($x.near),$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=$([double]$x.near + 3)$flSet" }
+                        else { "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet" }
             $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
             $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
             $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
