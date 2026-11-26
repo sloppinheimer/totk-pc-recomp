@@ -49,7 +49,11 @@ foreach ($j in @($jobs)) {
     if (-not $first) {
         Start-Sleep 12
         $bw = 'C:\Dev\totkCoop\build\build-wait.txt'
-        while ((Test-Path $bw) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+        # (build-wait.txt counts only while a build-queue.ps1 runs to remove it: one left by a builder's stopped wait held
+        # a builder's batch, and the GPU slot with it, idle from 16:11 to 16:21 on 2026-11-26, so the lead's claim lapsed)
+        $bq = { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build-queue\.ps1' }).Count }
+        while (((Test-Path $bw) -and (& $bq)) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+        if ((Test-Path $bw) -and -not (& $bq)) { "build-wait.txt left with no build-queue.ps1 running: not waited on" }
         # (and no pair while the tester plays (build\tester-playing.flag, the lead's launch): gpu-slot.ps1 refuses a claim
         # then, which the claim before each run applied; held across runs, the batch waits here instead)
         $tp = 'C:\Dev\totkCoop\build\tester-playing.flag'
