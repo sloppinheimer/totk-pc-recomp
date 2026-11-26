@@ -364,13 +364,16 @@ foreach ($x in $todo) {
             # The pre-check now gives it: what the names of the place's own enemies found there begin with.
             $mvPfx = ($pcPfx -split ' ')[2]
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
-            $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
+            # (the first step at 80 s, after both games' pauses in survey_a_moves.txt and survey_b_moves.txt: inside the steps
+            # a step whose copy's game stood was not judged, Golem_Fort's and Chuchu_Fire's step 4, build/night-moves)
+            $mvStart = 80
+            $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=$mvStart,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
             # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
             # after the run's, build/moves-b8-*)
             # (a verb step is held past its period until it is performed, 10 s at most: coop_enemy_act.c VERB_CAP_US; and
             # the first step waits up to 20 s for its enemy)
-            $runSecs = [Math]::Max(60, 40 + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
+            $runSecs = [Math]::Max(60, $mvStart + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
             # (-Setup <name>: the behaviour tour, tools\coop\behaviour_setups.txt: the setup's spawns and equipment, nothing
             # asked of the enemy, each Link put 2, 6, 15 and 30 m from it in turn without a swing; the run as long as the
             # setup says, the matrix of its rows after it, tools\coop\behaviour_matrix.py. The lead's plan of 2026-11-25)
@@ -545,6 +548,13 @@ foreach ($x in $todo) {
                 $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($oput + 0.5),3000,30,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_PUT=$oat,$oxyz$(if ($bh[7]) { ";$($bh[7])" })"
                 $lines = @(Get-Content (Join-Path $root $ScriptB) | Where-Object { $_ -notmatch '^@\d+ PLUS ' })
                 $lines += "@$([int](($oput + 0.5) * 1000)) LSTICK 0 -32767 $([int]($ow * 1000))"
+                # (and A's second pause at its 90 s, after B's walk, as before the tour's pauses moved before its steps)
+                $la = @(Get-Content (Join-Path $root $ScriptA) | ForEach-Object { $_ -replace '^@56000 PLUS', '@90000 PLUS' -replace '^@58500 PLUS', '@92500 PLUS' })
+                $wfa = Join-Path (Join-Path $root $rel) 'out_A.txt'
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                Set-Content -Encoding ascii $wfa $la
+                $ScriptA = $wfa
+                $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
                 New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
                 $wf = Join-Path (Join-Path $root $rel) 'walk_B.txt'
                 Set-Content -Encoding ascii $wf $lines
