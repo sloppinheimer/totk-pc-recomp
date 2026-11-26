@@ -3815,6 +3815,90 @@ CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clo
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
 CENSUS_OWN_M = 90.0    # and a thing no enemy made, a map-placed one, only where the other game's own Link was this near
+CENSUS_FRUIT_M = 57.0  # and the element field of a fruit the map hangs on a tree, at that fruit's place: each game makes it
+                       # live only while its own Link is within about 57 m, flickers it made-while-going at 63 to 66 m and
+                       # drops it at 60 to 73 m (build/beh-live-bow, -spear, -two-hand: the three FireFruit of the
+                       # Obj_TreeChemical_B_01 at -61 129 609, B's own Link 56.7 m off made them, A's never nearer than 65.8 m)
+CENSUS_FRUIT_AT = 0.3  # a field this near a placed fruit's place is that fruit's (the tree's fields lay within 0.01 m of theirs)
+FRUIT_CACHE_V = '# check.py placed fruits v1'
+_PLACED_FRUIT = None
+
+
+def placed_fruits():
+    """{(x, z) rounded to the metre: [(name, (x, y, z))]} of the fruits the map places (every Banc/MainField and
+    Banc/MinusField actor whose Gyaml ends in "Fruit": the trees' fire, ice and shock fruit), read once from the extracted
+    romfs (this checkout's build\\extracted\\v143\\romfs, else the main checkout's) and cached in this checkout's
+    build\\census_placed_fruits.tsv; {} when neither is there (the rule that needs it is then not applied)"""
+    global _PLACED_FRUIT
+    if _PLACED_FRUIT is not None:
+        return _PLACED_FRUIT
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cache = os.path.join(root, 'build', 'census_placed_fruits.tsv')
+    rows = []
+    try:
+        with open(cache, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        if lines and lines[0] == FRUIT_CACHE_V:
+            for l in lines[1:]:
+                n, x, y, z = l.split('\t')
+                rows.append((n, (float(x), float(y), float(z))))
+        else:
+            lines = None
+    except OSError:
+        lines = None
+    if lines is None:
+        import subprocess
+        roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
+        try:
+            common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
+                                    text=True, cwd=root).stdout.strip()
+            if common:
+                roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
+        except OSError:
+            pass
+        rom_dir = next((p for p in roms if os.path.isdir(p)), None)
+        if rom_dir is None:
+            _PLACED_FRUIT = {}
+            return _PLACED_FRUIT
+        here = os.path.dirname(os.path.abspath(__file__))
+        for p in (here, os.path.dirname(here)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        from pathlib import Path
+        from coop_mode_keys import RomFS
+        import byml
+        rom = RomFS(Path(rom_dir))
+        for p in sorted(rom.files):
+            if not p.startswith(('Banc/MainField/', 'Banc/MinusField/')) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
+                continue
+            try:
+                d = byml.read(rom.unzs(rom.read(p)))
+            except Exception:   # (a file the reader can't take is left out)
+                continue
+            for a in d.get('Actors') or []:
+                g, t = a.get('Gyaml', ''), a.get('Translate')
+                if g.endswith('Fruit') and t:
+                    rows.append((g, (float(t[0]), float(t[1]), float(t[2]))))
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with open(cache, 'w', encoding='utf-8') as f:
+            f.write(FRUIT_CACHE_V + '\n' + ''.join('%s\t%.3f\t%.3f\t%.3f\n' % (n, *xyz) for n, xyz in rows))
+    out = {}
+    for n, xyz in rows:
+        out.setdefault((round(xyz[0]), round(xyz[2])), []).append((n, xyz))
+    _PLACED_FRUIT = out
+    return out
+
+
+def hanging_fruit_at(p):
+    """the name of the fruit the map places within CENSUS_FRUIT_AT of p, or None"""
+    fr = placed_fruits()
+    cx, cz = round(p[0]), round(p[2])
+    for dx in (-1, 0, 1):
+        for dz in (-1, 0, 1):
+            for n, q in fr.get((cx + dx, cz + dz), ()):
+                if math.dist(p[:3], q) <= CENSUS_FRUIT_AT:
+                    return n
+    return None
 # A Link's or a stand-in's dressing at a load (census_judged): its own kinds of gear, and what of a Link's gear goes with it
 DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
 GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
@@ -4155,6 +4239,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
     left_out = defaultdict(int)
     not_near = [0, 0]
     own_far = [defaultdict(int), defaultdict(int)]   # (no-maker makes left out for the other game's own Link 90 to 120 m off, by name)
+    own_fruit = [defaultdict(int), defaultdict(int)]   # (hanging fruits' fields left out for the other game's own Link past CENSUS_FRUIT_M)
     pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
     used = [set(), set()]
     pairs = []   # (each pair once: (game, index, the other game, its index), the other None for a pair by listing)
@@ -4260,6 +4345,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not r.get('by') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_OWN_M):
                 own_far[g][n] += 1
                 continue
+            # (and a hanging fruit's element field, at the place of a fruit the map puts on a tree, within CENSUS_FRUIT_M:
+            # each game makes it only while its own Link is that near, whoever stood nearest. Neither game shows a fire
+            # there: no wake, no fruit gone from the tree. One left out by this is counted by name, so a field the other
+            # game should have made within 57 m still fails)
+            if n.startswith('Expand') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_FRUIT_M) and hanging_fruit_at(pl(r)):
+                own_fruit[g][n] += 1
+                continue
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
             # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
             if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
@@ -4344,6 +4436,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
         if own_far[g]:
             print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "
                   f"(a map-placed actor may load nearer): " + ', '.join(f"{n} {c}" for n, c in sorted(own_far[g].items(), key=lambda x: -x[1])[:20]))
+        if own_fruit[g]:
+            print(f"  not judged, a hanging fruit's field made in game {game_names[g]} with the other game's own Link over {CENSUS_FRUIT_M:.0f} m "
+                  f"off (each game makes it only within that of its own Link): " + ', '.join(f"{n} {c}" for n, c in sorted(own_fruit[g].items(), key=lambda x: -x[1])))
+    if not placed_fruits():
+        print("  hanging fruits' fields judged as any map-placed thing: no extracted romfs to read the placed fruits from")
     if left_out:
         print("  left out as each game's own: " + '; '.join(f"{n} {c} ({w})" for (n, w), c in sorted(left_out.items(), key=lambda x: -x[1])[:12]))
     return by
