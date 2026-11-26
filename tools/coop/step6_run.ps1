@@ -473,12 +473,11 @@ function Ours($line) {
         if (@($prefixes | Where-Object { $_ -and $who.StartsWith($_) }).Count) { return $true }
     }
     # (a count line of check.py with its actors, " (of: <name> <id>, ...)": judged by every one of them: one of the layer's
-    # enemies, ours; all animals or other families' enemies, another family's; anything else, counted as before)
+    # animals alone, another family's; any enemy's, of whatever family, or anything else's, counted)
     if ($line -match '\(of: (.*?)(, \.\.\.)?\)\s*$') {
         $items = @($Matches[1] -split ', ')
         $kinds = @(foreach ($it in $items) { if ($it -match '^Enemy_') { if (@($prefixes | Where-Object { $_ -and $it.StartsWith($_) }).Count) { 'ours' } else { 'other' } } elseif ($it -match ('^' + $actorRe)) { 'animal' } else { 'else' } })
-        if ($kinds -contains 'ours') { return $true }
-        if ($kinds -contains 'else') { return $null }
+        if (@($kinds | Where-Object { $_ -ne 'animal' }).Count) { return $true }   # (any enemy's or anything else's: counted, the lead)
         return $false
     }
     $m = [regex]::Match($line, 'Enemy_\S+')
