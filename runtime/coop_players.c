@@ -7289,6 +7289,8 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     fputs("]", f);   // (enemies: the mismatch checker's own record, coop_check.c)
     void coop_ent_audit(FILE *f);   // coop_ent_bench.c: the entities and the devices that are none
     coop_ent_audit(f);
+    void coop_net_rate_audit(FILE *f);   // coop_net.c: bytes and datagrams sent and received since the line before, by kind
+    coop_net_rate_audit(f);
     fputs("}\n", f);
     fflush(f);
 }
