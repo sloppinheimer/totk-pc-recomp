@@ -7848,7 +7848,9 @@ void en_copy_phase0(Cpu *c) {
             if (was_ns && d2 > 1.5f * 1.5f) e->teleports++, memset(s->s.vel, 0, 12);   // (a jump, 1.5 m in a frame: not a path to follow; a Yiga footsoldier's blinks of 3 m were shown as a slide)
             s->s.teleports = e->teleports;
             uint32_t cmds[EN_SLOT_N];
-            for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd;
+            uint8_t curs[EN_SLOT_N];
+            float clks[EN_SLOT_N];
+            for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd, curs[k] = s->sl[k].cur, clks[k] = s->sl[k].cur < EN_CTRL_N ? s->sl[k].c[s->sl[k].cur].clock : 0;
             slots_read(e->actor, s, 1);
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
@@ -7871,6 +7873,18 @@ void en_copy_phase0(Cpu *c) {
             }
             if (!en_test_skip('c')) slots_pace(e, s, dt, frame);
             for (int k = 0; k < s->nslot; k++) if (s->sl[k].cmd != cmds[k]) e->send_burst = 3;
+            // A new play under the same command, its clock fallen more than a unit on the same controller (the lead's item
+            // of 2026-11-26): stated this frame. A copy shows the newest state at or before its time T run on by its rate,
+            // so with an animal stated every few frames (coop_animal.c coop_an_due) the last state before the restart ran on
+            // past its owner's clock until the next state came: Animal_Insect_H's 0bd501c0, which its AI plays again at
+            // 9.0, ran to 10.5 on the copy (three frames at 0.5) every time, in build/beh-live-two-hand and
+            // beh-moblin-bow, before the copy's play-again (slots_apply's fall of 6 units) saw the fall. With the restart's
+            // own state sent, the copy's T reaches it at its owner's time. One frame's state, not a burst of three: an
+            // insect's flight plays again every 0.3 s.
+            for (int k = 0; k < s->nslot; k++) {
+                const EnSlot *o = &s->sl[k];
+                if (o->cmd && o->cmd == cmds[k] && o->cur == curs[k] && o->cur < EN_CTRL_N && o->c[o->cur].clock < clks[k] - 1.f && !e->send_burst) e->send_burst = 1;
+            }
             { uint32_t eq[EN_EQ_N]; equip_read(e->actor, eq, 1); if (memcmp(eq, s->eq, sizeof eq)) e->send_burst = 3; memcpy(s->eq, eq, sizeof eq); }
             { uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; equip_read_more(e->actor, att, eqs, 1); if (memcmp(att, s->att, sizeof att) || memcmp(eqs, s->eqs, sizeof eqs)) e->send_burst = 3; memcpy(s->att, att, sizeof att), memcpy(s->eqs, eqs, sizeof eqs); }
             { int32_t ao; uint32_t ai; att_owner_read(e->actor, &ao, &ai); if (ai != s->ati) e->send_burst = 3; s->ato = ao, s->ati = ai; }   // (a placed device fused to its weapon: "A placed device")
