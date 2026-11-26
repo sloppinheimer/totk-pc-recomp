@@ -480,15 +480,29 @@ def main():
                   or any(l10 and t0 - PRE_S <= tr <= t1 + LAG_S for tr, _, l10, _ in flights(cp)))
             miss = [] if ok else ["its copy's layer 0x10"]
         elif k == 'throw':   # (on the copy: the same enemy's let-go actor moved FLY_M within the window)
-            cfl = flights(cp)
-            if not cfl:   # (only a followed actor tells a throw on the copy; the release's word reads 0 there)
-                n['nocopy'] += 1   # (the copy's Lifter never held what was thrown: nothing of it to follow there)
-                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (its copy's Lifter held nothing in the run, so the thrown actor's copy was not followed)")
+            # (every window, each against the other game's follows made while that game held the copy: a follow made
+            # while it ran the enemy itself is its own throw, not the copy's. beh-p4b-unarmed-bokoblin took A's own throw
+            # at 107141.9 for the copy of B's at 107131.0, and judged the first window only)
+            per = []
+            for wgi, w0, w1, wa in wins:
+                wcp = copies.get((1 - wgi, wa['id']))
+                cfl = [f for f in flights(wcp) if not own_at(wcp, f[0])] if wcp else []
+                if not cfl:
+                    per.append(None)
+                    continue
+                fl = [mv for tr, mv, _, _ in cfl if w0 - PRE_S <= tr <= w1 + LAG_S]
+                per.append(max(fl) if fl else -1.0)
+            jd = [x for x in per if x is not None]
+            if not jd:   # (only a followed actor tells a throw on the copy; the release's word reads 0 there)
+                n['nocopy'] += 1
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (no copy's Lifter held an actor while its game was the copy, so no thrown actor's copy was followed)")
                 continue
-            fl = [mv for tr, mv, _, _ in cfl if t0 - PRE_S <= tr <= t1 + LAG_S]
-            ok = any(mv >= FLY_M for mv in fl)
-            near = min(cfl, key=lambda f: abs(f[0] - t0))[0]
-            miss = [] if ok else [f"its copy's thrown actor {'moved %.1f m at most' % max(fl) if fl else 'let go only outside the window (nearest at %.1f)' % near}"]
+            if len(jd) < len(per):
+                r['label'] += f" ({len(jd)} of {len(per)} windows judged: in the rest the copy's Lifter held nothing)"
+            bad = [i for i, x in enumerate(per) if x is not None and x < FLY_M]
+            ok = not bad
+            miss = [] if ok else [f"its copy's thrown actor not thrown in {len(bad)} of {len(jd)} windows (first at {wins[bad[0]][1]:.1f}: "
+                                  + ('moved %.1f m at most' % per[bad[0]] if per[bad[0]] >= 0 else 'let go only outside the window') + ')']
         elif k.startswith('eq'):
             s = int(k[2:])
             ok = (any(sl == s and v for _, sl, v, _ in cp['rows']) if cp.get('rows')
