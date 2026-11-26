@@ -5251,7 +5251,7 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
-    steps_judged(args, EA, EB, ser, names, fail)   # (a move tour's each performed step: its effects and voices on its copy)
+    steps_judged(args, EA, EB, ser, names, fail, (SA, SB))   # (a move tour's each performed step: its effects and voices on its copy)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     sm_judged, sm_posed, sm_why, sm_unj = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
@@ -5546,8 +5546,45 @@ def game_pauses(d):
     return spans
 
 
-def steps_judged(args, EA, EB, ser, names, fail):
+FRAME_NEAR = 40.0   # runtime/coop_check.c CHECK_NEAR: the per-frame line's reach, horizontal, from the nearest Link it lists
+
+
+def line_places(snaps):
+    """of a game's once-a-second lines: [(t, [the Links' (x, z)], {enemy id without its prefix: (x, z)})] by time"""
+    out = []
+    for r in snaps or []:
+        lk = [(p[0], p[2]) for p in r.get('links') or [] if p and len(p) >= 3]
+        out.append((r['t'], lk, {a['id'][1:]: (a['p'][0], a['p'][2]) for a in r.get('a') or [] if a.get('id') and a.get('p')}))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def beyond_line(places, sid, t0, t1, nearest=None):
+    """True when the once-a-second lines from t0 to t1 name enemy sid, and every one that does has it beyond FRAME_NEAR of
+    each Link it lists: the evidence that a stop of the frame rows was the frame line's reach, not a copy lost. False
+    when none names it (a copy gone or never made) or one has it within. With nearest, only the line nearest that time
+    within t0 to t1 is read"""
+    if nearest is not None:
+        near = [x for x in places if t0 <= x[0] <= t1]
+        places = sorted(near, key=lambda x: abs(x[0] - nearest))[:1]
+    seen = False
+    for t, lk, a in places:
+        if t < t0 or not lk:
+            continue
+        if t > t1:
+            break
+        p = a.get(sid)
+        if p is None:
+            continue
+        if min(math.hypot(p[0] - x, p[1] - z) for x, z in lk) < FRAME_NEAR:
+            return False
+        seen = True
+    return seen
+
+
+def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
     lines = [log_lines(d) for d in args[:2]]
+    places = [line_places(s) for s in (snaps or [[], []])]
     pauses = [game_pauses(d) for d in args[:2]]
     if not any('test: moves: step' in l for L in lines for l in L):
         return
@@ -5598,9 +5635,15 @@ def steps_judged(args, EA, EB, ser, names, fail):
             # its copy stopping at 149261.748 for 4.4 s, the enemy 46 m from A's Link; -swap-nearer step 238, B's 1979ee35
             # at 149447.777, A's rows stopping at 149447.838)
             ct = [r[0] for r in rows]
-            stops = [ct[q] for q in range(len(ct)) if q + 1 == len(ct) or ct[q + 1] - ct[q] > TOUR_LAG_S]
+            # (a stop counts only with evidence that it was the frame line's reach: the copy game's next once-a-second line,
+            # within 1.6 s, naming the enemy beyond FRAME_NEAR of every Link it lists. A copy lost or gone while near stops its
+            # rows too, and its parts are missing, not cut: the lead's review of ef019cc06)
+            stops = [ct[q] for q in range(len(ct)) if (q + 1 == len(ct) or ct[q + 1] - ct[q] > TOUR_LAG_S)
+                     and beyond_line(places[o], s['id'], ct[q], ct[q] + 1.6)]
             def stop_after(t):   # (the copy game's rows of it stopping under TOUR_LAG_S after t: that stop, else None)
-                return next((x for x in stops if t - 0.05 <= x < t + TOUR_LAG_S), None)
+                # (from half a second before t: the copy, behind its owner, shows what its owner began just after its
+                # rows' stop later still; past that, far below takes it)
+                return next((x for x in stops if t - 0.5 <= x < t + TOUR_LAG_S), None)
             ended_rec = lambda t: rec_end[o] is not None and t > rec_end[o] - TOUR_LAG_S
             # (a part cut by a stop of the rows alone, not the record's end, is cut only if the copy did not show it: a part
             # it showed before its rows stopped is shown. The record's end cuts as 8814ba344 did)
@@ -5611,7 +5654,10 @@ def steps_judged(args, EA, EB, ser, names, fail):
             # anyway is still counted shown. The lead's swap-nearer steps 53 and 55, a 41 s pick in which B's two
             # Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, neither game writing a row of them, and their
             # copies' Vo_Dance and v_Search were counted missing)
-            far = lambda t: (lambda j: not ((j < len(ct) and ct[j] - t <= 0.5) or (j > 0 and t - ct[j - 1] <= 0.5)))(bisect.bisect_left(ct, t))
+            # (no row near t, and the copy game's once-a-second lines within 1 s naming it beyond FRAME_NEAR of its Links, as
+            # the stops above)
+            far = lambda t: (lambda j: not ((j < len(ct) and ct[j] - t <= 0.5) or (j > 0 and t - ct[j - 1] <= 0.5)))(bisect.bisect_left(ct, t)) \
+                and beyond_line(places[o], s['id'], t - 1.0, t + 1.0, nearest=t)
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
             near_keys = {e['key'] for e in own_ev if not paused(e['t']) and not far(e['t'])}
@@ -6713,7 +6759,7 @@ def clip_uneven(rows):
         # (a clip running on: its mean step above 0; the step it should make, the median of its steps that moved. A
         # thinned owner's median step is 0, its clock moving one frame in 3 to 7: research R47, which the first
         # version of this measure, keyed on the median of all steps, left out)
-        mov = sorted(x for x in steps if x > 1e-4)
+        mov = sorted(x for x in steps if x >= COPY_DRIFT)
         # (a standing clip entered late: it moves in its first 2 * COPY_FROZEN_STEPS steps at most, and less than 0.05
         # units in all after them. Its owner holds it at its first frame and is left out by the mean step; the copy, a
         # frame or two late, runs on a unit or so in its first two to six steps and then stands, drifting 0.001 to 0.004
@@ -6724,12 +6770,14 @@ def clip_uneven(rows):
         if len(steps) >= 20 and mov and not stands and sum(steps) / len(steps) > 1e-3:
             ref = mov[len(mov) // 2]
             n += len(steps)
-            bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * ref or x < -1e-3)
+            bad += sum(1 for x in steps if abs(x) < COPY_DRIFT or x > CLIP_JUMP * ref or x < -1e-3)   # (a drift under COPY_DRIFT is a held step)
         k = j + 1
     return (bad / n, n) if n >= 60 else (None, n)
 
 
 COPY_FROZEN_STEPS = 4   # a copy's clip standing this many frame steps while its owner's clip moves is a finding
+COPY_DRIFT = 0.01   # a clock step under this is standing: a stuck copy's clock drifts 0.001 to 0.004 now and then (the
+# lead's review of 6069030e5: such a copy escaped copy_frozen's exact zero and clip_uneven's standing-clip skip)
 
 
 def copy_frozen(cop, own, lag):
@@ -6745,11 +6793,11 @@ def copy_frozen(cop, own, lag):
     out = []
     k = 1
     while k < len(cop):
-        if not (cop[k][3] == cop[k - 1][3] and cop[k][3] != '00000000' and 0.008 <= cop[k][0] - cop[k - 1][0] <= 0.025 and abs(cop[k][4] - cop[k - 1][4]) < 1e-4):
+        if not (cop[k][3] == cop[k - 1][3] and cop[k][3] != '00000000' and 0.008 <= cop[k][0] - cop[k - 1][0] <= 0.025 and abs(cop[k][4] - cop[k - 1][4]) < COPY_DRIFT):
             k += 1
             continue
         j = k
-        while j < len(cop) and cop[j][3] == cop[k - 1][3] and 0.008 <= cop[j][0] - cop[j - 1][0] <= 0.025 and abs(cop[j][4] - cop[j - 1][4]) < 1e-4:
+        while j < len(cop) and cop[j][3] == cop[k - 1][3] and 0.008 <= cop[j][0] - cop[j - 1][0] <= 0.025 and abs(cop[j][4] - cop[j - 1][4]) < COPY_DRIFT:
             j += 1
         steps = j - k   # (zero steps from cop[k - 1] to cop[j - 1])
         if steps >= COPY_FROZEN_STEPS:

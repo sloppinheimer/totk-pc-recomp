@@ -302,7 +302,9 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   every standing step after them counted as held, while the owner's stretch, all 0, was left out. Those stretches were
   the whole of it (584 of 1251 and 947 of 2363 copy steps in own-gear). Its moving clips' holds (6917315e, 0bd501c0)
   fall with its owner's own game's stands. A stretch that moves only in its first 8 steps and less than 0.05 units after
-  them is now left out (tests/clip_uneven_test.py): both records judge 0.0 % for the copy both ways. Not fixed: the
+  them is now left out (tests/clip_uneven_test.py): both records judge 0.0 % for the copy both ways. Since the lead's
+  review: a clock step under 0.01 (COPY_DRIFT) is a standing one in clip_uneven and copy_frozen, so a stuck copy that
+  drifts 0.001 to 0.004 now and then against a running owner is still a freeze (planted test). Not fixed: the
   copy's standing pose is 0.5 to 1.5 units into the clip against its owner's 0 (its run-on past the newest state); not
   measured as visible. Whether a Link was mounted is not in the frame rows read.
 - **The Bokoblin copies' extra effects** (beh-night-bokoblin-one-hand-chase and -swap-nearer on main b07cbf071, 6 to 8 %
@@ -318,10 +320,11 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   checker's. The bowman stood 46 m from the copy game's Link, past the frame line's 40 m (runtime/coop_check.c), and that
   game's rows of it stopped 21 ms before and 61 ms after its owner began the command, which the copy shows about 0.08 s
   later. A part its owner made under TOUR_LAG_S before the copy game's rows of that enemy stop is now cut as at the
-  record's end, unless the copy showed it.
+  record's end, unless the copy showed it, and only when that game's next once-a-second line names the enemy beyond the
+  frame line's 40 m of its Links: a copy lost or gone while near reads missing (tests/step_cut_test.py).
 - **Vo_Dance and v_Search not on A's copies** (swap-nearer steps 53 and 55, a 41 s pick): the checker's. B's two
   Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, with no frame row of them in either game. A key its
-  owner made only while the copy's game had no row of it within 0.5 s is no longer looked for, as the effects measure's
+  owner made only while the copy's game had no row of it within 0.5 s, and its line nearest then had it beyond 40 m, is no longer looked for, as the effects measure's
   near() does; one the copy made anyway still counts. Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
   shown, 0 missing (3 before); beh-night-lizalfos-one-hand unchanged (98, 3).
 

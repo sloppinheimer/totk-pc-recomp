@@ -38,6 +38,29 @@ class ClipUneven(unittest.TestCase):
         self.assertEqual(n, 109)
         self.assertAlmostEqual(share, 30 / 109, places=3)
 
+    def test_drifting_frozen_copy_against_a_running_owner_fails(self):
+        # (the lead's review of 6069030e5: 8 moving steps, then 20 standing with a 0.003 drift every third, while its
+        # owner runs; clip_uneven's standing-clip skip leaves it out, so copy_frozen must find it)
+        clocks = run(9)
+        for q in range(20):
+            clocks.append(clocks[-1] + (0.003 if q % 3 == 2 else 0.0))
+        cop = rows(clocks, cmd='0bd501c0')
+        own = rows(run(len(clocks) + 10), cmd='0bd501c0', t0=100.0 - 5 / 60.0)
+        frozen = check.copy_frozen(cop, own, 0.0)
+        self.assertTrue(frozen)
+        self.assertGreaterEqual(max(n for _, n, _ in frozen), 15)
+
+    def test_exactly_frozen_copy_fails(self):
+        clocks = run(9) + [4.0] * 20
+        frozen = check.copy_frozen(rows(clocks, cmd='0bd501c0'), rows(run(40), cmd='0bd501c0', t0=100.0 - 5 / 60.0), 0.0)
+        self.assertTrue(frozen)
+
+    def test_standing_clip_with_a_standing_owner_is_no_freeze(self):
+        # (the Lynel's 7baf43ae: the copy runs on a unit, drifts and stands; its owner stands at 0 all the while)
+        cop = rows([0.49, 0.99, 0.992, 0.996, 1.496] + [1.496] * 60)
+        own = rows([0.0] * 80, t0=100.0 - 5 / 60.0)
+        self.assertEqual(check.copy_frozen(cop, own, 0.0), [])
+
     def test_thinned_clip_counts(self):
         clocks = [0.5 * (q // 4) for q in range(120)]   # (its clock moves one frame in four)
         share, n = check.clip_uneven(rows(clocks, cmd='0bd501c0'))
