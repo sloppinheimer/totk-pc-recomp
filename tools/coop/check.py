@@ -3760,7 +3760,7 @@ LOOP_GAP_S = 3.0
 LOOP_WIN_S = 5.0   # and a spell is at most this long: a loop restarting every 3 s or less is one chain for a whole fight,
                    # which one copy start passed (the lead's review of 2f46debae); each 5 s window of it needs its own
 LOOP_SLACK_S = 1.0
-LOOP_STATE = {'spells': 0, 'judged': 0}   # (the run's spells and those judged: main says NOT JUDGED when it had spells and judged none)
+LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': []}   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each)
 
 
 def fx_count_ok(a, b):
@@ -4083,6 +4083,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
 # ---- The players' census (docs/coop/census.md): each Link against its stand-in in the other game.
 PL_FX_BEFORE, PL_FX_AFTER = 0.3, 0.8   # an effect or sound of the stand-in's within this before and after its Link's (the pose stream's lag)
 PL_CLIP_S = 0.6                        # a clip the stand-in starts within this of its Link's start of it
+PL_SRW_S = 0.5                         # a stand-in's start of a clip within this of its last start of it is that start weighted again
 PL_FLASH_S = 0.03                      # a clip its Link's slot held less than this (one frame, at 60 fps) is not judged
 PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long before is given as the cause
 PL_MIN = 1                             # a key or clip one side made this many times with none on the other is a finding:
@@ -4129,20 +4130,24 @@ def pl_spans(d, a, own):
 PL_REMAKE_N, PL_REMAKE_S = 3, 60.0   # a stand-in made more than this many times within this long is a finding: a re-make loop
 
 
-def pl_reweights(rows):
-    """the ids of a side's clip starts that are its blend weighted again: a start of a clip within PL_CLIP_S of that
-    clip's last start, in any slot (a Link's AS weights a blend clip again three or four times in 0.6 s and moves it
-    between its slots, its stand-in fewer: SlippingDownLand's 1135 and 1137, Crouch's 459 in slots 1 to 3; a let-go
-    between, 65535, does not part them, the stand-in keeping the clip at weight 0 where its Link lets go). Counted as one
-    start with the first, on both sides. The same clip twice within 0.6 s is one start so; two clips are two"""
-    last, out = {}, set()
+def pl_groups(rows, gap=PL_CLIP_S):
+    """a side's clip starts as groups, each a start and its blend weighted again: a start of a clip within PL_CLIP_S of
+    that clip's last start, in any slot, joins that start's group (a Link's AS weights a blend clip again three or four
+    times in 0.6 s and moves it between its slots, its stand-in fewer: SlippingDownLand's 1135 and 1137, Crouch's 459 in
+    slots 1 to 3; a let-go between, 65535, does not part them, the stand-in keeping the clip at weight 0 where its Link
+    lets go). One start, on both sides. The same clip twice within 0.6 s is one start so; two clips are two.
+    [[rows of a group, by time]], by the group's first time"""
+    last, out = {}, []
     for r in sorted(rows, key=lambda r: r['t']):
         if r['clip'] == 65535:
             continue
-        pr = last.get(r['clip'])
-        if pr is not None and r['t'] - pr <= PL_CLIP_S:
-            out.add(id(r))
-        last[r['clip']] = r['t']
+        gr = last.get(r['clip'])
+        if gr is not None and r['t'] - gr[-1]['t'] <= gap:
+            gr.append(r)
+        else:
+            gr = [r]
+            out.append(gr)
+            last[r['clip']] = gr
     return out
 
 
@@ -4292,42 +4297,37 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             nxt[r['sl']] = r['t']
         flash = 0
         cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
-        rw_mine = pl_reweights([r for r in P[g][0] if r['a'] == a and r.get('own')])
-        rw_theirs = pl_reweights([r for r in P[o][0] if r['a'] == a and not r.get('own')])
-        usedc = set()
+        # (a clip start is shown when the stand-in started that clip within PL_CLIP_S of it, one to one: each of the
+        # stand-in's starts shows one of its Link's at most. The lead's third review of b3ec6608d: its count by chain
+        # took any stand-in start of the clip near a start left over, so one stand-in start showed two of the Link's
+        # (the Link's 20.0, 20.7 and 21.4 against the stand-in's 20.35, 21.35 and 21.96 passed: 20.35 showed both 20.0
+        # and 20.7, and 20.7's swing was not shown). Re-weights are merged first on both sides (pl_groups), a Link's
+        # group judged at its first start, a stand-in's within PL_SRW_S: its real restarts come closer than its Link's,
+        # inet-80g Golem's LockOnWait 451 restarted 0.62 s apart on the Link and 0.58 s apart on its stand-in, which
+        # merged within PL_CLIP_S made a miss of a clip shown each time. In the Link's time order, each takes of the
+        # stand-in's groups within reach the first (on equal windows the most pairs), its one-frame flashes after the
+        # rest, from what is left)
+        in_mine = {id(r) for r in cl_mine}
+        g_mine = [gr for gr in pl_groups([r for r in P[g][0] if r['a'] == a and r.get('own')]) if id(gr[0]) in in_mine]
+        jx = {id(y): j for j, y in enumerate(cl_theirs)}
+        g_theirs = defaultdict(list)
+        for gr in pl_groups(cl_theirs, PL_SRW_S):
+            g_theirs[gr[0]['clip']].append(gr)
+        usedg, usedc = set(), set()
         cmiss = defaultdict(list)
-        for r in cl_mine:
-            # (a clip start is shown when the stand-in started that clip within PL_CLIP_S, whichever of its Link's starts
-            # that start was paired with first: a Link weights a blend clip again and again (SlippingDownLand's 1135,
-            # 1137 at weights 0.05 to 0.1, three to four times in 0.6 s), its stand-in fewer, and one-to-one pairing left
-            # the last start over though the stand-in showed the clip throughout; 6 of the 12 records' lines)
-            m = next((j for j, y in enumerate(cl_theirs) if j not in usedc and y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
-            if m is None and id(r) in rw_mine:
-                continue   # (its blend weighted again: one start with the one before, which was judged)
-            if m is None:
-                # (by count, re-weights as one: the Link's starts of that clip chained 2 x PL_CLIP_S apart or less (its
-                # one-frame flashes left out) against the stand-in's from PL_CLIP_S before the chain to PL_CLIP_S after;
-                # shown when the stand-in has as many. A double swing shown once fails, and one stand-in start between
-                # two of the Link's cannot pass both: the lead's review of 2622ab082, whose fallback took any stand-in start
-                # of the clip again)
-                ch = sorted(x['t'] for x in cl_mine if x['clip'] == r['clip'] and id(x) not in rw_mine and x['_held'] >= PL_FLASH_S)
-                lo = hi = r['t']
-                for x in ch:   # (the chain around r, both ways)
-                    if x >= hi and x - hi <= 2 * PL_CLIP_S:
-                        hi = x
-                for x in reversed(ch):
-                    if x <= lo and lo - x <= 2 * PL_CLIP_S:
-                        lo = x
-                n_l = sum(1 for x in ch if lo <= x <= hi)
-                n_s = sum(1 for y in cl_theirs if y['clip'] == r['clip'] and id(y) not in rw_theirs and lo - PL_CLIP_S <= y['t'] <= hi + PL_CLIP_S)
-                if n_s >= n_l:
-                    m = next((j for j, y in enumerate(cl_theirs) if y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
-            if m is None and r['_held'] < PL_FLASH_S:
-                flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
-            elif m is None:
-                cmiss[(r['clip'], r.get('cmd', ''))].append(r['t'])
-            else:
-                usedc.add(m)
+        def is_flash(gr):
+            return all(r['_held'] < PL_FLASH_S for r in gr)
+        for fl in (False, True):
+            for gr in sorted((x for x in g_mine if is_flash(x) == fl), key=lambda x: x[0]['t']):
+                t0 = gr[0]['t']
+                y = next((y for y in g_theirs.get(gr[0]['clip'], []) if id(y) not in usedg and any(abs(v['t'] - t0) <= PL_CLIP_S for v in y)), None)
+                if y is not None:
+                    usedg.add(id(y))
+                    usedc.update(jx[id(v)] for v in y)
+                elif fl:
+                    flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
+                else:
+                    cmiss[(gr[0]['clip'], gr[0].get('cmd', ''))].append(t0)
         cextra = defaultdict(int)
         for j, y in enumerate(cl_theirs):
             if j not in usedc:
@@ -5038,9 +5038,11 @@ def main():
             print(f'  {f_}')
         return 1
     loop_nj = LOOP_STATE['spells'] and not LOOP_STATE['judged']
-    if not moved or empty or floor_short or sm_unj or loop_nj:
+    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys']:
         if loop_nj:
             print(f"NOT JUDGED: {LOOP_STATE['spells']} spells of held effects and trails, none with its copy recorded near a Link through it.")
+        for k_ in LOOP_STATE['nj_keys']:
+            print(f"NOT JUDGED: loop key {k_}")
         for u in sm_unj:
             print(f"NOT JUDGED: {u} not judged on its place and lag (" + ('; '.join(w for w in sm_why if w.startswith(u)) or '; '.join(sm_why[:2])) + ')')
         if not moved:
@@ -5784,6 +5786,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         continue
                     print(f"    {names.get(i, '?')} {i} (run by {'AB'[ow]}): {k}: {n} of {n + nj} spells judged"
                           + (f", {u} not shown on the copy, the first from {t0:.2f}" if u else '') + ('; NOT JUDGED for this key' if not n else ''))
+                    if not n:
+                        # (a key none of whose spells was judged makes the run NOT JUDGED, as a stand-in not judged
+                        # does: else one key judged once passed a run whose other key had 40 spells and none judged)
+                        LOOP_STATE['nj_keys'].append(f"{k} of {names.get(i, '?')} {i} (run by {'AB'[ow]}), {nj} spells, none judged (the copy's game did not show that enemy near a Link through the spell, or a game stood)")
                     if u:
                         fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its owner's {k} not shown on the copy in {u} of {n} spells judged (the first from {t0:.2f})")
             for (i, ow), ks in sorted(never.items()):
