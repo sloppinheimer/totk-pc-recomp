@@ -105,8 +105,10 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               other game's event it matches
   made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
               the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
-  ends        a held effect's or a trail's end (main+0x3aab38, the "q" lines; records from the stop events on): each
-              game's against the other's within STOP_S, the copy left on past its owner's end or ended while it ran on
+  ends        a held effect's or a trail's end (main+0x3aab38, the "q" lines; records from the stop events on), paired
+              with its own start by its event's "ev" (records from the event numbers on; older ones by key) and each
+              owner's spell with its copy's: the copy's end STOP_S or more after its owner's, or STOP_S or more
+              before it while the owner's ran on
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   census     every actor each game made within 150 m of a Link (the record's "mk" lines, from 2026-11-24 on), paired
@@ -3981,16 +3983,22 @@ TOUR_VIS = {'ran': False, 'visible': 0, 'shown': 0, 'missing': 0, 'none': 0, 'un
 LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': [], 'ends_nj': None, 'q_noact': [0, 0]}   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each; the ends' NOT JUDGED; each game's ends the hook found no actor for)
 # Their ends: a record from the stop events on (runtime/coop_check.c coop_check_emit_end, the "q" lines: an XLink event
 # freed, of a held effect or a trail, "of" its system) judges a copy left on past its owner's end, or ended while its
-# owner's ran on. Judged from the ends, not by pairing each start with a stop: a start line is written at the emit's
-# entry, before its checks (the user's flags, the system's switch, the user's refusal, a full pool), so a start may have
-# made no event and no end; one FIFO pairing would shift every later pair by it. An end at T in one game is matched by
-# an end of that key, actor and system in the other within STOP_S; with none, the other game's key was still on at T (its
-# last line of it before T a start) and no end came by T + STOP_S, which is a finding. An end followed within STOP_S by a
-# start of it in the same game is a restart, not an end. Judged only while both games showed the enemy near a Link from
-# the other's last start through T + STOP_S (frame lines without a gap over STOP_GAP_S: a game that lost the enemy from
-# its list of users loses its ends too), it ran by one owner, and no game stood.
+# owner's ran on. Each end is paired with its own start in its game, a spell, by the event's generation both lines carry
+# ("ev", records from the event numbers on: runtime/coop_check.c coop_check_emit_made, whose start line of one carries
+# it once its emit made an event; a start without one made none and is left out). Not by order: a start line written at
+# an emit that made no event (B's two after a hand-over at 137081 in beh-live-one-hand) would shift every later pair.
+# Paired by key alone, a copy's end of its owner's last spell, told at the owner's end and freed about 0.54 s after it,
+# fell after the owner's restart 12 ms after that end and read as the new spell ending early (moblin-builder,
+# beh-live-one-hand, -two-hand and -bow, 2026-11-26); a record without the numbers is judged by key as before, but any
+# end of the other side's within STOP_S matches (loop_ends). Then each owner's spell is paired with the copy game's spell of that key whose start is nearest
+# within SPELL_PAIR_S (one to one, nearest first), and each pair's two ends are judged: the copy's still on STOP_S after
+# its owner's ended (no end by then), or ended STOP_S before its owner's (the owner's ran on). An end is judged only
+# while both games showed the enemy near a Link from the other side's start through T + STOP_S (frame lines without a
+# gap over STOP_GAP_S: a game that lost the enemy from its list of users loses its ends too), it ran by one owner from
+# the pair's start through T + STOP_S, and no game stood.
 STOP_S = 2.0
 STOP_GAP_S = 1.0
+SPELL_PAIR_S = 1.0   # (a copy's start of its owner's spell: told and made 10 to 100 ms after it, at most PHX_OUT_WAIT_NS 0.5 s)
 
 
 def fx_count_ok(a, b):
@@ -5838,24 +5846,38 @@ def loop_ends(E, owner_at, shown, stood, names, fail, subj_spells=0):
         if subj_spells:
             LOOP_STATE['ends_nj'] = f"loop ends: only game {'AB'[has_q.index(True)]} recorded them, so none of the subject's was judged ({subj_spells} of its spells were)"
         return
-    lines = [defaultdict(list), defaultdict(list)]   # (actor, system, key) -> [(t, 0 an end or 1 a start)]
+    by_ev = all(any(e['w'] == 'q' and e.get('ev') for e in E[g]) for g in (0, 1))   # (event numbers recorded: LOOP_KEY's comment)
+    spells = [defaultdict(list), defaultdict(list)]   # (actor, system, key) -> [[start t or None, end t or None]], by start
+    lines = [defaultdict(list), defaultdict(list)]   # (an older record's) (actor, system, key) -> [(t, 0 an end or 1 a start)]
     for g in (0, 1):
-        for e in E[g]:
-            if e['w'] in 'yt' and LOOP_KEY.search(e.get('key') or ''):
-                lines[g][(e['a'], e['w'], e['key'])].append((e['t'], 1))
-            elif e['w'] == 'q' and e.get('key'):
-                lines[g][(e['a'], e.get('of', 'y'), e['key'])].append((e['t'], 0))
-    for g in (0, 1):
-        for v in lines[g].values():
-            v.sort()
-    def last_start(g, k3, t):   # (the time of that game's start of it if its last line at or before t is a start, else None)
-        v = lines[g].get(k3, [])
-        j = bisect.bisect_right(v, (t, 0)) - 1
-        return v[j][0] if j >= 0 and v[j][1] == 1 else None
-    def has(g, k3, a, b, kind):
+        open_ev = {}
+        for e in sorted((e for e in E[g] if e['w'] in 'ytq' and e.get('key')), key=lambda e: e['t']):
+            start = e['w'] != 'q'
+            if start and not LOOP_KEY.search(e['key']):
+                continue
+            k3 = (e['a'], e['w'] if start else e.get('of', 'y'), e['key'])
+            if not by_ev:
+                lines[g][k3].append((e['t'], int(start)))
+                continue
+            if start:
+                if e.get('ev'):   # (else its emit made no event)
+                    s = [e['t'], None]
+                    spells[g][k3].append(s)
+                    open_ev[(k3, e['ev'])] = s
+                continue
+            s = open_ev.pop((k3, e.get('ev')), None)
+            if s is None:
+                spells[g][k3].append([None, e['t']])   # (its start before the record, or not numbered)
+            else:
+                s[1] = e['t']
+    def has(g, k3, a, b, kind):   # (an older record's: a line of that kind from a to b)
         v = lines[g].get(k3, [])
         j = bisect.bisect_left(v, (a, -1))
         return j < len(v) and v[j][0] <= b and any(x[1] == kind for x in v[j:bisect.bisect_right(v, (b, 2))])
+    def last_start(g, k3, t):   # (an older record's: that game's start of it if its last line at or before t is a start, else None)
+        v = lines[g].get(k3, [])
+        j = bisect.bisect_right(v, (t, 0)) - 1
+        return v[j][0] if j >= 0 and v[j][1] == 1 else None
     def through(g, i, a, b):   # (that game's frame lines list the enemy from a to b with no gap over STOP_GAP_S)
         tss = shown[g].get(i)
         if not tss:
@@ -5874,31 +5896,71 @@ def loop_ends(E, owner_at, shown, stood, names, fail, subj_spells=0):
         return any(x <= b and y >= a for g in (0, 1) for x, y in stood[g])
     res = defaultdict(lambda: [0, 0, None, 0, 0, None])   # (actor, owner, key) -> owner's ends judged, the copy on after; copy's ends judged, ended early (each with the first's time)
     nj = [0, 0]
-    for g in (0, 1):
+    lone = [0, 0]   # (each game's spells with no spell of the other game's to pair: shown or not is the presence rule's)
+    for k3 in set(spells[0]) | set(spells[1]):
+        i = k3[0]
+        sp = [spells[0].get(k3, []), spells[1].get(k3, [])]
+        cand = []   # (start distance, the spell's place in A's list, in B's)
+        starts_b = [(s[0], q) for q, s in enumerate(sp[1]) if s[0] is not None]
+        starts_b.sort()
+        for p, s in enumerate(sp[0]):
+            if s[0] is None:
+                continue
+            j = bisect.bisect_left(starts_b, (s[0] - SPELL_PAIR_S, -1))
+            while j < len(starts_b) and starts_b[j][0] <= s[0] + SPELL_PAIR_S:
+                cand.append((abs(starts_b[j][0] - s[0]), p, starts_b[j][1]))
+                j += 1
+        cand.sort()
+        used = [set(), set()]
+        for _, p, q in cand:   # (one to one, nearest first)
+            if p in used[0] or q in used[1]:
+                continue
+            used[0].add(p), used[1].add(q)
+            pair = (sp[0][p], sp[1][q])
+            t0 = min(pair[0][0], pair[1][0])
+            ow = own(i, t0)
+            if ow is None:
+                continue   # (no owner: a Link's, or a second with no line of it, as the presence rule leaves them)
+            for side in (0, 1):   # (0: the owner's end against the copy's; 1: the copy's end against the owner's)
+                g = ow if side == 0 else 1 - ow
+                t, other = pair[g][1], pair[1 - g][1]
+                if t is None:
+                    continue
+                if own(i, t) != ow or own(i, t + STOP_S) != ow:
+                    nj[side] += 1
+                    continue
+                if not through(1 - g, i, pair[1 - g][0], t + STOP_S) or not through(g, i, t, t + STOP_S) or stands(t - STOP_S, t + STOP_S):
+                    nj[side] += 1
+                    continue
+                r = res[(i, ow, k3[2] + ('' if k3[1] == 'y' else ' (sound)'))]
+                r[3 * side] += 1
+                if other is None or other > t + STOP_S:   # (the other side's spell ran on STOP_S past this end)
+                    r[3 * side + 1] += 1
+                    if r[3 * side + 2] is None:
+                        r[3 * side + 2] = t
+        for g in (0, 1):
+            lone[g] += sum(1 for p, s in enumerate(sp[g]) if s[0] is not None and p not in used[g])
+    # An older record, without event numbers: each end against the other game's ends of that key, actor and system
+    # within STOP_S either side, else the other game's was still on (its last line before it a start) and none came by
+    # T + STOP_S. An end the same game restarted within STOP_S is not judged. Any end of the other game's within STOP_S
+    # matches, one before a restart too: the copy's end of its owner's last spell comes about 0.54 s after the owner's,
+    # after the owner's restart (LOOP_KEY's comment), so only an end with none of the other side's near it is a finding.
+    for g in ((0, 1) if not by_ev else ()):
         o = 1 - g
         for k3, v in lines[g].items():
             i = k3[0]
             for t, kind in v:
-                if kind:
-                    continue
-                if has(g, k3, t, t + STOP_S, 1):
-                    continue   # (a restart)
+                if kind or has(g, k3, t, t + STOP_S, 1):
+                    continue   # (a start, or a restart)
                 ow = own(i, t)
                 if ow is None:
                     continue   # (no owner: a Link's, or a second with no line of it, as the presence rule leaves them)
-                if own(i, t + STOP_S) != ow:
-                    nj[0 if g == ow else 1] += 1
-                    continue
                 side = 0 if g == ow else 1   # (0: the owner's end against the copy; 1: the copy's end against the owner)
+                if own(i, t + STOP_S) != ow:
+                    nj[side] += 1
+                    continue
                 s0 = last_start(o, k3, t)
-                # (matched by the other game's end within STOP_S, one before it only if the other game made no start
-                # between: an end followed by a restart is another run's, and the other game's key was on again here)
-                if any(x >= t or not has(o, k3, x + 1e-6, t, 1) for x, kind in lines[o].get(k3, []) if not kind and t - STOP_S <= x <= t + STOP_S):
-                    ok = True
-                elif s0 is None:
-                    ok = True   # (the other game's was off already: an end of the other side, judged from its own end)
-                else:
-                    ok = False
+                ok = has(o, k3, t - STOP_S, t + STOP_S, 0) or s0 is None   # (s0 None: the other game's was off already)
                 if not through(o, i, s0 if s0 is not None else t, t + STOP_S) or not through(g, i, t, t + STOP_S) or stands(t - STOP_S, t + STOP_S):
                     nj[side] += 1
                     continue
@@ -5908,15 +5970,19 @@ def loop_ends(E, owner_at, shown, stood, names, fail, subj_spells=0):
                     r[3 * side + 1] += 1
                     if r[3 * side + 2] is None:
                         r[3 * side + 2] = t
-    subj_n = sum(r[0] + r[3] for (i, ow, k), r in res.items() if is_subject(names.get(i)))
+    subj_n =sum(r[0] + r[3] for (i, ow, k), r in res.items() if is_subject(names.get(i)))
     if subj_spells and not subj_n:
         LOOP_STATE['ends_nj'] = (f"loop ends: none of the subject's judged, though {subj_spells} of its spells were "
-                                 f"({sum(r[0] + r[3] for r in res.values())} of other enemies' judged, {sum(nj)} not judged, the rest restarts or without an owner)")
-    print(f"  loop ends (the \"q\" lines), each against the other game's within {STOP_S:g} s: the owners' {sum(r[0] for r in res.values())} judged, "
+                                 f"({sum(r[0] + r[3] for r in res.values())} of other enemies' judged, {sum(nj)} not judged, the rest unpaired or without an owner)")
+    if by_ev:
+        print(f"  loop spells (each end with its own start by its event's number; each owner's spell with the copy's started within {SPELL_PAIR_S:g} s of it): "
+              f"{sum(len(v) for g in (0, 1) for v in spells[g].values())} in all; with none in the other game to pair: A {lone[0]}, B {lone[1]}")
+    print(f"  loop ends (the \"q\" lines), " + (f"each against the other game's end of the same spell within {STOP_S:g} s" if by_ev else
+          f"each against the other game's ends of that key within {STOP_S:g} s (a record without event numbers)") + f": the owners' {sum(r[0] for r in res.values())} judged, "
           f"{sum(r[1] for r in res.values())} with the copy still on after; the copies' {sum(r[3] for r in res.values())} judged, "
           f"{sum(r[4] for r in res.values())} while the owner's ran on"
           + (f"; not judged: {nj[0]} of the owners' and {nj[1]} of the copies' (a game did not list the enemy near a Link through it, its owner changed, or a game stood)" if any(nj) else '')
-          + ('' if res or any(nj) else '; every end a restart or without an owner') + noact_s)
+          + ('' if res or any(nj) else '; no paired spell with an owner') + noact_s)
     for (i, ow, k), (n0, b0, t0, n1, b1, t1) in sorted(res.items(), key=lambda x: (-x[1][1] - x[1][4], x[0])):
         if b0:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its copy's {k} still on {STOP_S:g} s after its owner's ended, {b0} of {n0} ends judged (the first at {t0:.2f})")
