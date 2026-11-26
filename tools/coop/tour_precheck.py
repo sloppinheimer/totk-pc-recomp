@@ -298,6 +298,27 @@ def floor_ok(put, fo):
     return -FLOOR_DY <= put[1] - fo[1] <= FLOOR_BELOW
 
 
+# (no cliff near a put: a recorded floor DROP_M or more below it within DROP_XZ across, and at least as far down as across.
+# The tour leaves a Link where it stands while it is within 30 m of its enemy (TOTK_COOP_TEST_STRIKE_FAR), and the fight
+# pushes it: Horablin's A Link went 2 to 5 m west at its 59, 73, 85 and 106 s with no blow taken and over a 42 m drop
+# 15 m from its spot, so the checker judged only the record before it and 15 steps read "no copy", build/night-moves/
+# Horablin. A slope less steep than that is walked, not fallen)
+DROP_XZ, DROP_M = 20.0, 8.0
+
+
+def drop_near(fl, put):
+    """the recorded floor of the steepest drop near the put (DROP_XZ, DROP_M above), or None"""
+    # (a low floor with a recorded floor at the put's level above it, within 3 m across and 3 m of the put's height, is
+    # a level under the ground, a cave's, not the foot of a cliff: Horablin's spots have one 115 m down 7 m off)
+    near = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= DROP_XZ + 3.0]
+    level = [f for f in near if abs(f[1] - put[1]) <= 3.0]
+    def open_below(f):
+        return not any(math.hypot(g[0] - f[0], g[2] - f[2]) <= 3.0 for g in level)
+    c = [f for f in near if put[1] - f[1] >= DROP_M and put[1] - f[1] >= math.hypot(f[0] - put[0], f[2] - put[2])
+         and math.hypot(f[0] - put[0], f[2] - put[2]) <= DROP_XZ and open_below(f)]
+    return max(c, key=lambda f: put[1] - f[1]) if c else None
+
+
 def floor_at(fl, put):
     """The recorded floor under a put: the still place within FLOOR_XZ m across that floor_ok takes, nearest it in
     height; else the nearest in height at all (for the refusal's line), or None."""
@@ -480,6 +501,9 @@ def main():
             near_en = min((math.dist(pt, q) for q in ens), default=None)
             if near_en is not None and near_en < CLEAR:
                 bad.append(('clear', '%s put %s: %.1f m from one of its enemies' % (k, ps, near_en)))
+            dr = drop_near(fl, pt)
+            if dr:
+                bad.append(('drop', '%s put %s: a recorded floor %.0f m below it %.0f m across (%s line %d)' % (k, ps, pt[1] - dr[1], math.hypot(dr[0] - pt[0], dr[2] - pt[2]), dr[4], dr[5])))
         if puts.get(f, {}).get('W'):
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))

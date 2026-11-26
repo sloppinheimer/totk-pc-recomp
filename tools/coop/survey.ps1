@@ -750,7 +750,13 @@ foreach ($x in $todo) {
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
             elseif (-not $vis) { $tourVoid = 'no step judge line from check.py: the moves a player could see are not counted' }
-            elseif ($vis[0] / $startable -lt 0.8) { $tourVoid = "visible $($vis[0]) of startable $startable, under 80 % (the rest held by the AI with nothing to see)" }
+            elseif ($vis[0] / $startable -lt 0.8) {
+                # (a Link fell: the checker judged the record only up to 3 s before the fall, step6_run.ps1, and the steps
+                # after it read "no copy", not held with nothing to see: build/night-moves/Horablin, 11 of 29, 27 judged whole)
+                $fellCut = @($out | Where-Object { $_ -match 'a Link fell .*: the checker judges the record up to' }) | Select-Object -First 1
+                $tourVoid = if ($fellCut) { "visible $($vis[0]) of startable $startable, under 80 %, judged only before a fall ($($fellCut.Trim()))" }
+                            else { "visible $($vis[0]) of startable $startable, under 80 % (the rest held by the AI with nothing to see)" }
+            }
             if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }
         }
     }

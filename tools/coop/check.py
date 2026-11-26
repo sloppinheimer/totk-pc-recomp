@@ -5567,6 +5567,7 @@ TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step
 def tour_steps(lines):
     """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
     last, steps, cur, actor_id, ons, what, of0, lost = None, [], {}, {}, [], '?', False, {}
+    nst = 0   # (step starts so far: each address's ids are kept against it)
     for l in lines:
         m = POS_OWN.search(l)
         if m:
@@ -5577,7 +5578,11 @@ def tour_steps(lines):
             ons.append(last)
         m = CLIP_ACTOR.search(l)
         if m:
-            actor_id.setdefault(m.group(2), m.group(1))
+            # (an actor's address is used again after it is deleted: A's 15f83e758 was an Animal_Insect_T, sync id 1e6aba71,
+            # then the toured Bokoblin_Guard_Middle, 623dee94, and its 22 steps were judged against the insect's copy, "game B
+            # showed no copy of it then", build/night-moves/Bokoblin_Archer. So each address keeps its ids in the log's order
+            # and a step takes the one said last before it, else the first after it)
+            actor_id.setdefault(m.group(2), []).append((nst, m.group(1)))
             continue
         m = OWN_LOST.search(l)
         if m:   # (its own time, on the "pos:" lines' clock, from coop_enemy.c en_log_own; an older line takes the stamp)
@@ -5593,7 +5598,8 @@ def tour_steps(lines):
             what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) in ('0', 'open')
         m = TOUR_STARTED.search(l)
         if m and last is not None:
-            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}
+            nst += 1
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0, 'k': nst}
             cur.setdefault(s['n'], []).append(s)
             steps.append(s)
             continue
@@ -5605,7 +5611,9 @@ def tour_steps(lines):
                 if not m.group(3).startswith('performed'):
                     steps.remove(s)
     for s in steps:
-        s['id'] = actor_id.get(s['actor'])
+        ids = actor_id.get(s['actor'], [])
+        before = [x for k, x in ids if k < s['k']]
+        s['id'] = before[-1] if before else (ids[0][1] if ids else None)
         if s['t1'] is None or s['t1'] < s['t0']:
             # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
             # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
