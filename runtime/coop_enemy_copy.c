@@ -5511,9 +5511,12 @@ void en_take_warp_hook(Cpu *c) {
 // while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
 // frames (build/mold-act, 318.235; check.py's stutter 4.78x). The new owner's simulation stays the truth; here, in the
 // old owner's game alone and as drawn only, the copy keeps its last own place's offset from the stream's first place
-// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. TOTK_COOP_EN_HO_EASE=1, off by default;
+// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. On by default (TOTK_COOP_EN_HO_EASE=0: off),
+// over the copy's own delay, 6 frames (it was 12 while off by default): night-moves' Lynel, Sandworm (Molduga) and Toby
+// (Aerocuda) stepped back 1.30, 1.48 and 1.85 m in one frame onto their new owners' starts, as one game must when the
+// new owner starts where it drew its copy; eased, the gap goes 0.22 to 0.31 m a frame (the lead's decision, 2026-11-26).
 // TOTK_COOP_EN_TEST_FLIP=hoease,<s>.
-#define HO_EASE_FRAMES 12
+#define HO_EASE_FRAMES 6
 int coop_enemy_hoease_on(void);   // coop_enemy_pose.c
 static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z, w
     o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
