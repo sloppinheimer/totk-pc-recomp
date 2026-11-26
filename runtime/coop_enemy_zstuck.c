@@ -246,8 +246,19 @@ static int zs_floats_ok(const MZStuck *q) {
 int en_zstuck_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_ZSTUCK) return 0;
     const MZStuck *q = (const MZStuck *)m->d;
-    if (m->len != (int)sizeof *q || q->slot >= ZS_SLOTS || q->st < ZS_ATT || q->st > ZS_GONE || q->n > ZS_SLOTS || !memchr(q->name, 0, sizeof q->name) || !memchr(q->bone, 0, sizeof q->bone)
-        || (q->st == ZS_ATT && (!q->bone[0] || !zs_name_ok(q->name, q->rec) || !zs_floats_ok(q)))) { atomic_fetch_add(&n_bad, 1); return 1; }
+    {   // (a word refused, its reason logged once each: a wrong guess of this file's, the weapon byte 0 or 1 above all, shows)
+        int why = m->len != (int)sizeof *q ? 1 : q->slot >= ZS_SLOTS || q->st < ZS_ATT || q->st > ZS_GONE || q->n > ZS_SLOTS ? 2 : !memchr(q->name, 0, sizeof q->name) || !memchr(q->bone, 0, sizeof q->bone) ? 3
+                : q->st != ZS_ATT ? 0 : !q->bone[0] ? 4 : !zs_name_ok(q->name, q->rec) ? 5 : !zs_floats_ok(q) ? 6 : 0;
+        if (why) {
+            static _Atomic uint32_t said;
+            static const char *const whys[] = {"", "its size", "its slot, state or count", "an unended name", "no bone", "a name the roll cannot make for that record", "its matrix, scale or entry index out of range"};
+            atomic_fetch_add(&n_bad, 1);
+            if (!(atomic_fetch_or(&said, 1u << why) & (1u << why)))
+                rt_log("coop: en: zstuck: a word refused for %s (slot %u, state %u, name %.40s, weapon byte %u, weapon index %u, scale %.3f)", whys[why], q->slot, q->st, m->len == (int)sizeof *q ? q->name : "?",
+                       m->len == (int)sizeof *q ? q->rec[0xc] : 0, m->len == (int)sizeof *q ? (unsigned)(q->rec[8] | q->rec[9] << 8) : 0, m->len == (int)sizeof *q ? q->scale : 0.f);
+            return 1;
+        }
+    }
     uint64_t me = coop_ctr_me();
     int ok = 0;
     for (int i = 0; i < EN_N && !ok; i++) ok = en_tab[i].used && enid_eq(en_tab[i].id, q->id) && en_tab[i].owner != me && en_tab[i].owner == m->from;
@@ -296,8 +307,9 @@ static int zs_take(int j, Enid id, int any, ZIn *w) {
 static void zs_put(int j, const ZIn *w, int free_it) {
     plat_mutex_lock(&zs_lk);
     ZIn *z = &zi[j];
-    if (z->wgen == w->wgen) z->pass = w->pass, z->tries = w->tries, z->tried_at = w->tried_at, z->made_at = w->made_at, z->let_go = w->let_go, z->claim_fail = w->claim_fail, z->gibdo = w->gibdo;
-    if (free_it) z->used = 0;
+    int same = z->wgen == w->wgen;   // (else the reader started it over meanwhile: its fresh word is kept, never freed)
+    if (same) z->pass = w->pass, z->tries = w->tries, z->tried_at = w->tried_at, z->made_at = w->made_at, z->let_go = w->let_go, z->claim_fail = w->claim_fail, z->gibdo = w->gibdo;
+    if (free_it && same) z->used = 0;
     z->busy = 0;
     plat_mutex_unlock(&zs_lk);
 }
@@ -367,14 +379,15 @@ static int zs_attach(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo, const
     *(volatile uint32_t *)(uintptr_t)(C + 0x38) = 0xffffffffu;
     uint64_t dst = coop_rd_ptr(C + 0x88);
     int32_t cap = 0;
-    if (dst && coop_rd(C + 0x90, &cap, 4) && cap > 0) {
+    if (dst && coop_rd(C + 0x90, &cap, 4) && cap > 0 && zs_still(link, item)) {
         size_t l = strnlen(z->bone, sizeof z->bone - 1);
         if (l > (size_t)cap - 1) l = (size_t)cap - 1;
         memcpy((void *)(uintptr_t)dst, z->bone, l), ((char *)(uintptr_t)dst)[l] = 0;
     }
+    if (!zs_still(link, item)) return -1;
     memcpy((void *)(uintptr_t)(C + 0x40), z->mat, 48);
     uint64_t X = coop_rd_ptr(en_comps(item) + 0x130);
-    if (X) {
+    if (X && zs_still(link, item)) {
         *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 1;
         coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 0);
         if (weapon) coop_guest_call6(c, g(FN_USE_FLAG), X, 0, zs_str(0, STR_USEPICK), 0, 0, 0), coop_guest_call6(c, g(FN_USE_FLAG), X, 0, zs_str(1, STR_USETAKE), 1, 0, 0);
@@ -582,11 +595,11 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
     Enid id = en_tab[ei].id;
-    int any = 0;
+    int any = 0, held = 0;
     plat_mutex_lock(&zs_lk);
-    for (int j = 0; j < ZI_N && !any; j++) any = zi[j].used && enid_eq(zi[j].id, id);
+    for (int j = 0; j < ZI_N; j++) if (zi[j].used && enid_eq(zi[j].id, id)) any = 1, held |= zi[j].busy;
     plat_mutex_unlock(&zs_lk);
-    if (!any) return;
+    if (!any || held) return;   // (one held by another thread (the sweep): the adoption waits for the next tick, so no slot is skipped)
     int32_t n0 = 0;
     coop_rd(node + ZN_N, &n0, 4);
     uint64_t h[ZS_SLOTS];
