@@ -55,3 +55,7 @@ can reach today, for the reasons below. Where an English name is not certain, it
 ## Open: an animal the toured enemy holds
 
 step6_run.ps1 files a finding under other families only when every actor it names is a proved animal that the toured family does not ride (`Ours`, from check.py `enemy_mounts`). What an enemy holds or swallows is not in the record. So an animal the toured family holds, such as a Moblin's catch, is not told apart from a free one, and its finding would go under other families. No night record has one (2026-11-26).
+
+## Open: Assassin_Rider (Yiga rider) has no place the tour can run
+
+No place; the spawn tour can't exercise it. A Yiga rider drives a built Zonai vehicle from its stick (IsRideNoMoveRidable), not a horse. The spawn tour makes a bare rider with no vehicle, and its owner did nothing on any forced verb: night-moves/Assassin_Rider, 0 of 7 visible, about 4.9 s per step in both games. The placed rider p891bc8a30f631ce3 (Depths -2419 -308 3514) stands on a cliff-top platform of a Yiga base. Every recorded floor within 40 m of it has a recorded floor 37 to 57 m below within 20 m, so the pre-check refuses it [drop]. Of the 74 placed riders, none has a recorded floor 13 to 25 m off that passes the pre-check (2026-11-26). It needs its vehicle made with it, or floors recorded near a rider on level ground.

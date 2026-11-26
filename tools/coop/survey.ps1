@@ -1,4 +1,4 @@
-# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+﻿# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -628,6 +628,24 @@ foreach ($x in $todo) {
         $ErrorActionPreference = 'Stop'
     } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
     New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+    # (a run a guard of run_pair.ps1 stopped stays void when it is judged again: its GUARD line is kept in the record's
+    # guard.txt, and -Rejudge, which runs no pair, takes it from there, or from the record's run.txt before it writes
+    # that anew. night-moves/Treant, voided by its fall guard, read FAIL 14 on a rejudge of the cut record, the lead,
+    # 2026-11-26)
+    $guardTxt = Join-Path $root "$rel\guard.txt"
+    if ($Rejudge) {
+        $kept = @()
+        if (Test-Path $guardTxt) { $kept = @(Get-Content $guardTxt | Where-Object { $_ -match '^GUARD: ' }) }
+        elseif (Test-Path (Join-Path $root "$rel\run.txt")) { $kept = @(Get-Content (Join-Path $root "$rel\run.txt") | Where-Object { $_ -match '^GUARD: ' }) }
+        if ($kept.Count) {
+            $kept | Set-Content $guardTxt
+            $gc = [regex]::Match($kept[-1], '\(exit (\d+)\)')
+            $rc = if ($gc.Success) { [int]$gc.Groups[1].Value } else { 10 }
+            $out = @($kept) + @("survey: -Rejudge: the run was stopped by a guard (guard.txt): void, as it was") + $out
+        }
+    } elseif ($rc -ge 10 -and $rc -le 19) {
+        @($out | Where-Object { $_ -match '^GUARD: ' }) | Set-Content $guardTxt
+    } else { Remove-Item $guardTxt -ErrorAction SilentlyContinue }   # (a run no guard stopped: an older run's guard.txt goes)
     $out | Set-Content (Join-Path $root "$rel\run.txt")
     $refused = @($out | Where-Object { $_ -like 'survey: the run stopped: PRECHECK: *' }) | Select-Object -First 1
     if ($refused) {   # (no pair was started: nothing for the ledger)
