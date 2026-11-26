@@ -283,12 +283,82 @@ def floors(main, cache):
     return out
 
 
+def burns(main, cache):
+    """[(x, y, z, record, line)]: every place a game's own Link burned on and on in any run record: a "Chemical_Fire"
+    effect on its own Link (the record's "e" lines) followed by its burn voice PV303 for BURN_S or more with no gap over
+    BURN_GAP_S, at the place of its "s" line at the burn's start; cached per record by its size and time.
+    night-moves/Moriblin_D: both Links caught fire at their puts in the Depths 28 to 33 s in and burned to the run's end,
+    537 and 541 s of PV303, "just the links in an empty arena on fire forever" (the tester, 2026-11-26). A blow of fire
+    is not one: PV303 is the Link's damage voice too, and no other night record's own Link has a spell over 51 s"""
+    old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    new, out = {}, []
+    for fp, sig in record_files(main):
+        if fp in old and old[fp][0] == sig:
+            rows = old[fp][1]
+        else:
+            rows, me, here, fire, spell = [], None, None, None, None   # (spell: [start t, last t, place, line])
+            try:
+                fh = open(fp, encoding='utf-8', errors='replace')
+            except OSError:
+                continue
+            with fh:
+                for ln, line in enumerate(fh, 1):
+                    if line.startswith('{"k":"s"'):
+                        try:
+                            r = json.loads(line)
+                        except ValueError:
+                            continue
+                        me = r.get('me', me)
+                        if r.get('links'):
+                            here = r['links'][0]
+                        continue
+                    if not line.startswith('{"k":"e"') or me is None or here is None or ('Chemical_Fire' not in line and 'PV303' not in line):
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if r.get('a') != 'L%d' % me:
+                        continue
+                    t = r.get('t', 0)
+                    if r.get('key') == 'Chemical_Fire':
+                        fire = t
+                    elif r.get('key') == 'PV303' and r.get('w') == 't':
+                        if spell and t - spell[1] <= BURN_GAP_S:
+                            spell[1] = t
+                            continue
+                        if spell and spell[1] - spell[0] >= BURN_S:
+                            rows.append([round(spell[2][0], 2), round(spell[2][1], 2), round(spell[2][2], 2), spell[3]])
+                        spell = [t, t, list(here), ln] if fire is not None and 0 <= t - fire <= BURN_GAP_S else None
+            if spell and spell[1] - spell[0] >= BURN_S:
+                rows.append([round(spell[2][0], 2), round(spell[2][1], 2), round(spell[2][2], 2), spell[3]])
+        new[fp] = [sig, rows]
+        out += [(x, y, z, fp, ln) for x, y, z, ln in rows]
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(new), encoding='utf-8')
+    return out
+
+
+BURN_S, BURN_GAP_S = 120.0, 6.0
+
+
+# (no put where a Link caught fire: a recorded burn within BURN_XZ across and BURN_DY in height, burns above)
+BURN_XZ, BURN_DY = 10.0, 5.0
+
+
+def burn_near(bu, put):
+    """the recorded burn nearest the put within BURN_XZ and BURN_DY, or None"""
+    c = [b for b in bu if math.hypot(b[0] - put[0], b[2] - put[2]) <= BURN_XZ and abs(b[1] - put[1]) <= BURN_DY]
+    return min(c, key=lambda b: math.hypot(b[0] - put[0], b[2] - put[2])) if c else None
+
+
 def rules_of(bad):
     """A refusal's rules, named first on its line ("REFUSE [floor, clear]: ..."): the lead could not tell which rule
     refused the Boss place from its line, 2026-11-26. The rules: place (in survey_places.ps1 with names and spots),
     actor (the spawn tour has one to make), moves (a move or a battle sequence), reach (one of its enemies within REACH
     of a spot), put (each Link has one), floor (each put or stand on a recorded floor, from FLOOR_DY under it to FLOOR_BELOW over it),
-    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), arena (no enemy of its
+    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), drop (drop_near), fire
+    (no put or stand where a Link burned on and on, burns), arena (no enemy of its
     name within REACH of the arena), boss (no boss near the arena)"""
     return '[%s]' % ', '.join(dict.fromkeys(r for r, _ in bad))
 
@@ -393,6 +463,7 @@ def main():
             for f in fams:
                 puts.setdefault(f, {})[arg[0]] = arg[2:]
     fl = floors(main_dir, main_dir / 'build' / 'tour_precheck_floors2.json')
+    bu = burns(main_dir, main_dir / 'build' / 'tour_precheck_burns.json')
     res, need_rec, found, mapped = {}, {}, {}, {}
     for f in fams:
         x = pl.get(f)
@@ -450,6 +521,9 @@ def main():
                 bad.append(('floor', "the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
             if math.dist(pt, ar['s']) < CLEAR:
                 bad.append(('clear', "the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s']))))
+            bn = burn_near(bu, pt)
+            if bn:
+                bad.append(('fire', "the %s arena's %s stand %s: a Link caught fire %.1f m from it (%s line %d)" % (rn, k.upper(), pt, math.hypot(bn[0] - pt[0], bn[2] - pt[2]), bn[3], bn[4])))
         # (an enemy of the tour's prefix placed within its reach of the arena would be asked the moves too)
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
@@ -504,6 +578,9 @@ def main():
             dr = drop_near(fl, pt)
             if dr:
                 bad.append(('drop', '%s put %s: a recorded floor %.0f m below it %.0f m across (%s line %d)' % (k, ps, pt[1] - dr[1], math.hypot(dr[0] - pt[0], dr[2] - pt[2]), dr[4], dr[5])))
+            bn = burn_near(bu, pt)
+            if bn:
+                bad.append(('fire', '%s put %s: a Link caught fire %.1f m from it (%s line %d)' % (k, ps, math.hypot(bn[0] - pt[0], bn[2] - pt[2]), bn[3], bn[4])))
         if puts.get(f, {}).get('W'):
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))
