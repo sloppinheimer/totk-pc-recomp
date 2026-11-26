@@ -289,14 +289,19 @@ def burns(main, cache):
     BURN_GAP_S, at the place of its "s" line at the burn's start; cached per record by its size and time.
     night-moves/Moriblin_D: both Links caught fire at their puts in the Depths 28 to 33 s in and burned to the run's end,
     537 and 541 s of PV303, "just the links in an empty arena on fire forever" (the tester, 2026-11-26). A blow of fire
-    is not one: PV303 is the Link's damage voice too, and no other night record's own Link has a spell over 51 s"""
-    old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    is not one: PV303 is the Link's damage voice too, and no other night record's own Link has a spell over 51 s. Nor a
+    fire that came with a blow on the Link (an "h" row on it within BURN_HIT_S before): an enemy's fire, not the
+    ground's. build/moves-b1/Bokoblin_Bone's 120 s burn was a Stal Bokoblin's (p611e5d4135541238) fire arrows, a shot
+    on B's Link 0.02 s before each fire and every 3 s, the lead's review of d5727d421. The cache holds BURN_RULES: a
+    change of the rules reads every record again"""
+    raw = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    old = raw.get('recs', {}) if raw.get('rules') == BURN_RULES else {}
     new, out = {}, []
     for fp, sig in record_files(main):
         if fp in old and old[fp][0] == sig:
             rows = old[fp][1]
         else:
-            rows, me, here, fire, spell = [], None, None, None, None   # (spell: [start t, last t, place, line])
+            rows, me, here, fire, spell, hit = [], None, None, None, None, None   # (spell: [start t, last t, place, line])
             try:
                 fh = open(fp, encoding='utf-8', errors='replace')
             except OSError:
@@ -312,7 +317,7 @@ def burns(main, cache):
                         if r.get('links'):
                             here = r['links'][0]
                         continue
-                    if not line.startswith('{"k":"e"') or me is None or here is None or ('Chemical_Fire' not in line and 'PV303' not in line):
+                    if not line.startswith('{"k":"e"') or me is None or here is None or ('Chemical_Fire' not in line and 'PV303' not in line and '"w":"h"' not in line):
                         continue
                     try:
                         r = json.loads(line)
@@ -321,8 +326,10 @@ def burns(main, cache):
                     if r.get('a') != 'L%d' % me:
                         continue
                     t = r.get('t', 0)
-                    if r.get('key') == 'Chemical_Fire':
-                        fire = t
+                    if r.get('w') == 'h':
+                        hit = t
+                    elif r.get('key') == 'Chemical_Fire':
+                        fire = t if hit is None or t - hit > BURN_HIT_S else None
                     elif r.get('key') == 'PV303' and r.get('w') == 't':
                         if spell and t - spell[1] <= BURN_GAP_S:
                             spell[1] = t
@@ -335,11 +342,12 @@ def burns(main, cache):
         new[fp] = [sig, rows]
         out += [(x, y, z, fp, ln) for x, y, z, ln in rows]
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(new), encoding='utf-8')
+    cache.write_text(json.dumps({'rules': BURN_RULES, 'recs': new}), encoding='utf-8')
     return out
 
 
-BURN_S, BURN_GAP_S = 120.0, 6.0
+BURN_S, BURN_GAP_S, BURN_HIT_S = 120.0, 6.0, 3.0
+BURN_RULES = 'burns 2: spell %g s, gap %g s, no blow %g s before' % (BURN_S, BURN_GAP_S, BURN_HIT_S)
 
 
 # (no put where a Link caught fire: a recorded burn within BURN_XZ across and BURN_DY in height, burns above)

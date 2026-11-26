@@ -1095,12 +1095,15 @@ static int moves_target_alive(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
-        // (across, not in 3D: a flier above its Links is no farther from them for flying up. night-moves/Drake_Mix: its
-        // third air battle took the King Gleeok 114 m up, 132 m from both Links at its full 12000 life, and the tour
-        // said it died at step 19 of 23)
+        // (across, and above at any height: a flier over its Links is no farther from them for flying up. night-moves/
+        // Drake_Mix: its third air battle took the King Gleeok 114 m up, 132 m from both Links at its full 12000 life,
+        // and the tour said it died at step 19 of 23. Not 120 m or more below: an enemy that fell through a floor or into
+        // a chasm, as night-moves/Horablin_D's Horriblins from their ceiling, is gone, though its entry may still read
+        // live at its last place: an actor whose delete comes beyond GONE_NEAR_M of the Link is offered, not ended,
+        // coop_enemy.c's "gone here" rule, and a fresh one is made only when this says none is left, the lead's review)
         for (int j = 0; j < np; j++) {
             float dx = e->pose[0] - ps[j][0], dz = e->pose[2] - ps[j][2];
-            if (dx * dx + dz * dz <= 120.f * 120.f) return 1;
+            if (dx * dx + dz * dz <= 120.f * 120.f && e->pose[1] - ps[j][1] > -120.f) return 1;
         }
     }
     return 0;
@@ -1281,7 +1284,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
             int64_t g0 = 0;
             if (atomic_compare_exchange_strong(&gone_us, &g0, now)) {
                 atomic_store(&tv_verb, 0u), moves_seq_disarm();   // (nothing forced while it waits)
-                rt_log("coop: test: moves: no living %s* within 40 m before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
+                rt_log("coop: test: moves: no living %s* within 120 m across (and not 120 m below) of a Link before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
                 if (!first && cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
             } else if (g0 && now - g0 > (int64_t)wait * 1000000) {
                 atomic_store(&gone_us, 0);

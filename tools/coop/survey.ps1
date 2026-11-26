@@ -356,19 +356,24 @@ foreach ($x in $todo) {
             }
             $actor = ($pcPfx -split ' ')[3]
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
-            # (a move that can drop the enemy off its ground runs last, so the steps before it are judged on a live one:
-            # JumpOffCeiling, verb 17, made night-moves/Horablin_D's Horriblins let go of their ceiling over a chasm at
-            # step 1, and they fell from -368 to past -522 m in both games, 1 of 29 performed. A place's "last" field
-            # names more, by verb name, "," between them)
-            $lastNames = @('JumpOffCeiling') + @(("$($x.last)" -split ',') | Where-Object { $_ })
+            # (a move that drops the enemy off its ground runs last, so the steps before it are judged on a live one: a
+            # Horriblin's JumpOffCeiling, verb 17, made night-moves/Horablin_D's Horriblins let go of their ceiling over a
+            # chasm at step 1, and they fell from -368 to past -522 m in both games, 1 of 29 performed. Only there, or for
+            # the verbs a place's "last" field names (by verb name, "," between them): an appearing family's own
+            # appear verbs lead its list, coop_move_list.py APPEAR_VERBS, and a ceiling Keese moved off its ceiling first
+            # would hang through no step, the lead's review of d6dcd9f3a. An item is <verb> or <verb>@<slot>)
+            $lastNames = @(("$($x.last)" -split ',') | Where-Object { $_ })
+            if ($mvPfx -like 'Enemy_Horablin*' -or "$actor" -like 'Enemy_Horablin*') { $lastNames += 'JumpOffCeiling' }
             $vName = @{}
             foreach ($ml in Get-Content $mvTxt) { if ($ml -match '^(\d+) (\S+)') { $vName[$Matches[1]] = $Matches[2] } }
             $mvItems = @($mvList -split '\|' | Where-Object { $_ })
-            $mvLast = @($mvItems | Where-Object { $_ -match '^\d+$' -and $lastNames -contains $vName[$_] })
+            $mvLast = @($mvItems | Where-Object { $_ -match '^(\d+)(@\d+)?$' -and $lastNames -contains $vName[$Matches[1]] })
             if ($mvLast.Count) {
                 $mvList = (@($mvItems | Where-Object { $mvLast -notcontains $_ }) + $mvLast) -join '|'
-                "  moves run last (they can drop the enemy off its ground): $(($mvLast | ForEach-Object { "$_ $($vName[$_])" }) -join ', ')"
+                "  moves run last (they can drop the enemy off its ground): $(($mvLast | ForEach-Object { "$_ $($vName[($_ -split '@')[0]])" }) -join ', ')"
             }
+            $mvMiss = @($lastNames | Where-Object { $n_ = $_; -not @($mvItems | Where-Object { $_ -match '^(\d+)(@\d+)?$' -and $vName[$Matches[1]] -eq $n_ }).Count })
+            if ($mvMiss.Count -and "$($x.last)") { "  moves to run last not in the list: $($mvMiss -join ', ')" }
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
             # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
             # Enemy_Golem_Lower_Arm_L, in build/moves-four1). A place's names without a wildcard are its enemy's own name:
