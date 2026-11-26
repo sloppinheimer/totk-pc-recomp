@@ -369,6 +369,17 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   empties the owner's slot 0 (main+0xb00abc's three callers, slot_empty_say's comment), whether the copy's pose differs
   while it runs on (a one-shot past its end may hold its last frame), and Chuchu_Ice's 500 ms late loop restart, a
   separate path. No fix yet.
+  Player-visible where the clip moves [read: the once-a-second lines' "bn", scratchpad posetrace.py]: the owner's
+  body holds still while its slot 0 is empty (Lizalfos_PopUp's bones moved 0.005 m in 3 s), and a copy runs on.
+  Lizalfos_PopUp's copy ran Run, a loop, in place for 3 s (its bones 0.2 to 1.5 m a second); Lizalfos_D's copy ended
+  0.5 to 1.0 m from its owner's pose; Bokoblin_Bone's StalSleep is a still pose, the same in both games (0.02 m).
+  Who empties an enemy owner's slot 0 is not read. Only main+0xb00abc writes a slot's command "" (the horse copies'
+  reading, research animals/quadruped-slot-reader.md 00 and 7): its slot stop main+0xb008e8, the AS-set switch
+  main+0x2934d00, and the reset main+0x9dcc50. Of b008e8's callers, the AS-play action node at 0xef60ec stops its own
+  slot when it leaves (IsUndoOnLeave), which fits an AI node that plays a command and is left for one that plays none
+  (an attack, 2 s without a command, the attack again) [guess, not read]. A copy could stop its slot 0 where its owner
+  states it empty twice running, through the stop the slots 1 and up already use; untested on slot 0, so behind a
+  default-off switch.
 - **The burrowers' slot freezes** (Molduga, Frox): a copy's carried XLink slot yielded to a user frame its game had
   named long before and left (main+0x288df0 clears a record's action, +0x30, when no action matches, and keeps its
   frame), so the slot stood 500 to 1000 times a record. xl_frame_ok now reads only the records that hold an action
