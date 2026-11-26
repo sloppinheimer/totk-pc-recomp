@@ -235,6 +235,17 @@ def flights(a):
     return out
 
 
+PROP_NOT_REC = "a prop's flight isn't recorded (frames list enemy cells only)"
+
+
+def let_go_props(a, t0, t1=None):
+    """the names of the non-enemies a's Lifter let go within 1 s of t0 (or between t0 and t1): a prop's place is in
+    no frame of either game (coop_check.c coop_check_frame writes the enemy cells), so its flight on the copy can't be
+    judged, the lead, 2026-11-26"""
+    lo, hi = t0 - 1.0, (t1 if t1 is not None else t0) + 1.0
+    return sorted({str(f[3]) for f in flights(a) if lo <= f[0] <= hi and f[3] and not str(f[3]).startswith('Enemy_')})
+
+
 FLY_M = 1.0   # (a let-go actor that moved this far across the ground within its second flew: a throw, not a drop)
 RISE_M = 0.3   # (and rose this far over its place at the release: an arc. A thrown character's rigid body layer stays 0,
 # never R75's 0x10, through its whole flight: beh-p4b-unarmed-bokoblin's Bokoblins rose 1.1 m and crossed 11 m in 1 s)
@@ -469,7 +480,7 @@ def main():
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
     ho = max([len(a.get('own_t', [])) - 1 for _, _, a in owners] or [0])   # (each game logs every change: the most one game saw)
     print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}{'; handed over %d times (each game judged while it ran it)' % ho if ho else ''}; held: {', '.join(held_names) or 'nothing'}")
-    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0, 'stood': 0, 'dist': 0}
+    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0, 'stood': 0, 'dist': 0, 'prop': 0}
     # (a missing window that began within 1 s of a change of owner is said "at a hand-over" and still counted as
     # missing: a cluster of them points at the hand-over, the lead, 2026-11-25)
     # (each change: when, and whether the old owner's world stood then (its audit says paused, loading or a menu within
@@ -808,7 +819,11 @@ def main():
             jd = [x for x in per if x is not None]
             if not jd:
                 n['nocopy'] += 1
-                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (no let-go actor's copy in the other game's frames)")
+                pr = sorted({nm for _, w0, _, wa in wins for nm in let_go_props(wa, w0)})
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged ("
+                      + (f"{PROP_NOT_REC}; let go: {', '.join(pr)})" if pr else "no let-go actor's copy in the other game's frames)"))
+                if pr:
+                    n['prop'] += 1
                 continue
             if len(jd) < len(per):
                 r['label'] += f" ({len(jd)} of {len(per)} windows judged: the rest had no let-go actor's copy in the frames)"
@@ -886,7 +901,9 @@ def main():
             hid, mid = thrown_id(gi, a, tr), a['id']
             if not hid:
                 nh['none'] += 1
-                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f}: not judged (no follow said the held actor at its release)")
+                pr = let_go_props(a, tr)
+                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f}: not judged ("
+                      + (f"{PROP_NOT_REC}; held: {', '.join(pr)})" if pr else "no follow said the held actor at its release)"))
                 continue
             hold, thr, mdr, far = [], [], [], []
             j = bisect.bisect_left(fts[gi], t3)
@@ -954,11 +971,16 @@ def main():
         print(f"  the step judge over all windows: {len([j for j in judged if j[2] == 'yes'])} shown, {len(nj)} with keys missing"
               + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
+    # (a setup that spawns a non-enemy to throw: its throw rows can never be shown on the copy, so its line says so
+    # whether or not a throw was made)
+    props = sorted({s.split('~')[0] for s in sp_names[1:] if not s.startswith('Enemy_')}) if any(r['key'] in ('throw', 'thrown') for r in rows) else []
     print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na'] - n['dist']}, not judged {n['nocopy'] + n['dist']}, the owner's choice only {n['na']}),"
           f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}"
           + (f"; missing windows at a hand-over {n['hand']}" if n['hand'] else '')
           + (f"; missing windows while the copy's game stood {n['stood']}" if n['stood'] else '')
-          + (f"; place disturbed (another enemy within {DISTURB_M:.0f} m): {n['dist']} rows not judged, {', '.join(dist_ids)}" if dist_t else '') + (f"; VOID: {'; '.join(void)}" if void else ''))
+          + (f"; place disturbed (another enemy within {DISTURB_M:.0f} m): {n['dist']} rows not judged, {', '.join(dist_ids)}" if dist_t else '')
+          + (f"; THIS SETUP CAN'T JUDGE A PROP THROW ON THE COPY (its {', '.join(props)}: {PROP_NOT_REC}): {n['prop']} rows not judged for it" if props or n['prop'] else '')
+          + (f"; VOID: {'; '.join(void)}" if void else ''))
 
 
 if __name__ == '__main__':
