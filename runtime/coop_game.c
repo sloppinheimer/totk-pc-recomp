@@ -142,9 +142,9 @@ uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t
 // The frame the AI node "ExecuteGenericRequestCreateActor" builds (main+0x231fa58): stack arguments at sp, the name
 // pointer at sp+0x20, the create argument at sp+0x28 (+0 position, +0xc rotation, +0x30 scale, +0x40 a string the
 // manager reads without a null check, +0x90 flags: bit 0 position, bit 1 rotation given).
-static int request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag);
+static int request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t parent);
 int coop_request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle) {
-    return request_create(c, name, pos, rot, handle, 0);
+    return request_create(c, name, pos, rot, handle, 0, 0);
 }
 // An autobuild's devices: requestCreateActor (main+0x599670) copies its create argument's +0x80 into the create
 // information's +0x78, and the device class's constructor (main+0x6898dc) labels an actor made with the autobuild's
@@ -152,37 +152,35 @@ int coop_request_create(Cpu *c, const char *name, const float pos[3], const floa
 // autobuild device. Logged on the devices of a scripted autobuild (TOTK_COOP_TEST_ABLOG, coop_autobuild.c).
 #define AUTOBUILD_TYPE 0x3a4e008
 int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle) {
-    return request_create(c, name, pos, rot, handle, MOD_MAIN_BASE + AUTOBUILD_TYPE);
+    return request_create(c, name, pos, rot, handle, MOD_MAIN_BASE + AUTOBUILD_TYPE, 0);
 }
 // With an instance-parameter list, as an enemy's drop makes its drops (main+0x1c78060): the list's address goes in the
 // create argument's +0x58, and requestCreateActor copies it before it returns (main+0x59a9f0 into main+0x59ec50), so it
 // may live on the caller's side only for the call. The list's layout: coop_chest.c, chest_params.
-static uint64_t create_params, create_parent;
+static uint64_t create_params;
 // With a parent actor in the create argument's first parent place (+0x68, engine.md "Create argument"), as an AI node's
-// create of an item made at its actor passes it (a Gibdo's stuck weapons, main+0x24968ac).
+// create of an item made at its actor passes it (a Gibdo's stuck weapons, main+0x24968ac). Passed with the call, so a
+// create on another thread meanwhile never takes it.
 int coop_request_create_parent(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t parent) {
-    create_parent = parent;
-    int r = request_create(c, name, pos, rot, handle, 0);
-    create_parent = 0;
-    return r;
+    return request_create(c, name, pos, rot, handle, 0, parent);
 }
 int coop_request_create_params(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t list) {
     create_params = list;
-    int r = request_create(c, name, pos, rot, handle, 0);
+    int r = request_create(c, name, pos, rot, handle, 0, 0);
     create_params = 0;
     return r;
 }
 // Every create this code asks runs with coop_ent_creating set, so the entity sync's create hook knows the request is
 // ours and mints no identity for the actor (coop_ent_id.c).
-static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag);
-static int request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag) {
+static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t parent);
+static int request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t parent) {
     void coop_ent_creating(int on);
     coop_ent_creating(1);
-    int r = request_create_do(c, name, pos, rot, handle, tag);
+    int r = request_create_do(c, name, pos, rot, handle, tag, parent);
     coop_ent_creating(0);
     return r;
 }
-static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag) {
+static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t parent) {
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
     if (!mgr) return 0;
     uint64_t saved_x[31], sp0 = c->sp, sp = (sp0 - 0x200) & ~0xfull;
@@ -198,7 +196,7 @@ static int request_create_do(Cpu *c, const char *name, const float pos[3], const
     ST64(sp + 0x28 + 0x40, (uint64_t)(uintptr_t)empty);
     if (tag) ST64(sp + 0x28 + 0x80, tag);
     if (create_params) ST64(sp + 0x28 + 0x58, create_params);
-    if (create_parent) ST64(sp + 0x28 + 0x68, create_parent);
+    if (parent) ST64(sp + 0x28 + 0x68, parent);
     arg[0x90] = 3;
     coop_handle_release(c, handle);   // (a request still held there, failed or pending, would be lost: released first)
     memset(handle, 0, 0x40);

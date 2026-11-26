@@ -36,6 +36,7 @@
 // Every item is checked by its link's generation (link+0x10 against the reference's +0x48) before any write, and the
 // node by its class and its actor before any write to it.
 // TOTK_COOP_EN_ZSTUCK=0 turns it off.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -208,21 +209,45 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
 }
 
 // ---- The copy's game: the stated slots, and the items it holds for them ----
+// An entry is written by the reader (en_zstuck_msg, the net thread) and by the thread that works it (its Gibdo's update
+// thread, or the sweep's): every field under zs_lk, the item's handle and link buffers only by the thread that holds
+// it busy. A thread takes an entry busy under zs_lk, works on a snapshot, and writes its results back under zs_lk only
+// when the reader has not started the entry over meanwhile (wgen); no thread frees or takes an entry another holds.
 #define ZI_N 48
 typedef struct {
-    Enid id; uint64_t from, gibdo; uint32_t life, seq, at, tried_at, made_at;
-    uint8_t used, slot, st, n, pass, tries, let_go;   // pass: 0 none, 1 the attach's first run made, 2 attached
+    Enid id; uint64_t from, gibdo; uint32_t life, seq, at, tried_at, made_at, wgen;
+    uint8_t used, busy, slot, st, n, pass, tries, let_go, claim_fail;   // pass: 0 none, 1 the attach's first run made, 2 attached, 0xff another item: delete and make again
     float scale, mat[12]; uint8_t rec[16]; char name[40], bone[48];
     _Alignas(16) uint8_t handle[0x40];
     _Alignas(16) uint8_t link[0x40];
 } ZIn;
 static ZIn zi[ZI_N];
 
+// The names the roll can make (the 9 weapon name pointers at main+0x37ba7e8, the arrow's at main+0x37ba830: the
+// enter's tables [read]): a word naming anything else is refused, and its weapon slot must name the weapon its record's
+// index picks (+8, 0..8)
+#define ZS_WEAPONS 0x37ba7e8
+#define ZS_ARROW 0x37ba830
+static int zs_name_ok(const char *nm, const uint8_t rec[16]) {
+    char t[48];
+    if (!rec[0xc]) return zs_rd_str(coop_rd_ptr(g(ZS_ARROW)), t, sizeof t) && !strcmp(t, nm);
+    uint32_t wi = 0;
+    memcpy(&wi, rec + 8, 4);
+    return rec[0xc] == 1 && wi < 9 && zs_rd_str(coop_rd_ptr(g(ZS_WEAPONS) + 8ull * wi), t, sizeof t) && !strcmp(t, nm);
+}
+static int zs_floats_ok(const MZStuck *q) {
+    if (!isfinite(q->scale) || q->scale < 0.05f || q->scale > 20.f) return 0;
+    for (int i = 0; i < 12; i++) if (!isfinite(q->mat[i]) || fabsf(q->mat[i]) > 8.f) return 0;
+    uint32_t e = 0;
+    memcpy(&e, q->rec, 4);
+    return e < 256;
+}
+
 int en_zstuck_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_ZSTUCK) return 0;
     const MZStuck *q = (const MZStuck *)m->d;
     if (m->len != (int)sizeof *q || q->slot >= ZS_SLOTS || q->st < ZS_ATT || q->st > ZS_GONE || q->n > ZS_SLOTS || !memchr(q->name, 0, sizeof q->name) || !memchr(q->bone, 0, sizeof q->bone)
-        || (q->st == ZS_ATT && (!q->name[0] || !q->bone[0]))) { atomic_fetch_add(&n_bad, 1); return 1; }
+        || (q->st == ZS_ATT && (!q->bone[0] || !zs_name_ok(q->name, q->rec) || !zs_floats_ok(q)))) { atomic_fetch_add(&n_bad, 1); return 1; }
     uint64_t me = coop_ctr_me();
     int ok = 0;
     for (int i = 0; i < EN_N && !ok; i++) ok = en_tab[i].used && enid_eq(en_tab[i].id, q->id) && en_tab[i].owner != me && en_tab[i].owner == m->from;
@@ -232,7 +257,7 @@ int en_zstuck_msg(const CoopCtrMsg *m) {
     int at = -1, fr = -1;
     for (int j = 0; j < ZI_N; j++) {
         if (zi[j].used && enid_eq(zi[j].id, q->id) && zi[j].slot == q->slot) { at = j; break; }
-        if (!zi[j].used && fr < 0) fr = j;
+        if (!zi[j].used && !zi[j].busy && fr < 0) fr = j;
     }
     if (at >= 0 && zi[at].from == m->from && zi[at].life == q->life && q->seq <= zi[at].seq) { plat_mutex_unlock(&zs_lk); return 1; }   // (older)
     if (at < 0 && (fr < 0 || q->st != ZS_ATT)) { plat_mutex_unlock(&zs_lk); return 1; }   // (no room; or a release or gone of a slot never held here)
@@ -244,15 +269,39 @@ int en_zstuck_msg(const CoopCtrMsg *m) {
         z->id = q->id, z->slot = q->slot, z->used = 1;
     }
     ZIn *z = &zi[at];
-    // (another item named for the slot: what was made for the old one is deleted at the next look and made again)
-    if (q->st == ZS_ATT && z->st == ZS_ATT && strcmp(z->name, q->name)) z->pass = 0xff;
-    else if (q->st == ZS_ATT && z->st == ZS_ATT && (memcmp(z->mat, q->mat, 48) || strcmp(z->bone, q->bone)) && z->pass == 2) z->pass = 1;   // (its tilt or bone again, at the next look)
+    if (q->st == ZS_ATT) {
+        // (a slot held again after a release or a gone, or by a new owner's record: started over, so it is made and
+        // attached anew; another item named: deleted and made again; another tilt or bone: attached again)
+        if (z->st != ZS_ATT || z->life != q->life || z->from != m->from) z->pass = 0, z->let_go = 0, z->made_at = 0, z->tries = 0, z->tried_at = 0, z->claim_fail = 0, z->wgen++;
+        else if (strcmp(z->name, q->name)) z->pass = 0xff, z->let_go = 0, z->made_at = 0, z->tries = 0, z->wgen++;
+        else if ((memcmp(z->mat, q->mat, 48) || strcmp(z->bone, q->bone)) && z->pass == 2) z->pass = 1, z->wgen++;
+    }
     z->from = m->from, z->life = q->life, z->seq = q->seq, z->at = f, z->st = q->st, z->n = q->n;
     if (q->st == ZS_ATT) z->scale = q->scale, memcpy(z->mat, q->mat, 48), memcpy(z->rec, q->rec, 16), memcpy(z->name, q->name, 40), memcpy(z->bone, q->bone, 48);
     plat_mutex_unlock(&zs_lk);
     atomic_fetch_add(&n_taken, 1);
     return 1;
 }
+
+// (taken busy for this thread: the entry's snapshot in *w; 0 when it is not this enemy's, free or another thread's)
+static int zs_take(int j, Enid id, int any, ZIn *w) {
+    plat_mutex_lock(&zs_lk);
+    ZIn *z = &zi[j];
+    int ok = z->used && !z->busy && (any || enid_eq(z->id, id));
+    if (ok) z->busy = 1, *w = *z;
+    plat_mutex_unlock(&zs_lk);
+    return ok;
+}
+// (its results written back unless the reader started it over meanwhile; freed when asked; let go of either way)
+static void zs_put(int j, const ZIn *w, int free_it) {
+    plat_mutex_lock(&zs_lk);
+    ZIn *z = &zi[j];
+    if (z->wgen == w->wgen) z->pass = w->pass, z->tries = w->tries, z->tried_at = w->tried_at, z->made_at = w->made_at, z->let_go = w->let_go, z->claim_fail = w->claim_fail, z->gibdo = w->gibdo;
+    if (free_it) z->used = 0;
+    z->busy = 0;
+    plat_mutex_unlock(&zs_lk);
+}
+static int zs_still(uint64_t link, uint64_t item) { return link && item && zs_link_actor(link) == item; }   // (its generation, again before a raw write)
 
 static void zs_delete(Cpu *c, uint64_t item) {
     if (!alive_st(item)) return;
@@ -263,12 +312,16 @@ static void zs_delete(Cpu *c, uint64_t item) {
     tl_act_actor = ta;
     atomic_fetch_add(&n_del, 1);
 }
-// The update's writes on a linked item, every frame (research file, "The set-up calls")
-static void zs_hold(Cpu *c, uint64_t item) {
+// The update's writes on a linked item, every frame (research file, "The set-up calls"), while it is still the Gibdo's:
+// its parent link C+0x70 the Gibdo's. 0: not the Gibdo's any more (taken, or put elsewhere), nothing written
+static int zs_hold(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo) {
+    uint64_t C = coop_rd_ptr(en_comps(item) + 0x18);
+    if (!C || zs_link_actor(C + 0x70) != gibdo) return 0;
     uint64_t e = coop_rd_ptr(en_comps(item) + 0x480), fl = 0;
-    if (e && coop_rd(e + 0x20, &fl, 8) && !(fl & 4)) *(volatile uint64_t *)(uintptr_t)(e + 0x20) = fl | 4;
+    if (e && coop_rd(e + 0x20, &fl, 8) && !(fl & 4) && zs_still(link, item)) *(volatile uint64_t *)(uintptr_t)(e + 0x20) = fl | 4;
     uint64_t body = coop_guest_call(c, g(FN_BODY), item, 0, 0, 0);
-    if (body) coop_guest_call(c, g(FN_BODY_LOCK), body, 1, 0, 0);
+    if (body && zs_still(link, item)) coop_guest_call(c, g(FN_BODY_LOCK), body, 1, 0, 0);
+    return 1;
 }
 static void zs_bodies(Cpu *c, uint64_t P, int on) {   // (the item's "Tgt" bodies off at the attach, on at the release)
     uint64_t list = coop_guest_call(c, g(FN_BODIES), P, g(STR_TGT), 0, 0), arr = list ? coop_rd_ptr(list + 0x18) : 0;
@@ -279,31 +332,38 @@ static void zs_bodies(Cpu *c, uint64_t P, int on) {   // (the item's "Tgt" bodie
         if (o) coop_guest_call(c, g(on ? FN_BODY_ON : FN_BODY_OFF), o, e, 0, 0);
     }
 }
+// (a name for main+0x954f30: a pointer to a slot holding the string's address, thread-local)
+static uint64_t zs_str(int k, uint64_t off) {
+    static __thread _Alignas(16) uint64_t s[2][2];
+    s[k][0] = g(off), s[k][1] = 0;
+    return (uint64_t)(uintptr_t)s[k];
+}
 // One run of the attach (main+0x2496ea8) on the item with its owner's bone, matrix and scale. 1: the game's answer,
-// the parent link was already live (the second run), 0: run again next frame, -1: the item is not ready
-static int zs_attach(Cpu *c, uint64_t item, uint64_t gibdo, const ZIn *z) {
+// the parent link was already live (the second run), 0: run again next frame, -1: the item is not ready or not linked
+static int zs_attach(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo, const ZIn *z) {
     uint64_t body = coop_guest_call(c, g(FN_BODY), item, 0, 0, 0);
     if (!body || !(coop_guest_call(c, g(FN_BODY_OK), body, 0, 0, 0) & 1)) return -1;
     uint64_t pc = coop_guest_call(c, g(FN_PHYS), item, 0, 0, 0), P = pc ? coop_rd_ptr(pc + 0x20) : 0;
     uint64_t C = coop_rd_ptr(en_comps(item) + 0x18);
-    if (!P || !C) return -1;
+    if (!P || !C || !zs_still(link, item)) return -1;
     coop_guest_call(c, g(FN_PHYS_SET), P, 0, 0, 0);
     coop_guest_call(c, g(FN_BODY_LOCK), body, 1, 0, 0);
     zs_bodies(c, P, 0);
     int weapon = z->rec[0xc] != 0;
     if (!weapon) {
         uint64_t x = coop_guest_call(c, g(FN_FLAGS_1000), item, 0, 0, 0);
-        if (x) __atomic_fetch_or((uint64_t *)(uintptr_t)(x + 0x20), 0x1000ull, __ATOMIC_SEQ_CST);
+        if (x && zs_still(link, item)) __atomic_fetch_or((uint64_t *)(uintptr_t)(x + 0x20), 0x1000ull, __ATOMIC_SEQ_CST);
     }
     int live = (int)(coop_guest_call(c, g(FN_LINK_LIVE), C + 0x70, 0, 0, 0) & 1);
-    static _Alignas(16) float s3[4];
+    static __thread _Alignas(16) float s3[4];
     if (live) {
-        s3[0] = s3[1] = s3[2] = z->scale;
+        s3[0] = s3[1] = s3[2] = z->scale, s3[3] = 0;
         coop_guest_call(c, g(FN_SCALE), item, (uint64_t)(uintptr_t)s3, 0, 0);
         coop_guest_call(c, g(FN_HOLD_TEST), item, 0, 0, 0);
     } else coop_guest_call(c, g(FN_HOLD_ADD), item, 0, 0, 0);
     coop_guest_call(c, g(FN_C_RESET), C, 0, 0, 0);
     coop_guest_call(c, g(FN_WEAK_LINK), C + 0x70, gibdo, 0, 0);
+    if (!zs_still(link, item)) return -1;
     *(volatile uint32_t *)(uintptr_t)(C + 0x38) = 0xffffffffu;
     uint64_t dst = coop_rd_ptr(C + 0x88);
     int32_t cap = 0;
@@ -314,46 +374,128 @@ static int zs_attach(Cpu *c, uint64_t item, uint64_t gibdo, const ZIn *z) {
     }
     memcpy((void *)(uintptr_t)(C + 0x40), z->mat, 48);
     uint64_t X = coop_rd_ptr(en_comps(item) + 0x130);
-    static _Alignas(16) uint64_t s_pick[2], s_take[2];
-    s_pick[0] = g(STR_USEPICK), s_take[0] = g(STR_USETAKE);
     if (X) {
         *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 1;
         coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 0);
-        if (weapon) coop_guest_call6(c, g(FN_USE_FLAG), X, 0, (uint64_t)(uintptr_t)s_pick, 0, 0, 0), coop_guest_call6(c, g(FN_USE_FLAG), X, 0, (uint64_t)(uintptr_t)s_take, 1, 0, 0);
+        if (weapon) coop_guest_call6(c, g(FN_USE_FLAG), X, 0, zs_str(0, STR_USEPICK), 0, 0, 0), coop_guest_call6(c, g(FN_USE_FLAG), X, 0, zs_str(1, STR_USETAKE), 1, 0, 0);
     }
     uint64_t D = coop_guest_call(c, g(FN_D), item, 0, 0, 0);
     if (D) coop_guest_call(c, g(FN_D_SET), D + 0x20, coop_rd_ptr(g(G_D_ARG)), 0, 0);
     return live;
 }
-// The release's writes (the update's release by the Gibdo's state, its weapon put at the Gibdo left out: the item falls
-// from where it is held), then the link let go of
-static void zs_release(Cpu *c, uint64_t item, int weapon, uint64_t link) {
+// The release's writes for an arrow (the update's release by the Gibdo's state), then the link let go of
+static void zs_release(Cpu *c, uint64_t item, uint64_t link) {
+    if (!zs_still(link, item)) return;
     uint64_t body = coop_guest_call(c, g(FN_BODY), item, 0, 0, 0), pc = coop_guest_call(c, g(FN_PHYS), item, 0, 0, 0), P = pc ? coop_rd_ptr(pc + 0x20) : 0;
     if (P) coop_guest_call(c, g(FN_PHYS_SET), P, 0, 0, 0);
     if (body) coop_guest_call(c, g(FN_BODY_LOCK), body, 0, 0, 0);
     if (P) zs_bodies(c, P, 1);
     uint64_t C = coop_rd_ptr(en_comps(item) + 0x18), X = coop_rd_ptr(en_comps(item) + 0x130);
     if (C) coop_guest_call(c, g(FN_C_RESET), C, 0, 0, 0);
-    static _Alignas(16) uint64_t s_pick[2], s_take[2];
-    s_pick[0] = g(STR_USEPICK), s_take[0] = g(STR_USETAKE);
-    if (X) {
-        *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 0;
-        coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 1);
-        if (weapon) coop_guest_call6(c, g(FN_USE_FLAG), X, 0, (uint64_t)(uintptr_t)s_pick, 1, 0, 0), coop_guest_call6(c, g(FN_USE_FLAG), X, 0, (uint64_t)(uintptr_t)s_take, 0, 0, 0);
-    }
+    if (X && zs_still(link, item)) *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 0, coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 1);
     uint64_t D = coop_guest_call(c, g(FN_D), item, 0, 0, 0);
     if (D) coop_guest_call(c, g(FN_D_SET), D + 0x20, coop_rd_ptr(g(G_D_ARG)), 1, 0);
     uint64_t x = coop_guest_call(c, g(FN_FLAGS_1000), item, 0, 0, 0);
-    if (x) __atomic_fetch_and((uint64_t *)(uintptr_t)(x + 0x20), ~0x1000ull, __ATOMIC_SEQ_CST);
-    static _Alignas(16) float one[4] = {1, 1, 1, 0};
+    if (x && zs_still(link, item)) __atomic_fetch_and((uint64_t *)(uintptr_t)(x + 0x20), ~0x1000ull, __ATOMIC_SEQ_CST);
+    static __thread _Alignas(16) float one[4];
+    one[0] = one[1] = one[2] = 1, one[3] = 0;
     coop_guest_call(c, g(FN_SCALE), item, (uint64_t)(uintptr_t)one, 0, 0);
-    if (link) coop_guest_call(c, g(FN_LINK_FREE), link, 0, 0, 0);
+    coop_guest_call(c, g(FN_LINK_FREE), link, 0, 0, 0);
     atomic_fetch_add(&n_relh, 1);
 }
-static void zs_free(Cpu *c, ZIn *z) {   // (under nothing: the entry's handle released and its link let go of)
+static void zs_drop_bufs(Cpu *c, ZIn *z) {   // (busy: the entry's handle released and its link let go of)
     coop_handle_release(c, z->handle);
-    if (zs_link_actor((uint64_t)(uintptr_t)z->link) || z->link[0x15]) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
-    z->used = 0;
+    if (z->link[0x15] || zs_link_actor((uint64_t)(uintptr_t)z->link)) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
+}
+// One entry of the copy, busy here (w its snapshot, results written into it). 1: free it
+static int zs_work(Cpu *c, uint64_t actor, ZIn *z, ZIn *w, uint64_t node, int16_t ei, uint32_t f, int owner_stands) {
+    if (w->st == ZS_ATT && owner_stands) {
+        plat_mutex_lock(&zs_lk);
+        z->at = f;
+        plat_mutex_unlock(&zs_lk);
+    } else if (w->st == ZS_ATT && f - w->at > 300) {   // (not said again in 5 s, twice its repeat: gone)
+        plat_mutex_lock(&zs_lk);
+        if (z->wgen == w->wgen && z->st == ZS_ATT) z->st = ZS_GONE, z->at = f;
+        w->st = z->st, w->at = z->at;
+        plat_mutex_unlock(&zs_lk);
+    }
+    w->gibdo = actor;
+    uint64_t L = node ? node + ZN_L + 0x18ull * w->slot : 0, own = L ? zs_link_actor(L) : 0, mine = zs_link_actor((uint64_t)(uintptr_t)z->link);
+    uint64_t item = own ? own : mine, ilink = own ? L : (uint64_t)(uintptr_t)z->link;
+    if (w->st == ZS_GONE) {
+        if (item) zs_delete(c, item);
+        if (f - w->at > 120) { zs_drop_bufs(c, z); return 1; }
+        return 0;
+    }
+    if (w->st == ZS_REL) {
+        // (let go of: an arrow is let go of here as there, and falls where it is; a weapon is deleted, as the object
+        // mirror sends its owner's loose weapon once no enemy is within 3 m of it (coop_players.c prop_fn), and two
+        // would lie there then. Arrows are never sent by it: prop_skip)
+        if (item && !w->let_go) {
+            if (w->rec[0xc]) zs_delete(c, item);
+            else zs_release(c, item, ilink);
+        }
+        w->let_go = 1;
+        if (f - w->at > 120) { zs_drop_bufs(c, z); return 1; }
+        return 0;
+    }
+    char inm[48] = "";
+    if (item && strcmp(coop_actor_name(item, inm, sizeof inm), w->name)) w->pass = 0xff;   // (another item than its owner's)
+    if (item && w->pass == 0xff) {
+        zs_delete(c, item), coop_guest_call(c, g(FN_LINK_FREE), ilink, 0, 0, 0), w->pass = 0, w->tries = 0, w->made_at = 0, w->let_go = 0;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's slot %u held %s, its owner's %s: deleted, made again", en_tab[ei].name, (unsigned long long)actor, w->slot, inm, w->name);
+        return 0;
+    }
+    if (w->pass == 0xff) w->pass = 0;
+    if (!item && w->made_at) {   // (made and attached here once, gone while its owner's holds it: taken by this game's
+                                 // Link, or let go of by this game's own physics; not made again: not covered, logged once)
+        if (!w->let_go) {
+            w->let_go = 1;
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's %s in slot %u is gone here while its owner's holds it (taken here?): not made again", en_tab[ei].name, (unsigned long long)actor, w->name, w->slot);
+        }
+        return 0;
+    }
+    if (!item) {
+        int st = coop_handle_status(z->handle);
+        if (st == 3) {
+            uint64_t ref = 0, a = coop_claim(c, z->handle, z->link, &ref);
+            if (a) w->pass = 0, w->made_at = f, w->claim_fail = 0, atomic_fetch_add(&n_made, 1);
+            else if (++w->claim_fail >= 3) coop_handle_release(c, z->handle), w->claim_fail = 0, w->tries++, atomic_fetch_add(&n_fail, 1);   // (made but not claimable: given up, made again at most 3 times)
+            return 0;
+        }
+        if (st && f - w->tried_at < 300) return 0;   // (under way)
+        if (st) coop_handle_release(c, z->handle), atomic_fetch_add(&n_fail, 1);
+        if (w->tries >= 3 || (w->tried_at && f - w->tried_at < 30)) return 0;
+        float pos[3], rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        if (!coop_rd(actor + COOP_ACTOR_POS, pos, 12)) return 0;
+        uint64_t ta = tl_act_actor;
+        tl_act_actor = 0;   // (not under a copy's action: the create request refuses those)
+        int ok = coop_request_create_parent(c, w->name, pos, rot, z->handle, actor);   // (the Gibdo its parent, as make passes it)
+        tl_act_actor = ta;
+        w->tries++, w->tried_at = f;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx makes %s for its owner's slot %u (%s)", en_tab[ei].name, (unsigned long long)actor, w->name, w->slot, ok ? "asked" : "refused");
+        return 0;
+    }
+    // (an item of the stated name, its own node's or made here: given its owner's bone and tilt, the stated word wins)
+    if (own && !w->made_at) w->made_at = f;
+    if (w->pass < 2) {
+        int r = zs_attach(c, item, ilink, actor, w);
+        if (r > 0) {
+            w->pass = 2, atomic_fetch_add(&n_att, 1);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's %s (%s) attached at %s as its owner's slot %u (%u frames after it was made)", en_tab[ei].name, (unsigned long long)actor, w->name, own ? "its own node's" : "made here", w->bone, w->slot, f - w->made_at);
+        } else if (r == 0) w->pass = 1;
+        if (r < 0) return 0;
+    }
+    if (!zs_hold(c, item, ilink, actor) && w->pass == 2 && !w->let_go) {   // (no longer the Gibdo's here: left alone)
+        w->let_go = 1;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's %s in slot %u is no longer held by it here (its parent link): not held", en_tab[ei].name, (unsigned long long)actor, w->name, w->slot);
+    }
+    return 0;
 }
 // The copy's pre-calc (coop_enemy_fx.c en_fx_precalc, its v registers kept there), every frame: the update's writes
 // are every frame's
@@ -369,106 +511,33 @@ void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m) {
     if (zo[cell].actor == actor) memset(&zo[cell], 0, sizeof zo[cell]);   // (a copy now: what it stated as owner is let go of)
     plat_mutex_unlock(&zs_lk);
     uint64_t node = zs_node_of(actor, cell);   // (its own node: this game ran it before)
-    for (int j = 0; j < ZI_N; j++) {   // (entries are touched only by the enemy's own update thread and the reader's copy-in, under zs_lk)
-        plat_mutex_lock(&zs_lk);
-        ZIn *z = &zi[j];
-        if (!z->used || !enid_eq(z->id, id)) { plat_mutex_unlock(&zs_lk); continue; }
-        if (z->st == ZS_ATT && owner_stands) z->at = f;
-        else if (z->st == ZS_ATT && f - z->at > 300) z->st = ZS_GONE, z->at = f;   // (not said again in 5 s, twice its repeat)
-        ZIn w = *z;   // (a snapshot; the link and handle are used in place)
-        plat_mutex_unlock(&zs_lk);
-        z->gibdo = actor;
-        uint64_t L = node ? node + ZN_L + 0x18ull * w.slot : 0, own = L ? zs_link_actor(L) : 0, mine = zs_link_actor((uint64_t)(uintptr_t)z->link);
-        uint64_t item = own ? own : mine, ilink = own ? L : (uint64_t)(uintptr_t)z->link;
-        if (w.st == ZS_GONE) {
-            if (item) zs_delete(c, item);
-            if (f - w.at > 120) zs_free(c, z);
-            continue;
-        }
-        if (w.st == ZS_REL) {
-            // (let go of: an arrow is let go of here as there, and falls where it is; a weapon is deleted, as the object
-            // mirror sends its owner's loose weapon once no enemy is within 3 m of it (coop_players.c prop_fn), and
-            // two would lie there then. Arrows are never sent by it: prop_skip)
-            if (item && !z->let_go) {
-                if (w.rec[0xc]) zs_delete(c, item);
-                else zs_release(c, item, 0, ilink);
-            }
-            z->let_go = 1;
-            if (f - w.at > 120) zs_free(c, z);
-            continue;
-        }
-        char inm[48] = "";
-        if (item && strcmp(coop_actor_name(item, inm, sizeof inm), w.name)) z->pass = 0xff;   // (another item than its owner's: made again)
-        if (item && z->pass == 0xff) {
-            zs_delete(c, item), coop_guest_call(c, g(FN_LINK_FREE), ilink, 0, 0, 0), z->pass = 0, z->tries = 0, z->made_at = 0;
-            static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's slot %u held %s, its owner's %s: deleted, made again", en_tab[ei].name, (unsigned long long)actor, w.slot, inm, w.name);
-            continue;
-        }
-        if (!item && z->made_at) {   // (made and attached here once, and gone while its owner's lives: taken by this game's Link,
-                                     // or let go of by this game's own physics; not made again: not covered, logged once)
-            if (!z->let_go) {
-                z->let_go = 1;
-                static _Atomic int said;
-                if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's %s in slot %u is gone here while its owner's holds it (taken here?): not made again", en_tab[ei].name, (unsigned long long)actor, w.name, w.slot);
-            }
-            continue;
-        }
-        if (!item) {
-            int st = coop_handle_status(z->handle);
-            if (st == 3) {
-                uint64_t ref = 0, a = coop_claim(c, z->handle, z->link, &ref);
-                if (a) z->pass = 0, z->made_at = f, atomic_fetch_add(&n_made, 1);
-                else atomic_fetch_add(&n_fail, 1);
-                continue;
-            }
-            if (st && f - w.tried_at < 300) continue;   // (under way)
-            if (st) coop_handle_release(c, z->handle), atomic_fetch_add(&n_fail, 1);
-            if (w.tries >= 3 || (w.tried_at && f - w.tried_at < 30) || coop_create_refused(w.name)) continue;
-            float pos[3], rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-            if (!coop_rd(actor + COOP_ACTOR_POS, pos, 12)) continue;
-            uint64_t ta = tl_act_actor;
-            tl_act_actor = 0;   // (not under a copy's action: the create request refuses those)
-            int ok = coop_request_create_parent(c, w.name, pos, rot, z->handle, actor);   // (the Gibdo its parent, as make passes it)
-            tl_act_actor = ta;
-            z->tries++, z->tried_at = f;
-            static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx makes %s for its owner's slot %u (%s)", en_tab[ei].name, (unsigned long long)actor, w.name, w.slot, ok ? "asked" : "refused");
-            continue;
-        }
-        // (its own node's item of the stated name too: given its owner's bone and tilt, as the stated word wins)
-        if (z->pass == 0xff) z->pass = 0;
-        if (own && !z->made_at) z->made_at = f;
-        if (z->pass < 2) {
-            int r = zs_attach(c, item, actor, &w);
-            if (r > 0) {
-                z->pass = 2, atomic_fetch_add(&n_att, 1);
-                static _Atomic int said;
-                if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: zstuck: the copy %s %llx's %s (%s) attached at %s as its owner's slot %u (%u frames after it was made)", en_tab[ei].name, (unsigned long long)actor, w.name, own ? "its own node's" : "made here", w.bone, w.slot, f - z->made_at);
-            } else if (r == 0) z->pass = 1;
-        }
-        zs_hold(c, item);
+    for (int j = 0; j < ZI_N; j++) {
+        ZIn w;
+        if (!zs_take(j, id, 0, &w)) continue;
+        int fr = zs_work(c, actor, &zi[j], &w, node, ei, f, owner_stands);
+        zs_put(j, &w, fr);
     }
 }
-// A copy's held items whose Gibdo no longer lives here: deleted (from any enemy's pre-calc, once a second)
+// Held items whose Gibdo no longer lives here, or whose Gibdo this game now runs and has not taken them into its node
+// in 10 s (its node never ticked): deleted. From any copy's pre-calc and the node's tick, once a second
 void en_zstuck_sweep(Cpu *c) {
     if (!zs_on()) return;
     static _Atomic uint32_t last;
     uint32_t f = coop_sess_run_no(), l = atomic_load(&last);
     if (f - l < 60 || !atomic_compare_exchange_strong(&last, &l, f)) return;
+    uint64_t me = coop_ctr_me();
     for (int j = 0; j < ZI_N; j++) {
-        plat_mutex_lock(&zs_lk);
-        ZIn *z = &zi[j];
-        int stale = z->used && z->gibdo && !alive_st(z->gibdo);
-        int known = 0;
-        for (int i = 0; z->used && i < EN_N && !known; i++) known = en_tab[i].used && enid_eq(en_tab[i].id, z->id);
-        if (z->used && !known) stale = 1;
-        if (!stale) { plat_mutex_unlock(&zs_lk); continue; }
-        z->st = ZS_GONE;
-        plat_mutex_unlock(&zs_lk);
-        uint64_t mine = zs_link_actor((uint64_t)(uintptr_t)z->link);
-        if (mine) zs_delete(c, mine);
-        zs_free(c, z);
+        ZIn w;
+        if (!zs_take(j, (Enid){0}, 1, &w)) continue;
+        int known = 0, mine_now = 0;
+        for (int i = 0; i < EN_N && !known; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, w.id)) known = 1, mine_now = en_tab[i].owner == me;
+        int stale = !known || (w.gibdo && !alive_st(w.gibdo)) || (mine_now && f - w.at > 600);
+        if (stale) {
+            uint64_t it = zs_link_actor((uint64_t)(uintptr_t)zi[j].link);
+            if (it) zs_delete(c, it);
+            zs_drop_bufs(c, &zi[j]);
+        }
+        zs_put(j, &w, stale);
     }
     static _Atomic uint32_t sum_last, said_f;
     uint32_t v[12] = {atomic_load(&n_said), atomic_load(&n_rel), atomic_load(&n_gone), atomic_load(&n_taken), atomic_load(&n_made), atomic_load(&n_fail), atomic_load(&n_att),
@@ -482,51 +551,71 @@ void en_zstuck_sweep(Cpu *c) {
     }
 }
 
+// (a slot's own create handle of the roll given up: a create already done (status 3) is claimed and its item deleted,
+// else it is cancelled as the leave does, the handle cleared after either way, as the leave clears it)
+static void zs_unmake(Cpu *c, uint64_t H) {
+    if (!coop_rd_ptr(H)) return;
+    if (coop_handle_status((const uint8_t *)(uintptr_t)H) == 3) {
+        static __thread _Alignas(16) uint8_t tl[0x40];
+        uint64_t ref = 0, a = coop_claim(c, (uint8_t *)(uintptr_t)H, tl, &ref);
+        if (a) zs_delete(c, a);
+        if (tl[0x15] || zs_link_actor((uint64_t)(uintptr_t)tl)) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)tl, 0, 0, 0);
+    } else coop_guest_call(c, g(FN_CREATE_CANCEL), H, 1, 0, 0);
+    *(volatile uint64_t *)(uintptr_t)H = 0;
+}
+
 // ---- The node's tick (coop_enemy_copy.c en_copy_hook, main+0x1920, x0 the node): its node noted, and at a take-over
-// the items this game held as a copy moved into it before its update runs ----
+// the items this game held as a copy moved into it before its update runs, once its enter has rolled ----
+static uint32_t zn_seen[4096];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
 void en_zstuck_tick(Cpu *c, uint64_t node) {
     if (!zs_on()) return;
     uint64_t actor = node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return;
     int cell = (int)(m - en_map) & 4095;
-    if (atomic_load(&zn[cell].node) != node || atomic_load(&zn[cell].actor) != actor) atomic_store(&zn[cell].actor, actor), atomic_store(&zn[cell].node, node);
+    plat_mutex_lock(&zs_lk);
+    if (atomic_load(&zn[cell].node) != node || atomic_load(&zn[cell].actor) != actor) atomic_store(&zn[cell].actor, actor), atomic_store(&zn[cell].node, node), zn_seen[cell] = 0;
+    uint32_t seen = ++zn_seen[cell];
+    plat_mutex_unlock(&zs_lk);
+    en_zstuck_sweep(c);
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return;
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
     Enid id = en_tab[ei].id;
-    int any = 0, nst = -1;
+    int any = 0;
+    plat_mutex_lock(&zs_lk);
     for (int j = 0; j < ZI_N && !any; j++) any = zi[j].used && enid_eq(zi[j].id, id);
+    plat_mutex_unlock(&zs_lk);
     if (!any) return;
     int32_t n0 = 0;
     coop_rd(node + ZN_N, &n0, 4);
-    {   // (the node as its enter left it, before anything here: its roll's count, handles, links and done bytes)
-        uint64_t h[ZS_SLOTS];
-        uint8_t dn[ZS_SLOTS] = {0};
-        int lv[ZS_SLOTS];
-        for (int k = 0; k < ZS_SLOTS; k++) h[k] = coop_rd_ptr(node + ZN_H + 8ull * k), lv[k] = zs_link_actor(node + ZN_L + 0x18ull * k) != 0, coop_rd(node + ZN_DONE + k, &dn[k], 1);
-        char nm[48];
-        rt_log("coop: en: zstuck: %s %llx taken over: its node %llx as found: count %d; handles %llx %llx %llx; links live %d %d %d; done %u %u %u", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
-               (unsigned long long)node, n0, (unsigned long long)h[0], (unsigned long long)h[1], (unsigned long long)h[2], lv[0], lv[1], lv[2], dn[0], dn[1], dn[2]);
+    uint64_t h[ZS_SLOTS];
+    uint8_t dn[ZS_SLOTS] = {0};
+    int lv[ZS_SLOTS], rolled = 0;
+    for (int k = 0; k < ZS_SLOTS; k++) {
+        h[k] = coop_rd_ptr(node + ZN_H + 8ull * k), lv[k] = zs_link_actor(node + ZN_L + 0x18ull * k) != 0, coop_rd(node + ZN_DONE + k, &dn[k], 1);
+        if (k < n0 && (h[k] || lv[k])) rolled = 1;
     }
-    int top = 0;   // (the slots adopted: one past the highest)
+    // (adopted only once the enter has rolled: a count with a create or a link under it; a roll of nothing is waited for
+    // 30 ticks, after which no enter can come any more)
+    if (n0 < 0 || n0 > ZS_SLOTS || (!rolled && seen < 30)) return;
+    char gnm[48];
+    coop_actor_name(actor, gnm, sizeof gnm);
+    rt_log("coop: en: zstuck: %s %llx taken over: its node %llx at tick %u: count %d; handles %llx %llx %llx; links live %d %d %d; done %u %u %u", gnm, (unsigned long long)actor,
+           (unsigned long long)node, seen, n0, (unsigned long long)h[0], (unsigned long long)h[1], (unsigned long long)h[2], lv[0], lv[1], lv[2], dn[0], dn[1], dn[2]);
+    int top = 0, nst = -1;   // (top: one past the highest slot adopted)
     for (int j = 0; j < ZI_N; j++) {
-        plat_mutex_lock(&zs_lk);
+        ZIn w;
+        if (!zs_take(j, id, 0, &w)) continue;
         ZIn *z = &zi[j];
-        if (!z->used || !enid_eq(z->id, id)) { plat_mutex_unlock(&zs_lk); continue; }
-        ZIn w = *z;   // (kept used until handed over below: the reader takes no word of an enemy run here, and gives
-                      // a free entry only, so nothing else writes it meanwhile)
-        plat_mutex_unlock(&zs_lk);
         if (w.st == ZS_ATT && (int)w.n > nst) nst = w.n;
         uint64_t mine = zs_link_actor((uint64_t)(uintptr_t)z->link), L = node + ZN_L + 0x18ull * w.slot, H = node + ZN_H + 8ull * w.slot;
         int ok = 0;
         if (w.st == ZS_ATT && mine && w.pass == 2 && !zs_link_actor(L) && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
-            // (the roll's own create in that slot cancelled, and the handle cleared, as the leave does: the cancel can
-            // answer 0 with it left, and the update would then claim the rolled item over the adopted one)
-            if (coop_rd_ptr(H)) coop_guest_call(c, g(FN_CREATE_CANCEL), H, 1, 0, 0), *(volatile uint64_t *)(uintptr_t)H = 0;
+            zs_unmake(c, H);   // (the roll's own create in that slot)
             coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
             ok = (int)(coop_guest_call(c, g(FN_LINK_OWN), L, mine, 8, 0) & 1) && zs_link_actor(L) == mine;
-            if (ok) {
+            if (ok && coop_rd_ptr(node) == g(ZS_VT)) {
                 memcpy((void *)(uintptr_t)(node + ZN_REC + 16ull * w.slot), w.rec, 16);
                 *(volatile uint8_t *)(uintptr_t)(node + ZN_DONE + w.slot) = 1;
                 if (w.slot + 1 > top) top = w.slot + 1;
@@ -535,27 +624,23 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
         if (w.st == ZS_ATT && mine) {
             atomic_fetch_add(ok ? &n_adopt : &n_adopt_fail, 1);
             if (!ok) zs_delete(c, mine);   // (not linked by the node: not left loose)
-            char nm[48];
-            rt_log("coop: en: zstuck: %s %llx taken over: its copy's %s in slot %u %s", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, w.name, w.slot,
-                   ok ? "moved into its node, kept attached" : "not moved (no live item, or the node's slot already holds one): deleted");
+            rt_log("coop: en: zstuck: %s %llx taken over: its copy's %s in slot %u %s", gnm, (unsigned long long)actor, w.name, w.slot,
+                   ok ? "moved into its node, kept attached" : "not moved (not attached yet, or the node's slot already holds one): deleted");
         }
         coop_handle_release(c, z->handle);
         if (!ok && z->link[0x15]) coop_guest_call(c, g(FN_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
-        plat_mutex_lock(&zs_lk);
-        z->used = 0;
-        plat_mutex_unlock(&zs_lk);
+        zs_put(j, &w, 1);
     }
-    // The count: every adopted slot under it, and the stated count where the roll's was larger (its extra slots
-    // cancelled). A slot under the count with neither a handle nor a link would be taken by the update as "all gone"
-    // (main+0x24975ac and node+0xb8, per slot: L_7002496ac4), so a slot adopted past the roll's count over an empty one
-    // between is only logged.
+    // The count: every adopted slot under it, and the stated count where the roll's was larger (its extra slots given
+    // up). A slot under the count with neither a handle nor a link is taken by the update as "all gone"
+    // (main+0x24975ac and node+0xb8, per slot: L_7002496ac4), so one left so is logged.
     if ((top || nst >= 0) && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
-        int32_t n = n0 < 0 || n0 > ZS_SLOTS ? 0 : n0, want = n;
+        int32_t n = n0, want = n;
         if (nst >= 0 && nst < want) want = nst;
         if (top > want) want = top;
         for (int k = want; k < n; k++) {
-            uint64_t H = node + ZN_H + 8ull * k, L = node + ZN_L + 0x18ull * k, it = zs_link_actor(L);
-            if (coop_rd_ptr(H)) coop_guest_call(c, g(FN_CREATE_CANCEL), H, 1, 0, 0), *(volatile uint64_t *)(uintptr_t)H = 0;
+            uint64_t L = node + ZN_L + 0x18ull * k, it = zs_link_actor(L);
+            zs_unmake(c, node + ZN_H + 8ull * k);
             if (it) zs_delete(c, it), coop_guest_call(c, g(FN_LINK_FREE), L, 0, 0, 0);
         }
         int gap = 0;
