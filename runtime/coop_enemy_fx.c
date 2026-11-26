@@ -1518,8 +1518,9 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // stamp) when it is more than 0.1 s behind, through the loop's end when it is ahead by more and the loop is known (one
 // wrap, as its own would make). With no loop known it is only moved forward: a frame lower than the record's last is
 // the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
-// Off by default until a pair shows the float steps and wraps over a loop (the lead's review of b895612b2):
-// TOTK_COOP_EN_MATPH=1 on; TOTK_COOP_EN_TEST_SKIP=M: not written.
+// On by default since build/matph-zr (Zonau_Robot_D, 2026-11-26): the four Construct copies owned in A at -0.14 to
+// -0.27 s from their owner's glow phase over 35 pairs each, against +4.63 to +4.69 s with it off (build/zr-fan):
+// TOTK_COOP_EN_MATPH=0 off; TOTK_COOP_EN_TEST_SKIP=M: not written.
 #define MATPH_N 4
 #define MATPH_KEY 0x4d41545000000000ull
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64_t ns; uint32_t mid[MATPH_N]; float frame[MATPH_N], rate[MATPH_N], loop[MATPH_N]; } MMatPh;
@@ -1529,7 +1530,7 @@ static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
 static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_loops, n_mat_forgot;
 static int matph_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = !(e && *e == '0'); }
     return on;
 }
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
