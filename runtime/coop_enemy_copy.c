@@ -7018,9 +7018,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // the byte alone.)
             char oan[40] = "";
             int oin = -2;
-            if (bsa && st6a8 != 0 && !en_test_skip('I')) {
+            {   // (asked at every take-over, which lets the old owner's word go, so a later take never judges by it)
                 int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n);
-                oin = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+                int o = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+                if (bsa && st6a8 != 0 && !en_test_skip('I')) oin = o;
+                else oan[0] = 0;
             }
             int stale = oin == 0;
             {
