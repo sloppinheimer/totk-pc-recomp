@@ -493,7 +493,10 @@ $mineF | ForEach-Object { "    $($_.Trim())" }
 "  checker findings on other families (follow-ups, not counted): $($otherF.Count)"
 $otherF | ForEach-Object { "    $($_.Trim())" }
 if ($check_rc -ne 0 -and $mineF.Count) { $ok = $false }
-if ($check_rc -ne 0 -and -not $mineF.Count -and -not $otherF.Count) { $ok = $false; "  (the checker failed and named nothing: counted)" }
+if ($check_rc -eq 2 -and -not $mineF.Count -and -not $otherF.Count) {
+    # (check.py's NOT JUDGED, exit 2, with no finding named: not judged, never a fail; the lead's review of 2622ab082)
+    $unjudged += 'the checker (check.py NOT JUDGED)'; "  (the checker did not judge the run and named nothing: NOT JUDGED)"
+} elseif ($check_rc -ne 0 -and -not $mineF.Count -and -not $otherF.Count) { $ok = $false; "  (the checker failed and named nothing: counted)" }
 # (each new name: the copies the checker judged, frame by frame against their owner, and in which direction. Step 5's
 # rule for "played": a copy the checker judged. MISSING when none was: that name was not exercised)
 # (only the "Every frame" section: the draws section names enemies the same way)
