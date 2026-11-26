@@ -446,6 +446,27 @@ while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited 
 $earlyExit = @($games | Where-Object { $_.HasExited }).Count -gt 0 -and (Get-Date) -lt $deadline -and -not $guard -and -not ($stopped -and @($games | Where-Object { $_.HasExited }).Count -eq 1)
 $games | Where-Object { -not $_.HasExited } | Stop-Process -Force
 Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+# The slot given back once both games have closed, before the judging below (check.py) and the caller's (step6_run.ps1,
+# sync_audit), which use no GPU: animal2's Bokoblin_D games closed at 13:23:45 and its judge still held slot 1 at 13:31,
+# while the lead's chunk 7 waited (the lead, 2026-11-26). Only when the caller asks, $env:COOP_SLOT_RELEASE=1
+# (survey.ps1 does, and claims again before its next family), never under $env:COOP_SLOT_KEEP=1 (tour_batch.ps1 holds
+# the slot from its first run to its last) or for the lead's own name. This pair's slot is the one of its port (slot 2's
+# 41910, else slot 1), and its lock is taken off only while it names this runner (-LedgerName or $env:COOP_RUN_BY,
+# when given), under gpu-slot.ps1's own mutex.
+if ($env:COOP_SLOT_RELEASE -eq '1' -and $env:COOP_SLOT_KEEP -ne '1') {
+    $sn = if ($Port -eq 41910) { 2 } else { 1 }
+    $lk = "C:\Dev\totkCoop\build\gpu-slot-$sn.lock"
+    $me = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { '' }
+    $smx = New-Object System.Threading.Mutex($false, 'Global\totkCoopGpuSlots')
+    [void]$smx.WaitOne()
+    try {
+        $holder = if (Test-Path $lk) { ((Get-Content $lk -Raw) -split '\s+')[0] } else { '' }
+        if ($holder -and $holder -ne 'lead' -and (-not $me -or $holder -eq ($me -replace '\s', '-'))) {
+            Remove-Item $lk -ErrorAction SilentlyContinue
+            "slot: slot $sn given back by $holder once both games had closed (the judging runs with no slot)"
+        }
+    } finally { $smx.ReleaseMutex() }
+}
 $gb = { param($v) '{0:N1}' -f ($v / 1GB) }
 $freeText = if ($freeLeast -lt [double]::MaxValue) { "$(& $gb $freeLeast) GB" } else { '?' }
 foreach ($k in 0, 1) {

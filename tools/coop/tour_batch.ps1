@@ -75,6 +75,7 @@ foreach ($j in @($jobs)) {
         if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
         if ($su) { $a += @('-Setup', $su) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
         $env:COOP_RUN_BY = $Name
+        $env:COOP_SLOT_KEEP = '1'   # (the slot kept across the batch: survey.ps1 and run_pair.ps1 do not give it back after a run)
         $ErrorActionPreference = 'Continue'
         $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
         $ErrorActionPreference = 'Stop'

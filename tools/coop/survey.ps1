@@ -294,6 +294,17 @@ $step6 = Join-Path $PSScriptRoot 'step6_run.ps1'
 $line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
 $i = 0
 $voided = @(); $voidRc = 0
+# The GPU slot is given back once each family's games have closed, so the judging (check.py, step6_run.ps1's lists,
+# sync_audit) holds none (run_pair.ps1, COOP_SLOT_RELEASE; the lead, 2026-11-26), and claimed again under the same name
+# before the next family. The name is the holder of this half's slot when the survey starts ($env:COOP_RUN_BY when set
+# must match it). Not under tour_batch.ps1 (COOP_SLOT_KEEP=1: it holds the slot across its runs), nor for the lead, nor
+# for a -Rejudge or a survey started with no slot held.
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+$slotN = if ($Pair) { [int]$Pair } else { 1 }
+$slotLock = "C:\Dev\totkCoop\build\gpu-slot-$slotN.lock"
+$slotBy = if (-not $Rejudge -and $env:COOP_SLOT_KEEP -ne '1' -and (Test-Path $slotLock)) { ((Get-Content $slotLock -Raw) -split '\s+')[0] } else { '' }
+if ($slotBy -eq 'lead' -or ($env:COOP_RUN_BY -and $slotBy -ne ($env:COOP_RUN_BY -replace '\s', '-'))) { $slotBy = '' }
+if ($slotBy) { $env:COOP_SLOT_RELEASE = '1'; "slot: slot $slotN held by $slotBy, given back after each family's games and claimed again before the next" }
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
@@ -630,6 +641,12 @@ foreach ($x in $todo) {
         if ($exA) { $args6 += @('-ExtraA', $exA) }
         if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }
+        # (the slot claimed again for this family when the one before gave it back, run_pair.ps1 COOP_SLOT_RELEASE)
+        if ($slotBy -and -not $Rejudge -and -not ((Test-Path $slotLock) -and ((Get-Content $slotLock -Raw) -match "^$([regex]::Escape($slotBy)) "))) {
+            "  slot: claiming slot $slotN again as $slotBy for $($x.f)"
+            $s_ = Claim-Slot -Name $slotBy
+            if ($s_.SLOT -ne "$slotN") { Release-Slot -Name $slotBy; throw "slot $($s_.SLOT) given, not ${slotN}: this half runs slot $slotN's folders" }
+        }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
         $ErrorActionPreference = 'Continue'
