@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE))
 from coop_mode_keys import RomFS   # noqa: E402
 import byml   # noqa: E402
 import coop_move_list as ml   # noqa: E402
+from check import PARTS   # noqa: E402  (an enemy's parts made at run time, by name: check.py's own list)
 
 REACH = 40.0
 FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
@@ -598,9 +599,14 @@ def main():
         if nm + ns == 0:
             res[f] = 'REFUSE [moves]: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
             continue
-        # (the puts: on a recorded floor, and clear of the place's own enemies)
+        # (the puts: on a recorded floor, and clear of the place's own enemies. Not of their parts: a Talus's arm thrown
+        # at a Link lies where it landed, and the night's move tour's own record of Golem_D saw its Lower_Arm_R first
+        # 6.4 m from the B put, which refused the next tour at the same puts; check.py PARTS names an enemy's parts
+        # made at run time (a Talus's arms, a Stal head, a Stalnox's eye and thrown bones), and a Talus's weak point is
+        # one too)
         x = pl[f]
-        ens = [p for n2, p, h, _ in banc if own(x)(n2)] + [v[1] for v in seen.get(f, {}).values()]
+        part = lambda n2: 'WeakPoint' in n2 or any(pt.match(n2) for _, pt in PARTS)
+        ens = [p for n2, p, h, _ in banc if own(x)(n2) and not part(n2)] + [v[1] for n2, v in seen.get(f, {}).items() if not part(n2)]
         bad = []
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]

@@ -535,7 +535,12 @@ static int spawn_send(uint64_t a, const char *nm) {
     if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
     uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder or reserve child's relation key
     uint32_t pkey = coop_enemy_rel_key(a);
-    if (!pkey) pkey = part_key(a, nm);   // (a Talus arm before its Talus's tables were walked: its Talus's and its name's, above)
+    // (A Talus arm is never sent under its part key, the key of its Talus and name, before the relation walk keys it: the
+    // walk keyed every one so sent within the second (39 of 39 in the saved logs that have the walk), and its GONE then
+    // followed, so the other game made the arm by name for nothing and deleted it: build/night-moves Golem_D and
+    // Octarock, B's arms of its Talus as it loaded, made in A before A's own Talus stood ("made by ? (its parent by the
+    // relation)" in the census). Keyed by its relation, it is no one's to send either: every game's own Talus makes and
+    // keys its own four, which take the key on their own walk.)
     // (a reserve or holder child whose relation is not known yet, its parent not walked, is not sent under a place key:
     // coop_enemy_rel.c keys it by its relation within ten frames of its parent's entry, and a scan that sees it run then
     // sends it by that key. By name, the census's reserve and holder children (research enemy/gaps/R3-data
@@ -1244,7 +1249,11 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // actor: a slept arm runs no calc and is in no live list), takes the key; none is made by name while a Talus of this
     // game is within 40 m (its own arm is that one, made by its Talus, and is keyed when it next runs). For the enemy
     // sync's re-make too: the arm's key names its Talus and its name exactly, and the re-make had made a second arm
-    // ("lives on in player 2's game and has no actor here: made again here", the tester's Talus play).
+    // ("lives on in player 2's game and has no actor here: made again here", the tester's Talus play). Nor is one made by
+    // name with no Talus here: an arm comes only from its own Talus, which makes its four at its load (the relation then
+    // keys them), and every game's Talus makes its own. Made by name before this game's Talus stood, the re-make's arm
+    // stood 0.8 s, asleep, bound as the copy and drawn at its owner's place for its last 0.05 s, and went as this game's
+    // Talus loaded and its own arm took the key (build/night-moves Golem_D, A's 4f7bbecd and 717bb9d9, made at 166767.0).
     if (!strncmp(name, "Enemy_Golem", 11) && strstr(name, "_Arm_")) {
         void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
         ArmFind af = {name, key, 0};
@@ -1280,6 +1289,10 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             arm_held_add(key, name, made[k].name);
             return;
         }
+        static _Atomic uint32_t n_arm_alone;
+        uint32_t u = atomic_fetch_add(&n_arm_alone, 1) + 1;
+        if (u <= 20 || !(u % 100)) rt_log("coop: spawn sync: %s %08x %s: not made by name: no Talus of this game stands within 40 m, and an arm comes only from its own Talus (%u so far)", name, key, why, u);
+        return;
     }
     // This game's own spawner made one of that name at that place (both games run the same spawners): that one
     // takes the key, no second is made.
