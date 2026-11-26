@@ -40,7 +40,8 @@ when its owner's is gone. A taken ask whose child never comes, or a child of its
 word still lives, is asked again after 6 s of running time with no child (longer than the 5 s a late child is waited for), one taken
 ask at a time, at most 5 times in a row with no child (starting over when a child is seen) and 20 times a word. Every
 wait of this carry is on one clock, coop_sess_run_no, the frames the game's world ran, as the session's frame count
-goes on through a menu; each enemy is looked at after 5 of those frames at whatever rate its calc runs (the
+goes on through a menu (and coop_runs_for_ms says -1 through a load too); a live word is not aged while its owner's
+heartbeat says paused or loading, as its repeats stand with that world; each enemy is looked at after 5 of those frames at whatever rate its calc runs (the
 lead's review; "asked again with no child" on the count line). Its count line is "coop: en: holder child: ... in all" (session_features.py). The next record
 with a camp meal says whether the copy's make pairs with its owner's in the census; a copy that appears while the meat
 lives gets it from the 2 s repeat, seconds after its owner's make, which the census may list as a single. Not read: the
