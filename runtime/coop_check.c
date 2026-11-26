@@ -388,7 +388,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; float v[6]; } Ev;   // idx, v: a shot sample's record index, and its projectile's place and aim point ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; uint16_t no; float v[9]; } Ev;   // idx, no, v: a shot sample's record index, its shot's number (0 not stated), and its projectile's place, aim point and body velocity ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -416,16 +416,17 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
 // A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
 // that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
 // lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
-// owner's").
-void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
+// owner's"), and its main body's velocity (nan none read), by which tools/coop/shot_replay.py tells a copy's shot that
+// flew from one that stayed where it was.
+void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     char id[24];
     if (!enemy || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]) || !any_ident(enemy, id, sizeof id)) return;
     Ev *e = ev_take();
     if (!e) return;
-    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
+    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->no = (uint16_t)no, e->b[0] = 0, e->key[0] = 0;
     memcpy(e->a, id, sizeof id);
-    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
+    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12), memcpy(e->v + 6, vel, 12);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // A shot's use (the uses' census, docs/coop/census.md): every Shooter's shoot (main+0x1bfbc44, x0 the Shooter S, x1 the
@@ -451,8 +452,12 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
     char id[24] = "-", sn[24] = "";
     if (shooter > 0x10000 && !any_ident(shooter, id, sizeof id)) {
         uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+        uint64_t coop_enemy_fruit_maker(uint64_t a);   // coop_enemy_shot.c: an arrow's fruit's enemy
         uint64_t h = coop_enemy_holder(shooter);
-        if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        if (!h || !any_ident(h, id, sizeof id)) {
+            h = coop_enemy_fruit_maker(shooter);   // (an arrow's fruit shooting its own field: the enemy whose arrow it rode)
+            if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        }
     }
     if (shooter > 0x10000) coop_actor_name(shooter, sn, sizeof sn);
     Ev *e = ev_take();
@@ -702,9 +707,11 @@ static void ev_flush(FILE *f) {
         else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') {
             fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f]", e->aid, (int)e->idx, e->shot, e->cls, e->v[0], e->v[1], e->v[2]);
+            if (e->no) fprintf(f, ",\"no\":%u", (unsigned)e->no);   // (its shot's number, as its stated or made line gives it: shot_replay.py ties the sample to that shot)
             // (an aim point not set is nan in its x, the rest 0: pose-pack's build/phx-b2, a Chuchu_Ice's shot wrote
             // "aim":[nan,0.000,0.000], which no JSON reader takes. Left out then: check.py judges that sample by its place)
             if (isfinite(e->v[3]) && isfinite(e->v[4]) && isfinite(e->v[5])) fprintf(f, ",\"aim\":[%.3f,%.3f,%.3f]", e->v[3], e->v[4], e->v[5]);
+            if (isfinite(e->v[6]) && isfinite(e->v[7]) && isfinite(e->v[8])) fprintf(f, ",\"vel\":[%.2f,%.2f,%.2f]", e->v[6], e->v[7], e->v[8]);
             fputs("}\n", f);
         }
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);

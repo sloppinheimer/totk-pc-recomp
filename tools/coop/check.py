@@ -120,7 +120,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               only where the record syncs them).
               The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
-              projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
+              projectile's place and aim point 1, 3, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
               point more than SHOT_AIM_DEG off its owner's at any where both are SHOT_AIM_MIN_M or more from it (the
               tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
@@ -2305,6 +2305,7 @@ TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
+TAKE_FOLLOW_M = 0.5   # m: a jump of the old owner's view its new owner's own frames made too, from and to within this of its ends
 
 
 OWN_CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+ \(run here\): AS_update runs \d+ \(of (\d+) calc entries, (\d+) of the runs ours, '
@@ -2406,18 +2407,32 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
             warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
                        and any(abs(view[k][0] - t) < 0.15 for t in big_new))
+            # (the old owner's view's jumps: a frame's step over TAKE_BACK_M that its new owner's own enemy did not make.
+            # A view that follows its new owner's motion, a copy's lag behind it, passes: the new owner's own frames hold
+            # that move, from within TAKE_FOLLOW_M of where the view stepped from to within it of where it landed, from
+            # 0.5 s before the step to 0.3 s after (a copy's lag either way). Anything else is a jump to a place the
+            # enemy never went that way: to the new owner's stale start, the old owner's own run cut short (night-moves,
+            # a Lynel at 13 m/s: B's view 1.30 m back onto A's start, 5 frames of its own motion behind), or a still
+            # enemy put 1.2 m off. Against the step's heading before it, as this was until c1c53660c, a still view's
+            # nudge made a following step read as back (beh-night-golem-arm-bomb, the arm's flight) and a move begun in
+            # the last frames or a slow walker was never read: the lead's review of c1c53660c)
             back, held = 0.0, 0
-            for k in range(11, len(view)):
-                if any(j in warp for j in range(k - 5, k + 1)):
+            for k in range(1, len(view)):
+                if k in warp:
                     continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
-                mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
-                mn = math.sqrt(sum(x * x for x in mv))
-                med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
-                if mn > 1e-3:
-                    back = max(back, -sum(st[x] * mv[x] for x in range(3)) / mn)
-                if med > 0.05 and math.sqrt(sum(x * x for x in st)) < 0.2 * med:
-                    held += 1
+                sn = math.sqrt(sum(x * x for x in st))
+                if sn > TAKE_BACK_M:
+                    t = view[k][0]
+                    near = [r for r in nw if t - 0.5 <= r[0] <= t + 0.3]
+                    follows = any(math.dist(near[a][1], view[k - 1][1]) <= TAKE_FOLLOW_M and any(math.dist(near[b][1], view[k][1]) <= TAKE_FOLLOW_M for b in range(a + 1, len(near)))
+                                  for a in range(len(near)))
+                    if not follows:
+                        back = max(back, sn)
+                if k >= 11:
+                    med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
+                    if med > 0.05 and sn < 0.2 * med:
+                        held += 1
             before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
             after = [r for r in fr[ng][i] if s0 <= r[0] < end]
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
@@ -2427,13 +2442,13 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             stand = (moved_b > 0.2 or played_b) and moved_a < 0.2 and clk_a <= 3 and len(after) > 30 and end - s0 >= TAKE_WIN_S
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
-            rows_out[-1] += f'; the old owner\'s view back {back:.2f} m, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
+            rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
             if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
             if back > TAKE_BACK_M:
                 bad['back'] += 1
-                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner, over {TAKE_BACK_M}')
+                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner (a jump its new owner\'s enemy did not make), over {TAKE_BACK_M}')
             own_lod = None
             if stand:   # (its new owner's own LOD: its owner clip lines in the window, two or more, every one still)
                 ln = [v for t, v in masked[ng].get(i[1:], []) if s0 <= t < end + 1]
@@ -4078,10 +4093,19 @@ def census_lines(d):
     rms = defaultdict(list)
     for x in rm:
         rms[(x.get('id'), x.get('n'))].append(x['t'])
+    # (and its record's last time, so a make whose rm the record's end cut off is known as such: "end")
+    end = None
+    with open(path, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 16384))
+        ts = re.findall(rb'"t":([\d.]+)', f.read())
+        if ts:
+            end = float(ts[-1])
     for m in mk:
         ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
         if ts:
             m['gone'] = min(ts)
+        m['end'] = end
     return mk, rm, links, lost, listed
 
 
@@ -4331,10 +4355,22 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
                 why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
                        "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
-            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and r.get('gone') is not None and r['gone'] - r['t'] <= 1.0:
+            # (gone within a second, or its record ended within a second of it before its rm: build/beh-night-bokoblin-
+            # unarmed+barrel, B's last two fire-tree fields at 149630.06, the record's end 0.2 s later, read "made in B only")
+            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and (
+                    (r.get('gone') is not None and r['gone'] - r['t'] <= 1.0) or (r.get('gone') is None and r.get('end') is not None and r['end'] - r['t'] <= 1.0)):
                 why = ("a pooled element field marked made while already going away (state 7 to 11) and gone within a second: "
                        "shown in neither game (moves-b3-Zombie: a shock-fruit tree's fields, Obj_TreeChemical_B_01 with its "
                        "ElectricalFruit, 54 and 164 such in A and B, 15 and 27 pooled addresses, each gone in 0.2 to 0.6 s)")
+            # (an element field made asleep with the actor whose pool it is, in the same 20 ms at its place: each summoned
+            # Electric Keese and Electric Chuchu is made with 2 ExpandElectricField_ChuchuLv1 and 2
+            # ExpandFruitElectricWaterField, asleep. build/beh-night-wizzrobe-summon: B made one Keese and one Chuchu more
+            # than A, by the spawn sync, and 2 and 2 fields more with them. Asleep it shows nothing; its maker's own census
+            # line judges the make, and its wake is the uses')
+            if not why and n.startswith('Expand') and (r.get('st') or 0) == 3:
+                par = next((m for m in C[g][0] if not m.get('n', '').startswith('Expand') and abs(m['t'] - r['t']) <= 0.02 and dist(m['p'], r['p']) <= 0.5), None)
+                if par:
+                    why = f"an element field made asleep with its {par['n']}, in the same 20 ms at its place: judged by that one's own census line, its wake by the uses"
             if why:
                 left_out[(n, why)] += 1
                 continue
@@ -4985,8 +5021,15 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         shots = defaultdict(list)
         for r in dd:
             if r.get('shot'):
-                shots[r['n']].append(r['t'])
-        dd = [r for r in dd if r.get('shot') or not any(0 <= r['t'] - t <= 1.0 for t in shots.get(r['n'], ()))]
+                shots[r['n']].append((r['t'], r.get('p')))
+        # (and from 0.3 s before it: the prepare wakes the projectile 0 to 0.2 s before its shoot, in the same frame the wake
+        # logged first. build/beh-night-lizalfos-one-hand-low: A woke its Lizalfos_Water 1 ms before each shoot and B
+        # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
+        # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
+        # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
+        # each other still share the window)
+        dd = [r for r in dd if r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 and (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)
+                                                        for t, sp in shots.get(r['n'], ()))]
         W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
@@ -5792,6 +5835,15 @@ def wakes_judged(SA, SB, fail):
     fail.extend(bad)
 
 
+def shot_there(d, path):
+    """whether a logged picture's file is there: at its logged path, or under the record's shots folder (a kept record
+    is copied from where the game wrote it: shots/<game folder name>/<file>)"""
+    if os.path.exists(path):
+        return True
+    f = os.path.basename(path.replace('\\', '/'))
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(d)), 'shots', os.path.basename(os.path.abspath(d)), f))
+
+
 def steps_judged(args, EA, EB, ser, names, fail):
     lines = [log_lines(d) for d in args[:2]]
     pauses = [game_pauses(d) for d in args[:2]]
@@ -5818,8 +5870,8 @@ def steps_judged(args, EA, EB, ser, names, fail):
             if m and pid[gg] is None:
                 pid[gg] = int(m.group(2))   # (said where this game starts a step's pictures: its own id)
             m = re.search(r'coop: test: shot: step (\d+) of player (\d+), \+0\.(\d) s: (\S+), asked ([\d.]+) ms after its time, ZL (held|not held)', l)
-            if m:
-                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6)))
+            if m:   # (a picture asked for is named only when its file is there: a game that closed before its next frame saved none)
+                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6), shot_there(args[gg], m.group(4))))
 
     def pic_note(g, n):
         if pid[g] is None:
@@ -5828,8 +5880,9 @@ def steps_judged(args, EA, EB, ser, names, fail):
         own, cop = pics[g].get((n, pid[g]), []), pics[o].get((n, pid[g]), [])
         if not own and not cop:
             return ''
-        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}" for _, f, z in sorted(L)) or 'none') + f" in {gm}"
-        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if len(own) == 2 and len(cop) == 2 else ' (a pair not complete)')
+        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}{'' if ok else ' (picture missing)'}" for _, f, z, ok in sorted(L)) or 'none') + f" in {gm}"
+        full = len(own) == 2 and len(cop) == 2 and all(x[3] for x in own + cop)
+        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if full else ' (a pair not complete)')
     shown_n = miss_n = unj = visible_n = vis_none = end_cut = 0
     vis_steps, shown_steps, missed_steps, reach_out = set(), set(), set(), set()
     TOUR_VIS['ran'] = True

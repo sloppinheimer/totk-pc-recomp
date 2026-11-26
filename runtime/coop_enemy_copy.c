@@ -8376,7 +8376,36 @@ void en_copy_phase0(Cpu *c) {
                 rate *= (sl->sl[k].trate - 1) / 254.0;
                 if (!k && sl->sl[k].trate < 250) atomic_fetch_add(&n_slow_played, 1), slow_say();
             }
-            if (!(k < 32 && stood >> k & 1))
+            // A new play between the two states about T (the lead's item of 2026-11-26): the later state shows the same
+            // command on the same controller more than a unit under the earlier one, so its owner played it again at
+            // about b's time less b's clock at the rate. From that moment the clock shown is b's run back to T, not a's run
+            // on past it. Animal_Insect_H's 0bd501c0, which its AI plays again at 9.0, ran to 10.5 on the copy (three
+            // frames at 0.5) every time, in build/beh-live-two-hand and beh-moblin-bow: an animal is stated every few
+            // frames (coop_animal.c coop_an_due), and until T reached the state after the restart the one before ran on.
+            // Only the clock: places are as before, and no state is sent for it (an owner's send at the restart,
+            // 287db164f, was taken out on main). TOTK_COOP_EN_TEST_SKIP=R: as before.
+            int fell = 0;
+            if (a && b && sl == a && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2) && k < b->nslot && rate > 0 && !en_test_skip('R')) {
+                const EnSlot *x = &a->sl[k], *y = &b->sl[k];
+                if (x->cmd && x->cmd == y->cmd && x->cur == y->cur && x->cur < EN_CTRL_N && y->c[y->cur].clock < x->c[x->cur].clock - 1.f) {
+                    int64_t tr = b->s.ns - (int64_t)((double)y->c[y->cur].clock / (rate * 30.0) * 1e9);
+                    if (tr <= a->s.ns) tr = a->s.ns + 1;
+                    if (T[id] >= tr) {
+                        double back = (double)(T[id] - b->s.ns) / 1e9;   // (T is before b: negative)
+                        m->show_slot[k] = *y, m->show_ndc[k] = y->c[y->cur].clock, fell = 1;
+                        for (int j = 0; j < EN_CTRL_N; j++) {
+                            float cj = m->show_slot[k].c[j].clock + (float)(rate * back * 30.0);
+                            m->show_slot[k].c[j].clock = cj > 0 ? cj : 0;
+                        }
+                        static _Atomic uint32_t n_fell;
+                        uint32_t nf = atomic_fetch_add(&n_fell, 1) + 1;
+                        if (nf <= 20 || !(nf % 2000))
+                            rt_log("coop: en: clip: %s %016llx slot %d: its owner played it again between two states (%.1f, then %.1f): shown from the later one, at %.2f (%u so far)",
+                                   e->name, (unsigned long long)e->id.a, k, x->c[x->cur].clock, y->c[y->cur].clock, m->show_slot[k].c[y->cur].clock, nf);
+                    }
+                }
+            }
+            if (!fell && !(k < 32 && stood >> k & 1))
                 for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
         }
         m->show_on = 1;

@@ -43,7 +43,7 @@ void coop_lock_wait(PlatMutex *m);
 int coop_runs_for_ms(void);                           // coop_players.c: -1 while this game sits in a menu or a load
 int coop_players_all(uint64_t *out, int max);         // every live stand-in actor
 int input_mark_key(void);                             // input_win.c: Home or numpad 0 is down (in any window)
-void rt_mark_shot(const char *path);                  // boot.c: the next picture presented is saved there
+int rt_mark_shot(const char *path);                   // boot.c: the next picture presented is saved there
 void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int *placed);   // coop_ctn.c
 
 static int rec_on(void) {
