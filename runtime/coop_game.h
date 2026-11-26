@@ -39,6 +39,8 @@ uint64_t coop_guest_call6(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_
 int coop_request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle);
 // The same with an instance-parameter list at the create argument's +0x58, as an enemy's drop makes a chest (coop_game.c).
 int coop_request_create_params(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t list);
+// The same with a parent actor at the create argument's +0x68 (coop_game.c).
+int coop_request_create_parent(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t parent);
 // The same, made as an autobuild makes its devices: the create argument's +0x80 (the create information's +0x78 the
 // actor's constructor reads) holds the autobuild's type object (coop_game.c).
 int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle);
