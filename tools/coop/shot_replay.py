@@ -10,7 +10,8 @@ on its copy in the other game (coop_enemy_shot.c), judged shot by shot.
   owner's numbering clears it). Of the copy's lines that fit, one whose call answered 1 (bit 0, as the copy's own test)
   is taken first; a stated shot whose only line answered 0 made nothing, but for one case: a shoot whose owner's call
   answered 0 too (a Lizalfos's water spit, a Moblin's shockwave) is judged by its projectile's flight (flew, below).
-  A stated line before the owner's answer was on it (2026-11-26) is taken as answered 1, the verdict of its own build.
+  A stated line from before the owner's answer was on it (2026-11-26) takes it from its game's own answer line, which
+  that game wrote for its first 16 calls only; a shoot past them whose copy answered 0 is not judged.
 - A stated shot is judged only while its enemy stood within check.py's MISS_NEAR (horizontal) of the copy's game's own
   Link: a copy farther off may be a reduced body or no actor at all, and its game makes no projectile for it (survey's
   beh-e1b-one-hand: B's copies 117 to 178 m off, or deleted far after a paused offer, made 0 of A's 6). The enemy's
@@ -40,6 +41,8 @@ from check import MISS_NEAR, audit_links, link_near  # noqa: E402  (the checker'
 TAIL = r'number (\d+), pc ([\d.]+)'
 SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated(?: \(\d+ bytes; answered (\d)\))?')
 STOOD = re.compile(r'coop: en: shot: the copy \S+\'s (prepare|shoot) of ([0-9a-f]+)/(\d+) dropped: due while this game\'s world stood, .*\(enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
+OWN_ANS = re.compile(r"coop: en: shot: this game's shoot \(shooter (\d+)\) answered ([0-9a-f]+);")
+ANS_LINES = 60   # (build/beh-moblin-two-hand: 8 and 10 lines from the answer to its stated line)
 MADE = re.compile(r'coop: en: shot: the copy \S+ (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) as its owner\'s did: [^(]*\(the call answered ([0-9a-f]+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
 SLEPT = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) puts its Shooter\'s shots to sleep \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): told to its copies')
 CSLEPT = re.compile(r'coop: en: shot: the copy \S+ puts its Shooter\'s shots to sleep as its owner\'s did \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
@@ -52,16 +55,32 @@ def read_log(path):
     said, made, old, fields = [], [], 0, set()
     if not os.path.exists(path):
         return None
+    answers = []   # (an older record's owner's answers to its shoots: [line number, shooter, answer], each taken once)
     with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
+        for ln, line in enumerate(f):
             if 'coop: en: shot:' not in line:
+                continue
+            m = OWN_ANS.search(line)
+            if m:
+                answers.append([ln, m.group(1), int(m.group(2), 16) & 1])
                 continue
             m = SAID.search(line)
             if m:
-                # (a line before its owner's answer was on it: answered 1, as that build judged it, so its copy's 0 is
-                # a refusal, never a shot judged by a flight it was not written for)
+                # (a line before its owner's answer was on it, 2026-11-26: a stated prepare answered 1, as no refused
+                # prepare is stated; a shoot's answer is its game's "this game's shoot (shooter N) answered" line, the
+                # first of its shooter's not yet taken within ANS_LINES lines before it. Its game writes only its first
+                # 16: past them it is not known, and such a shoot whose copy answered 0 is not judged)
+                ans = int(m.group(10)) if m.group(10) else None
+                if ans is None and m.group(3) == 'prepares':
+                    ans = 1
+                elif ans is None:
+                    via = re.search(r'\(shooter (\d+),', line).group(1)
+                    a = next((a for a in answers if a[1] == via and ln - ANS_LINES <= a[0] < ln), None)
+                    if a:
+                        answers.remove(a)
+                        ans = a[2]
                 said.append(dict(kind=m.group(3), name=m.group(1), id=m.group(2), key=m.group(4), idx=m.group(5), no=m.group(6), t=float(m.group(7)), x=float(m.group(8)), z=float(m.group(9)),
-                                 ans=int(m.group(10)) if m.group(10) else 1))
+                                 ans=ans))
                 continue
             m = SLEPT.search(line)
             if m:
@@ -271,7 +290,10 @@ def main():
                     answered0 += 1
                     unmade += 1
                     continue
-                v, why = flew(samples, taken, own, cp, s, made[fit[0]])
+                if s['ans'] is None:
+                    v, why = None, "its owner's answer not known (an older record, past its game's first 16 answer lines)"
+                else:
+                    v, why = flew(samples, taken, own, cp, s, made[fit[0]])
                 if v is None:
                     nj[why] = nj.get(why, 0) + 1
                     nj_key[(own, s['key'])] = nj_key.get((own, s['key']), 0) + 1

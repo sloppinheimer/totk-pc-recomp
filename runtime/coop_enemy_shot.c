@@ -544,7 +544,8 @@ static int fruit_on(void) {
 // other game set off its own fruit of the same key, five times in the first repro with copies carrying fruit
 // ("player 1 destroyed ElectricalFruit ...: set off here too") [seen]. So each fruit woken here, owner's or copy's, is
 // kept 20 s in a small set the mirror asks (coop_enemy_arrow_fruit, coop_players.c dwatch_fn and destroy_apply).
-static _Atomic uint64_t fr_set[64], fr_ns[64], fr_by[64];   // (fr_by: the enemy whose arrow carries it: coop_enemy_fruit_maker)
+static _Atomic uint64_t fr_set[64], fr_ns[64], fr_by[64];
+static _Atomic uint8_t fr_used[64], fr_fly[64];   // (its own shot replayed on it; its arrow shot: fruit_of_arrow, fruit_flies)   // (fr_by: the enemy whose arrow carries it: coop_enemy_fruit_maker)
 static _Atomic uint32_t fr_n;
 static void fruit_mark(uint64_t actor) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0;
@@ -552,7 +553,7 @@ static void fruit_mark(uint64_t actor) {
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
-    atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
+    atomic_store(&fr_used[k], 0), atomic_store(&fr_fly[k], 0), atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
 }
 int coop_enemy_arrow_fruit(uint64_t a) {
     uint64_t now = plat_now_ns();
@@ -569,6 +570,41 @@ uint64_t coop_enemy_fruit_maker(uint64_t a) {
         if (atomic_load_explicit(&fr_set[k], memory_order_relaxed) == a && now - atomic_load_explicit(&fr_ns[k], memory_order_relaxed) < 20000000000ull) return atomic_load_explicit(&fr_by[k], memory_order_relaxed);
     return 0;
 }
+// A copy's fused fruit, for its owner's fruit's own shot (its field, where its arrow landed): the shot names its fruit as
+// the material fused to the enemy's equipment slot (via 0x80 | slot + 1), which in the owner's game is still the fruit
+// of the arrow in flight when it bursts. On the copy, by then, the slot may hold the next arrow's fruit or none: in
+// build/night-moves/Bokoblin_Bone game B's copies replayed 2 of 57 such shots on "no such record here" (150927.1) or
+// on a record that shot nothing (150972.8), and its own fruit burst by itself 2 m off, or not at all (the uses: "woken
+// in game A with none in game B"); one-hand-chase the same. So the oldest live fruit this copy's own arrow prepares
+// woke (fruit_mark) whose Shooter has the record, its shot not yet replayed on it; 0 none. take: its shoot, the fruit
+// is used from now.
+static uint64_t fruit_of_arrow(uint64_t actor, uint32_t key, int32_t idx, int take) {
+    uint64_t now = plat_now_ns(), best = 0, bns = ~0ull;
+    int bk = -1;
+    for (int k = 0; k < 64; k++) {
+        uint64_t a = atomic_load(&fr_set[k]), ns = atomic_load(&fr_ns[k]);
+        int32_t st = 0;
+        if (a < 0x10000 || atomic_load(&fr_by[k]) != actor || !atomic_load(&fr_fly[k]) || atomic_load(&fr_used[k]) || now - ns > 20000000000ull || ns >= bns) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5) continue;
+        uint64_t fs = coop_rd_ptr(en_comps(a) + 0x448);
+        if (!fs || !rec_at(fs, key, idx)) continue;
+        best = a, bns = ns, bk = k;
+    }
+    if (bk >= 0 && take) atomic_store(&fr_used[bk], 1);
+    return best;
+}
+// (the copy's arrow shoot: the fruit its last arrow prepare woke flies with it from now. Only those are fruit_of_arrow's:
+// the next arrow's fruit, still at the bow, is never set off for the one in flight)
+static void fruit_flies(uint64_t actor) {
+    uint64_t bns = 0;
+    int bk = -1;
+    for (int k = 0; k < 64; k++) {
+        uint64_t ns = atomic_load(&fr_ns[k]);
+        if (atomic_load(&fr_set[k]) >= 0x10000 && atomic_load(&fr_by[k]) == actor && !atomic_load(&fr_fly[k]) && ns > bns) bns = ns, bk = k;
+    }
+    if (bk >= 0) atomic_store(&fr_fly[bk], 1);
+}
+static _Atomic uint32_t n_fruit_arrow;   // (fused-fruit shots replayed on the copy's arrow's fruit, not its slot's)
 static PlatMutex fn_lk = PLAT_MUTEX_INIT;
 static struct { uint32_t key; int32_t idx; char name[32]; } fn_tab[4096][2];   // (per cell: the fruit noted at a record's prepare)
 static void fruit_note(EnCell *m, uint32_t key, int32_t idx, const char *name) {
@@ -1781,6 +1817,16 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 }
             }
             uint64_t r = s ? rec_at(s, h->key, h->idx) : 0;
+            if ((h->via & 0x80) && !h->sub) {   // (a fused fruit's own shot: on the fruit of the copy's arrow in flight, its prepare and its shoot alike: fruit_of_arrow)
+                uint64_t fa = fruit_of_arrow(actor, h->key, h->idx, h->kind == 2);
+                if (fa && fa != of) {
+                    int had = r != 0;
+                    s = coop_rd_ptr(en_comps(fa) + 0x448), r = rec_at(s, h->key, h->idx);
+                    if (atomic_fetch_add(&n_fruit_arrow, 1) < 20)
+                        rt_log("coop: en: shot: the copy %llx's %s of %08x/%d (fused, slot %d): made on its arrow's fruit %llx, not its slot's %llx (%s)", (unsigned long long)actor, h->kind == 2 ? "shoot" : "prepare",
+                               h->key, h->idx, (h->via & 0x7f) - 1, (unsigned long long)fa, (unsigned long long)of, had ? "which has the record" : "no such record there");
+                }
+            }
             static __thread _Alignas(16) uint8_t q[Q_SZ];
             static __thread _Alignas(16) float va[4], vb[4];
             uint64_t ret = 0;
@@ -1890,7 +1936,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                                bound ? "its record's own projectile" : "no projectile of its record, its slot grown to its owner's count:", bound ? coop_actor_name(rp, pn, sizeof pn) : "-", (unsigned long long)rp, rps, sm & 0x7ff);
                 }
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-                if (h->kind == 2 && !h->via && !h->sub) arrow_say(m, h->key, h->idx, 1, att, b33);
+                if (h->kind == 2 && !h->via && !h->sub) arrow_say(m, h->key, h->idx, 1, att, b33), fruit_flies(actor);
                 if (h->sub) atomic_fetch_add(&n_sub_done, 1);
                 if (h->kind == 2) watch_add(r, h->key, 1), jw_add(actor, r, h->key, h->idx, 1, h->seq);
                 if (h->kind == 1 && (ret & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
