@@ -186,15 +186,15 @@ void coop_actor_marked(uint64_t a) {
         return;
     born_add(a, 1);
 }
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said; uint32_t gen;
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said; _Atomic uint32_t drop; uint32_t sess, pres;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made;
                                                                              // gone: its GONE came before it was ready, spawn_tick)
 // The game's own link to a copy, which its claim fills (main+0x1877160 -> main+0x61aa24(link, actor, 1): link+8 the
 // actor's reference object [actor+0x1a8], link+0x10 the actor's id [actor+0x10] then, and a count on the reference
 // object at +0x50 [ghidra]); live while [ref+0x48] is that id, its actor [ref+0x40] (coop_enemy_rel.c, "an actor link").
-// A log only for now: the copy's id at its claim, at its first ready, at a GONE for it and where it is let go of, so a
-// run with a copy gone while being made shows whether the link holds the copy's id throughout and reads dead once the
-// copy is freed, before the GONE-while-made delete is made to go by it (the lead's review of 64c2753ee).
+// The GONE-while-made delete goes by it (spawn_tick). Said in the log at the copy's claim, its first ready, a GONE for
+// it, its delete and where it is let go of: build/parts-del1 read the copy's id, live, at each (the lead's review of
+// 64c2753ee).
 static int made_link(int k, uint32_t *id, uint32_t *rid, uint64_t *ra) {
     uint64_t ref = 0;
     memcpy(&ref, made[k].link + 8, 8);
@@ -204,6 +204,33 @@ static int made_link(int k, uint32_t *id, uint32_t *rid, uint64_t *ra) {
     *ra = coop_rd_ptr(ref + 0x40);
     return *id != ~0u && *rid == *id;
 }
+// The claim's link let go of once its slot is (its delete, its let-go, or before the slot's next claim, for a slot
+// another path cleared): main+0x1aff9c(link), the game's own release, which takes its count back off the reference
+// object (+0x50, main+0x1b9b8c), clears the hold its claim took (+0x4c, which main+0x61aa24 refuses another link of
+// that kind while set) and sets the id to -1 [ghidra]. Before, each copy made here left both on its reference object
+// (the lead's review of c0ac041f5).
+static void made_link_release(Cpu *c, int k) {
+    uint64_t ref = 0;
+    uint32_t id = ~0u;
+    memcpy(&ref, made[k].link + 8, 8), memcpy(&id, made[k].link + 0x10, 4);
+    if (ref && id != ~0u) coop_guest_call(c, MOD_MAIN_BASE + 0x1aff9c, (uint64_t)(uintptr_t)made[k].link, 0, 0, 0);
+    memset(made[k].link, 0, sizeof made[k].link);
+    memcpy(made[k].link + 0x10, &(uint32_t){~0u}, 4);
+}
+// A made[] slot cleared, on every path (its delete, its let-go, a claim or make that failed, coop_spawn_key_child's hand
+// over, its player gone, made_peer_check): the claim's link released first (made_link_release). On spawn_tick's thread
+// alone (coop_tick): coop_spawn_key_child, which runs in coop_enemy_phase0 at GameDataMgr::calc, a thread not shown to be
+// this one, only sets the slot's drop to the key it saw, and spawn_tick clears it while the slot still holds that key's
+// made copy (the lead's reviews of edaad5957 and 2a13d5e19).
+static void made_clear(Cpu *c, int k) {
+    made_link_release(c, k);
+    made[k].state = 0, made[k].actor = 0, made[k].gone = 0, made[k].lk_said = 0;
+    atomic_store(&made[k].drop, 0u);
+}
+// Keys whose copy was let go of here at its 10 s (spawn_tick), for a GONE that comes after and finds no copy by its
+// key (spawn_take: keyed_prune may have let go of its key): said in the log, once a key.
+static struct { uint32_t key; uint64_t ns; char name[48]; uint8_t gone; } let_go[64];
+static int let_go_n;
 static void made_link_say(int k, const char *when) {
     uint32_t id = 0, rid = 0, ag = 0;
     uint64_t ra = 0, a = made[k].actor;
@@ -660,8 +687,28 @@ static void spawn_delete_test(Cpu *c) {
                (double)(now - spawned_mine[k].made_ns) / 1e9, (unsigned long long)(r & 1));
     }
 }
+// A slot whose player left, by the net layer's own word, not by a frame's player count (coop_world_role, whose one frame
+// at 0 for a seat freed by a load or a stale state had cleared every slot: the lead's review of 2a13d5e19): this game's
+// session changed since the make (coop_net_session: a join, another id, the session's end), or its player is not here and
+// its presence changed since (coop_net_presence: its LEAVE, 6 s silent, no longer seated). A player whose first state came
+// after its SPAWN is here, so its presence changing then does not count. Each such slot is cleared, its link released and
+// a pending request given up. Run by spawn_tick, and each frame with no other player by coop_spawn_sync_alone
+// (coop_world_tick, the one thread: coop_tick -> coop_players_tick -> coop_world_tick, which also runs spawn_tick through
+// peer_tick and coop_hitchan_tick [read: coop_spawn.c coop_tick, coop_players.c coop_players_tick, coop_world.c]).
+static void made_peer_check(Cpu *c) {
+    uint32_t sess = coop_net_session();
+    for (int k = 0; k < 32; k++) {
+        if (!made[k].state || (made[k].sess == sess && (coop_net_live(made[k].from) || coop_net_presence(made[k].from) == made[k].pres))) continue;
+        rt_log("coop: spawn sync: %s %08x for player %d: %s: let go of here, its link released", made[k].name, made[k].key, made[k].from,
+               made[k].sess != sess ? "this game's session changed" : "its player left");
+        if (made[k].state == 1) coop_handle_release(c, made[k].handle);
+        made_clear(c, k);
+    }
+}
+void coop_spawn_sync_alone(Cpu *c) { made_peer_check(c); }
 void spawn_tick(Cpu *c) {
     if (!spawn_on()) return;
+    made_peer_check(c);
     sp_resend();
     far_copy_test(c);
     far_sweep(c);
@@ -699,14 +746,25 @@ void spawn_tick(Cpu *c) {
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)
-        // (its GONE came while it was made: spawn_take. The copy is told by its address and its +0x10 as read at its claim
-        // (gen; another value there is another actor, as coop_enemy_loot.c's bound actors are checked), not by its key
-        // alone: keyed_prune lets go of the key of an actor under state 2, so a copy claimed not yet ready can read
-        // keyed_of 0 for good, and was then dropped at the 10 s below and never deleted, a copy left in this game alone.
-        // Nor by its name, which can read "" while it is not ready, and which this game's own enemy of that name at a
-        // freed copy's address would share (the lead's reviews of 38ce7a8d0 and 164547af7). Another key at the address
-        // is another actor's, or this one keyed again: not deleted. One still under state 2 at 10 s is waited for up to
-        // 60 s, said in the log if it never gets there. A gen unread at the claim (0) leaves the key test alone, as before)
+        uint32_t dk = atomic_exchange(&made[k].drop, 0u);
+        if (dk && dk == made[k].key && made[k].state == 2) {   // (coop_spawn_key_child's: this game's own child took its key, the
+            made_clear(c, k);                                  // copy goes by doomed[]; tagged with the key it saw, so a slot
+            continue;                                          // cleared and filled again meanwhile is not dropped)
+        }
+        // (its GONE came while it was made: spawn_take. The copy is told by the game's own link its claim filled
+        // (made_link): live, as the game's own ActorLink test reads it (main+0x1b2f20: the link's id not -1, [ref+0x48]
+        // that id, [ref+0x40] not 0), and naming the copy's address ([ref+0x40] == made[k].actor). Not by its key: keyed_prune
+        // lets go of the key of an actor under state 2, so a copy claimed not yet ready can read keyed_of 0 for good, and
+        // was then dropped at the 10 s below and never deleted, a copy left in this game alone. Nor by its name, which can
+        // read "" while it is not ready and which this game's own enemy of that name at a freed copy's address would
+        // share, nor by +0x10 read at the address after the claim, which would be that enemy's (the lead's reviews of
+        // 38ce7a8d0, 164547af7 and 64c2753ee). A freed copy's link does not read live with another actor: its id is the
+        // copy's +0x10 at the claim (main+0x61aa24 copies [actor+0x10] to link+0x10 [ghidra]), and [ref+0x48] is the id of
+        // the actor the reference object serves now, so it reads live only for an actor of the copy's own id, which no
+        // other actor has [seen: ids given in order, build/parts-del1 319 to 325 over its copies; the game's own links
+        // rest on the same test; the code that gives ids is not read]. Another key at the address is another actor's, or
+        // this one keyed again: not deleted. One live and still under state 2 at 10 s is waited for up to 60 s, said in
+        // the log if it never gets there)
         if (made[k].state == 2 && made[k].actor && !(made[k].lk_said & 1)) {   // (the link at the copy's first ready: made_link)
             int32_t st0 = 0;
             uint32_t id = 0, rid = 0;
@@ -721,10 +779,21 @@ void spawn_tick(Cpu *c) {
         if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
-            uint32_t g = 0, ka = keyed_of(a);
-            int rd = coop_rd(a + COOP_ACTOR_STATE, &st, 4);
-            int same = made[k].gen ? coop_rd(a + 0x10, &g, 4) && g == made[k].gen : ka == made[k].key;
-            int ours = rd && same && (!ka || ka == made[k].key);
+            uint32_t ka = keyed_of(a), id = 0, rid = 0;
+            uint64_t ra = 0;
+            uint32_t ag = ~0u;
+            // (the copy itself: its claim's link live and naming its address, and the actor at the address carrying the
+            // link's id, the copy's own. A freed copy fails the first: the actor manager's delete pass main+0x54c354, at
+            // the actor's state 7 to 8 and before its destructor (vtable +0x70) and its free, takes the reference
+            // object's lock and writes 0 to its +0x40 always, -1 to its +0x48 and 0 to +0x4c and +0x50 unless its byte
+            // +0x58 is set, and 0 to actor+0x1a8 [ghidra]; so from its free on [ref+0x40] is 0, or another actor's should
+            // the object serve one later, never the copy's address while the copy is gone. The +0x10 test covers an
+            // actor made later at the address whose own reference object is this one again. A pass that frees the copy
+            // between this read and the delete request below is not ruled out: which thread runs main+0x54c354 is not
+            // read (facts/enemies.md, the slot link: +0x40 alone can read a later actor at a freed address, which the
+            // id tests rule out))
+            int live = made_link(k, &id, &rid, &ra) && ra == a && coop_rd(a + 0x10, &ag, 4) && ag == id;
+            int ours = live && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (!ka || ka == made[k].key);
             uint64_t age = now - made[k].ns;
             if (ours && st >= 0 && st < 2 && age > 10000000000ull) {
                 if (age < 60000000000ull) continue;   // (not ready yet: the 10 s let-go below waits for it)
@@ -737,27 +806,43 @@ void spawn_tick(Cpu *c) {
                 for (int i = 0; i < 64; i++) if (made_held[i].actor == a) made_held[i].actor = 0;
                 made_link_say(k, "at its delete");
                 rt_log("coop: spawn sync: %s %08x for player %d: deleted as made (its owner's game had let it go)", made[k].name, made[k].key, made[k].from);
-                made[k].state = 0, made[k].actor = 0, made[k].gone = 0;
+                made_clear(c, k);
                 continue;
             }
             if (ka && ka != made[k].key) made[k].gone = 0;   // (keyed again meanwhile: not this copy's to delete)
         }
         if (made[k].state == 2 && now - made[k].ns > 10000000000ull) {
-            if (made[k].gone) made_link_say(k, "as it is let go of, not deleted");
-            made[k].state = 0, made[k].actor = 0;
+            // (said with a reason where it may leave a copy or show a free: its GONE came and no delete was made, its
+            // link reads dead, or the address reads a state outside 0 to 6; the line gives +0x40, +0x48 and the
+            // address's +0x10 then, so a copy freed before its let-go shows what its link reads after the free)
+            uint32_t id = 0, rid = 0;
+            uint64_t ra = 0;
+            int32_t st = -1;
+            int live = made_link(k, &id, &rid, &ra), srd = coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4);
+            static int n_drop;
+            if (made[k].gone) made_link_say(k, "as it is let go of, not deleted: its GONE came while it was made");
+            else if ((!live || !srd || st < 0 || st > 6) && n_drop++ < 40)
+                made_link_say(k, !live ? "as it is let go of: the link reads dead" : "as it is let go of: a state outside 0 to 6 at its address");
+            {
+                int f = let_go_n++ % 64;
+                let_go[f].key = made[k].key, let_go[f].ns = now, let_go[f].gone = made[k].gone;
+                snprintf(let_go[f].name, sizeof let_go[f].name, "%s", made[k].name);
+            }
+            made_clear(c, k);
         }
         if (made[k].state != 1) continue;
         int st = coop_handle_status(made[k].handle);
         if (st == 3) {
+            made_link_release(c, k);   // (none should be left: every clear is made_clear's; kept for a slot filled another way)
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
-            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].gen = 0, coop_rd(a + 0x10, &made[k].gen, 4), keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
-            else made[k].state = 0;
+            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
+            else made_clear(c, k);
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
             static int n_lk;
             if (a && (made[k].gone || n_lk++ < 40)) made_link_say(k, "at its claim");   // (the link: made_link)
         } else if (st > 3 || now - made[k].ns > 10000000000ull) {
             coop_handle_release(c, made[k].handle);   // (failed or given up: its record freed, coop_game.h)
-            made[k].state = 0;
+            made_clear(c, k);
             rt_log("coop: spawn sync: %s %08x could not be made (%d)", made[k].name, made[k].key, st);
         }
     }
@@ -807,7 +892,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         for (int i = 0; i < KEYED_N; i++)
             if (atomic_load(&keyed[i].actor) == b) atomic_store(&keyed[i].actor, 0);
         if (k < 64) made_held[k].actor = 0;
-        else made[k - 64].state = 0, made[k - 64].actor = 0;
+        else atomic_store(&made[k - 64].drop, bk);   // (cleared by spawn_tick, on its own thread, if still that key's: made_clear)
         for (int i = 0; i < 8; i++) {
             uint64_t z = 0;
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
@@ -1080,6 +1165,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
         snprintf(made[k].name, sizeof made[k].name, "%s", name);   // (kept: the create may read it later)
         if (!horse_create(c, made[k].name, pos, rot, made[k].handle)) return;
         made[k].key = key, made[k].state = 1, made[k].actor = 0, made[k].ns = plat_now_ns(), made[k].from = from, made[k].gone = 0;
+        made[k].sess = coop_net_session(), made[k].pres = coop_net_presence(from);   // (made_peer_check)
         memcpy(made[k].pos, pos, 12);
         rt_log("coop: spawn sync: %s %08x %s: requested here", made[k].name, key, why);
         return;
@@ -1131,6 +1217,12 @@ static void remake_tick(Cpu *c) {
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     if (!spawn_on()) return;
     if (sp->kind == SPAWN_ACK) { sp_acked(sp, from); return; }
+    if (!sp->key) {   // (no key is 0: part_key and the place key give 1 for it; a 0 from the network is refused unanswered,
+                      // its sender letting it go after its five sends, sp_resend)
+        static int said;
+        if (said++ < 5) rt_log("coop: spawn sync: a %s of key 0 from player %d: refused", sp->kind == SPAWN_GONE ? "GONE" : "SPAWN", from);
+        return;
+    }
     {   // (each SPAWN and SPAWN_GONE taken is answered, a repeat too: its sender sends it again until every player has
         // answered, sp_out)
         SpawnPacket ack = {.key = sp->key, .to = sp->kind, .kind = SPAWN_ACK};
@@ -1168,7 +1260,15 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
             if (made[k].state == 2) made_link_say(k, "at its GONE");
         }
     }
-    if (sp->kind == SPAWN_GONE) return;
+    if (sp->kind == SPAWN_GONE) {
+        for (int i = 0; i < 64; i++)
+            if (let_go[i].key && let_go[i].key == sp->key) {
+                rt_log("coop: spawn sync: %s %08x gone in player %d game, %.1f s after its copy here was let go of at its 10 s%s, and no actor here has its key now: either that copy went since, or it is left here with its key let go of (keyed_prune); not told apart",
+                       let_go[i].name, sp->key, from, (double)(plat_now_ns() - let_go[i].ns) / 1e9, let_go[i].gone ? " (its GONE came while it was made too)" : "");
+                let_go[i].key = 0;
+            }
+        return;
+    }
     if (sp->kind != SPAWN_KIND || (sp->pad & 0xfff000feu) || memchr(sp->name, 0, sizeof sp->name) == NULL || !spawn_kind(sp->name)) return;
     for (int i = 0; i < 3; i++) if (!isfinite(sp->pos[i]) || fabsf(sp->pos[i]) > 1e5f) return;   // (a NaN place matched
     for (int i = 0; i < 9; i++) if (!isfinite(sp->rot[i]) || fabsf(sp->rot[i]) > 1e3f) return;   // any enemy's below;

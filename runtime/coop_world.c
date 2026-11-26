@@ -705,5 +705,6 @@ void coop_world_tick(Cpu *c, uint64_t me) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); on = e && strstr(e, "enemy"); }
     if (on && ++t % 300 == 0) { probe_me = me; each_live(probe_one, NULL); }
     if (coop_world_role()) peer_tick(c, me);
+    else { void coop_spawn_sync_alone(Cpu *c); coop_spawn_sync_alone(c); }   // (the session's end: coop_spawn_sync.c)
     if (coop_world_role()) ground_tick(c, me);
 }
