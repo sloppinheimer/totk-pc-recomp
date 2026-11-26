@@ -32,6 +32,7 @@ results without flooding its context. Setting names and file formats live in [se
   a script; ask the user to record the repro rather than guessing the button sequence.
 - `--shot` saves the last frame and builds pipelines synchronously: use it for pictures, never for timing.
 - `--quiet` waits until no other `totk.exe` or `ninja.exe` runs. Every timing you report comes from a `--quiet` run.
+- Test games are silent: `run_game.py` and the co-op test scripts (`tools/coop/quiet.ps1`) start them with `TOTK_AUDIO=none`, no audio device; the mixer keeps real time on its own timer. Set `TOTK_TEST_AUDIO=1` for a test that must be heard. `play_two.ps1`, the play build, keeps its sound.
 - The log goes to `<dir>\logs\<tag>.log`; the tool prints `<log>: rc=<code>`.
 
 Run one game at a time: two instances share the GPU's memory and the CPU, and both runs' numbers are void.

@@ -178,6 +178,8 @@ def main():
         profile_copy(prof, a.save)
 
         env = dict(os.environ, TOTK_ASSUME_FOCUS='1', TOTK_INPUT='none', TOTK_INPUT_SCRIPT=str(a.script.resolve()))
+        if not os.environ.get('TOTK_TEST_AUDIO'):   # (silent: no audio device; the mixer keeps real time on its own timer)
+            env['TOTK_AUDIO'] = 'none'
         if not a.show:
             env['TOTK_BACKGROUND_WINDOW'] = '1'
         for kv in a.env:
