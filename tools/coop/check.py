@@ -5713,8 +5713,9 @@ WAKE_HOLD_S = 5.0   # s: an owner out of its Sleep clip this long on end has wok
 
 
 def wakes_judged(SA, SB, fail):
-    """An enemy's wake: its owner's slot-0 clip goes from a Sleep... clip to another in its game's second snapshots, and
-    its copy in the other game must leave its Sleep clip within WAKE_S of that, or FAIL. A Pebblit's roll and approach are
+    """An enemy's wake: its owner goes from asleep (a Sleep... slot-0 clip, or hidden: the snapshot's "hide" 1 or "vis" 0,
+    a Chuchu buried before its pop-up, build/night-moves/Chuchu) to awake in its game's second snapshots, and its copy in
+    the other game must be awake within WAKE_S of that, or FAIL. A Pebblit's roll and approach are
     its LandBattle's (Golem_Little_RangeKeepMove), which a sleeping one never enters and which no tour step lists, so a
     Pebblit waking on its owner and sleeping on its copy would pass as its own motion (build/night-moves/Golem_Little, the
     lead, 2026-11-26). A copy runs no brain verb of its own: what it shows is its clip, the "anim" of the "s" lines"""
@@ -5726,16 +5727,21 @@ def wakes_judged(SA, SB, fail):
         for s in S:
             for a in s.get('a', []):
                 if isinstance(a, dict) and a.get('id') and a.get('n', '').startswith('Enemy_') and a.get('r') in ('o', 'c'):
-                    rows[g][a['id']].append((s['t'], a['r'], clip(a), a.get('n')))
+                    asleep = clip(a).startswith('Sleep') or a.get('hide', 0) == 1 or a.get('vis', 1) == 0
+                    rows[g][a['id']].append((s['t'], a['r'], clip(a), a.get('n'), asleep))
     woke, shown, bad, unj = 0, 0, [], 0
     for g in (0, 1):
         for i, xs in rows[g].items():
             own = [x for x in xs if x[1] == 'o']
             # (out of Sleep for WAKE_HOLD_S on end: a tour step's forced swing plays from the sleep and goes back to it,
             # all four of build/night-moves/Golem_Little's at its BasicAttack step, NoWeaponAttack_L, never awake)
-            t_w = next((b[0] for k, (a, b) in enumerate(zip(own, own[1:])) if a[2].startswith('Sleep') and b[2] and not b[2].startswith('Sleep')
+            t_w = next((b[0] for k, (a, b) in enumerate(zip(own, own[1:])) if a[4] and b[2] and not b[4]
                         and b[0] - a[0] <= 1.5 and own[-1][0] - b[0] >= WAKE_HOLD_S
-                        and all(x[2] and not x[2].startswith('Sleep') for x in own[k + 1:] if x[0] - b[0] <= WAKE_HOLD_S)), None)
+                        and all(x[2] and not x[4] for x in own[k + 1:] if x[0] - b[0] <= WAKE_HOLD_S)), None)
+            # (or a pop-up: a buried Chuchu is in no sync until it comes up, so its first row already plays Appear, as
+            # net-sim's build/chu-place Chuchu_Fire's pc323a4338cb9b752: Appear, Wait, JumpAttack)
+            if t_w is None and own and own[0][2].startswith('Appear') and not own[0][4]:
+                t_w = own[0][0]
             if t_w is None:
                 continue
             woke += 1
@@ -5743,15 +5749,15 @@ def wakes_judged(SA, SB, fail):
             nm = own[0][3]
             if not cop:
                 unj += 1
-                print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f} (its clip left Sleep); not judged: no copy of it in {'AB'[1 - g]} then")
-            elif all(x[2].startswith('Sleep') for x in cop):
-                bad.append(f"wake: {nm} {i} woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} still {cop[-1][2]} {cop[-1][0] - t_w:.1f} s on")
+                print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f} (it left its sleep); not judged: no copy of it in {'AB'[1 - g]} then")
+            elif all(x[4] for x in cop):
+                bad.append(f"wake: {nm} {i} woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} still asleep ({cop[-1][2]}) {cop[-1][0] - t_w:.1f} s on")
                 print('  ' + bad[-1])
             else:
                 shown += 1
-                c1 = next(x for x in cop if not x[2].startswith('Sleep'))
+                c1 = next(x for x in cop if not x[4])
                 print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} too ({c1[2]} at {c1[0]:.1f})")
-    print(f"Survey counts: wakes: {woke} enemies left their Sleep clip on their owner, {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
+    print(f"Survey counts: wakes: {woke} enemies woke on their owner (left a Sleep clip or their hiding), {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
     fail.extend(bad)
 
 

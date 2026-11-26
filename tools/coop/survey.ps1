@@ -829,7 +829,7 @@ foreach ($x in $todo) {
     # wake did not work and the tour judged sleeping enemies: setup unproven, not judged, never a pass)
     if ($wkA) {
         $wkLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: wakes: (\d+) ' }) | Select-Object -Last 1
-        if (-not $wkLine -or $wkLine -match '^Survey counts: wakes: 0 ') { $nj += "the wake: no enemy left its Sleep clip on its owner (setup unproven: the wake put at $wkA woke nothing)" }
+        if (-not $wkLine -or $wkLine -match '^Survey counts: wakes: 0 ') { $nj += "the wake: no enemy woke on its owner, out of a Sleep clip or its hiding (setup unproven: the wake put at $wkA woke nothing)" }
         else { $fightNote += "; wakes: $($wkLine -replace '^Survey counts: wakes: ', '')" }
     }
     # (a move or behaviour tour swings no sword: survey_a_moves.txt and survey_b_moves.txt leave the Y swings out, so it
