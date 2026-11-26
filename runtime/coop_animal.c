@@ -183,12 +183,53 @@ void coop_an_plan(void) {
         s_seen[i] = 1;
     }
 }
+// The last STATE sent of each owned animal: what its copy runs on from (coop_an_sent; run_off).
+static float sent_pos[EN_N][3], sent_vel[EN_N][3];
+static int64_t sent_st_ns[EN_N];
+static uint8_t dr_now[EN_N];   // (this frame's send is run_off's: counted in the second's line)
+static uint32_t sec_dr;
+// How far the copy's run-on may stray before its owner states it again (TOTK_COOP_AN_RUNOFF_CM, centimetres, default
+// 5; 0 off). 10 cm left two of the night records' insect copies at 1.46 and 1.47 times their owners' acceleration
+// against the 1.5 the checker allows, 5 cm at 1.32 and 1.43 (the records' run-ons put back to their owners' path
+// within it, judged by check.py).
+static float run_off_m(void) {
+    static float m = -1;
+    if (m < 0) { const char *v = cfg_get("TOTK_COOP_AN_RUNOFF_CM"); int cm = v && *v ? atoi(v) : 5; m = cm > 0 && cm < 1000 ? cm / 100.f : 0; }
+    return m;
+}
+// Whether the copy's place now, by its own rule from the last state sent (coop_enemy_copy.c pass 2: on along that
+// state's velocity while it is over 0.1 m/s, for up to 0.25 s, then held at the state's place), is over run_off_m()
+// from this frame's.
+static int run_off(const En *e, int i) {
+    float lim = run_off_m();
+    if (!(lim > 0)) return 0;
+    double g = (double)(e->cur.s.ns - sent_st_ns[i]) / 1e9;
+    const float *p = sent_pos[i], *v = sent_vel[i];
+    float sp2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], q2 = 0;
+    int on = g > 0 && g <= 0.25 && sp2 > 0.01f;
+    for (int k = 0; k < 3; k++) {
+        float d = e->cur.s.pos[k] - (p[k] + (on ? v[k] * (float)g : 0.f));
+        q2 += d * d;
+    }
+    return q2 > lim * lim;
+}
 // Whether an owned animal's STATE goes this frame (in place of the enemies' rule). d2: how far it moved since its last
 // read (squared): one standing beyond 40 m goes once a second.
 int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     int i = (int)(e - en_tab);
     if (e->send_burst || !e->sent_ns || now - e->sent_ns >= SEC) return 1;
     uint8_t t = tier[i] & 3, p = t == 0 && flee_half[i] ? 2 : period[t];
+    // The copy's own guess off: stated as soon as what its copy shows from the last state sent, run on along that state's
+    // velocity for up to 0.25 s and held at its place after (coop_enemy_copy.c pass 2, the animals' carry), is more than
+    // run_off_m() from where it is now. Between two states 3 or 12 frames apart, or across a stop the rule below skips,
+    // the copy ran on along a velocity its owner had left and was put back when the next state came: an Insect_H's hop
+    // stated every twelfth frame 60 m from the other Link ran on upward 0.28 m past its top and dropped back in one frame,
+    // and all of the top 20 acceleration spikes of its copy ended such a run-on (build/beh-night-golem-arm-bomb,
+    // a4e5a691 run by A, stutter 2.19x; d980f5c3 run by B 1.54x, e1de3b2f in beh-night-bokoblin-shield-only 1.92x).
+    // One state at each turn or stop: the copy's place stays within that distance of its owner's path, whatever the
+    // tier. Not beyond 120 m of every other Link or when the budget put it to once a second (tier 3).
+    if (t < 3 && sent_st_ns[i] && run_off(e, i)) return dr_now[i] = 1, 1;
+    dr_now[i] = 0;
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
     // last state still moving, held its clip 0.7 s while its owner's Wait ran on: 41 of the 60 held or jumped steps of
@@ -200,7 +241,8 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
 void coop_an_sent(const En *e, uint32_t bytes) {
     int i = (int)(e - en_tab);
     est[i] = est[i] > 0 ? 0.9f * est[i] + 0.1f * (float)bytes : (float)bytes;
-    sec_states++, sec_bytes += bytes, sec_half += flee_half[i];
+    sec_states++, sec_bytes += bytes, sec_half += flee_half[i], sec_dr += dr_now[i], dr_now[i] = 0;
+    memcpy(sent_pos[i], e->cur.s.pos, 12), memcpy(sent_vel[i], e->cur.s.vel, 12), sent_st_ns[i] = e->cur.s.ns;   // (what the copy now runs on from: run_off)
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
 // A bird swarm's members, sent with its STATE (coop_enemy_flock.c en_flock_owner): charged beside it, so its tier's cost
@@ -211,7 +253,7 @@ void coop_an_flock_sent(const En *e, uint32_t bytes) {
     est_flock[i] = est_flock[i] > 0 ? 0.9f * est_flock[i] + 0.1f * (float)bytes : (float)bytes;
     sec_bytes += bytes;
 }
-void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
+void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0, sent_st_ns[i] = 0, dr_now[i] = 0; }   // (leave[] is checked by id and epoch)
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
@@ -262,8 +304,8 @@ void coop_an_second(void) {
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
-            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target)",
-                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half);
+            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off)",
+                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half, sec_dr);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -276,7 +318,7 @@ void coop_an_second(void) {
         }
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
-    sec_states = sec_bytes = sec_down = sec_half = 0;
+    sec_states = sec_bytes = sec_down = sec_half = sec_dr = 0;
 }
 
 // ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------
