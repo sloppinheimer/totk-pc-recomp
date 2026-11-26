@@ -425,6 +425,34 @@ void coop_enemy_loot_audit(FILE *f) {
     fprintf(f, "],\"loot_over\":%d", over);
 }
 
+// A weapon an enemy this game runs let go of (or threw), noted: the object mirror takes it as this game's object wherever
+// it lies (coop_players.c prop_fn, coop_enemy_loot_take). From the drop request's hook below, and from a Gibdo's stuck
+// weapon its update let go of (coop_enemy_zstuck.c zs_note_drop). by: its enemy's name; at: where it was let go of.
+// The noted drop's serial, 0 when it was noted already or the table is full.
+int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thrown) {
+    uint32_t frame = coop_sess_frame_no();
+    char wn[48];
+    coop_actor_name(w, wn, sizeof wn);
+    plock();
+    int i = 0, again = 0;
+    for (; i < LOOT_N && !again; i++) again = atomic_load(&let_go[i].actor) == w;   // (asked twice for one let-go: kept as it is)
+    for (i = 0; i < LOOT_N && !again; i++) if (!atomic_load(&let_go[i].actor)) break;
+    uint32_t sn = 0;
+    if (!again && i < LOOT_N) {
+        let_go[i].thrown = (uint8_t)(thrown != 0), let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
+        snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", by);
+        let_go[i].serial = sn = ++pend_serial;
+        atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
+        ev_put(1, 1, wn, by, sn, at, 0, NULL);
+    }
+    punlock();
+    if (!again && atomic_fetch_add(&n_weapons, 1) < 40) {
+        if (i < LOOT_N) rt_log("coop: en: loot: %s %s its %s: a loose object of this game's from here (noted drop %u)", by, thrown ? "throws" : "lets go of", wn, sn);
+        else rt_log("coop: en: loot: %s %s its %s, and the table of let-go weapons is full (%d): not noted, so not sent", by, thrown ? "throws" : "lets go of", wn, LOOT_N);
+    }
+    return (int)sn;
+}
+
 // From en_copy_hook. 1: the function was run here.
 int en_loot_hook(Cpu *c, uint64_t off) {
     switch (off) {
@@ -442,28 +470,11 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         uint64_t eu = c->x[0], ref = eu > 0x10000 && (uint32_t)c->x[2] < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (c->x[2] & 0xff) * 0x18 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
         uint64_t holder = w ? coop_enemy_holder(w) : 0;
         if (!w || !holder || coop_enemy_role(holder) != 1) return 0;
-        uint32_t frame = coop_sess_frame_no();
-        char wn[48], hn[48];
+        char hn[48];
         float at[3] = {0};
-        coop_actor_name(w, wn, sizeof wn), coop_actor_name(holder, hn, sizeof hn);
+        coop_actor_name(holder, hn, sizeof hn);
         if (!coop_rd(w + COOP_ACTOR_POS, at, 12)) coop_rd(holder + COOP_ACTOR_POS, at, 12);
-        plock();
-        int i = 0, again = 0;
-        for (; i < LOOT_N && !again; i++) again = atomic_load(&let_go[i].actor) == w;   // (asked twice for one let-go: kept as it is)
-        for (i = 0; i < LOOT_N && !again; i++) if (!atomic_load(&let_go[i].actor)) break;
-        uint32_t sn = 0;
-        if (!again && i < LOOT_N) {
-            let_go[i].thrown = off == 0x1b73be4, let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
-            snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", hn);
-            let_go[i].serial = sn = ++pend_serial;
-            atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
-            ev_put(1, 1, wn, hn, sn, at, 0, NULL);
-        }
-        punlock();
-        if (!again && atomic_fetch_add(&n_weapons, 1) < 40) {
-            if (i < LOOT_N) rt_log("coop: en: loot: %s %s its %s (slot %u): a loose object of this game's from here (noted drop %u)", hn, off == 0x1b73be4 ? "throws" : "lets go of", wn, (uint32_t)c->x[2], sn);
-            else rt_log("coop: en: loot: %s %s its %s (slot %u), and the table of let-go weapons is full (%d): not noted, so not sent", hn, off == 0x1b73be4 ? "throws" : "lets go of", wn, (uint32_t)c->x[2], LOOT_N);
-        }
+        coop_enemy_loot_letgo(w, hn, at, off == 0x1b73be4);
         {   // the copies let go at once, not after the three looks of the held-things rule (0.8 s)
             void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x30], uint64_t x3, uint64_t x4);   // coop_enemy_copy.c
             uint8_t req[0x30] = {0};

@@ -8324,6 +8324,7 @@ void coop_players_tick(Cpu *c) {
         { void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st); coop_follow_tick(c, me, &st); }   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
+        { void en_zstuck_frame(Cpu *c); en_zstuck_frame(c); }   // (a Gibdo's stuck items let go of at its death, in both games: coop_enemy_zstuck.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }
