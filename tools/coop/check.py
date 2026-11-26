@@ -5562,28 +5562,56 @@ def line_places(snaps):
 LINE_WIN_S = 1.0   # the once-a-second line read for a moment: the nearest to it within this
 
 
-def line_beyond(places, sid, t):
-    """the game's once-a-second line nearest t (within LINE_WIN_S) names enemy sid more than FRAME_NEAR from every Link
-    it lists. False when there is no such line, it lists no Link, it does not name the enemy (gone or never made), or it
-    has it at FRAME_NEAR or nearer (the frame line takes it at exactly 40 m: coop_check.c skips only one farther)"""
-    j = bisect.bisect_left(places, (t,))
-    near = [places[q] for q in (j - 1, j) if 0 <= q < len(places) and abs(places[q][0] - t) <= LINE_WIN_S]
-    if not near:
-        return False
-    _, lk, a = min(near, key=lambda x: abs(x[0] - t))
+LINE_AFTER_S = 1.25   # a stop's evidence: the first once-a-second line after it, at most this long after
+LINE_AGREE_M = 3.0    # the copy's place on its game's line against its owner's at that line's time, horizontal
+ROW_GAP_S = 0.1       # a line "with no frame row of the enemy around it": none within this of the line's time
+
+
+def line_beyond(line, sid):
+    """a once-a-second line (t, Links, places) names enemy sid more than FRAME_NEAR from every Link it lists: its place,
+    else None. None when there is no line, it lists no Link, it does not name the enemy (gone or never made), or it has
+    it at FRAME_NEAR or nearer (the frame line takes it at exactly 40 m: coop_check.c skips only one farther)"""
+    if line is None:
+        return None
+    _, lk, a = line
     p = a.get(sid)
     if not lk or p is None:
+        return None
+    return p if min(math.hypot(p[0] - x, p[1] - z) for x, z in lk) > FRAME_NEAR else None
+
+
+def owner_place(places, orows, sid, t):
+    """the owner's horizontal place at t: its frame row nearest t within ROW_GAP_S, else its game's two lines around t
+    (each within LINE_WIN_S) interpolated, else None"""
+    j = bisect.bisect_left(orows, (t,))
+    rs = [orows[q] for q in (j - 1, j) if 0 <= q < len(orows) and abs(orows[q][0] - t) <= ROW_GAP_S]
+    if rs:
+        r = min(rs, key=lambda x: abs(x[0] - t))
+        return (r[1][0], r[1][2])
+    named = [x for x in places if sid in x[2] and abs(x[0] - t) <= LINE_WIN_S]
+    before = [x for x in named if x[0] <= t]
+    after = [x for x in named if x[0] >= t]
+    if not before or not after:
+        return None
+    a, b = before[-1], after[0]
+    pa, pb = a[2][sid], b[2][sid]
+    f = 0.0 if b[0] == a[0] else (t - a[0]) / (b[0] - a[0])
+    return (pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1]))
+
+
+def left_line(places, o, sid, line, orows):
+    """the evidence that the copy game's (o) frame rows of enemy sid lacked it because it was out of that game's frame
+    line, not a copy lost, stuck or misplaced: the copy game's line chosen (one taken while that game wrote no frame row
+    of it: steps_judged) places the copy beyond FRAME_NEAR of that game's Links, and within LINE_AGREE_M of its owner's
+    place at that line's time (owner_place). The owner game's own Links are not asked: it writes frame rows only within
+    FRAME_NEAR of them, and the two Links are often far apart, so a copy placed right 46 m from A's Link while its owner
+    fights by B's is out of A's line. A copy stuck at its spawn far off fails the agreement; one its line has near, or
+    does not name, fails the first (the lead's reviews of a5adbb627 and 10b0c2290)"""
+    p = line_beyond(line, sid)
+    if p is None:
         return False
-    return min(math.hypot(p[0] - x, p[1] - z) for x, z in lk) > FRAME_NEAR
-
-
-def left_line(places, o, sid, t):
-    """the evidence that the copy game's frame rows of enemy sid lacked it at t because it was out of that game's frame
-    line, not a copy lost, stuck or misplaced: both games' lines nearest t place it beyond FRAME_NEAR of their Links, the
-    copy game's (o) its copy and the owner game's its owner. A copy far off while its owner stands near a Link (stuck at
-    its spawn, say) is a miss; so is one whose nearest line has it near, or names it not at all (the lead's review of
-    a5adbb627)"""
-    return line_beyond(places[o], sid, t) and line_beyond(places[1 - o], sid, t)
+    q = owner_place(places[1 - o], orows, sid, line[0])
+    return q is not None and math.hypot(p[0] - q[0], p[1] - q[1]) <= LINE_AGREE_M
 
 def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
     lines = [log_lines(d) for d in args[:2]]
@@ -5649,7 +5677,27 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             ended_rec = lambda t: rec_end[o] is not None and t > rec_end[o] - TOUR_LAG_S
             # (a part cut by a stop of the rows alone, not the record's end, is cut only if the copy did not show it: a part
             # it showed before its rows stopped is shown. The record's end cuts as 8814ba344 did)
-            stopped = lambda t: stop_after(t) is not None and left_line(places, o, s['id'], t)
+            io = next((k for k in ser[g] if k[1:] == s['id']), None)
+            orows_all = ser[g].get(io, []) if io else []
+            # (the evidence line, taken while the copy's game wrote no frame row of it: the line nearest the part's time
+            # cannot serve, as one taken before the stop, rows still running, has the copy near by definition. For a
+            # stop: the first line after it with no row between, within LINE_AFTER_S. For no row near: the nearest line
+            # to the part, within LINE_WIN_S, with no row within ROW_GAP_S of it)
+            def no_row(a, b):
+                j = bisect.bisect_left(ct, a)
+                return not (j < len(ct) and ct[j] <= b)
+            def line_after(x):
+                lp = places[o]
+                j = bisect.bisect_right([y[0] for y in lp], x)
+                while j < len(lp) and lp[j][0] <= x + LINE_AFTER_S:
+                    if no_row(x + 1e-6, lp[j][0] + ROW_GAP_S):
+                        return lp[j]
+                    j += 1
+                return None
+            def line_near(t):
+                c = [x for x in places[o] if abs(x[0] - t) <= LINE_WIN_S and no_row(x[0] - ROW_GAP_S, x[0] + ROW_GAP_S)]
+                return min(c, key=lambda x: abs(x[0] - t)) if c else None
+            stopped = lambda t: (lambda x: x is not None and left_line(places, o, s['id'], line_after(x), orows_all))(stop_after(t))
             ended = lambda t: ended_rec(t) or stopped(t)
             # (a key its owner made only while the copy's game had no frame row of it within 0.5 s, the enemy beyond 40 m
             # of that game's Links, is not looked for, as the effects measure's near() leaves it out; one the copy made
@@ -5658,7 +5706,7 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             # copies' Vo_Dance and v_Search were counted missing)
             # (no row near t, and both games' lines nearest t placing it beyond the frame line, as the stops above)
             far = lambda t: (lambda j: not ((j < len(ct) and ct[j] - t <= 0.5) or (j > 0 and t - ct[j - 1] <= 0.5)))(bisect.bisect_left(ct, t)) \
-                and left_line(places, o, s['id'], t)
+                and left_line(places, o, s['id'], line_near(t), orows_all)
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
             near_keys = {e['key'] for e in own_ev if not paused(e['t']) and not far(e['t'])}
@@ -5668,23 +5716,16 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             own = sorted({e['key'] for e in judged_ev if not key_cut(e)})
             in_pause = sorted({e['key'] for e in own_ev if paused(e['t'])} - set(own))
             in_far = sorted({e['key'] for e in own_ev if not paused(e['t'])} - set(own) - {e['key'] for e in judged_ev})
-            if (in_pause or in_far) and not own and not cut_t:
-                print(f"  {label} in {'AB'[g]}: not judged (" + '; '.join(
-                    ([f"game {'AB'[o]} paused while its owner made {in_pause[:8]}"] if in_pause else [])
-                    + ([f"game {'AB'[o]} had it beyond its frame line's 40 m while its owner made {in_far[:8]}"] if in_far else [])) + ')')
-                unj += 1
-                continue
             missing = [k for k in own if k not in cp]
             # (what a player sees of the move: the animation commands its owner started in the step and whether its
             # attack was armed, from the frame rows (series: slot 0's AS command, the armed bits), against the copy's in
             # the same window. The AI holding a verb 0.5 s is "performed" to the tour, not to a player: a swing with no
             # effect key was judged by nothing before (the tester, 2026-11-26))
-            io = next((k for k in ser[g] if k[1:] == s['id']), None)
-            arows = [r for r in ser[g].get(io, []) if s['t0'] <= r[0] <= s['t1'] and not paused(r[0])] if io else []
+            arows = [r for r in orows_all if s['t0'] <= r[0] <= s['t1'] and not paused(r[0])]
             crows = [r for r in rows if s['t0'] - TOUR_PRE_S <= r[0] <= s['t1'] + TOUR_LAG_S]
             ccmds = {r[3] for r in crows}
             c_armed = any(r[5] for r in crows)
-            arm_cut = lambda t: ended_rec(t) or ((stopped(t) or far(t)) and not c_armed)   # (far: no copy row near, both lines beyond)
+            arm_cut = lambda t: ended_rec(t) or ((stopped(t) or far(t)) and not c_armed)   # (far: no copy row near, its line beyond)
             orows = [r for r in arows if not arm_cut(r[0])]
             prev = next((r[3] for r in reversed(ser[g].get(io, []) if io else []) if r[0] < s['t0']), None)
             started, last_cmd = [], prev
@@ -5700,15 +5741,25 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
                 cut_t.append(min(r[0] for r in arows if arm_cut(r[0]) and r[5]))   # (armed only at the record's end)
             cmd_missing = [c for c in started if c not in ccmds]
             arm_missing = own_armed and not any(r[5] for r in crows)
+            # (keys made only while paused or out of the line, and nothing else to judge: not judged. A command begun or
+            # an attack armed near is still judged with such keys: this came before the commands were, and let a step
+            # with one far key skip a near command the copy missed)
+            if (in_pause or in_far) and not own and not cut_t and not started and not own_armed:
+                print(f"  {label} in {'AB'[g]}: not judged (" + '; '.join(
+                    ([f"game {'AB'[o]} paused while its owner made {in_pause[:8]}"] if in_pause else [])
+                    + ([f"game {'AB'[o]} had it beyond its frame line's 40 m while its owner made {in_far[:8]}"] if in_far else [])) + ')')
+                unj += 1
+                continue
             if cut_t and not missing and not cmd_missing and not arm_missing:
                 end_cut += 1
                 unj += 1
                 t_cut = min(cut_t)
-                sx = stop_after(t_cut) if stopped(t_cut) else None
-                if sx is not None and not (rec_end[o] is not None and t_cut > rec_end[o] - TOUR_LAG_S):
-                    print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]}'s frame rows of the copy stopped {(sx - t_cut) * 1000:+.0f} ms from its owner's making a part of it: out of that game's frame line)")
-                else:
+                if ended_rec(t_cut):
                     print(f"  {label} in {'AB'[g]}: not judged (the copy's record ended {(rec_end[o] - t_cut) * 1000:.0f} ms after its owner made a part of it, in game {'AB'[o]})")
+                elif stopped(t_cut):
+                    print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]}'s frame rows of the copy stopped {(stop_after(t_cut) - t_cut) * 1000:+.0f} ms from its owner's making a part of it, its line after placing it beyond {FRAME_NEAR:g} m of that game's Links, at its owner's place: out of that game's frame line)")
+                else:
+                    print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]} wrote no frame row of the copy within 0.5 s of its owner's making a part of it, its line placing it beyond {FRAME_NEAR:g} m of that game's Links, at its owner's place: out of that game's frame line)")
                 continue
             if not own and not orows:
                 # (the owner's game wrote no frame row of it in the step, e.g. no Link within CHECK_NEAR: what it

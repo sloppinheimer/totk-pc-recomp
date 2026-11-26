@@ -322,15 +322,20 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   checker's. The bowman stood 46 m from the copy game's Link, past the frame line's 40 m (runtime/coop_check.c), and that
   game's rows of it stopped 21 ms before and 61 ms after its owner began the command, which the copy shows about 0.08 s
   later. A part its owner made under TOUR_LAG_S before the copy game's rows of that enemy stop is now cut as at the
-  record's end, unless the copy showed it, and only when both games' once-a-second lines nearest the part's time place
-  the enemy more than the frame line's 40 m from their Links, the copy in its game and the owner in its own. A copy lost,
-  gone, stuck far off while its owner stands near, or back near when its nearest line was taken reads missing
-  (tests/step_cut_test.py).
+  record's end, unless the copy showed it, and only when the copy game's once-a-second line taken after the stop (the
+  first with no frame row of it between) places the copy more than the frame line's 40 m from that game's Links and
+  within 3 m of its owner's place then (the owner's frame row, else its game's lines around that time). The line nearest
+  the part's time cannot serve: one taken before the stop, rows still running, has the copy near by definition. Nor can
+  the owner game's own Links: it writes rows only within 40 m of them, and the two Links are often far apart (a rule
+  asking that read the step-72 case, copy 46 m from A's Link and owner by B's, missing). A copy lost, gone, thrown far
+  from its owner, or back near reads missing (tests/step_cut_test.py, its made-up records holding only rows a real one
+  can).
 - **Vo_Dance and v_Search not on A's copies** (swap-nearer steps 53 and 55, a 41 s pick): the checker's. B's two
   Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, with no frame row of them in either game. A key its
-  owner made only while the copy's game had no row of it within 0.5 s, both games' lines nearest then placing it beyond
-  40 m, is no longer looked for (the same for a command begun or an attack armed), as the effects measure's
-  near() does; one the copy made anyway still counts. Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
+  owner made only while the copy's game had no row of it within 0.5 s, that game's line nearest then (one with no row
+  around it) placing the copy beyond 40 m at its owner's place, is no longer looked for (the same for a command begun or
+  an attack armed), as the effects measure's near() does; one the copy made anyway still counts. A step whose only such
+  keys were far is still judged on a command begun or an attack armed near (it was skipped whole before). Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
   shown, 0 missing (3 before); beh-night-lizalfos-one-hand unchanged (98, 3).
 
 ## Not judged, and why
