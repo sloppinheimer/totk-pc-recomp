@@ -162,8 +162,8 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 #define PHX_SCRA_VIA_ENEMY 0x2ff5bc
 // And the AI node ExecuteGenericEmitEffectInputActorUpdateMtx's: main+0x231eec8 (beside the class's name, registered at
 // main+0x231f0ec) emits its ELinkKeyName input on its Actor input's XLink through the by-key helper main+0x6d24a4 (the
-// call returning to main+0x231ef30), its handle pair at +0x20 of the node [ghidra; that this is the class's enter is
-// read from its place and its inputs, not from its vtable]. The Lynel's SpecialAttack03 module has one with the key
+// call returning to main+0x231ef30), its handle pair at +0x20 of the node [ghidra; the class's enter by its vtable at
+// main+0x3770810, whose update main+0x231ef48 only sets the matrix and whose leave main+0x231ef98 stops the effect]. The Lynel's SpecialAttack03 module has one with the key
 // Roar on the Lynel itself [read: AI/Lynel.action.SpecialAttack03.module.ainb node 1], and a copy runs no AI: in
 // build/night-moves/Lynel and Lynel_D the owner B's Roar from this helper (155141.49, 165881.47) came on neither copy,
 // the Roar its slot's trigger makes paired in both.

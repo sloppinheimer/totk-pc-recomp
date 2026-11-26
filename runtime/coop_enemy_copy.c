@@ -5839,6 +5839,13 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 // has passed the length of in the stand is not moved: it plays from its start until its owner's next command.
 #define NODE_UPDATES 3
 #define AS_GAP_FRAMES 6
+#define SLOT0_EMPTY_FRAMES 6   // (0.1 s: an owner's slot 0 stated empty this long running is stopped on its copy, slots_apply)
+static _Atomic uint32_t n_s0_stopped, n_s0_refused;   // (copies' slot 0 stopped as their owner's was empty; stops that did not take)
+static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by default until a pair shows it)
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOT0_STOP"); v = e && *e == '1'; }
+    return v;
+}
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
@@ -5865,6 +5872,39 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
+        if (i == 0) {
+            // An owner's empty slot 0 (the checks builder's overrun list, build/night-moves; move-tour-findings.md "A copy's
+            // clip past its owner's empty slot 0"): an enemy owner's own slot 0 can hold no command for 2 to 3 s between
+            // two AI commands (Lizalfos_PopUp's Run, none 3 s, AttackTail), its body still meanwhile (its bones 0.005 m in
+            // 3 s), while the copy, whose slot 0 was never emptied here, ran its clip on in place until the owner's next
+            // command (bones 0.2 to 1.5 m a second). Who empties the owner's is not read (only main+0xb00abc writes a
+            // slot's command "": research animals/quadruped-slot-reader.md 00). So the copy's slot 0 is stopped by the
+            // stop slots 1 and up use below, once its owner's has been stated empty for SLOT0_EMPTY_FRAMES running (a
+            // command changing through an empty moment is not taken), enemies only (a horse's slot 0 is the animal
+            // builder's), not under hold, and asked again 12 frames on when the stop did not take. Off by default until a
+            // pair shows it: TOTK_COOP_EN_SLOT0_STOP=1.
+            if (!s || o->cmd || hold) m->s0_empty_at = 0;
+            else if (slot0_stop_on()) {
+                if (!m->s0_empty_at) m->s0_empty_at = frame ? frame : 1;
+                char cmd[40], an[48] = "";
+                anim_cmd(s, cmd, sizeof cmd);
+                if (cmd[0] && frame - m->s0_empty_at >= SLOT0_EMPTY_FRAMES) coop_actor_name(actor, an, sizeof an);
+                if (cmd[0] && frame - m->s0_empty_at >= SLOT0_EMPTY_FRAMES && frame - m->slot_try[0] >= 12 && !strncmp(an, "Enemy_", 6)) {
+                    __uint128_t v0 = c->v[0];
+                    float blend = 1.f;
+                    uint32_t bits;
+                    memcpy(&bits, &blend, 4);
+                    c->v[0] = bits;
+                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x2934934, g, 0, 1, 0);
+                    c->v[0] = v0;
+                    if (!(r & 1)) m->slot_try[0] = frame;
+                    atomic_fetch_add_explicit(r & 1 ? &n_s0_stopped : &n_s0_refused, 1, memory_order_relaxed);
+                    static _Atomic int said;
+                    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx (%s)'s slot 0: its owner's empty %u frames, %s stopped here (answered %llu; %u stopped, %u not taken so far)", (unsigned long long)actor, an, frame - m->s0_empty_at, cmd, (unsigned long long)(r & 1), atomic_load(&n_s0_stopped), atomic_load(&n_s0_refused));
+                }
+                continue;
+            }
+        }
         if (s && !o->cmd && i > 0 && !hold) {
             // A slot its owner emptied is emptied here too (PLAN.md step 6.2, the surveys' Zonau_Golem runs): an AI node
             // removes a partial slot, and a copy runs no AI, so the clip in it played on. The constructs' eye material
