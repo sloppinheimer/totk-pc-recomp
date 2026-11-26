@@ -436,7 +436,16 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
-        if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
+        if ($Moves) {   # (-Moves: the tour, no swings; -Kill its kill)
+            # (each Link put 6 then 15 m from the toured enemy every 4 s, B's 2 s after A's, searched 200 m at any height:
+            # with the Links left at the place a wandering enemy left both behind, the Hinox past 40 m of both in moves-r6,
+            # and net's reach rule judges an event only while its maker is within 60 m of the copy game's Link, the lead,
+            # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
+            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),4000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
+            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),4000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
+            $strA = @(@($mvSet, $killSet, $mvWait, $mvLeashA) | Where-Object { $_ }) -join ';'
+            $strB = @(@($mvSet, $killSet, $mvWait, $mvLeashB) | Where-Object { $_ }) -join ';'
+        }
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
             # (each put searches 200 m and takes the enemy at any height, TOTK_COOP_TEST_STRIKE_ANY_H: at 60 m and the
             # 2.5 m height rule A's Link at the Moblin camp was put 4 times, refused twice under the Moblin on its slope,
