@@ -2386,19 +2386,9 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 // first sleeping entry (main+0x1b11a5c) [read: Ghidra]: the holder's wake itself took index 0 whatever the owner's woke,
 // a false summon where a slot holds several (the lead's review). And only while its owner's latest state says its child
 // is awake, read off the entry (coop_enemy.c coop_enemy_rt_awake_elsewhere): a child asleep here has no cell to carry
-// that state until it wakes. An entry its owner has not stated yet (no state, or its sleep not stated) is waited for
-// UNSTATED_WAIT_NS from the first pass that saw it so, and then woken (the lead, 2026-11-26). Later children, made new into a slot while the first still live, carry a key of their
+// that state until it wakes; that state no more than 0.5 s old, and an entry its owner has not stated yet waited for
+// 2 s on the entry itself and then woken (coop_enemy_rt_awake_elsewhere). Later children, made new into a slot while the first still live, carry a key of their
 // own and come by the spawn sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
-#define UNSTATED_WAIT_NS 2000000000ull
-static int unstated_due(uint32_t key) {   // 1 once an entry of that key has gone unstated UNSTATED_WAIT_NS (above)
-    static uint32_t uk[64];
-    static uint64_t since[64];
-    static int nxt;
-    uint64_t now = en_now();
-    for (int j = 0; j < 64; j++) if (uk[j] == key) return now - since[j] >= UNSTATED_WAIT_NS;
-    uk[nxt] = key, since[nxt] = now, nxt = (nxt + 1) & 63;
-    return 0;
-}
 static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
@@ -2423,8 +2413,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         // (its owner's child live and stated awake: one stated asleep would be put back to sleep here by part_sleep_follow,
         // a wake and a sleep each second)
         if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3)) continue;
-        int aw = coop_enemy_rt_awake_elsewhere(keys[i]);
-        if (aw != 1 && !(aw == 3 && unstated_due(keys[i]))) continue;
+        if (coop_enemy_rt_awake_elsewhere(keys[i]) != 1) continue;
         uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
         uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
