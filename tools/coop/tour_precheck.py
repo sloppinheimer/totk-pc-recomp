@@ -60,7 +60,10 @@ ARENAS = {
     'surface': {'a': (-25.3, 132.3, 546.2), 'b': (-28.2, 132.2, 548.2), 's': (-42.1, 131.4, 546.3)},
     'depths': {'a': (-4283.1, -387.8, 3350.3), 'b': (-4271.8, -387.7, 3322.4), 's': (-4275.1, -388.0, 3337.0)},
 }
-BOSS = re.compile(r'^Enemy_(Drake|DungeonBoss|Sandworm|Ganondorf|PhantomGanon|\w+_Underground|Mogurudo|Assassin_Senior)')
+# (the Frox, Mogurudo_Junior to _Senior, but not Mogurudo_Baby_Junior: a small one the game places by itself around
+# the Depths, made at run time as the swarms are (36 in build/moves-r7 Bokoblin_D, one 148 m from the Depths arena), so
+# every Depths spawn tour was refused for it; the 50 m rule for placed enemies is the one that fits it)
+BOSS = re.compile(r'^Enemy_(Drake|DungeonBoss|Sandworm|Ganondorf|PhantomGanon|\w+_Underground|Mogurudo(?!_Baby)|Assassin_Senior)')
 BOSS_REACH = 300.0
 def realm(spots):
     return 'depths' if min(s[1] for s in spots) < -150 else 'surface'
