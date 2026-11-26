@@ -948,14 +948,16 @@ void en_hit_phase0(void) {
             const char *v = cfg_get("TOTK_COOP_EN_TEST_KILL"), *k = v ? strchr(v, ',') : NULL;
             after_tour = v && !strncmp(v, "tour", 4);
             at = !v ? 0 : after_tour ? (v[4] == '+' ? atoi(v + 5) : 0) + 1 : atoi(v);   // (+1: "tour+0" stays on)
-            if (k) snprintf(want, sizeof want, "%s", k + 1);
             // (",both=<file>" after the prefix: the clock starts only once both games' tours are done. Each game adds
             // its line to <file> when its own tour is done and waits for the other's: a game whose tour ended first
             // killed the enemy while the other's tour still had steps, build/moves-r6b Golem_Fort_D, B's steps 8 to 11
-            // left waiting for "no living enemy")
-            char *bp = strstr(want, ",both=");
-            if (bp) *bp = 0;
+            // left waiting for "no living enemy". The prefix is cut at ",both=" in v before it is copied, so a prefix
+            // longer than want still loses only its tail, never the cut)
             const char *bv = v ? strstr(v, ",both=") : NULL;
+            if (k) {
+                int n = bv ? (bv > k ? (int)(bv - k - 1) : 0) : (int)strlen(k + 1);
+                snprintf(want, sizeof want, "%.*s", n, k + 1);
+            }
             if (bv) snprintf(both, sizeof both, "%s", bv + 6);
         }
         if (after_tour && at && !done && !first_ns) {   // (the clock starts when this game's tour is done)
