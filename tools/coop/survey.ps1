@@ -494,9 +494,12 @@ foreach ($x in $todo) {
             # hand-over in e1b and p4 was on a paused offer, the lead, 2026-11-25)
             if ($bh.Count -ge 10 -and $bh[9] -match '^swap:([\d.]+):([\d.]+):([\d.]+)$') {
                 $sn = $Matches[1]; $sf = $Matches[2]; $sp = [int]([double]$Matches[3] * 1000)
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
-                "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
+                # (the puts on the PC clock both games share, TOTK_COOP_TEST_STRIKE_PC: on their own world clocks, about 6 s
+                # apart, A's far put and B's near one landed 6 s apart and the swap's margin seldom held,
+                # build/beh-night-bokoblin-swap-nearer; coop_notices.c strike_test)
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_STRIKE_PC=1$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_STRIKE_PC=1$(if ($bh[7]) { ";$($bh[7])" })"
+                "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s on the shared PC clock: the nearer Link changes each time"
             }
             # (a tenth field "out:<at s>:<x>,<y>,<z>:<walk s>": game B walks out of the place, no travel or load: its puts
             # are at 30 m only, till 3 s after <at>; at <at> it is put at x y z (TOTK_COOP_TEST_PUT, a short put told as
