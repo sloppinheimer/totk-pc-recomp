@@ -2837,6 +2837,10 @@ def riders_judged(args, names, fail):
 
 
 MOUNT_RIDES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider \d+ at \S+ \S+ \S+; rides ([0-9a-f]{16})')
+MOUNT_STATES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider (\d+) at')
+
+
+MOUNTS_STATED = {}   # mount id -> [name, the riders its owner stated (0 none, 1.. a player's Link, 255 an enemy)], for rides_judged
 
 
 def enemy_mounts(args):
@@ -2846,6 +2850,7 @@ def enemy_mounts(args):
     toured enemy is that enemy's own, counted, not another family's (a Stal Bokoblin's horse missing in one game, the
     lead's review of d9e8e4a71). With the mount sync off in a game ("coop: mount: on" not logged) no ride is known there"""
     on, seen = [], {}
+    MOUNTS_STATED.clear()
     for d in args[:2]:
         L = log_lines(d)
         on.append(any('coop: mount: on' in l for l in L))
@@ -2853,6 +2858,10 @@ def enemy_mounts(args):
             m = MOUNT_RIDES.search(l)
             if m and m.group(3) != '0' * 16:
                 seen.setdefault((m.group(2), m.group(3)), m.group(1))
+            m = MOUNT_STATES.search(l)
+            if m and not m.group(1).startswith('Enemy_'):
+                r = MOUNTS_STATED.setdefault(m.group(2), [m.group(1), set()])
+                r[1].add(int(m.group(3)))
     print(f'Enemies on a mount (each game\'s "coop: mount:" lines, what a copy\'s owner states it rides; the mount sync on in A: '
           f'{"yes" if on[0] else "no"}, in B: {"yes" if len(on) > 1 and on[1] else "no"}):')
     for (rid, mid), nm in sorted(seen.items()):
@@ -2874,14 +2883,20 @@ def enemy_mounts(args):
 # owner's own share; under RIDE_CLIP_OF of that fails. Under RIDE_CLIP_MIN frames is said and not judged; a copy
 # missing in a game is the census's to fail ("missing", above). A mount the frame record has under neither r nor p is
 # said and counted, not judged. Its own and its rider's place error p95 and stutter, by owner, as "Every frame"
-# measured them (report_motion), are listed beside it; they fail there against TARGET, not again here.
+# measured them (report_motion), are listed beside it; they fail there against TARGET, not again here. A mount whose
+# copy logs its owner's statements (a horse: an insect or a bird logs them too) but that is in no "rides:" pair is listed as "not judged: no rides pair", with the
+# riders its owner stated and the frames of its owner's game in which an enemy stood within RIDE_NEAR_M of it, so a
+# rider the mount log missed shows (build/night-moves/Bokoblin_Bone_D: two Stal horses whose owners state rider 0
+# throughout, never within RIDE_NEAR_M of an enemy, and the four ridden ones rider 255).
 RIDE_CLIP_OF = 0.90
 RIDE_CLIP_MIN = 60
 RIDE_NEAR_M = 2.5
 
 
 def rides_judged(seen, SA, SB, FA, FB, names, fail):
-    if not seen:
+    paired = {mid for (_, mid) in seen}
+    unpaired = {mid: v for mid, v in MOUNTS_STATED.items() if mid not in paired and 'Horse' in v[0]}   # (an enemy rides a horse only)
+    if not seen and not unpaired:
         return
     print(f'Ridden mounts (the clip on the mount\'s copy over the seconds its rider sat on it in its owner\'s game: its frames '
           f'playing a command against its owner\'s, at least {RIDE_CLIP_OF:.0%} of it; the mount\'s and the rider\'s place error '
@@ -2900,7 +2915,8 @@ def rides_judged(seen, SA, SB, FA, FB, names, fail):
             skipped.append(f'{rn} {rid} on {mid}' + (' (the mount not in the frame record)' if mk is None else ' (the rider not in the frame record)'))
             continue
         pairs.append((mk, rk, rn))
-    keys = {mk for mk, _, _ in pairs} | {rk for _, rk, _ in pairs}
+    lone = {next((k for k in ('r' + mid, 'p' + mid) if k in ids), 'r' + mid): mid for mid in unpaired}
+    keys = {mk for mk, _, _ in pairs} | {rk for _, rk, _ in pairs} | set(lone)
     role = [defaultdict(dict), defaultdict(dict)]
     for g, S in enumerate((SA, SB)):
         for snap in S:
@@ -2950,6 +2966,26 @@ def rides_judged(seen, SA, SB, FA, FB, names, fail):
         print(f'    rider: {mot(rk, 0)}; {mot(rk, 1)}')
     if skipped:
         print(f'  {len(skipped)} ride(s) not judged: ' + '; '.join(skipped))
+    if lone:
+        # (each frame of its owner's game: an enemy within RIDE_NEAR_M of it, the mount in role o there)
+        near, owned = defaultdict(int), defaultdict(int)
+        for g, F in enumerate((FA, FB)):
+            for r in F:
+                xs = [x for x in r.get('a', []) if x and len(x) >= 4]
+                ms = [x for x in xs if x[0] in lone and role[g][x[0]].get(int(r['t'])) == 'o']
+                if not ms:
+                    continue
+                en = [(x[1], x[2], x[3]) for x in xs if names.get(x[0], '').startswith('Enemy_')]
+                for x in ms:
+                    owned[x[0]] += 1
+                    near[x[0]] += any(math.dist((x[1], x[2], x[3]), e) <= RIDE_NEAR_M for e in en)
+        out = []
+        for k, mid in sorted(lone.items()):
+            nm, rs = unpaired[mid]
+            said = ', '.join('none' if v == 0 else 'an enemy' if v == 255 else f"player {v}'s Link" for v in sorted(rs))
+            out.append(f'{nm} {k} (its owner stated rider: {said}; an enemy within {RIDE_NEAR_M} m of it in {near[k]} of its owner\'s '
+                       f'{owned[k]} frames)')
+        print(f'  not judged: no rides pair ({len(out)}): ' + '; '.join(out))
 
 
 def of_actors(xs):
