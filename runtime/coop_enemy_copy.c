@@ -3459,6 +3459,17 @@ static void brain_read(uint64_t actor, uint8_t *verb, uint8_t *tgt) {
     if (bsa) coop_rd(bsa + 0x58, &v, 4);
     *verb = v < 0xff ? (uint8_t)v : 0, *tgt = brain_who(ta);
 }
+// (test, the record's "tg" block, coop_check.c) Whom the enemy's brain names: its battle target (slot 0) and its noticed
+// one (slot 6, noticed_hold's), each a player's net id as the record's "L<id>" names it, -1 no one, -2 some other actor.
+// The behaviour matrix's nearer row judges a target change by these, not by the facing the pose sync carries
+// whatever the slot holds (the lead's review of db445d9f7, 2026-11-26). 0 when it names no one in either.
+int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc) {
+    uint8_t v = 0, t = 0, n = brain_who(brain_slot_actor(brain_slot(actor, 6)));
+    brain_read(actor, &v, &t);
+    *tgt = t == 0 ? -1 : t == 0xff ? -2 : t - 1;
+    *ntc = n == 0 ? -1 : n == 0xff ? -2 : n - 1;
+    return t || n;
+}
 // An actor's link reference: the object the game's actor links point at ([ref+0x40] the actor, [ref+0x48] its id, which
 // is the u32 at actor+0x10). The actor keeps a pointer to it; found by its content, once per call.
 static uint64_t brain_ref_of(uint64_t actor) {
@@ -4068,8 +4079,17 @@ int coop_enemy_young_near(const float p[3], float m) {
     }
     return 0;
 }
+// (test) Whether the actor name nm matches the n characters at pat, one entry of a '|'-separated list: its prefix, or,
+// with a '$' as its last character, that exact name. The tests' lists took prefixes only, and "Enemy_Golem" took a
+// placed Enemy_Golem_Fort_A as well as the setup's Talus (build/beh-night-golem-arm-throw): survey.ps1 now names the
+// setup's toured enemy exactly
+int coop_test_name_match(const char *nm, const char *pat, size_t n) {
+    if (!n) return 0;
+    if (pat[n - 1] == '$') return strlen(nm) == n - 1 && !strncmp(nm, pat, n - 1);
+    return !strncmp(nm, pat, n);
+}
 // (test, TOTK_COOP_TEST_STRIKE, coop_notices.c) The live enemy this game has an actor of, of a listed kind, its name
-// beginning with one of the '|'-separated prefixes, standing no more than max_up above p, nearest p horizontally within
+// beginning with one of the '|'-separated prefixes (or equal to one ending in '$'), standing no more than max_up above p, nearest p horizontally within
 // max_m, with life left: its actor, and its place in out; 0 none. *above (when given) is set when one nearer stood
 // higher than that, and holds how far above the nearest such one stood.
 uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above) {
@@ -4092,7 +4112,7 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
         for (const char *s = prefixes; *s && !ok;) {
             const char *e = strchr(s, '|');
             size_t n = e ? (size_t)(e - s) : strlen(s);
-            ok = n && !strncmp(nm, s, n);
+            ok = coop_test_name_match(nm, s, n);
             s = e ? e + 1 : s + n;
         }
         if (!ok) continue;
@@ -5511,9 +5531,12 @@ void en_take_warp_hook(Cpu *c) {
 // while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
 // frames (build/mold-act, 318.235; check.py's stutter 4.78x). The new owner's simulation stays the truth; here, in the
 // old owner's game alone and as drawn only, the copy keeps its last own place's offset from the stream's first place
-// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. TOTK_COOP_EN_HO_EASE=1, off by default;
+// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. On by default (TOTK_COOP_EN_HO_EASE=0: off),
+// over the copy's own delay, 6 frames (it was 12 while off by default): night-moves' Lynel, Sandworm (Molduga) and Toby
+// (Aerocuda) stepped back 1.30, 1.48 and 1.85 m in one frame onto their new owners' starts, as one game must when the
+// new owner starts where it drew its copy; eased, the gap goes 0.22 to 0.31 m a frame (the lead's decision, 2026-11-26).
 // TOTK_COOP_EN_TEST_FLIP=hoease,<s>.
-#define HO_EASE_FRAMES 12
+#define HO_EASE_FRAMES 6
 int coop_enemy_hoease_on(void);   // coop_enemy_pose.c
 static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z, w
     o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
@@ -5521,8 +5544,16 @@ static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z,
     o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
     o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
 }
-static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
+// tele: the owner's state is a teleport or warp (show_teleport bit 1); the copy then goes there at once, as its owner's
+// enemy did, and any ease armed or under way is dropped.
+static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4], int tele) {
     uint32_t f = coop_sess_frame_no();
+    if (tele && (m->ho_arm || m->ho_on)) {
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: ease: %llx: its owner's state is a teleport, put there, not eased", (unsigned long long)actor);
+        m->ho_arm = 0, m->ho_on = 0, m->ev_ease = 0;
+        return;
+    }
     if (m->ho_arm) {
         m->ho_arm = 0, m->ho_on = 0;
         float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
@@ -6963,7 +6994,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
     }
-    (void)tele;
     if (st == EM_COPY && on) {
         if (m->pinned == 2) {   // was it where it was put a frame ago?
             float p[3];
@@ -6976,7 +7006,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (!coop_mount_precalc_ride(c, actor, m)) {   // (a rider seated on a horse here is placed by its seat: coop_mount.c)
-            ho_ease(actor, m, pos, quat);
+            ho_ease(actor, m, pos, quat, tele & 2);
             put(c, actor, pos, quat);
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
@@ -8316,7 +8346,11 @@ void en_copy_phase0(Cpu *c) {
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
-        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
+        // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
+        // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
+        // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)
+        int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
+        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];

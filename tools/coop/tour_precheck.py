@@ -42,6 +42,11 @@ import coop_move_list as ml   # noqa: E402
 
 REACH = 40.0
 FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
+# (a put may stand up to FLOOR_BELOW over its floor: the Link drops onto it, as a strike put's 2.5 m does, and the run's fall
+# guard voids only a drop of over 5 m from where it lands (run_pair.ps1). survey_places.ps1's spots were checked so, a stand
+# within 0.5 m level and up to 3.5 m below; held to FLOOR_DY both ways, 44 of the 85 places were refused, most of them puts
+# 1.0 to 1.6 m over their floors, the lead's pre-check count of 2026-11-26)
+FLOOR_BELOW = 2.5
 # The spawn tour (survey.ps1 -Moves -Spawn): the family's enemy made by game A's test spawn (TOTK_COOP_TEST_SPAWN at
 # 30 s, announced and copied in game B as any run-time enemy, coop_spawn_sync.c) on an open floor, both Links on recorded
 # stands 13 to 16 m from it, for a family whose own place gives no stand (no recorded floor 12 m clear of its enemies,
@@ -51,15 +56,19 @@ FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
 # placed within 50 m of the spawn [read: the records and the map's Banc files, 2026-11-25]. The sky families' enemies
 # are the surface's actors (Chuchu_Junior, Keese_AllDay, Toby_Junior), made on the surface arena; the Depths families'
 # on the Depths one (the Stals there are out by day).
-#   surface: the camp save's field, 2061 records, floors within 30 m over 2.7 m of height, the nearest placed enemy 56 m
-#   from the spawn; Depths: the floor by build/moves-b9-Giant_D's stands, 24 floors within 30 m over 0.6 m of height,
+#   surface: see the move below; Depths: the floor by build/moves-b9-Giant_D's stands, 24 floors within 30 m over 0.6 m of height,
 #   the nearest placed enemy a Hinox 138 m off, the nearest boss a Frox 433 m off.
 # No boss-class actor (BOSS) placed, or run in any record, within BOSS_REACH of an arena's spawn either: a flying one
 # comes from farther than the 50 m rule. The first Depths arena (336 -515 -3121) had a King Gleeok placed 51 m off that
 # joined every fight there, its boss bar up and its beam on the arena (the tester, the re-tour of 2026-11-25), so its
 # runs' Drake_Mix lines were the arena's own.
+#   The surface arena moved 2026-11-26 from (-42.1 131.4 546.3), 56 to 100 m from a Bokoblin camp (ARENA_CLEAR), to the
+#   recorded floor tools/coop/arena_spots.py finds with no enemy placed within 100 m. Its only other candidates lie in the
+#   Lynel place's fighting ground near -1554 215 -139 (the place's own Lynel_Junior ran within 4 m of them in 135 records). The
+#   nearest placed enemy a Bokoblin_Junior 105 m off, 323 floors within 80 m. The records saw the camp's Bokoblins
+#   within 48 m of it once (build/step4a/fixed), a night Keese 46 m off, a Yiga ambush 57 m off.
 ARENAS = {
-    'surface': {'a': (-25.3, 132.3, 546.2), 'b': (-28.2, 132.2, 548.2), 's': (-42.1, 131.4, 546.3)},
+    'surface': {'a': (-2.3, 131.5, 454.2), 'b': (-5.2, 131.4, 453.8), 's': (0.1, 131.1, 440.9)},
     'depths': {'a': (-4283.1, -387.8, 3350.3), 'b': (-4271.8, -387.7, 3322.4), 's': (-4275.1, -388.0, 3337.0)},
 }
 # (the Frox, Mogurudo_Junior to _Senior, but not Mogurudo_Baby_Junior: a small one the game places by itself around
@@ -67,6 +76,12 @@ ARENAS = {
 # every Depths spawn tour was refused for it; the 50 m rule for placed enemies is the one that fits it)
 BOSS = re.compile(r'^Enemy_(Drake|DungeonBoss|Sandworm|Ganondorf|PhantomGanon|\w+_Underground|Mogurudo(?!_Baby)|Assassin_Senior)')
 BOSS_REACH = 300.0
+# No enemy of any name placed within ARENA_CLEAR m of an arena's spawn. The 50 m rule let the surface arena sit 56 to
+# 100 m from a Bokoblin camp: the Lynel one-hand pair's Lynel walked 53 m from its spawn after the Links' puts and five
+# camp Bokoblins came within 2 to 12 m of it, so every window of four attack rows read "place disturbed" (another enemy
+# within 20 m, behaviour_matrix.py), build/beh-lynel-one-hand2; the swap-nearer pair lost its rows to the same camp.
+# 100 m is the 53 m walk plus the 20 m disturbed rule plus a camp's own spread of about 25 m.
+ARENA_CLEAR = 100.0
 def realm(spots):
     return 'depths' if min(s[1] for s in spots) < -150 else 'surface'
 BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/LargeDungeon/', 'Banc/NormalStage/')
@@ -268,10 +283,48 @@ def floors(main, cache):
     return out
 
 
+def rules_of(bad):
+    """A refusal's rules, named first on its line ("REFUSE [floor, clear]: ..."): the lead could not tell which rule
+    refused the Boss place from its line, 2026-11-26. The rules: place (in survey_places.ps1 with names and spots),
+    actor (the spawn tour has one to make), moves (a move or a battle sequence), reach (one of its enemies within REACH
+    of a spot), put (each Link has one), floor (each put or stand on a recorded floor, from FLOOR_DY under it to FLOOR_BELOW over it),
+    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), arena (no enemy of its
+    name within REACH of the arena), boss (no boss near the arena)"""
+    return '[%s]' % ', '.join(dict.fromkeys(r for r, _ in bad))
+
+
+def floor_ok(put, fo):
+    """whether the put stands from FLOOR_DY under its floor fo to FLOOR_BELOW over it"""
+    return -FLOOR_DY <= put[1] - fo[1] <= FLOOR_BELOW
+
+
+# (no cliff near a put: a recorded floor DROP_M or more below it within DROP_XZ across, and at least as far down as across.
+# The tour leaves a Link where it stands while it is within 30 m of its enemy (TOTK_COOP_TEST_STRIKE_FAR), and the fight
+# pushes it: Horablin's A Link went 2 to 5 m west at its 59, 73, 85 and 106 s with no blow taken and over a 42 m drop
+# 15 m from its spot, so the checker judged only the record before it and 15 steps read "no copy", build/night-moves/
+# Horablin. A slope less steep than that is walked, not fallen)
+DROP_XZ, DROP_M = 20.0, 8.0
+
+
+def drop_near(fl, put):
+    """the recorded floor of the steepest drop near the put (DROP_XZ, DROP_M above), or None"""
+    # (a low floor with a recorded floor at the put's level above it, within 3 m across and 3 m of the put's height, is
+    # a level under the ground, a cave's, not the foot of a cliff: Horablin's spots have one 115 m down 7 m off)
+    near = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= DROP_XZ + 3.0]
+    level = [f for f in near if abs(f[1] - put[1]) <= 3.0]
+    def open_below(f):
+        return not any(math.hypot(g[0] - f[0], g[2] - f[2]) <= 3.0 for g in level)
+    c = [f for f in near if put[1] - f[1] >= DROP_M and put[1] - f[1] >= math.hypot(f[0] - put[0], f[2] - put[2])
+         and math.hypot(f[0] - put[0], f[2] - put[2]) <= DROP_XZ and open_below(f)]
+    return max(c, key=lambda f: put[1] - f[1]) if c else None
+
+
 def floor_at(fl, put):
-    """The recorded floor under a put: the still place within FLOOR_XZ m across nearest it in height, or None."""
+    """The recorded floor under a put: the still place within FLOOR_XZ m across that floor_ok takes, nearest it in
+    height; else the nearest in height at all (for the refusal's line), or None."""
     c = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= FLOOR_XZ]
-    return min(c, key=lambda f: abs(put[1] - f[1])) if c else None
+    ok = [f for f in c if floor_ok(put, f)]
+    return min(ok or c, key=lambda f: abs(put[1] - f[1])) if c else None
 
 
 def places(ps1):
@@ -344,11 +397,11 @@ def main():
     for f in fams:
         x = pl.get(f)
         if not x:
-            res[f] = 'REFUSE: no place of that name in survey_places.ps1'
+            res[f] = 'REFUSE [place]: no place of that name in survey_places.ps1'
             continue
         spots = [tuple(float(v) for v in s.split(',')) for s in (x['a'], x['b']) if s]
         if not (x['names'] or x['counted']) or not spots:
-            res[f] = 'REFUSE: the place has no names or no spots'
+            res[f] = 'REFUSE [place]: the place has no names or no spots'
             continue
         is_own = own(x)
         near = sorted((min(math.dist(p, s) for s in spots), n, p, h) for n, p, h, _ in banc if is_own(n))
@@ -380,35 +433,40 @@ def main():
         exact = [n for n in (x['names'] or '').split(',') if n and not n.endswith('*')]
         n = found[f][0] if f in found else (exact[0] if exact else None)
         if not n or 'Pack/Actor/%s.pack.zs' % n not in rom.files:
-            res[f] = 'REFUSE: the spawn tour has no actor to make (%s; names %s)' % (n or 'none found', x['names'])
+            res[f] = 'REFUSE [actor]: the spawn tour has no actor to make (%s; names %s)' % (n or 'none found', x['names'])
             continue
         spots = need_rec[f][1]
         rn = realm(spots)
         ar = ARENAS[rn]
         nm, ns = move_count(rom, verbs, brain, n)
         if nm + ns == 0:
-            res[f] = 'REFUSE: the move list for %s is empty (no move and no battle sequence)' % n
+            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % n
             continue
         bad = []
         for k in 'ab':
             pt = ar[k]
             fo = floor_at(fl, pt)
-            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append("the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
+            if not fo or not floor_ok(pt, fo):
+                bad.append(('floor', "the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
             if math.dist(pt, ar['s']) < CLEAR:
-                bad.append("the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s'])))
+                bad.append(('clear', "the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s']))))
         # (an enemy of the tour's prefix placed within its reach of the arena would be asked the moves too)
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
-            bad.append('%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn))
+            bad.append(('arena', '%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn)))
+        # (and no enemy of any name placed within ARENA_CLEAR: it joins the toured enemy's fight, ARENA_CLEAR says why)
+        camp = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if math.dist(q[1], ar['s']) <= ARENA_CLEAR)
+        if camp:
+            bad.append(('arena', '%d enemies placed within %d m of the %s arena, the nearest %s %.0f m' % (
+                len(camp), ARENA_CLEAR, rn, camp[0][1], camp[0][0])))
         # (a boss-class actor near: it joins the fight from farther than an enemy walks, ARENAS says why)
         bosses = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if BOSS.match(q[0]) and math.dist(q[1], ar['s']) <= BOSS_REACH)
         if bosses:
-            bad.append('%s placed %.0f m from the %s arena (a boss: %d m or more)' % (bosses[0][1], bosses[0][0], rn, BOSS_REACH))
+            bad.append(('boss', '%s placed %.0f m from the %s arena (a boss: %d m or more)' % (bosses[0][1], bosses[0][0], rn, BOSS_REACH)))
         for bn, (k, p, fp, ln) in sorted(seen.get(('boss', rn), {}).items()):
-            bad.append('%s run %.0f m from the %s arena in %d records (%s line %d)' % (bn, math.dist(p, ar['s']), rn, k, fp, ln))
+            bad.append(('boss', '%s run %.0f m from the %s arena in %d records (%s line %d)' % (bn, math.dist(p, ar['s']), rn, k, fp, ln)))
         if bad:
-            res[f] = 'REFUSE: spawn tour of %s: %s' % (n, '; '.join(bad))
+            res[f] = 'REFUSE %s: spawn tour of %s: %s' % (rules_of(bad), n, '; '.join(t for _, t in bad))
             continue
         made[f] = (n, rn, ar)
         res[f] = 'OK: spawn tour: %s made by game A at 30 s on the %s arena (%s), both Links %.0f and %.0f m from it on recorded stands; %d moves and %d sequences for it' % (
@@ -417,13 +475,13 @@ def main():
         if f in res:
             continue
         if f not in found:
-            res[f] = 'REFUSE: none of its enemies (%s) is placed within %d m of either spot, nor seen there in any record' % (
+            res[f] = 'REFUSE [reach]: none of its enemies (%s) is placed within %d m of either spot, nor seen there in any record' % (
                 pl[f]['names'], REACH)
             continue
         n, where = found[f][:2]
         nm, ns = move_count(rom, verbs, brain, n)
         if nm + ns == 0:
-            res[f] = 'REFUSE: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
+            res[f] = 'REFUSE [moves]: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
             continue
         # (the puts: on a recorded floor, and clear of the place's own enemies)
         x = pl[f]
@@ -432,24 +490,27 @@ def main():
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]
             if not ps:   # (a place with no spot for this Link and no put given: the run would have nowhere to put it)
-                bad.append('%s: no put given and the place has no %s spot' % (k, k.lower()))
+                bad.append(('put', '%s: no put given and the place has no %s spot' % (k, k.lower())))
                 continue
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
             if not fo:
-                bad.append('%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ))
-            elif abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append('%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5]))
+                bad.append(('floor', '%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ)))
+            elif not floor_ok(pt, fo):
+                bad.append(('floor', '%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5])))
             near_en = min((math.dist(pt, q) for q in ens), default=None)
             if near_en is not None and near_en < CLEAR:
-                bad.append('%s put %s: %.1f m from one of its enemies' % (k, ps, near_en))
+                bad.append(('clear', '%s put %s: %.1f m from one of its enemies' % (k, ps, near_en)))
+            dr = drop_near(fl, pt)
+            if dr:
+                bad.append(('drop', '%s put %s: a recorded floor %.0f m below it %.0f m across (%s line %d)' % (k, ps, pt[1] - dr[1], math.hypot(dr[0] - pt[0], dr[2] - pt[2]), dr[4], dr[5])))
         if puts.get(f, {}).get('W'):
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
-            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append('wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
-        res[f] = ('REFUSE: %s; %s' % (where, '; '.join(bad)) if bad
+            if not fo or not floor_ok(pt, fo):
+                bad.append(('floor', 'wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
+        res[f] = ('REFUSE %s: %s; %s' % (rules_of(bad), where, '; '.join(t for _, t in bad)) if bad
                   else 'OK: %s; %d moves and %d sequences for it; both puts on recorded floors, %d m or more from its enemies' % (
                       where, nm, ns, CLEAR))
     bad = 0

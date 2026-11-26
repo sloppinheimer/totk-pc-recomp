@@ -929,6 +929,9 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     }
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
+    // (its own again: an ease armed when another game took it and not yet run, or still under way, is dropped, or the
+    // next time it turns copy it glides from a stale offset: coop_enemy_copy.c, "The old owner's ease")
+    if (e->cell >= 0 && owner == me) en_map[e->cell].ho_arm = 0, en_map[e->cell].ho_on = 0;
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")

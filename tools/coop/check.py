@@ -120,7 +120,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               only where the record syncs them).
               The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
-              projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
+              projectile's place and aim point 1, 3, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
               point more than SHOT_AIM_DEG off its owner's at any where both are SHOT_AIM_MIN_M or more from it (the
               tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
@@ -1161,12 +1161,14 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                 # at 57810 and went when A's actors did, at 57812.4 to 57812.7)
                 dying = owner_dying(other, i, t0)
                 found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None, dying))
-    n = 0
+    n, of_n = 0, []
     print(f'Copies standing while their owner\'s game stood (over {FREEZE_S:.0f} s; counted within {FREEZE_NEAR:.0f} m of '
           'the copy\'s game\'s own Link, while that game ran and ran the enemy):')
     for t0, g, i, ln, src, both, d, end, untaken, dying in sorted(found):
         counted = not both and not dying and untaken is None and d is not None and d <= FREEZE_NEAR
         n += counted
+        if counted:
+            of_n.append(f'{names.get(i, "?")} {i}')
         why = ('its own game sat in a menu too' if both else
                f'{d:.0f} m from its game\'s Link' if d is not None else 'no Link place')
         if untaken is not None:
@@ -1180,7 +1182,7 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
     if not found:
         print('  none')
     if n:
-        fail.append(f'{n} copies stood over {FREEZE_S:.0f} s while their owner\'s game stood')
+        fail.append(f'{n} copies stood over {FREEZE_S:.0f} s while their owner\'s game stood' + of_actors(of_n))
     return n
 
 
@@ -1302,8 +1304,11 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
     n = 0
     print(f'Clips standing while their enemy moves, in the game that runs it (command and clock held over {STUCK_S:.0f} s '
           f'at over {STUCK_SPEED} m/s):')
+    of_n = []
     for t0, g, i, ln, v, cmd, clk, tk, odd in sorted(found):
         n += not odd
+        if not odd:
+            of_n.append(f'{names.get(i, "?")} {i}')
         when = f'; {t0 - tk:.1f} s after {"AB"[g]} took it over' if tk is not None else ''
         print(f'  {"stuck " if not odd else "(stuck"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f} at '
               f'{v:.1f} m/s, {cmd} held at clock {clk:.2f}{when}'
@@ -1312,7 +1317,7 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
         print('  none')
     print(f'  take-overs of an enemy moving in its new owner\'s first 3 s: {judged} judged (of {logged} take-overs logged)')
     if n:
-        fail.append(f'{n} enemies moved over {STUCK_S:.0f} s with their clip standing, in the game that runs them')
+        fail.append(f'{n} enemies moved over {STUCK_S:.0f} s with their clip standing, in the game that runs them' + of_actors(of_n))
     return n
 
 
@@ -1400,9 +1405,12 @@ def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RA
     n = 0
     print(f'Moving clips running while their enemy stands, in the game that runs it (a {"/".join(MOVE_CLIPS)} command, '
           f'its clock running on, over {IN_PLACE_S:.0f} s under {IN_PLACE_SPEED} m/s):')
+    of_n = []
     for t0, g, i, ln, rate, cmd, tk, odd, menu in sorted(found):
         counted = not odd and not menu
         n += counted
+        if counted:
+            of_n.append(f'{names.get(i, "?")} {i}')
         when = f'; {t0 - tk:.1f} s after the last owner change' if tk is not None else ''
         why = '; in a ragdoll or not alive then' if odd else '; that game\'s world stood then' if menu else ''
         print(f'  {"in place " if counted else "(in place"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f}, '
@@ -1410,7 +1418,7 @@ def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RA
     if not found:
         print('  none')
     if n:
-        fail.append(f"{n} stretches over {IN_PLACE_S:.0f} s of an enemy standing with a moving clip running, in the game that runs it")
+        fail.append(f"{n} stretches over {IN_PLACE_S:.0f} s of an enemy standing with a moving clip running, in the game that runs it" + of_actors(of_n))
     return n
 
 
@@ -1540,7 +1548,7 @@ def owner_changes(owner, names, fail, offers_to=({}, {})):
             last = secs[s]
         per[i], every[i] = ch, allc
     fam = defaultdict(lambda: [0, 0])
-    n = 0
+    n, of_n = 0, []
     print(f'Owner changes (more than {OWNER_CHANGES_MAX} of one enemy inside {OWNER_CHANGES_S:.0f} s counts):')
     for i in sorted(per, key=lambda i: -len(per[i])):
         ch = per[i]
@@ -1553,13 +1561,15 @@ def owner_changes(owner, names, fail, offers_to=({}, {})):
             continue
         bad = worst > OWNER_CHANGES_MAX
         n += bad
+        if bad:
+            of_n.append(f'{nm} {i}')
         print(f'  {"churn " if bad else ""}{nm} {i}: {len(every[i])} changes, {len(ch)} of them by a hand-over to a '
               f'nearer player, at most {worst} of those inside {OWNER_CHANGES_S:.0f} s'
               + (f' (first at {ch[0]}, last at {ch[-1]})' if ch else ''))
     if fam:
         print('  by family: ' + ', '.join(f'{f} {c} changes of {e} enemies' for f, (c, e) in sorted(fam.items()) if c) or '  none')
     if n:
-        fail.append(f'{n} enemies handed to a nearer player more than {OWNER_CHANGES_MAX} times inside {OWNER_CHANGES_S:.0f} s')
+        fail.append(f'{n} enemies handed to a nearer player more than {OWNER_CHANGES_MAX} times inside {OWNER_CHANGES_S:.0f} s' + of_actors(of_n))
     return n
 
 
@@ -2295,6 +2305,7 @@ TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
+TAKE_FOLLOW_M = 0.5   # m: a jump of the old owner's view its new owner's own frames made too, from and to within this of its ends
 
 
 OWN_CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+ \(run here\): AS_update runs \d+ \(of (\d+) calc entries, (\d+) of the runs ours, '
@@ -2396,18 +2407,32 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
             warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
                        and any(abs(view[k][0] - t) < 0.15 for t in big_new))
+            # (the old owner's view's jumps: a frame's step over TAKE_BACK_M that its new owner's own enemy did not make.
+            # A view that follows its new owner's motion, a copy's lag behind it, passes: the new owner's own frames hold
+            # that move, from within TAKE_FOLLOW_M of where the view stepped from to within it of where it landed, from
+            # 0.5 s before the step to 0.3 s after (a copy's lag either way). Anything else is a jump to a place the
+            # enemy never went that way: to the new owner's stale start, the old owner's own run cut short (night-moves,
+            # a Lynel at 13 m/s: B's view 1.30 m back onto A's start, 5 frames of its own motion behind), or a still
+            # enemy put 1.2 m off. Against the step's heading before it, as this was until c1c53660c, a still view's
+            # nudge made a following step read as back (beh-night-golem-arm-bomb, the arm's flight) and a move begun in
+            # the last frames or a slow walker was never read: the lead's review of c1c53660c)
             back, held = 0.0, 0
-            for k in range(11, len(view)):
-                if any(j in warp for j in range(k - 5, k + 1)):
+            for k in range(1, len(view)):
+                if k in warp:
                     continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
-                mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
-                mn = math.sqrt(sum(x * x for x in mv))
-                med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
-                if mn > 1e-3:
-                    back = max(back, -sum(st[x] * mv[x] for x in range(3)) / mn)
-                if med > 0.05 and math.sqrt(sum(x * x for x in st)) < 0.2 * med:
-                    held += 1
+                sn = math.sqrt(sum(x * x for x in st))
+                if sn > TAKE_BACK_M:
+                    t = view[k][0]
+                    near = [r for r in nw if t - 0.5 <= r[0] <= t + 0.3]
+                    follows = any(math.dist(near[a][1], view[k - 1][1]) <= TAKE_FOLLOW_M and any(math.dist(near[b][1], view[k][1]) <= TAKE_FOLLOW_M for b in range(a + 1, len(near)))
+                                  for a in range(len(near)))
+                    if not follows:
+                        back = max(back, sn)
+                if k >= 11:
+                    med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
+                    if med > 0.05 and sn < 0.2 * med:
+                        held += 1
             before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
             after = [r for r in fr[ng][i] if s0 <= r[0] < end]
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
@@ -2417,13 +2442,13 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             stand = (moved_b > 0.2 or played_b) and moved_a < 0.2 and clk_a <= 3 and len(after) > 30 and end - s0 >= TAKE_WIN_S
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
-            rows_out[-1] += f'; the old owner\'s view back {back:.2f} m, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
+            rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
             if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
             if back > TAKE_BACK_M:
                 bad['back'] += 1
-                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner, over {TAKE_BACK_M}')
+                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner (a jump its new owner\'s enemy did not make), over {TAKE_BACK_M}')
             own_lod = None
             if stand:   # (its new owner's own LOD: its owner clip lines in the window, two or more, every one still)
                 ln = [v for t, v in masked[ng].get(i[1:], []) if s0 <= t < end + 1]
@@ -2809,6 +2834,39 @@ def riders_judged(args, names, fail):
     if not seen:
         print('  no rider logged in both games')
     return n
+
+
+MOUNT_RIDES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider \d+ at \S+ \S+ \S+; rides ([0-9a-f]{16})')
+
+
+def enemy_mounts(args):
+    """What an enemy rode, from each game's "coop: mount: <name> <id> (copy): ... rides <id>" lines (runtime/coop_mount.c
+    coop_mount_take: a copy logs its owner's statement when its rider or ride changes, so every ride its owner states
+    shows in the copy's game). Printed as "  rides: <rider> <id> on <mount id>" for step6_run.ps1: a horse ridden by a
+    toured enemy is that enemy's own, counted, not another family's (a Stal Bokoblin's horse missing in one game, the
+    lead's review of d9e8e4a71). With the mount sync off in a game ("coop: mount: on" not logged) no ride is known there"""
+    on, seen = [], {}
+    for d in args[:2]:
+        L = log_lines(d)
+        on.append(any('coop: mount: on' in l for l in L))
+        for l in L:
+            m = MOUNT_RIDES.search(l)
+            if m and m.group(3) != '0' * 16:
+                seen.setdefault((m.group(2), m.group(3)), m.group(1))
+    print(f'Enemies on a mount (each game\'s "coop: mount:" lines, what a copy\'s owner states it rides; the mount sync on in A: '
+          f'{"yes" if on[0] else "no"}, in B: {"yes" if len(on) > 1 and on[1] else "no"}):')
+    for (rid, mid), nm in sorted(seen.items()):
+        print(f'  rides: {nm} {rid} on {mid}')
+    if not seen:
+        print('  none stated')
+
+
+def of_actors(xs):
+    """' (of: <name> <id>, ...)' for a count line's counted actors, so step6_run.ps1 can tell whose they are: an
+    animal's alone go under other families there, as a heron walking in place did in build/night-moves/LikeLike
+    ("1 stretches ... moving clip running", the lead, 2026-11-26); '' with none"""
+    xs = list(dict.fromkeys(xs))
+    return (' (of: ' + ', '.join(xs[:12]) + (', ...' if len(xs) > 12 else '') + ')') if xs else ''
 
 
 def series(frames):
@@ -4105,10 +4163,19 @@ def census_lines(d):
     rms = defaultdict(list)
     for x in rm:
         rms[(x.get('id'), x.get('n'))].append(x['t'])
+    # (and its record's last time, so a make whose rm the record's end cut off is known as such: "end")
+    end = None
+    with open(path, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 16384))
+        ts = re.findall(rb'"t":([\d.]+)', f.read())
+        if ts:
+            end = float(ts[-1])
     for m in mk:
         ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
         if ts:
             m['gone'] = min(ts)
+        m['end'] = end
     return mk, rm, links, lost, listed
 
 
@@ -4358,10 +4425,22 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
                 why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
                        "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
-            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and r.get('gone') is not None and r['gone'] - r['t'] <= 1.0:
+            # (gone within a second, or its record ended within a second of it before its rm: build/beh-night-bokoblin-
+            # unarmed+barrel, B's last two fire-tree fields at 149630.06, the record's end 0.2 s later, read "made in B only")
+            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and (
+                    (r.get('gone') is not None and r['gone'] - r['t'] <= 1.0) or (r.get('gone') is None and r.get('end') is not None and r['end'] - r['t'] <= 1.0)):
                 why = ("a pooled element field marked made while already going away (state 7 to 11) and gone within a second: "
                        "shown in neither game (moves-b3-Zombie: a shock-fruit tree's fields, Obj_TreeChemical_B_01 with its "
                        "ElectricalFruit, 54 and 164 such in A and B, 15 and 27 pooled addresses, each gone in 0.2 to 0.6 s)")
+            # (an element field made asleep with the actor whose pool it is, in the same 20 ms at its place: each summoned
+            # Electric Keese and Electric Chuchu is made with 2 ExpandElectricField_ChuchuLv1 and 2
+            # ExpandFruitElectricWaterField, asleep. build/beh-night-wizzrobe-summon: B made one Keese and one Chuchu more
+            # than A, by the spawn sync, and 2 and 2 fields more with them. Asleep it shows nothing; its maker's own census
+            # line judges the make, and its wake is the uses')
+            if not why and n.startswith('Expand') and (r.get('st') or 0) == 3:
+                par = next((m for m in C[g][0] if not m.get('n', '').startswith('Expand') and abs(m['t'] - r['t']) <= 0.02 and dist(m['p'], r['p']) <= 0.5), None)
+                if par:
+                    why = f"an element field made asleep with its {par['n']}, in the same 20 ms at its place: judged by that one's own census line, its wake by the uses"
             if why:
                 left_out[(n, why)] += 1
                 continue
@@ -5012,8 +5091,15 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         shots = defaultdict(list)
         for r in dd:
             if r.get('shot'):
-                shots[r['n']].append(r['t'])
-        dd = [r for r in dd if r.get('shot') or not any(0 <= r['t'] - t <= 1.0 for t in shots.get(r['n'], ()))]
+                shots[r['n']].append((r['t'], r.get('p')))
+        # (and from 0.3 s before it: the prepare wakes the projectile 0 to 0.2 s before its shoot, in the same frame the wake
+        # logged first. build/beh-night-lizalfos-one-hand-low: A woke its Lizalfos_Water 1 ms before each shoot and B
+        # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
+        # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
+        # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
+        # each other still share the window)
+        dd = [r for r in dd if r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 and (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)
+                                                        for t, sp in shots.get(r['n'], ()))]
         W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
@@ -5458,6 +5544,7 @@ def main():
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     steps_judged(args, EA, EB, ser, names, fail)   # (a move tour's each performed step: its effects and voices on its copy)
+    wakes_judged(SA, SB, fail)   # (an enemy that wakes on its owner wakes on its copy: a Pebblit's sleep)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     sm_judged, sm_posed, sm_why, sm_unj = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
@@ -5480,6 +5567,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
+    enemy_mounts(args)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
@@ -5639,6 +5727,7 @@ TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step
 def tour_steps(lines):
     """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
     last, steps, cur, actor_id, ons, what, of0, lost = None, [], {}, {}, [], '?', False, {}
+    nst = 0   # (step starts so far: each address's ids are kept against it)
     for l in lines:
         m = POS_OWN.search(l)
         if m:
@@ -5649,7 +5738,11 @@ def tour_steps(lines):
             ons.append(last)
         m = CLIP_ACTOR.search(l)
         if m:
-            actor_id.setdefault(m.group(2), m.group(1))
+            # (an actor's address is used again after it is deleted: A's 15f83e758 was an Animal_Insect_T, sync id 1e6aba71,
+            # then the toured Bokoblin_Guard_Middle, 623dee94, and its 22 steps were judged against the insect's copy, "game B
+            # showed no copy of it then", build/night-moves/Bokoblin_Archer. So each address keeps its ids in the log's order
+            # and a step takes the one said last before it, else the first after it)
+            actor_id.setdefault(m.group(2), []).append((nst, m.group(1)))
             continue
         m = OWN_LOST.search(l)
         if m:   # (its own time, on the "pos:" lines' clock, from coop_enemy.c en_log_own; an older line takes the stamp)
@@ -5665,7 +5758,8 @@ def tour_steps(lines):
             what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) in ('0', 'open')
         m = TOUR_STARTED.search(l)
         if m and last is not None:
-            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}
+            nst += 1
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0, 'k': nst}
             cur.setdefault(s['n'], []).append(s)
             steps.append(s)
             continue
@@ -5677,7 +5771,9 @@ def tour_steps(lines):
                 if not m.group(3).startswith('performed'):
                     steps.remove(s)
     for s in steps:
-        s['id'] = actor_id.get(s['actor'])
+        ids = actor_id.get(s['actor'], [])
+        before = [x for k, x in ids if k < s['k']]
+        s['id'] = before[-1] if before else (ids[0][1] if ids else None)
         if s['t1'] is None or s['t1'] < s['t0']:
             # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
             # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
@@ -5753,6 +5849,73 @@ def game_pauses(d):
     return spans
 
 
+WAKE_S = 3.0   # s: a copy leaves its Sleep clip within this of its owner (the snapshots are a second apart)
+WAKE_HOLD_S = 5.0   # s: an owner out of its Sleep clip this long on end has woken
+
+
+def wakes_judged(SA, SB, fail):
+    """An enemy's wake: its owner goes from asleep (a Sleep... slot-0 clip, or hidden: the snapshot's "hide" 1 or "vis" 0,
+    a Chuchu buried before its pop-up, build/night-moves/Chuchu) to awake in its game's second snapshots, and its copy in
+    the other game must be awake within WAKE_S of that, or FAIL. A Pebblit's roll and approach are
+    its LandBattle's (Golem_Little_RangeKeepMove), which a sleeping one never enters and which no tour step lists, so a
+    Pebblit waking on its owner and sleeping on its copy would pass as its own motion (build/night-moves/Golem_Little, the
+    lead, 2026-11-26). A copy runs no brain verb of its own: what it shows is its clip, the "anim" of the "s" lines"""
+    def clip(a):
+        an = a.get('anim') or []
+        return an[0][0] if an and isinstance(an[0], list) and an[0] else ''
+    rows = [defaultdict(list), defaultdict(list)]   # game -> id -> [(t, role, clip)]
+    for g, S in enumerate((SA, SB)):
+        for s in S:
+            for a in s.get('a', []):
+                if isinstance(a, dict) and a.get('id') and a.get('n', '').startswith('Enemy_') and a.get('r') in ('o', 'c'):
+                    asleep = clip(a).startswith('Sleep') or a.get('hide', 0) == 1 or a.get('vis', 1) == 0
+                    rows[g][a['id']].append((s['t'], a['r'], clip(a), a.get('n'), asleep))
+    woke, shown, bad, unj = 0, 0, [], 0
+    for g in (0, 1):
+        for i, xs in rows[g].items():
+            own = [x for x in xs if x[1] == 'o']
+            # (out of Sleep for WAKE_HOLD_S on end: a tour step's forced swing plays from the sleep and goes back to it,
+            # all four of build/night-moves/Golem_Little's at its BasicAttack step, NoWeaponAttack_L, never awake)
+            t_w = next((b[0] for k, (a, b) in enumerate(zip(own, own[1:])) if a[4] and b[2] and not b[4]
+                        and b[0] - a[0] <= 1.5 and own[-1][0] - b[0] >= WAKE_HOLD_S
+                        and all(x[2] and not x[4] for x in own[k + 1:] if x[0] - b[0] <= WAKE_HOLD_S)), None)
+            # (or a pop-up: a buried Chuchu is in no sync until it comes up, so its first row already plays Appear, as
+            # net-sim's build/chu-place Chuchu_Fire's pc323a4338cb9b752: Appear, Wait, JumpAttack)
+            if t_w is None and own and own[0][2].startswith('Appear') and not own[0][4]:
+                t_w = own[0][0]
+            if t_w is None:
+                continue
+            woke += 1
+            cop = [x for x in rows[1 - g].get(i, []) if x[1] == 'c' and t_w - 0.5 <= x[0] <= t_w + WAKE_S + 1.0]
+            nm = own[0][3]
+            if not cop:
+                unj += 1
+                print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f} (it left its sleep); not judged: no copy of it in {'AB'[1 - g]} then")
+            elif not any(x[2] and not x[4] for x in cop):
+                # (awake only where a row shows it: a clip and not hidden. A row with no clip and not hidden shows
+                # nothing either way, not judged at that row, and a copy never seen awake while its owner woke fails: the
+                # lead's review of d9e8e4a71, where an empty clip read awake)
+                n_as, n_unk = sum(1 for x in cop if x[4]), sum(1 for x in cop if not x[4])
+                bad.append(f"wake: {nm} {i} woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} never seen awake "
+                           f"within {WAKE_S:g} s ({n_as} rows asleep{', the last ' + cop[-1][2] if cop[-1][2] else ''}, {n_unk} with no clip)")
+                print('  ' + bad[-1])
+            else:
+                shown += 1
+                c1 = next(x for x in cop if x[2] and not x[4])
+                print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} too ({c1[2]} at {c1[0]:.1f})")
+    print(f"Survey counts: wakes: {woke} enemies woke on their owner (left a Sleep clip or their hiding), {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
+    fail.extend(bad)
+
+
+def shot_there(d, path):
+    """whether a logged picture's file is there: at its logged path, or under the record's shots folder (a kept record
+    is copied from where the game wrote it: shots/<game folder name>/<file>)"""
+    if os.path.exists(path):
+        return True
+    f = os.path.basename(path.replace('\\', '/'))
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(d)), 'shots', os.path.basename(os.path.abspath(d)), f))
+
+
 def steps_judged(args, EA, EB, ser, names, fail):
     lines = [log_lines(d) for d in args[:2]]
     pauses = [game_pauses(d) for d in args[:2]]
@@ -5779,8 +5942,8 @@ def steps_judged(args, EA, EB, ser, names, fail):
             if m and pid[gg] is None:
                 pid[gg] = int(m.group(2))   # (said where this game starts a step's pictures: its own id)
             m = re.search(r'coop: test: shot: step (\d+) of player (\d+), \+0\.(\d) s: (\S+), asked ([\d.]+) ms after its time, ZL (held|not held)', l)
-            if m:
-                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6)))
+            if m:   # (a picture asked for is named only when its file is there: a game that closed before its next frame saved none)
+                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6), shot_there(args[gg], m.group(4))))
 
     def pic_note(g, n):
         if pid[g] is None:
@@ -5789,10 +5952,11 @@ def steps_judged(args, EA, EB, ser, names, fail):
         own, cop = pics[g].get((n, pid[g]), []), pics[o].get((n, pid[g]), [])
         if not own and not cop:
             return ''
-        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}" for _, f, z in sorted(L)) or 'none') + f" in {gm}"
-        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if len(own) == 2 and len(cop) == 2 else ' (a pair not complete)')
+        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}{'' if ok else ' (picture missing)'}" for _, f, z, ok in sorted(L)) or 'none') + f" in {gm}"
+        full = len(own) == 2 and len(cop) == 2 and all(x[3] for x in own + cop)
+        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if full else ' (a pair not complete)')
     shown_n = miss_n = unj = visible_n = vis_none = end_cut = 0
-    vis_steps, shown_steps, missed_steps = set(), set(), set()
+    vis_steps, shown_steps, missed_steps, reach_out = set(), set(), set(), set()
     TOUR_VIS['ran'] = True
     # (each game's last frame row, of any enemy: a key, animation or armed attack its owner made less than TOUR_LAG_S
     # before the copy's game stopped recording makes the step not judged, counted apart: the copy, about 0.1 s behind,
@@ -5812,7 +5976,18 @@ def steps_judged(args, EA, EB, ser, names, fail):
             i = next((k for k in ser[o] if k[1:] == s['id']), None)
             rows = ser[o].get(i, []) if i else []
             if not any(s['t0'] <= r[0] <= s['t1'] + TOUR_LAG_S for r in rows):
-                print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
+                # (neither game wrote a frame row of it in the step: it stood beyond CHECK_NEAR, 40 m, of every Link in both,
+                # so no player saw the move. Counted apart and left out of the visible share's steps, not a move held with
+                # nothing to see: build/night-moves/Giant's Hinox climbed 20 to 48 m up a hill 56 to 112 m off, where no Link
+                # had stood, so no leash put found a recorded floor near it (coop_notices.c strike_test) for 5 steps)
+                io0 = next((k for k in ser[g] if k[1:] == s['id']), None)
+                if any(e is not None and s['t0'] > e for e in rec_end):   # (after a game's judged record ended: a fall's cut, step6_run.ps1)
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (after the judged record's end in game {'AB'[0 if rec_end[0] is not None and s['t0'] > rec_end[0] else 1]})")
+                elif not any(s['t0'] <= r[0] <= s['t1'] for r in (ser[g].get(io0, []) if io0 else [])):
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (out of reach: neither game recorded it within 40 m of a Link in the step)")
+                    reach_out.add(s['n'])
+                else:
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
                 unj += 1
                 continue
             own_ev = [e for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
@@ -5886,7 +6061,8 @@ def steps_judged(args, EA, EB, ser, names, fail):
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}"
           + (f" ({end_cut} of them as the copy's record ended under {TOUR_LAG_S:g} s after a part of it)" if end_cut else ''))
     print(f"Survey counts: tour visible: {len(vis_steps)} moves visible on the owner, {len(shown_steps - missed_steps)} shown on the copy in every game that ran them;"
-          f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged")
+          f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged"
+          + (f"; out of reach: {len(reach_out - vis_steps)} steps ({','.join(str(n) for n in sorted(reach_out - vis_steps))})" if reach_out - vis_steps else ''))
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
@@ -5944,7 +6120,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
     if bad:
-        fail.append(f'{bad} copy shot samples off their owner\'s (shot-aim)')
+        fail.append(f'{bad} copy shot samples off their owner\'s (shot-aim)' + of_actors(f"{names.get(k[0], k[0])} {k[0]}" for k in worst))
 
 
 def hits_judged(args, snaps, events, names, me_ids, fail):

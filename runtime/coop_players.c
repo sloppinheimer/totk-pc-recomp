@@ -8008,7 +8008,8 @@ static void standin_eaten_hide(int i, Slot *s) {
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
     // (and while its owner is in another map: "Another map"; or in a cutscene: coop_story.c)
-    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    int coop_follow_hides(int net_id, uint64_t standin);   // (follow mode: the two Links stand as one, coop_follow.c)
+    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 || coop_follow_hides(s->net_id, s->actor) ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
     if (nb == b) return;
     memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
     if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
@@ -8320,6 +8321,7 @@ void coop_players_tick(Cpu *c) {
         coop_blur_pack(c, me, &st);
         { void coop_cam_pack(Cpu *c, NetState *st); coop_cam_pack(c, &st); }   // (this game's camera, for an enemy run elsewhere that fights this Link: coop_enemy_copy.c)
         coop_net_publish(&st);
+        { void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st); coop_follow_tick(c, me, &st); }   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
