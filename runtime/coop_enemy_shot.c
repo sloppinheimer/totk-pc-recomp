@@ -59,6 +59,7 @@ typedef struct {
     uint8_t fruit;                // a prepare: its owner's equipment user woke the arrow's fruit with it (en_eu_prep_hook)
     uint8_t res_asked;            // copy: its Shooter's slot was grown for it to its owner's count (slot_grow)
     uint8_t want;                 // the owner's slot of the record: its records in use (+0x34) after the call, 0 not stated
+    uint8_t ans;                  // capture: the call's answer, bit 0 (on the stated line, for tools/coop/shot_replay.py)
     uint64_t taken_ns;            // copy: when it was taken from the owner
     float va[3], vb[3];
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
@@ -898,6 +899,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
+    h->ans = (uint8_t)(c->x[0] & 1);
     h->fruit = 0, h->tgt = tgt, h->bare = off == FN_SHOOT && rst != 1, h->dragon = 0, h->want = (uint8_t)slot_used(s, h->key);
     h->seq = ++own_seq[m - en_map];   // (its number: a copy makes its sleeps and shots in this order)
     h->sub = sub, h->pkey = pkey, h->pidx = pidx;
@@ -967,6 +969,7 @@ int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = 0, h->fruit = 0, h->dragon = (uint8_t)(1 + i);
+    h->ans = 1;   // (a dragon's is judged by coop_dragon.c's own lines, not the shot replay)
     h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns(), h->cell = -1;
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
     atomic_fetch_add(&n_dr_cap, 1);
@@ -1283,8 +1286,8 @@ static void shot_state(Shot *h, Enid id, const char *name) {
     if (ok && (coop_debug() || atomic_load(&n_sent) <= 12)) {
         float p[3] = {0};
         if (h->actor) coop_rd(h->actor + COOP_ACTOR_POS, p, 12);
-        rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u, number %u, pc %.3f, at %.2f %.2f): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via,
-               (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9, p[0], p[2], n);
+        rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u, number %u, pc %.3f, at %.2f %.2f): stated (%d bytes; answered %u)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via,
+               (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9, p[0], p[2], n, (unsigned)h->ans);
     }
 }
 // (owner, phase 0 under the enemy lock) each enemy run here: its Shooter's slots in use, stated on a change and every 5 s

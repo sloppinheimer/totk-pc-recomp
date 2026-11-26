@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check import MISS_NEAR, audit_links, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
 
 TAIL = r'number (\d+), pc ([\d.]+)'
-SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated')
+SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated(?: \(\d+ bytes; answered (\d)\))?')
 MADE = re.compile(r'coop: en: shot: the copy \S+ (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) as its owner\'s did: [^(]*\(the call answered ([0-9a-f]+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
 SLEPT = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) puts its Shooter\'s shots to sleep \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): told to its copies')
 CSLEPT = re.compile(r'coop: en: shot: the copy \S+ puts its Shooter\'s shots to sleep as its owner\'s did \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
@@ -48,7 +48,8 @@ def read_log(path):
                 continue
             m = SAID.search(line)
             if m:
-                said.append(dict(kind=m.group(3), name=m.group(1), id=m.group(2), key=m.group(4), idx=m.group(5), no=m.group(6), t=float(m.group(7)), x=float(m.group(8)), z=float(m.group(9))))
+                said.append(dict(kind=m.group(3), name=m.group(1), id=m.group(2), key=m.group(4), idx=m.group(5), no=m.group(6), t=float(m.group(7)), x=float(m.group(8)), z=float(m.group(9)),
+                                 ans=int(m.group(10)) if m.group(10) else 1))
                 continue
             m = SLEPT.search(line)
             if m:
@@ -86,7 +87,7 @@ def main():
         old += o
         used = set()
         for kind in ('prepares', 'shoots', 'sleeps'):
-            n = unmade = answered0 = nf = far = unknown = dragon = 0
+            n = unmade = answered0 = both0 = nf = far = unknown = dragon = 0
             for s in sorted((s for s in said if s['kind'] == kind), key=lambda s: s['t']):
                 if s['name'].startswith('Enemy_Dragon_'):
                     dragon += 1
@@ -110,9 +111,15 @@ def main():
                     unmade += 1
                     continue
                 used.add(fit[0])
-                if not made[fit[0]]['ok']:
+                # (a copy's call that answered 0 as its owner's did is made: a Lizalfos's water spit 65dd3315 and a
+                # Moblin's shockwave be25741f answer 0 to their SHOOT in the owner's game too, and the copy's flew the
+                # same at the same velocity: build/beh-night-lizalfos-one-hand-low. The owner's answer is on its
+                # stated line from 2026-11-26; an older line's is taken as 1)
+                if not made[fit[0]]['ok'] and s.get('ans', 1):
                     answered0 += 1
                     unmade += 1
+                elif not made[fit[0]]['ok']:
+                    both0 += 1
             judged += n
             extra = []
             if nf:
@@ -125,6 +132,8 @@ def main():
                 extra.append(f"{unknown} judged with the distance not known (no audit second of {cp}'s Link near it)")
             if answered0:
                 extra.append(f'{answered0} whose call answered 0, not made')
+            if both0:
+                extra.append(f"{both0} whose call answered 0 as its owner's did, made")
             print(f"  shot replay, {own}'s owners' {kind} against {cp}'s copies: {n} stated within reach, {n - unmade} made" + (f" ({'; '.join(extra)})" if extra else ''))
             if unmade:
                 fail = True
