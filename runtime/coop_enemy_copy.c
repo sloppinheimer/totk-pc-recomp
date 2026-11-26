@@ -5737,10 +5737,35 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
 // clip in a frame, against its AS_update count there)
 enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
+// A play's nodes in a copy whose own AS stood (moves-r2 Golem_Fort_D and Golem_D, the step2-refusals worktree's
+// build/moves-r2). A play's clip nodes are made at the slot's next AS update, and the 3 frames of node_due put them at
+// the clock then. A copy whose own game stands (a menu: A's scripted pause, 105 frames with G+0xd8 unmoved) makes no
+// update, while slots_apply goes on writing its clock to its owner's; its node was made at the first update after, at
+// its start, the window long gone, and drew its clip that far behind its clock for the rest of the command. The Fort
+// Talus's copy in A played RepairArm_R at 89384.0 in such a stand: from the resume at 89385.68 its node stood 50.0
+// units behind (the motion line: 61 paired, none within half a unit), its body's bones 2.3 to 3.0 m off its owner's
+// and its attached left arm 2.4 to 3.6 m, until RepairArm_L began at 89388.4; B's copy, after B's stand, 10 units
+// behind through Run. In Golem_D the play was the game's own, A's AI's as owner just before its stand made it a copy
+// (Turn at clock 0.0 from 88988.0): no node_due at all, and its node stood 11.5 units behind for 26 s of Turn. So the
+// window is also counted in AS updates (NODE_UPDATES after the count at the play), and opened at a copy's first update
+// after a gap of AS_GAP_FRAMES or more with none, whoever played what its slots hold. Its follow runs only once the
+// count has moved past the mark: before that the slot holds only the nodes it had (the old command's, which a follow
+// would drag to the new clock for the whole stand). A non-looping node the clock has passed the length of in the stand
+// is not moved (nodes_shift): it plays from its start until its owner's next command.
+#define NODE_UPDATES 3
+#define AS_GAP_FRAMES 6
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
+    uint64_t d8w = 0;
+    int have_d8 = g && coop_rd(g + 0xd8, &d8w, 8);
+    uint32_t d8 = (uint32_t)d8w;
+    if (have_d8 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && d8 != m->as_d8) {
+        if (m->as_frame && frame - m->as_frame >= AS_GAP_FRAMES)   // (the first update after a gap: the nodes it made)
+            for (int k = 0; k < EN_SLOT_N; k++) m->node_d8[k] = d8 - 1, m->node_d8_on |= (uint8_t)(1u << k);
+        m->as_d8 = d8, m->as_frame = frame;
+    }
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
@@ -5897,7 +5922,13 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         int stated = 0;
         for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == i;
         int have_nd = nodes_on() && stated && i < 8 && (m->nd_ok >> i & 1);
-        if ((int32_t)(m->node_due[i] - frame) > 0 && !played && !have_nd) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
+        int due_u = 0;   // (the window in AS updates: a play's or a gap's, from the update after its mark)
+        if (have_d8 && (m->node_d8_on >> i & 1)) {
+            uint32_t u = d8 - m->node_d8[i];
+            if (u >= NODE_UPDATES) m->node_d8_on &= (uint8_t)~(1u << i);
+            else due_u = u >= 1;
+        }
+        if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played && !have_nd) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         float ne = 0;
         int np = stated && !hold ? nodes_meet(m, g, i, wantc, rate, 0, &ne) : 0;
@@ -5924,7 +5955,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (!played) atomic_fetch_add_explicit(&m->n_hard, 1, memory_order_relaxed);
             // (its clip nodes with it: at once for a jump of the clip in hand, and for 3 frames after a play, whose
             // nodes the next update makes; back as well as on: nodes_shift)
-            if (played) m->node_due[i] = frame + 3;
+            if (played) {
+                m->node_due[i] = frame + 3;
+                if (have_d8) m->node_d8[i] = d8, m->node_d8_on |= (uint8_t)(1u << i);   // (and from the update it makes, however late)
+            }
             else if (have_nd && np) { float x; nodes_meet(m, g, i, wantc, rate, 1, &x); }   // (its paired nodes at their owner's times)
             else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
         } else if (e < -0.5f && rate > 0) {
