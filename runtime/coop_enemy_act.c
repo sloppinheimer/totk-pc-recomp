@@ -1029,6 +1029,7 @@ static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, 
 // that runs no enemy of the tour (a copy's game) steps on its period, since the step does nothing there.
 #define PERF_US 500000
 #define VERB_CAP_US 10000000
+#define BOTH_WAIT_US 15000000   // (both games' steps waiting this long, neither running the enemy: the step ends)
 static _Atomic int st_ran, st_took, st_perf, st_quick, st_seq_asked, st_seq_status = -1;
 static _Atomic int64_t st_held_us;   // (a verb step: the longest the verb was held; a sequence: the longest it ran)
 static _Atomic int st_wait;   // (the step: its enemy was in a reaction when it was to be asked; 2 while it is now)
@@ -1102,11 +1103,11 @@ static int moves_target_alive(void) {
     return 0;
 }
 static _Atomic int mv_early;   // (the tour ended early: its kill not made, coop_moves_done)
-static void moves_share_put(int k);
+static void moves_share_put(int k, int waits);
 static int moves_end(int k, const char *why) {   // (the tour ended early, at step k: the steps from k on untested)
     if (atomic_exchange(&mv_step, mv_n) == mv_n) return mv_n;
     atomic_store(&mv_early, 1);
-    moves_share_put(-1);   // (the other game's waiting step waits no longer)
+    moves_share_put(-1, 0);   // (the other game's waiting step waits no longer)
     atomic_store(&tv_verb, 0u), moves_seq_disarm();
     rt_log("coop: test: moves: %s at step %d of %d: steps %d to %d untested", why, k + 1, mv_n, k + 1, mv_n);
     rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (ended early)", atomic_load(&mv_took), mv_n, atomic_load(&mv_started));
@@ -1130,26 +1131,28 @@ static int moves_share(void) {
     }
     return mv_share_on;
 }
-static void moves_share_put(int k) {   // (k < 0: this game's tour is done)
+static void moves_share_put(int k, int waits) {   // (k < 0: this game's tour is done; waits: its step k waits)
     if (!moves_share()) return;
     FILE *f = fopen(mv_share, "a");
     if (!f) return;
     if (k < 0) fprintf(f, "%llu done\n", (unsigned long long)coop_ctr_me());
-    else fprintf(f, "%llu %d\n", (unsigned long long)coop_ctr_me(), k);
+    else fprintf(f, "%llu %s%d\n", (unsigned long long)coop_ctr_me(), waits ? "w" : "", k);
     fclose(f);
 }
-// (the other game's last line: its step, or -1 with none; *done 1 when its tour is done)
-static int moves_share_other(int *done) {
-    *done = 0;
+// (the other game's last line: its step, or -1 with none; *done 1 when its tour is done, *waits 1 when its step waits.
+// Read line by line, a line torn by the two games' writes skipped)
+static int moves_share_other(int *done, int *waits) {
+    *done = 0, *waits = 0;
     FILE *f = moves_share() ? fopen(mv_share, "r") : NULL;
     if (!f) return -1;
     unsigned long long me = (unsigned long long)coop_ctr_me(), id;
-    char w[16];
+    char ln[64], w[16];
     int step = -1;
-    while (fscanf(f, "%llu %15s", &id, w) == 2) {
-        if (id == me) continue;
+    while (fgets(ln, sizeof ln, f)) {
+        if (sscanf(ln, "%llu %15s", &id, w) != 2 || id == me) continue;
         if (!strcmp(w, "done")) *done = 1;
-        else step = atoi(w), *done = 0;
+        else if (w[0] == 'w' && w[1] >= '0' && w[1] <= '9') step = atoi(w + 1), *done = 0, *waits = 1;
+        else if (w[0] >= '0' && w[0] <= '9') step = atoi(w), *done = 0, *waits = 0;
     }
     fclose(f);
     return step;
@@ -1166,13 +1169,23 @@ static void moves_begin(int k, int64_t now) {   // (step k begins in this game: 
     else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
     if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
     else rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
-    moves_share_put(k);
+    moves_share_put(k, 0);
+}
+static void moves_done_other(int k) {   // (the other game's tour done, this game's ends with it: its steps from k on not run here)
+    atomic_store(&mv_paused, 0);
+    if (atomic_exchange(&mv_step, mv_n) == mv_n) return;
+    rt_log("coop: test: moves: the other game's tour is done and this game runs no %s*: steps %d to %d not run here", mv_prefix, k + 1, mv_n);
+    rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
+    atomic_store(&tv_verb, 0u), moves_seq_disarm();
+    moves_share_put(-1, 0);
 }
 // (this game's first run of the tour's enemy while its step waited: the step begins now, or the other game's step
-// does when the other game is further on; from en_test_verb, before the step's ask)
+// does when the other game is further on; from en_test_verb, before the step's ask. The other's tour done by then, this
+// one ends with it, as a waiting step's would)
 static void moves_resume(int64_t now, int k) {
-    int od = 0, oj = moves_share_other(&od);
-    int j = !od && oj > k && oj < mv_n ? oj : k;
+    int od = 0, ow = 0, oj = moves_share_other(&od, &ow);
+    if (od) { moves_done_other(k); return; }
+    int j = oj > k && oj < mv_n ? oj : k;
     if (j != k) rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: it goes on at the other game's step %d (steps %d to %d were the other game's)", mv_prefix, k + 1, mv_n, j + 1, k + 1, j);
     else rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: the step begins now", mv_prefix, k + 1, mv_n);
     moves_begin(j, now);
@@ -1191,30 +1204,31 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         // (a step this game ran no enemy of the tour in waits while the other game's tour goes on, the shared step file
         // read once a second; the other's tour done, this one ends at once. A step whose enemy is gone from both games
         // goes on, so a step's change below sees it gone and waits for a fresh one or ends the tour, as before)
-        if (done && !atomic_load(&st_ran) && moves_share()) {
-            static _Atomic int64_t poll_us;
-            static _Atomic int other_k = -1, other_done;
+        // (Both games waiting, neither running the enemy (a hand-over's gap, or one neither game loads near its Link):
+        // after BOTH_WAIT_US of that the step ends as before, so the tour is bounded. A calc that read the step's start
+        // before another thread began a new one leaves it: the step's start is read again before it waits)
+        if (done && !atomic_load(&st_ran) && moves_share() && atomic_load(&mv_step) == k && atomic_load(&mv_step_us) == t0) {
+            static _Atomic int64_t poll_us, both_us;
+            static _Atomic int other_k = -1, other_done, other_waits;
             if (now - atomic_load(&poll_us) >= 1000000) {
-                int od = 0, oj = moves_share_other(&od);
-                atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&poll_us, now);
+                int od = 0, ow = 0, oj = moves_share_other(&od, &ow);
+                atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&other_waits, ow), atomic_store(&poll_us, now);
+                if (!ow || !atomic_load(&mv_paused)) atomic_store(&both_us, 0);
+                else if (!atomic_load(&both_us)) atomic_store(&both_us, now);
             }
-            if (atomic_load(&other_done)) {
-                atomic_store(&mv_paused, 0);
-                if (atomic_exchange(&mv_step, mv_n) != mv_n) {
-                    rt_log("coop: test: moves: the other game's tour is done and this game runs no %s*: steps %d to %d not run here", mv_prefix, k + 1, mv_n);
-                    rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
-                    atomic_store(&tv_verb, 0u), moves_seq_disarm();
-                    moves_share_put(-1);
-                }
-                return mv_n;
-            }
-            if (moves_target_alive()) {
-                if (!atomic_exchange(&mv_paused, 1))
+            if (atomic_load(&other_done)) { moves_done_other(k); return mv_n; }
+            int64_t b0 = atomic_load(&both_us);
+            if (moves_target_alive() && !(b0 && now - b0 >= BOTH_WAIT_US)) {
+                if (!atomic_exchange(&mv_paused, 1)) {
                     rt_log("coop: test: moves: step %d of %d waits: this game runs no %s* (the other game's tour at step %d); it goes on when this game takes it", k + 1, mv_n, mv_prefix, atomic_load(&other_k) + 1);
+                    moves_share_put(k, 1);
+                }
                 atomic_store(&tv_verb, 0u);
                 return k;
             }
-            atomic_store(&mv_paused, 0);
+            if (b0 && atomic_load(&mv_paused))
+                rt_log("coop: test: moves: step %d of %d: both games waited %d s, neither running a %s*: the step ends", k + 1, mv_n, (int)(BOTH_WAIT_US / 1000000), mv_prefix);
+            atomic_store(&mv_paused, 0), atomic_store(&both_us, 0);
         }
         // (said once: a step held at its end while its enemy is gone below comes here again each frame. The 30 s line
         // was outside this and said each frame of that wait: 6043 times in build/moves-r6b Golem_Fort_D's B, its next
@@ -1232,7 +1246,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         int was = atomic_exchange(&mv_step, mv_n);
         if (was != mv_n && was >= 0) {
             rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
-            moves_share_put(-1);
+            moves_share_put(-1, 0);
         }
         return mv_n;
     }
