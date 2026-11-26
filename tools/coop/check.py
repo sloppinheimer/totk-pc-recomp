@@ -2866,85 +2866,90 @@ def enemy_mounts(args):
 # rider's copy on its mount's copy by the mount's seat bone, so a copy that plays no clip carries its rider on a seat
 # that does not move: build/night-moves/Bokoblin_D (main 8df4c8518), four Stal horses ridden by Stal Bokoblins, their
 # copies' slot 0 empty in 75 to 99 % of their frames, the riders' copies at error p95 0.33 to 0.70 m and stutter 1.45 to
-# 21x over mounts at 0.04 to 0.13 m (runtime/coop_mount.c driver_hold). Per mount (enemy_mounts' "rides:" pairs) and
-# copy game: the share of its copy's frames whose slot 0 plays a command (the frame record's [8] not 00000000), against
-# its owner's own share over the same seconds; under RIDE_CLIP_OF of that fails. Its own and its rider's place error
-# p95 and stutter, by owner, as "Every frame" measured them (report_motion), are listed beside it; they fail there
-# against TARGET, not again here.
+# 21x over mounts at 0.04 to 0.13 m (runtime/coop_mount.c driver_hold). Per mount (enemy_mounts' "rides:" pairs: the
+# lines a copy of an ENEMY rider logs, so a player's ride is not among them; mount_riders_judged judges those) and copy
+# game, over the ridden frames only: the frames of a second in which its owner's game has the rider within RIDE_NEAR_M
+# of the mount (a "rides:" pair is never ended, so a mount ridden only a while would else be judged on its free time).
+# There the share of its copy's frames whose slot 0 plays a command (the frame record's [8] not 00000000) against its
+# owner's own share; under RIDE_CLIP_OF of that fails. Under RIDE_CLIP_MIN frames is said and not judged; a copy
+# missing in a game is the census's to fail ("missing", above). A mount the frame record has under neither r nor p is
+# said and counted, not judged. Its own and its rider's place error p95 and stutter, by owner, as "Every frame"
+# measured them (report_motion), are listed beside it; they fail there against TARGET, not again here.
 RIDE_CLIP_OF = 0.90
-RIDE_CLIP_MIN = 60   # (frames of a copy and of its owner in the same seconds, below which the share is said, not judged)
+RIDE_CLIP_MIN = 60
+RIDE_NEAR_M = 2.5
 
 
 def rides_judged(seen, SA, SB, FA, FB, names, fail):
     if not seen:
         return
-    print(f'Ridden mounts (the clip on the mount\'s copy: its frames playing a command against its owner\'s over the same '
-          f'seconds, at least {RIDE_CLIP_OF:.0%} of it; the mount\'s and the rider\'s place error and stutter by owner):')
-    keys = {'r' + mid for (_, mid) in seen}
+    print(f'Ridden mounts (the clip on the mount\'s copy over the seconds its rider sat on it in its owner\'s game: its frames '
+          f'playing a command against its owner\'s, at least {RIDE_CLIP_OF:.0%} of it; the mount\'s and the rider\'s place error '
+          f'and stutter by owner):')
+    ids = set()
+    for F in (FA, FB):
+        for r in F:
+            for x in r.get('a', []):
+                if x:
+                    ids.add(x[0])
+    pairs, skipped = [], []
+    for (rid, mid), rn in sorted(seen.items()):
+        mk = next((k for k in ('r' + mid, 'p' + mid) if k in ids), None)
+        rk = next((k for k in ('p' + rid, 'r' + rid) if k in ids), None)
+        if mk is None or rk is None:
+            skipped.append(f'{rn} {rid} on {mid}' + (' (the mount not in the frame record)' if mk is None else ' (the rider not in the frame record)'))
+            continue
+        pairs.append((mk, rk, rn))
+    keys = {mk for mk, _, _ in pairs} | {rk for _, rk, _ in pairs}
     role = [defaultdict(dict), defaultdict(dict)]
     for g, S in enumerate((SA, SB)):
         for snap in S:
             for a in snap.get('a', []):
                 if a.get('id') in keys:
                     role[g][a['id']][int(snap['t'])] = a.get('r')
-    play = defaultdict(lambda: [0, 0])   # (key, game, role) -> [frames playing, frames]
-    secs = defaultdict(set)              # (key, game, role) -> seconds
+    pos = [defaultdict(dict), defaultdict(dict)]   # game -> id -> frame time -> (place, slot 0 command)
     for g, F in enumerate((FA, FB)):
         for r in F:
             for x in r.get('a', []):
-                if not x or x[0] not in keys or len(x) < 9:
-                    continue
-                ro = role[g][x[0]].get(int(r['t']))
-                if ro not in ('o', 'c'):
-                    continue
-                c = play[(x[0], g, ro)]
-                c[0] += x[8] != '00000000'
-                c[1] += 1
-                secs[(x[0], g, ro)].add(int(r['t']))
+                if x and x[0] in keys and len(x) >= 9:
+                    pos[g][x[0]][r['t']] = ((x[1], x[2], x[3]), x[8])
     def mot(i, w):
         m = MOTION_OF.get((i, w))
         if not m or m.get('err_p95') is None:
             return f'run by {"AB"[w]}: not measured'
         st = f"{m['stutter']:.2f}x" if m.get('stutter') is not None else 'not measured'
         return f'run by {"AB"[w]}: p95 {m["err_p95"]:.2f} m, stutter {st}'
-    for (rid, mid), rn in sorted(seen.items()):
-        k = 'r' + mid
-        rk = next((x for x in ('p' + rid, 'r' + rid) if any((x, w) in MOTION_OF for w in (0, 1))), 'p' + rid)
-        print(f'  {names.get(k, "?")} {k} ridden by {rn} {rk}:')
+    for mk, rk, rn in pairs:
+        print(f'  {names.get(mk, "?")} {mk} ridden by {rn} {rk}:')
         for g in (0, 1):
-            cp, cn = play[(k, g, 'c')]
             o = 1 - g
-            both = secs[(k, g, 'c')] & secs[(k, o, 'o')]
-            if not cn:
-                continue
-            # (the owner's share over the seconds its copy was in this game: its frames there)
-            op = on = 0
-            for r in (FA, FB)[o]:
-                if int(r['t']) not in both:
+            # (the seconds its owner's game ran the mount and had the rider within RIDE_NEAR_M of it)
+            ridden = set()
+            for t, (p, _) in pos[o][mk].items():
+                if role[o][mk].get(int(t)) != 'o':
                     continue
-                for x in r.get('a', []):
-                    if x and x[0] == k and len(x) >= 9:
-                        op += x[8] != '00000000'
-                        on += 1
-            cps = [0, 0]
-            for r in (FA, FB)[g]:
-                if int(r['t']) not in both:
-                    continue
-                for x in r.get('a', []):
-                    if x and x[0] == k and len(x) >= 9 and role[g][k].get(int(r['t'])) == 'c':
-                        cps[0] += x[8] != '00000000'
-                        cps[1] += 1
-            if cps[1] < RIDE_CLIP_MIN or on < RIDE_CLIP_MIN:
-                print(f'    copy in {"AB"[g]}: {cp} of {cn} frames play a clip; {cps[1]} copy and {on} owner frames in the same seconds: not judged')
+                rp = pos[o][rk].get(t)
+                if rp and math.dist(p, rp[0]) <= RIDE_NEAR_M:
+                    ridden.add(int(t))
+            cf = [c for t, (_, c) in pos[g][mk].items() if int(t) in ridden and role[g][mk].get(int(t)) == 'c']
+            of = [c for t, (_, c) in pos[o][mk].items() if int(t) in ridden]
+            if not cf and not ridden:
                 continue
-            cs, osh = cps[0] / cps[1], op / on
+            if len(cf) < RIDE_CLIP_MIN or len(of) < RIDE_CLIP_MIN:
+                print(f'    copy in {"AB"[g]}: {len(cf)} copy and {len(of)} owner frames in its {len(ridden)} ridden seconds: not judged')
+                continue
+            cs = sum(c != '00000000' for c in cf) / len(cf)
+            osh = sum(c != '00000000' for c in of) / len(of)
             bad = cs < RIDE_CLIP_OF * osh
-            print(f'    copy in {"AB"[g]}: clip playing in {cs:.0%} of {cps[1]} frames, its owner in {osh:.0%} of {on}' + (' FAIL' if bad else ''))
+            print(f'    copy in {"AB"[g]}: clip playing in {cs:.0%} of {len(cf)} frames, its owner in {osh:.0%} of {len(of)}, over {len(ridden)} ridden seconds'
+                  + (' FAIL' if bad else ''))
             if bad:
-                fail.append(f'ridden mount: {names.get(k, "?")} {k} (copy in {"AB"[g]}): clip playing in {cs:.0%} of its frames, '
+                fail.append(f'ridden mount: {names.get(mk, "?")} {mk} (copy in {"AB"[g]}): clip playing in {cs:.0%} of its ridden frames, '
                             f'under {RIDE_CLIP_OF:.0%} of its owner\'s {osh:.0%}')
-        print(f'    mount: {mot(k, 0)}; {mot(k, 1)}')
+        print(f'    mount: {mot(mk, 0)}; {mot(mk, 1)}')
         print(f'    rider: {mot(rk, 0)}; {mot(rk, 1)}')
+    if skipped:
+        print(f'  {len(skipped)} ride(s) not judged: ' + '; '.join(skipped))
 
 
 def of_actors(xs):

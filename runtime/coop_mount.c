@@ -585,28 +585,36 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
         t[s] = fnv(nm), tname_add(t[s], nm);
     }
 }
-// The horse copies whose driver this file held off (driver_hold, below): the actor and its generation, per entry. Nothing
-// in the game clears Q+0xac bit 3 once it is set (main+0xb003b4, its one clearer, is reached only past the driver's first
-// test, which returns at once with the bit set), so each one set here is cleared here: when the entry is no longer a
-// copy here (coop_mount_owner, a take or a take-back), when it wears tack or its owner states a player's Link on it
-// (driver_hold), and when the setting is off. Logged with the byte read back after the clear.
+// The horse copies whose driver this file held off (driver_hold, below): the actor and its generation, per entry, only
+// those this file set the bit on (one the game set itself, main+0xd98eb8's attached actors, is not ours to clear).
+// Nothing in the game clears Q+0xac bit 3 once it is set (main+0xb003b4, its one clearer, is reached only past the
+// driver's first test, which returns at once with the bit set), so each one set here is cleared here: when the entry is
+// no longer a copy here (coop_mount_owner: a take or a take-back), when its entry is let go of (coop_mount_forget: a
+// tame, a register, a far end), when it wears tack, when a player's Link rides it, this game's (seats, read each frame)
+// or another's (its owner's MOUNT). Logged with the byte read back. Threads: driver_hold runs in the copy's precalc, on
+// the actor's own update thread, and only for its own entry; driver_release from there and from phase 0
+// (coop_mount_owner, coop_mount_forget, under en_lock), which runs outside the parallel actor update: never two at once
+// on one entry, so no lock.
 static struct { uint64_t actor; uint32_t gen; } held_by[EN_N];
-static _Atomic uint32_t n_hold_cleared;
-static void driver_release(int i, uint64_t actor, const char *why) {
+static _Atomic uint32_t n_hold_cleared, n_hold_gone;
+static void driver_release(int i, const char *why) {
     if (i < 0 || i >= EN_N || !held_by[i].actor) return;
     uint64_t a = held_by[i].actor;
-    uint32_t g = 0;
-    held_by[i].actor = 0;
-    if (a != actor || !coop_rd(a + 0x10, &g, 4) || g != held_by[i].gen) return;   // (another actor there now: not ours to write)
+    uint32_t g = 0, g2 = 0;
+    // (its generation before and after the reads: an actor freed and its memory given to another between them is left
+    // alone, the record dropped and counted; the game frees the actor's Quadruped with it)
+    if (!coop_rd(a + 0x10, &g, 4) || g != held_by[i].gen) { held_by[i].actor = 0, atomic_fetch_add(&n_hold_gone, 1); return; }
     uint64_t q = coop_rd_ptr(en_comps(a) + 0x3e0);
     uint8_t b = 0, after = 0xff;
-    if (!q || !coop_rd(q + 0xac, &b, 1)) return;
+    if (!q || !coop_rd(q + 0xac, &b, 1) || !coop_rd(a + 0x10, &g2, 4) || g2 != g) return;   // (kept: tried again next time)
     b &= (uint8_t)~8;
-    mem_guest_write(q + 0xac, &b, 1);
+    if (!mem_guest_write(q + 0xac, &b, 1)) return;
+    held_by[i].actor = 0;
     coop_rd(q + 0xac, &after, 1);
     uint32_t n = atomic_fetch_add_explicit(&n_hold_cleared, 1, memory_order_relaxed) + 1;
     if (n <= 40 || !(n % 200))
-        rt_log("coop: mount: the horse %llx's own command driver let run again (%s): Q+0xac now %02x (%u so far)", (unsigned long long)a, why, after, n);
+        rt_log("coop: mount: the horse %llx's own command driver let run again (%s): Q+0xac now %02x (%u so far, %u gone first)", (unsigned long long)a, why, after, n,
+               atomic_load(&n_hold_gone));
 }
 // An entry this game runs: what MOUNT says of it, sent when its STATE is (due), and at once when a rider or what it
 // rides changes. Called for every owned entry; an enemy that rides nothing and never did sends none.
@@ -614,7 +622,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     if (!ride_on()) return;
     tnames_seed();
     int i = (int)(e - en_tab), mount = kind_is_mount(e->kind), seated = mount || seatable_enemy(e->name);
-    driver_release(i, e->actor, "it is run here now");
+    driver_release(i, "it is run here now");
     if (!coop_mounts_on() && !seated) return;   // (riding an enemy alone: what an enemy rides stays the horses' setting's)
     MMount m;
     memset(&m, 0, sizeof m);
@@ -781,6 +789,7 @@ void coop_mount_take(En *e, int from) {
 // (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
     void coop_an_forget(int i);   // coop_animal.c
+    driver_release(i, "its entry let go of");   // (a tame, a register, a far end: its actor may live on)
     if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, atomic_store(&mring_n[i], 0), coop_an_forget(i);
     if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
         MCell *x = &mc[cell];
@@ -948,25 +957,27 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
 // states: the gear (gear_write), slot 0 and 1 (the stated slots). Only a horse that wears no tack (main+0xd98eb8 stops
 // an attached actor's slot 0 with the same bit, a saddle's or bridle's clip [read: the reader's 6]) and that no
 // player's Link rides (its stand-in or this game's Link on it: the rider's own pose and the gait it drives, not proved
-// held). Off by default until a pair proves it (the lead's review of 37947fcf2): TOTK_COOP_HORSE_HOLD=1 holds.
+// held). Off by default until a pair proves it (the lead's review of 37947fcf2): TOTK_COOP_HORSE_HOLD=1 holds, read at
+// the first call (startup only).
 static void driver_hold(int i, uint64_t actor, const MMount *m) {
-    static int on = -1;
+    static int on = -1;   // (read once, at the first call: a change of the setting while the game runs is not seen)
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_HORSE_HOLD"); on = v && *v == '1'; }
-    if (i < 0 || i >= EN_N) return;
-    if (!on) { driver_release(i, actor, "the setting is off"); return; }
+    if (!on || i < 0 || i >= EN_N) return;
+    if (held_by[i].actor && held_by[i].actor != actor) driver_release(i, "another actor in its entry");
     uint32_t have[3];
     tack_read(actor, have);
-    if (have[0] || have[1] || have[2] || m->tack[0] || m->tack[1] || m->tack[2]) { driver_release(i, actor, "it wears tack"); return; }
-    if (m->rider >= 1 && m->rider != 0xff) { driver_release(i, actor, "a player's Link rides it"); return; }
-    if (held_by[i].actor && held_by[i].actor != actor) held_by[i].actor = 0;   // (another actor in the entry: the old one went)
+    if (have[0] || have[1] || have[2] || m->tack[0] || m->tack[1] || m->tack[2]) { driver_release(i, "it wears tack"); return; }
+    uint8_t here = sitter_of(actor, NULL, NULL);   // (this game's Link on it, from this frame's seats: at once, not at its owner's word)
+    if (here >= 1 && here != 0xff) { driver_release(i, "this game's Link rides it"); return; }
+    if (m->rider >= 1 && m->rider != 0xff) { driver_release(i, "another player's Link rides it"); return; }
+    if (held_by[i].actor == actor) return;   // (held already)
     uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0);
     uint8_t b = 0;
     uint32_t g = 0;
-    if (!q || !coop_rd(q + 0xac, &b, 1) || !coop_rd(actor + 0x10, &g, 4)) return;
-    held_by[i].actor = actor, held_by[i].gen = g;
-    if (b & 8) return;
+    if (!q || !coop_rd(q + 0xac, &b, 1) || !coop_rd(actor + 0x10, &g, 4) || (b & 8)) return;   // (set by the game itself: left to it)
     b |= 8;
-    mem_guest_write(q + 0xac, &b, 1);
+    if (!mem_guest_write(q + 0xac, &b, 1)) return;
+    held_by[i].actor = actor, held_by[i].gen = g;
     static _Atomic uint32_t n_held;
     uint32_t n = atomic_fetch_add_explicit(&n_held, 1, memory_order_relaxed) + 1;
     if (n <= 20 || !(n % 200)) rt_log("coop: mount: the horse copy %llx's own command driver held off (Q+0xac bit 3) (%u so far)", (unsigned long long)actor, n);

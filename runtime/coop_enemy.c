@@ -2334,19 +2334,23 @@ static void remake_pass(uint64_t now) {
             e->remake_ns = now;
             continue;
         }
-        // (at most REMAKE_BURST re-makes of one entry in REMAKE_BURST_NS, then none for REMAKE_BURST_NS: a copy this game's
+        // (at most REMAKE_BURST re-makes of one entry within REMAKE_BURST_NS of its first, then none for REMAKE_BURST_NS: a copy this game's
         // far unload deletes at once, as one made past its kind's far range by a metric other than the one above (the
         // game's, R+0xb0, is not read), would else be made again every 10 s for as long as its owner stays there; the
         // lead's review of 99865dc6e. Counted.)
+        // (the count runs from its first re-make; the third within REMAKE_BURST_NS starts a wait of REMAKE_BURST_NS from then)
         static Enid burst_id[EN_N];
-        static uint64_t burst_t0[EN_N];
+        static uint64_t burst_t0[EN_N], burst_until[EN_N];
         static uint8_t burst_n[EN_N];
         static unsigned n_burst;
-        if (!enid_eq(burst_id[i], e->id) || now - burst_t0[i] > REMAKE_BURST_NS) burst_id[i] = e->id, burst_t0[i] = now, burst_n[i] = 0;
+        if (!enid_eq(burst_id[i], e->id)) burst_id[i] = e->id, burst_t0[i] = now, burst_n[i] = 0, burst_until[i] = 0;
+        if (burst_until[i] && now < burst_until[i]) { e->remake_ns = now; continue; }
+        if (burst_until[i] || now - burst_t0[i] > REMAKE_BURST_NS) burst_t0[i] = now, burst_n[i] = 0, burst_until[i] = 0;
         if (burst_n[i] >= REMAKE_BURST) {
+            burst_until[i] = now + REMAKE_BURST_NS;
             if (n_burst++ < 20 || !(n_burst % 200))
-                rt_log("coop: en: own: %s %016llx/%u made again %u times in %llu s: not again till then (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b,
-                       REMAKE_BURST, (unsigned long long)(REMAKE_BURST_NS / SEC), n_burst);
+                rt_log("coop: en: own: %s %016llx/%u made again %u times in %.0f s: not again for %llu s (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b,
+                       REMAKE_BURST, (double)(now - burst_t0[i]) / 1e9, (unsigned long long)(REMAKE_BURST_NS / SEC), n_burst);
             e->remake_ns = now;
             continue;
         }
