@@ -69,9 +69,12 @@ def main():
         print('follow_check: a game wrote no samples')
         return 2
     roles = (A[0].get('role'), B[0].get('role'))
-    if roles != ('lead', 'follow'):
+    if roles == ('off', 'off'):
+        print('follow_check: the control, no follow in either game')
+    elif roles != ('lead', 'follow'):
         print(f'follow_check: the roles are {roles}, not lead and follow: is TOTK_COOP_FOLLOW the name of game A?')
-    on = next((s['t'] for s in B if s.get('on')), None)
+    off = roles == ('off', 'off')   # (the control: follow_test.ps1 -Off)
+    on = B[0]['t'] if off else next((s['t'] for s in B if s.get('on')), None)
     if on is None:
         print('follow_check: game B never followed')
         return 2

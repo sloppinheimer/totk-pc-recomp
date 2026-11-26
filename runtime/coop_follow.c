@@ -133,7 +133,7 @@ static void record(uint64_t me, int on) {
     float pitch = cam_ok ? asinf(fwd[1] < -1 ? -1 : fwd[1] > 1 ? 1 : fwd[1]) * 180.0f / PI_F : 0;
     fprintf(f, "{\"t\":%llu,\"w\":%lld,\"role\":\"%s\",\"on\":%d,\"pos\":[%.3f,%.3f,%.3f],\"face\":%.2f,\"cam\":%.2f,"
                "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u}\n",
-            (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : "follow", on,
+            (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : role == ROLE_FOLLOW ? "follow" : "off", on,
             p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix));
     fflush(f);
 }
@@ -147,7 +147,13 @@ static void say(const char *why) {
 }
 
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
-    if (follow_role() == ROLE_OFF || !me) return;
+    if (!me) return;
+    if (follow_role() == ROLE_OFF) {   // TOTK_COOP_TEST_FOLLOW_RECORD=1: the record alone (tools/coop/follow_test.ps1 -Off)
+        static int rec_on = -1;
+        if (rec_on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_FOLLOW_RECORD"); rec_on = e && *e == '1'; }
+        if (rec_on) record(me, 0);
+        return;
+    }
     memcpy(my_pos, st->pos, 12), my_pos_ok = finite3(st->pos);
     int on = 0;
     if (role == ROLE_FOLLOW) {

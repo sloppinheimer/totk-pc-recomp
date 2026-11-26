@@ -55,13 +55,29 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 With `TOTK_COOP_DEBUG=1` each game writes `logs/follow.jsonl` ten times a second: its own Link's place and facing and
 its camera's yaw and pitch as the PlayerCamera actor has it (not the query the follow steers by), stamped with the PC's
 performance counter. `tools/coop/follow_check.py <A> <B>` pairs each of B's samples with A's at the same moment and
-judges the walk (from A's first step after B began to follow to 1 s after its last): B's Link within 0.5 m (level) and
-the yaws within 5 degrees at every sample.
+judges the walk (game A's world seconds 20 to 32, where `follow_a.txt` walks): B's Link within 0.5 m (level) and the
+yaws within 5 degrees at every sample.
 
-The scripted test: `run_pair.ps1 -ScriptA tools\coop\follow_a.txt -ScriptB tools\coop\follow_b.txt` with
-`TOTK_COOP_FOLLOW=A` in both games. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
+The scripted test: `tools\coop\follow_test.ps1 [-Tag <name>]`, a pair through `run_pair.ps1` (game A on
+`tools\coop\follow_a.txt`, game B on `follow_b.txt`, `TOTK_COOP_FOLLOW=A` in both) that claims the GPU slot and runs the
+check. `-Off` is the control: no follow, both games still writing their record (`TOTK_COOP_TEST_FOLLOW_RECORD=1`).
+The two games' world clocks start at their own loads' ends, so B's script runs a little later than A's (0.7 to 1.9 s
+in the runs below): harder than one pad, whose presses reach both games at once. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
 the common walk, so a run without the follow cannot pass by the two games simply doing the same.
 
-## Results
+## Results (2026-11-26, 60 fps in both games in every run)
 
-(below, by run)
+| Run | Follow | B's Link from A's, level: median / 95 % / max | Cameras' yaw apart: median / 95 % / max | Verdict |
+|---|---|---|---|---|
+| follow-dry1 | on, the camera turned by plus the error | 0.15 / 0.31 / 0.34 m | 169 / 178 / 180 degrees: B's camera spun 20 degrees a frame | FAIL: the sign (fixed) |
+| follow-on2 | on | 0.14 / 0.31 / 0.33 m (56 corrections in the walk, none long) | 0.01 / 2.9 / 3.7 degrees | PASS |
+| follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
+
+The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
+
+Not covered: the Links' facing. In follow-on2 it was apart by 0.3 degrees at the median but up to 139 at moments: B's
+script ran 0.7 s after A's (above), so at each change of direction B's Link still faced its old way until its own
+input came. A put gives it A's facing; between puts its facing is its own input's. With one pad both get each press
+at once, which the scripts cannot show: the tester's hand play judges it. Also not covered: aiming, the scope, the
+abilities, climbing, gliding, riding (it waits) and fast travel (a put after it), and the other player's name tag,
+which still shows over the hidden stand-in.
