@@ -29,6 +29,7 @@ EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
 ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
+THROWN = re.compile(r'thrown actor (\S+) ([0-9a-f]+) ([\d.]+) s after the release: at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+), rigid body layer ([0-9a-f]+)')
 LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
 SYNC_ID = re.compile(r'^sync id [0-9a-f]{16} -> ([0-9a-f]{16})')
@@ -150,6 +151,10 @@ def read_game(path):
             if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
                 a['layer'].append((t, int(x.group(2), 16)))
                 continue
+            x = THROWN.search(rest)
+            if x:   # (the actor its Lifter let go, followed for 1 s in both games: its place and layer)
+                a.setdefault('fly', []).append((t, float(x.group(3)), float(x.group(4)), float(x.group(5)), float(x.group(6)), int(x.group(7), 16), x.group(1)))
+                continue
             x = RELEASE.search(rest)
             if x:   # (research enemy R75: L+0x174 at the release, 2 throw, 3 ThrowObjectByKey)
                 a['rel'].append((t, int(x.group(1))))
@@ -203,6 +208,24 @@ def judge_of(run):
 
 DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
+
+
+def flights(a):
+    """[(release t, moved m, layer 0x10 seen, name)]: each 1 s the actor its Lifter let go was followed"""
+    out, cur = [], []
+    for f in a.get('fly', []) + [None]:
+        if f is None or (cur and f[1] <= cur[-1][1]):
+            if cur:
+                t_rel = cur[0][0] - cur[0][1]
+                moved = max(math.dist(cur[0][2:5], g[2:5]) for g in cur)
+                out.append((t_rel, moved, any(g[5] == 0x10 for g in cur), cur[0][6]))
+            cur = []
+        if f is not None:
+            cur.append(f)
+    return out
+
+
+FLY_M = 1.0   # (a let-go actor that moved this far within its second flew: a throw, not a drop in place)
 
 
 def own_at(a, t):
@@ -356,6 +379,7 @@ def main():
                 for ptr, a in g[0].items():
                     if ever_own(a):
                         wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10 and own_at(a, t)]
+                        wins += [(gi, tr, tr + 1.0, a) for tr, _, l10, _ in flights(a) if l10 and own_at(a, tr)]   # (the let-go actor's own layer)
         for gi, _, a in (owners if not k.startswith('@') and k != 'eat' else []):
             if tgt_slot >= 0:   # (the owner's target table took an actor in that slot: the search chose its target)
                 wins += [(gi, t, t, a) for t, sl, ty, _ in a.get('tgt', []) if sl == tgt_slot and ty == 2]
@@ -376,10 +400,11 @@ def main():
                     if st == 3:
                         t1 = a['lift'][i + 1][0] if i + 1 < len(a['lift']) else last_t
                         wins.append((gi, t, t1, a))
-            elif k == 'throw':   # (released as a throw)
+            elif k == 'throw':   # (released as a throw: the release's word 2 or 3, or the let-go actor moving FLY_M within 1 s)
                 for t, how in a['rel']:
                     if how in (2, 3):
                         wins.append((gi, t, t + 1.0, a))
+                wins += [(gi, tr, tr + 1.0, a) for tr, mv, _, _ in flights(a) if mv >= FLY_M and own_at(a, tr)]
             elif k.startswith('eq'):
                 s = int(k[2:])
                 if a.get('rows'):   # (held = the row valid; whether it was ever drawn, said beside it)
@@ -445,8 +470,17 @@ def main():
             print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: not judged (game {'AB'[1 - gi]} logged no copy of {a['id']})")
             continue
         if k == 'thrown':
-            ok = any(ly == 0x10 and t0 - PRE_S <= t <= t1 + LAG_S for t, ly in cp['layer'])
+            ok = (any(ly == 0x10 and t0 - PRE_S <= t <= t1 + LAG_S for t, ly in cp['layer'])
+                  or any(l10 and t0 - PRE_S <= tr <= t1 + LAG_S for tr, _, l10, _ in flights(cp)))
             miss = [] if ok else ["its copy's layer 0x10"]
+        elif k == 'throw':   # (on the copy: the same enemy's let-go actor moved FLY_M within the window)
+            if not flights(cp) and not any(how in (2, 3) for _, how in cp['rel']):
+                n['nocopy'] += 1   # (the copy's Lifter never held what was thrown: nothing of it to follow there)
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (its copy's Lifter held nothing in the run, so the thrown actor's copy was not followed)")
+                continue
+            fl = [mv for tr, mv, _, _ in flights(cp) if t0 - PRE_S <= tr <= t1 + LAG_S]
+            ok = any(mv >= FLY_M for mv in fl)
+            miss = [] if ok else [f"its copy's thrown actor {'moved %.1f m at most' % max(fl) if fl else 'never let go of'}"]
         elif k.startswith('eq'):
             s = int(k[2:])
             ok = (any(sl == s and v for _, sl, v, _ in cp['rows']) if cp.get('rows')
