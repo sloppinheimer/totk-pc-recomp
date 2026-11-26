@@ -445,7 +445,16 @@ foreach ($x in $todo) {
             # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
             # script the game's own with "@<ms> LSTICK" lines added (runtime/input.c). One reach on a long period, so a
             # repeat put does not undo the walk: research enemy R75 point 6, the lead's 2026-11-25)
-            if ($bh.Count -ge 10 -and $bh[9]) {
+            # (a tenth field "swap:<near m>:<far m>:<period s>": the Links trade which is nearer each period, A near while B
+            # is far and then the other way, so the sync's nearer-game hand-over fires with both worlds running: every
+            # hand-over in e1b and p4 was on a paused offer, the lead, 2026-11-25)
+            if ($bh.Count -ge 10 -and $bh[9] -match '^swap:([\d.]+):([\d.]+):([\d.]+)$') {
+                $sn = $Matches[1]; $sf = $Matches[2]; $sp = [int]([double]$Matches[3] * 1000)
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
+            }
+            elseif ($bh.Count -ge 10 -and $bh[9]) {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
                 $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
