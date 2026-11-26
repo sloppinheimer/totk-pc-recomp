@@ -5591,16 +5591,42 @@ def steps_judged(args, EA, EB, ser, names, fail):
             paused = lambda t: any(a - TOUR_PRE_S <= t <= b + TOUR_LAG_S for a, b in pauses[o])
             # (what its owner made less than TOUR_LAG_S before the copy game's last frame row, rec_end: the copy makes it
             # after the record stops. Not judged, the step with it, unless something before it is missing)
-            ended = lambda t: rec_end[o] is not None and t > rec_end[o] - TOUR_LAG_S
-            cut_t = [e['t'] for e in own_ev if not paused(e['t']) and ended(e['t'])]
-            own = sorted({e['key'] for e in own_ev if not paused(e['t']) and not ended(e['t'])})
-            in_pause = sorted({e['key'] for e in own_ev if paused(e['t'])} - set(own))
-            if in_pause and not own and not cut_t:
-                print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]} paused while its owner made {in_pause[:8]})")
-                unj += 1
-                continue
+            # (and the same for the copy game's rows of this enemy alone: they stop when it leaves that game's 40 m frame
+            # line (runtime/coop_check.c, "f"), and a part its owner made less than TOUR_LAG_S before is made after the
+            # rows stop. A stop is a row followed by none for over TOUR_LAG_S. The lead's Bokoblin_Guard_Junior items,
+            # 2026-11-26: beh-night-bokoblin-one-hand-chase step 72, the owner B's 2a396ed0 begun at 149261.769, A's rows of
+            # its copy stopping at 149261.748 for 4.4 s, the enemy 46 m from A's Link; -swap-nearer step 238, B's 1979ee35
+            # at 149447.777, A's rows stopping at 149447.838)
+            ct = [r[0] for r in rows]
+            stops = [ct[q] for q in range(len(ct)) if q + 1 == len(ct) or ct[q + 1] - ct[q] > TOUR_LAG_S]
+            def stop_after(t):   # (the copy game's rows of it stopping under TOUR_LAG_S after t: that stop, else None)
+                return next((x for x in stops if t - 0.05 <= x < t + TOUR_LAG_S), None)
+            ended_rec = lambda t: rec_end[o] is not None and t > rec_end[o] - TOUR_LAG_S
+            # (a part cut by a stop of the rows alone, not the record's end, is cut only if the copy did not show it: a part
+            # it showed before its rows stopped is shown. The record's end cuts as 8814ba344 did)
+            stopped = lambda t: stop_after(t) is not None
+            ended = lambda t: ended_rec(t) or stopped(t)
+            # (a key its owner made only while the copy's game had no frame row of it within 0.5 s, the enemy beyond 40 m
+            # of that game's Links, is not looked for, as the effects measure's near() leaves it out; one the copy made
+            # anyway is still counted shown. The lead's swap-nearer steps 53 and 55, a 41 s pick in which B's two
+            # Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, neither game writing a row of them, and their
+            # copies' Vo_Dance and v_Search were counted missing)
+            far = lambda t: (lambda j: not ((j < len(ct) and ct[j] - t <= 0.5) or (j > 0 and t - ct[j - 1] <= 0.5)))(bisect.bisect_left(ct, t))
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
+            near_keys = {e['key'] for e in own_ev if not paused(e['t']) and not far(e['t'])}
+            judged_ev = [e for e in own_ev if not paused(e['t']) and (e['key'] in near_keys or e['key'] in cp)]
+            key_cut = lambda e: ended_rec(e['t']) or (stopped(e['t']) and e['key'] not in cp)
+            cut_t = [e['t'] for e in judged_ev if key_cut(e)]
+            own = sorted({e['key'] for e in judged_ev if not key_cut(e)})
+            in_pause = sorted({e['key'] for e in own_ev if paused(e['t'])} - set(own))
+            in_far = sorted({e['key'] for e in own_ev if not paused(e['t'])} - set(own) - {e['key'] for e in judged_ev})
+            if (in_pause or in_far) and not own and not cut_t:
+                print(f"  {label} in {'AB'[g]}: not judged (" + '; '.join(
+                    ([f"game {'AB'[o]} paused while its owner made {in_pause[:8]}"] if in_pause else [])
+                    + ([f"game {'AB'[o]} had it beyond its frame line's 40 m while its owner made {in_far[:8]}"] if in_far else [])) + ')')
+                unj += 1
+                continue
             missing = [k for k in own if k not in cp]
             # (what a player sees of the move: the animation commands its owner started in the step and whether its
             # attack was armed, from the frame rows (series: slot 0's AS command, the armed bits), against the copy's in
@@ -5608,27 +5634,34 @@ def steps_judged(args, EA, EB, ser, names, fail):
             # effect key was judged by nothing before (the tester, 2026-11-26))
             io = next((k for k in ser[g] if k[1:] == s['id']), None)
             arows = [r for r in ser[g].get(io, []) if s['t0'] <= r[0] <= s['t1'] and not paused(r[0])] if io else []
-            orows = [r for r in arows if not ended(r[0])]
+            crows = [r for r in rows if s['t0'] - TOUR_PRE_S <= r[0] <= s['t1'] + TOUR_LAG_S]
+            ccmds = {r[3] for r in crows}
+            c_armed = any(r[5] for r in crows)
+            arm_cut = lambda t: ended_rec(t) or (stopped(t) and not c_armed)
+            orows = [r for r in arows if not arm_cut(r[0])]
             prev = next((r[3] for r in reversed(ser[g].get(io, []) if io else []) if r[0] < s['t0']), None)
             started, last_cmd = [], prev
             for r in arows:   # (in order; one begun at the record's end goes to cut_t)
                 if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started:
-                    if ended(r[0]):
+                    if ended_rec(r[0]) or (stopped(r[0]) and r[3] not in ccmds):
                         cut_t.append(r[0])
                     else:
                         started.append(r[3])
                 last_cmd = r[3]
             own_armed = any(r[5] for r in orows)
-            if any(r[5] for r in arows if ended(r[0])) and not own_armed:
-                cut_t.append(min(r[0] for r in arows if ended(r[0]) and r[5]))   # (armed only at the record's end)
-            crows = [r for r in rows if s['t0'] - TOUR_PRE_S <= r[0] <= s['t1'] + TOUR_LAG_S]
-            ccmds = {r[3] for r in crows}
+            if any(r[5] for r in arows if arm_cut(r[0])) and not own_armed:
+                cut_t.append(min(r[0] for r in arows if arm_cut(r[0]) and r[5]))   # (armed only at the record's end)
             cmd_missing = [c for c in started if c not in ccmds]
             arm_missing = own_armed and not any(r[5] for r in crows)
             if cut_t and not missing and not cmd_missing and not arm_missing:
                 end_cut += 1
                 unj += 1
-                print(f"  {label} in {'AB'[g]}: not judged (the copy's record ended {(rec_end[o] - min(cut_t)) * 1000:.0f} ms after its owner made a part of it, in game {'AB'[o]})")
+                t_cut = min(cut_t)
+                sx = stop_after(t_cut)
+                if sx is not None and not (rec_end[o] is not None and t_cut > rec_end[o] - TOUR_LAG_S):
+                    print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]}'s frame rows of the copy stopped {(sx - t_cut) * 1000:+.0f} ms from its owner's making a part of it: out of that game's frame line)")
+                else:
+                    print(f"  {label} in {'AB'[g]}: not judged (the copy's record ended {(rec_end[o] - t_cut) * 1000:.0f} ms after its owner made a part of it, in game {'AB'[o]})")
                 continue
             if not own and not orows:
                 # (the owner's game wrote no frame row of it in the step, e.g. no Link within CHECK_NEAR: what it
@@ -5654,7 +5687,7 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 shown_steps.add(s['n'])
                 print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({seen})" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}"
-          + (f" ({end_cut} of them as the copy's record ended under {TOUR_LAG_S:g} s after a part of it)" if end_cut else ''))
+          + (f" ({end_cut} of them as the copy's record, or its frame rows of that enemy, ended under {TOUR_LAG_S:g} s after a part of it)" if end_cut else ''))
     print(f"Survey counts: tour visible: {len(vis_steps)} moves visible on the owner, {len(shown_steps - missed_steps)} shown on the copy in every game that ran them;"
           f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged")
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
