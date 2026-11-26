@@ -7008,7 +7008,29 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // 17, and the change flag clear [seen]: a record that runs and never moves on, whatever its verb. The
             // container's Leave and Enter run again and the move control plans anew [read there].
             // TOTK_COOP_EN_TEST_SKIP=j: neither.
-            if (bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
+            // (one more restart, never one fewer: this game's BSA+0x26a8 on a copy is left from when this game last ran
+            // the enemy, so a 1 may be stale. A Flux Construct taken back with it at 1 from an InterruptSmash of its own
+            // here, which its owner had long left, was never restarted and stood in that reaction the whole tour,
+            // build/night-moves/Zonau_BlockMaster_D. When its owner's newest Act action, heard within 2.5 s, is no
+            // interrupt (coop_enemy_fx.c en_fx_owner_act_interrupt), it is restarted all the same; a 0 restarts as before,
+            // whatever the owner says, since a copy seldom sets the byte (act_call asks a told request without its
+            // interrupt bit) and a take-over with none restarted brings back the stall above. TOTK_COOP_EN_TEST_SKIP=I:
+            // the byte alone.)
+            char oan[40] = "";
+            int oin = -2;
+            if (bsa && st6a8 != 0 && !en_test_skip('I')) {
+                int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n);
+                oin = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+            }
+            int stale = oin == 0;
+            {
+                static _Atomic int said_d;
+                if (bsa && st6a8 != 0 && atomic_fetch_add(&said_d, 1) < 60)
+                    rt_log("coop: en: brain: %llx take-over with this game's BSA+0x26a8 at %u: %s (its owner's newest Act action %s)", (unsigned long long)actor, st6a8,
+                           !m->graph_started ? "not restarted, its graph not started" : stale ? "restarted, the byte stale" : oin == 1 ? "not restarted, its owner in an interrupt" :
+                           oin == -2 ? "not restarted (TOTK_COOP_EN_TEST_SKIP=I)" : "not restarted, its owner's word not heard", oan[0] ? oan : "-");
+            }
+            if (bsa && m->graph_started && (st6a8 == 0 || stale) && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
                 coop_guest_call(c, MOD_MAIN_BASE + 0xafb858, bsa + 0x1a88, 0, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0xa12ba4, bsa + 0x1a88, 0, 0, 0);
                 restarted = 1;
