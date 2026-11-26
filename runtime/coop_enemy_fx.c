@@ -859,12 +859,20 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // then, and only forward, at most AS_TAIL_MAX units, never past its owner's. The pass reads a moved frame only if no
 // naming follows in the same pre-calc (a naming sets +0x24 and +0x28 both, above), so the new name is given at the next
 // pre-calc (tail set); its play from its start is then named at 0 and moved, as any late play is. Counted ("old
-// commands' last frames given", "already at their owner's").
+// commands' last frames given", "already at their owner's", "not moved").
+// The move is made only where the two clocks are one clock and a clock unit is a record frame (the lead's review of
+// 919d5c124): the frame last given was given while the copy's current controller was the one its owner's last state of
+// the command had current (its index, cur) and the shown state was of the same play (play_no) as that last state; its
+// shown rate was 1 and its pace and time rate not stated or full; the frame moved to is within the clip, its slot's
+// one active node's length over its speed (en_slot_clip_len, 0 in a cross-fade: no move); and no frame was held back
+// since the last given (a held frame leaves lastf, lastclk and lastu where they were). Else nothing is moved.
 #define AS_TAIL_MAX 8.f
-// (lastf: the frame last given as read, a float; tail: the old name's last frames given this pre-calc, its new name next)
-static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4];
-                uint8_t told[4], pend[4], tail[4]; uint32_t told_at[4], pend_at[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40]; } asp[4096];
-static _Atomic uint32_t n_as_same, n_as_wait, n_as_held, n_as_missed, n_as_missgone, n_as_tail, n_as_tail_at;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
+// (lastf: the frame last given as read, a float; tail: the old name's last frames given this pre-calc, its new name next;
+// lastci, lastocur, lastplay, lastok, lastlen: at the last frame given, the copy's current controller, the shown
+// state's current controller and play, its rate being 1, and the clip's length; held: a frame held back since)
+static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
+                uint8_t told[4], pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4]; uint32_t told_at[4], pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40]; } asp[4096];
+static _Atomic uint32_t n_as_same, n_as_wait, n_as_held, n_as_missed, n_as_missgone, n_as_tail, n_as_tail_at, n_as_tail_no;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 // (the order of a step back and its owner's word, counted: the word first; the copy's step back first and given when
 // the word came; a word that found no step back in ASB_WIN frames; a held step back no word came for)
 static _Atomic uint32_t n_asb_first, n_asb_late, n_asb_unused, n_asb_nowords;
@@ -916,7 +924,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             int r = xl_slot_rec(eu, want);
             if (r < 0) r = xl_slot_rec(su, want);
             asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0, asp[cell].lastu[k] = 0, asp[cell].told[k] = asp[cell].pend[k] = asp[cell].tail[k] = 0, asp[cell].missp[k] = 0;
-            asp[cell].lastclk[k] = -1.f, asp[cell].lastf[k] = 0;
+            asp[cell].lastclk[k] = -1.f, asp[cell].lastf[k] = 0, asp[cell].lastlen[k] = 0, asp[cell].lastok[k] = 0, asp[cell].held[k] = 0;
         }
     }
     // (slots slots_apply played: their frames are the old clips' until the animation updates, as_stale above)
@@ -940,14 +948,22 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     }
     // (the commands its shown slots last left and their owner's last clocks, read as one with the show: "A command's last
     // frames" above)
-    uint32_t ecmd[4] = {0}, efr[4] = {0};
+    // (and the shown slots' current controller, play and rate, kept at each frame given)
+    uint32_t ecmd[4] = {0}, efr[4] = {0}, eplay[4] = {0}, splay[4] = {0};
     float ec[4] = {-1.f, -1.f, -1.f, -1.f};
+    uint8_t ecur[4] = {0xff, 0xff, 0xff, 0xff}, scur[4] = {0xff, 0xff, 0xff, 0xff}, sok[4] = {0};
     for (int tries = 0; tries < 4; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
         memcpy(ecmd, m->show_endcmd, sizeof ecmd), memcpy(efr, m->show_endfr, sizeof efr), memcpy(ec, m->show_endc, sizeof ec);
+        memcpy(eplay, m->show_endplay, sizeof eplay), memcpy(ecur, m->show_endcur, sizeof ecur);
+        for (int k = 0; k < 4; k++) {
+            const EnSlot *o = &m->show_slot[k];
+            scur[k] = k < m->show_nslot ? o->cur : 0xff, splay[k] = o->play_no;
+            sok[k] = k < m->show_nslot && fabsf(o->rate - 1.f) < 1e-3f && (!o->pace || o->pace == 255) && (!o->trate || o->trate == 255);
+        }
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
-        memset(ecmd, 0, sizeof ecmd);
+        memset(ecmd, 0, sizeof ecmd), memset(sok, 0, sizeof sok);
     }
     int made = 0;
     for (int k = 0; k < 4 && k < nsl; k++) {
@@ -978,18 +994,23 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         if (strcmp(nt, asp[cell].last[k])) {
             {   // (the old name's last frames first, up to its owner's: "A command's last frames")
                 uint32_t en_cmd_hash(const char *s);   // coop_enemy_copy.c
-                float d = asp[cell].last[k][0] && ecmd[k] && ec[k] >= 0 && asp[cell].lastclk[k] >= 0 && fno - efr[k] < 30 && en_cmd_hash(asp[cell].last[k]) == ecmd[k]
-                          ? ec[k] - asp[cell].lastclk[k] : 0.f;
-                int32_t to = (int32_t)(asp[cell].lastf[k] + d + 1e-3f);
+                int mine = asp[cell].last[k][0] && ecmd[k] && ec[k] >= 0 && asp[cell].lastclk[k] >= 0 && fno - efr[k] < 30 && en_cmd_hash(asp[cell].last[k]) == ecmd[k];
+                // (one clock, a unit a frame: the same controller and play at the last frame given, rate 1, no hold since)
+                int same = mine && ecur[k] < 8 && asp[cell].lastci[k] == ecur[k] && asp[cell].lastocur[k] == ecur[k] && asp[cell].lastplay[k] == eplay[k] && asp[cell].lastok[k] && !asp[cell].held[k];
+                float d = same ? ec[k] - asp[cell].lastclk[k] : 0.f, to_f = asp[cell].lastf[k] + d + 1e-3f, len = asp[cell].lastlen[k];
+                if (len > 0 && to_f >= len) to_f = len - 1e-3f;   // (within the clip: a frame its owner wrapped past is not given)
+                int32_t to = (int32_t)to_f;
                 uint8_t yield = 0;
-                if (guard && !asp[cell].tail[k] && d > 0 && d <= AS_TAIL_MAX && to > asp[cell].lastu[k] && xl_frame_ok(actor, xl, r, asp[cell].lastu[k], &yield, "AS")) {
+                if (guard && !asp[cell].tail[k] && same && len > 0 && d > 0 && d <= AS_TAIL_MAX && to > asp[cell].lastu[k] && xl_frame_ok(actor, xl, r, asp[cell].lastu[k], &yield, "AS")) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)to, (uint64_t)(uint32_t)r, 0);
                     asp[cell].lastu[k] = to, asp[cell].lastf[k] = (float)to, asp[cell].tail[k] = 1;
                     atomic_fetch_add_explicit(&n_as_tail, 1, memory_order_relaxed);
+                    m->show_endcmd[k] = 0;   // (used)
                     made = 1;
                     continue;
                 }
-                if (!asp[cell].tail[k] && d <= 0 && ecmd[k] && asp[cell].last[k][0]) atomic_fetch_add_explicit(&n_as_tail_at, 1, memory_order_relaxed);
+                if (!asp[cell].tail[k] && mine) atomic_fetch_add_explicit(same && len > 0 && d <= 0 ? &n_as_tail_at : &n_as_tail_no, 1, memory_order_relaxed);
+                if (mine) m->show_endcmd[k] = 0;   // (used: one name change takes it once)
                 asp[cell].tail[k] = 0;
             }
             // (a play from its start, given a frame or more late (the wait above; a play retried 12 frames on): named at
@@ -1030,6 +1051,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             int wrap = ctx && ctx == asp[cell].lastctx[k] && clk >= asp[cell].lastclk[k];
             if (back && guard && !wrap && !owners) {   // (held at the last frame given until the clip passes it)
                 atomic_fetch_add_explicit(&n_as_held, 1, memory_order_relaxed);
+                asp[cell].held[k] = 1;   // (its last frame given is from before the hold: no command's last frames after it)
                 if (!asp[cell].pend[k]) asp[cell].pend[k] = 1, asp[cell].pend_u[k] = (int32_t)u, asp[cell].pend_at[k] = fno;   // (kept for its owner's word)
                 asp[cell].lastp[k] = name;
                 continue;
@@ -1046,6 +1068,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)asp[cell].pend_u[k], (uint64_t)(uint32_t)r, 0);
                 asp[cell].told[k]--, asp[cell].pend[k] = 0;
                 atomic_fetch_add_explicit(&n_asb_late, 1, memory_order_relaxed);
+                asp[cell].held[k] = 1;   // (a frame given back from a hold: its clock is not the frame's, so no last frames after it)
                 asp[cell].lastu[k] = asp[cell].pend_u[k], asp[cell].lastf[k] = (float)asp[cell].pend_u[k], asp[cell].lastctx[k] = ctx, asp[cell].lastclk[k] = clk, asp[cell].lastp[k] = name;
                 made = 1;
                 continue;
@@ -1053,6 +1076,8 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
+        asp[cell].lastci[k] = ci, asp[cell].lastocur[k] = scur[k], asp[cell].lastplay[k] = splay[k], asp[cell].lastok[k] = sok[k], asp[cell].held[k] = 0;
+        { float en_slot_clip_len(uint64_t actor, int slot); asp[cell].lastlen[k] = guard ? en_slot_clip_len(actor, k) : 0; }   // coop_enemy_copy.c
         asp[cell].lastu[k] = (int32_t)u, asp[cell].lastf[k] = fr > 0 ? fr : 0, asp[cell].lastctx[k] = ctx, asp[cell].lastclk[k] = clk;   // (not while held: the wrap test reads the controller's clock against the frame given last)
         asp[cell].lastp[k] = name;
         made = 1;
@@ -1883,10 +1908,10 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0x3fff) == 0)
         rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u; its owner's step backs (ENM_ASBACK) taken %u: the word before the copy's own %u, after it and given then %u, no step back of its own in %d frames %u, a held step back no word came for %u; "
-               "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u, run unwatched as the records were being given %u, records moved during it (not written) %u; records held by the bridge's watch: skipped %u (on the watch's own thread %u); commands given that had left their slot while it waited %u, dropped as their name no longer read as kept %u; old commands' last frames given up to their owner's %u, already at their owner's %u",
+               "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u, run unwatched as the records were being given %u, records moved during it (not written) %u; records held by the bridge's watch: skipped %u (on the watch's own thread %u); commands given that had left their slot while it waited %u, dropped as their name no longer read as kept %u; old commands' last frames given up to their owner's %u, already at their owner's %u, not moved (another controller or play, a rate not 1, a hold, no single clip, or past the cap) %u",
                k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held),
                atomic_load(&n_asb_used), atomic_load(&n_asb_first), atomic_load(&n_asb_late), ASB_WIN, atomic_load(&n_asb_unused), atomic_load(&n_asb_nowords),
-               atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named), atomic_load(&n_asbr_busy), atomic_load(&n_asbr_moved), atomic_load(&n_as_brheld), atomic_load(&n_as_brself), atomic_load(&n_as_missed), atomic_load(&n_as_missgone), atomic_load(&n_as_tail), atomic_load(&n_as_tail_at));
+               atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named), atomic_load(&n_asbr_busy), atomic_load(&n_asbr_moved), atomic_load(&n_as_brheld), atomic_load(&n_as_brself), atomic_load(&n_as_missed), atomic_load(&n_as_missgone), atomic_load(&n_as_tail), atomic_load(&n_as_tail_at), atomic_load(&n_as_tail_no));
 }
 // ---- A copy's own AS bridge (main+0x253cb0; survey's build/moves-r3, Bokoblin_D and Bokoblin_Archer) ----
 // The XLink component's update main+0x2526e4 runs on copies too: its RagdollReaction part, refused on copies

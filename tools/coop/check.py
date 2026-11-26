@@ -4817,6 +4817,7 @@ TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) sta
 TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of (?:\d+|open) \((.*?)\) ends: (.*)$')
 CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
 OWN_LOST = re.compile(r'coop: en: own: .*?([0-9a-f]{16})/\d+ epoch \d+ another game\'s now')   # (this game's enemy given up to another: coop_enemy.c)
+OWN_AT = re.compile(r'\) at (\d+)\s*$')   # (the own line's time, coop_sess_frame_ns, since the lead's review of e355a4656)
 TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step with no end line: the older tour put a step every 5 s)
 
 
@@ -4836,8 +4837,11 @@ def tour_steps(lines):
             actor_id.setdefault(m.group(2), m.group(1))
             continue
         m = OWN_LOST.search(l)
-        if m and last is not None:
-            lost.setdefault(m.group(1), []).append(last)
+        if m:   # (its own time, on the "pos:" lines' clock, from coop_enemy.c en_log_own; an older line takes the stamp)
+            at = OWN_AT.search(l)
+            t = int(at.group(1)) / 1e9 if at else last
+            if t is not None:
+                lost.setdefault(m.group(1), []).append(t)
             continue
         if 'test: moves:' not in l:
             continue

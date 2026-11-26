@@ -274,6 +274,24 @@ static float node_wrap(float t, float len, int loops) {
     if (loops) { t = fmodf(t, len); return t < 0 ? t + len : t; }
     return t < 0 ? 0 : t > len ? len : t;
 }
+// (a copy's slot's clip length in clock units, its one active node's length over its speed (nodes_shift's fields: +0xc
+// the speed, +0x14 the length); 0 when the slot has no active node or more than one, a cross-fade's: coop_enemy_fx.c
+// copy_as_make, "A command's last frames")
+float en_slot_clip_len(uint64_t actor, int slot) {
+    uint64_t g = anim_g(actor), arr = 0;
+    uint32_t n = node_list(g, &arr);
+    float len = 0;
+    int found = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        int sl = -1, def = -1;
+        uint64_t nd = node_rec(g, coop_rd_ptr(arr + 8ull * k), &sl, &def);
+        if (!nd || sl != slot) continue;
+        float sp = 0, l = 0;
+        if (++found > 1 || !coop_rd(nd + 0xc, &sp, 4) || !coop_rd(nd + 0x14, &l, 4) || !(sp > 0) || !(l > 0)) return 0;
+        len = l / sp;
+    }
+    return found == 1 && isfinite(len) ? len : 0;
+}
 static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' active nodes, slot 0's first, and slot 0's fade
     uint64_t arr = 0;
     uint32_t n = node_list(g, &arr);
@@ -8203,8 +8221,9 @@ void en_copy_phase0(Cpu *c) {
                     const EnState *s = &e->st[(e->snap_w - 1 - j) % EN_SNAP_N];
                     if (s->s.ns < sl->s.ns && k < s->nslot && s->sl[k].cmd == m->show_slot[k].cmd && s->sl[k].cur < EN_CTRL_N) pv = s;
                 }
-                m->show_endcmd[k] = m->show_slot[k].cmd, m->show_endfr[k] = coop_sess_frame_no();
+                m->show_endcmd[k] = pv ? m->show_slot[k].cmd : 0, m->show_endfr[k] = coop_sess_frame_no();
                 m->show_endc[k] = pv ? pv->sl[k].c[pv->sl[k].cur].clock : -1.f;
+                m->show_endcur[k] = pv ? pv->sl[k].cur : 0xff, m->show_endplay[k] = pv ? pv->sl[k].play_no : 0;
             }
             m->show_slot[k] = sl->sl[k];
             m->show_ndc[k] = sl->sl[k].cur < EN_CTRL_N ? sl->sl[k].c[sl->sl[k].cur].clock : 0;   // (the clock its nodes were read with, before it is moved on to T)
