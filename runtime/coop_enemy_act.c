@@ -2388,7 +2388,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, vb1_ns, own_ns; int ix, bv, verb, verb1, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
@@ -2401,7 +2401,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].verb1 = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
@@ -2675,19 +2675,24 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
     }
-    {   // (slot 0's verb while its action is started: which move of the picked container plays, and how long)
-        uint64_t sl = coop_rd_ptr(bsa + 0x1f0);
+    // (slot 0's verb while its action is started: which move of the picked container plays, and how long; and slot 1's,
+    // the sub-action slot a Lynel's bow plays on (Lynel.sub.action.root: BasicAttack 129, RangedAttack 138,
+    // RangedLargeAttack 139, DrawnBow 205 in its move list), which no row could see, build/beh-lynel-one-hand2)
+    for (int s = 0; s < 2; s++) {
+        int *cur = s ? &w[k].verb1 : &w[k].verb;
+        uint64_t *since = s ? &w[k].vb1_ns : &w[k].vb_ns;
+        uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * (uint64_t)s);
         uint32_t v = 0, f = 0;
         int vb = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && (f & 1) ? (int)v : -1;
-        if (vb != w[k].verb) {
-            if (w[k].verb >= 0)
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d ran %.2f s", t, nm, (unsigned long long)actor, w[k].verb, (now - w[k].vb_ns) / 1e9);
+        if (vb != *cur) {
+            if (*cur >= 0)
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d ran %.2f s", t, nm, (unsigned long long)actor, s, *cur, (now - *since) / 1e9);
             if (vb >= 0) {
                 char hs[64];
                 beh_height(actor, hs, sizeof hs);
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started%s", t, nm, (unsigned long long)actor, vb, hs);
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d started%s", t, nm, (unsigned long long)actor, s, vb, hs);
             }
-            w[k].verb = vb, w[k].vb_ns = now;
+            *cur = vb, *since = now;
         }
     }
 }

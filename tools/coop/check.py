@@ -5567,6 +5567,7 @@ TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step
 def tour_steps(lines):
     """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
     last, steps, cur, actor_id, ons, what, of0, lost = None, [], {}, {}, [], '?', False, {}
+    nst = 0   # (step starts so far: each address's ids are kept against it)
     for l in lines:
         m = POS_OWN.search(l)
         if m:
@@ -5577,7 +5578,11 @@ def tour_steps(lines):
             ons.append(last)
         m = CLIP_ACTOR.search(l)
         if m:
-            actor_id.setdefault(m.group(2), m.group(1))
+            # (an actor's address is used again after it is deleted: A's 15f83e758 was an Animal_Insect_T, sync id 1e6aba71,
+            # then the toured Bokoblin_Guard_Middle, 623dee94, and its 22 steps were judged against the insect's copy, "game B
+            # showed no copy of it then", build/night-moves/Bokoblin_Archer. So each address keeps its ids in the log's order
+            # and a step takes the one said last before it, else the first after it)
+            actor_id.setdefault(m.group(2), []).append((nst, m.group(1)))
             continue
         m = OWN_LOST.search(l)
         if m:   # (its own time, on the "pos:" lines' clock, from coop_enemy.c en_log_own; an older line takes the stamp)
@@ -5593,7 +5598,8 @@ def tour_steps(lines):
             what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) in ('0', 'open')
         m = TOUR_STARTED.search(l)
         if m and last is not None:
-            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}
+            nst += 1
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0, 'k': nst}
             cur.setdefault(s['n'], []).append(s)
             steps.append(s)
             continue
@@ -5605,7 +5611,9 @@ def tour_steps(lines):
                 if not m.group(3).startswith('performed'):
                     steps.remove(s)
     for s in steps:
-        s['id'] = actor_id.get(s['actor'])
+        ids = actor_id.get(s['actor'], [])
+        before = [x for k, x in ids if k < s['k']]
+        s['id'] = before[-1] if before else (ids[0][1] if ids else None)
         if s['t1'] is None or s['t1'] < s['t0']:
             # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
             # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
@@ -5720,7 +5728,7 @@ def steps_judged(args, EA, EB, ser, names, fail):
         say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}" for _, f, z in sorted(L)) or 'none') + f" in {gm}"
         return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if len(own) == 2 and len(cop) == 2 else ' (a pair not complete)')
     shown_n = miss_n = unj = visible_n = vis_none = end_cut = 0
-    vis_steps, shown_steps, missed_steps = set(), set(), set()
+    vis_steps, shown_steps, missed_steps, reach_out = set(), set(), set(), set()
     TOUR_VIS['ran'] = True
     # (each game's last frame row, of any enemy: a key, animation or armed attack its owner made less than TOUR_LAG_S
     # before the copy's game stopped recording makes the step not judged, counted apart: the copy, about 0.1 s behind,
@@ -5740,7 +5748,18 @@ def steps_judged(args, EA, EB, ser, names, fail):
             i = next((k for k in ser[o] if k[1:] == s['id']), None)
             rows = ser[o].get(i, []) if i else []
             if not any(s['t0'] <= r[0] <= s['t1'] + TOUR_LAG_S for r in rows):
-                print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
+                # (neither game wrote a frame row of it in the step: it stood beyond CHECK_NEAR, 40 m, of every Link in both,
+                # so no player saw the move. Counted apart and left out of the visible share's steps, not a move held with
+                # nothing to see: build/night-moves/Giant's Hinox climbed 20 to 48 m up a hill 56 to 112 m off, where no Link
+                # had stood, so no leash put found a recorded floor near it (coop_notices.c strike_test) for 5 steps)
+                io0 = next((k for k in ser[g] if k[1:] == s['id']), None)
+                if any(e is not None and s['t0'] > e for e in rec_end):   # (after a game's judged record ended: a fall's cut, step6_run.ps1)
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (after the judged record's end in game {'AB'[0 if rec_end[0] is not None and s['t0'] > rec_end[0] else 1]})")
+                elif not any(s['t0'] <= r[0] <= s['t1'] for r in (ser[g].get(io0, []) if io0 else [])):
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (out of reach: neither game recorded it within 40 m of a Link in the step)")
+                    reach_out.add(s['n'])
+                else:
+                    print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
                 unj += 1
                 continue
             own_ev = [e for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
@@ -5814,7 +5833,8 @@ def steps_judged(args, EA, EB, ser, names, fail):
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}"
           + (f" ({end_cut} of them as the copy's record ended under {TOUR_LAG_S:g} s after a part of it)" if end_cut else ''))
     print(f"Survey counts: tour visible: {len(vis_steps)} moves visible on the owner, {len(shown_steps - missed_steps)} shown on the copy in every game that ran them;"
-          f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged")
+          f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged"
+          + (f"; out of reach: {len(reach_out - vis_steps)} steps ({','.join(str(n) for n in sorted(reach_out - vis_steps))})" if reach_out - vis_steps else ''))
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 

@@ -25,8 +25,8 @@ OWN_NAME = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/')
 POS = re.compile(r'coop: en: pos: (\d+) ([0-9a-f]{16}) \S+ (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) ')
 PICK_H = re.compile(r'the nearest Link ([\d.]+) m across, h ([+-][\d.]+) m')
 PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (-?\d+)\)')   # (-1: its graph already gone, not read)
-VERB_ON = re.compile(r'slot 0 verb (\d+) started')
-VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
+VERB_ON = re.compile(r'slot ([01]) verb (\d+) started')   # (slot 1's as 1000 + its verb: a Lynel's bow plays on slot 1, row key v1:<N>)
+VERB_RAN = re.compile(r'slot ([01]) verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
 ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
@@ -138,13 +138,13 @@ def read_game(path):
             x = VERB_RAN.search(rest)
             if x:
                 for v in reversed(a['verbs']):
-                    if v[1] is None and v[2] == int(x.group(1)):
+                    if v[1] is None and v[2] == 1000 * int(x.group(1)) + int(x.group(2)):
                         v[1] = t
                         break
                 continue
             x = VERB_ON.search(rest)
             if x:
-                a['verbs'].append([t, None, int(x.group(1))])
+                a['verbs'].append([t, None, 1000 * int(x.group(1)) + int(x.group(2))])
                 y = PICK_H.search(rest)
                 if y:   # (the same height at a verb's start: the attacks are verb rows)
                     a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
@@ -793,6 +793,45 @@ def main():
                 nf = sum(1 for d in done if d[5] != 'yes')
                 print(f"  {r['label']}: performed {say}; on the copy: yes (its battle target named that player in all {len(done)}, its facing followed in {len(done) - nf}{'; facing not judged in %d: its owner never faced it' % nf if nf else ''})")
             continue
+        if k.startswith('noticed:'):   # ("noticed:<m>": the toured enemy first noticed a Link beyond <m> across)
+            # (a Lynel draws its bow, not its weapon, when its first target is more than 35 m off across (ToArms [2]
+            # LynelFarDrawnBow, research enemy/behaviours-data/Enemy_Lynel_Middle.bsa.txt); a run where it never noticed a
+            # Link that far is a setup gap, not a sync miss, the lead, 2026-11-26. The first frame, in the game running it,
+            # whose "tg" names a player in its battle target (slot 0) or its noticed one (slot 6); the across distance from
+            # its own frame to that Link's own place)
+            far_m = float(k.split(':')[1])
+            tid = next((a['id'] for _, _, a in owners if a.get('id')), None)
+            tgs = near_targets(run, tid) if tid else [[], []]
+            links, pose = near_frames(run, tid) if tid else ({1: [], 2: []}, [[], []])
+            if not (tgs[0] or tgs[1]):
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (the record has no target lines, \"tg\" in its frames: made by an exe before them)")
+                continue
+            hit = None
+            for gi, _, a in owners:
+                for t, t0s, t6 in tgs[gi]:
+                    who = t0s if t0s in (1, 2) else t6 if t6 in (1, 2) else 0
+                    if who and own_at(a, t) and (hit is None or t < hit[0]):
+                        hit = (t, gi, who)
+                        break
+            if hit is None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven: not noticed beyond {far_m:.0f} m (it named no Link as its target or noticed one in the run)")
+                continue
+            t, gi, who = hit
+            p, L = near_at(pose[gi], t, 0.5), near_at(links[who], t, 0.5)
+            d = math.hypot(L[1] - p[1], L[3] - p[3]) if p and L else None
+            if d is None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, no place of it or that Link then)")
+            elif d < far_m:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven: not noticed beyond {far_m:.0f} m (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, {d:.1f} m across)")
+            else:
+                n['performed'] += 1
+                n['na'] += 1
+                print(f"  {r['label']}: performed (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, {d:.1f} m across); on the copy: not applicable (the owner's choice)")
+            continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
         tgt_slot = int(k[3:]) if k.startswith('tgt') else -1
         if k.startswith('@'):   # (a partner's row, "@<prefix>:as<command>": its own AS command played 0.2 s or more)
@@ -826,7 +865,7 @@ def main():
                     if seq == s and bv == v and (dur >= PERF_S or sts == 2):
                         wins.append((gi, t0, t1 if t1 is not None else last_t, a))
             elif k.startswith('v'):
-                vb = int(k[1:])
+                vb = 1000 + int(k[3:]) if k.startswith('v1:') else int(k[1:])
                 for t0, t1, v in a['verbs']:
                     dur = (t1 if t1 is not None else last_t) - t0
                     if v == vb and dur >= PERF_S:

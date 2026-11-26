@@ -60,6 +60,8 @@ def main():
                 continue
             if de < tp.CLEAR + 1.0 or de > NEAR_M or tp.floor_at(fl, put) is None or not tp.floor_ok(put, tp.floor_at(fl, put)):
                 continue
+            if tp.drop_near(fl, put):   # (no cliff within the pre-check's drop rule: a pushed Link falls, build/night-moves/Horablin)
+                continue
             cand.append(put)
         best = None
         for i, a in enumerate(cand):
