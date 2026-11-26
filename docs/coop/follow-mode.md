@@ -73,6 +73,12 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-on2 | on | 0.14 / 0.31 / 0.33 m (56 corrections in the walk, none long) | 0.01 / 2.9 / 3.7 degrees | PASS |
 | follow-on4 | on, turns capped at 180 degrees a second; the walk at world 10 to 22 s | 0.13 / 0.30 / 0.34 m (40 corrections) | 0.03 / 2.9 / 3.7 degrees; the follow turned the camera at most 96 degrees a second | PASS |
 | follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
+| follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
+
+follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
+above; it fell with A's 16.6 m and landed 0.03 m from it at the same height (1565.4), and the long put counted as done
+0.8 s after it, with no second put. The judged window (A's world 14 to 24 s) was never reached, so it is no proof yet:
+the next -Travel run needs a travel place on the ground, taken from a recorded Link stand.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
