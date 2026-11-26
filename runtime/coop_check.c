@@ -501,9 +501,10 @@ static int loop_key(const char *key) {
     size_t n = strlen(key);
     return strstr(key, "Track") || (n >= 4 && !strcmp(key + n - 4, "Loop"));
 }
+__thread int coop_check_emit_redo;   // (set as this hook runs the emit: coop_spawn.c's entry of it takes it and runs no hook,
+                                     // so the hooks before this one, which returned 0, run once per emit, not again inside it)
 int coop_check_emit_made(Cpu *c) {
-    static __thread int inside;
-    if (inside || !atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return 0;
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return 0;
     int what = 1;
     uint64_t user = c->x[0], a = user_actor(user, 1);
     if (!a) a = user_actor(user, 2), what = 2;
@@ -526,9 +527,9 @@ int coop_check_emit_made(Cpu *c) {
         uint64_t hp = c->x[2];
         int32_t n0 = 0, n1 = 0;
         coop_rd(user + 0x38, &n0, 4);
-        inside = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
+        coop_check_emit_redo = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
         rt_dispatch(c);
-        inside = 0, ran = 1;
+        coop_check_emit_redo = 0, ran = 1;
         uint8_t h[8];
         int16_t ix = -1;
         if (hp > 0x10000 && coop_rd(hp, h, 8) && (memcpy(&ix, h + 2, 2), ix >= 0)) memcpy(&gen, h + 4, 4);
