@@ -1643,14 +1643,28 @@ int en_actpart_hook(Cpu *c) {
     }
     if (!actxl_on() || en_test_skip('Q')) return 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    // (the part's slots past the first, base +0x20 plus 1 to +0x21 less 1, are named or moved only on a user whose slot
+    // mask (+0x34 the effect user's, +0x38 the sound user's) has that slot's bit [read: main+0x253998]. A group of two
+    // whose second slot no user has names nothing more than ACTXL carries, and run, its first slot wrote the copy's own
+    // idle AI frame over the carried one every frame: the Bokoblins' Act parts have two slots, every one of their copies'
+    // carried Act frames was left to that writer in beh-p4-unarmed-bokoblin (19 of B's 20 "left to the game's own
+    // writer" lines, Guard Juniors), and a trigger past frame 0, a thrown Bokoblin's Vo_SmallDamage on
+    // Act/InterruptThrownToOnGround at frame 11, waited on that idle frame. So it is refused there too)
     uint8_t nslots = 0;
-    if (!coop_rd(c->x[0] + 0x21, &nslots, 1) || nslots != 1) {   // (more Act slots than ACTXL carries: run, above)
+    int8_t base = 0;
+    uint32_t mk34 = 0, mk38 = 0, more = 0;
+    int rd = coop_rd(c->x[0] + 0x21, &nslots, 1) && coop_rd(c->x[0] + 0x20, &base, 1) && coop_rd(c->x[0] + 0x34, &mk34, 4) && coop_rd(c->x[0] + 0x38, &mk38, 4);
+    for (int i = 1; rd && i < nslots; i++) {
+        int s = base + i;
+        if (s >= 0 && s < 32 && ((mk34 | mk38) >> s & 1)) more++;
+    }
+    if (!rd || !nslots || more) {   // (another Act slot a user has, which ACTXL does not carry: run, above)
         uint32_t k = atomic_fetch_add_explicit(&n_actpart_many, 1, memory_order_relaxed);
-        if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its Act part has %u slots: run, its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, nslots, k + 1); }
+        if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its Act part has %u slots, %u past the first on a user: run, its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, nslots, more, k + 1); }
         return 0;
     }
     uint32_t k = atomic_fetch_add_explicit(&n_actpart_own, 1, memory_order_relaxed);
-    if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its own naming of the Act slot refused, its owner's carried (%u so far; %u of parts with more slots run)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, atomic_load(&n_actpart_many)); }
+    if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its own naming of the Act slot refused, its owner's carried (its part's slots %u; %u so far; %u of parts with more slots on a user run)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, nslots, k + 1, atomic_load(&n_actpart_many)); }
     return 1;
 }
 static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-calc; cell 0-based)

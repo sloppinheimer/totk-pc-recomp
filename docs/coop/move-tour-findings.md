@@ -206,7 +206,13 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   copy_as_make): the first new name a waiting slot held is given at 0 before the one it holds then.
 - **Vo_SmallDamage at a throw's landing** (three times): 0.385 s into the landing clip, from the trigger pass; read as
   Act/InterruptThrownToOnGround at frame 11 (11 frames at 30 a second), which the Act carry (ENM_ACTXL) gives the copy.
-  Why the copy's did not fire is not read: the copies' Act lines are capped before those throws. Open.
+  **Read and fixed (2026-11-25):** the copy's own XLink Act part (main+0x253998) wrote its idle AI action's frame over
+  the carried one every frame. en_actpart_hook refused it only for a group of one slot, and the Bokoblins' have two
+  ("its Act part has 2 slots: run"), so every carried Act frame of their copies was left to that writer (19 of B's 20
+  "left to the game's own writer" lines in the record, Guard Juniors). A trigger at frame 0 still fired at the naming,
+  but one at frame 11 waited on the copy's idle frame. The part names a slot past the first only on a user whose slot
+  mask (+0x34, +0x38) has its bit, so a group whose other slots no user has is now refused as a one-slot group is.
+  Not read: the Moriblin's six such lines in game A, whose one-slot part is refused (another writer).
 - AttackNoWeapon in NoWeaponAttack: in a pause, as above.
 
 ## Not judged, and why
