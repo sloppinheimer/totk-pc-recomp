@@ -177,6 +177,7 @@ static PlatMutex pub_lock = PLAT_MUTEX_INIT;
 static struct { int n, ids[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
 // ("Another map") counts: changes of a player between this game's map and another, its reports while in another, and
 // the ticks it was left out of the published places (every rule that measures a player's distance reads those)
+static _Atomic uint32_t n_warps;   // stand-in reports taken as a warp (shown there at once, not blended to)
 static _Atomic uint32_t n_away_changes, n_away_reports, n_away_left_out, n_map_both_unknown;   // (both_unknown: reports of a player in a shrine not known while this game's is not known either, taken as one map)
 static void players_publish(void) {
     int n = 0;
@@ -1447,9 +1448,9 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         if (e > s->jit_max) s->jit_max = e;
         if (s->jit_n >= 60) {
             rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms; at its owner's T %u between "
-                   "two reports, %u past the newest, %u before the oldest; %u on the world clock) at %.1f s", (int)(s - slots),
+                   "two reports, %u past the newest, %u before the oldest; %u on the world clock; %u warps in all) at %.1f s", (int)(s - slots),
                    s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, puppet_delay_ms(), s->br[0], s->br[1], s->br[2], s->br[3],
-                   frame_step_world_us() / 1e6);
+                   atomic_load(&n_warps), frame_step_world_us() / 1e6);
             s->jit_sum = s->jit_max = 0, s->jit_n = 0, memset(s->br, 0, sizeof s->br);
         }
     }
@@ -8444,13 +8445,21 @@ void coop_players_tick(Cpu *c) {
             if (st.frame_ns && s->f_last_ns && st.frame_ns > s->f_last_ns) dt = (double)(st.frame_ns - s->f_last_ns) / 1e9;
             float d[3] = {st.pos[0] - s->want_pos[0], st.pos[1] - s->want_pos[1], st.pos[2] - s->want_pos[2]};
             float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && d2 < 100 ? (float)(d[k] / dt) : 0;   // 10 m: a warp
+            // A warp: 10 m, or faster than 100 m/s between two reports. The move tour's strike puts (coop_notices.c,
+            // every 4 s before TOTK_COOP_TEST_STRIKE_FAR) moved a Link 2.5 to 40 m in one frame (144 m/s and more), and
+            // with only the 10 m mark its stand-in eased across those under 10 m in two or three frames, 1.2 m and more a frame:
+            // the stand-in stutter of build/beh-live-bow (2.23x and 1.72x; 1.06x and 0.87x with the 0.35 s round each
+            // such step left out) and of the 1.06 to 3.44x spread of the earlier survey runs. An owner's own motion
+            // stayed at or under 60 m/s a frame in the four beh-live records.
+            int warp = d2 >= 100 || (s->have_want && !same_frame && dt > 0.005 && d2 > 1 && d2 > 100.0 * 100.0 * dt * dt);
+            if (warp) atomic_fetch_add(&n_warps, 1);
+            if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && !warp ? (float)(d[k] / dt) : 0;
             s->last_seq = st.seq, s->last_ns = at;
             if (st.frame_ns) s->f_last_ns = st.frame_ns, atomic_store(&s->f_newest, st.frame_ns);
             plat_mutex_lock(&lock);
             unsigned w = s->nhist % 16;
             if (same_frame && s->nhist) w = (s->nhist - 1) % 16, s->nhist--;   // (in the newest's place)
-            if (d2 >= 100) s->nhist = 0, w = 0;   // a warp: no blending across it
+            if (warp) s->nhist = 0, w = 0;   // a warp: no blending across it
             s->hist[w].ns = at, s->hist[w].f_ns = st.frame_ns;
             int64_t lw = frame_step_world_us();
             s->hist[w].w_us = st.world_us >= 0 && lw >= 0 ? st.world_us : -1;
