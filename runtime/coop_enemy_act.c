@@ -2214,6 +2214,93 @@ static void beh_height(uint64_t actor, char *out, size_t n) {
     }
     if (bd < 1e8f) snprintf(out, n, ", the nearest Link %.1f m across, h %+.1f m", bd, bh);
 }
+// ---- A tour step's pictures in both games (the lead, 2026-11-26: the tester's order that the tests be legitimate) ----
+// The survey's pictures were taken on fixed world-time schedules in each game, so they framed different moments and never
+// one attack from both games (survey's beh-moblin-one-hand: A's at 106 s the Moblin by A's Link, B's at 100 s by B's).
+// So each behaviour-tour step that starts an attack in the game that runs the enemy (slot 0's AS command named ...Attack...,
+// or its attack armed in a step not yet pictured: coop_enemy_cnd_armed) takes two pictures in BOTH games, at the attack's
+// start + 0.3 s and + 0.8 s on the PC clock (en_now, one clock for both games on one PC): its owner's game here, the other
+// game at the same PC times from ENM_TESTSHOT. Each is the next picture presented (boot.c rt_mark_shot, 960x540), saved in
+// TOTK_SHOTS_DIR as step<NNN>-by<owner's player id>-in<this game's player id>-<03|08>.png and logged ("coop: test: shot:
+// ..."), which check.py's step line names. So the camera frames the enemy, each game's Link holds ZL (lock-on, which turns
+// the camera to the nearest enemy: the toured one, or its copy) from the attack's start (the other game: from the message)
+// to + 1.0 s, through the input's own path (input.c, ORed in as the scripted input is); the scripted input cannot, as the
+// attack's time is not known when the script is written. Whether the lock took is not read (the player's target is not
+// known in memory: facts/engine.md 12.3): the picture's reticle says. TOTK_COOP_TEST_STEP_SHOTS=<steps>, in both games,
+// with the behaviour tour on: at most that many attack steps pictured by each game as owner (0 or unset: none, nothing
+// sent).
+#define PIC_N 16
+int coop_net_id(void);   // coop_net.h
+static struct { _Atomic int st; uint64_t due_ns; int step, by, plus; } pic[PIC_N];   // (st 0 free, 1 filled, 2 being taken)
+static _Atomic uint64_t zl_from_ns, zl_to_ns;
+static _Atomic int pic_steps;
+static int pics_max(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *s = cfg_get("TOTK_COOP_TEST_STEP_SHOTS"), *b = cfg_get("TOTK_COOP_TEST_BEHAVE");
+        v = s && b && b[0] ? atoi(s) : 0;
+        if (v < 0) v = 0;
+    }
+    return v;
+}
+int coop_test_zl(void) {   // (input.c, the input's own thread)
+    if (!pics_max()) return 0;
+    uint64_t now = en_now(), a = atomic_load_explicit(&zl_from_ns, memory_order_relaxed), b = atomic_load_explicit(&zl_to_ns, memory_order_relaxed);
+    return a && now >= a && now < b;
+}
+typedef struct { uint64_t id; int32_t step, by; uint64_t t0_ns; } MTestShot;
+static void pics_add(int step, int by, uint64_t t0, uint64_t zl_from) {
+    for (int plus = 3; plus <= 8; plus += 5) {
+        int k = 0;
+        for (; k < PIC_N; k++) {
+            int z = 0;
+            if (atomic_compare_exchange_strong(&pic[k].st, &z, 1)) break;
+        }
+        if (k == PIC_N) { rt_log("coop: test: shot: step %d of player %d: no free picture slot for +0.%d s", step, by, plus); continue; }
+        pic[k].due_ns = t0 + (uint64_t)plus * 100000000ull, pic[k].step = step, pic[k].by = by, pic[k].plus = plus;
+        atomic_store(&pic[k].st, 3);   // (ready: 3)
+    }
+    uint64_t to = t0 + 1000000000ull;
+    atomic_store(&zl_to_ns, to), atomic_store(&zl_from_ns, zl_from);   // (a later step's window replaces an earlier one; both start at or before now)
+}
+static void pics_start(int step, uint64_t id, uint64_t t0, const char *nm, const char *why) {
+    int mx = pics_max();
+    if (!mx || step <= 0) return;
+    if (atomic_fetch_add(&pic_steps, 1) >= mx) return;
+    int me = coop_net_id();
+    pics_add(step, me, t0, t0);
+    MTestShot q = {id, step, me, t0};
+    en_send_all(ENM_TESTSHOT, &q, sizeof q);
+    rt_log("coop: test: shot: step %d of player %d (%s %016llx, %s) at t %.3f: pictures at +0.3 and +0.8 s in both games, ZL held to +1.0 s", step, me, nm, (unsigned long long)id, why, t0 / 1e9);
+}
+int en_testshot_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_TESTSHOT) return 0;
+    if (m->len != (int)sizeof(MTestShot) || !pics_max()) return 1;
+    MTestShot q;
+    memcpy(&q, m->d, sizeof q);
+    uint64_t now = en_now();
+    pics_add(q.step, q.by, q.t0_ns, now);
+    rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: pictures at +0.3 and +0.8 s, ZL held to +1.0 s", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
+    return 1;
+}
+static void pics_poll(void) {   // (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it)
+    if (!pics_max()) return;
+    uint64_t now = en_now();
+    for (int k = 0; k < PIC_N; k++) {
+        int r = 3;
+        if (atomic_load_explicit(&pic[k].st, memory_order_acquire) != 3 || now < pic[k].due_ns) continue;
+        if (!atomic_compare_exchange_strong(&pic[k].st, &r, 2)) continue;
+        void rt_mark_shot(const char *path);   // boot.c
+        const char *dir = cfg_get("TOTK_SHOTS_DIR");
+        char path[512];
+        snprintf(path, sizeof path, "%s/step%03d-by%d-in%d-%02d.png", dir && dir[0] ? dir : ".", pic[k].step, pic[k].by, coop_net_id(), pic[k].plus);
+        rt_mark_shot(path);
+        rt_log("coop: test: shot: step %d of player %d, +0.%d s: %s, asked %.0f ms after its time, ZL %s", pic[k].step, pic[k].by, pic[k].plus, path, (now - pic[k].due_ns) / 1e6, coop_test_zl() ? "held" : "not held");
+        atomic_store(&pic[k].st, 0);
+        break;   // (one a pass: rt_mark_shot keeps one at a time)
+    }
+}
+
 static void beh_window(const char *name, uint64_t actor, const char *what, int *n_out) {
     int n = atomic_fetch_add(&beh_step, 1) + 1;
     *n_out = n;
@@ -2284,6 +2371,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (on) rt_log("coop: test: beh: watching %s (nothing asked of them)%s%s", pfx, eqs[0] ? "; the first run here given " : "", eqs);
     }
     if (!on || !actor) return;
+    pics_poll();   // ("A tour step's pictures in both games")
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
     int hit = 0;
@@ -2304,6 +2392,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
         uint64_t cand;   // (the candidate list's last said signature)
         uint64_t held_a, fly_a, fly_ns, fly_said_ns;   // (the Lifter's held actor; after its release, the actor followed for 1 s)
+        uint32_t armd; int pic_step;   // (its armed bits last read; the AS step pictured last: "A tour step's pictures")
     } w[32];
     int k = -1;
     for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
@@ -2311,7 +2400,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
             k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
-            w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
+            w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
             w[i].cand = ~0ull;
@@ -2357,9 +2446,20 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                 beh_window_end(w[k].as_n, wh, ran, 0.2), w[k].as_n = 0;
                 snprintf(wh, sizeof wh, "AS %s", cmd);
                 if (cmd[0]) beh_window(nm, actor, wh, &w[k].as_n);
+                if (cmd[0] && strstr(cmd, "Attack")) pics_start(w[k].as_n, w[k].id, now, nm, wh), w[k].pic_step = w[k].as_n;   // ("A tour step's pictures")
             }
             snprintf(w[k].as, sizeof w[k].as, "%s", cmd), w[k].as_ns = now;
         }
+    }
+    if (pics_max()) {   // (an attack armed in an AS step not yet pictured: "A tour step's pictures")
+        uint32_t coop_enemy_cnd_armed(uint64_t actor);   // coop_enemy_copy.c
+        uint32_t a = coop_enemy_cnd_armed(actor);
+        if (own && a && !w[k].armd && w[k].as_n > 0 && w[k].pic_step != w[k].as_n) {
+            char wh[64];
+            snprintf(wh, sizeof wh, "AS %s, armed", w[k].as);
+            pics_start(w[k].as_n, w[k].id, now, nm, wh), w[k].pic_step = w[k].as_n;
+        }
+        w[k].armd = a;
     }
     {   // (its equipment, by slot, in both games)
         char held[EN_EQ_N][40];
