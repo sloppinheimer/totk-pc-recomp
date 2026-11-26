@@ -346,14 +346,15 @@ if ($uncarried) { $ok = $false; "  FAIL engine calls refused under a copy's acti
 # (each owner's stated shot judged on its copy, shot by shot, by tools/coop/shot_replay.py: only while its enemy stood
 # within check.py's 60 m of the copy's game's Link, and made only where the copy's call answered 1; the lead's
 # decision after survey's beh-e1b-one-hand, whose copies 117 to 178 m off made none of their owners' shots)
-# Its exit code decides: 0 judged and made, 1 FAIL, 2 NOT JUDGED (nothing within reach, or a record of a build whose
-# shot lines cannot be paired); anything else, or no line of output, is a crash of the judge and FAILs.
+# Its exit code decides: 0 judged and made, 1 FAIL, 2 NOT JUDGED (nothing within reach, a record of a build whose
+# shot lines cannot be paired, or more of its shoots left not judged than its NJ_SHARE and NJ_KEY allow); anything
+# else, or no line of output, is a crash of the judge and FAILs.
 if ($refusedCalls.Count -gt $uncarried.Count) {
     $sr = @(& $py (Join-Path $PSScriptRoot 'shot_replay.py') $logs.A $logs.B)   # (its traceback, if any, on the console: 2>&1 would stop this script under 'Stop')
     $src = $LASTEXITCODE
     $sr
     if ($src -eq 1) { $ok = $false }
-    elseif ($src -eq 2) { $unjudged += 'the shot replay (no shot within reach, or shot lines that cannot be paired)' }
+    elseif ($src -eq 2) { $unjudged += 'the shot replay (no shot within reach, shot lines that cannot be paired, or too many shoots not judged)' }
     elseif ($src -ne 0 -or -not ($sr -match 'shot replay')) { $ok = $false; "  FAIL the shot replay's judge did not run (exit $src, $($sr.Count) lines of output)" }
 }
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)

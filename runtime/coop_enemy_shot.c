@@ -296,7 +296,7 @@ static struct { Enid id; uint32_t key[CNT_K]; uint8_t want[CNT_K]; } cnt_in[EN_M
 static uint32_t cnt_out_frame[EN_MAP_N];
 static void watch_add(uint64_t r, uint32_t key, int copy);
 static int block_here(const Shot *h, uint8_t *q, int *co_out);   // (below: the owner's request block rebuilt here)
-static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy);
+static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy, unsigned no);
 static void bf_add(uint64_t proj, uint64_t shooter, int copy, const char *bone);   // ("A held shot's bone follow", below)
 // An enemy's equipment: what slot k holds, and what is fused to it (the link at +0xb0 of the weapon's [comps+0x208]).
 static uint64_t held_of(uint64_t enemy, int k, int fused) {
@@ -894,7 +894,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
                    rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
     }
     rec_say(0, off == FN_SHOOT ? "shoot" : "prepare", r);
-    if (off == FN_SHOOT) { uint32_t k0 = 0; int32_t i0 = 0; if (rec_where(s, r, &k0, &i0)) watch_add(r, k0, 0), jw_add(atomic_load(&m->actor), r, k0, i0, 0); }
+    if (off == FN_SHOOT) { uint32_t k0 = 0; int32_t i0 = 0; if (rec_where(s, r, &k0, &i0)) { watch_add(r, k0, 0); if (!h) jw_add(atomic_load(&m->actor), r, k0, i0, 0, 0); } }   // (a stated one's samples are asked for below, with its number)
     if (off != FN_SHOOT && (c->x[0] & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (a child another game still runs, woken here for its next use)
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
@@ -902,6 +902,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     h->ans = (uint8_t)(c->x[0] & 1);
     h->fruit = 0, h->tgt = tgt, h->bare = off == FN_SHOOT && rst != 1, h->dragon = 0, h->want = (uint8_t)slot_used(s, h->key);
     h->seq = ++own_seq[m - en_map];   // (its number: a copy makes its sleeps and shots in this order)
+    if (h->kind == 2) jw_add(atomic_load(&m->actor), r, h->key, h->idx, 0, h->seq);   // (its samples carry its number: tools/coop/shot_replay.py ties them to this shot)
     h->sub = sub, h->pkey = pkey, h->pidx = pidx;
     if (sub) atomic_fetch_add(&n_sub_stated, 1);
     if (h->kind == 1 && !sub) {   // (prep_hist: counted in each frame for a second from now)
@@ -1139,20 +1140,20 @@ int64_t en_shot_T_of(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS ? peer_T
 // The checker's shot samples: every shot of an enemy, in the game that runs it and on its copy, its projectile's place
 // and its aim point (the shootable component [comps+0x440], +0x100, as the flight lines read it) 1, 10, 30, 60 and 90
 // frames after its shoot (coop_check.c coop_check_shot; check.py shot-aim). Sixteen at once.
-static struct { _Atomic uint64_t proj; uint64_t enemy; uint32_t frame, key; int32_t idx; uint8_t copy; } jw[16];
-static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy) {
+static struct { _Atomic uint64_t proj; uint64_t enemy; uint32_t frame, key; int32_t idx; uint8_t copy; uint16_t no; } jw[16];   // (no: its shot's number, 0 a shot not stated)
+static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy, unsigned no) {
     uint64_t ref = coop_rd_ptr(r + 0x28), proj = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!proj || !enemy) return;
     for (int i = 0; i < 16; i++) {
         uint64_t z = 0;
         if (!atomic_compare_exchange_strong(&jw[i].proj, &z, 1)) continue;
-        jw[i].enemy = enemy, jw[i].frame = coop_sess_frame_no(), jw[i].key = key, jw[i].idx = idx, jw[i].copy = (uint8_t)copy;
+        jw[i].enemy = enemy, jw[i].frame = coop_sess_frame_no(), jw[i].key = key, jw[i].idx = idx, jw[i].copy = (uint8_t)copy, jw[i].no = (uint16_t)no;
         atomic_store(&jw[i].proj, proj);
         return;
     }
 }
 static void jw_phase0(void) {
-    void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3], const float vel[3]);   // coop_check.c
+    void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]);   // coop_check.c
     uint32_t frame = coop_sess_frame_no();
     for (int i = 0; i < 16; i++) {
         uint64_t p = atomic_load(&jw[i].proj);
@@ -1167,7 +1168,7 @@ static void jw_phase0(void) {
                 float vel[3] = {NAN, NAN, NAN};
                 uint64_t b = proj_body(p);
                 if (b && !body_vel(b, vel)) vel[0] = vel[1] = vel[2] = NAN;
-                coop_check_shot(jw[i].enemy, jw[i].key, jw[i].idx, jw[i].copy, (int)d, q, aim, vel);
+                coop_check_shot(jw[i].enemy, jw[i].key, jw[i].idx, jw[i].copy, jw[i].no, (int)d, q, aim, vel);
             }
         }
         if (d >= 90) atomic_store(&jw[i].proj, 0);
@@ -1792,7 +1793,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 if (h->kind == 2 && !h->via && !h->sub) arrow_say(m, h->key, h->idx, 1, att, b33);
                 if (h->sub) atomic_fetch_add(&n_sub_done, 1);
-                if (h->kind == 2) watch_add(r, h->key, 1), jw_add(actor, r, h->key, h->idx, 1);
+                if (h->kind == 2) watch_add(r, h->key, 1), jw_add(actor, r, h->key, h->idx, 1, h->seq);
                 if (h->kind == 1 && (ret & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
                 if (h->kind == 1 && (ret & 1) && h->bone[0]) bf_add(rec_proj(r), coop_rd_ptr(s + 0x18), 1, h->bone);   // ("A held shot's bone follow")
                 atomic_fetch_add(&n_done, 1);
