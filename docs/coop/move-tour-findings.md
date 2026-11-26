@@ -255,19 +255,6 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   0.54 s after the owner's end, and paired by key it read as the new spell's end. Fixed in the checker: each end is
   paired with its own start by the event's generation (54dcfe600). The 0.54 s was real: the end was told at the
   owner's free, after its fade, and the copy then faded again. Now it is told at the owner's stop (0cda881cd).
-- **beh-moblin-unarmed+bokoblin's misses** (2026-11-26). Three causes:
-  - **Record end, not misses** (steps 100, 103, 106, 107): B's Moriblin_Catch (141951.485) and its Bokoblin's
-    7baf43ae (141951.429) came under 0.1 s before A's last frame row (141951.498). The copy runs about 0.1 s behind,
-    so its version came after A's record ended. Not hand-over moments. The step judge now leaves out what an owner made
-    less than TOUR_LAG_S before the copy game's record ended (check.py steps_judged, rec_end).
-  - **A grab race** (step 10): A's Bokoblin began HornAttackStart (041c9790) at 141886.627 and left it 100 ms later,
-    lifted. B ran the Moblin, so B's Moblin grabbed the Bokoblin's copy in B first: 2b00ed36 at 141886.721, before A's
-    owner at .811, and B's Moriblin_Catch before A's. The copy was taken by its own game's Moblin before its owner's
-    100 ms start reached it. Not fixed: no copy can show a start that its own game's grab has already cut off.
-  - **One-frame commands** (moves-r6b Hinox, step 8): the owner's slot 0 played 6917315e for one frame, and its start
-    voice Vo_Run1 went with it. The copy shows its owner's newest state at or before its time, so it went from
-    0d5deda8 straight to 7baf43ae. A slot whose owner held a command only between two of the copy's frames now shows
-    it for one frame (coop_enemy_copy.c, "A command its owner held only between two of this game's frames").
 - **The spear camp's Bokoblins 40 to 60 m from the copy's Link** (survey's beh-b1-spear and beh-b1-spear-move
   rejudged under the reach rule, main c11b718d8; the lead's ask, 2026-11-25). A ran the camp's Dark Bokoblin p01e28 and
   Juniors p5cb49, p8e74 and paced2 from 105854.6 to 105876.4, and B's copies showed 0 to 33 % of their effects.
