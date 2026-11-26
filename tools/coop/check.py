@@ -5096,12 +5096,13 @@ TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+|open): (.*)$')
 TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
 TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of (?:\d+|open) \((.*?)\) ends: (.*)$')
 CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
+OWN_LOST = re.compile(r'coop: en: own: .*?([0-9a-f]{16})/\d+ epoch \d+ another game\'s now')   # (this game's enemy given up to another: coop_enemy.c)
 TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step with no end line: the older tour put a step every 5 s)
 
 
 def tour_steps(lines):
     """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
-    last, steps, cur, actor_id, ons, what, of0 = None, [], {}, {}, [], '?', False
+    last, steps, cur, actor_id, ons, what, of0, lost = None, [], {}, {}, [], '?', False, {}
     for l in lines:
         m = POS_OWN.search(l)
         if m:
@@ -5113,6 +5114,10 @@ def tour_steps(lines):
         m = CLIP_ACTOR.search(l)
         if m:
             actor_id.setdefault(m.group(2), m.group(1))
+            continue
+        m = OWN_LOST.search(l)
+        if m and last is not None:
+            lost.setdefault(m.group(1), []).append(last)
             continue
         if 'test: moves:' not in l:
             continue
@@ -5134,12 +5139,17 @@ def tour_steps(lines):
                     steps.remove(s)
     for s in steps:
         s['id'] = actor_id.get(s['actor'])
-        if s['t1'] is not None and s['t1'] >= s['t0']:
-            continue
-        # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
-        # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
-        nxt = None if s['of0'] else next((t for t in ons if t > s['t0']), None)
-        s['t1'] = min(nxt if nxt is not None else s['t0'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
+        if s['t1'] is None or s['t1'] < s['t0']:
+            # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
+            # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
+            nxt = None if s['of0'] else next((t for t in ons if t > s['t0']), None)
+            s['t1'] = min(nxt if nxt is not None else s['t0'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
+        # (and at the first change of owner after its start: from there this game's keys are a copy's. A tour before
+        # coop_enemy_act.c beh_window_cut left a window open across a hand-over until this game ran the enemy again:
+        # survey's beh-e1c-shield-only B step 16 ran to 105220 from 105180.2, B the copy from 105181.6)
+        cut = next((t for t in lost.get(s['id'] or '', []) if s['t0'] < t < s['t1']), None)
+        if cut is not None:
+            s['t1'], s['cut'] = cut, True
     return steps
 
 
@@ -5224,7 +5234,7 @@ def steps_judged(args, EA, EB, ser, names, fail):
         o = 1 - g
         for s in tour_steps(lines[g]):
             vm = re.search(r'verb (\d+)', s['what'])
-            label = f"step {s['n']} ({s['what']}" + (f", {verb_name[vm.group(1)]}" if vm and vm.group(1) in verb_name else '') + ')'
+            label = f"step {s['n']} ({s['what']}" + (f", {verb_name[vm.group(1)]}" if vm and vm.group(1) in verb_name else '') + (', cut at a change of owner' if s.get('cut') else '') + ')'
             if not s['id']:
                 print(f"  {label} in {'AB'[g]} on {s['name']} {s['actor']}: not judged (no clip line names its enemy)")
                 unj += 1

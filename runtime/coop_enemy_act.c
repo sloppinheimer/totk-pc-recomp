@@ -2046,6 +2046,14 @@ static void beh_window(const char *name, uint64_t actor, const char *what, int *
 static void beh_window_end(int n, const char *what, double ran_s, double min_s) {
     if (n > 0) rt_log("coop: test: moves: step %d of open (%s) ends: %s (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
 }
+// (a window still open when this game stops running the enemy: ended at that change of owner. A window is opened and
+// ended only while this game runs the enemy, so one open at a hand-over stayed open until this game ran it again and
+// its AS or record next changed: survey's beh-e1c-shield-only B step 16, opened at 105180.2, B's copy from 105181.6,
+// ended at 105220 with "ran 1.49 s", the time since the copy's last clip change, and check.py's step judge took B's
+// keys as the copy for 38 s as its owner's)
+static void beh_window_cut(int n, const char *what, double ran_s, double min_s) {
+    if (n > 0) rt_log("coop: test: moves: step %d of open (%s) ends: %s, cut at a change of owner (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
+}
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
@@ -2139,6 +2147,13 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t now = en_now();
     double t = now / 1e9;
     const char *who = own ? "run here" : "a copy";
+    if (!own && (w[k].as_n || w[k].rec_n)) {   // (this game's windows of it end at the change of owner: beh_window_cut)
+        char wh[64];
+        snprintf(wh, sizeof wh, "AS %s", w[k].as);
+        beh_window_cut(w[k].as_n, wh, w[k].as_ns ? (now - w[k].as_ns) / 1e9 : 0, 0.2), w[k].as_n = 0;
+        snprintf(wh, sizeof wh, "own pick seq %d of brain verb %d", w[k].ix, w[k].bv);
+        beh_window_cut(w[k].rec_n, wh, w[k].rec_ns ? (now - w[k].rec_ns) / 1e9 : 0, 0.5), w[k].rec_n = 0;
+    }
     {   // (its sync id, read again each frame: a placed enemy is watched before the sync gives it its id, and the id said
         // at "watched" stayed 0 while the camp's enemies were synced and handed over, beh-e1b-one-hand, 2026-11-25)
         uint64_t id = 0;
