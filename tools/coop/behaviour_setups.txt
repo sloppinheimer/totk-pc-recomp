@@ -50,6 +50,13 @@ Bokoblin | one-hand | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokobli
 # paused while it is away, coop_notices.c travel_away), beyond their 160 m keep range: B must log "not taken ... beyond
 # its keep range" and leave no 9 s gap; B then comes back for the effects within reach
 Bokoblin | one-hand-far | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_TRAVEL=80,127.4,135.9,-965.1;TOTK_COOP_TEST_TRAVEL_BACK=100 | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+# (build/beh-e1b3-one-hand-far: B took nothing and said no keep-range line. The take loop passes over an enemy this game
+# does not run (coop_enemy.c, the take pass's runs() test, before take_far), and B's copies 1508 m off did not run: its
+# own game deletes a copy beyond its keep range as far, the Juniors "in one game only" there. take_far's refusal is
+# reached only while B still runs the copy beyond the range, in the moment before that delete: beh-e1b's take at 176 m.
+# So B's Link is put 199.5 m from the nearest Junior (a floor 5 records stood on, -116.3 138.8 750.7) at its 86 s, the
+# second before A's 90 s pause showed in B in beh-e1b3 (B's clock about 2.5 s behind A's there), back at 100 s)
+Bokoblin | one-hand-far200 | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_TRAVEL=86,-116.3,138.8,750.7;TOTK_COOP_TEST_TRAVEL_BACK=100 | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
 Bokoblin | two-hand | Enemy_Bokoblin_Middle | 0:Weapon_Lsword_108 | Enemy_Bokoblin | 130 | | | two-hand branch [18] BokoblinTwoHandWeapon=s12:18; BasicAttack=v129; HornAttack=v185; weapon held=eq0
 Bokoblin | spear | Enemy_Bokoblin_Middle | 0:Weapon_Spear_112 | Enemy_Bokoblin | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; MoveAttack=-the spear-move setup; HornAttack=v185; weapon held=eq0
 Bokoblin | bow | Enemy_Bokoblin_Middle | 7:Weapon_Bow_002 | Enemy_Bokoblin | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3
@@ -94,3 +101,17 @@ Wizzrobe | not set up | | | | | | | summon verb 119 (IsSummonAttack, fewer than 
 # build/moves-talus1, not long enough for a throw, and not run in B. Here the Talus picks its own attacks with each Link put
 # 2, 6, 15 and 30 m from it: RangedAttack at the far puts
 Golem | arm-throw | Enemy_Golem_Junior | | Enemy_Golem | 160 | | | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106
+# (build/beh-t1-arm-throw: no throw. With both arms the Talus runs its two-arm battle, which has no RangedAttack; the
+# throw is in the one-arm battles, taken when HasRightArm or HasLeftArm is false (research enemy/behaviours.md "Talus",
+# rows [6] and [7], and the LandBattle scheduler in behaviours-data/Enemy_Golem_Fire.bsa.txt). The game takes an arm
+# off only by its own throw or a bomb hit on it (enemy/moves/Talus-arms.md 3: Golem.interruptseq and interruptsmash hide
+# the arm, XLink ArmBreak_R/L, when Golem.SelectorBombHitToArm says a bomb hit it); an arm actor's death tells the body
+# nothing (Talus-arms.md 5). So game B sets off a BombFruit 1.5 m above its copy at 70 s (TOTK_COOP_TEST_BOMB, its copy
+# goes off in A where B's did), and the Talus, one arm off, picks the throw at the puts. That the blast reaches an arm
+# and only one: not known before the run; the record's ArmBreak and HasRightArm/HasLeftArm say)
+Golem | arm-bomb | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106
+# (build/beh-t2-arm-bomb: the bomb took the right arm off in A, ArmBreak_R, and B's copy played it; after its 6.3 s
+# LargeDamage the Talus took its one-arm battle (seq 7) with A's Link 2.2 m off and drew at once, RepairArm_R, so it
+# never threw: the battle's first nodes choose Drawn or the throw by the target's distance. Here both Links stand 12 and
+# 20 m off, trading every 10 s (the swap field), within the 25 m past which the chase battle [3] comes first)
+Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10

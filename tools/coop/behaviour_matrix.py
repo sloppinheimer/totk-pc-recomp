@@ -448,13 +448,22 @@ def main():
     watched = tids | {a['id'] for g in games for a in g[0].values() if synced(a) and a['id'].startswith('00000000') and a['name'] in sp_all}
     dist_t = []
     names = {i: n for g in games for i, n in g[4].get('names', {}).items()}
+    # (nor the toured enemy's own parts: a Talus's four arm actors, Enemy_Golem_{Upper,Lower}_Arm_{L,R}, stand at its
+    # body and are thrown at the Link, and they disturbed every window of build/beh-t2b-arm-bomb-far, its throws left
+    # "not judged". A part is a name of the toured enemy's family, Enemy_<Family>_..., with the parts' marks the sync's
+    # spawn sync uses for part actors (coop_enemy.c talus_body, coop_enemy_spawn_synced))
+    fams = {'_'.join(a['name'].split('_')[:2]) + '_' for _, _, a in owners if a.get('name', '').startswith('Enemy_')}
+    PART = ('_Arm_', 'WeakPoint', 'Weakpoint', 'Dummy', 'Bullet')
+
+    def own_part(n):
+        return any(n.startswith(f) for f in fams) and any(p in n for p in PART)
     for g in games:
         ps = g[4].get('pos', {})
         tour = sorted(x for i in tids for x in ps.get(i, []))
         if not tour:
             continue
         for i, xs in ps.items():
-            if i in watched or i.strip('0') == '' or not names.get(i, '').startswith('Enemy_'):
+            if i in watched or i.strip('0') == '' or not names.get(i, '').startswith('Enemy_') or own_part(names.get(i, '')):
                 continue   # (an enemy only: the sync's pos lines carry its animals and insects as well)
             for t, x, y, z in xs:
                 k = min(range(len(tour)), key=lambda j: abs(tour[j][0] - t))
