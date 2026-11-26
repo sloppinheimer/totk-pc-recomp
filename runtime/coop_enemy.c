@@ -2323,7 +2323,7 @@ int coop_enemy_rt_shown_elsewhere(uint32_t key) {
 }
 
 // The place another game's run-time enemy of that key is stated at (its entry's pose), for a copy woken from this game's
-// own sleeping child (coop_enemy_copy.c cadaver_follow). 1 when known.
+// own sleeping child (coop_enemy_copy.c holder_kid_follow). 1 when known.
 int coop_enemy_rt_place(uint32_t key, float out[3]) {
     if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 0;
     uint64_t me = coop_ctr_me();
