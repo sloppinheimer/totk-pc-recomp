@@ -345,7 +345,13 @@ static void net_thread(void *arg) {
     uint64_t gear_ns = 0;
     memset(gear_sent, 0, sizeof gear_sent);
     LinkPoseWire *lw = coop_link_pose_new();   // (this thread's pose keys: a new session's first pose is a key)
-    if (!lw) { rt_log("coop net: no memory for the pose keys"); closesocket(s); freeaddrinfo(res); free(sim.q); return; }
+    if (!lw) {   // (as the other early exits: the menu says why, and no longer shows "joining"; the review of 1b64c7348)
+        rt_log("coop net: no memory for the pose keys; co-op networking off");
+        snprintf(last_error, sizeof last_error, "no memory for the network");
+        if (net_gen == gen) net_active = 0;
+        closesocket(s), freeaddrinfo(res), free(sim.q);
+        return;
+    }
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
     while (net_gen == gen) {
@@ -398,7 +404,8 @@ static void net_thread(void *arg) {
             int pkey = 0, nreps = 0;
             uint32_t reps[COOP_MAX_PLAYERS];   // (the other players' reports of the keys they hold of this player's)
             if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pkey = pose_out_key, pose_out_new = pose_out_key = 0;
-            for (int i = 1; pl && i <= COOP_MAX_PLAYERS; i++) if (i != my_id && others[i].live) reps[nreps++] = others[i].st.pose_keys[my_id - 1];
+            int me = my_id;   // (read once: coop_net_leave sets it to 0 before it takes the lock, and pose_keys[-1] read cam_have; the review of 1b64c7348)
+            for (int i = 1; pl && me >= 1 && me <= COOP_MAX_PLAYERS && i <= COOP_MAX_PLAYERS; i++) if (i != me && others[i].live) reps[nreps++] = others[i].st.pose_keys[me - 1];
             plat_mutex_unlock(&lock);
             if (pl) {   // (the wire form: coop_link_pose_encode; a pose that does not read as one is not sent)
                 static __thread uint8_t pw[HEADER + COOP_POSE_MAX];
