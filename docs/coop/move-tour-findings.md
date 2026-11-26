@@ -214,6 +214,23 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   mask (+0x34, +0x38) has its bit, so a group whose other slots no user has is now refused as a one-slot group is.
   Not read: the Moriblin's six such lines in game A, whose one-slot part is refused (another writer).
 - AttackNoWeapon in NoWeaponAttack: in a pause, as above.
+- **The start voices at a hand-over** (survey's behaviour matrix, c669251f0: every missing window of the toured
+  enemy's own picks began within 1 s of a change of owner; beh-e1b-one-hand Bokoblin [17] Vo_HornAttack_Pre_02 and
+  pawing, beh-e1b-two-hand Moriblin [17] Roar_Wait_Blow_Small, beh-p4-unarmed-bokoblin PickUp [7]'s roars). Each
+  hand-over was a paused offer ("offered (this game's world stands)"): the old owner gave the enemy up because its
+  world stood, and it then sat in that pause, as the copy, through the new owner's window. Its copy ran its calc and
+  no AS_update: 0 of 61 and 3 of 60 runs in the Bokoblin's two seconds (B 102790.6 to 102792.5), 0 of 60 and 4 of 60
+  in the two-hand Moriblin's. The clip's triggers (Pre_02 at its frame 3 and later, pawing) wait on AS_update, so they
+  could not fire. Pre_01 came from the Act part, which runs in the calc. The windows after the pause were shown.
+  Not a sync miss. check.py's step judge already leaves out such keys (game_pauses, above): survey's check.txt files
+  were written by an older check.py. The current one, rerun on the three records, says each of those windows is
+  "not judged (game X paused while its owner made ...)" or shown on the keys left, and none at a hand-over is
+  missing. **Not covered:** in these runs every hand-over of the toured enemy is a paused offer, so a hand-over
+  between two running games, with the old owner's copy running, was not seen. The new owner's side is shown: its
+  key lists hold the frame-0 voices. The misses still left in those reruns are other items: HornAttack and
+  Vo_AttackRotate in HornAttackStart (one-hand step 170, p4 B steps 132 and 157; the p4 record was written
+  before copy_as_make's fix above (73fc6fe0e), and whether the one-hand record's exe had it was not checked), Fall's v_Attack_l_a, Vo_SmallDamage (before 63561153e), and the far Guard Junior's Itchy voices (one-hand
+  steps 86 and 90).
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
