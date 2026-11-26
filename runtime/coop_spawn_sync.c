@@ -499,6 +499,19 @@ static int asleep_st(uint64_t a) {
 uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
 static _Atomic uint32_t n_held, n_held_sent;
 static __thread int send_late;   // (this thread's spawn_send: a held summon now awake, keyed by its relation already)
+static __thread int send_soft;   // (set by spawn_send when it said no for now only: a read failed, or it fell asleep)
+// The keys this game's own actor took from a copy made here for another game ("takes the key of the one made here"):
+// that game made the enemy first and owns it, though its first state may not have come yet (an entry of the enemy sync
+// is made by its owner's first state, coop_enemy.c en_apply_owner, never at the SPAWN's receipt), so its
+// coop_enemy_rt_kept_elsewhere is 0 until then. summon_late_tick never sends one of these keys (the lead's third
+// review). The last 64, any thread.
+static _Atomic uint32_t taken_key[64];
+static _Atomic uint32_t taken_n;
+static void taken_note(uint32_t key) { atomic_store(&taken_key[atomic_fetch_add(&taken_n, 1) % 64], key); }
+static int taken_has(uint32_t key) {
+    for (int i = 0; i < 64; i++) if (key && atomic_load(&taken_key[i]) == key) return 1;
+    return 0;
+}
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -516,7 +529,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made[k].state && made[k].actor == a) ours = 1;
     float p[3], r[9];
-    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) { send_soft = 1; return 0; }
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
@@ -532,6 +545,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     if (pkey && !send_late && asleep_st(a) && summon_kid(a, nm)) {   // (held until it wakes: above)
         uint32_t k = atomic_fetch_add(&n_held, 1);
         if (k < 40) rt_log("coop: spawn sync: %s %llx %08x, a summon asleep in its holder: not sent while it sleeps (%u asks so far)", nm, (unsigned long long)a, pkey, k + 1);
+        send_soft = 1;
         return 0;
     }
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
@@ -569,6 +583,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
         }
         keyed_set(a, key);
+        taken_note(key);
         rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one made here for player %d, which goes", nm,
                key, from);
         return 0;
@@ -748,8 +763,11 @@ static void made_peer_check(Cpu *c) {
 void coop_spawn_sync_alone(Cpu *c) { made_peer_check(c); }
 // A summon of this game's own sent once it is awake (above, "A summon held until it wakes"), twice a second. A send
 // spawn_send refuses (placed, a part of a copy, one made here for another game) is not asked again for that actor and
-// key (late_no, purged of any entry whose actor no longer carries that key), and said once; with spawned_mine full,
-// nothing is sent and that is said once.
+// key (late_no, purged of any entry whose actor no longer carries that key), and said once; one it put off only (a read
+// failed, or it fell asleep: send_soft) is asked again on the next tick. With spawned_mine full, nothing is sent and
+// that is said once. A key another game made first is never sent: one this game's own actor took from a copy made here
+// (taken_has), or one a copy made here for another game still carries (made_held, made[]), whatever the enemy sync's
+// table says yet (coop_enemy_rt_kept_elsewhere, which knows it only from its owner's first state on).
 static void summon_late_tick(void) {
     static uint64_t last;
     static struct { uint64_t a; uint32_t key; } late_no[32];
@@ -780,10 +798,14 @@ static void summon_late_tick(void) {
             if (!said_full++) rt_log("coop: spawn sync: %s %llx %08x, a summon of this game's own, is awake here: not sent, the list of this game's sent enemies is full (said once)", nm, (unsigned long long)a, ks[i]);
             continue;
         }
-        if (coop_enemy_rt_kept_elsewhere(ks[i])) continue;   // (another game's live under that key, or the lock busy: not this game's to send)
-        send_late = 1;
+        int others = taken_has(ks[i]);
+        for (int k = 0; k < 64 && !others; k++) if (made_held[k].actor && made_held[k].key == ks[i]) others = 1;
+        for (int k = 0; k < 32 && !others; k++) if (made[k].state && made[k].key == ks[i]) others = 1;
+        if (others || coop_enemy_rt_kept_elsewhere(ks[i])) continue;   // (another game's under that key, or the lock busy: not this game's to send)
+        send_late = 1, send_soft = 0;
         int sent = spawn_send(a, nm);
         send_late = 0;
+        if (!sent && send_soft) continue;   // (put off only: asked again on the next tick)
         if (!sent)
             for (int j = 0; j < 32; j++) if (!late_no[j].a) { late_no[j].a = a, late_no[j].key = ks[i]; break; }
         uint32_t k2 = atomic_fetch_add(&n_held_sent, 1) + 1;
@@ -983,6 +1005,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
         }
         char nm0[48];
+        taken_note(key);
         rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
     }
     if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
