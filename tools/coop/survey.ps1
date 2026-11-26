@@ -733,7 +733,9 @@ foreach ($x in $todo) {
         $gt = if ($gpu.Count) { '{0:N2} ms' -f ($gpu | Measure-Object -Average).Average } else { '?' }
         $mf = Join-Path $root "$rel\$g\memory.txt"
         $cm = if ((Test-Path $mf) -and ("$(Get-Content $mf -TotalCount 1)" -match 'peak commit ([0-9.]+) GB')) { "$($Matches[1]) GB" } else { '?' }
-        $load += "$g fps $fps ($over over 33 ms), gpu $gt, commit $cm"
+        $cj = Join-Path $root "$rel\$g\check.jsonl"   # (frame-time p95 and p99 from its frame lines, tools\coop\frame_times.py)
+        $ft = if (Test-Path $cj) { "$(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\frame_times.py') $cj 2>$null)" -replace ' over \d+ frames', '' } else { '?' }
+        $load += "$g fps $fps ($over over 33 ms), frame $ft, gpu $gt, commit $cm"
     }
     $lagMax = $null; $stMax = $null; $phMax = $null; $ours = $false
     foreach ($l in $checkTxt) {
