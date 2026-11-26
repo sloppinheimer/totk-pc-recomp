@@ -648,8 +648,60 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 // -Specials), which a swing from the ground never reached in 46 swings of the eleventh survey. With ",<up m>,<radius m>"
 // (up 0 for none) the search reaches that far instead of 25 m: a Frox that comes up under a Link throws it 40 m and more
 // (the first Frox run, build/survey-depths1: B's Link thrown 43 m at its 23 s, and none of its 24 strike puts found one).
+// A strike put is confirmed: this Link must stand within STRIKE_TAKEN_XZ across and STRIKE_TAKEN_DY in height of the
+// put's place at some tick within a second of it, or "put not taken" is logged and the put is made once more when this
+// Link has stood still half a second (its ragdoll over: no ragdoll state of the player is read here, its stillness
+// stands for it), 5 s at most. night-moves/Treant: the put at 70.0 s was logged as made while B's Link rolled down the
+// slope in a ragdoll after a blow, and the Link never went there; a test must not take a put that did not happen
+// (the lead, 2026-11-26). A later put replaces one still waiting.
+#define STRIKE_TAKEN_XZ 2.0f
+#define STRIKE_TAKEN_DY 3.0f
+static struct { _Alignas(16) float m[12]; uint64_t put_ns, still_ns; float last[3]; int on, retried, waiting, said; } strike_put;
+
+static void strike_put_made(const float m[12]) {
+    memcpy(strike_put.m, m, sizeof strike_put.m);
+    strike_put.put_ns = plat_now_ns(), strike_put.on = 1, strike_put.retried = 0, strike_put.waiting = 0;
+}
+
+static void strike_confirm(Cpu *c, uint64_t me) {
+    if (!strike_put.on) return;
+    float p[3];
+    if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t ns = plat_now_ns();
+    float dx = p[0] - strike_put.m[3], dz = p[2] - strike_put.m[11], dy = p[1] - strike_put.m[7];
+    if (!strike_put.waiting) {
+        if (dx * dx + dz * dz <= STRIKE_TAKEN_XZ * STRIKE_TAKEN_XZ && fabsf(dy) <= STRIKE_TAKEN_DY) {
+            if (strike_put.retried && strike_put.said++ < 40) rt_log("coop: test: strike: the put made again was taken: this Link at %.1f %.1f %.1f", p[0], p[1], p[2]);
+            strike_put.on = 0;
+            return;
+        }
+        if (ns - strike_put.put_ns < 1000000000ull) return;
+        if (strike_put.said++ < 40)
+            rt_log("coop: test: strike: put not taken: this Link at %.1f %.1f %.1f a second after its put to %.1f %.1f %.1f (%.1f m across)%s",
+                   p[0], p[1], p[2], strike_put.m[3], strike_put.m[7], strike_put.m[11], sqrtf(dx * dx + dz * dz),
+                   strike_put.retried ? "; made again once already: given up" : "; made again once this Link stands still");
+        if (strike_put.retried) { strike_put.on = 0; return; }
+        strike_put.waiting = 1, strike_put.still_ns = ns, memcpy(strike_put.last, p, 12);
+        return;
+    }
+    float mx = p[0] - strike_put.last[0], my = p[1] - strike_put.last[1], mz = p[2] - strike_put.last[2];
+    if (mx * mx + my * my + mz * mz > 0.1f * 0.1f) strike_put.still_ns = ns, memcpy(strike_put.last, p, 12);
+    if (ns - strike_put.put_ns > 6000000000ull) {
+        if (strike_put.said++ < 40) rt_log("coop: test: strike: put not taken, and this Link did not stand still within 5 s: not made again");
+        strike_put.on = 0;
+        return;
+    }
+    if (ns - strike_put.still_ns < 500000000ull) return;
+    strike_put.waiting = 0, strike_put.retried = 1, strike_put.put_ns = ns;
+    // (its line names "this Link put", so tools/coop/run_pair.ps1's guard judges its landing and fall as a put's)
+    if (strike_put.said++ < 40) rt_log("coop: test: strike: this Link put again to %.1f %.1f %.1f (the last put not taken), standing still at %.1f %.1f %.1f",
+                                       strike_put.m[3], strike_put.m[7], strike_put.m[11], p[0], p[1], p[2]);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)strike_put.m, 0, 0);
+}
+
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
+    strike_confirm(c, me);
     static double from_s, to_s, period_ms, reach, up, radius = 25;
     static double reaches[8];   // (<reach> as "2/6/15/30": the puts go through the list in turn, the behaviour tour's
     static int nreach, ri;      // distances for the enemy's own pick, survey.ps1 -Behaviours; one number: always it)
@@ -896,6 +948,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         }
     }
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+    strike_put_made(m);   // (confirmed by strike_confirm within a second, or made again once)
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
                             on_stand ? ", on its stand" : up > 0 ? ", on its back" : "", now / 1e6);
 }

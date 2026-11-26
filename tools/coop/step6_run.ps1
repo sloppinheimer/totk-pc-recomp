@@ -458,20 +458,102 @@ if ($audit_rc -ne 0) { $ok = $false }
 # follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
 # enemy, other than the two counts that the named lines below make up, is counted)
 $prefixes = $counted -split ','
+# (an animal named with its sync id, an insect or a horse, is another family's: Golem's only
+# finding was two insects missing in B 57 and 59 m off, and with no Enemy_ in it the run read "the checker failed and
+# named nothing", build/night-moves/Golem, the lead, 2026-11-26)
+# (animals only, check.py an_class's: an Animal_ name, or a GameRomHorse that is not its saddle or reins. A toured enemy's
+# own weapon, arrow, part or held thing missing in one game stays that run's own, counted, the lead's review of d0cf305a6)
+$actorRe = '\b(Animal_[A-Za-z0-9_]+|GameRomHorse(?!Saddle|Reins)[A-Za-z0-9_]*) [pr]?[0-9a-f]{8,16}\b'
+function IsOurs($name) { [bool]@($prefixes | Where-Object { $_ -and $name.StartsWith($_) }).Count }
+# (fail-safe, the lead's re-review of 02963318e: an actor is an animal only when it is proved one, and a line goes under
+# other families only when every actor in it is; anything not proved keeps the line counted)
+# (check.py an_class, the same rules: None for anything not an animal)
+function AnClass($n) {
+    if ($n -match '^GameRomHorse') { if ($n -match '^GameRomHorse(Saddle|Reins)') { return $null }; return 'horse' }
+    if ($n -notmatch '^Animal_') { return $null }
+    if ($n -match '_Swarm$') { return 'swarm' }
+    if ($n -match '^Animal_(Horse|Donkey)_') { return 'scenery' }
+    if ($n -match '^Animal_Fish') { return 'fish' }
+    if ($n -match '^Animal_(Insect|UnderInsect)') { return 'insect' }
+    if ($n -match '^Animal_SkyCassowary') { return 'land' }
+    if ($n -match '^Animal_(LittleBird|Crow|Gull|Pigeon|Hawk|Heron|WildDuck|Ptarmigan|Sky)') { return 'bird' }
+    return 'land'   # (check.py's land animals and its "other": a kind that may be ridden)
+}
+# (an insect, a bird, a fish or a swarm carries no rider; a horse or a land animal may: it is known unridden only by
+# its id joined to check.py enemy_mounts's "  rides: <rider> <id> on <mount id>")
+$noRider = @('insect', 'bird', 'fish', 'swarm')
+# (what an enemy rode. The record's ids, check.py ident, are p<hash16> for a placement and r<hash16> for a run-time
+# spawn, the mount line's %016llx of e->id.a the same 16 digits: night-moves/Bokoblin_Bone's r00000000c558df20 is the
+# mount log's GameRomHorse04 00000000c558df20. An a<addr> id is an actor's address, joined to nothing. Known only with
+# the mount sync on in both games)
+$rideOf = @{}
+$ridesKnown = [bool]@($check | Where-Object { $_ -match '^Enemies on a mount .*the mount sync on in A: yes, in B: yes\):' }).Count
+foreach ($l in $check) { if ($l -match '^  rides: (\S+) ([0-9a-f]{16}) on ([0-9a-f]{16})$') { $rideOf[$Matches[3]] = $Matches[1] } }
+function OtherAnimal($name, $id) {
+    # (a proved animal of another family's: one that carries no rider, or a horse or land animal whose id joins the
+    # rides lines and that the toured family does not ride. Open: what an enemy holds or swallows is not in the record,
+    # so an animal the toured family holds is not told apart from a free one; no night record has one, survey-coverage.md)
+    $c = AnClass $name
+    if (-not $c) { return $false }
+    if ($noRider -contains $c) { return $true }
+    if (-not $ridesKnown -or "$id" -notmatch '^[pr]([0-9a-f]{16})$') { return $false }
+    $r = $rideOf[$Matches[1]]
+    return -not ($r -and (IsOurs $r))
+}
 function Ours($line) {
+    # (a thing its shooter or maker made, by check.py's own attribution, "its shooter <name> ..." or "made by <name> (its
+    # parent by the relation ...)": the family's own when that one is, whatever the thing's name. Zombie_Boss's own
+    # bullets, Enemy_Zombie_Bullet woken in one game only, "its shooter Enemy_Zombie_Boss_Junior (by the relation, ...)",
+    # were listed as another family's, build/night-moves/Zombie_Boss, the lead, 2026-11-26)
+    foreach ($mk in [regex]::Matches($line, '(?:its shooter|made by) (\S+)')) {
+        if (IsOurs $mk.Groups[1].Value) { return $true }
+    }
+    # (a count line of check.py with its actors, " (of: <name> <id>, ...)": judged by every one of them; one cut short
+    # at 12 by "...", with actors not shown, counts always)
+    if ($line -match '\(of: (.*?)(, \.\.\.)?\)\s*$') {
+        if ($Matches[2]) { return $true }
+        foreach ($it in @($Matches[1] -split ', ')) {
+            if ($it -notmatch '^(\S+) (\S+)$' -or -not (OtherAnimal $Matches[1] $Matches[2])) { return $true }
+        }
+        return $false
+    }
+    # (a census line's "maker not known; the nearest enemy then <name> <id>" is a guess, not an actor of the line: the
+    # thing made decides. night-moves/Chuchu's Item_Fruit_I made in A only went under other families by the Ice Chuchu
+    # nearest it)
+    $line = $line -replace 'the nearest enemy then \S+ [pr]?[0-9a-f]{8,16}', 'the nearest enemy then (a guess)'
     $m = [regex]::Match($line, 'Enemy_\S+')
-    if (-not $m.Success) { return $null }
-    foreach ($p in $prefixes) { if ($m.Value.StartsWith($p)) { return $true } }
-    return $false
+    if ($m.Success) { return (IsOurs $m.Value) }   # (a line naming an enemy: that enemy's family's, as before)
+    # (no enemy named: every actor in it must be a proved animal of another family's. A name with its id, then every
+    # other name of the actor form, Word_Word or GameRomHorse..., or a thing's own name (an arrow, a bullet, a bomb).
+    # The effect keys after check.py's "never did:" are values, not actors, and are left out first; nothing else is)
+    $body = $line -replace 'never did: .*$', ''
+    $anim = 0
+    foreach ($mk in [regex]::Matches($body, '\b([A-Za-z][A-Za-z0-9_]*) ([pra]?[0-9a-f]{8,16})\b')) {
+        if (-not (OtherAnimal $mk.Groups[1].Value $mk.Groups[2].Value)) { return $true }
+        $anim++
+    }
+    $rest = $body -replace '\b[A-Za-z][A-Za-z0-9_]* [pra]?[0-9a-f]{8,16}\b', ''
+    if ($rest -match '\b\w*(Arrow|Bullet|Bomb)\w*\b') { return $true }
+    # (a bare name, with no id: an animal only if an_class says so and it carries no rider; a horse or land animal
+    # named bare is not known unridden, and any other name, a Zonai device, a Gloom hand, an Armor_, Fx_ or Magic_ one,
+    # a part, keeps the line counted)
+    # (a bare horse has no "_" in its name, GameRomHorse04: matched apart, and it keeps the line counted)
+    foreach ($mk in [regex]::Matches($rest, '\b(?:[A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+|GameRomHorse\w*)\b')) {
+        $c = AnClass $mk.Value
+        if (-not $c -or $noRider -notcontains $c) { return $true }
+        $anim++
+    }
+    if ($anim) { return $false }
+    return $null
 }
 $top = $true; $inFail = $false; $named = @()
 foreach ($l in $check) {
     if ($l -match '^Every frame') { $top = $false }
     if ($l -match '^FAIL:') { $inFail = $true; continue }
-    if ($top -and $l -match '^  [a-z]+ +Enemy_' -and $l -notmatch '^  far ') { $named += $l }   # (a difference held two seconds)
+    if ($top -and ($l -match '^  [a-z]+ +Enemy_' -or $l -match ('^  [a-z]+ +' + $actorRe)) -and $l -notmatch '^  far ') { $named += $l }   # (a difference held two seconds)
     elseif ($l -match 'had no attack armed' -and $l -match 'Enemy_') { $named += $l }        # (a copy's blow with its owner unarmed)
     elseif ($inFail -and $l -match '^  ') {
-        if ($l -match 'Enemy_') { $named += $l }
+        if ($l -match 'Enemy_' -or $l -match $actorRe) { $named += $l }
         elseif ($l -notmatch 'differences held two seconds|blows of an enemy on a Link while its owner had no attack armed') { $named += "  (no enemy named) $($l.Trim())" }
     }
 }

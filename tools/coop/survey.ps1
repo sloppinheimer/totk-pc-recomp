@@ -297,6 +297,12 @@ $voided = @(); $voidRc = 0
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
+    # (a place's own wake put, its "wake" field, for its move tour: -WakeA's put, A's Link a few metres from a sleeping
+    # enemy and back on its stand at 34 s. Golem_Little's four Pebblits stayed in brain verb 4, Sleep, the whole move tour
+    # with its Links 22 to 28 m off (the leash puts only past 30 m), so their roll and approach in LandBattle's
+    # Golem_Little_RangeKeepMove never ran and no motion of theirs was judged, build/night-moves/Golem_Little; with Links
+    # about 5 m off, build/survey/Golem_Little's reached LandBattle, brain verb 12)
+    $wkA = if ($WakeA) { $WakeA } elseif ($Moves -and -not $Spawn -and $x.wake) { $x.wake } else { '' }
     "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))$(if ($Pair) { ", pair $Pair" })"
     $out = @(); $rc = -1; $t0 = Get-Date
     try {
@@ -328,7 +334,7 @@ foreach ($x in $todo) {
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
             $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
-                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($wkA) { "W=$wkA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
@@ -358,13 +364,16 @@ foreach ($x in $todo) {
             # The pre-check now gives it: what the names of the place's own enemies found there begin with.
             $mvPfx = ($pcPfx -split ' ')[2]
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
-            $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
+            # (the first step at 80 s, after both games' pauses in survey_a_moves.txt and survey_b_moves.txt: inside the steps
+            # a step whose copy's game stood was not judged, Golem_Fort's and Chuchu_Fire's step 4, build/night-moves)
+            $mvStart = 80
+            $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=$mvStart,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
             # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
             # after the run's, build/moves-b8-*)
             # (a verb step is held past its period until it is performed, 10 s at most: coop_enemy_act.c VERB_CAP_US; and
             # the first step waits up to 20 s for its enemy)
-            $runSecs = [Math]::Max(60, 40 + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
+            $runSecs = [Math]::Max(60, $mvStart + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
             # (-Setup <name>: the behaviour tour, tools\coop\behaviour_setups.txt: the setup's spawns and equipment, nothing
             # asked of the enemy, each Link put 2, 6, 15 and 30 m from it in turn without a swing; the run as long as the
             # setup says, the matrix of its rows after it, tools\coop\behaviour_matrix.py. The lead's plan of 2026-11-25)
@@ -447,7 +456,7 @@ foreach ($x in $todo) {
             }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
-        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($WakeA) { $WakeA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
+        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($wkA) { $wkA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
@@ -539,6 +548,13 @@ foreach ($x in $todo) {
                 $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($oput + 0.5),3000,30,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_PUT=$oat,$oxyz$(if ($bh[7]) { ";$($bh[7])" })"
                 $lines = @(Get-Content (Join-Path $root $ScriptB) | Where-Object { $_ -notmatch '^@\d+ PLUS ' })
                 $lines += "@$([int](($oput + 0.5) * 1000)) LSTICK 0 -32767 $([int]($ow * 1000))"
+                # (and A's second pause at its 90 s, after B's walk, as before the tour's pauses moved before its steps)
+                $la = @(Get-Content (Join-Path $root $ScriptA) | ForEach-Object { $_ -replace '^@56000 PLUS', '@90000 PLUS' -replace '^@58500 PLUS', '@92500 PLUS' })
+                $wfa = Join-Path (Join-Path $root $rel) 'out_A.txt'
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                Set-Content -Encoding ascii $wfa $la
+                $ScriptA = $wfa
+                $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
                 New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
                 $wf = Join-Path (Join-Path $root $rel) 'walk_B.txt'
                 Set-Content -Encoding ascii $wf $lines
@@ -583,7 +599,7 @@ foreach ($x in $todo) {
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
-        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
+        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($wkA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         # (only when not empty: an empty argument is dropped on its way through powershell -File, and -ExtraB was then taken
         # as -ExtraA's value, so a family run with both strikes off failed to start, build/survey-cling4)
@@ -819,7 +835,30 @@ foreach ($x in $todo) {
     $onLink = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: enemy blows on a Link' }) | Select-Object -First 1) 'on a Link: (.*)$'
     $deaths = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: deaths seen' }) | Select-Object -First 1) 'both games: (.*)$'
     $fightNote = "fight: A's Link landed $hitA, B's $hitB, the family on a Link $onLink, deaths in both games $deaths"
-    if ($landedLine) {
+    # (a wake put's place, its "wake" field: an enemy must leave its Sleep clip on its owner, check.py wakes_judged, or the
+    # wake did not work and the tour judged sleeping enemies: setup unproven, not judged, never a pass)
+    if ($wkA) {
+        $wkLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: wakes: (\d+) ' }) | Select-Object -Last 1
+        if (-not $wkLine -or $wkLine -match '^Survey counts: wakes: 0 ') { $nj += "the wake: no enemy woke on its owner, out of a Sleep clip or its hiding (setup unproven: the wake put at $wkA woke nothing)" }
+        else { $fightNote += "; wakes: $($wkLine -replace '^Survey counts: wakes: ', '')" }
+    }
+    # (a move or behaviour tour swings no sword: survey_a_moves.txt and survey_b_moves.txt leave the Y swings out, so it
+    # is judged on its steps and the Links' own blows are not asked. Golem's move tour, with its only finding another family's,
+    # read NOT JUDGED for "A's Link landed 0 blows on the family (2 asked)", build/night-moves/Golem, 2026-11-26)
+    # (only the two "Link landed" asks go: the family's blow on a Link stays asked of a move tour of a family that fights
+    # on foot (no "nofight"), a death in both games of a -Kill tour of a family that dies ("dies"), and a record with no counts is not judged, the lead's
+    # review of d9e8e4a71. A behaviour setup asks its own question, and its fight is a note)
+    if ($Moves -and -not $bh) {
+        if (-not $landedLine) { $nj += 'the fight: no counts from the checker' }
+        else {
+            $short = @()
+            if ($onLink -lt 1 -and -not $x.nofight) { $short += 'no blow of the family on a Link' }
+            if ($Kill -and $x.dies -and $deaths -lt 1) { $short += 'no death of the family seen in both games' }   # (a family that dies, as the fight's branch asks)
+            if ($short) { $nj += "the fight: $($short -join ', ')" }
+        }
+    }
+    elseif ($bh) { if (-not $landedLine) { $nj += 'the fight: no counts from the checker' } }
+    elseif ($landedLine) {
         $short = @()
         if ($hitA -lt 2) { $short += "A's Link landed $hitA blows on the family (2 asked)" }
         if ($hitB -lt 2) { $short += "B's Link landed $hitB blows on the family (2 asked)" }
