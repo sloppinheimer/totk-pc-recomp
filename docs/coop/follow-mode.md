@@ -65,12 +65,13 @@ The two games' world clocks start at their own loads' ends, so B's script runs a
 in the runs below): harder than one pad, whose presses reach both games at once. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
 the common walk, so a run without the follow cannot pass by the two games simply doing the same.
 
-## Results (2026-11-26, 60 fps in both games in every run)
+## Results (2026-11-26, 60 fps in both games in every run; the walk at world 20 to 32 s before follow-on4)
 
 | Run | Follow | B's Link from A's, level: median / 95 % / max | Cameras' yaw apart: median / 95 % / max | Verdict |
 |---|---|---|---|---|
 | follow-dry1 | on, the camera turned by plus the error | 0.15 / 0.31 / 0.34 m | 169 / 178 / 180 degrees: B's camera spun 20 degrees a frame | FAIL: the sign (fixed) |
 | follow-on2 | on | 0.14 / 0.31 / 0.33 m (56 corrections in the walk, none long) | 0.01 / 2.9 / 3.7 degrees | PASS |
+| follow-on4 | on, turns capped at 180 degrees a second; the walk at world 10 to 22 s | 0.13 / 0.30 / 0.34 m (40 corrections) | 0.03 / 2.9 / 3.7 degrees; the follow turned the camera at most 96 degrees a second | PASS |
 | follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
