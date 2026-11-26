@@ -750,6 +750,15 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         }
     }
     float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
+    // TOTK_COOP_TEST_STRIKE_FAR=<m>: put only when this Link stands farther than that (horizontally) from the enemy,
+    // to bring it back, never while it is near. The move tour put each Link every 4 s whatever its distance, which
+    // moved the enemy's target under its attacks and showed the tester both Links teleported constantly (2026-11-26)
+    {
+        static int far_read;
+        static double far_m;
+        if (!far_read) { far_read = 1; const char *fv = cfg_get("TOTK_COOP_TEST_STRIKE_FAR"); far_m = fv ? atof(fv) : 0; }
+        if (far_m > 0 && d <= (float)far_m) return;
+    }
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
     dx /= d, dz /= d;
     // (beside it: a Frox's head reaches its pressing attack's ground along its front, and a put on the line to it landed

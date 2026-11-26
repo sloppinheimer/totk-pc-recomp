@@ -3977,6 +3977,7 @@ LOOP_GAP_S = 3.0
 LOOP_WIN_S = 5.0   # and a spell is at most this long: a loop restarting every 3 s or less is one chain for a whole fight,
                    # which one copy start passed (the lead's review of 2f46debae); each 5 s window of it needs its own
 LOOP_SLACK_S = 1.0
+TOUR_VIS = {'ran': False, 'visible': 0, 'shown': 0, 'missing': 0, 'none': 0, 'unjudged': 0}   # (the move tour's steps as a player sees them: steps_judged; no visible step judged on its copy is NOT JUDGED)
 LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': [], 'ends_nj': None, 'q_noact': [0, 0]}   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each; the ends' NOT JUDGED; each game's ends the hook found no actor for)
 # Their ends: a record from the stop events on (runtime/coop_check.c coop_check_emit_end, the "q" lines: an XLink event
 # freed, of a held effect or a trail, "of" its system) judges a copy left on past its owner's end, or ended while its
@@ -5348,7 +5349,10 @@ def main():
             print(f'  {f_}')
         return 1
     loop_nj = LOOP_STATE['spells'] and not LOOP_STATE['judged']
-    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys'] or reach_nj or LOOP_STATE['ends_nj']:
+    tour_nj = TOUR_VIS['ran'] and not TOUR_VIS['shown']
+    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys'] or reach_nj or LOOP_STATE['ends_nj'] or tour_nj:
+        if tour_nj:
+            print(f"NOT JUDGED: the move tour: no step visible on its owner was judged on its copy ({TOUR_VIS['visible']} visible, {TOUR_VIS['none']} with nothing visible, {TOUR_VIS['unjudged']} not judged)")
         for r_ in reach_nj:
             print(f"NOT JUDGED: {r_}")
         if LOOP_STATE['ends_nj']:
@@ -5548,8 +5552,10 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 p = l.split()
                 if len(p) >= 2 and p[0].isdigit():
                     verb_name.setdefault(p[0], p[1])
-    print("The move tour, step by step (each performed step's effects and voices, its owner's against its copy's game):")
-    shown_n = miss_n = unj = 0
+    print("The move tour, step by step (each performed step's animations, armed attack, effects and voices, its owner's against its copy's game):")
+    shown_n = miss_n = unj = visible_n = vis_none = 0
+    vis_steps, shown_steps, missed_steps = set(), set(), set()
+    TOUR_VIS['ran'] = True
     for g in (0, 1):
         o = 1 - g
         for s in tour_steps(lines[g]):
@@ -5578,17 +5584,44 @@ def steps_judged(args, EA, EB, ser, names, fail):
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
             missing = [k for k in own if k not in cp]
-            if not own:
-                print(f"  {label} in {'AB'[g]}: its owner made no effect or voice in the step ({s['t1'] - s['t0']:.2f} s)")
+            # (what a player sees of the move: the animation commands its owner started in the step and whether its
+            # attack was armed, from the frame rows (series: slot 0's AS command, the armed bits), against the copy's in
+            # the same window. The AI holding a verb 0.5 s is "performed" to the tour, not to a player: a swing with no
+            # effect key was judged by nothing before (the tester, 2026-11-26))
+            io = next((k for k in ser[g] if k[1:] == s['id']), None)
+            orows = [r for r in ser[g].get(io, []) if s['t0'] <= r[0] <= s['t1'] and not paused(r[0])] if io else []
+            prev = next((r[3] for r in reversed(ser[g].get(io, []) if io else []) if r[0] < s['t0']), None)
+            started, last_cmd = [], prev
+            for r in orows:
+                if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started:
+                    started.append(r[3])
+                last_cmd = r[3]
+            own_armed = any(r[5] for r in orows)
+            crows = [r for r in rows if s['t0'] - TOUR_PRE_S <= r[0] <= s['t1'] + TOUR_LAG_S]
+            ccmds = {r[3] for r in crows}
+            cmd_missing = [c for c in started if c not in ccmds]
+            arm_missing = own_armed and not any(r[5] for r in crows)
+            if not own and not started and not own_armed:
+                vis_none += 1
+                print(f"  {label} in {'AB'[g]}: nothing visible: its owner started no animation, armed no attack and made no effect or voice in the step ({s['t1'] - s['t0']:.2f} s)")
                 continue
-            if missing:
+            visible_n += 1
+            vis_steps.add(s['n'])
+            what_missing = ([f"effects {missing[:6]}"] if missing else []) + ([f"animation {cmd_missing[:4]}"] if cmd_missing else []) + (['the armed attack'] if arm_missing else [])
+            seen = f"{len(started)} animations{', armed' if own_armed else ''}, {len(own)} effect keys"
+            if what_missing:
                 miss_n += 1
-                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {missing} (of {len(own)}: {own[:10]})")
-                fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} made none of {missing[:8]}")
+                missed_steps.add(s['n'])
+                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {'; '.join(what_missing)} (its owner: {seen})")
+                fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} did not show {'; '.join(what_missing)}")
             else:
                 shown_n += 1
-                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
+                shown_steps.add(s['n'])
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({seen})" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}")
+    print(f"Survey counts: tour visible: {len(vis_steps)} moves visible on the owner, {len(shown_steps - missed_steps)} shown on the copy in every game that ran them;"
+          f" step-games {visible_n} visible, {shown_n} shown, {miss_n} not, {vis_none} with nothing visible, {unj} not judged")
+    TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
 def shots_aim(EA, EB, owner, names, fail):

@@ -445,8 +445,10 @@ foreach ($x in $todo) {
             # with the Links left at the place a wandering enemy left both behind, the Hinox past 40 m of both in moves-r6,
             # and net's reach rule judges an event only while its maker is within 60 m of the copy game's Link, the lead,
             # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
-            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),4000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
-            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),4000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
+            # (a Link is put back only once it stands over 30 m from the enemy, coop_notices.c TOTK_COOP_TEST_STRIKE_FAR:
+            # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
+            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
+            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
             $strA = @(@($mvSet, $killSet, $mvWait, $mvLeashA) | Where-Object { $_ }) -join ';'
             $strB = @(@($mvSet, $killSet, $mvWait, $mvLeashB) | Where-Object { $_ }) -join ';'
         }
@@ -639,9 +641,15 @@ foreach ($x in $todo) {
             $noStart = @($best.Keys | Where-Object { $best[$_] -eq -1 } | Sort-Object)
             $startable = $mN - $once.Count - $noStart.Count
             $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or ($best[$_] -lt 3 -and $best[$_] -ge 0) })
-            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            # (what a player sees, check.py's step judge: a move counts when its owner started an animation, armed an
+            # attack or made an effect in it, and is shown when the copy played them; the AI's 0.5 s hold alone is not)
+            $visLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown' }) | Select-Object -Last 1
+            $vis = if ($visLine -and $visLine -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown') { @([int]$Matches[1], [int]$Matches[2]) } else { $null }
+            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; $(if ($vis) { "VISIBLE $($vis[0]) of startable $startable, shown on the copy $($vis[1])" } else { 'visible ? (no step judge line)' }); ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
+            elseif (-not $vis) { $tourVoid = 'no step judge line from check.py: the moves a player could see are not counted' }
+            elseif ($vis[0] / $startable -lt 0.8) { $tourVoid = "visible $($vis[0]) of startable $startable, under 80 % (the rest held by the AI with nothing to see)" }
             if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }
         }
     }
