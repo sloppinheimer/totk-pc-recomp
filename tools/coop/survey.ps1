@@ -567,7 +567,7 @@ foreach ($x in $todo) {
                 else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
             }
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
-            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|preempted at once|not startable|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of (?:\d+|open) \(([^)]*)\) ends: (performed|ended at once|preempted at once|not startable|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
                 $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
                 $what[$s] = $w[2].Value
                 # (not startable here beats not run there: the game that ran the enemy is the one that knows)

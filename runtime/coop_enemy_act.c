@@ -2040,11 +2040,11 @@ static void beh_height(uint64_t actor, char *out, size_t n) {
 static void beh_window(const char *name, uint64_t actor, const char *what, int *n_out) {
     int n = atomic_fetch_add(&beh_step, 1) + 1;
     *n_out = n;
-    rt_log("coop: test: moves: step %d of 0: %s", n, what);
+    rt_log("coop: test: moves: step %d of open: %s", n, what);   // ("of open": the behaviour tour has no fixed list, its windows are what the enemy did)
     rt_log("coop: test: moves: %s %llx: step %d started", name, (unsigned long long)actor, n);
 }
 static void beh_window_end(int n, const char *what, double ran_s, double min_s) {
-    if (n > 0) rt_log("coop: test: moves: step %d of 0 (%s) ends: %s (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
+    if (n > 0) rt_log("coop: test: moves: step %d of open (%s) ends: %s (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
 }
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
