@@ -829,7 +829,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
                     # read "missing" for the 4 s of the load at the camp's place)
                     in_load.append((i, s))
-                elif lk and hdist(x['p'], lk) <= insect_reach(x.get('n')):
+                elif lk and hdist(x['p'], lk) <= animal_reach(x.get('n')):
                     seen[('missing', i)].append((s, f"in {'A' if a else 'B'} only, {hdist(x['p'], lk):.0f} m from {'B' if a else 'A'}'s Link"))
                 else:
                     far[i].append(s)
@@ -3846,38 +3846,40 @@ def open_romfs(root):
     return RomFS(Path(rom_dir))
 
 
-# The insects' reach for "missing": DisplayRadius + DeleteRadiusOffset of the kind's 1.4.3 RSDB/ActorInfo row, the
+# An animal's reach for "missing": DisplayRadius + DeleteRadiusOffset of the kind's 1.4.3 RSDB/ActorInfo row, the
 # radius of the far unload (each actor's own lifetime function main+0x2f48a0 asks its delete once every observer is
 # beyond it, docs/coop/facts/engine.md 4.3; coop_enemy.c keep_range_of): Insect_H, _T and _P 45 + 10 = 55 m, _Q and _E
-# 50, _S 60, 50 to 110 by kind, capped at MISS_NEAR. Beyond it of the other game's Link that game deletes an insect of
-# its own as far, and a copy made there too, so the one-game insect cannot be shown there and is no miss. The
+# 50, _S 60, 50 to 110 by kind; the little birds 55, the herons 100; capped at MISS_NEAR. Beyond it of the other game's
+# Link that game deletes an animal of its own as far, and a copy made there too, so the one-game animal cannot be shown
+# there and is no miss (the Sandworm record's four LittleBird_E at 56 and 57 m). The
 # CalcRadius (the DisplayRadius again for every insect kind but Insect_EP) is not used: the ActorInfo parser
 # main+0x8798c0 stores it at the row's +0x90, and the lifetime function reads it there in a second range, CalcRadius
 # plus the row's +0x98, taken for the classes with [[P+0x18]+0xbc] bit 17 (main+0x2f5290 on), which was not followed
 # further; its use as a bound of the update is not read. In the move tour
 # records of 2026-11-26 (build/night-moves, 16 places) 170 of the 171 first listings of a game's own insects (roles o
 # and l) came within the kind's CalcRadius of that game's Link (a correlation, not a read): between the CalcRadius and
-# the far range the game may not update its insect, which this reach still counts as missing (horizontal, as the
+# the far range the game may not update it, which this reach still counts as missing (the Sandworm record's three
+# LittleBird_E at 47 to 51 m, 38 of the night records' insects at 45 to 55 m; horizontal, as the
 # rest of this check), and MISS_NEAR for a kind the table does not give or with no romfs to read it from (said once).
-INSECT_CACHE_V = '# check.py insect far range v1'
-_INSECT_REACH = None
+ANIMAL_CACHE_V = '# check.py animal far range v1'
+_ANIMAL_REACH = None
 
 
-def insect_reach(name):
+def animal_reach(name):
     """the reach within which a one-game actor named name counts as missing: its ActorInfo DisplayRadius +
-    DeleteRadiusOffset for an Animal_Insect_ kind (read once from the extracted romfs, cached in
-    build\\insect_far_range.tsv), else MISS_NEAR"""
-    global _INSECT_REACH
-    if not name or not name.startswith('Animal_Insect_'):
+    DeleteRadiusOffset for an Animal_ kind (read once from the extracted romfs, cached in
+    build\\animal_far_range.tsv), else MISS_NEAR"""
+    global _ANIMAL_REACH
+    if not name or not name.startswith('Animal_'):
         return MISS_NEAR
-    if _INSECT_REACH is None:
+    if _ANIMAL_REACH is None:
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        cache = os.path.join(root, 'build', 'insect_far_range.tsv')
+        cache = os.path.join(root, 'build', 'animal_far_range.tsv')
         got = {}
         try:
             with open(cache, encoding='utf-8') as f:
                 lines = f.read().splitlines()
-            if lines and lines[0] == INSECT_CACHE_V:
+            if lines and lines[0] == ANIMAL_CACHE_V:
                 for l in lines[1:]:
                     n, r = l.split('\t')
                     got[n] = float(r)
@@ -3892,18 +3894,18 @@ def insect_reach(name):
                 try:
                     for row in byml.read(rom.unzs(rom.read('RSDB/ActorInfo.Product.143.rstbl.byml.zs'))):
                         n, r, o = str(row.get('__RowId', '')), row.get('DisplayRadius'), row.get('DeleteRadiusOffset')
-                        if n.startswith('Animal_Insect_') and r is not None and o is not None and float(r) > 0 and float(o) >= 0:
+                        if n.startswith('Animal_') and r is not None and o is not None and float(r) > 0 and float(o) >= 0:
                             got[n] = float(r) + float(o)
                 except Exception:   # (a table the reader can't take: the flat reach)
                     got = {}
                 if got:
                     os.makedirs(os.path.dirname(cache), exist_ok=True)
                     with open(cache, 'w', encoding='utf-8') as f:
-                        f.write(INSECT_CACHE_V + '\n' + ''.join('%s\t%.1f\n' % kv for kv in sorted(got.items())))
-        _INSECT_REACH = got
+                        f.write(ANIMAL_CACHE_V + '\n' + ''.join('%s\t%.1f\n' % kv for kv in sorted(got.items())))
+        _ANIMAL_REACH = got
         if not got:
-            print(f"  (the insects' far range not read: no extracted romfs or its ActorInfo; insects judged at {MISS_NEAR:.0f} m)")
-    return min(MISS_NEAR, _INSECT_REACH.get(name, MISS_NEAR))
+            print(f"  (the animals' far range not read: no extracted romfs or its ActorInfo; animals judged at {MISS_NEAR:.0f} m)")
+    return min(MISS_NEAR, _ANIMAL_REACH.get(name, MISS_NEAR))
 
 
 FRUIT_CACHE_V = '# check.py placed fruits v1'
@@ -5207,7 +5209,7 @@ def main():
         print('  no difference held two seconds')
     animals_line(SA, SB, kinds, names, u_held)
     for i, ss in sorted(far.items()):
-        reach = insect_reach(names.get(i))
+        reach = animal_reach(names.get(i))
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {reach:.0f} m of the other\'s Link'
               + (" (its kind's far range; not counted)" if reach < MISS_NEAR else ' (not counted)'))
     if in_load:
