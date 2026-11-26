@@ -56,15 +56,19 @@ FLOOR_BELOW = 2.5
 # placed within 50 m of the spawn [read: the records and the map's Banc files, 2026-11-25]. The sky families' enemies
 # are the surface's actors (Chuchu_Junior, Keese_AllDay, Toby_Junior), made on the surface arena; the Depths families'
 # on the Depths one (the Stals there are out by day).
-#   surface: the camp save's field, 2061 records, floors within 30 m over 2.7 m of height, the nearest placed enemy 56 m
-#   from the spawn; Depths: the floor by build/moves-b9-Giant_D's stands, 24 floors within 30 m over 0.6 m of height,
+#   surface: see the move below; Depths: the floor by build/moves-b9-Giant_D's stands, 24 floors within 30 m over 0.6 m of height,
 #   the nearest placed enemy a Hinox 138 m off, the nearest boss a Frox 433 m off.
 # No boss-class actor (BOSS) placed, or run in any record, within BOSS_REACH of an arena's spawn either: a flying one
 # comes from farther than the 50 m rule. The first Depths arena (336 -515 -3121) had a King Gleeok placed 51 m off that
 # joined every fight there, its boss bar up and its beam on the arena (the tester, the re-tour of 2026-11-25), so its
 # runs' Drake_Mix lines were the arena's own.
+#   The surface arena moved 2026-11-26 from (-42.1 131.4 546.3), 56 to 100 m from a Bokoblin camp (ARENA_CLEAR), to the
+#   recorded floor tools/coop/arena_spots.py finds with no enemy placed within 100 m. Its only other candidates lie in the
+#   Lynel place's fighting ground near -1554 215 -139 (the place's own Lynel_Junior ran within 4 m of them in 135 records). The
+#   nearest placed enemy a Bokoblin_Junior 105 m off, 323 floors within 80 m. The records saw the camp's Bokoblins
+#   within 48 m of it once (build/step4a/fixed), a night Keese 46 m off, a Yiga ambush 57 m off.
 ARENAS = {
-    'surface': {'a': (-25.3, 132.3, 546.2), 'b': (-28.2, 132.2, 548.2), 's': (-42.1, 131.4, 546.3)},
+    'surface': {'a': (-2.3, 131.5, 454.2), 'b': (-5.2, 131.4, 453.8), 's': (0.1, 131.1, 440.9)},
     'depths': {'a': (-4283.1, -387.8, 3350.3), 'b': (-4271.8, -387.7, 3322.4), 's': (-4275.1, -388.0, 3337.0)},
 }
 # (the Frox, Mogurudo_Junior to _Senior, but not Mogurudo_Baby_Junior: a small one the game places by itself around
@@ -72,6 +76,12 @@ ARENAS = {
 # every Depths spawn tour was refused for it; the 50 m rule for placed enemies is the one that fits it)
 BOSS = re.compile(r'^Enemy_(Drake|DungeonBoss|Sandworm|Ganondorf|PhantomGanon|\w+_Underground|Mogurudo(?!_Baby)|Assassin_Senior)')
 BOSS_REACH = 300.0
+# No enemy of any name placed within ARENA_CLEAR m of an arena's spawn. The 50 m rule let the surface arena sit 56 to
+# 100 m from a Bokoblin camp: the Lynel one-hand pair's Lynel walked 53 m from its spawn after the Links' puts and five
+# camp Bokoblins came within 2 to 12 m of it, so every window of four attack rows read "place disturbed" (another enemy
+# within 20 m, behaviour_matrix.py), build/beh-lynel-one-hand2; the swap-nearer pair lost its rows to the same camp.
+# 100 m is the 53 m walk plus the 20 m disturbed rule plus a camp's own spread of about 25 m.
+ARENA_CLEAR = 100.0
 def realm(spots):
     return 'depths' if min(s[1] for s in spots) < -150 else 'surface'
 BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/LargeDungeon/', 'Banc/NormalStage/')
@@ -423,6 +433,11 @@ def main():
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
             bad.append(('arena', '%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn)))
+        # (and no enemy of any name placed within ARENA_CLEAR: it joins the toured enemy's fight, ARENA_CLEAR says why)
+        camp = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if math.dist(q[1], ar['s']) <= ARENA_CLEAR)
+        if camp:
+            bad.append(('arena', '%d enemies placed within %d m of the %s arena, the nearest %s %.0f m' % (
+                len(camp), ARENA_CLEAR, rn, camp[0][1], camp[0][0])))
         # (a boss-class actor near: it joins the fight from farther than an enemy walks, ARENAS says why)
         bosses = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if BOSS.match(q[0]) and math.dist(q[1], ar['s']) <= BOSS_REACH)
         if bosses:
