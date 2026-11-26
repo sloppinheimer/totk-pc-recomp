@@ -7,7 +7,8 @@
 #   (-Spawn -Setup spear: the behaviour tour's setup of that name for each family, one Records folder per setup;
 #    -Setup one-hand,bow -Records build\beh-{setup}: every setup in one call)
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
-      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '')
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '',
+      [int]$TimeoutS = 2400)   # (how long the slot's claim waits in the queue, slot_claim.ps1 Claim-Slot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -65,7 +66,7 @@ foreach ($j in @($jobs)) {
     while ($true) {
         if (-not ($held -and (Keep-Slot -Name $Name))) {
             if ($held) { "the slot's lock was lost before $f$(if ($su) { " ($su)" }): claimed again" }
-            $s = Claim-Slot -Name $Name
+            $s = Claim-Slot -Name $Name -TimeoutS $TimeoutS
             $held = $true
             if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
         }
