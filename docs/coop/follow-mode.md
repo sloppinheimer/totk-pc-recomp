@@ -39,7 +39,7 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   states (at most 0.15 s; on one PC both games' frame stamps are the one performance counter).
 - The camera: the yaw of each game's camera is taken from its own camera query (`NetState.cam_dirz`, as
   `coop_cam_pack` fills it for the enemy sync), so both are read the same way. The error goes to the camera hook, which
-  turns the free camera by half of it a frame (at most 20 degrees). The yaw here grows as the camera turns left; the
+  turns the free camera by half of it a frame (at most 180 degrees a second, so a wrong sign or a bad state turns it slowly and cannot spin it). The yaw here grows as the camera turns left; the
   free camera's own yaw grows as it turns right, so the hook turns it by minus the error (measured: the first run,
   turned by plus the error, spun the camera 20 degrees a frame). Only the free camera is turned: aiming, the scope, abilities and
   scripted cameras are left to the game, and the error is taken up when the free camera is back.
@@ -55,7 +55,7 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 With `TOTK_COOP_DEBUG=1` each game writes `logs/follow.jsonl` ten times a second: its own Link's place and facing and
 its camera's yaw and pitch as the PlayerCamera actor has it (not the query the follow steers by), stamped with the PC's
 performance counter. `tools/coop/follow_check.py <A> <B>` pairs each of B's samples with A's at the same moment and
-judges the walk (game A's world seconds 20 to 32, where `follow_a.txt` walks): B's Link within 0.5 m (level) and the
+judges the walk (game A's world seconds 10 to 22, where `follow_a.txt` walks): B's Link within 0.5 m (level) and the
 yaws within 5 degrees at every sample.
 
 The scripted test: `tools\coop\follow_test.ps1 [-Tag <name>]`, a pair through `run_pair.ps1` (game A on

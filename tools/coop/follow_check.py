@@ -1,13 +1,13 @@
 """Follow mode's check (docs/coop/follow-mode.md): how close game B's Link and camera kept to game A's.
 
-    python tools/coop/follow_check.py <game A's folder or logs folder> <game B's> [--level=0.5] [--yaw=5] [--from=20 --to=32]
+    python tools/coop/follow_check.py <game A's folder or logs folder> <game B's> [--level=0.5] [--yaw=5] [--from=10 --to=22]
 
 Each game writes logs/follow.jsonl with TOTK_COOP_DEBUG=1 (runtime/coop_follow.c, record): ten times a second its own
 Link's place and facing and its camera's yaw as the PlayerCamera actor has it, stamped with the PC's performance
 counter, which two games on one PC share. Each of B's samples is paired with A's at the same moment (A's two samples
 around it, interpolated), so what is compared is what both windows showed then, not what the follow logged about itself.
 
-The walk is judged: game A's world seconds --from to --to (20 to 32: tools/coop/follow_a.txt walks from 20 s to 31 s),
+The walk is judged: game A's world seconds --from to --to (10 to 22: tools/coop/follow_a.txt walks from 10 s to 21 s),
 or with --from=-1 from A's Link's first step after B began to follow to 1 s after its last (a step: more than 0.5 m/s
 between samples). It passes when B's Link stayed within --level metres of A's (level) and the two cameras'
 yaws within --yaw degrees at every sample of it. Exit 0 pass, 1 fail, 2 nothing to judge.
@@ -85,7 +85,7 @@ def main():
         print('follow_check: game A\'s Link never walked after B began to follow')
         return 2
     t0, t1 = steps[0], steps[-1] + 1_000_000_000
-    w0, w1 = opts.get('--from', 20.0), opts.get('--to', 32.0)
+    w0, w1 = opts.get('--from', 10.0), opts.get('--to', 22.0)
     if w0 >= 0:   # (A's world seconds to the performance counter, by A's own samples)
         inside = [a['t'] for a in A if w0 * 1e6 <= a['w'] <= w1 * 1e6]
         if not inside:
@@ -123,6 +123,14 @@ def main():
           f'long ones, {last["camfix"] - first["camfix"]} frames its camera was turned')
     worst = max(rows, key=lambda r: r[2])
     print(f'  the largest gap at B world {worst[0]["w"] / 1e6:.2f} s: B {worst[0]["pos"]}, A {[round(x, 3) for x in worst[1]["pos"]]}')
+    # How fast B's camera turned, from its own samples (0.1 s apart): all of it, and the follow's share (camturn)
+    spin = [abs(wrap(b['cam'] - a['cam'])) / ((b['t'] - a['t']) / 1e9) for a, b in zip(B, B[1:])
+            if t0 <= b['t'] <= t1 and b['t'] > a['t'] and a['cam'] > -999 and b['cam'] > -999]
+    fol = [(b.get('camturn', 0) - a.get('camturn', 0)) / ((b['t'] - a['t']) / 1e9) for a, b in zip(B, B[1:])
+           if t0 <= b['t'] <= t1 and b['t'] > a['t']]
+    if spin:
+        print(f'  B\'s camera turned at most {max(spin):.0f} degrees a second (0.1 s steps), the follow\'s turns at most '
+              f'{max(fol) if fol else 0:.0f} degrees a second')
     ok = lv[-1] <= max_level and yw and yw[-1] <= max_yaw and len(yw) >= len(rows) * 0.9
     print(f'follow_check: {"PASS" if ok else "FAIL"} (level within {max_level} m and yaw within {max_yaw} degrees at every sample)')
     return 0 if ok else 1

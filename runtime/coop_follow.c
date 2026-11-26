@@ -37,7 +37,8 @@
 #define FAR_M 6.0f          // a gap this large is closed by a put too, with a pause after (a load may follow)
 #define HIDE_M 3.0f         // the other's stand-in hidden while within this of this game's Link
 #define CAM_GAIN 0.5f       // the share of the camera's yaw error put right each frame
-#define CAM_STEP_DEG 20.0f  // at most this much a frame
+#define CAM_RATE_DEG_S 180.0f   // and at most this fast: a wrong sign or a bad state then turns it slowly, never spins it
+                                // (the first run, turned 20 degrees a frame the wrong way, spun it 1200 degrees a second)
 #define STATE_MAX_NS 500000000ull   // a leader's state older than this is not followed
 #define PI_F 3.14159265f
 
@@ -83,17 +84,25 @@ static float cam_pend;        // degrees still to turn, as the last tick measure
 static uint64_t cam_pend_ns;  // when (plat_now_ns), 0 none
 static _Atomic uint32_t n_cam_fix;
 static float cam_fixed_sum;   // under cam_lk: degrees turned (absolute), since the last report
+static double cam_turned;     // under cam_lk: degrees turned (absolute) in all, for the record
 
 float coop_follow_orbit_yaw(void) {
     if (role != ROLE_FOLLOW) return 0;
     float d = 0;
     plat_mutex_lock(&cam_lk);
-    if (cam_pend_ns && plat_now_ns() - cam_pend_ns < 150000000ull) {
+    static uint64_t last_ns;   // (the camera's last step: the cap is CAM_RATE_DEG_S over the time since, 4 to 50 ms)
+    uint64_t now = plat_now_ns();
+    double dt = last_ns ? (double)(now - last_ns) / 1e9 : 1.0 / 60;
+    last_ns = now;
+    if (dt < 1.0 / 240) dt = 1.0 / 240;
+    if (dt > 1.0 / 20) dt = 1.0 / 20;
+    float cap = (float)(CAM_RATE_DEG_S * dt);
+    if (cam_pend_ns && now - cam_pend_ns < 150000000ull) {
         d = -cam_pend * CAM_GAIN;   // (the free camera's yaw grows as it turns right: measured, follow-dry1)
-        if (d > CAM_STEP_DEG) d = CAM_STEP_DEG;
-        if (d < -CAM_STEP_DEG) d = -CAM_STEP_DEG;
+        if (d > cap) d = cap;
+        if (d < -cap) d = -cap;
         cam_pend += d;
-        cam_fixed_sum += fabsf(d);
+        cam_fixed_sum += fabsf(d), cam_turned += fabsf(d);
     }
     plat_mutex_unlock(&cam_lk);
     if (d) atomic_fetch_add(&n_cam_fix, 1);
@@ -124,6 +133,9 @@ static void record(uint64_t me, int on) {
     next_ns = now + 100000000ull;
     if (!f && !(f = fopen("logs/follow.jsonl", "w"))) { failed = 1; return; }
     float p[3], r[9], cp[3] = {0}, cr[9] = {0};
+    plat_mutex_lock(&cam_lk);
+    double turned = cam_turned;
+    plat_mutex_unlock(&cam_lk);
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
     uint64_t cam = coop_resident_named("PlayerCamera", NULL);
     int cam_ok = cam && coop_rd(cam + COOP_ACTOR_POS, cp, 12) && coop_rd(cam + COOP_ACTOR_ROT, cr, 36);
@@ -132,9 +144,9 @@ static void record(uint64_t me, int on) {
     float cy = cam_ok ? yaw_of(fwd) : -1000, fy = yaw_of(face);
     float pitch = cam_ok ? asinf(fwd[1] < -1 ? -1 : fwd[1] > 1 ? 1 : fwd[1]) * 180.0f / PI_F : 0;
     fprintf(f, "{\"t\":%llu,\"w\":%lld,\"role\":\"%s\",\"on\":%d,\"pos\":[%.3f,%.3f,%.3f],\"face\":%.2f,\"cam\":%.2f,"
-               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u}\n",
+               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f}\n",
             (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : role == ROLE_FOLLOW ? "follow" : "off", on,
-            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix));
+            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned);
     fflush(f);
 }
 
