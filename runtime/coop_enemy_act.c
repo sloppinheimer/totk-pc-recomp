@@ -2423,7 +2423,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     int own = st != EM_COPY;
     static struct {
         _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, vb1_ns, own_ns; int ix, bv, verb, verb1, rx, rec_n, as_n, vb_n, given, lift, layer;
-        char as[40], eq[EN_EQ_N][40];
+        char as[40], eq[EN_EQ_N][40], att[EN_EQ_N][40];   // (att: each slot's item's fused attachment, by name)
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
         uint64_t cand;   // (the candidate list's last said signature)
@@ -2437,7 +2437,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
             k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].verb1 = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
-            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
+            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = w[i].att[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
             w[i].cand = ~0ull;
             w[i].held_a = w[i].fly_a = w[i].fly_ns = w[i].fly_said_ns = 0;
@@ -2519,6 +2519,18 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                     if (w[k].eqv[s] >= 0 || v) rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d: %s, %s (id %x)", t, nm, (unsigned long long)actor, who, s, ok ? "valid" : "empty or not valid",
                                                        v & 2 ? "in hand" : "not in hand", (unsigned)id);
                     w[k].eqv[s] = (int8_t)v;
+                }
+                // (the item's fused attachment, a Construct's Zonai device: the item's component +0x208, its attachment
+                // link at +0xb8, the actor at that cell's +0x40, as coop_enemy_copy.c reads it for the equipment sync; said
+                // in both games, so a setup's "<holder>+<device>" is seen fused on the owner's and on the copy's)
+                char an[40] = "";
+                uint64_t wc = ok ? coop_rd_ptr(en_comps(ea) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+                if (att) coop_actor_name(att, an, sizeof an);
+                if (strcmp(an, w[k].att[s])) {
+                    char hn[40] = "";
+                    if (ok) coop_actor_name(ea, hn, sizeof hn);
+                    rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d's attachment %s -> %s (on %s)", t, nm, (unsigned long long)actor, who, s, w[k].att[s][0] ? w[k].att[s] : "-", an[0] ? an : "-", hn[0] ? hn : "-");
+                    snprintf(w[k].att[s], sizeof w[k].att[s], "%s", an);
                 }
             }
         }
