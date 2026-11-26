@@ -52,6 +52,10 @@ Bokoblin | shield-only | Enemy_Bokoblin_Middle | 8:Weapon_Shield_002 | Enemy_Bok
 Bokoblin | unarmed+sword-on-ground | Enemy_Bokoblin_Middle+Weapon_Sword_103~3,0 | | Enemy_Bokoblin | 130 | | | unarmed branch [21]=s12:21; check, expected not picked (R76 point 3): Sub slot took an actor=tgt2?; Pick up a weapon or shield [3] (Sub slot, within 4 m)=s12:3&tgt2?; weapon held after the pick-up=eq0?
 Bokoblin | spear-move | Enemy_Bokoblin_Middle | 0:Weapon_Spear_112 | Enemy_Bokoblin | 130 | | | spear branch [19]=s12:19; MoveAttack (swift, on a Link walking in from 30 m)=v146?; weapon held=eq0 | 30:fwd:5
 Bokoblin | one-hand-chase | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | | one-hand branch [17]=s12:17; chase a Link walking off from 6 m (Run, verb 4 as read for another family)=v4?; weapon held=eq0 | 6:back:6
+# (the Links trade which is nearer every 15 s, A 4 m and B 20 m off and then the other way, so the sync hands the
+# enemy over between two running games: no run had one on purpose before, the lead, 2026-11-25; the matrix's
+# hand-overs line counts them and its rows' missing windows "at a hand-over")
+Bokoblin | swap-nearer | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0 | swap:4:20:15
 Bokoblin | not set up | | | | | | | rock throw [20] (a Guard Bokoblin with a BokoblinBasket_* and a target 8 to 100 m off)=-the basket's attach is unread; pick up its own dropped weapon [3] (R76 point 3: the weapon must be its own, dropped or thrown)=-needs a disarm; horn call (EnemyDiscovered BlowHorn, a Guard's pipe)=-needs a Tool-slot horn; ride a horse=-needs a horse; ride a seat=-needs a construct's seat; dig at camp=-a camp place; boss orders=-needs a Boss; chase a Link running off=-the one-hand-chase setup; be lifted (HangingBattle)=-the Moriblin unarmed+bokoblin setup covers it from the lifter's side; chemical [5]=-no fire source yet
 #
 # Later passes (behaviours.md): rows kept so the gap shows

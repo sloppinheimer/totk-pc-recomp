@@ -324,6 +324,9 @@ def main():
     def disturbed(t0, t1):
         return any(t0 - 1.0 <= t <= t1 + 1.0 for t, _ in dist_t)
 
+    nrun = sum(1 for _, sd in changes if not sd)
+    print(f"  hand-overs: {len(changes)} said by the old owners, {nrun} between two running games, {len(changes) - nrun} while the old owner's game stood")
+
     def at_handover(t):
         """'' none near; 'stood' a change while the old owner's world stood; 'running' between two running games"""
         near = [sd for c, sd in changes if t is not None and abs(t - c) <= HAND_S]
