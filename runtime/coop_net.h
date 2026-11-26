@@ -4,10 +4,11 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 51   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 52   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read; 51: STATE packed, the gear part
-                              // only on a change and once a second, only the used animation slots and masks)
+                              // only on a change and once a second, only the used animation slots and masks;
+                              // 52: the Link's POSE keyed, deltas against a key pose)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
 #define COOP_HELLO_LEN (16 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
 void coop_name_clean(char *s, int n);   // control bytes of a name from the network become '?'
@@ -137,6 +138,12 @@ int coop_net_remote(int id, NetState *out, uint64_t *age_ns);  // player id's la
 #define COOP_POSE_MAX 4000
 void coop_net_pose_send(const void *data, int len);
 int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest from player id; its length (0 none)
+// The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
+void coop_link_pose_tx_reset(void);
+int coop_link_pose_encode(const uint8_t *in, int len, uint8_t *out, int max);
+void coop_link_pose_rx_forget(int id);
+int coop_link_pose_decode(int id, const uint8_t *in, int len, uint8_t *out, int max);
+void coop_link_pose_wire_say(void);
 // World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
 #define COOP_OBJS_PACKET_MAX (4 + COOP_OBJS_PER_PACKET * (int)sizeof(CoopObj))
 void coop_net_objs_send(const void *data, int len);

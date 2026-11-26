@@ -214,6 +214,11 @@ The p99 wait past one way:
 
 No record had a net send rate: the only rate line was the pose wire's estimate. Each game's audit line (logs/audit.jsonl, once a second while the audit writes) now ends with "net": the seconds since the line before ("dt"), bytes and datagrams sent and received ("tx", "rx"), and the six kinds with the most bytes each way ("txk", "rxk": [kind, datagrams, bytes]). A kind is the net layer's packet kind, a CTR packet by its CtrHdr type, which is an enemy sync message's ENM number (runtime/coop_net.c coop_net_rate_audit). Counted in net_send and at the receive check: the UDP payload as the game hands it to the socket or to the test link, so 28 bytes more a datagram on the wire. check.py prints "Survey counts: net: ..." with each game's mean and p95 KB/s each way, datagrams a second, and the four kinds that sent the most (an ENM number by its name from runtime/coop_enemy.h); survey.ps1 puts the mean and p95 on the batch line's load part ("net: ...", or "net: ?" for a record from before). Proof: a planted audit (plant_good, 40 KB/s with about 5 % of seconds at three times that) gives A 46.3 KB/s mean, 117.2 p95; the first line, which counts from the start, is left out. Not yet seen in a game.
 
+The first records with it (five survey runs on 615068732, 2026-11-25) sent about 300 KB/s a game, 85 % of it the Link's pose and state. Three cuts, each by its cause, took a game to 66 to 76 KB/s at the Talus place (build\pose-wire, survey -Families Golem):
+- the pose went twice a frame, as the tick that sends it runs on each GetNpadStates call (3c51e3618): 182 to 89 KB/s;
+- STATE went whole every 16 ms: now the gear part only on a change and once a second, and only the used animation slots and masks (net version 51): 72 to 25 KB/s;
+- the Link's pose is keyed, a key pose every 6 and deltas against it (runtime/coop_standin_pose.c, "The Link's pose on the wire"; net version 52): 89 to 31 KB/s.
+
 ## Open
 
 - **The Talus passed back and forth by the touch claim.**

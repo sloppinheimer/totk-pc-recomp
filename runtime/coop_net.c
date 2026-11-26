@@ -72,7 +72,7 @@ static void set_my_id(int id) {
 static void set_live(int id, int live) {   // (lock held)
     if (others[id].live == live) return;
     others[id].live = live, presence_gen[id]++;
-    if (!live) others[id].name[0] = 0, others[id].gear_have = 0;   // (a new player given this id was shown with the one before's name, or would be with its gear)
+    if (!live) others[id].name[0] = 0, others[id].gear_have = 0, coop_link_pose_rx_forget(id);   // (a new player given this id was shown with the one before's name, or would be with its gear)
 }
 
 static void header(uint8_t *p, int kind) { memcpy(p, "TKCO", 4), p[4] = VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)my_id, p[7] = 0; }
@@ -344,6 +344,7 @@ static void net_thread(void *arg) {
     int gear_left = 0;
     uint64_t gear_ns = 0;
     memset(gear_sent, 0, sizeof gear_sent);
+    coop_link_pose_tx_reset();   // (a new session's first pose is a key)
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
     while (net_gen == gen) {
@@ -394,7 +395,11 @@ static void net_thread(void *arg) {
             plat_mutex_lock(&lock);
             if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pose_out_new = 0;
             plat_mutex_unlock(&lock);
-            if (pl) header(pp, POSE), net_send(&sim, s, pp, HEADER + pl, res);
+            if (pl) {   // (the wire form: coop_link_pose_encode; a pose that does not read as one is not sent)
+                static __thread uint8_t pw[HEADER + COOP_POSE_MAX];
+                int wl = coop_link_pose_encode(pp + HEADER, pl, pw + HEADER, COOP_POSE_MAX);
+                if (wl > 0) header(pw, POSE), net_send(&sim, s, pw, HEADER + wl, res);
+            }
             {   // world objects: every queued packet
                 static __thread uint8_t ob[HEADER + COOP_OBJS_PACKET_MAX];
                 for (;;) {
@@ -516,9 +521,12 @@ static void net_thread(void *arg) {
             set_live(id, 1);
             plat_mutex_unlock(&lock);
         } else if (kind == POSE && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_POSE_MAX) {
+            static __thread uint8_t pd[COOP_POSE_MAX];   // (back to the pose coop_proxy_pack_mine packs; a delta whose key is not held is dropped)
+            int dl = coop_link_pose_decode(id, buf + HEADER, n - HEADER, pd, sizeof pd);
+            if (dl <= 0) continue;
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
-            memcpy(pose_in[id].d, buf + HEADER, n - HEADER), pose_in[id].len = n - HEADER, pose_in[id].at_ns = plat_now_ns();
+            memcpy(pose_in[id].d, pd, (size_t)dl), pose_in[id].len = dl, pose_in[id].at_ns = plat_now_ns();
             plat_mutex_unlock(&lock);
         } else if (kind == OBJS && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_OBJS_PACKET_MAX) {
             plat_mutex_lock(&lock);
