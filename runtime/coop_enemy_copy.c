@@ -2384,8 +2384,9 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 // kinds a summoner or a swarm holds, so no other part a holder may hold is woken by this (the lead's review). The wake is
 // asked of that child's own entry, its vtable +0x18 (entry, block, parent), the call the holder's wake makes on the slot's
 // first sleeping entry (main+0x1b11a5c) [read: Ghidra]: the holder's wake itself took index 0 whatever the owner's woke,
-// a false summon where a slot holds several (the lead's review). And only once the child has its cell here, so its
-// owner's stated sleep is known. Later children, made new into a slot while the first still live, carry a key of their
+// a false summon where a slot holds several (the lead's review). And only while its owner's latest state says its child
+// is awake, read off the entry (coop_enemy.c coop_enemy_rt_awake_elsewhere): a child asleep here has no cell to carry
+// that state until it wakes. Later children, made new into a slot while the first still live, carry a key of their
 // own and come by the spawn sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
 static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
@@ -2395,7 +2396,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 30) return;
     int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max);   // coop_enemy_rel.c
-    int coop_enemy_rt_kept_elsewhere(uint32_t key);   // coop_enemy.c
+    int coop_enemy_rt_awake_elsewhere(uint32_t key);   // coop_enemy.c
     uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child);   // coop_enemy_rel.c
     uint64_t ch[16];
     uint32_t keys[16], ix[16];
@@ -2408,11 +2409,9 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         char cn[48];
         coop_actor_name(ch[i], cn, sizeof cn);
         if (strncmp(cn, "Enemy_Keese", 11) && strncmp(cn, "Enemy_Chuchu", 12)) continue;   // (a summon's or a swarm's kind only: above)
-        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_kept_elsewhere(keys[i]) != 1) continue;
-        // (with its cell here, and not one whose owner states it asleep: part_sleep_follow would put it back to sleep, a
-        // wake and a sleep each second)
-        const EnCell *km = en_cell_of(ch[i]);
-        if (!km || (km->show_slp & 0x81) == 0x81) continue;
+        // (its owner's child live and stated awake: one stated asleep would be put back to sleep here by part_sleep_follow,
+        // a wake and a sleep each second)
+        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_awake_elsewhere(keys[i]) != 1) continue;
         uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
         uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
