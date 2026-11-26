@@ -1,0 +1,261 @@
+// Co-op on one PC with one gamepad, follow mode (tools/coop/play_two.ps1 -Follow; docs/coop/follow-mode.md).
+// With one pad moving both games, the two Links drifted apart within seconds: each game's camera stood at its own
+// angle, so one push of the stick walked each Link its own way. TOTK_COOP_FOLLOW=<the leader's player name>, set in
+// both games, keeps the other game (the follower) with the leader's:
+//  - the camera: each frame the follower's free camera is turned by part of the yaw between the leader's camera and
+//    its own (coop_follow_orbit_yaw, called at the free camera's final angles: mouse_direct.c orbit_angles). With the
+//    two cameras at one yaw, the same stick moves both Links the same way, so the follower's Link walks, runs and
+//    animates by its own input, as the leader's does.
+//  - the Link: what drift is left (frame timing, a stumble, a press one game took and the other did not) is put right
+//    by a put (ForceSetMatrix) at the leader's place and facing, once it is over CORR_M; a gap over FAR_M (a fast
+//    travel, a fall) is closed by a put there too.
+// Both cameras are read the same way: each game's own camera query, as coop_cam_pack sends it (NetState.cam_dirz),
+// so whether the query's direction is the view's or its back cancels. The leader is predicted to this frame from its
+// last two states (on one PC both games' frame stamps are the one performance counter, coop_sess_frame_ns).
+// Nothing runs while the follower is in a menu or a load, while the pad moves only the game in focus (input.c,
+// pad_focus_gate: the player moves one game on purpose), while either Link is in an event or rides, or while the
+// leader's state is old or in another map. The leader only records and hides its follower's stand-in.
+// Each game hides the other's stand-in while it stands within HIDE_M of its own Link: the two Links are one place.
+// With TOTK_COOP_DEBUG=1 each game writes logs/follow.jsonl ten times a second (its Link, its camera as the
+// PlayerCamera actor has it, the counts), which tools/coop/follow_check.py pairs between the two games.
+// Unset, nothing here runs: play is as before.
+#include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cfg.h"
+#include "coop_game.h"
+#include "coop_net.h"
+#include "coop_sess.h"
+#include "host.h"
+#include "layout.h"
+#include "platform/platform.h"
+
+#define CORR_M 0.25f        // a follower's Link this far (level) from the leader's is put on it
+#define CORR_UP_M 1.5f      // or this far above or below it
+#define FAR_M 6.0f          // a gap this large is closed by a put too, with a pause after (a load may follow)
+#define HIDE_M 3.0f         // the other's stand-in hidden while within this of this game's Link
+#define CAM_GAIN 0.5f       // the share of the camera's yaw error put right each frame
+#define CAM_RATE_DEG_S 180.0f   // and at most this fast: a wrong sign or a bad state then turns it slowly, never spins it
+                                // (the first run, turned 20 degrees a frame the wrong way, spun it 1200 degrees a second)
+#define STATE_MAX_NS 500000000ull   // a leader's state older than this is not followed
+#define PI_F 3.14159265f
+
+enum { ROLE_UNSET = -1, ROLE_OFF, ROLE_LEAD, ROLE_FOLLOW };
+static int role = ROLE_UNSET;
+static char lead_name[17];
+static int focus_only(void) { int input_pad_focus_only(void); return input_pad_focus_only(); }
+
+static int follow_role(void) {
+    if (role != ROLE_UNSET) return role;
+    const char *v = cfg_get("TOTK_COOP_FOLLOW"), *me = cfg_get("TOTK_COOP_NAME");
+    if (!v || !*v) return role = ROLE_OFF;
+    snprintf(lead_name, sizeof lead_name, "%s", v);
+    role = me && !strncmp(me, lead_name, 16) ? ROLE_LEAD : ROLE_FOLLOW;
+    rt_log("coop: follow: this game %s (TOTK_COOP_FOLLOW=%s)", role == ROLE_LEAD ? "leads: the other game keeps with it" : "follows the leader", lead_name);
+    return role;
+}
+
+static float wrap_deg(float a) { return remainderf(a, 360.0f); }
+static int finite3(const float *v) { return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]); }
+// What another game sends, checked here (docs/coop/README.md rule 7): a place within the map (12000 x 10000 m, the
+// sky and the Depths within a few km up and down) and a rotation whose rows are of unit length.
+static int in_world(const float p[3]) { return finite3(p) && fabsf(p[0]) < 8000 && fabsf(p[1]) < 8000 && fabsf(p[2]) < 8000; }
+static int rotation_ok(const float r[9]) {
+    for (int i = 0; i < 3; i++) {
+        if (!finite3(r + 3 * i)) return 0;
+        float l = r[3 * i] * r[3 * i] + r[3 * i + 1] * r[3 * i + 1] + r[3 * i + 2] * r[3 * i + 2];
+        if (l < 0.8f || l > 1.2f) return 0;
+    }
+    return 1;
+}
+// The yaw of a direction about +Y, in degrees: increasing as it turns left (counter-clockwise seen from above). The free
+// camera's own yaw (mouse_direct.c orbit_angles) grows the other way: turned by +d, this yaw fell by d (the first run,
+// build/follow-dry1, turned it by +error and spun the camera 20 degrees a frame). -1000 for a direction with no level part.
+static float yaw_of(const float d[3]) {
+    if (!finite3(d) || d[0] * d[0] + d[2] * d[2] < 0.04f) return -1000;
+    return atan2f(-d[0], -d[2]) * 180.0f / PI_F;
+}
+
+// ---- what the camera hook takes (another thread: the camera's calc)
+static PlatMutex cam_lk = PLAT_MUTEX_INIT;
+static float cam_pend;        // degrees still to turn, as the last tick measured
+static uint64_t cam_pend_ns;  // when (plat_now_ns), 0 none
+static _Atomic uint32_t n_cam_fix;
+static float cam_fixed_sum;   // under cam_lk: degrees turned (absolute), since the last report
+static double cam_turned;     // under cam_lk: degrees turned (absolute) in all, for the record
+
+float coop_follow_orbit_yaw(void) {
+    if (role != ROLE_FOLLOW) return 0;
+    float d = 0;
+    plat_mutex_lock(&cam_lk);
+    static uint64_t last_ns;   // (the camera's last step: the cap is CAM_RATE_DEG_S over the time since, 4 to 50 ms)
+    uint64_t now = plat_now_ns();
+    double dt = last_ns ? (double)(now - last_ns) / 1e9 : 1.0 / 60;
+    last_ns = now;
+    if (dt < 1.0 / 240) dt = 1.0 / 240;
+    if (dt > 1.0 / 20) dt = 1.0 / 20;
+    float cap = (float)(CAM_RATE_DEG_S * dt);
+    if (cam_pend_ns && now - cam_pend_ns < 150000000ull) {
+        d = -cam_pend * CAM_GAIN;   // (the free camera's yaw grows as it turns right: measured, follow-dry1)
+        if (d > cap) d = cap;
+        if (d < -cap) d = -cap;
+        cam_pend += d;
+        cam_fixed_sum += fabsf(d), cam_turned += fabsf(d);
+    }
+    plat_mutex_unlock(&cam_lk);
+    if (d) atomic_fetch_add(&n_cam_fix, 1);
+    return d;
+}
+
+// ---- the stand-ins (coop_players.c standin_eaten_hide asks for each one, on the players tick)
+static float my_pos[3];
+static int my_pos_ok;
+int coop_follow_hides(int net_id, uint64_t standin) {
+    (void)net_id;
+    if (follow_role() == ROLE_OFF || !my_pos_ok || !standin) return 0;
+    float p[3];
+    if (!coop_rd(standin + COOP_ACTOR_POS, p, 12)) return 0;
+    float dx = p[0] - my_pos[0], dy = p[1] - my_pos[1], dz = p[2] - my_pos[2];
+    return dx * dx + dy * dy + dz * dz < HIDE_M * HIDE_M;
+}
+
+// ---- the record (TOTK_COOP_DEBUG=1): logs/follow.jsonl
+static uint32_t n_puts, n_far;
+static void record(uint64_t me, int on) {
+    static FILE *f;
+    static int failed;
+    static uint64_t next_ns;
+    if (failed || !coop_debug()) return;
+    uint64_t now = plat_now_ns();
+    if (now < next_ns) return;
+    next_ns = now + 100000000ull;
+    if (!f && !(f = fopen("logs/follow.jsonl", "w"))) { failed = 1; return; }
+    float p[3], r[9], cp[3] = {0}, cr[9] = {0};
+    plat_mutex_lock(&cam_lk);
+    double turned = cam_turned;
+    plat_mutex_unlock(&cam_lk);
+    if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
+    uint64_t cam = coop_resident_named("PlayerCamera", NULL);
+    int cam_ok = cam && coop_rd(cam + COOP_ACTOR_POS, cp, 12) && coop_rd(cam + COOP_ACTOR_ROT, cr, 36);
+    // (the camera's back is its rotation's third column, as coop_players.c coop_name_tags reads it; Link's front its +Z)
+    float back[3] = {cr[2], cr[5], cr[8]}, fwd[3] = {-back[0], -back[1], -back[2]}, face[3] = {r[2], r[5], r[8]};
+    float cy = cam_ok ? yaw_of(fwd) : -1000, fy = yaw_of(face);
+    float pitch = cam_ok ? asinf(fwd[1] < -1 ? -1 : fwd[1] > 1 ? 1 : fwd[1]) * 180.0f / PI_F : 0;
+    fprintf(f, "{\"t\":%llu,\"w\":%lld,\"role\":\"%s\",\"on\":%d,\"pos\":[%.3f,%.3f,%.3f],\"face\":%.2f,\"cam\":%.2f,"
+               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f}\n",
+            (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : role == ROLE_FOLLOW ? "follow" : "off", on,
+            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned);
+    fflush(f);
+}
+
+// ---- the follower, on the players tick after this game's state is made (coop_players.c)
+static void say(const char *why) {
+    static const char *said;
+    if (why == said) return;
+    said = why;
+    rt_log("coop: follow: %s", why);
+}
+
+void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
+    if (!me) return;
+    if (follow_role() == ROLE_OFF) {   // TOTK_COOP_TEST_FOLLOW_RECORD=1: the record alone (tools/coop/follow_test.ps1 -Off)
+        static int rec_on = -1;
+        if (rec_on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_FOLLOW_RECORD"); rec_on = e && *e == '1'; }
+        if (rec_on) record(me, 0);
+        return;
+    }
+    memcpy(my_pos, st->pos, 12), my_pos_ok = finite3(st->pos);
+    int on = 0;
+    if (role == ROLE_FOLLOW) {
+        static int lead_id;
+        static NetState L;
+        static struct { uint64_t f; float pos[3], yaw; int yaw_ok; } prev, last;   // the leader's last two states
+        static uint64_t hold_until;   // no puts until then (plat_now_ns): after a put, while it takes
+        static uint32_t r_puts, r_far;
+        static float worst, cam_err_worst;
+        static uint64_t report_ns;
+        int coop_runs_for_ms(void);
+        uint64_t age = 0, now = plat_now_ns();
+        const char *why = NULL;
+        if (!lead_id || !coop_net_remote(lead_id, &L, &age)) {   // (find the leader by its name)
+            int ids[COOP_MAX_PLAYERS];
+            char names[COOP_MAX_PLAYERS][17];
+            int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
+            lead_id = 0;
+            for (int i = 0; i < n; i++) if (!strncmp(names[i], lead_name, 16)) lead_id = ids[i];
+            if (!lead_id || !coop_net_remote(lead_id, &L, &age)) why = "waits: the leader is not in the session";
+        }
+        uint16_t coop_map_here(void);
+        if (!why && (age > STATE_MAX_NS || !L.frame_ns)) why = "waits: the leader's state is old";
+        else if (!why && !in_world(L.pos)) why = "waits: the leader's place is not in the world";
+        else if (!why && !rotation_ok(L.rot)) why = "waits: the leader's rotation is not one";
+        else if (!why && L.map != st->map) why = "waits: the leader is in another map";
+        else if (!why && (coop_sess_loading() || coop_runs_for_ms() < 0)) why = "waits: this game is in a menu or a load";
+        else if (!why && focus_only()) why = "waits: the pad moves only the game in focus";
+        else if (!why && (((L.flags | st->flags) >> 17) & 3)) why = "waits: a Link is in an event";
+        else if (!why && (L.ride_owner || st->ride_owner)) why = "waits: a Link rides";
+        if (!why) {
+            on = 1;
+            say("follows the leader");
+            float ly = (L.cam_have & 1) ? yaw_of(L.cam_dirz) : -1000;
+            if (L.frame_ns != last.f) prev = last, last.f = L.frame_ns, memcpy(last.pos, L.pos, 12), last.yaw = ly, last.yaw_ok = ly > -999;
+            // The leader at this frame: its last state carried on at its velocity and turn rate (at most 0.15 s)
+            uint64_t fnow = st->frame_ns ? st->frame_ns : coop_sess_frame_ns();
+            double dt = fnow > last.f ? (double)(fnow - last.f) / 1e9 : 0, span = prev.f && last.f > prev.f ? (double)(last.f - prev.f) / 1e9 : 0;
+            if (dt > 0.15) dt = 0.15;
+            float want[3];
+            memcpy(want, L.pos, 12);
+            int moving = span > 0.005 && span < 0.2;
+            for (int k = 0; k < 3 && moving; k++) want[k] += (float)((last.pos[k] - prev.pos[k]) / span * dt);
+            if (!in_world(want)) memcpy(want, L.pos, 12);   // (a jump between two states: no carrying on)
+            float dx = want[0] - st->pos[0], dy = want[1] - st->pos[1], dz = want[2] - st->pos[2], level = sqrtf(dx * dx + dz * dz);
+            if (level > worst) worst = level;
+            if (now >= hold_until && (level > CORR_M || fabsf(dy) > CORR_UP_M)) {
+                static _Alignas(16) float m[12];   // (static: the put is queued and taken in the Link's update)
+                for (int r = 0; r < 3; r++) {
+                    for (int k = 0; k < 3; k++) m[r * 4 + k] = L.rot[r * 3 + k];
+                    m[r * 4 + 3] = want[r];
+                }
+                int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
+                {
+                    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+                    if (far) n_far++, r_far++, hold_until = now + 1000000000ull;
+                    else n_puts++, r_puts++, hold_until = now + 20000000ull;   // (the put is taken in this frame's update: a tick later it shows)
+                    if (far) rt_log("coop: follow: %.1f m from the leader's Link (%.1f up): moved onto it (world %.2f s)", level, dy, frame_step_world_us() / 1e6);
+                }
+            }
+            // The camera: the yaw between the leader's camera, carried on at its turn rate, and this game's
+            float my = (st->cam_have & 1) ? yaw_of(st->cam_dirz) : -1000;
+            static int said_cam;
+            if (last.yaw_ok && my > -999) {
+                float lyaw = last.yaw;
+                if (moving && prev.yaw_ok) {
+                    float rate = wrap_deg(last.yaw - prev.yaw) / (float)span;
+                    if (fabsf(rate) < 720) lyaw += rate * (float)dt;
+                }
+                float err = wrap_deg(lyaw - my);
+                if (fabsf(err) > cam_err_worst) cam_err_worst = fabsf(err);
+                plat_mutex_lock(&cam_lk);
+                cam_pend = err, cam_pend_ns = now;
+                plat_mutex_unlock(&cam_lk);
+            } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
+        } else {
+            say(why);
+            plat_mutex_lock(&cam_lk);
+            cam_pend_ns = 0;
+            plat_mutex_unlock(&cam_lk);
+        }
+        if (now - report_ns > 5000000000ull) {   // (every 5 s while anything happened)
+            if (report_ns && (r_puts || r_far || worst > 0))
+                rt_log("coop: follow: the last 5 s: %u corrections and %u long ones of this Link, the largest gap before one %.2f m; "
+                       "the camera's largest yaw error %.1f degrees, turned %.1f degrees in all", r_puts, r_far, worst, cam_err_worst, cam_fixed_sum);
+            report_ns = now, r_puts = r_far = 0, worst = cam_err_worst = 0;
+            plat_mutex_lock(&cam_lk);
+            cam_fixed_sum = 0;
+            plat_mutex_unlock(&cam_lk);
+        }
+    } else on = 1;
+    record(me, on);
+}

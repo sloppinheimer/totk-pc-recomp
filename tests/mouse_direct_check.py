@@ -15,6 +15,7 @@ HARNESS = r'''
 #include <stdio.h>
 #include "mouse_direct.c"
 const int rt_game_version = TEST_GAME_VERSION;
+float coop_follow_orbit_yaw(void) { return 0; }   /* co-op follow mode off (runtime/coop_follow.c) */
 static int raw_x, raw_y, takes, captured=1, foreground=1, allowed=1, mode=1, patched=1, selecting;
 static float ratio=0.5f;
 static uint64_t now=1000000000;
