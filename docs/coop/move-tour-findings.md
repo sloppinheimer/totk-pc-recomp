@@ -295,6 +295,16 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
     A command held only between two of the copy game's frames is still not shown; none has been seen.
   - The rerun's measure: those five steps' keys made on the copy; the AS line's "commands played again" and "step backs
     under a name the slot left" above 0; no new copy-only Vo_Run1, Vo_Jump or Moriblin_Vo_Attack.
+- **The Lynel's copy clip "held or jumped" in 40 to 52 % of its frame steps** (beh-night-lynel-own-gear and
+  -zonai-stone, 2026-11-26): the checker's, not a stutter. The Lynel's 7baf43ae is a standing clip: its owner holds it
+  at clock 0.000 for 50 to 816 frames, and the copy holds it too, entered a frame or two late at 0.5 and run on to 1.0
+  or 1.5 in its first two to six steps. Those few moves lifted the stretch's mean step over clip_uneven's floor, so
+  every standing step after them counted as held, while the owner's stretch, all 0, was left out. Those stretches were
+  the whole of it (584 of 1251 and 947 of 2363 copy steps in own-gear). Its moving clips' holds (6917315e, 0bd501c0)
+  fall with its owner's own game's stands. A stretch that moves only in its first 8 steps and less than 0.05 units after
+  them is now left out (tests/clip_uneven_test.py): both records judge 0.0 % for the copy both ways. Not fixed: the
+  copy's standing pose is 0.5 to 1.5 units into the clip against its owner's 0 (its run-on past the newest state); not
+  measured as visible. Whether a Link was mounted is not in the frame rows read.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,

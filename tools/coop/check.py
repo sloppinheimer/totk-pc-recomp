@@ -6681,7 +6681,14 @@ def clip_uneven(rows):
         # thinned owner's median step is 0, its clock moving one frame in 3 to 7: research R47, which the first
         # version of this measure, keyed on the median of all steps, left out)
         mov = sorted(x for x in steps if x > 1e-4)
-        if len(steps) >= 20 and mov and sum(steps) / len(steps) > 1e-3:
+        # (a standing clip entered late: it moves in its first 2 * COPY_FROZEN_STEPS steps at most, and less than 0.05
+        # units in all after them. Its owner holds it at its first frame and is left out by the mean step; the copy, a
+        # frame or two late, runs on a unit or so in its first two to six steps and then stands, drifting 0.001 to 0.004
+        # now and then, and those moves let the mean through, so every held step after them counted. The Lynel's
+        # 7baf43ae in build/beh-night-lynel-own-gear: the owner at 0.000 for 50 to 816 frames, the copy at 0.5 to 1.5,
+        # most of its 46 % and 40 % "held" from it alone. A copy standing while its owner moves is copy_frozen's)
+        stands = len(steps) > 4 * COPY_FROZEN_STEPS and sum(abs(x) for x in steps[2 * COPY_FROZEN_STEPS:]) < 0.05
+        if len(steps) >= 20 and mov and not stands and sum(steps) / len(steps) > 1e-3:
             ref = mov[len(mov) // 2]
             n += len(steps)
             bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * ref or x < -1e-3)
