@@ -45,6 +45,8 @@ both games:
               tears off to throw, Mt_Rib_1 to 4, Mt_Chin and Mt_Arm_L), of the materials both games found, differing: a
               Talus bare of its arms in one game and armed in the other, a head off in one and on in the other, a
               Stalnox's rib torn off in one and on its body in the other
+  mat-phase   a copy's looping material animation (the record's "mph", since 2026-11-26: the Zonai constructs' glow)
+              over 0.3 s from its owner's phase, the median over its pairs of lines (mph_judged)
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
               was handed over by distance on its own, and the two games showed it on and off its body); not while the part
               is dying in either game (a thrown arm's death is the thrower's)
@@ -5473,6 +5475,7 @@ def main():
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     steps_judged(args, EA, EB, ser, names, fail, (SA, SB))   # (a move tour's each performed step: its effects and voices on its copy)
     wakes_judged(SA, SB, fail)   # (an enemy that wakes on its owner wakes on its copy: a Pebblit's sleep)
+    mph_judged(SA, SB, fail)   # (a copy's looping material animations at its owner's phase: the Zonai glow)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     sm_judged, sm_posed, sm_why, sm_unj = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
@@ -5796,6 +5799,9 @@ LINE_WIN_S = 1.0   # the once-a-second line read for a moment: the nearest to it
 LINE_AFTER_S = 1.25   # a stop's evidence: the first once-a-second line after it, at most this long after
 LINE_AGREE_M = 3.0    # the copy's place on its game's line against its owner's at that line's time, horizontal
 ROW_GAP_S = 0.1       # a line "with no frame row of the enemy around it": none within this of the line's time
+LINE_PAIR_S = 2.5     # a frozen copy: its game's other line naming it, at most this far from the one chosen
+FROZEN_M = 0.1        # ... has it within this of the same place
+OWNER_MOVED_M = 1.0   # ... while its owner moved more than this between the two lines' times
 
 
 def line_beyond(line, sid):
@@ -5837,12 +5843,24 @@ def left_line(places, o, sid, line, orows):
     place at that line's time (owner_place). The owner game's own Links are not asked: it writes frame rows only within
     FRAME_NEAR of them, and the two Links are often far apart, so a copy placed right 46 m from A's Link while its owner
     fights by B's is out of A's line. A copy stuck at its spawn far off fails the agreement; one its line has near, or
-    does not name, fails the first (the lead's reviews of a5adbb627 and 10b0c2290)"""
+    does not name, fails the first (the lead's reviews of a5adbb627 and 10b0c2290). A copy frozen at its owner's place
+    fails too: its game's line before or after the one chosen, within LINE_PAIR_S, has it within FROZEN_M of the same
+    place while its owner moved more than OWNER_MOVED_M between those times (the lead's review of b2db79728)"""
     p = line_beyond(line, sid)
     if p is None:
         return False
     q = owner_place(places[1 - o], orows, sid, line[0])
-    return q is not None and math.hypot(p[0] - q[0], p[1] - q[1]) <= LINE_AGREE_M
+    if q is None or math.hypot(p[0] - q[0], p[1] - q[1]) > LINE_AGREE_M:
+        return False
+    named = [x for x in places[o] if sid in x[2] and x[0] != line[0] and abs(x[0] - line[0]) <= LINE_PAIR_S]
+    for other in (max((x for x in named if x[0] < line[0]), key=lambda x: x[0], default=None),
+                  min((x for x in named if x[0] > line[0]), key=lambda x: x[0], default=None)):
+        if other is None:
+            continue
+        p2, q2 = other[2][sid], owner_place(places[1 - o], orows, sid, other[0])
+        if q2 is not None and math.hypot(p[0] - p2[0], p[1] - p2[1]) <= FROZEN_M and math.hypot(q[0] - q2[0], q[1] - q2[1]) > OWNER_MOVED_M:
+            return False
+    return True
 
 
 
@@ -5901,6 +5919,81 @@ def wakes_judged(SA, SB, fail):
                 c1 = next(x for x in cop if x[2] and not x[4])
                 print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} too ({c1[2]} at {c1[0]:.1f})")
     print(f"Survey counts: wakes: {woke} enemies woke on their owner (left a Sleep clip or their hiding), {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
+    fail.extend(bad)
+
+
+MPH_PAIR_S = 0.6    # s: an owner's once-a-second line and its copy's in the other game, at most this apart
+MPH_SLACK_S = 0.3   # s: a copy's material animation at most this far from its owner's phase (its median over the pairs)
+MPH_MIN_N = 3       # pairs of an entry before it is judged
+
+
+def mph_judged(SA, SB, fail):
+    """A copy's looping material animations run at its owner's phase (the Zonai constructs' PowerStedy glow:
+    coop_enemy_fx.c ENM_MATPH, the lead's review of b895612b2). Each "s" line's "mph" holds an enemy's entries [id,
+    frame, rate (frames a second), loop (frames, 0 not known)] as its own game tracks them. For each owner line and the
+    copy line of the same enemy in the other game nearest it (within MPH_PAIR_S), each entry of the same id whose owner
+    knows its loop: the copy's frame against the owner's moved on by its rate to the copy line's time, the difference
+    folded into half a loop, in seconds. An entry with MPH_MIN_N pairs or more FAILs when the median of those is
+    farther than MPH_SLACK_S; one whose owner knows no loop (a one-shot, or a loop not seen to close twice) is not
+    judged. The copy is shown at its owner's time less the sync's delay, so a copy in step reads a little behind"""
+    rows = [defaultdict(list), defaultdict(list)]   # game -> id -> [(t, role, name, mph)]
+    for g, S in enumerate((SA, SB)):
+        for s in S:
+            for a in s.get('a', []):
+                if isinstance(a, dict) and a.get('id') and a.get('r') in ('o', 'c') and a.get('mph'):
+                    rows[g][a['id']].append((s['t'], a['r'], a.get('n', ''), a['mph']))
+    judged, bad, unj, loops = 0, [], 0, []
+    for g in (0, 1):
+        for i, xs in rows[g].items():
+            own = [x for x in xs if x[1] == 'o']
+            cop = sorted((x for x in rows[1 - g].get(i, []) if x[1] == 'c'), key=lambda x: x[0])
+            if not own or not cop:
+                continue
+            ct = [x[0] for x in cop]
+            offs, seen_loop = defaultdict(list), defaultdict(list)
+            for t, _, nm, mo in own:
+                j = bisect.bisect_left(ct, t)
+                near = [cop[q] for q in (j - 1, j) if 0 <= q < len(cop) and abs(cop[q][0] - t) <= MPH_PAIR_S]
+                if not near:
+                    continue
+                c = min(near, key=lambda x: abs(x[0] - t))
+                for e in mo:
+                    if len(e) < 4:
+                        continue
+                    mid, fo, rate, L = e[0], e[1], e[2], e[3]
+                    if L > 0:
+                        seen_loop[mid].append((L, rate))
+                    ce = next((x for x in c[3] if x[0] == mid), None)
+                    if ce is None:
+                        continue
+                    if not (L > 0 and rate > 0):
+                        offs[mid].append(None)
+                        continue
+                    d = (ce[1] - (fo + rate * (c[0] - t))) % L
+                    if d > L / 2:
+                        d -= L
+                    offs[mid].append(d / rate)
+            nm = own[0][2]
+            for mid, os_ in offs.items():
+                v = sorted(o for o in os_ if o is not None)
+                if len(v) < MPH_MIN_N:
+                    unj += 1
+                    print(f"  {nm} {i} material {mid} (owner in {'AB'[g]}): not judged ({len(v)} pairs with a loop its owner knows, {len(os_) - len(v)} without)")
+                    continue
+                judged += 1
+                med = v[len(v) // 2]
+                Ls = [x[0] for x in seen_loop[mid]]
+                rs = [x[1] for x in seen_loop[mid]]
+                loops.append(f"{nm} {mid}: loop {min(Ls):.1f}..{max(Ls):.1f} frames at {min(rs):.1f}..{max(rs):.1f} a second")
+                say = f"{nm} {i} material {mid} (owner in {'AB'[g]}): its copy's phase {med:+.2f} s from its owner's (median of {len(v)}, {min(v):+.2f} to {max(v):+.2f}; loop {Ls[-1]:.1f} frames)"
+                if abs(med) > MPH_SLACK_S:
+                    bad.append(f"material phase: {say}, over {MPH_SLACK_S:g} s")
+                    print('  ' + bad[-1])
+                else:
+                    print('  ' + say)
+    for x in sorted(set(loops))[:12]:
+        print(f"  (seen: {x})")
+    print(f"Survey counts: material phase: {judged} looping material animations judged, {judged - len(bad)} at their owner's phase within {MPH_SLACK_S:g} s, {len(bad)} not, {unj} not judged")
     fail.extend(bad)
 
 
@@ -6055,7 +6148,13 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             # attack was armed, from the frame rows (series: slot 0's AS command, the armed bits), against the copy's in
             # the same window. The AI holding a verb 0.5 s is "performed" to the tour, not to a player: a swing with no
             # effect key was judged by nothing before (the tester, 2026-11-26))
-            arows = [r for r in orows_all if s['t0'] <= r[0] <= s['t1'] and not paused(r[0])]
+            # (the owner's rows taken while the copy's game was paused begin nothing judged, but its command still follows
+            # through them, so one it began in the pause is not read as begun at the pause's end: the lead's review of
+            # b2db79728. The copy's rows are not left out alike: a pause's window runs TOUR_PRE_S before and TOUR_LAG_S
+            # past it, and the copy's rows there are what it showed of a command its owner began just outside it, as
+            # swap-nearer's step 133 (SheathHorn) and beh-night-lizalfos-one-hand's step 103 read missing with them out)
+            srows = [r for r in orows_all if s['t0'] <= r[0] <= s['t1']]
+            arows = [r for r in srows if not paused(r[0])]
             crows = [r for r in rows if s['t0'] - TOUR_PRE_S <= r[0] <= s['t1'] + TOUR_LAG_S]
             ccmds = {r[3] for r in crows}
             c_armed = any(r[5] for r in crows)
@@ -6063,8 +6162,8 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             orows = [r for r in arows if not arm_cut(r[0])]
             prev = next((r[3] for r in reversed(ser[g].get(io, []) if io else []) if r[0] < s['t0']), None)
             started, last_cmd = [], prev
-            for r in arows:   # (in order; one begun at the record's end goes to cut_t)
-                if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started:
+            for r in srows:   # (in order; one begun at the record's end goes to cut_t)
+                if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started and not paused(r[0]):
                     if ended_rec(r[0]) or ((stopped(r[0]) or far(r[0])) and r[3] not in ccmds):
                         cut_t.append(r[0])
                     else:

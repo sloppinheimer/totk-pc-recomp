@@ -344,8 +344,23 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   equipment user's main+0x2ff1b0 makes by key while its thing in build waits, 6 of 6 by an owner: now carried
   (coop_enemy_physfx.c, as a Gloom hand's MiasmaGround). PowerStedy and ZonauPower_Steady are Mat[0]/StringLoop's
   frame-0 trigger: named in step (0.1 s), but the loop's wraps run on each game's own phase (1.8 s and about 10 s
-  apart), the Mat slot's frame not carried; not fixed. Built, not run. The equip line's "(2)" and "(0)" are the
-  in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
+  apart), the Mat slot's frame not carried. ENM_MATPH (coop_enemy_fx.c, "A copy's material animations") moves a copy's
+  material-animation frame to its owner's phase at the time its copy is shown, once a loop is seen to close twice at
+  the same length; off by default (TOTK_COOP_EN_MATPH=1) until a pair shows the float it writes steps and wraps as a
+  frame. The record's "mph" carries each entry's id, frame, rate and loop in both games, and check.py mph_judged fails a
+  copy over 0.3 s from its owner's phase (tests/mph_judge_test.py). Built, not run. The equip line's "(2)" and "(0)"
+  are the in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
+- **The burrowers' slot freezes** (Molduga, Frox): a copy's carried XLink slot yielded to a user frame its game had
+  named long before and left (main+0x288df0 clears a record's action, +0x30, when no action matches, and keeps its
+  frame), so the slot stood 500 to 1000 times a record. xl_frame_ok now reads only the records that hold an action
+  (coop_enemy_fx.c). A young Frox's JumpTurn AS[0] reads as the same case. Built, not run.
+- **The Lynel's Roar from its AI** (build/night-moves/Lynel, Lynel_D): the node ExecuteGenericEmitEffectInputActorUpdateMtx
+  emits its key on enter (main+0x231eec8), moves the effect's matrix each update (main+0x231ef48) and stops it on leave
+  (main+0x231ef98) [ghidra: the class's four virtuals after the input binding main+0x231efd0], so once per node run,
+  never each frame. Only two graphs hold it [read: every enemy pack's and loose AI graph, scratchpad emit_users.py]:
+  the Lynel's SpecialAttack03 (Roar; its AS[0]/RoarStart trigger makes another Roar, each game's own) and the
+  Aerocuda's (Toby_Junior_Sky) tornado attack (Wind, which no trigger makes). Carried now (coop_enemy_physfx.c
+  PHX_EMIT_NODE), so a copy shows each once: the trigger's its own, the node's its owner's. Built, not run.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,

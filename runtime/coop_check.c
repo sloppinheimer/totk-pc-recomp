@@ -200,14 +200,15 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         int mt = coop_enemy_mat_shown(m);
         if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
-    {   // (its material animations' ids and frames, the Mat slots' source: coop_enemy_fx.c en_read_mat, ENM_MATPH; since 2026-11-26)
-        int en_read_mat(uint64_t actor, uint32_t id[4], float fr[4]);
+    {   // (its material animations' ids, frames, rates (frames a second) and loop lengths (0 not known), the Mat slots'
+        // source: coop_enemy_fx.c en_read_mat, ENM_MATPH; check.py mph_judged; since 2026-11-26)
+        int en_read_mat(uint64_t actor, const EnCell *m, uint32_t id[4], float fr[4], float rate[4], float loop[4]);
         uint32_t mid[4];
-        float mfr[4];
-        int nm = en_read_mat(a, mid, mfr);
+        float mfr[4], mrt[4], mlp[4];
+        int nm = en_read_mat(a, m, mid, mfr, mrt, mlp);
         if (nm > 0) {
             fputs(",\"mph\":[", f);
-            for (int i = 0; i < nm; i++) fprintf(f, "%s[%u,%.2f]", i ? "," : "", mid[i], mfr[i]);
+            for (int i = 0; i < nm; i++) fprintf(f, "%s[%u,%.2f,%.2f,%.2f]", i ? "," : "", mid[i], mfr[i], mrt[i], mlp[i]);
             fputc(']', f);
         }
     }

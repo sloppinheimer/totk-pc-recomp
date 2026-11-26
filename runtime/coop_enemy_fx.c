@@ -1479,21 +1479,28 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // copy's material animations on its own clock, so a looping one runs at its own phase: the Zonai constructs'
 // Mat[0]/StringLoop (its frame-0 PowerStedy, ZonauPower_Steady) wrapped 1.8 s from its owner's on a Flux Construct and
 // about 10 s on a Zonai Golem in build/night-moves/Zonau_Robot and Zonau_Golem, the copies' glow pulsing apart with it.
-// The owner tells each entry's id, frame, step per pre-calc and loop end (the highest frame before a wrap seen, 0 not
-// yet) every 10 frames; the copy's game, on an entry of the same id, moves the frame forward to its owner's (the frame
-// told plus its steps since) when it is more than 3 steps behind, through the loop's end when it is ahead by more and
-// the end is known (one wrap, as its own would make). Never moved back by a little: a frame lower than the record's
-// last is the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
-// TOTK_COOP_EN_MATPH=0 off; TOTK_COOP_EN_TEST_SKIP=M: not written.
+// Each game keeps, per entry, its frame's rate (frames a second, from its steps between pre-calcs) and its loop length,
+// known once two wraps in a row gave the same length (a wrap from frame f0 to f1 after dt is a loop of f0 + rate*dt - f1
+// frames: a one-shot restarted midway under its id gives another length, which forgets it). Both games keep this
+// (mat_track), so the record's "mph" carries each entry's id, frame, rate and loop for check.py's mph judge.
+// The owner tells each entry's id, frame, rate and loop with its frame's stamp every 10 frames; the copy's game, on an
+// entry of the same id, moves the frame to its owner's at the time this game shows that owner at (coop_enemy_shot.c
+// en_shot_T_of, the time its actions and poses are shown at: the frame told plus its rate times that time less the
+// stamp) when it is more than 0.1 s behind, through the loop's end when it is ahead by more and the loop is known (one
+// wrap, as its own would make). With no loop known it is only moved forward: a frame lower than the record's last is
+// the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
+// Off by default until a pair shows the float steps and wraps over a loop (the lead's review of b895612b2):
+// TOTK_COOP_EN_MATPH=1 on; TOTK_COOP_EN_TEST_SKIP=M: not written.
 #define MATPH_N 4
 #define MATPH_KEY 0x4d41545000000000ull
-typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; uint32_t mid[MATPH_N]; float frame[MATPH_N], step[MATPH_N], end[MATPH_N]; } MMatPh;
-static struct { uint64_t actor; uint32_t gen, sent_at; float last[MATPH_N], step[MATPH_N], end[MATPH_N]; uint32_t mid[MATPH_N]; } mat_own[4096];
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64_t ns; uint32_t mid[MATPH_N]; float frame[MATPH_N], rate[MATPH_N], loop[MATPH_N]; } MMatPh;
+static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]; float last[MATPH_N], rate[MATPH_N], cand[MATPH_N], loop[MATPH_N]; uint8_t n; } mat_trk[4096];
+static struct { uint64_t actor; uint32_t sent_at; } mat_own[4096];
 static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
-static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other;
+static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_loops, n_mat_forgot;
 static int matph_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = !(e && *e == '0'); }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = e && *e == '1'; }
     return on;
 }
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
@@ -1513,52 +1520,87 @@ static uint64_t mat_frame_at(uint64_t entry) {   // (the float's address, [[[[en
     uint64_t f = c ? coop_rd_ptr(c + 8) : 0;
     return f > 0x10000 ? f : 0;
 }
-int en_read_mat(uint64_t actor, uint32_t id[MATPH_N], float fr[MATPH_N]) {   // (for coop_check.c: reads only)
-    uint64_t arr = 0;
+static int mat_read(uint64_t arr, int k, uint32_t *id, float *f, uint64_t *fa) {
+    *fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
+    return coop_rd(arr + 0x20ull * (uint64_t)k, id, 4) && *fa && coop_rd(*fa, f, 4) && isfinite(*f);
+}
+// Once a pre-calc, owner's and copy's (its own frames, before any move): each entry's rate and loop.
+static void mat_track(uint64_t actor, int cell, uint32_t gen) {
+    if (!matph_on() && !coop_debug()) return;
+    uint64_t now = coop_sess_frame_ns();
+    if (mat_trk[cell].actor != actor || mat_trk[cell].gen != gen)
+        memset(&mat_trk[cell], 0, sizeof mat_trk[cell]), mat_trk[cell].actor = actor, mat_trk[cell].gen = gen;
+    if (now == mat_trk[cell].ns) return;
+    double dt = mat_trk[cell].ns ? (double)(now - mat_trk[cell].ns) / 1e9 : 0.0;
+    uint64_t arr = 0, fa;
     int n = mat_entries(actor, &arr);
     for (int k = 0; k < n; k++) {
-        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
-        id[k] = 0, fr[k] = 0;
-        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id[k], 4) || !fa || !coop_rd(fa, &fr[k], 4) || !isfinite(fr[k])) return k;
+        uint32_t id = 0;
+        float f = 0, *rt = &mat_trk[cell].rate[k], *cd = &mat_trk[cell].cand[k], *lp = &mat_trk[cell].loop[k];
+        if (!mat_read(arr, k, &id, &f, &fa)) { n = k; break; }
+        float last = mat_trk[cell].last[k];
+        if (k >= mat_trk[cell].n || id != mat_trk[cell].mid[k]) *rt = 0, *cd = 0, *lp = 0;
+        else if (dt > 0.0 && dt <= 0.2) {
+            float step = *rt * (float)dt;
+            if (f > last && f - last < 8.0f) *rt = (f - last) / (float)dt;
+            else if (f < last && *rt > 0.0f && f <= step + 0.5f) {   // (a wrap to the start: the loop it closes)
+                float L = last + step - f, tol = step > 1.0f ? step : 1.0f;
+                if (L > 1.0f && *cd > 0.0f && fabsf(L - *cd) <= tol) {
+                    if (*lp <= 0.0f) atomic_fetch_add_explicit(&n_mat_loops, 1, memory_order_relaxed);
+                    *lp = L;
+                } else if (*lp > 0.0f) *lp = 0, atomic_fetch_add_explicit(&n_mat_forgot, 1, memory_order_relaxed);
+                *cd = L;
+            } else if (f < last) {   // (gone back by more than a wrap: a restart, no loop told)
+                if (*lp > 0.0f) atomic_fetch_add_explicit(&n_mat_forgot, 1, memory_order_relaxed);
+                *cd = 0, *lp = 0;
+            }
+        }
+        mat_trk[cell].mid[k] = id, mat_trk[cell].last[k] = f;
+    }
+    mat_trk[cell].n = (uint8_t)n, mat_trk[cell].ns = now;
+}
+// For coop_check.c (reads only): each entry's id, frame, and its game's rate and loop (0: not known).
+int en_read_mat(uint64_t actor, const EnCell *m, uint32_t id[MATPH_N], float fr[MATPH_N], float rate[MATPH_N], float loop[MATPH_N]) {
+    uint64_t arr = 0, fa;
+    int n = mat_entries(actor, &arr), cell = m ? (int)(m - en_map) & 4095 : -1;
+    int known = cell >= 0 && mat_trk[cell].actor == actor;
+    for (int k = 0; k < n; k++) {
+        id[k] = 0, fr[k] = 0, rate[k] = 0, loop[k] = 0;
+        if (!mat_read(arr, k, &id[k], &fr[k], &fa)) return k;
+        if (known && k < mat_trk[cell].n && mat_trk[cell].mid[k] == id[k]) rate[k] = mat_trk[cell].rate[k], loop[k] = mat_trk[cell].loop[k];
     }
     return n;
 }
 static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    if (!matph_on()) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
-    if (mat_own[cell].actor != actor || mat_own[cell].gen != en_tab[i].gen)
-        memset(&mat_own[cell], 0, sizeof mat_own[cell]), mat_own[cell].actor = actor, mat_own[cell].gen = en_tab[i].gen;
-    uint64_t arr = 0;
+    mat_track(actor, cell, en_tab[i].gen);
+    if (!matph_on()) return;
+    uint32_t fr = coop_sess_frame_no();
+    if (mat_own[cell].actor == actor && fr - mat_own[cell].sent_at < 10) return;
+    uint64_t arr = 0, fa;
     int n = mat_entries(actor, &arr);
     MMatPh q = {0};
     for (int k = 0; k < n; k++) {
-        uint32_t id = 0;
-        float f = 0;
-        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
-        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id, 4) || !fa || !coop_rd(fa, &f, 4) || !isfinite(f)) { n = k; break; }
-        if (id != mat_own[cell].mid[k]) mat_own[cell].step[k] = 0, mat_own[cell].end[k] = 0;
-        else if (f < mat_own[cell].last[k]) { if (mat_own[cell].last[k] > mat_own[cell].end[k]) mat_own[cell].end[k] = mat_own[cell].last[k]; }   // (a wrap: the frame before it, its end)
-        else if (f > mat_own[cell].last[k] && f - mat_own[cell].last[k] < 8.0f) mat_own[cell].step[k] = f - mat_own[cell].last[k];
-        mat_own[cell].mid[k] = id, mat_own[cell].last[k] = f;
-        q.mid[k] = id, q.frame[k] = f, q.step[k] = mat_own[cell].step[k], q.end[k] = mat_own[cell].end[k];
+        if (!mat_read(arr, k, &q.mid[k], &q.frame[k], &fa)) { n = k; break; }
+        if (k < mat_trk[cell].n && mat_trk[cell].mid[k] == q.mid[k]) q.rate[k] = mat_trk[cell].rate[k], q.loop[k] = mat_trk[cell].loop[k];
     }
-    uint32_t fr = coop_sess_frame_no();
-    if (!n || (mat_own[cell].sent_at && fr - mat_own[cell].sent_at < 10)) return;
-    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ MATPH_KEY, q.n = (uint8_t)n;
+    if (!n) return;
+    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ MATPH_KEY, q.n = (uint8_t)n, q.ns = (int64_t)coop_sess_frame_ns();
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][17];
     int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int k = 0; k < np; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_MATPH, 0, &q, sizeof q);
-    mat_own[cell].sent_at = fr ? fr : 1;
+    mat_own[cell].actor = actor, mat_own[cell].sent_at = fr;
     uint32_t ns = atomic_fetch_add_explicit(&n_mat_sent, 1, memory_order_relaxed);
-    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other)); }
+    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id; %u loops known, %u forgotten)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other), atomic_load(&n_mat_loops), atomic_load(&n_mat_forgot)); }
 }
 static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
-    if (!matph_on() || en_test_skip('M')) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    mat_track(actor, cell, en_tab[i].gen);
+    if (!matph_on() || en_test_skip('M')) return;
     uint32_t fr = coop_sess_frame_no();
     if (mat_copy[cell].actor == actor && fr - mat_copy[cell].look < 6) return;   // (every 6 frames: the latest slot takes its lock)
     mat_copy[cell].actor = actor, mat_copy[cell].look = fr;
@@ -1567,25 +1609,29 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
     uint64_t age = ~0ull;
     if (owner <= 0 || coop_ctr_latest(owner, ENM_MATPH, en_state_key(en_tab[i].id) ^ MATPH_KEY, &q, sizeof q, &age) != (int)sizeof q
         || q.epoch != en_tab[i].epoch || !enid_eq(q.id, en_tab[i].id) || q.n > MATPH_N) return;
-    uint64_t af = age / 16666667ull;
-    if (af > 30) return;   // (a word over half a second old: its owner gone quiet, not run on)
-    uint64_t arr = 0;
+    if (age / 16666667ull > 30) return;   // (a word over half a second old here: its owner gone quiet, not run on)
+    int64_t en_shot_T_of(int id);   // coop_enemy_shot.c: the time on the owner's clock this game shows it at, 0 not known
+    int64_t T = en_shot_T_of(owner);
+    if (!T || !q.ns) return;
+    float dt = (float)((double)(T - q.ns) / 1e9);   // (the owner's word's age at the time shown: its flight and its wait)
+    if (dt < -0.5f || dt > 0.5f) return;
+    uint64_t arr = 0, fa;
     int n = mat_entries(actor, &arr);
     for (int k = 0; k < n && k < q.n; k++) {
         uint32_t id = 0;
-        float cur = 0, st = q.step[k], end = q.end[k];
-        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
-        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id, 4) || !fa || !coop_rd(fa, &cur, 4) || !isfinite(cur)) continue;
+        float cur = 0, rt = q.rate[k], L = q.loop[k];
+        if (!mat_read(arr, k, &id, &cur, &fa)) continue;
         if (id != q.mid[k]) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
-        if (!(st > 0.0f && st < 8.0f) || !isfinite(q.frame[k]) || !isfinite(end) || end < 0.0f) continue;
-        float want = q.frame[k] + st * (float)af, slack = 3.0f * st, d = want - cur;
-        if (end >= 1.0f) {
-            want = fmodf(want, end);
-            d = fmodf(want - cur, end);
-            if (d < 0.0f) d += end;
-            if (d <= slack || d >= end - slack) continue;   // (in step, or a little ahead: left)
+        if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[k]) || !isfinite(L) || L < 0.0f) continue;
+        float want = q.frame[k] + rt * dt, slack = 0.1f * rt, d;
+        if (L >= 1.0f) {
+            want = fmodf(want, L);
+            if (want < 0.0f) want += L;
+            d = fmodf(want - cur, L);
+            if (d < 0.0f) d += L;
+            if (d <= slack || d >= L - slack) continue;   // (in step, or a little ahead: left)
             if (want < cur) atomic_fetch_add_explicit(&n_mat_wrapped, 1, memory_order_relaxed);
-        } else if (d <= slack) continue;   // (its end not known yet: only moved forward)
+        } else if (want < 0.0f || (d = want - cur) <= slack) continue;   // (no loop known: only moved forward)
         memcpy((void *)(uintptr_t)fa, &want, 4);
         atomic_fetch_add_explicit(&n_mat_moved, 1, memory_order_relaxed);
     }

@@ -44,12 +44,13 @@ def line(t, x, link_x, links=True):   # (a once-a-second line: its Link at link_
             'a': [] if x is None else [{'id': 'r' + SID, 'p': [x, 0.0, 0.0]}]}
 
 
-def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((9.0, 10.25),), links=True, out_at=None):
+def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((9.0, 10.25),), links=True, out_at=None, owner_walk=0.0, third=False):
     """B owns the enemy, A has its copy, A's Link at x 0 and B's at link_b. copy_x: the copy's place in A, at 10.0 and
     from 10.5 (A's lines at 10.0 and 11.0 name it so); A's rows of it run over spans, where it is within 40 m. owner_x
     (as copy_x when None): the owner's place in B, likewise; B's rows of it run 9 to 12 where it is within 40 m of B's
     Link, beginning cmd2 at cmd_at; its key at key_at. out_at: the time both leave copy_x[0] (default 10.5), their
-    place before it 10 m"""
+    place before it 10 m. owner_walk: the owner's m/s along x from 10.5; third: lines at 12 too. The lines name each
+    where its rows have it"""
     owner_x = copy_x if owner_x is None else owner_x
     step = {'n': 7, 'name': 'Enemy_Planted', 'actor': '1', 't0': 10.0, 't1': 11.0, 'what': 'AS Planted', 'of0': True, 'id': SID}
     saved = check.log_lines, check.tour_steps, check.game_pauses
@@ -59,15 +60,15 @@ def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((
     try:
         pre = (lambda t, x: 10.0 if out_at is not None and t < out_at else x)
         c_at = lambda t: pre(t, copy_x[0] if t < 10.5 else copy_x[1])
-        o_at = lambda t: pre(t, owner_x[0] if t < 10.5 else owner_x[1])
+        o_at = lambda t: pre(t, owner_x[0] if t < 10.5 else owner_x[1] + owner_walk * (t - 10.5))
         cop = [r for a, b in spans for r in rows(a, b, c_at)]
         assert all(abs(r[1][0]) <= check.FRAME_NEAR for r in cop), 'a copy row beyond 40 m of its Link'
         # (and another enemy's rows in A running on, so A's record has not ended)
         ser = [{'r' + SID: cop, 'r00000000beefbeef': rows(9.0, 12.0, lambda t: 5.0)},
                {'r' + SID: rows(9.0, 12.0, o_at, cmd_at, near=lambda x: abs(x - link_b) <= check.FRAME_NEAR)}]
         own_ev = [{'k': 'e', 'w': 't', 'a': 'r' + SID, 'key': KEY, 't': key_at}]
-        snaps = ([line(10.0, copy_x[0], 0.0, links), line(11.0, copy_x[1], 0.0, links)],
-                 [line(10.0, owner_x[0], link_b, links), line(11.0, owner_x[1], link_b, links)])
+        ts = (10.0, 11.0, 12.0) if third else (10.0, 11.0)
+        snaps = ([line(t, c_at(t), 0.0, links) for t in ts], [line(t, o_at(t), link_b, links) for t in ts])
         fail, out = [], io.StringIO()
         with contextlib.redirect_stdout(out):
             check.steps_judged(['A', 'B'], [], own_ev, ser, {}, fail, snaps)
@@ -139,6 +140,17 @@ class StepCuts(unittest.TestCase):
     def test_far_key_with_near_line_is_missing(self):
         # (no copy row near the key at 10.9, the rows having stopped at 10.25, and its line at 11 naming it near)
         self.missing(*judge((10.0, 10.0), key_at=10.9))
+
+    def test_frozen_copy_at_its_owners_place_is_missing(self):
+        # (the lead's review of b2db79728: the copy leaves A's line at 10.3 for 50 m and stands there on A's lines at 11
+        # and 12, while its owner walks on from 50 at 2 m/s, within 3 m of it at 11; frozen, not out of the line)
+        self.missing(*judge((50.0, 50.0), link_b=50.0, out_at=10.3, owner_walk=2.0, third=True))
+
+    def test_still_copy_by_its_still_owner_is_not_judged(self):
+        # (both standing beyond 40 m: the owner moved 0.4 m between the lines, under 1 m, so the copy's standing is its owner's)
+        out, miss = judge((50.0, 50.0), link_b=50.0, out_at=10.3, owner_walk=0.4, third=True)
+        self.assertFalse(miss, out)
+        self.assertIn("frame rows of the copy stopped", out)
 
     def test_far_key_beyond_the_line_is_not_looked_for(self):
         out, miss = judge((10.0, 74.0), key_at=10.9)
