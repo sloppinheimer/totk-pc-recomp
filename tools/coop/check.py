@@ -4035,10 +4035,19 @@ def census_lines(d):
     rms = defaultdict(list)
     for x in rm:
         rms[(x.get('id'), x.get('n'))].append(x['t'])
+    # (and its record's last time, so a make whose rm the record's end cut off is known as such: "end")
+    end = None
+    with open(path, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 16384))
+        ts = re.findall(rb'"t":([\d.]+)', f.read())
+        if ts:
+            end = float(ts[-1])
     for m in mk:
         ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
         if ts:
             m['gone'] = min(ts)
+        m['end'] = end
     return mk, rm, links, lost, listed
 
 
@@ -4288,10 +4297,22 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
                 why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
                        "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
-            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and r.get('gone') is not None and r['gone'] - r['t'] <= 1.0:
+            # (gone within a second, or its record ended within a second of it before its rm: build/beh-night-bokoblin-
+            # unarmed+barrel, B's last two fire-tree fields at 149630.06, the record's end 0.2 s later, read "made in B only")
+            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and (
+                    (r.get('gone') is not None and r['gone'] - r['t'] <= 1.0) or (r.get('gone') is None and r.get('end') is not None and r['end'] - r['t'] <= 1.0)):
                 why = ("a pooled element field marked made while already going away (state 7 to 11) and gone within a second: "
                        "shown in neither game (moves-b3-Zombie: a shock-fruit tree's fields, Obj_TreeChemical_B_01 with its "
                        "ElectricalFruit, 54 and 164 such in A and B, 15 and 27 pooled addresses, each gone in 0.2 to 0.6 s)")
+            # (an element field made asleep with the actor whose pool it is, in the same 20 ms at its place: each summoned
+            # Electric Keese and Electric Chuchu is made with 2 ExpandElectricField_ChuchuLv1 and 2
+            # ExpandFruitElectricWaterField, asleep. build/beh-night-wizzrobe-summon: B made one Keese and one Chuchu more
+            # than A, by the spawn sync, and 2 and 2 fields more with them. Asleep it shows nothing; its maker's own census
+            # line judges the make, and its wake is the uses')
+            if not why and n.startswith('Expand') and (r.get('st') or 0) == 3:
+                par = next((m for m in C[g][0] if not m.get('n', '').startswith('Expand') and abs(m['t'] - r['t']) <= 0.02 and dist(m['p'], r['p']) <= 0.5), None)
+                if par:
+                    why = f"an element field made asleep with its {par['n']}, in the same 20 ms at its place: judged by that one's own census line, its wake by the uses"
             if why:
                 left_out[(n, why)] += 1
                 continue

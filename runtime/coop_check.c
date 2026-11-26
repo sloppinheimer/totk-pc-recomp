@@ -452,8 +452,12 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
     char id[24] = "-", sn[24] = "";
     if (shooter > 0x10000 && !any_ident(shooter, id, sizeof id)) {
         uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+        uint64_t coop_enemy_fruit_maker(uint64_t a);   // coop_enemy_shot.c: an arrow's fruit's enemy
         uint64_t h = coop_enemy_holder(shooter);
-        if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        if (!h || !any_ident(h, id, sizeof id)) {
+            h = coop_enemy_fruit_maker(shooter);   // (an arrow's fruit shooting its own field: the enemy whose arrow it rode)
+            if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        }
     }
     if (shooter > 0x10000) coop_actor_name(shooter, sn, sizeof sn);
     Ev *e = ev_take();

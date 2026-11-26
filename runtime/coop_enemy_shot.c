@@ -544,7 +544,7 @@ static int fruit_on(void) {
 // other game set off its own fruit of the same key, five times in the first repro with copies carrying fruit
 // ("player 1 destroyed ElectricalFruit ...: set off here too") [seen]. So each fruit woken here, owner's or copy's, is
 // kept 20 s in a small set the mirror asks (coop_enemy_arrow_fruit, coop_players.c dwatch_fn and destroy_apply).
-static _Atomic uint64_t fr_set[64], fr_ns[64];
+static _Atomic uint64_t fr_set[64], fr_ns[64], fr_by[64];   // (fr_by: the enemy whose arrow carries it: coop_enemy_fruit_maker)
 static _Atomic uint32_t fr_n;
 static void fruit_mark(uint64_t actor) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0;
@@ -552,11 +552,21 @@ static void fruit_mark(uint64_t actor) {
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
-    atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
+    atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
 }
 int coop_enemy_arrow_fruit(uint64_t a) {
     uint64_t now = plat_now_ns();
     for (int k = 0; k < 64; k++) if (atomic_load_explicit(&fr_set[k], memory_order_relaxed) == a && now - atomic_load_explicit(&fr_ns[k], memory_order_relaxed) < 20000000000ull) return 1;
+    return 0;
+}
+// The enemy whose arrow carries the fruit a (0 none): a fruit's own shot, its field at the arrow's landing, has no enemy
+// for its shooter, and its use line ("u", coop_check.c coop_check_shot_use) named no maker. In
+// build/beh-night-bokoblin-one-hand-chase game A's copy's FireFruit, its arrow shot late as A's world stood, burst 9 m
+// from its owner's: "maker not known", so the uses could not pair the two by their maker.
+uint64_t coop_enemy_fruit_maker(uint64_t a) {
+    uint64_t now = plat_now_ns();
+    for (int k = 0; k < 64; k++)
+        if (atomic_load_explicit(&fr_set[k], memory_order_relaxed) == a && now - atomic_load_explicit(&fr_ns[k], memory_order_relaxed) < 20000000000ull) return atomic_load_explicit(&fr_by[k], memory_order_relaxed);
     return 0;
 }
 static PlatMutex fn_lk = PLAT_MUTEX_INIT;
