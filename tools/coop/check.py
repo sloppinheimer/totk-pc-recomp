@@ -2631,7 +2631,14 @@ HELD_RUN_S = 2      # seconds running without, a FAIL
 HELD_MIN_S = 10     # the share is judged only over this many seconds or more: a rock held 1 or 2 s, sampled once a second at the copy's lag, cannot give one
 
 
-def held_judged(SA, SB, fail, stood=None):
+NOCK_LATE_S = TARGET['lag_ms'] / 1000.0 + 0.1   # a copy's prepare at most this long after its owner's (docstring below)
+NOCK_SLACK_S = 0.05   # a log line's stamp against a sample's: a prepare stamped 1 ms after the sample that shows its arrow, or 1 ms before one that does not yet (build/night-moves/Bokoblin_Bone 954, beh-night-bokoblin-swap-nearer 443 and 456)
+LOG_PC = re.compile(r'en: pos: (\d{12,}) |\bpc (\d+\.\d+)')   # (a log line's PC time: an "en: pos:" line's nanoseconds, any "pc T")
+PREP_OWN = re.compile(r'shot: \S+ ([0-9a-f]{16}) prepares its projectile ([0-9a-f]+)/\d+ \(shooter \d+, number (\d+), pc ([\d.]+)')
+PREP_COPY = re.compile(r"shot: the copy \S+ prepares its projectile \S+ as its owner's did: made \(.*?enemy ([0-9a-f]{16}), number (\d+), pc ([\d.]+)\)")
+
+
+def held_judged(SA, SB, fail, stood=None, logs=None):
     """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
     ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
     and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
@@ -2646,10 +2653,46 @@ def held_judged(SA, SB, fail, stood=None):
     owner's AI hide) 0 and its drawn bit "vis" 1. Without both rows, by the mask, the owner's with its AI's hide when its
     row is there. A Talus's held arms, not drawn in either game, read unmatched in 14 of 15 s before (build/beh-t2b-arm-
     bomb-far in the step2-refusals worktree: the owner's mask 00 with its drawn bit off, the copy's 01).
+    A nock at the copy's lag: the two games' seconds are sampled at one PC moment, within 10 ms, and the copy runs its lag
+    behind, so the owner can hold an arrow it has just prepared (its nock) while the copy, between its own shot and its
+    nock, holds none of that name yet: every unmatched second of the Guard Bokoblins in build/beh-night-bokoblin-swap-
+    nearer and build/night-moves/Bokoblin_Bone (86 to 94 %) was one, the copy's arrow 0.01 m from its owner's the next
+    second. Each nock is in both logs with its PC time and the owner's shot number ("shot: ... prepares its projectile
+    ... number N, pc T" by the owner, "shot: the copy ... prepares its projectile ... as its owner's did: made (... enemy
+    E, number N, pc T)" by the copy: coop_enemy_shot.c), so such a second is the copy's lag, counted apart ("nocked at
+    its lag"), only when the owner prepared one of that enemy since its sample the second before, the copy's prepare of
+    that number came after the copy's own sample this second (NOCK_SLACK_S either way), and the copy's prepare was at most NOCK_LATE_S after its
+    owner's (TARGET's lag and one state interval). One later than that, or with no copy prepare, is a miss; and the
+    other projectiles held that second are still judged (the lead's review of 40fc3a7bc). The nock must be of p's own
+    projectile: a prepare names its projectile by a hash, each hash's name taken from the owner's sample after it (the
+    names newly held then, by vote), so an arrow's nock never excuses a bomb or a rock the copy never got; and the copy's
+    prepare is the first of that number after its owner's, a number being its owner's shot count, which starts again with
+    a new owner. Missing evidence of a nock never excuses a missing projectile (the lead's third review: a copy game that
+    never prepares is the very failure under test, and 12 of build/night-moves' A logs have no prepare line at all): with
+    no matching on-time prepare the second is a miss, as before the nock rule, a game's log absent included. The one
+    second left unjudged is one past the end of a game's totk.log itself (cut short: its last timed line, an "en: pos:"
+    line's PC nanoseconds or any line's "pc T", over a second before that game's sample), counted apart ("not judged:
+    past the end of game X's log"), out of the share and neither a match nor a break in a run of misses.
     A second in which either game's world stood (stood: stood_of per game) is not judged, as the frame judges leave a
     copy out then: a copy in a game that sits in its menu shows nothing of its owner's newer states (that record's
     second 84, game A in its menu while its owner's Talus threw both right arms)."""
     stands = [iv for g in (stood or ()) for iv in g]
+    prep_own, prep_copy = [defaultdict(list), defaultdict(list)], [defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))]
+    log_end = [None, None]   # (game -> the PC time of its log's last timed line (LOG_PC), None with no log or none timed)
+    for g, L in enumerate((logs or ())[:2]):   # (each game's nocks: an enemy's prepares, its own and its copies', docstring)
+        for l in L:
+            m = LOG_PC.search(l)
+            if m:
+                t = int(m.group(1)) / 1e9 if m.group(1) else float(m.group(2))
+                log_end[g] = t if log_end[g] is None else max(log_end[g], t)
+            m = PREP_OWN.search(l)
+            if m:
+                prep_own[g][m.group(1)].append((float(m.group(4)), int(m.group(3)), m.group(2)))
+                continue
+            m = PREP_COPY.search(l)
+            if m:
+                prep_copy[g][m.group(1)][int(m.group(2))].append(float(m.group(3)))
+    snap_t = [defaultdict(dict), defaultdict(dict)]   # (game, id, second) -> the sample's PC time
     snap = [defaultdict(dict), defaultdict(dict)]
     rows_at = [defaultdict(list), defaultdict(list)]   # (game, second) -> (name, place, hide) of every actor row
     name = {}
@@ -2658,6 +2701,7 @@ def held_judged(SA, SB, fail, stood=None):
             for e in r.get('a', []):
                 if 'id' in e:
                     snap[g][e['id']][int(r['t'])] = e
+                    snap_t[g][e['id']][int(r['t'])] = r['t']
                     name[e['id']] = e.get('n', '?')
                     if 'hide' in e and 'vis' in e and 'p' in e:
                         rows_at[g][int(r['t'])].append((e.get('n'), e['p'], e['hide'], e['vis']))
@@ -2678,11 +2722,58 @@ def held_judged(SA, SB, fail, stood=None):
         if ro and rc:
             return (ro[0] == 0 and ro[1] == 1) == (rc[0] == 0 and rc[1] == 1)
         return q[5] == (p[5] | (ro[0] & 1) if ro else p[5])
+    # (each prepared projectile's hash to its name: the names its owner holds newly (state 1) in its first sample after
+    # the prepare, against the sample before, by vote over the record)
+    votes = defaultdict(lambda: defaultdict(int))
+    for g in (0, 1):
+        for e16, L in prep_own[g].items():
+            ids = [k for k in snap[g] if k[-16:] == e16]
+            for t, n, h in L:
+                for k in ids:
+                    secs = sorted(x for x, tt in snap_t[g][k].items() if tt >= t - NOCK_SLACK_S)
+                    if not secs or secs[0] - 1 not in snap[g][k]:
+                        continue
+                    now_, was = snap[g][k][secs[0]], snap[g][k][secs[0] - 1]
+                    for q in now_.get('pj', []):
+                        if q[1] == 1 and not any(r[0] == q[0] and r[1] == 1 for r in was.get('pj', [])):
+                            votes[h][q[0]] += 1
+    pname = {h: max(v, key=v.get) for h, v in votes.items() if v}
     rows = []
     for i in sorted(set(snap[0]) & set(snap[1])):
-        n_me = bad_me = n_pj = bad_pj = off_pj = n_st = 0
+        n_me = bad_me = n_pj = bad_pj = off_pj = n_st = nocks = late = 0
+        nolog = defaultdict(int)   # (game letter -> seconds not judged: past the end of its log, docstring)
         run = longest = prun = plong = 0
         ex = []
+
+        eid = i[-16:]
+
+        def nock_of(og, sec):
+            """the owner's prepares of this enemy since its sample the second before, up to this one: [(pc, number, hash)]"""
+            t1, t0 = snap_t[og][i].get(sec), snap_t[og][i].get(sec - 1, (snap_t[og][i].get(sec) or 0) - 1)
+            return [x for x in prep_own[og].get(eid, ()) if t1 is not None and t0 + NOCK_SLACK_S < x[0] <= t1 + NOCK_SLACK_S]
+
+        def nocked_late(og, sec, p, nk):
+            """the docstring's nock at the copy's lag: a nock of p's own projectile, the copy holding none of p's name,
+            its first prepare of that number after its owner's coming after its own sample and within NOCK_LATE_S"""
+            if any(q[0] == p[0] and q[1] == 1 for q in snap[1 - og][i][sec].get('pj', [])):
+                return False
+            tc = snap_t[1 - og][i].get(sec)
+            for t, n, h in nk:
+                if pname.get(h) != p[0]:
+                    continue
+                cps = [x for x in prep_copy[1 - og].get(eid, {}).get(n, ()) if x >= t - NOCK_SLACK_S]
+                cp = min(cps) if cps else None
+                if cp is not None and tc is not None and cp > tc - NOCK_SLACK_S and cp - t <= NOCK_LATE_S:
+                    return True
+            return False
+
+        def unlogged(og, sec):
+            """the game letter whose totk.log ends over a second before its sample this second (cut short), None when
+            both logs reach it; a game without a log, or with no timed line, is no excuse (docstring)"""
+            for g in (og, 1 - og):
+                if log_end[g] is not None and (snap_t[g][i].get(sec) or 0) > log_end[g] + 1:
+                    return 'AB'[g]
+            return None
         for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
             a, b = snap[0][i][sec], snap[1][i][sec]
             if a.get('r') == 'o' and b.get('r') == 'c': o, c, og = a, b, 0
@@ -2699,8 +2790,19 @@ def held_judged(SA, SB, fail, stood=None):
             held = [p for p in o.get('pj', []) if p[1] == 1]
             if held:
                 n_pj += 1
+                nk = nock_of(og, sec)
+                nocks += bool(nk)
+                was_late = unjudged = False
                 for p in held:
                     same = [q for q in c.get('pj', []) if q[0] == p[0] and q[1] == 1 and same_hide(og, sec, p, q)]
+                    if not same and nk and nocked_late(og, sec, p, nk):
+                        was_late = True   # (and the second's other held projectiles still judged)
+                        continue
+                    ul = None if same else unlogged(og, sec)
+                    if ul:   # (the logs cannot tell a nock here: docstring)
+                        nolog[ul] += 1
+                        unjudged = True
+                        continue
                     if not same:
                         bad_pj += 1; bad = True
                         if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
@@ -2711,7 +2813,11 @@ def held_judged(SA, SB, fail, stood=None):
                     # rocks, 1.2 m apart for 1 to 2 sampled seconds, never longer: perf-camp10, parts-builder's reading)
                     if not any(math.dist(q[2:5], p[2:5]) <= HELD_M for q in same):
                         off = True
+                if unjudged and not bad:   # (out of the share, and no break in a run: docstring)
+                    n_pj -= 1
+                    continue
                 if off and not bad: off_pj += 1
+                if was_late and not bad: late += 1
             run = run + 1 if bad else 0
             longest = max(longest, run)
             prun = prun + 1 if (bad or off) else 0
@@ -2720,7 +2826,10 @@ def held_judged(SA, SB, fail, stood=None):
             continue
         nm = f'{name.get(i, "?")} {i}'
         rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing or differently hidden {bad_pj} of {n_pj} s'
-                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '')
+                    + (f'; nocked at its lag {late} of {nocks} nock seconds (not counted: its prepare within {NOCK_LATE_S:.1f} s of its owner\'s, both logs)' if late else '')
+                    + ''.join(f"; {v} s not judged: past the end of game {g}'s log" for g, v in sorted(nolog.items()))
+                    + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s'
                     + (f'; {n_st} s not judged (a game stood)' if n_st else '')
                     + ('' if not n_pj else f'; held share not judged (under {HELD_MIN_S} s held)' if n_pj < HELD_MIN_S else f'; held share {100 * (1 - bad_pj / n_pj):.0f} %'))
         for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
@@ -5526,7 +5635,7 @@ def main():
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
-    held_judged(SA, SB, fail, stood)
+    held_judged(SA, SB, fail, stood, logs=[log_lines(d) for d in args[:2]])
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

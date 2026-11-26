@@ -464,6 +464,54 @@ static void animal_not_sent(const char *nm, const char *why) {
         if (!said[k].h) { said[k].h = h; rt_log("coop: spawn sync: %s made here not sent: %s (said once per name and reason)", nm, why); return; }
     }
 }
+// ---- A summon held until it wakes (the lead, 2026-11-26; build/wiz-kids3) ----------------------------------------------
+// A Wizzrobe's holder makes its Keese and Chuchu asleep (state 3) at its holder create, in the game that runs it, and
+// its summon wakes one later. Sent at its make, asleep, it went to a game whose copy Wizzrobe held no such child yet,
+// which made one by name (spawn_make), and that one ran: in build/wiz-kids3 B's Wizzrobe made its Chuchu at 164124.7,
+// "made here ... sent to the others", A made it by name, and it fought in A 26 s while B's slept, nobody's summon
+// ("missing ... in A only 59 s"). So a holder child of a summon's kind (summon_kid: Enemy_Keese* but a swarm's
+// Keese_Cadaver, Enemy_Chuchu*) asleep at its send is held, keyed by its relation as before, and sent once it is awake
+// here while this game runs it and its parent (coop_spawn_key_child, which the relation's walk calls for each live child
+// every ten frames); a game whose parent holds its own child takes the key on its own walk, as before. Counted.
+// No list of held ones is kept (the lead's review of 60b623ccf: a list leaked its slots when a held summon died asleep,
+// its holder went or its parent turned copy, matched a reused address, and was raced by two threads; and a summon the
+// relation keyed before spawn_send saw it was never held, so never sent): a summon is held simply by not being sent
+// asleep, and summon_late_tick, twice a second on the spawn sync's own tick (spawn_send's and spawned_mine's thread),
+// sends any summon of this game's own that is awake, keyed by its relation and not sent yet (in no spawned_mine slot),
+// whichever of the two keyed it first. Not one another game runs live under its key (coop_enemy_rt_kept_elsewhere: its
+// owner's, taken here by this game's own child, "takes the key of the one made here", which sent again would give one
+// key two owners and its going a SPAWN_GONE of the other's: the lead's second review). One that dies or goes asleep is
+// never sent. Other holder children made asleep (a Stal's head, a Stalnox's eye, a Keese swarm's bodies and members, an
+// Evermean's Real) are no summon_kid and go at their make as before: every game's own parent holds its own of them.
+static int summon_kid(uint64_t a, const char *nm) {
+    uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+    if (strncmp(nm, "Enemy_Chuchu", 12) && (strncmp(nm, "Enemy_Keese", 11) || strstr(nm, "Cadaver"))) return 0;
+    uint64_t par = coop_enemy_rel_holder_parent(a, NULL, 0);
+    char pn[48];
+    // (a Keese swarm's members, Keese_AllDay in its slot Keese_AllDays, are its own in every game, placed or made with it,
+    // as its bodies are: no summon; the "en: rel:" lines of build/night-moves/Chuchu, play-2100-swarm in both games)
+    return par && strncmp(coop_actor_name(par, pn, sizeof pn), "Enemy_Keese_Swarm", 17);
+}
+static int asleep_st(uint64_t a) {
+    int32_t st = 0;
+    return coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
+}
+uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
+static _Atomic uint32_t n_held, n_held_sent;
+static __thread int send_late;   // (this thread's spawn_send: a held summon now awake, keyed by its relation already)
+static __thread int send_soft;   // (set by spawn_send when it said no for now only: a read failed, or it fell asleep)
+// The keys this game's own actor took from a copy made here for another game ("takes the key of the one made here"):
+// that game made the enemy first and owns it, though its first state may not have come yet (an entry of the enemy sync
+// is made by its owner's first state, coop_enemy.c en_apply_owner, never at the SPAWN's receipt), so its
+// coop_enemy_rt_kept_elsewhere is 0 until then. summon_late_tick never sends one of these keys (the lead's third
+// review). The last 64, any thread.
+static _Atomic uint32_t taken_key[64];
+static _Atomic uint32_t taken_n;
+static void taken_note(uint32_t key) { atomic_store(&taken_key[atomic_fetch_add(&taken_n, 1) % 64], key); }
+static int taken_has(uint32_t key) {
+    for (int i = 0; i < 64; i++) if (key && atomic_load(&taken_key[i]) == key) return 1;
+    return 0;
+}
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -476,12 +524,12 @@ static int spawn_send(uint64_t a, const char *nm) {
             return 0;
         }
     }
-    if (keyed_of(a)) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
+    if (keyed_of(a) && !(send_late && keyed_of(a) == coop_enemy_rel_key(a))) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
     for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a) return 0;
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made[k].state && made[k].actor == a) ours = 1;
     float p[3], r[9];
-    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) { send_soft = 1; return 0; }
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
@@ -494,6 +542,12 @@ static int spawn_send(uint64_t a, const char *nm) {
     // q1_child_actors.tsv): a Talus's arms, a Stal head, a Hinox's eye and attention points, a Gleeok's attention, a Keese
     // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
     if (!pkey && reserve_child_name(nm)) return 0;
+    if (pkey && !send_late && asleep_st(a) && summon_kid(a, nm)) {   // (held until it wakes: above)
+        uint32_t k = atomic_fetch_add(&n_held, 1);
+        if (k < 40) rt_log("coop: spawn sync: %s %llx %08x, a summon asleep in its holder: not sent while it sleeps (%u asks so far)", nm, (unsigned long long)a, pkey, k + 1);
+        send_soft = 1;
+        return 0;
+    }
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
     {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
         // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
@@ -529,6 +583,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
         }
         keyed_set(a, key);
+        taken_note(key);
         rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one made here for player %d, which goes", nm,
                key, from);
         return 0;
@@ -706,6 +761,57 @@ static void made_peer_check(Cpu *c) {
     }
 }
 void coop_spawn_sync_alone(Cpu *c) { made_peer_check(c); }
+// A summon of this game's own sent once it is awake (above, "A summon held until it wakes"), twice a second. A send
+// spawn_send refuses (placed, a part of a copy, one made here for another game) is not asked again for that actor and
+// key (late_no, purged of any entry whose actor no longer carries that key), and said once; one it put off only (a read
+// failed, or it fell asleep: send_soft) is asked again on the next tick. With spawned_mine full, nothing is sent and
+// that is said once. A key another game made first is never sent: one this game's own actor took from a copy made here
+// (taken_has), or one a copy made here for another game still carries (made_held, made[]), whatever the enemy sync's
+// table says yet (coop_enemy_rt_kept_elsewhere, which knows it only from its owner's first state on).
+static void summon_late_tick(void) {
+    static uint64_t last;
+    static struct { uint64_t a; uint32_t key; } late_no[32];
+    static int said_full;
+    uint64_t now = plat_now_ns();
+    if (now - last < 500000000ull) return;
+    last = now;
+    int coop_enemy_rel_list(uint64_t *child, uint32_t *key, uint64_t *parent, int max);   // coop_enemy_rel.c
+    int coop_enemy_rt_kept_elsewhere(uint32_t key);                                       // coop_enemy.c
+    for (int j = 0; j < 32; j++)
+        if (late_no[j].a && keyed_of(late_no[j].a) != late_no[j].key) late_no[j].a = 0;
+    uint64_t ch[128], par[128];
+    uint32_t ks[128];
+    int n = coop_enemy_rel_list(ch, ks, par, 128);
+    for (int i = 0; i < n; i++) {
+        uint64_t a = ch[i];
+        char nm[48];
+        if (keyed_of(a) != ks[i] || asleep_st(a) || coop_enemy_is_copy(a) || !par[i] || coop_enemy_is_copy(par[i])) continue;
+        if (!summon_kid(a, coop_actor_name(a, nm, sizeof nm))) continue;
+        int mine = 0, free_slot = 0, no = 0;
+        for (int k = 0; k < 64; k++) {
+            if (spawned_mine[k].key && spawned_mine[k].actor == a) mine = 1;
+            if (!spawned_mine[k].key) free_slot = 1;
+        }
+        for (int j = 0; j < 32; j++) if (late_no[j].a == a && late_no[j].key == ks[i]) no = 1;
+        if (mine || no) continue;
+        if (!free_slot) {
+            if (!said_full++) rt_log("coop: spawn sync: %s %llx %08x, a summon of this game's own, is awake here: not sent, the list of this game's sent enemies is full (said once)", nm, (unsigned long long)a, ks[i]);
+            continue;
+        }
+        int others = taken_has(ks[i]);
+        for (int k = 0; k < 64 && !others; k++) if (made_held[k].actor && made_held[k].key == ks[i]) others = 1;
+        for (int k = 0; k < 32 && !others; k++) if (made[k].state && made[k].key == ks[i]) others = 1;
+        if (others || coop_enemy_rt_kept_elsewhere(ks[i])) continue;   // (another game's under that key, or the lock busy: not this game's to send)
+        send_late = 1, send_soft = 0;
+        int sent = spawn_send(a, nm);
+        send_late = 0;
+        if (!sent && send_soft) continue;   // (put off only: asked again on the next tick)
+        if (!sent)
+            for (int j = 0; j < 32; j++) if (!late_no[j].a) { late_no[j].a = a, late_no[j].key = ks[i]; break; }
+        uint32_t k2 = atomic_fetch_add(&n_held_sent, 1) + 1;
+        if (k2 <= 40 || (!sent && k2 <= 200)) rt_log("coop: spawn sync: %s %llx %08x, a summon of this game's own, is awake here: %s (%u asked so far)", nm, (unsigned long long)a, ks[i], sent ? "sent" : "not sent (spawn_send said why; not asked again)", k2);
+    }
+}
 void spawn_tick(Cpu *c) {
     if (!spawn_on()) return;
     made_peer_check(c);
@@ -740,6 +846,7 @@ void spawn_tick(Cpu *c) {
         }
     }
     spawn_scan();
+    summon_late_tick();
     remake_tick(c);
     foe_drop_test(c, now);
     spawn_delete_test(c);
@@ -898,6 +1005,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
         }
         char nm0[48];
+        taken_note(key);
         rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
     }
     if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
