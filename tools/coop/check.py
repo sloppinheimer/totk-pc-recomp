@@ -3758,6 +3758,7 @@ FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts diffe
 LOOP_KEY = re.compile(r'Loop$|Track')
 LOOP_GAP_S = 3.0
 LOOP_SLACK_S = 1.0
+LOOP_STATE = {'spells': 0, 'judged': 0}   # (the run's spells and those judged: main says NOT JUDGED when it had spells and judged none)
 
 
 def fx_count_ok(a, b):
@@ -4981,7 +4982,10 @@ def main():
         for f_ in fail:
             print(f'  {f_}')
         return 1
-    if not moved or empty or floor_short or not sm_judged:
+    loop_nj = LOOP_STATE['spells'] and not LOOP_STATE['judged']
+    if not moved or empty or floor_short or not sm_judged or loop_nj:
+        if loop_nj:
+            print(f"NOT JUDGED: {LOOP_STATE['spells']} spells of held effects and trails, none with its copy recorded near a Link through it.")
         if not sm_judged:
             print("NOT JUDGED: no Link's stand-in judged on its place and lag (" + '; '.join(sm_why[:4]) + ')')
         if not moved:
@@ -5678,13 +5682,22 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                             spells[-1][1] = t
                         else:
                             spells.append([t, t])
-                    unshown = [sp for sp in spells if not any(sp[0] - LOOP_SLACK_S <= t <= sp[1] + MATCH_S for t in cp_t)]
-                    loops.append((i, ow, k, len(spells), len(unshown), unshown[0][0] if unshown else None))
+                    # (a spell is judged only where the copy's game recorded that enemy near a Link at the spell's first
+                    # start and still at its end's window, near(): a copy out of reach or its game's record ended shows
+                    # nothing to judge. Not judged is not passed: such spells are counted apart, and a run with spells
+                    # and none judged is NOT JUDGED; the lead's guard on 2f46debae)
+                    o = 1 - ow
+                    judged = [sp for sp in spells if near(o, i, sp[0]) and near(o, i, sp[1] + MATCH_S)]
+                    unshown = [sp for sp in judged if not any(sp[0] - LOOP_SLACK_S <= t <= sp[1] + MATCH_S for t in cp_t)]
+                    loops.append((i, ow, k, len(judged), len(unshown), unshown[0][0] if unshown else None, len(spells) - len(judged)))
                 if loops:
                     sh = sum(x[3] - x[4] for x in loops)
-                    print(f"  held effects and trails (a key ending Loop or holding Track), by presence: {sum(x[3] for x in loops)} spells of their owners', "
-                          f"{sh} shown in the copy's game too")
-                for i, ow, k, n, u, t0 in sorted(loops, key=lambda x: -x[4]):
+                    nj = sum(x[6] for x in loops)
+                    LOOP_STATE['spells'] += sum(x[3] for x in loops) + nj
+                    LOOP_STATE['judged'] += sum(x[3] for x in loops)
+                    print(f"  held effects and trails (a key ending Loop or holding Track), by presence: {sum(x[3] for x in loops)} spells of their owners' judged, "
+                          f"{sh} shown in the copy's game too" + (f"; {nj} not judged (the copy's game did not record that enemy near a Link through the spell)" if nj else ''))
+                for i, ow, k, n, u, t0, _ in sorted(loops, key=lambda x: -x[4]):
                     if not u:
                         continue
                     print(f"    {names.get(i, '?')} {i} (run by {'AB'[ow]}): {k} {u} of {n} spells not shown on the copy, the first from {t0:.2f}")
