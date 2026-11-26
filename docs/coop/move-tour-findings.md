@@ -199,7 +199,13 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   (v_Attack_l_a; two SLink users have the slot, each with that one action and trigger, no ELink user has it), so no
   other state plays anything there, and no other sync makes v_Attack_l_a (the copies showed none before). The namings are
   counted by state on enemies run here and on copies (the "LiftableState slots named by state" line), for the next
-  throw run to set the two games side by side.
+  throw run to set the two games side by side. **Checked again (2026-11-26):** the record's seven Fall windows are all
+  Thrown: each begins within a few lines of its owner's "its Liftable state 3 -> 6". The record (22:32 UTC) predates
+  the fix (73fc6fe0e, 23:01 UTC), and no record since has a throw. In the later beh-e1b-insect1 and beh-e1c-shield-only
+  records, both games' copies had their slot named OnGround once each, by their owners' state 0, and their frames
+  counted on (4140 to 11072 in all), so the hook's return-address test passes on copies. A Thrown naming and its
+  v_Attack_l_a on a copy are not yet seen. Both games count 0 namings on enemies run here: those enemies' states never
+  changed in those runs, and their first naming may come before the enemy is marked as run here (not read).
 - **HornAttack and Vo_AttackRotate** (twice): AS[0]/HornAttack at frame 0. Its owner plays HornAttack for 0.02 s
   between HornAttackStart and HornAttackRise; the copy's AS played it too, but its XLink users were given nothing
   while the slot waited for its update, and the slot held HornAttackRise when the wait ended. **Fixed** (coop_enemy_fx.c
