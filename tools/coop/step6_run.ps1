@@ -523,9 +523,9 @@ function Ours($line) {
     $m = [regex]::Match($line, 'Enemy_\S+')
     if ($m.Success) { return (IsOurs $m.Value) }   # (a line naming an enemy: that enemy's family's, as before)
     # (no enemy named: every actor in it must be a proved animal of another family's. A name with its id, then every
-    # other name of the actor form, Word_Word, or a thing's own name (an arrow, a bullet, a bomb): the clip and effect
-    # lists of an anim or effects line are values, not actors, and are left out first)
-    $body = $line -replace ': slot \d+: .*$', '' -replace "(never did|the copy's game made alone|more in game [AB]): .*$", ''
+    # other name of the actor form, Word_Word or GameRomHorse..., or a thing's own name (an arrow, a bullet, a bomb).
+    # The effect keys after check.py's "never did:" are values, not actors, and are left out first; nothing else is)
+    $body = $line -replace 'never did: .*$', ''
     $anim = 0
     foreach ($mk in [regex]::Matches($body, '\b([A-Za-z][A-Za-z0-9_]*) ([pra]?[0-9a-f]{8,16})\b')) {
         if (-not (OtherAnimal $mk.Groups[1].Value $mk.Groups[2].Value)) { return $true }
@@ -536,7 +536,8 @@ function Ours($line) {
     # (a bare name, with no id: an animal only if an_class says so and it carries no rider; a horse or land animal
     # named bare is not known unridden, and any other name, a Zonai device, a Gloom hand, an Armor_, Fx_ or Magic_ one,
     # a part, keeps the line counted)
-    foreach ($mk in [regex]::Matches($rest, '\b[A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+\b')) {
+    # (a bare horse has no "_" in its name, GameRomHorse04: matched apart, and it keeps the line counted)
+    foreach ($mk in [regex]::Matches($rest, '\b(?:[A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+|GameRomHorse\w*)\b')) {
         $c = AnClass $mk.Value
         if (-not $c -or $noRider -notcontains $c) { return $true }
         $anim++
