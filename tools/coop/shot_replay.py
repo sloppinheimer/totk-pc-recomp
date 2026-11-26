@@ -39,6 +39,7 @@ from check import MISS_NEAR, audit_links, link_near  # noqa: E402  (the checker'
 
 TAIL = r'number (\d+), pc ([\d.]+)'
 SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated(?: \(\d+ bytes; answered (\d)\))?')
+STOOD = re.compile(r'coop: en: shot: the copy \S+\'s (prepare|shoot) of ([0-9a-f]+)/(\d+) dropped: due while this game\'s world stood, .*\(enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
 MADE = re.compile(r'coop: en: shot: the copy \S+ (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) as its owner\'s did: [^(]*\(the call answered ([0-9a-f]+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
 SLEPT = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) puts its Shooter\'s shots to sleep \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): told to its copies')
 CSLEPT = re.compile(r'coop: en: shot: the copy \S+ puts its Shooter\'s shots to sleep as its owner\'s did \(main\+(0x[0-9a-f]+), ([0-9a-f]+), (\d+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
@@ -65,6 +66,10 @@ def read_log(path):
             m = SLEPT.search(line)
             if m:
                 said.append(dict(kind='sleeps', name=m.group(1), id=m.group(2), key=(m.group(3), m.group(4), m.group(5)), idx='', no=m.group(6), t=float(m.group(7)), x=float(m.group(8)), z=float(m.group(9))))
+                continue
+            m = STOOD.search(line)
+            if m:
+                made.append(dict(kind=m.group(1) + 's', key=m.group(2), idx=m.group(3), ok=0, stood=True, id=m.group(4), no=m.group(5), t=float(m.group(6))))
                 continue
             m = MADE.search(line)
             if m:
@@ -216,7 +221,7 @@ def main():
         old += o
         used = set()
         for kind in ('prepares', 'shoots', 'sleeps'):
-            n = unmade = answered0 = flown = nf = far = unknown = dragon = 0
+            n = unmade = answered0 = flown = nf = far = unknown = dragon = stood = ended = 0
             nj, still = {}, {}
             for s in sorted((s for s in said if s['kind'] == kind), key=lambda s: s['t']):
                 if s['name'].startswith('Enemy_Dragon_'):
@@ -238,9 +243,22 @@ def main():
                 # (a call that answered 1 first, then the same shot number, then the nearest in time)
                 fit.sort(key=lambda j: (-made[j]['ok'], made[j]['no'] != s['no'], abs(made[j]['t'] - s['t'])))
                 if not fit:
+                    if s['t'] + 1.0 > samples[cp][2]:
+                        # (its copy's game's record ended before its copy's line could come: beh-night-lizalfos-one-hand-low,
+                        # B's Bokoblin prepare no 20 stated 9 ms after A's last line)
+                        n -= 1
+                        ended += 1
+                        continue
                     unmade += 1
                     continue
                 used.add(fit[0])
+                if made[fit[0]].get('stood'):
+                    # (due on the copy while its game's world stood, a menu or a load: held there, and dropped once over a
+                    # second old when it ran again, its owner's shot long over; coop_enemy_shot.c en_shot_precalc. Left out
+                    # as a shot out of reach is)
+                    n -= 1
+                    stood += 1
+                    continue
                 if made[fit[0]]['ok']:
                     continue
                 # (a copy's call that answered 0 made nothing, but for a shoot whose owner's answered 0 too: a Lizalfos's
@@ -272,6 +290,10 @@ def main():
                 extra.append(f'{nf} stated of a field, each game makes its own, not asked of the copy')
             if dragon:
                 extra.append(f"{dragon} of a dragon, replayed by coop_dragon.c's own lines, not judged here")
+            if ended:
+                extra.append(f"{ended} stated within a second of the end of {cp}'s record, with no copy's line, not judged")
+            if stood:
+                extra.append(f"{stood} due on {cp}'s copy while its world stood, dropped there once over a second old, not judged")
             if far:
                 extra.append(f"{far} while the enemy stood beyond {MISS_NEAR:.0f} m of {cp}'s Link, not judged")
             if unknown:

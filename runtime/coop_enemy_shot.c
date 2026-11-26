@@ -36,6 +36,7 @@
 #include "layout.h"
 
 #define SEC 1000000000ull
+int coop_runs_for_ms(void);   // coop_players.c: how long this game has run since its last pause, -1 while it stands
 #define Q_SZ 0x1980
 static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
 static void held_vel_say(int copy, uint64_t r, int cleared);   // ("A held throw leaves its hand still", below)
@@ -61,6 +62,7 @@ typedef struct {
     uint8_t want;                 // the owner's slot of the record: its records in use (+0x34) after the call, 0 not stated
     uint8_t ans;                  // capture: the call's answer, bit 0 (on the stated line, for tools/coop/shot_replay.py)
     uint64_t taken_ns;            // copy: when it was taken from the owner
+    uint8_t stood;                // copy: it was due while this game's world stood (coop_runs_for_ms; "A shot due while the world stands")
     float va[3], vb[3];
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t bare;                 // a shoot: its owner's record was not prepared before it (state +0xdf not 1), a shot with no prepare
@@ -80,6 +82,7 @@ static _Atomic uint32_t n_res_bound, n_res_late, n_res_made, n_res_refused, n_re
 static _Atomic uint32_t n_grow_bind, n_grow_replay, n_grow_direct, n_grow_bad, n_grow_more, n_cnt_sent, n_cnt_taken, n_cnt_foreign;   // ("A copy's pool in step")
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
+static _Atomic uint32_t n_stood_drop;   // (copies' shots dropped after waiting through a stand: en_shot_precalc)
 static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
 
 // (sub: 1 for a shot of a projectile's own Shooter, that projectile the one of record pkey/pidx of the Shooter via names:
@@ -1499,13 +1502,23 @@ void en_shot_phase0(void) {
             continue;
         }
         if (atomic_load(&h->state) == 3) {
+            if (coop_runs_for_ms() < 0) h->stood = 1;   // ("A shot due while the world stands", en_shot_precalc)
             // A shot due on a copy is freed only by that copy's pre-calc; a copy taken over, let go, unloaded or dead
             // never ran it, and after 16 such shots no shot was captured or taken in any game for the session, while a
             // stale one could fire on another copy that came to the same cell (code review, 2026-11-17). Freed here
             // (phase 0, outside the actor update the pre-calcs run in) once over 3 s old or no longer its copy's.
             En *e = NULL;
             for (int k = 0; k < EN_N && !e; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
-            if (!e || e->owner == me || e->cell != h->cell || en_now() - h->taken_ns > 3 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1);
+            if (!e || e->owner == me || e->cell != h->cell || en_now() - h->taken_ns > 3 * SEC) {
+                if (e && e->owner != me && e->cell == h->cell && h->stood) {   // (a stand longer than that, a prepare too: named as en_shot_precalc's own drop is)
+                    atomic_fetch_add(&n_stood_drop, 1);
+                    if (coop_debug() || atomic_load(&n_stood_drop) <= 12)
+                        rt_log("coop: en: shot: the copy %llx's %s of %08x/%d dropped: due while this game's world stood, and %.1f s old, past the 3 s a due shot is kept (enemy %016llx, number %u, pc %.3f)",
+                               (unsigned long long)atomic_load(&en_map[h->cell].actor), h->kind == 2 ? "shoot" : "prepare", h->key, h->idx, (double)(en_now() - h->taken_ns) / 1e9,
+                               (unsigned long long)h->id.a, (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
+                } else atomic_fetch_add(&n_miss, 1);
+                atomic_store(&h->state, 0);
+            }
             continue;
         }
         if (atomic_load(&h->state) != 2) continue;
@@ -1606,7 +1619,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0;
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->stood = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -1658,6 +1671,28 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (i < 0) break;
             seen[i] = 1;
             Shot *h = &shots[i];
+            // A shot due while the world stands. A game in a menu or a load (its clock and its Link still) still runs its
+            // copies' pre-calcs, but not its projectiles: a copy's prepare then answered 1 and its projectile stayed asleep
+            // at its shooter's root, and its shoot moved nothing (build/nb-water: B's copy of A's first water spit,
+            // 148722.4, B's world standing from 148721.2 to 148723.5 after a put, the spit asleep for good;
+            // beh-night-lizalfos-one-hand-low: A's copy of B's first spit, 146926.1, woke 1.2 s late as A's world ran
+            // again). So it waits until the world runs; a shoot that waited through a stand and is then over a second old
+            // (the most a due shot is ever late: phase 0's "a second late at most") is dropped, its owner's shot long
+            // over, as a copy's place is set to its owner's now and not walked through what it missed. A prepare is still
+            // made, late: its record's projectile is held from then as its owner's is, and its owner's sleep after the shot
+            // puts it away (beh-moblin-two-hand: a bow's prepare 1.7 s old and its shoot 0.5 s old as game A ran again;
+            // dropping the prepare would have left the fresh shoot nothing to shoot). Its line names it
+            // for tools/coop/shot_replay.py, which leaves it out as it does a shot out of reach.
+            if (coop_runs_for_ms() < 0) { h->stood = 1; continue; }
+            if (h->stood && h->kind == 2 && en_now() - h->taken_ns > SEC) {
+                atomic_fetch_add(&n_stood_drop, 1);
+                if (coop_debug() || atomic_load(&n_stood_drop) <= 12)
+                    rt_log("coop: en: shot: the copy %llx's %s of %08x/%d dropped: due while this game's world stood, and %.1f s old when it ran again (enemy %016llx, number %u, pc %.3f)",
+                           (unsigned long long)actor, h->kind == 2 ? "shoot" : "prepare", h->key, h->idx, (double)(en_now() - h->taken_ns) / 1e9, (unsigned long long)h->id.a,
+                           (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
+                atomic_store(&h->state, 0);
+                continue;
+            }
             if (h->kind == 2) {   // (a shoot waits for an earlier prepare of its record that is still being tried)
                 int waits = 0;
                 for (int k = 0; k < SHOT_N; k++) waits |= k != i && atomic_load_explicit(&shots[k].state, memory_order_relaxed) == 3 && shots[k].cell == cell && shots[k].kind == 1 && shots[k].key == h->key && shots[k].idx == h->idx &&
