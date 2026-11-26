@@ -1138,7 +1138,7 @@ void en_shot_T(int id, int64_t t) { if (id >= 1 && id <= COOP_MAX_PLAYERS) peer_
 int64_t en_shot_T_of(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS ? peer_T[id] : 0; }   // (0: not known)
 
 // The checker's shot samples: every shot of an enemy, in the game that runs it and on its copy, its projectile's place
-// and its aim point (the shootable component [comps+0x440], +0x100, as the flight lines read it) 1, 10, 30, 60 and 90
+// and its aim point (the shootable component [comps+0x440], +0x100, as the flight lines read it) 1, 3, 10, 30, 60 and 90
 // frames after its shoot (coop_check.c coop_check_shot; check.py shot-aim). Sixteen at once.
 static struct { _Atomic uint64_t proj; uint64_t enemy; uint32_t frame, key; int32_t idx; uint8_t copy; uint16_t no; } jw[16];   // (no: its shot's number, 0 a shot not stated)
 static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int copy, unsigned no) {
@@ -1159,7 +1159,7 @@ static void jw_phase0(void) {
         uint64_t p = atomic_load(&jw[i].proj);
         if (p <= 1) continue;
         uint32_t d = frame - jw[i].frame;
-        if (d == 1 || d == 10 || d == 30 || d == 60 || d == 90) {
+        if (d == 1 || d == 3 || d == 10 || d == 30 || d == 60 || d == 90) {   // (3: a second place before a spit that hits at once is gone, shot_replay.py motion)
             float q[3] = {0, 0, 0}, aim[3] = {0, 0, 0};
             int32_t st = 0;
             uint64_t sc = coop_rd_ptr(en_comps(p) + 0x440);

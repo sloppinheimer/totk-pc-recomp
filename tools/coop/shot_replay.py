@@ -189,7 +189,7 @@ def flew(samples, taken, own, cp, s, c):
         return False, "its copy's projectile standing"
     if sum(a * b for a, b in zip(vo, vc)) / (so * sc) < FLY_COS:
         if len(go) == 1:
-            # (an owner's projectile gone before its second sample, 10 frames, may have hit something at once, and its
+            # (an owner's projectile gone before its second sample (frame 3; 10 before 2026-11-26) may have hit something at once, and its
             # one frame's velocity is the one after: build/nb-water's spit no 4 at 13.7 15.4 -12.0, its copy's -34.8
             # 2.3 -44.4 as the other spits flew. Its direction then tells nothing; a copy's agreeing with it still does)
             return None, "its owner's projectile gone before its second sample, its one velocity not its copy's direction"

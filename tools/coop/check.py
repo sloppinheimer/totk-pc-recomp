@@ -118,7 +118,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               only where the record syncs them).
               The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
-              projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
+              projectile's place and aim point 1, 3, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
               point more than SHOT_AIM_DEG off its owner's at any where both are SHOT_AIM_MIN_M or more from it (the
               tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
