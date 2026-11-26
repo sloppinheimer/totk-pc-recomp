@@ -2119,6 +2119,15 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t now = en_now();
     double t = now / 1e9;
     const char *who = own ? "run here" : "a copy";
+    {   // (its sync id, read again each frame: a placed enemy is watched before the sync gives it its id, and the id said
+        // at "watched" stayed 0 while the camp's enemies were synced and handed over, beh-e1b-one-hand, 2026-11-25)
+        uint64_t id = 0;
+        for (int j = 0; j < EN_N && !id; j++) if (en_tab[j].used && en_tab[j].actor == actor) id = en_tab[j].id.a;
+        if (id && id != w[k].id) {
+            rt_log("coop: test: beh: t %.3f %s %llx (%s): sync id %016llx -> %016llx", t, nm, (unsigned long long)actor, who, (unsigned long long)w[k].id, (unsigned long long)id);
+            w[k].id = id;
+        }
+    }
     {   // (slot 0's AS command, in both games)
         char cmd[40] = "";
         uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);

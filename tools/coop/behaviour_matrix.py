@@ -27,6 +27,7 @@ LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
 LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
+SYNC_ID = re.compile(r'^sync id [0-9a-f]{16} -> ([0-9a-f]{16})')
 TARGET = re.compile(r'target slot (\d+) \((\w+)\) type (-?\d+) -> (\d+).*\(actor id ([0-9a-f]+), perception id ([0-9a-f]+)\)')
 CAND = re.compile(r'Sub candidate list: (\d+) entries:(.*)$')
 DEATH = re.compile(r'coop: test: beh: t ([\d.]+) death request cause (\d+) \((\w+)\) on (\S+) ([0-9a-f?]+) \(\+0x3f0 ([0-9a-f]+)\), from main\+([0-9a-f]+)')
@@ -134,6 +135,10 @@ def read_game(path):
             if x:   # (L+0x98: 3 held)
                 a['lift'].append((t, int(x.group(2))))
                 continue
+            x = SYNC_ID.search(rest)
+            if x:   # (the sync's id, said when it changes: a placed enemy is watched before the sync gives it one)
+                a['id'] = x.group(1)
+                continue
             x = TARGET.search(rest)
             if x:   # (the target table's slot 2 Sub, 3 Throw, 11 Chemical; type 2 = an actor taken: research enemy R75)
                 a.setdefault('tgt', []).append((t, int(x.group(1)), int(x.group(4)), x.group(5)))
@@ -185,12 +190,20 @@ def main():
     disagree = []
     games = [read_game(os.path.join(run, g, 'totk.log')) for g in 'AB']
     last_t = max(g[1] for g in games)
-    # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id)
-    owners = [(gi, ptr, a) for gi, g in enumerate(games) for ptr, a in g[0].items() if a['own'] and a['name'].startswith(first)]
+    # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id.
+    # With a spawn list only the first spawn's own name counts, and only with a sync id: the arena's camp enemies share
+    # its prefix, and records before the watcher said a changed id show them with id 0 in both games (watched before
+    # the sync gave them one), so they were taken as the toured enemy and paired with no real copy: beh-e1b-one-hand's
+    # Bokoblin rows were all "NO", the lead, 2026-11-25)
+    sp_first = (p[2].split('+')[0].split('~')[0] if p[2] else '')
+    def synced(a):
+        return bool(a['id']) and a['id'].strip('0?') != ''
+    owners = [(gi, ptr, a) for gi, g in enumerate(games) for ptr, a in g[0].items()
+              if a['own'] and synced(a) and (a['name'] == sp_first if sp_first else a['name'].startswith(first))]
     copies = {}
     for gi, g in enumerate(games):
         for ptr, a in g[0].items():
-            if not a['own'] and a['id']:
+            if not a['own'] and synced(a):
                 copies.setdefault((gi, a['id']), a)
     void = []
     # (the setup itself: each equipment taken, each spawn made)
@@ -226,7 +239,7 @@ def main():
             pp, _, cmd = k[1:].partition(':as')
             for gi, g in enumerate(games):
                 for ptr, a in g[0].items():
-                    if a['own'] and a['name'].startswith(pp):
+                    if a['own'] and synced(a) and a['name'].startswith(pp):   # (with a sync id only: see the toured enemy above)
                         for i, (t, c) in enumerate(a['as']):
                             t1 = a['as'][i + 1][0] if i + 1 < len(a['as']) else last_t
                             if c == cmd and t1 - t >= 0.2:
@@ -343,7 +356,11 @@ def main():
         js = []
         if k.startswith('s') and ':' in k and judged:
             v, s = (int(x) for x in k[1:].split(':'))
-            js = [j for j in judged if j[1] == f'own pick seq {s} of brain verb {v}' and j[2] in ('yes', 'no')]
+            # (only the toured enemy's own windows: the judge's step is said for an actor, and the other game's own picks
+            # of that sequence are the arena's camp enemies, not the toured one)
+            ops = {('AB'[gi], ptr) for gi, ptr, _ in owners}
+            js = [j for j in judged if j[1] == f'own pick seq {s} of brain verb {v}' and j[2] in ('yes', 'no')
+                  and (j[0], games['AB'.index(j[0])][4]['steps'].get(j[4])) in ops]
         elif k.startswith('@') and judged:   # (a partner's AS windows: the judge's steps said for that actor)
             cmd = k.partition(':as')[2]
             ptrs = {('AB'[w[0]], w[3].get('ptr')) for w in wins}
