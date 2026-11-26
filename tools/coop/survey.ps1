@@ -746,16 +746,22 @@ foreach ($x in $todo) {
             # attack or made an effect in it, and is shown when the copy played them; the AI's 0.5 s hold alone is not)
             $visLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown' }) | Select-Object -Last 1
             $vis = if ($visLine -and $visLine -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown') { @([int]$Matches[1], [int]$Matches[2]) } else { $null }
-            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; $(if ($vis) { "VISIBLE $($vis[0]) of startable $startable, shown on the copy $($vis[1])" } else { 'visible ? (no step judge line)' }); ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            # (steps whose enemy stood beyond 40 m of every Link in both games, check.py "out of reach": no player saw them, so
+            # the visible share is of the startable steps less those, and they are listed: build/night-moves/Giant)
+            $reachOut = if ($visLine -and $visLine -match 'out of reach: (\d+) steps \(([\d,]+)\)') { @([int]$Matches[1], $Matches[2]) } else { @(0, '') }
+            $visOf = $startable - $reachOut[0]
+            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; $(if ($vis) { "VISIBLE $($vis[0]) of startable $startable$(if ($reachOut[0]) { " less $($reachOut[0]) out of reach (steps $($reachOut[1]): its enemy beyond 40 m of every Link)" }), shown on the copy $($vis[1])" } else { 'visible ? (no step judge line)' }); ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
             elseif (-not $vis) { $tourVoid = 'no step judge line from check.py: the moves a player could see are not counted' }
-            elseif ($vis[0] / $startable -lt 0.8) {
+            # (but a tour that lost its enemy for more than a quarter of its steps did not test them: void, named)
+            elseif ($reachOut[0] -gt $startable / 4) { $tourVoid = "out of reach $($reachOut[0]) of startable $startable (steps $($reachOut[1])): its enemy beyond 40 m of every Link, no leash put on a recorded floor near it" }
+            elseif ($visOf -le 0 -or $vis[0] / $visOf -lt 0.8) {
                 # (a Link fell: the checker judged the record only up to 3 s before the fall, step6_run.ps1, and the steps
                 # after it read "no copy", not held with nothing to see: build/night-moves/Horablin, 11 of 29, 27 judged whole)
                 $fellCut = @($out | Where-Object { $_ -match 'a Link fell .*: the checker judges the record up to' }) | Select-Object -First 1
-                $tourVoid = if ($fellCut) { "visible $($vis[0]) of startable $startable, under 80 %, judged only before a fall ($($fellCut.Trim()))" }
-                            else { "visible $($vis[0]) of startable $startable, under 80 % (the rest held by the AI with nothing to see)" }
+                $tourVoid = if ($fellCut) { "visible $($vis[0]) of $visOf, under 80 %, judged only before a fall ($($fellCut.Trim()))" }
+                            else { "visible $($vis[0]) of $visOf (startable $startable$(if ($reachOut[0]) { " less $($reachOut[0]) out of reach" })), under 80 % (the rest held by the AI with nothing to see)" }
             }
             if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }
         }
