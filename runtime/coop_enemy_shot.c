@@ -506,8 +506,16 @@ static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
 // until the shoot drops it, R46 1.3; at the inner prepare the link is still empty, the ready one in its handle)
 static void arrow_say(EnCell *m, uint32_t key, int32_t idx, int copy, const char *att, int b33) {
     int16_t ei = atomic_load(&m->en);
+    // (each game's first ARROW_SAY_N, every one under TOTK_COOP_DEBUG; tools/coop/check.py shots_judged counts them, an
+    // owner's against its copy's. At 400 both games of build/night-moves/Bokoblin_D stopped partway through their 500
+    // and more shots, each at its own point, and the counts read as lost shots that were all made (shot_replay.py): so
+    // the stop is said, and check.py leaves the count of a game that said it unjudged)
+    enum { ARROW_SAY_N = 4000 };
     static _Atomic int said;
-    if (ei < 0 || atomic_fetch_add(&said, 1) >= 400) return;
+    if (ei < 0) return;
+    int k = atomic_fetch_add(&said, 1);
+    if (k == ARROW_SAY_N && !coop_debug()) rt_log("coop: en: shot: arrow: lines stop here, %d logged (TOTK_COOP_DEBUG=1 for every one)", ARROW_SAY_N);
+    if (k >= ARROW_SAY_N && !coop_debug()) return;
     if (!copy)
         rt_log("coop: en: shot: arrow: %s %016llx (run here) shoots %08x/%d with %s (EU+0x4600 bit 33 %d)", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, key, (int)idx, att, b33);
     else
