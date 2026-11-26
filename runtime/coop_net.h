@@ -4,11 +4,12 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 52   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 53   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read; 51: STATE packed, the gear part
                               // only on a change and once a second, only the used animation slots and masks;
-                              // 52: the Link's POSE keyed, deltas against a key pose)
+                              // 52: the Link's POSE keyed, deltas against a key pose; 53: each STATE says
+                              // which of the others' pose keys it holds, the deltas told against those)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
 #define COOP_HELLO_LEN (16 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
 void coop_name_clean(char *s, int n);   // control bytes of a name from the network become '?'
@@ -104,6 +105,9 @@ typedef struct {
     uint32_t cam_have;                // Position and DIrZ, QueryCameraGetCameraWorldDirectionVector's three vectors
                                       // (LookVector first); cam_have bit 0 the first two, bit 1 the three, 0 none.
                                       // Added in net version 50 before any play of it, so with no new version.
+    uint32_t pose_keys[COOP_MAX_PLAYERS];   // [id - 1]: the newest of player id's Link pose keys this game holds (low 16
+                                      // bits, 0 none) and bit 16 + j: the key j + 1 before it held too (net version 53;
+                                      // coop_standin_pose.c coop_link_pose_held): its deltas are told against those
     // The gear part (net version 51): sent when it changes, for the next few states after, and once a second
     // (coop_net.c state_pack); a state without it leaves the receiver's last one (state_unpack). From gear to char_mod.
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)
@@ -136,13 +140,15 @@ int coop_net_remote(int id, NetState *out, uint64_t *age_ns);  // player id's la
 
 // The skeleton pose (POSE packets, coop_world.c packs and applies them): at most COOP_POSE_MAX bytes.
 #define COOP_POSE_MAX 4000
-void coop_net_pose_send(const void *data, int len);
+void coop_net_pose_send(const void *data, int len, int key);   // key: it goes as a key pose (a keep-alive)
 int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest from player id; its length (0 none)
 // The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
-void coop_link_pose_tx_reset(void);
-int coop_link_pose_encode(const uint8_t *in, int len, uint8_t *out, int max);
-void coop_link_pose_rx_forget(int id);
-int coop_link_pose_decode(int id, const uint8_t *in, int len, uint8_t *out, int max);
+typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratch)
+LinkPoseWire *coop_link_pose_new(void);
+void coop_link_pose_free(LinkPoseWire *w);
+int coop_link_pose_encode(LinkPoseWire *w, const uint8_t *in, int len, uint8_t *out, int max, int force_key, const uint32_t *reps, int nreps);
+uint32_t coop_link_pose_held(LinkPoseWire *w, int id);
+int coop_link_pose_decode(LinkPoseWire *w, int id, uint32_t gen, const uint8_t *in, int len, uint8_t *out, int max);
 void coop_link_pose_wire_say(void);
 // World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
 #define COOP_OBJS_PACKET_MAX (4 + COOP_OBJS_PER_PACKET * (int)sizeof(CoopObj))

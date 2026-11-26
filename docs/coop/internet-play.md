@@ -219,6 +219,8 @@ The first records with it (five survey runs on 615068732, 2026-11-25) sent about
 - STATE went whole every 16 ms: now the gear part only on a change and once a second, and only the used animation slots and masks (net version 51): 72 to 25 KB/s;
 - the Link's pose is keyed, a key pose every 6 and deltas against it (runtime/coop_standin_pose.c, "The Link's pose on the wire"; net version 52): 89 to 31 KB/s.
 
+Over a test link of 40 ms each way, 20 ms jitter and 1.5 % loss (build\pose-wire-net), a lost key refused the 5 deltas told against it: 1.4 to 1.8 % of the poses, on top of the 1.5 % lost. Each STATE now says which of the others' keys it holds, and deltas are told against the newest held by all (net version 53): refused 0 and 0.13 % (build\pose-ack-net), for about 3 KB/s more of pose and 2 of state.
+
 ## Open
 
 - **The Talus passed back and forth by the touch claim.**
