@@ -819,7 +819,11 @@ foreach ($x in $todo) {
     $onLink = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: enemy blows on a Link' }) | Select-Object -First 1) 'on a Link: (.*)$'
     $deaths = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: deaths seen' }) | Select-Object -First 1) 'both games: (.*)$'
     $fightNote = "fight: A's Link landed $hitA, B's $hitB, the family on a Link $onLink, deaths in both games $deaths"
-    if ($landedLine) {
+    # (a move or behaviour tour swings no sword: survey_a_moves.txt and survey_b_moves.txt leave the Y swings out, so it
+    # is judged on its steps and the fight is a note only. Golem's move tour, with its only finding another family's,
+    # read NOT JUDGED for "A's Link landed 0 blows on the family (2 asked)", build/night-moves/Golem, 2026-11-26)
+    if ($Moves -or $bh) { }
+    elseif ($landedLine) {
         $short = @()
         if ($hitA -lt 2) { $short += "A's Link landed $hitA blows on the family (2 asked)" }
         if ($hitB -lt 2) { $short += "B's Link landed $hitB blows on the family (2 asked)" }

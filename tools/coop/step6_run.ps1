@@ -457,9 +457,13 @@ if ($audit_rc -ne 0) { $ok = $false }
 # follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
 # enemy, other than the two counts that the named lines below make up, is counted)
 $prefixes = $counted -split ','
+# (an actor named with its sync id that is not an enemy, an animal or an insect, is another family's: Golem's only
+# finding was two insects missing in B 57 and 59 m off, and with no Enemy_ in it the run read "the checker failed and
+# named nothing", build/night-moves/Golem, the lead, 2026-11-26)
+$actorRe = '\b[A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+ [pr]?[0-9a-f]{8,16}\b'
 function Ours($line) {
     $m = [regex]::Match($line, 'Enemy_\S+')
-    if (-not $m.Success) { return $null }
+    if (-not $m.Success) { if ($line -match $actorRe) { return $false }; return $null }
     foreach ($p in $prefixes) { if ($m.Value.StartsWith($p)) { return $true } }
     return $false
 }
@@ -467,10 +471,10 @@ $top = $true; $inFail = $false; $named = @()
 foreach ($l in $check) {
     if ($l -match '^Every frame') { $top = $false }
     if ($l -match '^FAIL:') { $inFail = $true; continue }
-    if ($top -and $l -match '^  [a-z]+ +Enemy_' -and $l -notmatch '^  far ') { $named += $l }   # (a difference held two seconds)
+    if ($top -and ($l -match '^  [a-z]+ +Enemy_' -or $l -match ('^  [a-z]+ +' + $actorRe)) -and $l -notmatch '^  far ') { $named += $l }   # (a difference held two seconds)
     elseif ($l -match 'had no attack armed' -and $l -match 'Enemy_') { $named += $l }        # (a copy's blow with its owner unarmed)
     elseif ($inFail -and $l -match '^  ') {
-        if ($l -match 'Enemy_') { $named += $l }
+        if ($l -match 'Enemy_' -or $l -match $actorRe) { $named += $l }
         elseif ($l -notmatch 'differences held two seconds|blows of an enemy on a Link while its owner had no attack armed') { $named += "  (no enemy named) $($l.Trim())" }
     }
 }
