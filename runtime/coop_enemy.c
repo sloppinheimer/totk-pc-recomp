@@ -171,6 +171,19 @@ uint64_t en_hash_of(uint64_t a) {
     if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0;
     return h;
 }
+// An actor's keep range: its ActorParam's DisplayRadius plus DeleteRadiusOffset, the base of the far test that deletes
+// it once every observer is beyond it (coop_enemy.c take_far, "A taker beyond the enemy's keep range"); -1 not read.
+static float keep_range_of(uint64_t a) {
+    uint64_t p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
+    float dr = -1, off = -1;
+    if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr > 0) || !(off >= 0) || !isfinite(dr + off)) return -1;
+    return dr + off;
+}
+static int take_range_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_RANGE"); on = !(v && *v == '0'); }
+    return on;
+}
 // The far gate of the actor's calc (S 4.1): closed, the game does not run its graphs.
 int en_gate_open(uint64_t a) {
     uint64_t comps = en_comps(a), bsa = en_bsa(a);
@@ -952,6 +965,19 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     }
     Enid id = {m->hash, idb, 0};
     EnRest *r = rest_find(id);
+    if (r) {   // (nor a rested one beyond its keep range of this game's Link: its own game deletes it as far in a moment, and an
+        // offer refused by that rule (take_far) that rested would be claimed here all the same. A first claim is as
+        // before, so a new actor of this game's own is never left unsynced by a range not read for its kind. Looked at
+        // again)
+        uint64_t link = coop_player_actor();
+        float lp[3], ap[3], range = take_range_on() ? keep_range_of(actor) : -1;
+        if (range > 0 && link && coop_rd(link + COOP_ACTOR_POS, lp, 12) && coop_rd(actor + COOP_ACTOR_POS, ap, 12)
+            && (lp[0] - ap[0]) * (lp[0] - ap[0]) + (lp[1] - ap[1]) * (lp[1] - ap[1]) + (lp[2] - ap[2]) * (lp[2] - ap[2]) > range * range) {
+            unclaimed_why(m, actor, "this game's Link is beyond its keep range");
+            atomic_store(&m->state, EM_OWN);
+            return;
+        }
+    }
     uint32_t epoch = 1 + (r ? r->epoch : 0);
     if (!en_apply_owner(id, me, epoch, "nobody had it")) { atomic_store(&m->state, EM_OWN); return; }
     e = en_find(id);
@@ -1630,6 +1656,52 @@ static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, floa
     return 1;
 }
 
+// ---- A taker beyond the enemy's keep range (the lead's item of 2026-11-25, moblin-builder's read of the survey's
+// build/beh-e1b-one-hand): game A's world stood and it offered its enemies to every game ("this game's world stands");
+// game B took three camp Guard Juniors 176 m from its Link, its own game deleted them as far 2 s later (reason 3, from
+// main+0x2fd080), and A took them back 9 s after: for those 9 s the enemies had no actor in B, and A's bow Bokoblin's
+// prepares had nothing to replay on. An actor's far delete comes when every observer is beyond its range, whose base is
+// its ActorParam's DisplayRadius plus DeleteRadiusOffset ([R+0xac] + [R+0xa8], R = [[[actor+0x370]+0x18]+200]: the
+// far test main+0x265928 [read: research animals/A-one-roll.md, for an area-made animal]; coop_animal.c orphans uses
+// it). [inferred: that the placed enemies' far delete uses the same range; an Insect_H, base 55 m, was deleted far at
+// 58 m by the same caller, build/beh-p4-unarmed-bokoblin]. So the game that is to take an enemy offered to it, or whose
+// owner has been paused, takes it only while its own Link is within that range of its actor here; beyond it, the enemy
+// stays with its owner (an offer refused here rests or goes to another game). And a game in range waits TAKE_NEAR_NS
+// while another running player's Link, not the owner's, is nearer and in range too, so the nearest game takes it.
+// Animals and enemies alike; an actor whose range is not read is taken as before. Counted. TOTK_COOP_EN_TAKE_RANGE=0:
+// as before. Returns 0 take, 1 not (beyond its range), 2 not yet (a nearer game first).
+#define TAKE_NEAR_NS 750000000ull
+static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
+    float p[3], range;
+    if (!take_range_on() || e->cell < 0 || !hand_have_me || !en_alive(e->actor, e->gen) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !((range = keep_range_of(e->actor)) > 0)) return 0;
+    float dm = 0;
+    for (int k = 0; k < 3; k++) dm += (p[k] - hand_me[k]) * (p[k] - hand_me[k]);
+    dm = sqrtf(dm);
+    static _Atomic uint32_t n_far, n_wait;
+    if (dm > range) {
+        static Enid said_id[EN_N];
+        static uint32_t said_ep[EN_N];
+        int ix = (int)(e - en_tab);
+        if (!enid_eq(said_id[ix], e->id) || said_ep[ix] != e->epoch) {   // (said once per entry and epoch)
+            said_id[ix] = e->id, said_ep[ix] = e->epoch;
+            uint32_t n = atomic_fetch_add(&n_far, 1) + 1;
+            if (n <= 40 || !(n % 200))
+                rt_log("coop: en: own: %s %016llx/%u epoch %u not taken from player %d: this game's Link %.0f m from it, beyond its keep range %.0f m (%u so held)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, owner_id, dm, range, n);
+        }
+        return 1;
+    }
+    if (now - due_ns >= TAKE_NEAR_NS) return 0;
+    for (int i = 0; i < hand_n; i++) {
+        int id = hand_ids[i];
+        if (id == owner_id || id <= 0 || id > COOP_MAX_PLAYERS || !peer[id].ready || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
+        float d = 0;
+        for (int k = 0; k < 3; k++) d += (p[k] - hand_them[i][k]) * (p[k] - hand_them[i][k]);
+        if (d < dm * dm && d <= range * range) { atomic_fetch_add(&n_wait, 1); return 2; }
+    }
+    return 0;
+}
+
 // A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
 // the moment its clock and its Link last moved (coop_players.c coop_stood_for_ms). Its states then hold the enemy where
 // it stood, and each other game shows that until it takes the enemy over or the owner runs again: in the tester's
@@ -1990,13 +2062,19 @@ static void own_pass(uint64_t now, uint32_t frame) {
         // (an offer seen meanwhile is dropped: its owner may run the enemy again before this game does, and a withdrawn
         // offer sends nothing; with nobody taking it, the enemy rests in 2 s and the first game that runs claims it)
         if (here_stands) e->offer_seen_ns = 0;
+        int far = e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands ? take_far(e, now, id, e->offer_seen_ns) : 0;
+        if (far == 1) e->offer_seen_ns = 0;   // (beyond its keep range: not taken; take_far)
+        if (far == 2) continue;               // (a nearer player's game in range takes it first)
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
+        else if (far == 1) continue;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
         else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!owner_touch(e, now) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
-            if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
-            else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);
+            int due5 = p >= 5 * SEC, dueh = !due5 && p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC;
+            if ((due5 || dueh) && take_far(e, now, id, peer[id].paused_ns + (due5 ? 5 * SEC : SEC))) continue;   // (beyond its keep range, or a nearer game in range first: take_far)
+            if (due5) take(e, "its owner has been paused 5 s", now);
+            else if (dueh) take(e, "its owner is paused and this player fights it", now);
         }
     }
 }

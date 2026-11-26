@@ -438,6 +438,15 @@ When this game no longer runs the enemy (for half a second) or no longer has its
 within 10 s of taking it on an offer (`no_offer_until_ns`). In a load it offers everything at once. An offer to
 everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST records).
 
+A game takes an offered enemy, or one whose owner has been paused, only while its own Link is within the enemy's keep
+range of its actor there (its ActorParam's DisplayRadius plus DeleteRadiusOffset, the far test's base, `coop_enemy.c`
+keep_range_of; that placed enemies' far delete uses it is inferred), and claims a rested one only so: beyond it the
+game deletes the actor as far in a moment. Game B took three Guard Juniors 176 m off at A's menu and deleted them 2 s
+later, and they had no actor there for 9 s (build/beh-e1b-one-hand). A game in range waits 0.75 s while another
+running player's Link, not the owner's, is nearer and in range, so the nearest takes it (`take_far`; counted in its
+"not taken ... beyond its keep range" line; `TOTK_COOP_EN_TAKE_RANGE=0` off). An actor whose range is not read is
+taken as before.
+
 Neither offer waits for a ragdoll. Only an AI node ends a full ragdoll (the Recover module calls the recovery start
 main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of PLAN.md
 step 4a item 7 ran to its bound. Instead, this game's actor that becomes a copy in its own full ragdoll (state 3) or
