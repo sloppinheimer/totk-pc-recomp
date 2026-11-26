@@ -294,6 +294,17 @@ $step6 = Join-Path $PSScriptRoot 'step6_run.ps1'
 $line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
 $i = 0
 $voided = @(); $voidRc = 0
+# The GPU slot is given back once each family's games have closed, so the judging (check.py, step6_run.ps1's lists,
+# sync_audit) holds none (run_pair.ps1, COOP_SLOT_RELEASE; the lead, 2026-11-26), and claimed again under the same name
+# before the next family. The name is the holder of this half's slot when the survey starts ($env:COOP_RUN_BY when set
+# must match it). Not under tour_batch.ps1 (COOP_SLOT_KEEP=1: it holds the slot across its runs), nor for the lead, nor
+# for a -Rejudge or a survey started with no slot held.
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+$slotN = if ($Pair) { [int]$Pair } else { 1 }
+$slotLock = "C:\Dev\totkCoop\build\gpu-slot-$slotN.lock"
+$slotBy = if (-not $Rejudge -and $env:COOP_SLOT_KEEP -ne '1' -and (Test-Path $slotLock)) { ((Get-Content $slotLock -Raw) -split '\s+')[0] } else { '' }
+if ($slotBy -eq 'lead' -or ($env:COOP_RUN_BY -and $slotBy -ne ($env:COOP_RUN_BY -replace '\s', '-'))) { $slotBy = '' }
+if ($slotBy) { $env:COOP_SLOT_RELEASE = '1'; "slot: slot $slotN held by $slotBy, given back after each family's games and claimed again before the next" }
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
@@ -356,6 +367,25 @@ foreach ($x in $todo) {
             }
             $actor = ($pcPfx -split ' ')[3]
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
+            # (a move that drops the enemy off its ground runs last, so the steps before it are judged on a live one: a
+            # Horriblin's JumpOffCeiling, verb 17, made night-moves/Horablin_D's Horriblins let go of their ceiling over a
+            # chasm at step 1, and they fell from -368 to past -522 m in both games, 1 of 29 performed. Only there, or for
+            # the verbs a place's "last" field names (by verb name, "," between them): an appearing family's own
+            # appear verbs lead its list, coop_move_list.py APPEAR_VERBS, and a ceiling Keese moved off its ceiling first
+            # would hang through no step, the lead's review of d6dcd9f3a. An item is <verb> or <verb>@<slot>)
+            $lastNames = @(("$($x.last)" -split ',') | Where-Object { $_ })
+            # (this place's own prefix, read here: $mvPfx is set below and still holds the family toured before this one)
+            if ("$(($pcPfx -split ' ')[2])" -like 'Enemy_Horablin*' -or "$actor" -like 'Enemy_Horablin*') { $lastNames += 'JumpOffCeiling' }
+            $vName = @{}
+            foreach ($ml in Get-Content $mvTxt) { if ($ml -match '^(\d+) (\S+)') { $vName[$Matches[1]] = $Matches[2] } }
+            $mvItems = @($mvList -split '\|' | Where-Object { $_ })
+            $mvLast = @($mvItems | Where-Object { $_ -match '^(\d+)(@\d+)?$' -and $lastNames -contains $vName[$Matches[1]] })
+            if ($mvLast.Count) {
+                $mvList = (@($mvItems | Where-Object { $mvLast -notcontains $_ }) + $mvLast) -join '|'
+                "  moves run last (they can drop the enemy off its ground): $(($mvLast | ForEach-Object { "$_ $($vName[($_ -split '@')[0]])" }) -join ', ')"
+            }
+            $mvMiss = @($lastNames | Where-Object { $n_ = $_; -not @($mvItems | Where-Object { $_ -match '^(\d+)(@\d+)?$' -and $vName[$Matches[1]] -eq $n_ }).Count })
+            if ($mvMiss.Count -and "$($x.last)") { "  moves to run last not in the list: $($mvMiss -join ', ')" }
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
             # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
             # Enemy_Golem_Lower_Arm_L, in build/moves-four1). A place's names without a wildcard are its enemy's own name:
@@ -506,7 +536,11 @@ foreach ($x in $todo) {
             # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
             # (a Link is put back only once it stands over 30 m from the enemy, coop_notices.c TOTK_COOP_TEST_STRIKE_FAR:
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
-            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
+            # (a place's "near", metres: A's Link is put that far from the enemy whenever it stands 3 m farther, for an
+            # attack that reaches only a Link that near. night-moves/LikeLike's swallow, two "h" rows on a Link at its
+            # EatAttack, never came with both Links 13 to 16 m off: NOT JUDGED, no blow of the family on a Link)
+            $mvLeashA = if ($x.near) { "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,$($x.near),$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=$([double]$x.near + 3)$flSet" }
+                        else { "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet" }
             $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
             $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
             $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
@@ -607,6 +641,12 @@ foreach ($x in $todo) {
         if ($exA) { $args6 += @('-ExtraA', $exA) }
         if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }
+        # (the slot claimed again for this family when the one before gave it back, run_pair.ps1 COOP_SLOT_RELEASE)
+        if ($slotBy -and -not $Rejudge -and -not ((Test-Path $slotLock) -and ((Get-Content $slotLock -Raw) -match "^$([regex]::Escape($slotBy)) "))) {
+            "  slot: claiming slot $slotN again as $slotBy for $($x.f)"
+            $s_ = Claim-Slot -Name $slotBy
+            if ($s_.SLOT -ne "$slotN") { Release-Slot -Name $slotBy; throw "slot $($s_.SLOT) given, not ${slotN}: this half runs slot $slotN's folders" }
+        }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
         $ErrorActionPreference = 'Continue'
@@ -615,6 +655,27 @@ foreach ($x in $todo) {
         $ErrorActionPreference = 'Stop'
     } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
     New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+    # (a run a guard of run_pair.ps1 stopped stays void when it is judged again: its GUARD line is kept in the record's
+    # guard.txt, and -Rejudge, which runs no pair, takes it from there, or from the record's run.txt before it writes
+    # that anew. night-moves/Treant, voided by its fall guard, read FAIL 14 on a rejudge of the cut record, the lead,
+    # 2026-11-26)
+    $guardTxt = Join-Path $root "$rel\guard.txt"
+    if ($Rejudge) {
+        $kept = @()
+        if (Test-Path $guardTxt) { $kept = @(Get-Content $guardTxt | Where-Object { $_ -match '^GUARD: ' }) }
+        if (-not $kept.Count -and (Test-Path (Join-Path $root "$rel\run.txt"))) { $kept = @(Get-Content (Join-Path $root "$rel\run.txt") | Where-Object { $_ -match '^GUARD: ' }) }
+        if ($kept.Count) {
+            $kept | Set-Content $guardTxt
+            $gc = [regex]::Match($kept[-1], '\(exit (\d+)\)')
+            $rc = if ($gc.Success) { [int]$gc.Groups[1].Value } else { 10 }
+            $out = @($kept) + @("survey: -Rejudge: the run was stopped by a guard (guard.txt): void, as it was") + $out
+        }
+    } else {
+        # (only a GUARD line makes a guard.txt: an exit 10 to 19 with none would leave an empty one that -Rejudge reads)
+        $gl = @(if ($rc -ge 10 -and $rc -le 19) { $out | Where-Object { $_ -match '^GUARD: ' } })
+        if ($gl.Count) { $gl | Set-Content $guardTxt }
+        else { Remove-Item $guardTxt -ErrorAction SilentlyContinue }   # (a run no guard stopped: an older run's guard.txt goes)
+    }
     $out | Set-Content (Join-Path $root "$rel\run.txt")
     $refused = @($out | Where-Object { $_ -like 'survey: the run stopped: PRECHECK: *' }) | Select-Object -First 1
     if ($refused) {   # (no pair was started: nothing for the ledger)
