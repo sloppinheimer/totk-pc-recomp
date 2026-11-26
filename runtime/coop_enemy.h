@@ -430,6 +430,10 @@ enum {
 // step started in its owner's game (its number there, that game's player id, the start on the PC clock), for the other
 // game to take its pictures of it at the same PC times (coop_enemy_act.c "A tour step's pictures in both games").
 #define ENM_TESTSHOT 125
+// ENM_ZSTUCK (127, the lead's number), reliable: a Gibdo's stuck item per slot (its name, record, bone, local matrix
+// and scale; held, let go of or gone), from its owner to the copies' games, which make, attach, let go of or delete
+// their copy's own, and at a take-over move it into the new owner's node (coop_enemy_zstuck.c).
+#define ENM_ZSTUCK 127
 #define RECALL_KEY 0x5245434c00000000ull
 typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3], rot[9]; uint8_t phase, pad[3]; uint32_t seq; } MRecall;   // phase 1 rewinding, 2 flying after, 3 ended
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
@@ -449,7 +453,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID) X(ENM_XLREQ) \
-    X(ENM_TESTSHOT)
+    X(ENM_TESTSHOT) X(ENM_ZSTUCK)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

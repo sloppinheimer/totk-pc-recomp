@@ -157,7 +157,15 @@ int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], 
 // With an instance-parameter list, as an enemy's drop makes its drops (main+0x1c78060): the list's address goes in the
 // create argument's +0x58, and requestCreateActor copies it before it returns (main+0x59a9f0 into main+0x59ec50), so it
 // may live on the caller's side only for the call. The list's layout: coop_chest.c, chest_params.
-static uint64_t create_params;
+static uint64_t create_params, create_parent;
+// With a parent actor in the create argument's first parent place (+0x68, engine.md "Create argument"), as an AI node's
+// create of an item made at its actor passes it (a Gibdo's stuck weapons, main+0x24968ac).
+int coop_request_create_parent(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t parent) {
+    create_parent = parent;
+    int r = request_create(c, name, pos, rot, handle, 0);
+    create_parent = 0;
+    return r;
+}
 int coop_request_create_params(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t list) {
     create_params = list;
     int r = request_create(c, name, pos, rot, handle, 0);
@@ -190,6 +198,7 @@ static int request_create_do(Cpu *c, const char *name, const float pos[3], const
     ST64(sp + 0x28 + 0x40, (uint64_t)(uintptr_t)empty);
     if (tag) ST64(sp + 0x28 + 0x80, tag);
     if (create_params) ST64(sp + 0x28 + 0x58, create_params);
+    if (create_parent) ST64(sp + 0x28 + 0x68, create_parent);
     arg[0x90] = 3;
     coop_handle_release(c, handle);   // (a request still held there, failed or pending, would be lost: released first)
     memset(handle, 0, 0x40);

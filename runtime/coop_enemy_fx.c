@@ -532,6 +532,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
+    { int en_zstuck_msg(const CoopCtrMsg *m); if (en_zstuck_msg(m)) return 1; }   // coop_enemy_zstuck.c: a Gibdo's stuck item, for its copy
     { int en_testshot_msg(const CoopCtrMsg *m); if (en_testshot_msg(m)) return 1; }   // coop_enemy_act.c: a tour step's pictures in both games (test only)
     if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
@@ -790,6 +791,8 @@ static void xlreq_send(uint64_t actor, EnCell *m);   // (below, "A copy's reques
 void en_fx_owned(uint64_t actor, EnCell *m) {
     void en_holdkid_owned(uint64_t actor, EnCell *m);   // coop_enemy_rel.c: its holder children made by its graph, told
     en_holdkid_owned(actor, m);
+    void en_zstuck_owned(uint64_t actor, EnCell *m);   // coop_enemy_zstuck.c: a Gibdo's stuck items, told
+    en_zstuck_owned(actor, m);
     if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), xlreq_send(actor, m);
 }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
@@ -2199,6 +2202,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     { void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
+    { void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m); void en_zstuck_sweep(Cpu *c); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_copy(c, actor, m); en_zstuck_sweep(c); memcpy(c->v, v, sizeof v); }   // coop_enemy_zstuck.c: its owner's stuck items (a Gibdo), and those of Gibdos gone here
     if (!fx_on()) return;
     copy_as_poll(c, actor, m, (cell - 1) & 4095);
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); copy_xlreq(c, actor, m, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
