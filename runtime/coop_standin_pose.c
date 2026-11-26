@@ -35,9 +35,14 @@ int16_t coop_pose_q16(float v, float scale) {
 // (3 x s16, the dropped one's index in the low 2 bits of the first) and the translation (3 x s16, 1/4096 m); then
 // per bone whose scale is not 1: u16 index + 3 floats.
 #define POSE_IN_STRIDE 0x50
-// This Link's latest packed pose (from the hook, any thread) and the tick that sends it.
+// This Link's latest packed pose (from the hook, any thread) and the tick that sends it. pose_latest_gen counts the
+// packs (pose_lock): the tick sends a pose only when it was packed since the last send. The tick (coop_tick, from
+// GetNpadStates) runs twice a frame and the pack once (the model phase, slot 50), so it sent every pose twice, and
+// the receiver kept the second as a new pose at a later arrival time (pose_hist_take): the stand-in held each pose
+// for half its frame, and half the POSE bytes were repeats (survey records, 117 POSE datagrams/s at 59.9 fps).
 static uint8_t pose_latest[COOP_POSE_MAX];
 static _Atomic int pose_latest_len;
+static uint32_t pose_latest_gen;
 static PlatMutex pose_lock = PLAT_MUTEX_INIT;
 // The co-op Links' body skeletons and their players' net ids, cached once a tick for the writer hook.
 static _Atomic uint64_t puppet_skel[COOP_MAX_PLAYERS], puppet_pose[COOP_MAX_PLAYERS];
@@ -50,11 +55,30 @@ void coop_puppet_tick(uint64_t me) {
     for (int i = 0; i < 8 && s0; i++) s0 = coop_rd_ptr(s0 + coop_skel_path[i]);
     atomic_store(&my_body_skel, s0 && coop_is_skeleton(s0) ? s0 : 0);
     static uint8_t pkt[COOP_POSE_MAX];
+    static uint32_t sent_gen;
+    static uint64_t said_ns, sent_ns;
+    static unsigned ticks, sends, keeps;
+    // A keep-alive: the latest pose again when none was packed for 250 ms. A menu or a pause stops the model phase
+    // (no pack) while GetNpadStates still ticks; with nothing sent, the other game's pose went past its 2 s age
+    // (coop_standin_put_pose) and the stand-in fell back to its own clips. It also stands in for a lost pose.
+    uint64_t now_ns = plat_now_ns();
     plat_mutex_lock(&pose_lock);
     int len = atomic_load(&pose_latest_len);
-    if (len) memcpy(pkt, pose_latest, len);
+    uint32_t gen = pose_latest_gen;
+    int fresh = len && gen != sent_gen, keep = len && !fresh && now_ns - sent_ns >= 250000000ull;
+    if (fresh || keep) memcpy(pkt, pose_latest, len), sent_gen = gen;
     plat_mutex_unlock(&pose_lock);
-    if (len) coop_net_pose_send(pkt, len);
+    if (fresh || keep) coop_net_pose_send(pkt, len), sent_ns = now_ns, sends++, keeps += keep;
+    ticks++;
+    {   // every 10 s: the ticks, the packs and the poses sent (each pack sent once, and the keep-alives)
+        static uint32_t gen_said;
+        uint64_t now = plat_now_ns();
+        if (!said_ns) said_ns = now, gen_said = gen;
+        else if (now - said_ns >= 10000000000ull) {
+            rt_log("coop: pose: %u ticks, %u packed, %u sent (%u of them keep-alives) in %.1f s", ticks, gen - gen_said, sends, keeps, (now - said_ns) / 1e9);
+            said_ns = now, gen_said = gen, ticks = sends = keeps = 0;
+        }
+    }
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], n = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) {
@@ -327,7 +351,7 @@ void coop_proxy_pack_mine(uint64_t me) {
     uint16_t hdr = (uint16_t)(n | 0x8000), ns = (uint16_t)nsc;
     memcpy(out, &hdr, 2), memcpy(out + 2, &ns, 2);
     plat_mutex_lock(&pose_lock);
-    memcpy(pose_latest, out, at), atomic_store(&pose_latest_len, at);
+    memcpy(pose_latest, out, at), atomic_store(&pose_latest_len, at), pose_latest_gen++;
     plat_mutex_unlock(&pose_lock);
 }
 // A PlayerPuppet stand-in, after its model phase (coop_players.c): its owner's final skeleton records (coop_proxy_pack_mine:
