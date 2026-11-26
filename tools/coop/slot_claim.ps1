@@ -15,6 +15,17 @@ function Claim-Slot([string]$Name, [switch]$Both, [int]$TimeoutS = 2400) {
     $s.TAG = if ($s.SLOT -eq '2') { 'p2' } else { '' }
     return $s
 }
+# (a slot held across several runs, tour_batch.ps1's: its lock's time made now under gpu-slot.ps1's own mutex, as
+# gpu-slot.ps1 takes a lock older than its -StaleMin 45 minutes as stale and hands it out; 1 when the lock is still ours)
+function Keep-Slot([string]$Name) {
+    $mx = New-Object System.Threading.Mutex($false, 'Global\totkCoopGpuSlots')
+    [void]$mx.WaitOne()
+    try {
+        $p = 'C:\Dev\totkCoop\build\gpu-slot-1.lock'
+        if ((Test-Path $p) -and ((Get-Content $p -Raw) -match "^$([regex]::Escape(($Name -replace '\s', '-'))) ")) { (Get-Item $p).LastWriteTime = Get-Date; return 1 }
+        return 0
+    } finally { $mx.ReleaseMutex() }
+}
 function Release-Slot([string]$Name) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\Dev\totkCoop\build\gpu-slot.ps1' -Name $Name -Release | Out-Null
 }
