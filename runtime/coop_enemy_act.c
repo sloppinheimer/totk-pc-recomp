@@ -2185,7 +2185,8 @@ int en_appear_hook(Cpu *c) {
 // A record that ran and an AS command that played are each also said as a move tour's step ("test: moves: step N of
 // 0: ...", "<name> <actor>: step N started", "... ends: performed"), the lines check.py's step judge reads, so each is
 // judged on its copy as a tour's step is.
-// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[;...]: the first enemy of the first prefix this game runs is given each, once,
+// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[,...] (',' or ';': the scripts split settings on ';', so they send ',';
+// a second item after a ';' never reached the game): the first enemy of the first prefix this game runs is given each, once,
 // 3 s after it is first watched, by the equipment create main+0xaf100c called as the copy's equip replay calls it
 // (coop_enemy_copy.c; kind 0 weapon, 7 bow, 8 shield): a test-made enemy gets no equipment (research G8 3.1; 13 of
 // 15 spawn tours held nothing).
@@ -2361,6 +2362,7 @@ void en_test_death_seen(Cpu *c) {
     rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
            nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
+int coop_test_name_match(const char *nm, const char *pat, size_t n);   // coop_enemy_copy.c
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2378,7 +2380,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (const char *p = pfx; *p && !hit; ) {
         const char *e = strchr(p, '|');
         size_t l = e ? (size_t)(e - p) : strlen(p);
-        hit = l && !strncmp(nm, p, l);
+        hit = coop_test_name_match(nm, p, l);   // (a prefix, or an exact name ending in '$': coop_enemy_copy.c)
         p = e ? e + 1 : p + l;
     }
     if (!hit) return;
@@ -2550,12 +2552,12 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // first proof's create came the frame game A took the Moriblin back from B, and A crashed in main+0x41bb20 on it
         // that frame, build/beh-p1-spear. Either game may give it, the one that runs it then; the slot's fill comes over
         // to the other by the equipment sync)
-        if (eqs[0] && !w[k].given && !strncmp(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
+        if (eqs[0] && !w[k].given && coop_test_name_match(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
             atomic_compare_exchange_strong(&given, &z, 1)) {
             w[k].given = 1;
             char lst[256];
             snprintf(lst, sizeof lst, "%s", eqs);
-            for (char *it = strtok(lst, ";"); it; it = strtok(NULL, ";")) {
+            for (char *it = strtok(lst, ";,"); it; it = strtok(NULL, ";,")) {
                 int kind = atoi(it);
                 const char *an = strchr(it, ':');
                 if (!an) continue;
@@ -2601,7 +2603,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         w[k].rec = cur, w[k].ix = ix, w[k].rec_ns = now;
         {   // (the first prefix's enemy: the one the puts are made by)
             const char *bar = strchr(pfx, '|');
-            if (!strncmp(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
+            if (coop_test_name_match(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
         }
     }
     {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,

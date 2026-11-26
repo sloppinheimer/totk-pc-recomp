@@ -1327,6 +1327,26 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         }
         if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
+    {   // (each enemy's brain's choice, "tg": {id: [its battle target, its noticed one]}, each a player's net id as "L<id>"
+        // names it, -1 no one, -2 some other actor; only an enemy that names anyone, run here or a copy: the behaviour
+        // matrix's nearer row, coop_enemy_copy.c coop_enemy_target_players)
+        int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc);
+        int tg = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            int t0 = -1, n0 = -1;
+            float pose[7];
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || !coop_enemy_target_players(a, &t0, &n0)) continue;
+            en_pose_of(a, pose);
+            if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d]", tg++ ? "," : ",\"tg\":{", id, t0, n0);
+        }
+        if (tg) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
     {   // (each swarm's first four members, "fk": {id: [1 run here or 0 a copy, its member count, then the four members'
         // places in its root's frame, x y z each, after the hash of their animation command (0 none)]}: check.py's flock test, PLAN.md "A copy's flock")
         int coop_enemy_flock_probe(Cpu *c, uint64_t actor, float out[12], uint32_t *cmd_hash);   // coop_enemy_flock.c
