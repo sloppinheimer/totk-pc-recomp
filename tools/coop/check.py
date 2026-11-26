@@ -506,6 +506,126 @@ def hdist(a, b):
     return math.hypot(a[0] - b[0], a[2] - b[2])
 
 
+# ---- The reach rule (the lead, 2026-11-25): the effects found, the uses, the shots and the census judge an owner's
+# event only while its maker stood within MISS_NEAR (horizontal) of the other game's own Link. A copy farther off may be
+# a reduced body or no actor at all, and its game makes nothing for it: survey's beh-e1c-shield-only Moriblin, whose
+# camp's Bokoblins stood 80 to 176 m from B's Link (within 40 m of A's stand-in there, which the frame lines and the
+# census's 120 m counted) and failed four rules. The maker's place is its own game's (its frame lines or its seconds'
+# listing), the Link's the other game's audit.jsonl second nearest it, both on the PC's counter. An event whose maker's
+# place is not known is judged, and a rule that judged none of its events for this is NOT JUDGED. tools/coop/
+# shot_replay.py takes its Links from here
+REACH_WITHIN_S = 1.5   # an audit second (or a seconds' listing) this near the event's time places it
+REACH = {'L': [[], []], 'n': {}, 'owner': {}, 'subj': [], 'copy': {}}   # (each game's own Link [(t, x, z)]; rule -> [judged, beyond reach, place not
+# known, and the same three of the record's subject]; main's owner map; the subject's name prefixes)
+# (the record's subject: the move tour's enemy, by the prefix its tour line names, or the test spawn's first name. A rule
+# all of whose events of the subject were beyond reach is NOT JUDGED, as the run's purpose went unjudged; one whose
+# events beyond reach were only of other enemies says how many and changes no exit: the lead's ruling on bf012fc98)
+SUBJ_TOUR = re.compile(r'coop: test: moves: \d+ moves from .*?, (\S+?)\* this game runs')
+SUBJ_SPAWN = re.compile(r'coop: test spawn (?:\d+|again \(\d+\) for the move tour): (\S+)')
+
+
+def record_subject(args):
+    """the record's subject's name prefixes: each game's move tour's prefix, and every test spawn's name (a spawn of
+    several kinds is all the subject)"""
+    out = []
+    for d in args[:2]:
+        for l in log_lines(d):
+            m = SUBJ_TOUR.search(l) or SUBJ_SPAWN.search(l)
+            if m and m.group(1) not in out:
+                out.append(m.group(1))
+    return out
+
+
+def is_subject(nm):
+    """of the record's subject; with none named (a hand play, an older tour), every enemy is (bf012fc98's rule: a rule
+    that judged none of its events is NOT JUDGED)"""
+    return not REACH['subj'] or (bool(nm) and any(nm.startswith(x) for x in REACH['subj']))
+
+
+def reach_pair(rule, nm, k=1):
+    """k events of a rule judged by a pair (a use's, a make's), counted once a pair: the subject's with its own; a pair
+    whose maker neither side names is judged with its maker not known, the subject's too (it may be the subject's: a
+    subject paired by place in the first pass and one far make of it gave a false NOT JUDGED, the lead's review of
+    82fc1c9e7)"""
+    n = REACH['n'].setdefault(rule, [0] * 6)
+    if nm is None:
+        n[2] += k
+        n[5] += k
+        return
+    n[0] += k
+    if is_subject(nm):
+        n[3] += k
+
+
+def copy_game(g, i, t):
+    """the game that shows enemy i as a copy at t: the one its owner map does not name then; 1 - g (the other game) when
+    it is not known. A make or a use in the copy's own game is judged against that game's Link: the camp's Bokoblins A
+    ran made Rock_Weapon in B, 125 to 152 m from B's Link and 45 to 71 m from A's"""
+    ow = REACH['owner'].get(i, {})
+    # (the nearest second's entry within a second: the map has a gap at a hand-over, where the other game's Link was used)
+    w = next((ow[x] for x in sorted((int(t), int(t) + 1, int(t) - 1, int(t) + 2), key=lambda x: abs(x + 0.5 - t))
+              if abs(x + 0.5 - t) <= 1.5 and ow.get(x) in (0, 1)), None)
+    return 1 - w if w in (0, 1) else 1 - g
+
+
+def audit_links(d):
+    """the game's own Link by its audit's seconds (logs/audit.jsonl "me", the PC's counter): [(t, x, z)], by time"""
+    path = logf(d, 'audit.jsonl')
+    out = []
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8-sig', errors='replace') as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            q = (r.get('me') or {}).get('p')
+            if 't' in r and q and len(q) == 3:
+                out.append((r['t'], q[0], q[2]))
+    out.sort()
+    return out
+
+
+def link_near(rows, t, within=REACH_WITHIN_S):
+    """of rows [(t, ...)] by time, the one nearest t, if within that long"""
+    import bisect
+    k = bisect.bisect_left(rows, (t,))
+    best = min((rows[j] for j in (k - 1, k) if 0 <= j < len(rows)), key=lambda r: abs(r[0] - t), default=None)
+    return best if best is not None and abs(best[0] - t) <= within else None
+
+
+def reach(rule, o, p, t, nm=None):
+    """the reach rule for one event of a rule: False (judged) when its maker's place p is not known or within
+    MISS_NEAR of game o's own Link at t (or that Link is not known), True (not judged) beyond; counted per rule"""
+    n = REACH['n'].setdefault(rule, [0] * 6)
+    far = beyond_reach(o, p, t)
+    k = 2 if far is None else 1 if far else 0
+    n[k] += 1
+    if is_subject(nm):
+        n[3 + k] += 1
+    return bool(far)
+
+
+def beyond_reach(o, p, t):
+    """None when p or game o's own Link at t is not known, else whether p is beyond MISS_NEAR of it (not counted)"""
+    k = link_near(REACH['L'][o], t) if p is not None else None
+    return None if k is None else math.hypot(p[0] - k[1], p[2] - k[2]) > MISS_NEAR
+
+
+def place_at(rows, t, within=REACH_WITHIN_S):
+    """a place [x, y, z] from rows [(t, place)] by time nearest t, if within that long; None else"""
+    r = link_near(rows, t, within)
+    return r[1] if r is not None else None
+
+
+def reach_note(rule, o_name='the other game'):
+    """the rule's line of what the reach rule left out"""
+    j, far, unk = REACH['n'].get(rule, (0,) * 6)[:3]
+    return (f"{far} beyond {MISS_NEAR:.0f} m of {o_name}'s own Link, not judged" if far else '') + \
+           ((', ' if far else '') + f"{unk} judged with the maker's place not known" if unk else '')
+
+
 def qangle(a, b):
     d = abs(sum(x * y for x, y in zip(a, b)))
     return math.degrees(2 * math.acos(min(1.0, d)))
@@ -3760,7 +3880,7 @@ LOOP_GAP_S = 3.0
 LOOP_WIN_S = 5.0   # and a spell is at most this long: a loop restarting every 3 s or less is one chain for a whole fight,
                    # which one copy start passed (the lead's review of 2f46debae); each 5 s window of it needs its own
 LOOP_SLACK_S = 1.0
-LOOP_STATE = {'spells': 0, 'judged': 0}   # (the run's spells and those judged: main says NOT JUDGED when it had spells and judged none)
+LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': []}   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each)
 
 
 def fx_count_ok(a, b):
@@ -3796,13 +3916,36 @@ def shots_judged(args, fail, game_names=('A', 'B')):
             if m:
                 (rep if m.group(1) else own)[(g, m.group(2), m.group(3))] += 1
     names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
+    # (the reach rule: a shot line has no time; the record's "u" lines have, with their shooter (coop_check.c
+    # coop_check_shot_use), but not one for one: a fruit's field carries its guard as shooter, and an older record wrote
+    # a shoot twice. So an enemy's shots in a game are not judged only when every "u" line of it there was made with it
+    # beyond MISS_NEAR of the other game's own Link, by that game's seconds' listing of it; one within reach or not
+    # placed, and all its shots are judged)
+    far, near_ = defaultdict(int), set()
+    for g, d in enumerate(args[:2]):
+        listing = census_lines(d)[4]
+        for e in load(d)[4]:
+            if e.get('w') == 'u' and e.get('a') not in (None, '-'):
+                if beyond_reach(1 - g, place_at(listing.get(e['a'], [None, []])[1], e['t']), e['t']):
+                    far[(g, e['a'][1:])] += 1
+                else:
+                    near_.add((g, e['a'][1:]))
     print('Shots of pooled shootables (an owner\'s shots against the copy\'s replays in the other game, per enemy and key):')
     rows = 0
+    REACH['n']['shots'] = [0] * 6
+    sub_names = [census_lines(d)[4] for d in args[:2]]   # (counted by shot line: the "u" lines only place them)
     for (g, en, key), n in sorted(own.items()):
         r = rep.get((1 - g, en, key), 0)
-        print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}')
+        nf = n if far.get((g, en)) and (g, en) not in near_ else 0
+        REACH['n']['shots'][0] += n - nf
+        REACH['n']['shots'][1] += nf
+        if is_subject(next((v[0] for i, v in sub_names[g].items() if i[1:] == en), None)):
+            REACH['n']['shots'][3] += n - nf
+            REACH['n']['shots'][4] += nf
+        print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}'
+              + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else ''))
         rows += 1
-        if r < n:
+        if r < n - nf:
             fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
     for (g, en, key), r in sorted(rep.items()):
         if (1 - g, en, key) not in own:
@@ -3904,6 +4047,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
     own_far = [defaultdict(int), defaultdict(int)]   # (no-maker makes left out for the other game's own Link 90 to 120 m off, by name)
     pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
     used = [set(), set()]
+    pairs = []   # (each pair once: (game, index, the other game, its index), the other None for a pair by listing)
     # (an actor both games list under one key, a placement's or an announced spawn's, at a make's place soon after it: made
     # in both games, whatever their make lines say. A game loading an area logs some makes and not others, and a pooled
     # make is logged at its parked place. moves-b10-Zombie_D: all 13 placed Gibdos listed in both games for the whole
@@ -3955,7 +4099,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if r.get('rk'):   # (first by its relation key: the same key is one thing in both games, wherever and whenever made)
                 m = next((j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('rk') == r['rk']), None)
                 if m is not None:
-                    used[g].add(k), used[o].add(m)
+                    used[g].add(k), used[o].add(m), pairs.append((g, k, o, m))
                     by.setdefault(n, [0, 0, 0, None, None, 0, 0])[2] += 1
                     continue
             # (by its place as made or its place 10 frames on, whichever is nearer: a pooled or carried thing is made at a
@@ -3966,7 +4110,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
             if m is not None:
-                used[g].add(k), used[o].add(m)
+                used[g].add(k), used[o].add(m), pairs.append((g, k, o, m))
                 e[2] += 1
                 continue
             mk_id = r.get('by', '')
@@ -3975,10 +4119,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                         abs(x["t"] - r["t"]) <= CENSUS_MAKER_S and pd(x, r) <= CENSUS_MAKER_M]
                 m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
                 if m is not None:
-                    used[g].add(k), used[o].add(m)
+                    used[g].add(k), used[o].add(m), pairs.append((g, k, o, m))
                     e[2] += 1
                     continue
             if by_listing(g, r, pl):
+                pairs.append((g, k, None, None))
                 e[2] += 1
                 n_listed[g] += 1
                 continue
@@ -4004,6 +4149,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # by name, so a real miss at 90 to 120 m still shows)
             if not r.get('by') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_OWN_M):
                 own_far[g][n] += 1
+                continue
+            # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
+            # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
+            if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
+                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']), r['t'],
+                                                              C[g][4].get(mk_id.split(':', 1)[1], [None])[0]):
                 continue
             # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
             # loaded its maker was never there to be copied. internet-play's runs: B's Link reached the camp first, B
@@ -4056,6 +4207,14 @@ def census_judged(args, fail, game_names=('A', 'B')):
                   f"{k} {v} more" + (f" (the first unpaired at {FX_PLACES[(i, ow, k)]:.2f})" if (i, ow, k) in FX_PLACES else '')
                   for k, v in cnt.most_common(8)) + f" in game {game_names[made_in]} than in the other, over the run")
     paired = sum(e[2] for e in by.values())
+    def mk_name(g, r):
+        b = r.get('by', '')
+        return C[g][4].get(b.split(':', 1)[1], [None])[0] if b.startswith(('rel:', 'near:')) else None
+    for g, k, o, m in pairs:   # (a pair is judged, once, its maker named by either side)
+        reach_pair('census', mk_name(g, pool[g][k]) or (mk_name(o, pool[o][m]) if o is not None else None))
+    nt = reach_note('census', "the copy's game")
+    if nt:
+        print(f"  the reach rule, of the unpaired an enemy made: {nt}")
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}; paired as one actor both games list under one key, "
           f"its other make not logged or logged elsewhere: {n_listed[0]} of {game_names[0]}'s, {n_listed[1]} of {game_names[1]}'s")
@@ -4083,6 +4242,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
 # ---- The players' census (docs/coop/census.md): each Link against its stand-in in the other game.
 PL_FX_BEFORE, PL_FX_AFTER = 0.3, 0.8   # an effect or sound of the stand-in's within this before and after its Link's (the pose stream's lag)
 PL_CLIP_S = 0.6                        # a clip the stand-in starts within this of its Link's start of it
+PL_SRW_S = 0.5                         # a stand-in's start of a clip within this of its last start of it is that start weighted again
 PL_FLASH_S = 0.03                      # a clip its Link's slot held less than this (one frame, at 60 fps) is not judged
 PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long before is given as the cause
 PL_MIN = 1                             # a key or clip one side made this many times with none on the other is a finding:
@@ -4129,20 +4289,24 @@ def pl_spans(d, a, own):
 PL_REMAKE_N, PL_REMAKE_S = 3, 60.0   # a stand-in made more than this many times within this long is a finding: a re-make loop
 
 
-def pl_reweights(rows):
-    """the ids of a side's clip starts that are its blend weighted again: a start of a clip within PL_CLIP_S of that
-    clip's last start, in any slot (a Link's AS weights a blend clip again three or four times in 0.6 s and moves it
-    between its slots, its stand-in fewer: SlippingDownLand's 1135 and 1137, Crouch's 459 in slots 1 to 3; a let-go
-    between, 65535, does not part them, the stand-in keeping the clip at weight 0 where its Link lets go). Counted as one
-    start with the first, on both sides. The same clip twice within 0.6 s is one start so; two clips are two"""
-    last, out = {}, set()
+def pl_groups(rows, gap=PL_CLIP_S):
+    """a side's clip starts as groups, each a start and its blend weighted again: a start of a clip within PL_CLIP_S of
+    that clip's last start, in any slot, joins that start's group (a Link's AS weights a blend clip again three or four
+    times in 0.6 s and moves it between its slots, its stand-in fewer: SlippingDownLand's 1135 and 1137, Crouch's 459 in
+    slots 1 to 3; a let-go between, 65535, does not part them, the stand-in keeping the clip at weight 0 where its Link
+    lets go). One start, on both sides. The same clip twice within 0.6 s is one start so; two clips are two.
+    [[rows of a group, by time]], by the group's first time"""
+    last, out = {}, []
     for r in sorted(rows, key=lambda r: r['t']):
         if r['clip'] == 65535:
             continue
-        pr = last.get(r['clip'])
-        if pr is not None and r['t'] - pr <= PL_CLIP_S:
-            out.add(id(r))
-        last[r['clip']] = r['t']
+        gr = last.get(r['clip'])
+        if gr is not None and r['t'] - gr[-1]['t'] <= gap:
+            gr.append(r)
+        else:
+            gr = [r]
+            out.append(gr)
+            last[r['clip']] = gr
     return out
 
 
@@ -4292,42 +4456,37 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             nxt[r['sl']] = r['t']
         flash = 0
         cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
-        rw_mine = pl_reweights([r for r in P[g][0] if r['a'] == a and r.get('own')])
-        rw_theirs = pl_reweights([r for r in P[o][0] if r['a'] == a and not r.get('own')])
-        usedc = set()
+        # (a clip start is shown when the stand-in started that clip within PL_CLIP_S of it, one to one: each of the
+        # stand-in's starts shows one of its Link's at most. The lead's third review of b3ec6608d: its count by chain
+        # took any stand-in start of the clip near a start left over, so one stand-in start showed two of the Link's
+        # (the Link's 20.0, 20.7 and 21.4 against the stand-in's 20.35, 21.35 and 21.96 passed: 20.35 showed both 20.0
+        # and 20.7, and 20.7's swing was not shown). Re-weights are merged first on both sides (pl_groups), a Link's
+        # group judged at its first start, a stand-in's within PL_SRW_S: its real restarts come closer than its Link's,
+        # inet-80g Golem's LockOnWait 451 restarted 0.62 s apart on the Link and 0.58 s apart on its stand-in, which
+        # merged within PL_CLIP_S made a miss of a clip shown each time. In the Link's time order, each takes of the
+        # stand-in's groups within reach the first (on equal windows the most pairs), its one-frame flashes after the
+        # rest, from what is left)
+        in_mine = {id(r) for r in cl_mine}
+        g_mine = [gr for gr in pl_groups([r for r in P[g][0] if r['a'] == a and r.get('own')]) if id(gr[0]) in in_mine]
+        jx = {id(y): j for j, y in enumerate(cl_theirs)}
+        g_theirs = defaultdict(list)
+        for gr in pl_groups(cl_theirs, PL_SRW_S):
+            g_theirs[gr[0]['clip']].append(gr)
+        usedg, usedc = set(), set()
         cmiss = defaultdict(list)
-        for r in cl_mine:
-            # (a clip start is shown when the stand-in started that clip within PL_CLIP_S, whichever of its Link's starts
-            # that start was paired with first: a Link weights a blend clip again and again (SlippingDownLand's 1135,
-            # 1137 at weights 0.05 to 0.1, three to four times in 0.6 s), its stand-in fewer, and one-to-one pairing left
-            # the last start over though the stand-in showed the clip throughout; 6 of the 12 records' lines)
-            m = next((j for j, y in enumerate(cl_theirs) if j not in usedc and y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
-            if m is None and id(r) in rw_mine:
-                continue   # (its blend weighted again: one start with the one before, which was judged)
-            if m is None:
-                # (by count, re-weights as one: the Link's starts of that clip chained 2 x PL_CLIP_S apart or less (its
-                # one-frame flashes left out) against the stand-in's from PL_CLIP_S before the chain to PL_CLIP_S after;
-                # shown when the stand-in has as many. A double swing shown once fails, and one stand-in start between
-                # two of the Link's cannot pass both: the lead's review of 2622ab082, whose fallback took any stand-in start
-                # of the clip again)
-                ch = sorted(x['t'] for x in cl_mine if x['clip'] == r['clip'] and id(x) not in rw_mine and x['_held'] >= PL_FLASH_S)
-                lo = hi = r['t']
-                for x in ch:   # (the chain around r, both ways)
-                    if x >= hi and x - hi <= 2 * PL_CLIP_S:
-                        hi = x
-                for x in reversed(ch):
-                    if x <= lo and lo - x <= 2 * PL_CLIP_S:
-                        lo = x
-                n_l = sum(1 for x in ch if lo <= x <= hi)
-                n_s = sum(1 for y in cl_theirs if y['clip'] == r['clip'] and id(y) not in rw_theirs and lo - PL_CLIP_S <= y['t'] <= hi + PL_CLIP_S)
-                if n_s >= n_l:
-                    m = next((j for j, y in enumerate(cl_theirs) if y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
-            if m is None and r['_held'] < PL_FLASH_S:
-                flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
-            elif m is None:
-                cmiss[(r['clip'], r.get('cmd', ''))].append(r['t'])
-            else:
-                usedc.add(m)
+        def is_flash(gr):
+            return all(r['_held'] < PL_FLASH_S for r in gr)
+        for fl in (False, True):
+            for gr in sorted((x for x in g_mine if is_flash(x) == fl), key=lambda x: x[0]['t']):
+                t0 = gr[0]['t']
+                y = next((y for y in g_theirs.get(gr[0]['clip'], []) if id(y) not in usedg and any(abs(v['t'] - t0) <= PL_CLIP_S for v in y)), None)
+                if y is not None:
+                    usedg.add(id(y))
+                    usedc.update(jx[id(v)] for v in y)
+                elif fl:
+                    flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
+                else:
+                    cmiss[(gr[0]['clip'], gr[0].get('cmd', ''))].append(t0)
         cextra = defaultdict(int)
         for j, y in enumerate(cl_theirs):
             if j not in usedc:
@@ -4547,8 +4706,18 @@ def uses_judged(args, fail, game_names=('A', 'B')):
     if not W[0] and not W[1]:
         print("  no wake lines in either record (from 2026-11-24 on, with the census)")
         return
-    links = [census_lines(d)[2] for d in args[:2]]
+    CL = [census_lines(d) for d in args[:2]]
+    links = [c[2] for c in CL]
     import bisect
+
+    def maker_name(g, b):   # (the maker's name by the listing, or the line's own)
+        i = b.split(':', 1)[1] if ':' in b else ''
+        return CL[g][4].get(i, [None])[0]
+
+    def maker_at(g, b, t):   # (the place of the maker a "by" names, from its game's seconds' listing, or None)
+        i = b.split(':', 1)[1] if ':' in b else ''
+        rows = CL[g][4].get(i, [None, []])[1]
+        return place_at(rows, t)
 
     def other_near(g, t, p):
         L = links[1 - g]
@@ -4559,6 +4728,7 @@ def uses_judged(args, fail, game_names=('A', 'B')):
         return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
 
     used = [set(), set()]
+    pairs = []
     by = {}
     for g in (0, 1):
         o = 1 - g
@@ -4571,11 +4741,14 @@ def uses_judged(args, fail, game_names=('A', 'B')):
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
-                used[g].add(k), used[o].add(m)
+                used[g].add(k), used[o].add(m), pairs.append((g, k, o, m))
                 e[2] += 1
                 continue
             if not other_near(g, r['t'], r['p']):
                 continue
+            b_ = r.get('by', '')
+            if reach('uses', copy_game(g, b_.split(':', 1)[1] if ':' in b_ else '', r['t']), maker_at(g, b_, r['t']), r['t'], maker_name(g, b_)):
+                continue   # (the reach rule: its maker beyond MISS_NEAR of the other game's own Link)
             e[g] += 1
             b = r.get('by', '')
             if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
@@ -4593,7 +4766,10 @@ def uses_judged(args, fail, game_names=('A', 'B')):
                 fail.append(f"uses: {n} woken {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk})")
     if not rows:
         print("  none unpaired")
-    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}")
+    nt = reach_note('uses', "the copy's game")
+    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}" + (f"; of those unpaired, {nt}" if nt else ''))
+    for g, k, o, m in pairs:   # (a pair is judged, once, its maker named by either side)
+        reach_pair('uses', maker_name(g, W[g][k].get('by', '')) or maker_name(o, W[o][m].get('by', '')))
 
 
 def main():
@@ -4948,6 +5124,11 @@ def main():
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} has {a_:#x} on, its owner {b_:#x}")
     for g, d in enumerate(args[:2]):
         COPY_AT[g] = copies_of(log_lines(d))
+    REACH['L'] = [audit_links(d) for d in args[:2]]
+    REACH['n'].clear()
+    REACH['copy'].clear()
+    REACH['owner'] = owner
+    REACH['subj'] = record_subject(args)
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
@@ -5032,15 +5213,31 @@ def main():
           ' a copy standing while its owner stood beyond 40 m of every Link (judged from the seconds\' lines only) or'
           ' in a game that did not run it (listed, not counted), a clip standing while its enemy stands too or moves'
           ' under 0.5 m/s, what a player sees on screen (the pictures are for that).')
+    # (the reach rule's share per rule, and of the record's subject; NOT JUDGED only where the subject's events were all
+    # beyond reach)
+    subj = ', '.join(x + '*' for x in REACH['subj']) or 'none named (no move tour or test spawn line): every enemy'
+    print(f"The reach rule (an owner's event judged only while its maker stood within {MISS_NEAR:.0f} m of the copy's game's own Link; "
+          f"the record's subject: {subj}):")
+    for rule, (j, far, unk, sj, sfar, sunk) in sorted(REACH['n'].items()):
+        print(f"  {rule}: judged {j + unk} of {j + far + unk}, {far} out of reach" + (f" ({unk} with the maker or its place not known)" if unk else '')
+              + (f"; the subject's: judged {sj + sunk} of {sj + sfar + sunk}, {sfar} out of reach" + (f" ({sunk} with the maker or its place not known)" if sunk else '') if sj + sfar + sunk else '')
+              + (f"; not judged: {far - sfar} of other enemies out of reach" if far - sfar else '')
+              + (f"; the copies' own {REACH['copy'][rule]} while their owner stood out of reach, not counted as extra" if REACH['copy'].get(rule) else ''))
+    reach_nj = [f"{rule}: all {sfar} of the subject's ({subj}) events beyond {MISS_NEAR:.0f} m of the copy's game's own Link (the reach rule), none judged"
+                for rule, (j, far, unk, sj, sfar, sunk) in sorted(REACH['n'].items()) if sfar and not sj and not sunk]
     if fail:
         print('FAIL:')
         for f_ in fail:
             print(f'  {f_}')
         return 1
     loop_nj = LOOP_STATE['spells'] and not LOOP_STATE['judged']
-    if not moved or empty or floor_short or sm_unj or loop_nj:
+    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys'] or reach_nj:
+        for r_ in reach_nj:
+            print(f"NOT JUDGED: {r_}")
         if loop_nj:
             print(f"NOT JUDGED: {LOOP_STATE['spells']} spells of held effects and trails, none with its copy recorded near a Link through it.")
+        for k_ in LOOP_STATE['nj_keys']:
+            print(f"NOT JUDGED: loop key {k_}")
         for u in sm_unj:
             print(f"NOT JUDGED: {u} not judged on its place and lag (" + ('; '.join(w for w in sm_why if w.startswith(u)) or '; '.join(sm_why[:2])) + ')')
         if not moved:
@@ -5551,6 +5748,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 return True
         return False
 
+    def own_at(g, i, t):   # (that game's place of the enemy from its frame lines, within half a second, or None)
+        tss = shown[g].get(i)
+        if not tss:
+            return None
+        j = bisect.bisect_left(tss, t)
+        k = min((x for x in (j - 1, j) if 0 <= x < len(tss)), key=lambda x: abs(tss[x] - t), default=None)
+        return ser[g][i][k][1] if k is not None and abs(tss[k] - t) <= 0.5 else None
+
     def near(g, i, t):   # the game shows that enemy within 40 m about then
         tss = shown[g].get(i)
         if not tss:
@@ -5569,6 +5774,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             return e['w'] + e['key'] if kinds == 'dp' else e['key']
         by_kind = defaultdict(lambda: [0, 0])
         fx = defaultdict(lambda: [0, 0, 0, 0, [], []])   # (id, owner game) -> made, found, copy's, extra, missing keys, extra keys
+        far_fx = defaultdict(int)   # (id, owner game) -> the owner's left out by the reach rule
         # (effects and sounds are judged by count: per enemy and key, the owner's against its copy's over the run, and the
         # time pairing only places the ones a count leaves over. A copy starts its owner's at the pose stream's delay, give
         # or take its own AS's frame, so a time window drops some it did make: moblin-builder's check of the moves-b tours against
@@ -5648,6 +5854,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     at_copy_start[0] += 1
                     e['used'] = 1
                     continue
+                if g == ow and kinds in ('xs', 'yt') and near(o, i, e['t']) and reach(what[1], o, own_at(ow, i, e['t']), e['t'], names.get(i)):
+                    far_fx[(i, ow)] += 1   # (the reach rule: its maker beyond MISS_NEAR of the copy's game's own Link; not judged)
+                    continue
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
@@ -5674,6 +5883,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # (only where this game shows the copy within 40 m, as the owner's are judged: one farther off is not
                 # judged either way; it was counted as extra before 2026-11-18, which no record had shown)
                 if ow is None or ow == g or not near(g, e['a'], e['t']):
+                    continue
+                # (nor while its owner stood beyond MISS_NEAR of this game's own Link: the reach rule leaves the owner's
+                # events then out, and the copy's are not counted against them as its own)
+                if kinds in ('xs', 'yt') and beyond_reach(g, own_at(ow, e['a'], e['t']), e['t']):
+                    REACH['copy'][what[1]] = REACH['copy'].get(what[1], 0) + 1
                     continue
                 if appearing(g, e):
                     at_load[0] += 1
@@ -5784,6 +5998,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         continue
                     print(f"    {names.get(i, '?')} {i} (run by {'AB'[ow]}): {k}: {n} of {n + nj} spells judged"
                           + (f", {u} not shown on the copy, the first from {t0:.2f}" if u else '') + ('; NOT JUDGED for this key' if not n else ''))
+                    if not n:
+                        # (a key none of whose spells was judged makes the run NOT JUDGED, as a stand-in not judged
+                        # does: else one key judged once passed a run whose other key had 40 spells and none judged)
+                        LOOP_STATE['nj_keys'].append(f"{k} of {names.get(i, '?')} {i} (run by {'AB'[ow]}), {nj} spells, none judged (the copy's game did not show that enemy near a Link through the spell, or a game stood)")
                     if u:
                         fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its owner's {k} not shown on the copy in {u} of {n} spells judged (the first from {t0:.2f})")
             for (i, ow), ks in sorted(never.items()):
@@ -5791,10 +6009,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
             if (miss or ext) and kinds in ('xs', 'yt'):
                 CENSUS_FX.append((i, names.get(i, '?'), ow, 'effects by key' if kinds == 'xs' else 'effects made', list(miss), list(ext)))
-        if not fx:
+        if not fx and not far_fx:
             print(f'  none (no enemy near both Links {what[2]})')
+        for (i, ow), nf in sorted(far_fx.items()):
+            if (i, ow) not in fx:
+                print(f"  {names.get(i, '?')} {i} (run by {'AB'[ow]}): {nf} by the owner, all while it stood beyond {MISS_NEAR:.0f} m of the copy's game's own Link: not judged")
         for (i, ow), (made, found, copys, extra, miss, ext) in sorted(fx.items()):
             tag = f"{names.get(i, '?')} {i} (run by {'AB'[ow]})"
+            if far_fx.get((i, ow)):
+                print(f"  {tag}: {far_fx[(i, ow)]} more by the owner while it stood beyond {MISS_NEAR:.0f} m of the copy's game's own Link, not judged")
             fr = found / made if made else None
             xr = extra / copys if copys else None
             print(f"  {tag}: {made} by the owner, {found} in the copy's game too" + (" (by count, per key)" if kinds in ('xs', 'yt') else '') +
