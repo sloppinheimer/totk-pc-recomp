@@ -276,6 +276,25 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
     reduced body in 0 seconds, their foot clock moves, and FootStep is found at 95 % or more.
   - Open: spear-move step 66 (p8e74's WaitAtCamp Vo_Dance at 106098.23, from2 0x2890c0, 97 m from B's Link) fits
     neither cause: the copy's AS ran 60 a second. Not read.
+- **Start triggers missing at a command played again after a one-frame command** (the lead's trigger-pass read,
+  2026-11-26). The pass main+0x390670 and the naming main+0x288df0 were read; neither drops a trigger the copy's frames
+  reach. The drops were in copy_as_make (coop_enemy_fx.c).
+  - A, then B for one or two frames, then A again, on both games' slot 0: the Moblin's NoWeaponAttack_B, Run,
+    NoWeaponAttack_B (beh-night-moriblin-spear-hit step 30: Moriblin_Vo_Attack and Moriblin_NoWeaponAttack, AS[0] at
+    20 and 10); the Hinox's 7baf43ae, Move_Normal, 7baf43ae (moves-oneframe Giant, Vo_Run1 at 145676.65, Move_Normal's
+    naming at 0); the Lizalfos' SideStep, Run, SideStep (beh-night-lizalfos-one-hand steps 24, 114 and 116: Vo_Jump at
+    SideStep 2, Vo_PreAttack at Run 0). The copy showed B on its own slot each time, but both plays came while the slot
+    waited for its update. The wait ended on A, the name given last, so B was dropped and A's new play was held as a step
+    back (no word: the owner's name never stepped back). Now B is given at 0 and A named after it.
+  - The Hinox's Vo_Run1 at 145722.21: Move_Normal is a 45-unit loop with Vo_Run1 at 0, made each lap from the pass. Its
+    20th wrap came on its last frame (900.0) before the next command. The owner told the step back (ENM_ASBACK); the
+    copy crossed it (900.36), but the next command was played in the same pre-calc, so the frame was never given
+    ("no step back of its own" 1 in B). Now an unused word for the name the slot leaves (CRC and frame checked) gives
+    that frame for one pre-calc before the new name.
+  - The one-frame show (9d7c480e6) is reverted: the copy showed every one of these commands, and the show never fired.
+    A command held only between two of the copy game's frames is still not shown; none has been seen.
+  - The rerun's measure: those five steps' keys made on the copy; the AS line's "commands played again" and "step backs
+    under a name the slot left" above 0; no new copy-only Vo_Run1, Vo_Jump or Moriblin_Vo_Attack.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
