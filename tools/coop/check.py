@@ -643,6 +643,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 # 57810 and its actor gone at 57812.4, when A ran again. A world that stands keeps its actors)
                 if x.get('r') == 'o' and (x.get('ds') or 0) & 1 and any(t0 <= s <= t1 for t0, t1 in stood[1 - other]):
                     dying_kept.append((i, s))
+                elif any(t0 <= s <= t1 for t0, t1 in stood[other]):
+                    # (an actor its owner's game woke or made while the other's world stood, in a menu: that game has no
+                    # copy of it until it runs again, as its own actor is a cell only from its first calc awake. Survey's
+                    # beh-t2b-arm-bomb-far: game A in its menu from about 120083.5 to 85.1 while its owner's Talus threw
+                    # both right arms; A's copies of them bound at 85.23. Its stands pad a second either side, so a miss
+                    # that lasts past the stand is still one)
+                    in_stand.append((i, s))
                 elif s in loads[other]:
                     # (in a load the game lets its copies go and its Link reads where it was before the load: in the
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins

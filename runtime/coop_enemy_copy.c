@@ -6563,6 +6563,47 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);
 }
+// ---- A copy part at its owner's place in its warm-up (survey-builder's beh-t2b-arm-bomb-far, 2026-11-25) --------------
+// A new cell's actor thinks through its warm-up (en_copy_precalc: until its interrupt graph has started, 30 frames at
+// most), and its copy branch, which puts it at its owner's place, does not run then. A Talus's arm is a cell of its own
+// only from the first calc of its actor awake: game A sat in its menu from about 120083.5 to 85.1 while its owner's
+// Talus prepared and threw both right arms, the copy Talus's replayed prepare and shoot woke and threw A's own arms in
+// the menu, and their cells were made at 85.23, after it. Their graphs had not started by frame 10, so the whole flight
+// left (to their landing at 85.41) was their own, from the Talus's hand: Upper_Arm_R's copy 12.3 m from its owner's at
+// its first frame and 8.2 m when it landed, then 6.7 m for the 17 s it lay (the checker's error p95). So a copy that is
+// a holder or reserve child (coop_enemy_rel.c), with its owner's state shown, is put at its owner's place in each pre-calc
+// of its warm-up as after it; its thinking is left as it was. Not other enemies: their own walk would fight a put in
+// every frame of it. Counted. TOTK_COOP_EN_TEST_SKIP=P: not.
+static _Atomic uint32_t n_warm_put;
+static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
+    if (en_test_skip('P')) return;
+    int32_t ast = 0;
+    if (!coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 5) return;   // (awake: a sleeping actor has no calc)
+    float pos[3], quat[4];
+    int on = 0;
+    for (int tries = 0; tries < 4 && !on; tries++) {
+        uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
+        if (s0 & 1) continue;
+        on = m->show_on;
+        memcpy(pos, m->show_pos, 12), memcpy(quat, m->show_quat, 16);
+        if (atomic_load_explicit(&m->seq, memory_order_acquire) != s0) on = 0;
+    }
+    if (!on) return;
+    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+    uint64_t pa = 0;
+    uint32_t pb = 0;
+    if (!coop_enemy_rel_parent(actor, &pa, &pb)) return;
+    float was[3] = {0, 0, 0};
+    coop_rd(actor + COOP_ACTOR_POS, was, 12);
+    put(c, actor, pos, quat);
+    uint32_t n = atomic_fetch_add(&n_warm_put, 1) + 1;
+    if (n <= 40 || !(n % 200)) {
+        char nm[48];
+        float d = sqrtf((pos[0] - was[0]) * (pos[0] - was[0]) + (pos[1] - was[1]) * (pos[1] - was[1]) + (pos[2] - was[2]) * (pos[2] - was[2]));
+        rt_log("coop: en: warm: the copy part %s %llx put at its owner's place in its warm-up (frame %u), %.2f m from its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+               coop_sess_frame_no() - m->born_frame, d, n);
+    }
+}
 static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to run it, for the hold's band at a change of owner)
 static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
@@ -6720,6 +6761,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
     }
     if (!off && !m->sw_on && st == EM_OWNED) { void en_test_drop(Cpu *c, uint64_t actor); en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
+    if (!off && st == EM_COPY && !atomic_load_explicit(&m->warm, memory_order_relaxed)) warm_part_put(c, actor, m);   // (a part in its warm-up: above)
     if (!off && !m->sw_on) {
         {   // (its target put back to the player it had: B.22)
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
