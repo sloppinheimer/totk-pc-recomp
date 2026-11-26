@@ -16,7 +16,7 @@ function Get-CheckVerdict([string[]]$Lines) {
     foreach ($l in $rest) {
         if ($l -eq 'FAIL:') { $word = 'FAIL'; $inFail = $true; continue }
         if ($inFail) { if ($l -match '^  (.+)') { $fails += $Matches[1]; continue } else { $inFail = $false } }
-        if ($l -match '^NOT JUDGED: (.*)') { $nj += $Matches[1]; if ($word -eq 'NONE') { $word = 'NOT JUDGED' } }
+        if ($l -cmatch '^NOT JUDGED: (.*)') { $nj += $Matches[1]; if ($word -eq 'NONE') { $word = 'NOT JUDGED' } }
         elseif ($l -eq 'PASS' -and $word -eq 'NONE') { $word = 'PASS' }
     }
     $code = switch ($word) { 'PASS' { 0 } 'FAIL' { 1 } 'NOT JUDGED' { 2 } default { 3 } }

@@ -642,7 +642,7 @@ foreach ($x in $todo) {
     # owner was; the header says what is asked)
     $standing = ''
     if ($x.stands) {
-        $njLines = @($checkTxt | Where-Object { $_ -match '^NOT JUDGED' })
+        $njLines = @($checkTxt | Where-Object { $_ -cmatch '^NOT JUDGED' })   # (case-sensitive: check.py's "Not judged in this pass" before a PASS is no verdict)
         $inF = $false; $ours = $false; $seen = $false; $far = $false
         $fought = @($checkTxt | Where-Object { $_ -match '^Attacks armed: none recorded, and all \d+ blows on a Link were shots' }).Count -gt 0
         foreach ($l in $checkTxt) {   # (check.py's "Every frame" part: an entry line per copy, its arming two lines on)
