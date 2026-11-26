@@ -25,7 +25,7 @@ int coop_ctn_core(void);                                         // coop_ctn.c: 
 int coop_ctr_rtt(int id, double *srtt, double *rttvar);          // coop_ctr.c
 
 static _Atomic uint64_t frame_ns, phase0_at;
-static _Atomic uint32_t frame_no;
+static _Atomic uint32_t frame_no, run_no;
 
 // ---- The clock estimate (S 6.4) --------------------------------------------------------------------------------------
 #define MS 1000000ll
@@ -157,10 +157,13 @@ void coop_sess_phase0(void) {
     }
     atomic_store(&skew_ns, sk);
     atomic_store(&frame_ns, stamp), atomic_store(&phase0_at, pc), atomic_fetch_add(&frame_no, 1);
+    int coop_runs_for_ms(void);   // coop_players.c: -1 while this game's clock and Link stand (a menu)
+    if (coop_runs_for_ms() >= 0) atomic_fetch_add(&run_no, 1);
 }
 uint64_t coop_sess_frame_ns(void) { return atomic_load(&frame_ns); }
 uint64_t coop_sess_frame_pc_ns(void) { return atomic_load(&frame_ns) - (uint64_t)atomic_load(&skew_ns); }
 uint32_t coop_sess_frame_no(void) { return atomic_load(&frame_no); }
+uint32_t coop_sess_run_no(void) { return atomic_load(&run_no); }
 int coop_sess_paused(void) { return plat_now_ns() - atomic_load(&phase0_at) > 300000000ull; }
 int coop_sess_loading(void) {   // the game's teardown flag (as coop_ent.c ent_loading reads it), or no Link yet
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));

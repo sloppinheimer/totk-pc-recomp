@@ -4733,6 +4733,10 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x254d10: { int en_rag_hook(Cpu *c); return en_rag_hook(c); }   // coop_enemy_fx.c: a copy's own RagdollReaction naming refused
     case 0x253cb0: { int en_asbridge_hook(Cpu *c); return en_asbridge_hook(c); }   // coop_enemy_fx.c: a copy's own AS bridge's frames put back
     case 0x253998: { int en_actpart_hook(Cpu *c); return en_actpart_hook(c); }   // coop_enemy_fx.c: a copy's own Act naming refused
+    case 0x1b94504: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 1); }   // coop_enemy_fx.c: a copy's LiftableState named by its owner's Liftable
+    case 0x1b945ac: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 0); }   // coop_enemy_fx.c: and its frame
+    case 0x24f40d0: { int en_holdkid_hook(Cpu *c, int del); return en_holdkid_hook(c, 0); }   // coop_enemy_rel.c: an owner's holder child made, carried
+    case 0x24f30fc: { int en_holdkid_hook(Cpu *c, int del); return en_holdkid_hook(c, 1); }   // coop_enemy_rel.c: and its delete
     case 0x25aafec: case 0x25216a4: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
     case 0x53c7f0: { int en_roll_confirm(Cpu *c); return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_enemy_fx.c)
     case 0xd7ff68: { int coop_mount_herd_hook(Cpu *c); return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
@@ -5774,6 +5778,49 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // copy's). TOTK_COOP_EN_TEST_SKIP=p: not asked.
         float owc = o->cur < EN_CTRL_N ? o->c[o->cur].clock : 0, owas = m->was_clk[i];
         int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && owc < owas - 6.f && !en_test_skip('p');
+        // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
+        // change has no owner's clock before it to see a fall against, so a new owner that started the command again
+        // from 0 read as one the copy was ahead of by its lag, and the catch-up bent the copy's rate to 0 until the new
+        // owner's clock passed its own. Insect_H effb34b6 in the survey's build/beh-e1b-two-hand: game A parked it (the
+        // reduced body, no AS_update) at clock 2.658 of 0bd501c0 and offered it; B took it and its AI played the command
+        // from 0, and A's copy stood at 2.658 for 14 frames ("bent behind", rate 0) before it moved at 0.2 to 0.6 a frame.
+        // So in the first state of each slot within GIVE_FRAMES of the change, the same command with the owner's clock
+        // under this actor's own by GIVE_FALL (its clip stood at the change, as its new owner's copy then showed exactly
+        // that clock) or by 6 units (it moved: the new owner trails it by up to twice the delay, 4 units at 30 a second,
+        // the fall above) is a new play, asked as that one is. Not past the window, so the lag test elsewhere is as it was.
+        #define GIVE_FRAMES 30
+        #define GIVE_FALL 1.f
+        if (!again && !hold && m->give_on && !m->was_cmd[i] && frame - m->give_frame < GIVE_FRAMES && cmd[0] && fnv_str(cmd) == o->cmd && !en_test_skip('p')) {
+            int gc = 0;
+            uint64_t gx = anim_ctx(s, &gc);
+            float mine = 0;
+            if (gx && coop_rd(gx + 0x68, &mine, 4) && isfinite(mine) && owc < mine - (m->give_still ? GIVE_FALL : 6.f)) {
+                again = 1, owas = mine;
+                static _Atomic uint32_t n_give;
+                uint32_t k = atomic_fetch_add(&n_give, 1) + 1;
+                if (k <= 40 || !(k % 200))
+                    rt_log("coop: en: clip: the copy %llx's slot %d: its new owner plays %s from %.1f, under this game's own %.1f at the hand-over (its clip %s then): played again here (%u so far)",
+                           (unsigned long long)actor, i, cmd, owc, mine, m->give_still ? "stood" : "moved", k);
+            }
+        }
+        // (and a fall of more than GIVE_FALL after the owner's stated clock stood STOOD_NS under one command: a clip that
+        // stood, its own game's LOD having parked it, cannot be cross-fading to a lower clock, so its owner's AI played it
+        // again. Insect_H effb34b6 again: its new owner B parked it too, its stated Wait standing at 2.66 from 100809.5
+        // to 100811.47, then B's AI played Wait from 0; the fall of 2.66, under 6, read as a copy ahead, and A's copy
+        // stood at 2.658 for 14 frames as the catch-up waited at rate 0. A crossfade of a moving clip keeps the 6 above)
+        #define STOOD_NS 250000000ull
+        uint64_t wns = en_now();
+        if (!again && !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && m->was_moved_ns[i] && wns - m->was_moved_ns[i] >= STOOD_NS
+            && owc < owas - GIVE_FALL && !en_test_skip('p')) {
+            again = 1;
+            static _Atomic uint32_t n_stood;
+            uint32_t k = atomic_fetch_add(&n_stood, 1) + 1;
+            if (k <= 40 || !(k % 200))
+                rt_log("coop: en: clip: the copy %llx's slot %d: its owner's %s stood at %.1f for %.2f s and now plays from %.1f: played again here (%u so far)",
+                       (unsigned long long)actor, i, cmd, owas, (double)(wns - m->was_moved_ns[i]) / 1e9, owc, k);
+        }
+        if (m->was_cmd[i] != o->cmd || fabsf(owc - m->was_clk[i]) > 1e-3 || !m->was_moved_ns[i]) m->was_moved_ns[i] = wns;
+        if (m->give_on && frame - m->give_frame >= GIVE_FRAMES) m->give_on = 0;
         m->was_cmd[i] = o->cmd, m->was_clk[i] = owc;
         if (again) {
             static _Atomic int said;
@@ -5931,6 +5978,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     }
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     memset(m->was_cmd, 0, sizeof m->was_cmd);   // (a copy again later takes its first state's clocks afresh)
+    memset(m->was_moved_ns, 0, sizeof m->was_moved_ns);
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
@@ -6055,6 +6103,11 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         uint32_t b8 = 0;
         if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
     }
+    // (an owner's clip left still by its own game: the reduced body or its LOD's thinning mask, and no AS_update since the
+    // last entry. Any other entry marks it live, as does our own update below; coop_enemy.c an_still reads how long it
+    // has been still: Insect_H 378e9738 run by B in build/beh-p4-unarmed-bokoblin read so on 60 of 60 entries a second,
+    // 0 updates, and stood)
+    if (own && (!(red || maskc) || !missed)) atomic_store_explicit(&m->own_live_ns, cns, memory_order_relaxed);
     // (a copy's entry with no mask read inside a hold, within CLIP_MASK_GAP_NS of the last masked one, is driven as the
     // masked ones are: in animal-builder's Night wolf run (build/survey-animals-r4-Animals_Wolves_Night, game A, a copy of
     // Animal_Wolf_A) the mask was read on every other calc entry, the game made no AS_update in the entries between
@@ -6103,6 +6156,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         atomic_fetch_add_explicit(&m->clip_ours, 1, memory_order_relaxed);
         coop_rd(g + 0xd8, &m->clip_d8, 8);   // (our own run is not the game's)
         ours = 1;
+        if (own) atomic_store_explicit(&m->own_live_ns, cns, memory_order_relaxed);   // (driven here: it moves)
     }
     // The game's cheap animation step main+0x348680 (called for an on-screen actor from main+0x64f0b4) advances the clip
     // nodes' own times without raising events or counting G+0xd8, so the next entry read "missed" and our AS_update
@@ -7979,10 +8033,14 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t rv = 0, rs = 0;
                 if (bsa) coop_rd(bsa + 0x24, &f24, 4), coop_rd(bsa + 0x1a88 + 0xc26, &rs, 1);
                 if (rec) coop_rd(rec + 0x11a, &rv, 1);
-                if (have && m->own_have)
+                // (counted only against a line of the same animation player within 2 s: in the beh-p4 unarmed record an
+                // insect made again under its id and taken over printed the new G+0xd8 less the old actor's, 2^64 - 1636
+                // runs, and a Bokoblin claimed after it rested counted from its last line before the rest, 70 runs in 59
+                // calc entries; check.py read both as an update made twice in a frame)
+                if (have && m->own_have && m->own_g == g && now - m->own_ns <= 2 * SEC && d8 >= m->own_d8)
                     rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries, %u of the runs ours, %u entries in the reduced body, %u driven through the 0xc4 pause mask) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
                            (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
-                m->own_d8 = d8, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
+                m->own_d8 = d8, m->own_g = g, m->own_ns = now, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
             }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }
             // (ten samples a second; every frame while it moves faster than 4 m/s, so the report can place a fast enemy)

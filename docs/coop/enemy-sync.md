@@ -168,7 +168,14 @@ Before each calc, `en_copy_precalc`:
   again on the copy (the request's ignore_same 0), so the clip and its nodes start again with the owner's: written
   back alone, the clock went to the start and the nodes stayed at the clip's end, and the Talus's repeated slams
   armed the first pass only (the fifth survey). Not under hold, nor at a copy's first state
-  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). A slot 1 or above that its owner stated empty in two shown states running
+  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it), but for one exception: in each slot's first state within 30 frames of this
+  game giving the enemy up, the same command with the new owner's clock under this actor's own by 1 unit (its clip
+  stood at the change) or by 6 (it moved) is a new play too (`EnCell.give_on`, set in `coop_enemy.c`
+  en_apply_owner). And at any state, a fall of more than 1 unit after the owner's stated clock stood 0.25 s under
+  that command (`EnCell.was_moved_ns`) is a new play: a parked clip that its owner's AI plays again from 0 fell by
+  less than 6, read as a copy ahead, and the catch-up held the copy at rate 0 until the owner passed it (Insect_H
+  effb34b6 in the survey's build/beh-e1b-two-hand: its owner B's Wait stood at 2.66 for 2 s, then B played it from 0,
+  and A's copy stood 14 frames). A slot 1 or above that its owner stated empty in two shown states running
   is removed on the copy by the game's slot removal (main+0x2934934, as the AI's node calls it): an AI node empties a
   partial slot, and the copy, which runs no AI, played the constructs' `Mat_EyeOff` on for 20 s and more
   (`TOTK_COOP_EN_TEST_SKIP=e` leaves it). A copy behind by more than half a unit is caught up by up
@@ -502,6 +509,22 @@ it.
 - Each other game makes one by name at that place (`spawn_take`, `coop_request_create`), or gives the key to its own
   actor of that name within 3 m, or else to the nearest part of that name within 20 m that its copy of an enemy made
   (a Gleeok's heads stood up to 6 m apart in the two games).
+- Several made at one spot at once have the same name and place, and so the same place key. The first takes the place
+  key, and each next one the place key folded with a count: the first count whose key no live actor here holds
+  (`spawn_send`; 15 at most, and a full count is logged each time). In moves-r7's Bokoblin_D, B's Depths made three
+  Stalkoblins at one spot in one frame and sent all three under one key. A made one copy for the three, and two ran in
+  B alone.
+  - **The pairing is by count only.** The games share no order for siblings. Their auto placement is driven by each
+    game's own Link and its global random generator (`facts/enemies.md` 13.3), so the games make different sets. In
+    that record, A's made one Stalkoblin at another spot at the same moment as B's three. A sibling the other game
+    gets is made there from its sent key, so that pair is exact.
+  - Order would matter only if both games made the same siblings themselves at one spot. Then each own actor takes,
+    at its make, the key of a copy of that name within 3 m, or of the place key at any distance. Each own actor sent
+    under its own counted key meets the other game's under the same key. Either way the pair is fixed when the
+    siblings are fresh at the same spot, and from then on each key is one enemy in every game.
+  - What can be wrong: the other game's sibling under a key may be one that was made earlier and has walked off
+    (made seconds apart, the games loading an area up to 27 s apart). The fresh one here then takes over a sibling
+    that has a life and a fight of its own.
 - This game's own new actor where one made here for another game stands, of its key or its name within 3 m, takes
   that key, and the made one is deleted (`spawn_send`, deleted by `spawn_tick`): the other game's came first, and this
   one is the same enemy made by this game's own spawner. Before, both carried the key: an Evermean woken from its
@@ -664,6 +687,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
 | `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
+| `TOTK_COOP_AN_NEARER` | on (`0` off) | an animal this game parks or leaves still goes only to a nearer player's game, or stays (`coop_enemy.c`, "To the nearer player's game" above) |
 | `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
@@ -862,6 +886,16 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   - A copy past its newest state goes on along that state's velocity for up to 0.25 s (`en_copy_phase0` pass 2).
 - **Hand-over.** An animal is offered within 50 m (`HAND_AN_M`), and a pack (one name within 30 m) goes to the game
   that runs most of it (`coop_enemy.c pack_to`).
+- **To the nearer player's game** (`coop_enemy.c` own_pass, an_nearer, an_offer; `TOTK_COOP_AN_NEARER=0` off). An
+  animal this game no longer runs while its actor is here is offered only to a running game whose Link is nearer by
+  6 m (`AN_GAIN_M`), and kept with none, never to everyone: an offer to everyone that no nearer game took rested, and
+  the first game to run it claimed it, the farther one too (Fox_A in build/beh-p4-unarmed-bokoblin, parked by B's own AI
+  35 m from B's Link, went to A, 70 m off). One this game runs but leaves still for 1 s (the reduced body or its LOD's
+  thinning mask on every calc entry and no AS_update, ours or the game's: `EnCell.own_live_ns`, set in
+  `coop_enemy_copy.c` clip_drive, set again at each change of owner) is offered so too. Both wait 6 s after a take
+  (`HAND_HOLD`) and use the hand-over's budget
+  and its "offered to player N" line. An animal whose actor is gone here is still offered to everyone, as any enemy.
+  Not a horse this game's actor sits on, its player's own horse, or what this Link stands on.
 - **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
   refused for a full table.
 - **Gone without dying** (message 104, `coop_animal.c`). An owned animal deleted by its own AI node (the delete

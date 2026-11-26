@@ -8040,10 +8040,13 @@ void coop_players_tick(Cpu *c) {
                    atomic_load(&n_away_changes), atomic_load(&n_away_reports), atomic_load(&n_away_left_out), atomic_load(&n_map_both_unknown));
         }
     }
-    if (frame_step_world_us() <= 0) { players_publish(); return; }   // not in the world yet
+    // (out of the world, or no Link (a load): this game does not run, so coop_runs_for_ms says -1 until the pause test
+    // below sees its clock or its Link move again, as the test would not run here to say so; else the last tick before
+    // a load left it running through the load, and coop_sess_run_no counted on; the lead's review, 2026-11-25)
+    if (frame_step_world_us() <= 0) { runs_since_ns = 0; players_publish(); return; }   // not in the world yet
     coop_session_tests(frame_step_world_us());
     uint64_t me = coop_player_actor();
-    if (!me) { players_publish(); return; }
+    if (!me) { runs_since_ns = 0; players_publish(); return; }
     {   // which Player actor this PC's Link is: a load that makes it again shows here (docs/coop/character-mods.md)
         static uint64_t me_was;
         if (me != me_was) rt_log("coop: this PC's Link is the Player at %llx%s", (unsigned long long)me, me_was ? " (a new one)" : "");

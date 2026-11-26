@@ -58,7 +58,8 @@ $env:TOTK_COOP_SHARE_WORLD = '1'
 $env:TOTK_COOP_TEST_GAMEDATA = 'A:25'
 $env:TOTK_COOP_TEST_LATE = 'B:50'
 try {
-    & (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -ScriptA tools\coop\gamedata.txt -ScriptB tools\coop\gamedata.txt -BDir $BDir | Out-Null
+    $out = @(& (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -ScriptA tools\coop\gamedata.txt -ScriptB tools\coop\gamedata.txt -BDir $BDir | ForEach-Object { "$_" })
+    $rc = $LASTEXITCODE
 } finally {
     Remove-Item Env:TOTK_COOP_SHARE_WORLD, Env:TOTK_COOP_TEST_GAMEDATA, Env:TOTK_COOP_TEST_LATE -ErrorAction SilentlyContinue
 }
@@ -67,3 +68,9 @@ foreach ($g in @(@{n = 'A'; d = 'build\v143'}, @{n = 'B'; d = $BDir})) {
     "=== $($g.n)"
     Select-String -Path (Join-Path $root "$($g.d)\logs\totk.log") -Pattern 'coop: gamedata|coop net|FATAL' | Select-Object -ExpandProperty Line
 }
+# (check.py's verdict from run_pair.ps1's output, which went to Out-Null before: research enemy R77 2)
+. (Join-Path $PSScriptRoot 'pair_verdict.ps1')
+$cv = Get-CheckVerdict $out
+"=== $($cv.Line)"; $cv.Fails | ForEach-Object { "  $_" }
+if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }
+exit $cv.Code

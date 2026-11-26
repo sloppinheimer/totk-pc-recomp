@@ -22,7 +22,8 @@ $what = @('weapon', 'bow', 'shield')[$Kind]
 $stop = "A:my gear slot $slot is now -||B:owner's gear slot $slot is -"
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\idle.txt' -ScriptB 'tools\coop\idle.txt' -EnvA "TOTK_COOP_ELEM=1;TOTK_COOP_ELEM_TEST_HELD=$At,$Kind,ignite" `
-    -EnvB 'TOTK_COOP_ELEM=1' -StopWhen $stop | Out-Null
+    -EnvB 'TOTK_COOP_ELEM=1' -StopWhen $stop | ForEach-Object { "$_" } | Set-Content 'build\held_burn_run.txt'
+$rc = $LASTEXITCODE
 $logs = @{ A = 'build\v143\logs\totk.log'; B = 'build\v143b\logs\totk.log' }
 function Lines($g, $p) { @(Select-String -Path $logs[$g] -Pattern $p -ErrorAction SilentlyContinue) }
 function Ms($line) { if ($line -and $line.Line -match 'at (\d+) ms') { [int64]$Matches[1] } else { $null } }
@@ -52,4 +53,11 @@ $again = Lines 'B' "stand-in: slot \d+: gear slot $slot holds nothing, its owner
 if ($again) { $ok = $false; "  FAIL B gave its stand-in the $what again ($($again.Count)): its owner's gear had not said it went" }
 $fatal = @(Lines 'A' 'FATAL') + @(Lines 'B' 'FATAL')
 if ($fatal) { $ok = $false; "  FAIL FATAL: $($fatal[0].Line.Trim())" }
-if ($ok) { 'PASS' } else { 'FAIL' }
+# (check.py's verdict, from run_pair.ps1's output: every copy in the run, beside this test's own lines; before, the
+# output went to Out-Null and a run check.py failed passed here; research enemy R77 2)
+. (Join-Path $PSScriptRoot 'pair_verdict.ps1')
+$cv = Get-CheckVerdict @(Get-Content 'build\held_burn_run.txt')
+"  $($cv.Line)"; $cv.Fails | ForEach-Object { "    $_" }
+if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }
+if ($cv.Word -eq 'FAIL') { $ok = $false }
+if ($ok) { 'PASS'; exit 0 } else { 'FAIL'; exit 1 }

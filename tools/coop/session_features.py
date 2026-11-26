@@ -206,6 +206,11 @@ FEATURES = [
          "entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier "
          "by it; insects: %u taken in near a Link, %u asks far from every Link (asked again in half a second)",
          ['-', 'act:copies:max', '-', '-', '-', '-', 'fail:tierdrop:sum', 'act:insects:sum', '-'])]),
+    ('An animal to the nearer player', 'TOTK_COOP_AN_NEARER', [
+        ("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; an "
+         "animal %s; %u so offered)", ['-', '-', '-', '-', '-', '-', '-', '-', 'act:offered']),
+        ("coop: en: own: %s %016llx/%u epoch %u kept: an animal this game no longer runs, %s (this game's Link %.1f m from "
+         "it, the nearest other %.1f m; %u so kept)", ['-', '-', '-', '-', '-', '-', '-', 'ref:kept'])]),
     ('Dragons', '', [
         ("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a "
          "mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of "
@@ -239,6 +244,18 @@ FEATURES = [
          "dropped %u, bad %u",
          ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
           '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
+    ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", 'TOTK_COOP_EN_HOLDKID', [
+        ("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words "
+         "taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, %u asked again with no child, in all",
+         ['info:noted', 'act:toldlive', 'act:toldgone', 'info:notitems', 'info:taken', 'act:made', 'fail:makefailed',
+          'act:deleted', 'fail:nokey', 'ref:bad', 'info:reasked'])]),
+    # (by state, 0 OnGround to 8: set the copies' counts in one game beside the enemies run here in the other)
+    ("A copy's LiftableState slot, named by its owner's Liftable", 'TOTK_COOP_EN_LIFTXL', [
+        ("coop: en: lift: LiftableState slots named by state 0 to 8: on enemies run here %u %u %u %u %u %u %u %u %u; on "
+         "copies, by their owners' %u %u %u %u %u %u %u %u %u; copies' frames moved %u, in all",
+         ['info:own0', 'info:own1', 'info:own2', 'info:own3', 'info:own4', 'info:own5', 'info:own6', 'info:own7', 'info:own8',
+          'act:copy0', 'act:copy1', 'act:copy2', 'act:copy3', 'act:copy4', 'act:copy5', 'act:copy6', 'act:copy7', 'act:copy8',
+          'info:moved'])]),
 ]
 NOT_HERE = []
 

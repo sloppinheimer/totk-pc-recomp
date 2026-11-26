@@ -83,7 +83,7 @@ typedef struct {
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
-    uint64_t own_d8; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, and whether that was read while this game ran it)
+    uint64_t own_d8, own_g, own_ns; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, the animation player it was read from and when, and whether that was read while this game ran it)
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
     _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
     uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)
@@ -92,6 +92,9 @@ typedef struct {
     uint8_t lift_end;    // in this thrown state of the copy's (PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
     uint8_t clip_gate_prev, lod_held;   // (lod_held: this game holds the enemy's LOD with LOD_HOLD_N, lod_hold)   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
+    uint64_t was_moved_ns[EN_SLOT_N];   // (a copy) when its owner's stated clock of the slot's command last changed (slots_apply's stood-fall test)
+    uint32_t give_frame; uint8_t give_on, give_still;   // (a copy again after this game ran it) the frame of that change, and whether its clip stood then (coop_enemy_copy.c slots_apply, "the first states after a hand-over")
+    _Atomic uint64_t own_live_ns;   // (an enemy this game runs) when (en_now) a calc entry last found its clip updated, or not held by its game's own reduced body or gate C (clip_drive; coop_enemy.c an_still)
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t warm_turned;     // runner entries turned away in its warm-up, before its interrupt graph started (coop_enemy_copy.c en_copy_hook)
     uint8_t ev_perf, ev_ease;         // a copy playing its part in this game's story event (1; 2 given up, EV_CAP), and its ease back after it (coop_enemy_copy.c "A copy in a story event")
@@ -238,6 +241,7 @@ typedef struct {
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
+    uint32_t lift_kept_ep;            // (a copy) its epoch + 1 when this game's touch last kept it with its lifting owner (coop_enemy.c own_pass), 0 none
     uint64_t part_back_ns;            // claimed as a part and lost to another game within 2 s: not claimed as a part again until then (coop_enemy.c)
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint8_t take_wait; int take_from; int32_t take_c0, take_last; uint64_t take_ns;   // (taken over here) 1 waiting for its old owner's life, 2 come; its own at the claim; the old owner's (coop_enemy_hit.c, "A hand-over's life")
@@ -391,6 +395,10 @@ enum {
 // one-shots fire again), for the copies' games to let their copy's own step back on that slot through
 // (coop_enemy_fx.c "An owner's AS slot frame stepping back").
 #define ENM_ASBACK 122
+// ENM_HOLDKID (123), reliable: a child an owner's graph made in its ActorHolder (an item: a camp member's meal meat),
+// live or gone, for the copies' games to make or delete their copy's own under that key (coop_enemy_rel.c "A holder
+// child its owner's graph makes, carried").
+#define ENM_HOLDKID 123
 #define RECALL_KEY 0x5245434c00000000ull
 typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3], rot[9]; uint8_t phase, pad[3]; uint32_t seq; } MRecall;   // phase 1 rewinding, 2 flying after, 3 ended
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
@@ -409,7 +417,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
-    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK)
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

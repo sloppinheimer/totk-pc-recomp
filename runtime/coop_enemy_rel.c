@@ -545,3 +545,360 @@ int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the
         if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) { *pa = rel[i].pa, *pb = rel[i].pb; return 1; }
     return 0;
 }
+// ---- A holder child its owner's graph makes, carried (ENM_HOLDKID; the camp meat) ----
+// A camp member's meal: its WaitAtCamp graph's node OneShotActorHolderTryRequestCreateActor (calc main+0x24f40d0)
+// makes the child kept in its ActorHolder under the node's key ("CampItem": Item_Meat_01 in its hand), and
+// OneShotActorHolderRequestDelete (calc main+0x24f30fc) deletes it again [read: research enemy/gaps G6 1.2, R24;
+// Ghidra]. The create node takes its actor as [[[node+8]+8]+0x1f8] (main+0x9a89c4), the holder as [[actor+0x228]+0xc8]
+// (main+0xc3c7f8), its key as the const char * at [[node+0x20] & ~3], and visits that key's entries (main+0x1b11d38, a
+// tree from holder+0x28 ordered by strcmp of +0x18, an entry count u32 at +0x28 and an array at +0x30): each entry
+// whose vtable +0x38 answers bit 0 is asked to make its actor with vtable +0x40(entry, actor, 0) (the visitor
+// main+0x24f424c). The delete node's key is at [[node+0x30] & ~3]; with its byte at [node+0x20] set it deletes every
+// entry's actor (main+0x24f32f4: the entry's handle, main+0x2ae6d8c), else the one at the index [[node+0x40] & ~3]
+// [read]. Both node classes are refused on a copy (coop_enemy_act_deny.inc, category 4), and nothing else made the
+// meat there: the object mirror copies loose objects and the spawn sync takes only enemies and their parts (above), so
+// a copy played EatMeat with an empty hand (survey-droppick5, B's Bokoblin_Junior's meat for 25 s, none in A; the
+// census's "Made before the other game had its maker", 2026-11-25).
+// So the owner's own create is told: at the create node's entry on an enemy run here its key is noted, and when that
+// key's child is live (its owner's pre-calc, every 5 frames) and is an item (an Item_ name the spawn sync does not take)
+// its state is sent: live, again every 2 s while it lives, and gone at the delete node's entry or when the key holds no
+// live child any more (ENM_HOLDKID, reliable; a key whose child is no item is not carried, logged once per name). The
+// copy's game keeps the latest state per enemy and key, and the copy's pre-calc makes its own child the way the node
+// does (its own holder's entries of that key, +0x38 then +0x40 with the copy as actor) while its owner's lives and the
+// copy's does not, at most three tries 30 frames apart, and asks the delete of its own (main+0x63baa8, reason 0, as the
+// node's handle delete does) once its owner's is gone. The copy's child is its own holder's, so it sits in its hand as
+// its owner's does. A copy that appears while its owner's child lives gets it from the 2 s repeat. A gone word is kept
+// 2 s and each look deletes what is there (the copy's create is asynchronous: its child can come after the word, as a
+// camp meat gone within 0.6 s would); a live word not said again in 5 s is taken as gone (its owner's game no longer
+// runs the enemy); a game that takes the enemy over carries on with the keys its copy was given, so its own look tells
+// them; the delete node's one-index form (its byte at +0x20 clear) is left to that look, which tells a key gone only
+// when it holds no live child (the advisor's review, 2026-11-25).
+// TOTK_COOP_EN_HOLDKID=0 turns it off.
+extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
+void coop_lock_wait(PlatMutex *m);        // coop_spawn.c
+typedef struct { Enid id; uint32_t seq, life; uint8_t live, pad[3]; char key[32]; } MHoldKid;   // (life: the owner's record of that enemy, new at each actor or take-over, so its seq starting again is not taken as old)
+#define HK_KEYS 2
+#define HK_IN 64
+static struct { uint64_t actor; uint32_t gen, life; struct { char key[32]; uint8_t st; uint32_t at, sent_at, seq; } k[HK_KEYS]; } hk_own[4096];   // (st 1 noted at the node, 2 carried, 3 not an item)
+static struct { Enid id; uint64_t from; char key[32]; uint32_t seq, life, at, tried_at, asked_at, seen_at; uint8_t used, live, tries, asked, reasks, reasks_all; } hk_in[HK_IN];   // (asked: 1 an ask of this word answered 1, at asked_at, and none after it until 6 s pass with no child; 2 an ask under way; seen_at: a child last seen. Every stamp here is on coop_sess_run_no's clock)
+static uint32_t hk_lives;   // (under hk_lk)
+// (a const char * read whole, else a byte at a time up to its end: coop_rd is all or nothing, and a name near the end
+// of a readable page would fail as a whole)
+static int hk_rd_str(uint64_t p, char *out, size_t n) {
+    memset(out, 0, n);
+    if (!p) return 0;
+    if (coop_rd(p, out, n - 1)) return out[0] != 0;
+    for (size_t i = 0; i + 1 < n; i++) if (!coop_rd(p + i, out + i, 1) || !out[i]) break;
+    return out[0] != 0;
+}
+static PlatMutex hk_lk = PLAT_MUTEX_INIT;
+static _Atomic uint32_t n_hk_noted, n_hk_sent, n_hk_gone, n_hk_notitem, n_hk_taken, n_hk_made, n_hk_failed, n_hk_del, n_hk_noslot, n_hk_bad, n_hk_reask;
+static int hk_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOLDKID"); on = !(v && *v == '0'); }
+    return on;
+}
+// (the slot of that key in an actor's holder: its entries' array and count; 0 none)
+static uint64_t hk_slot(uint64_t actor, const char *want, uint32_t *cnt) {
+    uint64_t H = coop_rd_ptr(en_comps(actor) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    int sp = 0, visited = 0;
+    *cnt = 0;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t n = stack[--sp], l = coop_rd_ptr(n), r = coop_rd_ptr(n + 8), kp = coop_rd_ptr(n + 0x18), arr = coop_rd_ptr(n + 0x30);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        char kn[32] = "";
+        uint32_t c = 0;
+        if (!kp || !hk_rd_str(kp, kn, sizeof kn) || strcmp(kn, want) || !arr || !coop_rd(n + 0x28, &c, 4) || c > 16) continue;
+        *cnt = c;
+        return arr;
+    }
+    return 0;
+}
+static int hk_live(uint64_t actor, const char *key, uint64_t *out, int max) {   // (that key's live children, up to max)
+    uint32_t cnt = 0;
+    uint64_t arr = hk_slot(actor, key, &cnt);
+    int n = 0;
+    for (uint32_t i = 0; arr && i < cnt && n < max; i++) {
+        uint64_t e = coop_rd_ptr(arr + 8ull * i), ch = e ? link_actor(e + 0x28) : 0;
+        if (ch && ch != actor) out[n++] = ch;
+    }
+    return n;
+}
+static int hk_item(uint64_t ch, char *nm, size_t n) {
+    coop_actor_name(ch, nm, n);
+    return !strncmp(nm, "Item_", 5) && !coop_enemy_spawn_synced(nm);
+}
+// (a word made under hk_lk and sent after it is let go, so hk_lk is never held while en_lock is waited for)
+static void hk_word(MHoldKid *q, int16_t ei, int cell, int k, int live) {
+    memset(q, 0, sizeof *q);
+    q->id = en_tab[ei].id, q->seq = ++hk_own[cell].k[k].seq, q->life = hk_own[cell].life, q->live = (uint8_t)live;
+    snprintf(q->key, sizeof q->key, "%s", hk_own[cell].k[k].key);
+    hk_own[cell].k[k].sent_at = coop_sess_run_no();
+}
+static void hk_send(const MHoldKid *q, int n) {
+    if (!n) return;
+    coop_lock_wait(&en_lock);   // (the actor's update thread: the outbox is the co-op tick's)
+    for (int i = 0; i < n; i++) en_send_all(ENM_HOLDKID, &q[i], sizeof q[i]), atomic_fetch_add_explicit(q[i].live ? &n_hk_sent : &n_hk_gone, 1, memory_order_relaxed);
+    plat_mutex_unlock(&en_lock);
+}
+// (the counts, once in 30 s when one changed: tools/coop/session_features.py reads this line)
+static void hk_counts(void) {
+    static _Atomic uint32_t last_f, last_sum;
+    uint32_t f = coop_sess_frame_no(), lf = atomic_load(&last_f);
+    if (f - lf < 1800 || !atomic_compare_exchange_strong(&last_f, &lf, f)) return;
+    uint32_t v[11] = {atomic_load(&n_hk_noted), atomic_load(&n_hk_sent), atomic_load(&n_hk_gone), atomic_load(&n_hk_notitem), atomic_load(&n_hk_taken),
+                      atomic_load(&n_hk_made), atomic_load(&n_hk_failed), atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad),
+                      atomic_load(&n_hk_reask)};
+    uint32_t sum = 0;
+    for (int i = 0; i < 11; i++) sum += v[i];
+    if (sum == atomic_exchange(&last_sum, sum)) return;
+    rt_log("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, %u asked again with no child, in all",
+           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+}
+// From en_copy_hook at the create node's (del 0) or the delete node's (del 1) calc entry, x0 the node: the game's own
+// call runs after it (0).
+int en_holdkid_hook(Cpu *c, int del) {
+    if (!hk_on()) return 0;
+    uint64_t node = c->x[0], a = node > 0x10000 ? coop_rd_ptr(node + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0, actor = b ? coop_rd_ptr(b + 0x1f8) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return 0;
+    uint64_t pp = coop_rd_ptr(node + (del ? 0x30 : 0x20)), kp = pp > 0x10000 ? coop_rd_ptr(pp & ~3ull) : 0;
+    char key[32] = "";
+    if (!kp || !hk_rd_str(kp, key, sizeof key)) return 0;
+    int cell = (int)(m - en_map) & 4095;
+    MHoldKid q[1];
+    int nq = 0;
+    plat_mutex_lock(&hk_lk);
+    if (hk_own[cell].actor != actor || hk_own[cell].gen != en_tab[ei].gen) memset(&hk_own[cell], 0, sizeof hk_own[cell]), hk_own[cell].actor = actor, hk_own[cell].gen = en_tab[ei].gen, hk_own[cell].life = ++hk_lives;
+    int k = -1, fr = -1;
+    for (int j = 0; j < HK_KEYS; j++) {
+        if (hk_own[cell].k[j].st && !strcmp(hk_own[cell].k[j].key, key)) k = j;
+        else if (!hk_own[cell].k[j].st && fr < 0) fr = j;
+    }
+    uint64_t allp = del ? coop_rd_ptr(node + 0x20) : 0;
+    uint8_t all = 0;
+    if (del && !(allp > 0x10000 && coop_rd(allp, &all, 1))) all = 0;
+    if (del && all) {   // (its owner's delete of every entry: told at once when carried. A delete of one index is left to
+                        // the pre-calc's look, which tells the key gone only when it holds no live child)
+        if (k >= 0 && hk_own[cell].k[k].st == 2) hk_word(&q[nq++], ei, cell, k, 0);
+        if (k >= 0 && hk_own[cell].k[k].st != 3) hk_own[cell].k[k].st = 0;
+    } else if (del) {
+    } else if (k < 0 && fr >= 0) {
+        snprintf(hk_own[cell].k[fr].key, sizeof hk_own[cell].k[fr].key, "%s", key);
+        hk_own[cell].k[fr].st = 1, hk_own[cell].k[fr].at = coop_sess_run_no();
+        atomic_fetch_add_explicit(&n_hk_noted, 1, memory_order_relaxed);
+    } else if (k >= 0 && hk_own[cell].k[k].st == 0) hk_own[cell].k[k].st = 1, hk_own[cell].k[k].at = coop_sess_run_no();
+    plat_mutex_unlock(&hk_lk);
+    hk_send(q, nq);
+    return 0;
+}
+// The hold-kid's waits are all on one clock, coop_sess_run_no: the frames this game's world ran. The session's frame
+// count goes on through a menu (60 a second through B's pause in moves-r4's frame rows) while no enemy's calc runs, so
+// a wait on it would end at the first look after a long menu, a create still to finish (the lead's review,
+// 2026-11-25). Each enemy is looked at once 5 of those frames have passed since its last look, at any rate its calc
+// runs (a far copy's calc may not run each frame), not on frames whose number divides by 5.
+static uint32_t hk_look_own[4096], hk_look_copy[4096];   // (per map cell: the clock at its last look, 0 none)
+static int hk_due(uint32_t *last, uint32_t f) {
+    if (*last && f - *last < 5) return 0;
+    *last = f ? f : 1;
+    return 1;
+}
+// The owner's pre-calc (coop_enemy_fx.c en_fx_owned): its noted keys' children looked at every 5 running frames.
+void en_holdkid_owned(uint64_t actor, EnCell *m) {
+    uint32_t f = coop_sess_run_no();
+    int cell = (int)(m - en_map) & 4095;
+    if (!hk_on() || !hk_due(&hk_look_own[cell], f)) return;
+    hk_counts();
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
+    MHoldKid q[HK_KEYS];
+    int nq = 0;
+    char said_nm[HK_KEYS][48], said_key[HK_KEYS][32];
+    int nsaid = 0;
+    plat_mutex_lock(&hk_lk);
+    if (hk_own[cell].actor != actor || hk_own[cell].gen != en_tab[ei].gen) {
+        // (first seen run here: a game that takes an enemy over carries on with the children its copy was given, so
+        // its own look tells them live and gone; the words it kept as a copy are let go of)
+        memset(&hk_own[cell], 0, sizeof hk_own[cell]), hk_own[cell].actor = actor, hk_own[cell].gen = en_tab[ei].gen, hk_own[cell].life = ++hk_lives;
+        int k = 0;
+        for (int j = 0; j < HK_IN; j++) {
+            if (!hk_in[j].used || !enid_eq(hk_in[j].id, en_tab[ei].id)) continue;
+            if (hk_in[j].live && k < HK_KEYS) snprintf(hk_own[cell].k[k].key, sizeof hk_own[cell].k[k].key, "%s", hk_in[j].key), hk_own[cell].k[k].st = 2, hk_own[cell].k[k].sent_at = f, k++;
+            hk_in[j].used = 0;
+        }
+    }
+    for (int k = 0; k < HK_KEYS; k++) {
+        uint8_t st = hk_own[cell].k[k].st;
+        if (st != 1 && st != 2) continue;
+        uint64_t ch[4];
+        int n = hk_live(actor, hk_own[cell].k[k].key, ch, 4);
+        if (st == 1) {
+            if (!n) { if (f - hk_own[cell].k[k].at > 90) hk_own[cell].k[k].st = 0; continue; }   // (the node made none: an entry already full, or the create failed)
+            char nm[48];
+            if (!hk_item(ch[0], nm, sizeof nm)) {
+                hk_own[cell].k[k].st = 3;
+                atomic_fetch_add_explicit(&n_hk_notitem, 1, memory_order_relaxed);
+                static char said[16][48];   // (read and written under hk_lk only, held here)
+                static int ns;
+                int seen = 0;
+                for (int j = 0; j < ns && !seen; j++) seen = !strcmp(said[j], nm);
+                if (!seen && ns < 16) {
+                    snprintf(said[ns++], sizeof said[0], "%s", nm);
+                    rt_log("coop: en: holder child: %s's key %s made %s: not carried (no item, or one the spawn sync takes)", en_tab[ei].name, hk_own[cell].k[k].key, nm);
+                }
+                continue;
+            }
+            hk_own[cell].k[k].st = 2;
+            hk_word(&q[nq++], ei, cell, k, 1);
+            snprintf(said_nm[nsaid], sizeof said_nm[0], "%s", nm), snprintf(said_key[nsaid], sizeof said_key[0], "%s", hk_own[cell].k[k].key), nsaid++;
+        } else if (!n) {
+            hk_word(&q[nq++], ei, cell, k, 0);   // (gone by another way than the delete node: let go of, or its enemy's own end)
+            hk_own[cell].k[k].st = 0;
+        } else if (f - hk_own[cell].k[k].sent_at >= 120) hk_word(&q[nq++], ei, cell, k, 1);   // (again, for a copy that came since)
+    }
+    plat_mutex_unlock(&hk_lk);
+    hk_send(q, nq);
+    for (int i = 0; i < nsaid; i++) {
+        uint32_t s = atomic_load(&n_hk_sent);
+        if (s <= 20 || !(s % 100))
+            rt_log("coop: en: holder child: %s %llx (run here) made %s under key %s: told to its copies (noted %u, told live %u, told gone %u, not items %u; on copies: taken %u, made %u, failed %u, deleted %u, no such key %u, refused %u)",
+                   en_tab[ei].name, (unsigned long long)actor, said_nm[i], said_key[i], atomic_load(&n_hk_noted), s, atomic_load(&n_hk_gone), atomic_load(&n_hk_notitem),
+                   atomic_load(&n_hk_taken), atomic_load(&n_hk_made), atomic_load(&n_hk_failed), atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad));
+    }
+}
+// (the enemy reader, the net thread) 1: it was one
+int en_holdkid_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_HOLDKID) return 0;
+    const MHoldKid *q = (const MHoldKid *)m->d;
+    if (m->len != (int)sizeof *q || !memchr(q->key, 0, sizeof q->key) || !q->key[0] || q->live > 1) { atomic_fetch_add(&n_hk_bad, 1); return 1; }
+    uint64_t me = coop_ctr_me();
+    int ok = 0;
+    for (int i = 0; i < EN_N && !ok; i++)
+        ok = en_tab[i].used && enid_eq(en_tab[i].id, q->id) && en_tab[i].owner != me && en_tab[i].owner == m->from;
+    if (!ok) return 1;   // (no copy of it here, or not from its owner)
+    uint32_t f = coop_sess_run_no();
+    plat_mutex_lock(&hk_lk);
+    int at = -1, fr = -1, old = 0;
+    for (int j = 0; j < HK_IN; j++) {
+        if (hk_in[j].used && enid_eq(hk_in[j].id, q->id) && !strcmp(hk_in[j].key, q->key)) { at = j; break; }
+        if (!hk_in[j].used && fr < 0) fr = j;
+        if (hk_in[j].used && f - hk_in[j].at > f - hk_in[old].at) old = j;
+    }
+    if (at < 0) at = fr >= 0 ? fr : old;
+    else if (hk_in[at].from == m->from && hk_in[at].life == q->life && q->seq <= hk_in[at].seq) { plat_mutex_unlock(&hk_lk); return 1; }   // (an older word of the same record)
+    int fresh = !hk_in[at].used || !enid_eq(hk_in[at].id, q->id) || strcmp(hk_in[at].key, q->key) || hk_in[at].live != q->live;
+    hk_in[at].id = q->id, hk_in[at].from = m->from, hk_in[at].seq = q->seq, hk_in[at].life = q->life, hk_in[at].at = f, hk_in[at].live = q->live, hk_in[at].used = 1;
+    snprintf(hk_in[at].key, sizeof hk_in[at].key, "%s", q->key);
+    if (fresh && q->live) hk_in[at].tries = 0, hk_in[at].asked = 0, hk_in[at].reasks = 0, hk_in[at].reasks_all = 0, hk_in[at].seen_at = 0;   // (tried_at kept: a gone word still deletes a child its last try makes late)
+    plat_mutex_unlock(&hk_lk);
+    atomic_fetch_add(&n_hk_taken, 1);
+    return 1;
+}
+// The copy's pre-calc (coop_enemy_fx.c en_fx_precalc, its v registers kept there): its owner's children made or deleted
+// on its own holder, every 5 frames.
+void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
+    uint32_t f = coop_sess_run_no();
+    int cell = (int)(m - en_map) & 4095;
+    if (!hk_on() || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !hk_due(&hk_look_copy[cell], f)) return;
+    hk_counts();
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
+    Enid id = en_tab[ei].id;
+    // (its owner's game paused or in a load, by its heartbeat (coop_sess_peer): its repeats stand with its world, as its
+    // clock does, so its live words are not aged meanwhile; else a copy in a game that runs would take them as gone
+    // after 5 s and delete a meat its owner still holds. The owner's game offers its enemies at such a stand and this
+    // game may take them over, carrying the words on; the lead's review, 2026-11-25)
+    int ops = coop_sess_peer(en_peer_id(en_tab[ei].owner)), owner_stands = ops == COOP_SESS_PAUSED || ops == COOP_SESS_LOADING;
+    struct { char key[32]; uint8_t live; int j; } w[4];
+    int nw = 0;
+    plat_mutex_lock(&hk_lk);
+    // (a copy now: what this game noted while it ran the enemy is let go of, so a take-over later starts from the words
+    // it is given as a copy, not from its own older record of the same actor; the review, 2026-11-25)
+    if (hk_own[cell].actor == actor) memset(&hk_own[cell], 0, sizeof hk_own[cell]);
+    for (int j = 0; j < HK_IN && nw < 4; j++) {
+        if (!hk_in[j].used || !enid_eq(hk_in[j].id, id)) continue;
+        // (a live word its owner has not said again in 5 s, twice its repeat: taken as gone. Its owner's game no longer
+        // runs it, or the gone word was lost with that game)
+        if (hk_in[j].live && owner_stands) hk_in[j].at = f;
+        else if (hk_in[j].live && f - hk_in[j].at > 300) hk_in[j].live = 0, hk_in[j].at = f;
+        // (a gone word is kept 2 s, and 5 s after this game's last ask, and each look deletes what is there: the copy's
+        // own create may still be making it. An enemy that goes stops its owner's repeat, so its words end so too)
+        if (!hk_in[j].live && f - hk_in[j].at > 120 && (!hk_in[j].tried_at || f - hk_in[j].tried_at > 300)) { hk_in[j].used = 0; continue; }
+        memcpy(w[nw].key, hk_in[j].key, 32), w[nw].live = hk_in[j].live, w[nw].j = j, nw++;
+    }
+    plat_mutex_unlock(&hk_lk);
+    for (int i = 0; i < nw; i++) {
+        uint64_t ch[4];
+        int n = hk_live(actor, w[i].key, ch, 4);
+        if (!w[i].live) {   // (its owner's is gone: its own deleted)
+            if (!n) continue;
+            uint64_t ta = tl_act_actor;
+            tl_act_actor = 0;
+            // (this code's delete, not told to the others as destroyed, as the equipment sync's own: coop_enemy_copy.c)
+            void coop_deleted_here(uint64_t a);   // coop_players.c
+            for (int k = 0; k < n; k++) coop_deleted_here(ch[k]), coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, ch[k], 0, 0, 0), atomic_fetch_add(&n_hk_del, 1);
+            tl_act_actor = ta;
+            static _Atomic int said_del;
+            if (atomic_fetch_add(&said_del, 1) < 30) {
+                char nm[48];
+                rt_log("coop: en: holder child: the copy %s %llx deletes its own under key %s, as its owner's is gone (here: words taken %u, made %u, failed %u, deleted %u, no such key %u, refused %u)",
+                       coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, w[i].key, atomic_load(&n_hk_taken), atomic_load(&n_hk_made), atomic_load(&n_hk_failed),
+                       atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad));
+            }
+            continue;
+        }
+        plat_mutex_lock(&hk_lk);
+        int same = enid_eq(hk_in[w[i].j].id, id) && !strcmp(hk_in[w[i].j].key, w[i].key);
+        if (n) {   // (its own is there: the wait starts over, and so do the re-asks a word may make in a row)
+            if (same) hk_in[w[i].j].seen_at = f, hk_in[w[i].j].reasks = 0;
+            plat_mutex_unlock(&hk_lk);
+            continue;
+        }
+        // (a taken ask whose child never came, or a child gone while its owner's word still lives: after 6 s of running
+        // time with no child, since the ask or since a child was last seen, the word may be asked again, still one taken
+        // ask at a time, at most 5 times in a row with no child and 20 times a word; the lead's review, 2026-11-25.
+        // Longer than the 5 s a gone word is kept after the last ask for a create still making its child (above), so a
+        // late child is not met by a second ask)
+        if (same && hk_in[w[i].j].asked == 1 && hk_in[w[i].j].reasks < 5 && hk_in[w[i].j].reasks_all < 20) {
+            uint32_t last = hk_in[w[i].j].asked_at, sa = hk_in[w[i].j].seen_at;
+            if (sa && (int32_t)(sa - last) > 0) last = sa;
+            if (f - last >= 360) hk_in[w[i].j].asked = 0, hk_in[w[i].j].tries = 0, hk_in[w[i].j].reasks++, hk_in[w[i].j].reasks_all++, atomic_fetch_add(&n_hk_reask, 1);
+        }
+        // (asked again only while no ask of this word answered 1: the create is asynchronous, and an ask taken makes its
+        // child some frames later; a second taken ask would make a second child. Which create the entry's +0x40 asks and
+        // what its +0x38 answers while one is pending are not read, so the copy waits on its own taken ask instead)
+        int go = same && hk_in[w[i].j].live && !hk_in[w[i].j].asked && hk_in[w[i].j].tries < 3 && (!hk_in[w[i].j].tried_at || f - hk_in[w[i].j].tried_at >= 30);
+        if (go) hk_in[w[i].j].tries++, hk_in[w[i].j].tried_at = f, hk_in[w[i].j].asked = 2;   // (under way: no other look asks meanwhile)
+        plat_mutex_unlock(&hk_lk);
+        if (!go) continue;
+        uint32_t cnt = 0;
+        uint64_t arr = hk_slot(actor, w[i].key, &cnt);
+        int asked = 0;
+        if (!arr || !cnt) atomic_fetch_add(&n_hk_noslot, 1), cnt = 0;
+        uint64_t ta = tl_act_actor;
+        tl_act_actor = 0;   // (not under a copy's action: the create request refuses those, coop_spawn.c)
+        for (uint32_t k = 0; k < cnt; k++) {   // (as the node's visitor main+0x24f424c: each entry ready to make, asked to)
+            uint64_t e = coop_rd_ptr(arr + 8ull * k), vt = e ? coop_rd_ptr(e) : 0, f38 = vt ? coop_rd_ptr(vt + 0x38) : 0, f40 = vt ? coop_rd_ptr(vt + 0x40) : 0;
+            if (!f38 || !f40 || !(coop_guest_call(c, f38, e, 0, 0, 0) & 1)) continue;
+            if (coop_guest_call(c, f40, e, actor, 0, 0) & 1) asked++;
+            else atomic_fetch_add(&n_hk_failed, 1);
+        }
+        tl_act_actor = ta;
+        if (asked) atomic_fetch_add(&n_hk_made, (uint32_t)asked);
+        plat_mutex_lock(&hk_lk);
+        if (enid_eq(hk_in[w[i].j].id, id) && !strcmp(hk_in[w[i].j].key, w[i].key) && hk_in[w[i].j].asked == 2) hk_in[w[i].j].asked = asked ? 1 : 0, hk_in[w[i].j].asked_at = f;
+        plat_mutex_unlock(&hk_lk);
+        if (!cnt) continue;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 30) {
+            char nm[48];
+            rt_log("coop: en: holder child: the copy %s %llx makes its own under key %s, as its owner's lives (entries %u, asked %d; here: words taken %u, made %u, failed %u, deleted %u, no such key %u, refused %u)",
+                   coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, w[i].key, cnt, asked, atomic_load(&n_hk_taken), atomic_load(&n_hk_made), atomic_load(&n_hk_failed),
+                   atomic_load(&n_hk_del), atomic_load(&n_hk_noslot), atomic_load(&n_hk_bad));
+        }
+    }
+}
