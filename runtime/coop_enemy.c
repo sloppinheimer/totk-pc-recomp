@@ -189,22 +189,28 @@ uint64_t en_hash_of(uint64_t a) {
 //   - plus P+0x10 when it is above 0 (NaN 0; a negative one is left out, which only widens the range), plus 50 m
 //     when P+0x9c bit 15 (70 for one placement hash), and at least 160 m when [P+0x18]+0xbe bit 0 and actor+0x66b
 //     bit 4;
-//   - not modelled, so -1: the placement hashes of its table (-2000, 100, 120 or 220 m), P+0x9c bit 4 (-250) and
-//     P+0x14 bit 18 (a value of the world's).
+//   - two terms of the world's, read live from V = [[[main+0x395e008]]] (the object whose vtable +0x78 and observer
+//     slots V+0x10.., mask V+0xa0, the test reads; three loads, main+0x265968..0x265974): -250 m when P+0x9c bit 4 and
+//     the byte V+0xd1 is not 0 (main+0x265ccc..0x265cf0: with V+0xd1 at 0, bit 4 adds nothing), and -1500 m
+//     (DAT_7102d01544, bytes 00 80 bb c4) when P+0x14 bit 18 and [V+0xa8]+0xed30 bit 20 (main+0x265cf8, the decompile's
+//     plVar24[0x15]). Either makes the range 0 or less: the game then deletes the actor as far at any distance, and the
+//     range is not read (a take changes nothing there);
+//   - not modelled, so -1: the placement hashes of its table (-2000, 100, 120 or 220 m).
 // Observer 0 is measured at that range, the others at 40 m more; [inferred: observer 0 is the one at this game's
 // Link, as B's Link at 176 m was beyond the Juniors' 160 and they were deleted]. [inferred: the enemy classes keep this
 // test as their virtual +0x2b0; main+0x265928 is its default, called by main+0x2f48a0 and main+0x9550f0 when the slot
 // holds it.] Under KEEP_RANGE_MIN m is taken as a read gone wrong (no enemy's radius is that small), -1. Each name's
 // range, or why it is not read, is logged once (keep_range_say).
 #define KEEP_RANGE_MIN 10.f
-static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14) {
+#define FAR_WORLD_SLOT 0x395e008   // [[[main+]]] = V (keep_range_of; the actor manager slot, one load further)
+static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14, uint64_t V) {
     static uint32_t said[128];   // (each name once, with its parts or why it is not read: the proof of the read per kind)
     static _Atomic uint32_t n_said;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     uint32_t h = 2166136261u, n = atomic_load(&n_said);
     for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-    h |= 1;
+    h = (h | 3) ^ (why ? 2 : 0);   // (once per name read and once not read: a world term that comes and goes shows both)
     for (uint32_t k = 0; k < n && k < 128; k++) if (said[k] == h) return;
     if (n >= 128) return;
     said[n] = h, atomic_store(&n_said, n + 1);
@@ -213,6 +219,18 @@ static void keep_range_say(uint64_t a, float r, const char *why, float dr, float
     else
         rt_log("coop: en: own: %s keep range %.1f m (DisplayRadius %.1f + DeleteRadiusOffset %.1f, scale type %u, scale %.2f %.2f %.2f, P+0x10 %.1f; actor+0x440 %08x, P+0x9c %04x, P+0x14 %08x)",
                nm, r, dr, off, ast, sc[0], sc[1], sc[2], p10, f440, p9c, p14);
+    {   // (V's own words once: its +0xd1, and its observer 0 against this game's Link, the proof that V is the test's)
+        static int v_said;
+        uint64_t link = coop_player_actor();
+        uint8_t d1 = 0;
+        uint32_t mask = 0;
+        float o0[3] = {0}, lp[3] = {0};
+        if (!v_said && V && link && coop_rd(V + 0xd1, &d1, 1) && coop_rd(V + 0xa0, &mask, 4) && coop_rd(V + 0x10, o0, 12) && coop_rd(link + COOP_ACTOR_POS, lp, 12)) {
+            v_said = 1;
+            rt_log("coop: en: own: the far test's world V %llx: +0xd1 %u, observer mask %08x, observer 0 at %.1f %.1f %.1f, this game's Link at %.1f %.1f %.1f",
+                   (unsigned long long)V, d1, mask, o0[0], o0[1], o0[2], lp[0], lp[1], lp[2]);
+        }
+    }
 }
 static float keep_range_of(uint64_t a) {
     uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
@@ -220,7 +238,9 @@ static float keep_range_of(uint64_t a) {
     uint16_t p9c = 0;
     uint8_t f5ad = 0, f66b = 0, ibe = 0, dba = 0;
     float dr = -1, off = -1, sc[3] = {1, 1, 1}, p10 = 0, r = -1;
-    uint64_t hash = 0, d8 = 0;
+    uint64_t hash = 0, d8 = 0, V = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + FAR_WORLD_SLOT))), W = 0;
+    uint8_t vd1 = 0;
+    uint32_t wfl = 0;
     const char *why = NULL;
     static const uint64_t odd[] = { 0xbdc498f0b697e4fdull, 0x91d23958400ff1b9ull, 0xb3b35910830a7a39ull, 0xd96d392bfe06391full, 0xe13465e8025641b1ull,
                                     0xeed3f3ccb08202abull, 0x084605cd93612695ull, 0x297d1f5578fa3632ull, 0x39d722343a4a5761ull, 0x38948616355060a4ull,
@@ -236,8 +256,10 @@ static float keep_range_of(uint64_t a) {
     else if ((f440 >> 29 & 1) && !(f440 >> 26 & 1) && !(f5ad >> 2 & 1)) why = "it is kept near (actor+0x440 bit 29)";
     else if ((d8 = coop_rd_ptr(P + 0xd8)) && coop_rd(d8 + 0xba, &dba, 1) && (dba & 1)) why = "it is kept near ([P+0xd8]+0xba bit 0)";
     else if (!(dr >= 0) || !(off >= 0)) why = "DisplayRadius or DeleteRadiusOffset below 0 or NaN (never far)";
-    else if (p9c >> 4 & 1) why = "P+0x9c bit 4 (the world's -250 m, not modelled)";
-    else if (p14 >> 18 & 1) why = "P+0x14 bit 18 (a value of the world's, not modelled)";
+    else if ((p9c >> 4 & 1) && (!V || !coop_rd(V + 0xd1, &vd1, 1))) why = "P+0x9c bit 4 and the world V not read";
+    else if ((p9c >> 4 & 1) && vd1) why = "P+0x9c bit 4 with V+0xd1 set (the world's -250 m: deleted as far at any distance)";
+    else if ((p14 >> 18 & 1) && (!V || !coop_rd(V + 0xa8, &W, 8) || (W && !coop_rd(W + 0xed30, &wfl, 4)))) why = "P+0x14 bit 18 and the world V not read";
+    else if ((p14 >> 18 & 1) && W && (wfl >> 20 & 1)) why = "P+0x14 bit 18 with [V+0xa8]+0xed30 bit 20 (the world's -1500 m: deleted as far at any distance)";
     else {
         for (size_t k = 0; k < sizeof odd / sizeof *odd; k++) if (hash == odd[k]) why = "its placement is in the far test's own table (not modelled)";
     }
@@ -262,7 +284,7 @@ static float keep_range_of(uint64_t a) {
         if ((ibe & 1) && (f66b >> 4 & 1) && r < 160) r = 160;
         if (!isfinite(r) || r < KEEP_RANGE_MIN) why = "below the floor of 10 m (a read gone wrong)";
     }
-    keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14);
+    keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14, V);
     return why ? -1 : r;
 }
 static int take_range_on(void) {
