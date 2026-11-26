@@ -5389,22 +5389,33 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
       paired with the other game's, is that throw's use (USE_THROW_ARM_S for a Talus's arm, which it holds up to 1.6 s
       before it throws: build/talus-arms2, B's Lower_Arm_L woken at 180345.73 and thrown at 347.37 after its take, A's
       copy's wake dropped as its throw's. Only for the arms: a wider window for every name would let a rock or an arrow
-      woken alone stand behind any throw of its name), judged by the throw's pair. At a hand-over while the other
+      woken alone stand behind any throw of its name), judged by the throw's pair, but only when the other game's
+      paired throw had a wake of its own of that name in the same window and place: one its throw took as its
+      shot's (the filter below) or one unpaired. Else the other game threw what it never woke, a projectile left lying
+      awake (build/night-moves Zonau_Robot_D, B's rock thrown from the ground 6.4 m from its owner's launch), and the
+      wake stays a finding (the lead's review of 3da634894). One to one: a paired throw excuses one wake of each game,
+      and each of the other game's wakes stands for one throw. A wake or a throw with no place excuses nothing. At a hand-over while the other
       game's world stood, the new owner picked its rock up 0.5 s before its throw and the copy's rock woke 0.3 s after
       its replayed throw, so the copy's wake went as its shot's (below) and the owner's stood alone: Bokoblin 149928.6,
       Bokoblin_Archer 151373.5, Golem_Fort's Cliff Bokoblin (night-moves). A throw that is unpaired keeps its wake judged.
-    - near a hand-over of the enemy its line names (within USE_TAKE_S of a take in either game's log, takeovers_of) two
-      wakes pair within USE_TAKE_PAIR_S, not USE_PAIR_S: the same rock's wake 1.03 s apart in the two games at
+    - near a hand-over of its shooter (the enemy its line names by the relation, "rel:", or a shot's "shooter:"; not
+      the nearest enemy a "near:" line names, which need not be its shooter; within USE_TAKE_S of a take in either
+      game's log, takeovers_of) two wakes pair within USE_TAKE_PAIR_S, not USE_PAIR_S: the same rock's wake 1.03 s apart in the two games at
       Octarock_D's take of its Stal Bokoblin (172789.7), 1.26 s at Horablin's.
-    - one after both games' last sample (the run ended) is not judged, said apart: Lizalfos's A wake at 153153.63, both
+    - one after both games' last sample (the run ended; each game's own last "s" line) is not judged, said apart: Lizalfos's A wake at 153153.63, both
       games' last sample at 153153.0."""
-    W = []
+    W, absorbed, last_s = [], [], []   # (absorbed: each game's wakes the shot filter took as their shot's; last_s: its last sample)
     for d in args[:2]:
-        w, live = [], {}
+        w, live, ls = [], {}, None
         path = logf(d, 'check.jsonl')
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
                 for line in f:
+                    if line.startswith('{"k":"s"'):
+                        mt = re.match(r'\{"k":"s","v":\d+,"t":([\d.]+)', line)
+                        if mt:
+                            ls = float(mt.group(1))
+                        continue
                     if '"k":"wk"' in line or '"w":"u"' in line:
                         try:
                             r = json.loads(line)
@@ -5434,9 +5445,12 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
         # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
         # each other still share the window)
-        dd = [r for r in dd if r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 and (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)
-                                                        for t, sp in shots.get(r['n'], ()))]
+        keep = [r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 and (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)
+                                         for t, sp in shots.get(r['n'], ())) for r in dd]
+        absorbed.append([r for r, k in zip(dd, keep) if not k])
+        dd = [r for r, k in zip(dd, keep) if k]
         W.append(dd)
+        last_s.append(ls)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
     if not W[0] and not W[1]:
@@ -5471,13 +5485,14 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     takes = defaultdict(list)   # (enemy key -> the PC seconds of its hand-overs, both games' logs: docstring)
     for d in args[:2]:
         takeovers_of(log_lines(d), takes)
-    last_s = [c[2][-1][0] if c[2] else None for c in CL]   # (each game's last sample: its Links' list)
     run_end = max(last_s) if None not in last_s else None
     n_end, n_throw = 0, 0
 
-    def at_take(r):   # (a wake near a hand-over of the enemy it names)
+    def at_take(r):   # (a wake near a hand-over of its shooter: its "rel:" or "shooter:" enemy only, docstring)
         b = r.get('by', '')
-        key = b.split(':', 1)[1][-16:] if ':' in b else ''
+        if not b.startswith(('rel:', 'shooter:')):
+            return False
+        key = b.split(':', 1)[1][-16:]
         return any(abs(t - r['t']) <= USE_TAKE_S for t in takes.get(key, ()))
 
     def near_in_time(t, u, take=False):   # (within USE_PAIR_S (USE_TAKE_PAIR_S at a take), or both within one stand of either game: above)
@@ -5506,6 +5521,19 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         if W[g][k].get('shot'):
             throw_of[g][k], throw_of[o][m] = m, k
     said = []
+    lone_at = [[r for g2, _, r in lone if g2 == g and not r.get('shot')] for g in (0, 1)]
+    throw_used = [set(), set()]   # (paired throws that excused a wake, by game and index: one each)
+    ev_used = [set(), set()]      # (the other game's wakes that stood for a throw, by id(): one each)
+
+    def own_wake(o, j, n, tw):   # (the other game's paired throw j had a wake of name n of its own, in its window and place)
+        x = W[o][j]
+        if x.get('p') is None:
+            return None
+        for y in absorbed[o] + lone_at[o]:
+            if id(y) in ev_used[o] or y.get('n') != n or y.get('p') is None or abs(y['t'] - x['t']) > tw or dist(y['p'], x['p']) > USE_PAIR_M:
+                continue
+            return y
+        return None
     for g, k, r in lone:
         n = r.get('n')
         e = by[n + (' (shot)' if r.get('shot') else ' (woken)')]
@@ -5514,14 +5542,28 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: after both games' last sample ({run_end:.2f}), not judged")
             continue
         tw = USE_THROW_ARM_S if USE_ARM.match(n or '') else USE_THROW_S
-        th = [j for j, x in enumerate(W[g]) if x.get('shot') and j in throw_of[g] and x.get('n') == n and abs(r['t'] - x['t']) <= tw and
-              (x.get('p') is None or r.get('p') is None or dist(x['p'], r['p']) <= USE_PAIR_M)]
-        if not r.get('shot') and th:   # (its own game's paired throw's use: docstring)
+        th = [] if r.get('shot') or r.get('p') is None else sorted(
+            (j for j, x in enumerate(W[g]) if x.get('shot') and j in throw_of[g] and j not in throw_used[g] and x.get('n') == n and
+             x.get('p') is not None and abs(r['t'] - x['t']) <= tw and dist(x['p'], r['p']) <= USE_PAIR_M),
+            key=lambda j: abs(W[g][j]['t'] - r['t']))
+        hit = None
+        for j in th:   # (the nearest paired throw whose pair in the other game woke its own: docstring)
+            y = own_wake(1 - g, throw_of[g][j], n, tw)
+            if y is not None:
+                hit = (j, y)
+                break
+        if hit:
+            j, y = hit
             n_throw += 1
-            j = min(th, key=lambda j: abs(W[g][j]['t'] - r['t']))
+            throw_used[g].add(j), throw_used[1 - g].add(throw_of[g][j]), ev_used[1 - g].add(id(y))
+            if any(y is z for z in lone_at[1 - g]):
+                ev_used[1 - g].add(id(y))
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's throw at {W[g][j]['t']:.2f} ({W[g][j]['t'] - r['t']:+.2f} s), "
-                        f"paired with game {game_names[1 - g]}'s at {W[1 - g][throw_of[g][j]]['t']:.2f}: that throw's use")
+                        f"paired with game {game_names[1 - g]}'s at {W[1 - g][throw_of[g][j]]['t']:.2f}, whose own wake at {y['t']:.2f}: that throw's use")
             continue
+        if th:
+            said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's paired throw at {W[g][th[0]]['t']:.2f}, but game {game_names[1 - g]}'s "
+                        f"throw at {W[1 - g][throw_of[g][th[0]]]['t']:.2f} had no wake of its own: judged")
         if not other_near(g, r['t'], r['p']):
             continue
         b_ = r.get('by', '')
