@@ -5419,7 +5419,7 @@ def main():
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
     print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {nmade} made by any path, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
-    shots_aim(EA, EB, owner, names, fail)
+    shots_aim(EA, EB, owner, names, fail, stood)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
     # (no armed frame, but every blow on a Link a shot: the fight was there and its attacks are shots, which no arming
@@ -5531,6 +5531,7 @@ HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+
 SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
 SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
                       # degrees for 0.5 m of start lag)
@@ -5769,13 +5770,20 @@ def steps_judged(args, EA, EB, ser, names, fail):
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
-def shots_aim(EA, EB, owner, names, fail):
+def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     """shot-aim (the docstring above): each copy's shot sample against its owner's of the same enemy, record and frame"""
     samples = [[e for e in E if e.get('w') == 'j'] for E in (EA, EB)]
     if not samples[0] and not samples[1]:
         print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
         return
-    pairs = bad = short = 0
+    pairs = bad = short = held = 0
+    # (a copy's sample is not judged when either game stood from SHOT_STOOD_S before its shoot to the sample: a world
+    # that stands wakes no projectile, so a prepare and shoot its copy replayed then fly once it runs again, from where
+    # the prepare put them. build/beh-moblin-two-hand: game A stood from 140718.4 to 140720.3 as it gave its enemies to B,
+    # and the prepares and shoots it replayed at 140719.5 and 140720.1 left three rocks asleep at their shooters' feet
+    # and an arrow 1.61 m off, all launched about 20 frames late)
+    def stood_near(g, t0, t1):
+        return any(a <= t1 and t0 <= b for a, b in stood[g])
     worst = {}
     for g in (0, 1):
         for o in samples[g]:
@@ -5786,6 +5794,10 @@ def shots_aim(EA, EB, owner, names, fail):
             if not near:
                 continue
             x = min(near, key=lambda y: abs(y['t'] - o['t']))
+            t_shot = x['t'] - x['fr'] / 60.0
+            if stood_near(1 - g, t_shot - SHOT_STOOD_S, x['t']) or stood_near(g, o['t'] - o['fr'] / 60.0 - SHOT_STOOD_S, o['t']):
+                held += 1
+                continue
             pairs += 1
             # (a sample with no aim point, its shootable's not set, is judged by its place alone: runtime/coop_check.c ev_flush)
             da = [o['aim'][k] - o['p'][k] for k in range(3)] if o.get('aim') else [0.0] * 3
@@ -5807,7 +5819,8 @@ def shots_aim(EA, EB, owner, names, fail):
                     worst[k] = (ang, f"{names.get(o['a'], o['a'])} {o['rec']}: game {'AB'[1 - g]}'s copy at frame {o['fr']} after the shoot "
                                      f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
     print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
-          f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged.')
+          f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged'
+          + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '') + '.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
     if bad:

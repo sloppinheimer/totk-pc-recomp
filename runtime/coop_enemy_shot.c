@@ -38,6 +38,7 @@
 #define SEC 1000000000ull
 #define Q_SZ 0x1980
 static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
+static void held_vel_say(int copy, uint64_t r, int cleared);   // ("A held throw leaves its hand still", below)
 #define FN_PREPARE 0x1bf9af8
 #define FN_SHOOT 0x1bfbc44
 #define BONE_SZ 48
@@ -876,6 +877,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         eu_ready(actor, nm, sizeof nm, &b33);
         if (rec_where(s, r, &k0, &i0)) fruit_noted(m, k0, i0, att, sizeof att);
     }
+    if (off == FN_SHOOT && !sub && r > 0x10000) held_vel_say(0, r, 0);   // ("A held throw leaves its hand still": the owner's, to compare)
     deep = 1, c->pc = MOD_MAIN_BASE + off;
     rt_dispatch(c);
     deep = 0;
@@ -1078,6 +1080,48 @@ static void watch_phase0(void) {
 // 0.28 for the Construct's, from the same velocity and +0x7c to +0xab in both games; whether the difference is in these
 // fields or after the shoot is not read, and this line answers it.
 static _Atomic int rec_said[2];
+// ---- A held throw leaves its hand still -----------------------------------------------------------------------------
+// A thrown rock's copy left its shooter's hand with its owner's x and z speed and 16.9 m/s less upward, every throw of
+// build/beh-moblin-two-hand (the Bokoblins' 2aa831cf, after holds of 34 and 35 frames alike): the SHOOT was given the
+// owner's velocity and the record read the same in both games ("the copy's shoot: given ...", rec_say), and the owner's
+// rock left at that velocity less a frame's fall. So the copy's held body had a speed of its own at the shoot, which the
+// launch kept, while its owner's held one stood still [guess: the owner's hold keeps its body at rest through its graph,
+// which a copy does not run; not read]. The copy's projectile still held at its record's bone (R+0x50 set) has its
+// main body's velocity cleared just before the replayed SHOOT, and both games log that body's velocity there (the first
+// 16 each), which says whether it was the hold. TOTK_COOP_EN_TEST_SKIP=V: not cleared.
+static uint64_t proj_body(uint64_t p) {   // (a projectile's main body, as main+0x98b050 reads it: [[[p+0x228]+0x50]+0x20]+0x150)
+    uint64_t ph = p ? coop_rd_ptr(p + 0x228) : 0, b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0;
+    return b1 ? coop_rd_ptr(b1 + 0x150) : 0;
+}
+static int body_vel(uint64_t body, float v[3]) {   // (its velocity as SetLinearVelocity reads it: the flight lines' note)
+    uint64_t mo = coop_rd_ptr(body + 0x60);
+    uint32_t mf = 0;
+    if (mo && coop_rd(mo + 0xd4, &mf, 4) && (mf & 0x80)) return coop_rd(mo + 0x44, v, 12);
+    return coop_rd(body + 0xf8, v, 12);
+}
+static _Atomic uint32_t n_held_still, n_held_moving;
+static void held_vel_say(int copy, uint64_t r, int cleared) {
+    static _Atomic int said[2];
+    uint64_t p = rec_proj(r), b = proj_body(p), bone = r ? coop_rd_ptr(r + 0x50) : 0;
+    float v[3] = {0};
+    if (!b || !body_vel(b, v)) return;
+    float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (copy) atomic_fetch_add(s > 0.5f ? &n_held_moving : &n_held_still, 1);
+    if (atomic_fetch_add(&said[copy], 1) < 16)
+        rt_log("coop: en: shot: %s shoot: its projectile's body before it moves at %.2f %.2f %.2f (%.2f m/s), held at a bone %d%s (copies' held bodies at a shoot: %u moving, %u still)",
+               copy ? "the copy's" : "this game's", v[0], v[1], v[2], s, bone != 0, cleared ? "; cleared" : "", atomic_load(&n_held_moving), atomic_load(&n_held_still));
+}
+static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replayed SHOOT)
+    static int skip = -1;
+    if (skip < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_SKIP"); skip = e && strchr(e, 'V'); }
+    uint64_t p = rec_proj(r), b = proj_body(p);
+    int32_t ps = 0;
+    int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && b;
+    held_vel_say(1, r, held && !skip);
+    if (!held || skip) return;
+    static _Alignas(16) const float zero[4] = {0};
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
+}
 static void rec_say(int copy, const char *what, uint64_t r) {
     float a[9] = {0}, b[5] = {0};
     if (!r || atomic_fetch_add(&rec_said[copy], 1) >= 16 || !coop_rd(r + 0x58, a, sizeof a) || !coop_rd(r + 0xb8, b, sizeof b)) return;
@@ -1749,6 +1793,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         }
                         if (h->bare && h->eu_tries) atomic_fetch_add(pj && ps >= 2 && ps <= 6 ? &n_shoot_req_ok : &n_shoot_req_none, 1);
                     }
+                    if (!h->sub) held_clear(c, r);   // ("A held throw leaves its hand still")
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                     sub_ok_set(rec_proj(r), tg > 0);
                 }
