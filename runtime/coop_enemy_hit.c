@@ -113,6 +113,44 @@ void en_hit_leave(uint64_t actor, EnCell *m) {
     m->dc_saved = 0, m->req_tries = 0;
 }
 
+// ---- A thrown part's death at its owner's place (survey-builder's beh-t2b-arm-bomb-far, 2026-11-25) -----------------
+// A Talus's thrown arm asks its own death as it lands, and its death table puts it to sleep at once (the owner's records:
+// state 6 with the death word in the same second). A sleeping actor has no calc, so a copy part asked its death is no
+// longer put at its owner's place (en_copy_precalc's put runs in its pre-calc) and lies where it was put last. Its death
+// was asked as its owner's DEATH message came, while the place it was shown at is its owner's of about 80 ms before (the
+// copy's delay), so it stopped short by what its owner's arm flew in that time: Lower_Arm_L's copy in game A followed its
+// owner frame by frame (each place the one asked a frame before) to 120110.583 and lay 2.8 m from it for the next 20 s,
+// and the other arms 1.9 to 2.6 m (the checker's error p95 for each arm's copy). So the death of a copy that is a holder
+// or reserve child (coop_enemy_rel.c), stated by DEATH alone, waits until its shown state carries its owner's death word
+// (the owner's place at its death is then the one shown), for PART_DEATH_WAIT frames at most (its owner's states may
+// stop coming). Other enemies keep the DEATH's word at once (above: a cause once committed is not taken again). Counted:
+// held, asked by the shown state, asked at the cap.
+#define PART_DEATH_WAIT 30
+static _Atomic uint32_t n_pdw_held, n_pdw_shown, n_pdw_cap;
+// (1 while its death waits; on the frame it stops waiting, the count and line of why)
+static int part_death_held(uint64_t actor, EnCell *m, int shown) {
+    uint32_t at = atomic_load_explicit(&m->part_dw_at, memory_order_relaxed), fr = coop_sess_frame_no();
+    if (!at) {
+        if (shown) return 0;
+        int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+        uint64_t pa = 0;
+        uint32_t pb = 0;
+        if (!coop_enemy_rel_parent(actor, &pa, &pb)) return 0;
+        atomic_store_explicit(&m->part_dw_at, fr ? fr : 1, memory_order_relaxed);
+        atomic_fetch_add(&n_pdw_held, 1);
+        return 1;
+    }
+    if (at == ~0u) return 0;   // (asked already: its next tries are not held again)
+    if (!shown && fr - at < PART_DEATH_WAIT) return 1;
+    atomic_store_explicit(&m->part_dw_at, ~0u, memory_order_relaxed);
+    uint32_t n = shown ? atomic_fetch_add(&n_pdw_shown, 1) + 1 : atomic_fetch_add(&n_pdw_cap, 1) + 1;
+    uint32_t all = atomic_load(&n_pdw_shown) + atomic_load(&n_pdw_cap);
+    if (all <= 40 || !(all % 100))
+        rt_log("coop: en: death: the copy part %llx's death asked %u frames after its owner's DEATH, %s (%u held so far: %u asked by the shown state, %u at the cap)", (unsigned long long)actor, fr - at,
+               shown ? "as its shown state carries it" : "its shown state still without it", atomic_load(&n_pdw_held), shown ? n : atomic_load(&n_pdw_shown), shown ? atomic_load(&n_pdw_cap) : n);
+    return 0;
+}
+
 void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     uint64_t dc = dc_of(actor);
     if (!off) death_signal_due(actor, m, dc);   // (a copy freed at its owner's DEATH_END: it thinks again)
@@ -237,6 +275,9 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     // (a copy its owner said woke for its next use is asked no death on a state shown a frame or two late, which can
     // still read the death its owner's actor had before its wake; only a new DEATH asks it: en_reserve_woke)
     int dying = atomic_load_explicit(&m->dying, memory_order_relaxed) || ((want & 1) && !atomic_load_explicit(&m->woke, memory_order_relaxed));
+    // (a holder or reserve child's death stated by DEATH alone waits for its shown state: part_death_held above)
+    if (dying && !(w & 1) && part_death_held(actor, m, (want & 1) != 0)) dying = 0;
+    else if (!dying && atomic_load_explicit(&m->part_dw_at, memory_order_relaxed)) atomic_store_explicit(&m->part_dw_at, 0, memory_order_relaxed);
     if (dying && !(w & 1) && m->req_tries < 60) {
         // The causes: from the owner's stated state shown now when its word is valid; else from the word its DEATH
         // message carried (a copy shows its owner's states about 70 ms late, so it often asks its death before any
@@ -281,7 +322,7 @@ int en_reserve_woke(En *e) {
     if (!(dc = dc_of(e->actor)) || !coop_rd(dc + 0x20, &w, 4) || (w & 1) || !coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 5) return 0;
     EnCell *m = &en_map[e->cell];
     e->life = EN_LIVE, e->death_word = 0;
-    atomic_store(&m->dying, 0), atomic_store(&m->death_word, 0), atomic_store(&m->kill_req, 0), m->req_tries = 0;
+    atomic_store(&m->dying, 0), atomic_store(&m->death_word, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->part_dw_at, 0), m->req_tries = 0;
     MDeath d;
     memset(&d, 0, sizeof d);
     d.id = e->id, d.end = 1, d.woke = 1;
@@ -299,7 +340,7 @@ int en_reserve_woke(En *e) {
 void en_reserve_prepared(uint64_t child) {
     EnCell *m = child ? en_cell_of(child) : NULL;
     if (!m || atomic_load(&m->state) != EM_COPY || atomic_load(&m->woke)) return;
-    atomic_store(&m->woke, 1), atomic_store(&m->dying, 0), m->req_tries = 0;
+    atomic_store(&m->woke, 1), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), m->req_tries = 0;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: death: the copy %llx is prepared for its next use here: no death asked of it until its owner's next DEATH", (unsigned long long)child);
 }
@@ -1237,7 +1278,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
                 e->life = EN_LIVE, e->death_word = 0;
                 if (e->cell >= 0) {
                     EnCell *c = &en_map[e->cell];
-                    atomic_store(&c->dying, 0), atomic_store(&c->death_word, 0), atomic_store(&c->death_sig_frame, 0), atomic_store(&c->woke, 1);
+                    atomic_store(&c->dying, 0), atomic_store(&c->death_word, 0), atomic_store(&c->death_sig_frame, 0), atomic_store(&c->woke, 1), atomic_store(&c->part_dw_at, 0);
                     c->req_tries = 0;
                 }
                 en_log_own(e, "lives again", "its owner's holder or reserve child woke for its next use");
