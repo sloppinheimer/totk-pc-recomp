@@ -8445,13 +8445,21 @@ void coop_players_tick(Cpu *c) {
             if (st.frame_ns && s->f_last_ns && st.frame_ns > s->f_last_ns) dt = (double)(st.frame_ns - s->f_last_ns) / 1e9;
             float d[3] = {st.pos[0] - s->want_pos[0], st.pos[1] - s->want_pos[1], st.pos[2] - s->want_pos[2]};
             float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            // A warp: 10 m, or faster than 100 m/s between two reports. The move tour's strike puts (coop_notices.c,
+            // A warp, shown there at once with no blending: 10 m, or a step 2 m off its prediction (below). The move tour's strike puts (coop_notices.c,
             // every 4 s before TOTK_COOP_TEST_STRIKE_FAR) moved a Link 2.5 to 40 m in one frame (144 m/s and more), and
-            // with only the 10 m mark its stand-in eased across those under 10 m in two or three frames, 1.2 m and more a frame:
+            // with only the 10 m mark (before 100 m/s, then this) its stand-in eased across those under 10 m in two or three frames, 1.2 m and more a frame:
             // the stand-in stutter of build/beh-live-bow (2.23x and 1.72x; 1.06x and 0.87x with the 0.35 s round each
             // such step left out) and of the 1.06 to 3.44x spread of the earlier survey runs. An owner's own motion
             // stayed at or under 60 m/s a frame in the four beh-live records.
-            int warp = d2 >= 100 || (s->have_want && !same_frame && dt > 0.005 && d2 > 1 && d2 > 100.0 * 100.0 * dt * dt);
+            // Taken by where the report stands against where the last one's velocity carried it, 2 m or more off: by speed
+            // between reports a put missed whenever two reports were two frames apart (the net thread sends each 16 ms,
+            // the frames are 16.7) or one frame read its Link twice either side of the put, and the stand-in eased
+            // across it (build/beh-night-moriblin-one-hand-chase: a 2.5 m put at 143981.0 crossed in two frames, stutter
+            // 4.43x, 0.96x with each put's frames left out). On the owners' own frames read 1 and 2 frames apart in five
+            // records this took 391 of the 394 puts and 2 other steps; the speed rule 370 and none.
+            float pdt = dt > 0 && dt < 0.5 && !same_frame ? (float)dt : 0, dev2 = 0;
+            for (int k = 0; k < 3; k++) { float e = d[k] - s->vel[k] * pdt; dev2 += e * e; }
+            int warp = d2 >= 100 || (s->have_want && dev2 >= 4.0f);
             if (warp) atomic_fetch_add(&n_warps, 1);
             if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && !warp ? (float)(d[k] / dt) : 0;
             s->last_seq = st.seq, s->last_ns = at;
