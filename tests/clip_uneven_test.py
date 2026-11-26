@@ -70,6 +70,21 @@ class ClipUneven(unittest.TestCase):
         share, n = check.clip_uneven(cop)
         self.assertEqual((share, n), (0.0, 79))
 
+    def test_copy_standing_while_its_thinned_owner_runs_counts(self):
+        # (the lead's review of e2b4521c7: the copy runs 9 steps and stands 60 while its owner, thinned to a step in 8
+        # (under COPY_FROZEN_STEPS steps in copy_frozen's window), runs on: measured, as its owner did not stand)
+        cop = rows(run(9) + [4.0] * 60, cmd='0bd501c0')
+        own = rows([0.5 * (q // 8) for q in range(90)], cmd='0bd501c0', t0=100.0 - 5 / 60.0)
+        share, n = check.clip_uneven(cop, own, 0.0)
+        self.assertEqual(n, 68)
+        self.assertGreater(share, 0.8)
+        self.assertEqual(check.clip_uneven(cop), (None, 0))   # (alone, as before: left out)
+
+    def test_copy_standing_with_its_standing_owner_is_left_out(self):
+        cop = rows(run(9) + [4.0] * 60, cmd='0bd501c0')
+        own = rows(run(9) + [4.0] * 70, cmd='0bd501c0', t0=100.0 - 5 / 60.0)
+        self.assertEqual(check.clip_uneven(cop, own, 0.0), (None, 0))
+
     def test_thinned_clip_counts(self):
         clocks = [0.5 * (q // 4) for q in range(120)]   # (its clock moves one frame in four)
         share, n = check.clip_uneven(rows(clocks, cmd='0bd501c0'))

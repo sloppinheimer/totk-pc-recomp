@@ -44,7 +44,7 @@ def line(t, x, link_x, links=True):   # (a once-a-second line: its Link at link_
             'a': [] if x is None else [{'id': 'r' + SID, 'p': [x, 0.0, 0.0]}]}
 
 
-def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((9.0, 10.25),), links=True, out_at=None, owner_walk=0.0, third=False):
+def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((9.0, 10.25),), links=True, out_at=None, owner_walk=0.0, third=False, pauses_a=()):
     """B owns the enemy, A has its copy, A's Link at x 0 and B's at link_b. copy_x: the copy's place in A, at 10.0 and
     from 10.5 (A's lines at 10.0 and 11.0 name it so); A's rows of it run over spans, where it is within 40 m. owner_x
     (as copy_x when None): the owner's place in B, likewise; B's rows of it run 9 to 12 where it is within 40 m of B's
@@ -56,7 +56,7 @@ def judge(copy_x, owner_x=None, link_b=0.0, key_at=10.60, cmd_at=10.60, spans=((
     saved = check.log_lines, check.tour_steps, check.game_pauses
     check.log_lines = lambda d: LOG[d]
     check.tour_steps = lambda lines: [step] if lines is LOG['B'] else []
-    check.game_pauses = lambda d: []
+    check.game_pauses = lambda d: list(pauses_a) if d == 'A' else []   # (pauses_a: the copy game A's (start, end))
     try:
         pre = (lambda t, x: 10.0 if out_at is not None and t < out_at else x)
         c_at = lambda t: pre(t, copy_x[0] if t < 10.5 else copy_x[1])
@@ -151,6 +151,18 @@ class StepCuts(unittest.TestCase):
         out, miss = judge((50.0, 50.0), link_b=50.0, out_at=10.3, owner_walk=0.4, third=True)
         self.assertFalse(miss, out)
         self.assertIn("frame rows of the copy stopped", out)
+
+    def test_command_after_the_copys_resume_is_judged(self):
+        # (the lead's review of e2b4521c7: A paused 9.6 to 10.3, its rows of the copy back from 10.35; its owner's cmd2
+        # at 10.6 is in the pause's 0.6 s tail but after the copy was shown again, so judged, and the copy never shows it.
+        # The key at 10.6 stays out, made in the tail)
+        out, miss = judge((10.0, 10.0), key_at=10.6, cmd_at=10.6, spans=((9.0, 9.55), (10.35, 12.0)), pauses_a=((9.6, 10.3),))
+        self.assertTrue(miss and 'cmd2' in miss[0], out)
+
+    def test_command_in_the_tail_before_the_resume_is_not_judged(self):
+        # (the same, the copy's rows not back until 10.7: cmd2 at 10.6 is lag, not looked for)
+        out, miss = judge((10.0, 10.0), key_at=10.6, cmd_at=10.6, spans=((9.0, 9.55), (10.7, 12.0)), pauses_a=((9.6, 10.3),))
+        self.assertFalse([f for f in miss if 'cmd2' in f], out)
 
     def test_far_key_beyond_the_line_is_not_looked_for(self):
         out, miss = judge((10.0, 74.0), key_at=10.9)

@@ -3172,7 +3172,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # share that holds (no step) or jumps (over CLIP_JUMP times the median, or back). A hit-stop holds an owner's clip
     # about 0.1 s, and a copy follows it, so the copy is judged against its owner: its share over the owner's by
     # CLIP_UNEVEN; the owner's own over CLIP_UNEVEN_OWN, the game thinning the update of an enemy it runs.
-    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = clip_uneven(cop), clip_uneven(own)
+    cu_lag = (res.get('lag_fit_ms') or res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = clip_uneven(cop, sorted(own, key=lambda x: x[0]), cu_lag), clip_uneven(own)
     # The drawn pose (cause E of the hand play: the reports compared what is sent, not what is drawn): each copy frame's
     # three bones (from bone 0, in its root frame) against its owner's frame at the copy's lag, the largest of the three
     # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
@@ -5389,10 +5390,11 @@ def main():
             seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if cop_near(x)
                         and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)
                         and not any(t0 <= x[0] <= t1 for t0, t1 in stood[1 - who]) and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]
-            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
+            # (its standing stretches left out only where its owner's frames while who ran it stood too, at its delay)
+            own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
+            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
             # (and its clip standing while its owner's moved, over the same frames: copy_frozen, against the owner's frames
             # while who ran it, at the copy's delay)
-            own_ran = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
             r['copy_frozen'] = copy_frozen(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
             r['copy_overrun'] = copy_overrun(seen_cop, own_ran, (r.get('lag_fit_ms') or r.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0)
             if not r.get('frames'):
@@ -5935,13 +5937,17 @@ def mph_judged(SA, SB, fail):
     knows its loop: the copy's frame against the owner's moved on by its rate to the copy line's time, the difference
     folded into half a loop, in seconds. An entry with MPH_MIN_N pairs or more FAILs when the median of those is
     farther than MPH_SLACK_S; one whose owner knows no loop (a one-shot, or a loop not seen to close twice) is not
-    judged. The copy is shown at its owner's time less the sync's delay, so a copy in step reads a little behind"""
-    rows = [defaultdict(list), defaultdict(list)]   # game -> id -> [(t, role, name, mph)]
+    judged. The copy is shown at its owner's time less the sync's delay, so a copy in step reads a little behind.
+    An entry its owner knows the loop of that the copy's paired lines lack in MPH_MIN_N pairs or more and in more than
+    half of them FAILs as absent (a copy that never shows its owner's glow; a copy line has no "mph" when its game reads
+    none: coop_check.c). A record whose lines carry no "mph" anywhere predates it: nothing is judged (the lead's review
+    of e2b4521c7)"""
+    rows = [defaultdict(list), defaultdict(list)]   # game -> id -> [(t, role, name, mph)]: owners with one, copies all
     for g, S in enumerate((SA, SB)):
         for s in S:
             for a in s.get('a', []):
-                if isinstance(a, dict) and a.get('id') and a.get('r') in ('o', 'c') and a.get('mph'):
-                    rows[g][a['id']].append((s['t'], a['r'], a.get('n', ''), a['mph']))
+                if isinstance(a, dict) and a.get('id') and (a.get('r') == 'c' or (a.get('r') == 'o' and a.get('mph'))):
+                    rows[g][a['id']].append((s['t'], a['r'], a.get('n', ''), a.get('mph') or []))
     judged, bad, unj, loops = 0, [], 0, []
     for g in (0, 1):
         for i, xs in rows[g].items():
@@ -5950,7 +5956,7 @@ def mph_judged(SA, SB, fail):
             if not own or not cop:
                 continue
             ct = [x[0] for x in cop]
-            offs, seen_loop = defaultdict(list), defaultdict(list)
+            offs, seen_loop, absent = defaultdict(list), defaultdict(list), defaultdict(int)
             for t, _, nm, mo in own:
                 j = bisect.bisect_left(ct, t)
                 near = [cop[q] for q in (j - 1, j) if 0 <= q < len(cop) and abs(cop[q][0] - t) <= MPH_PAIR_S]
@@ -5963,8 +5969,10 @@ def mph_judged(SA, SB, fail):
                     mid, fo, rate, L = e[0], e[1], e[2], e[3]
                     if L > 0:
                         seen_loop[mid].append((L, rate))
-                    ce = next((x for x in c[3] if x[0] == mid), None)
+                    ce = next((x for x in c[3] if len(x) >= 2 and x[0] == mid), None)
                     if ce is None:
+                        if L > 0 and rate > 0:
+                            absent[mid] += 1
                         continue
                     if not (L > 0 and rate > 0):
                         offs[mid].append(None)
@@ -5974,6 +5982,14 @@ def mph_judged(SA, SB, fail):
                         d -= L
                     offs[mid].append(d / rate)
             nm = own[0][2]
+            for mid, na in absent.items():
+                npres = sum(1 for o in offs.get(mid, []) if o is not None)
+                if na >= MPH_MIN_N and na > npres:
+                    judged += 1
+                    bad.append(f"material absent: {nm} {i} material {mid} (owner in {'AB'[g]}, a loop it knows): not on its copy in "
+                               f"{'AB'[1 - g]} in {na} of {na + npres} paired lines")
+                    print('  ' + bad[-1])
+                    offs.pop(mid, None)
             for mid, os_ in offs.items():
                 v = sorted(o for o in os_ if o is not None)
                 if len(v) < MPH_MIN_N:
@@ -6162,8 +6178,12 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
             orows = [r for r in arows if not arm_cut(r[0])]
             prev = next((r[3] for r in reversed(ser[g].get(io, []) if io else []) if r[0] < s['t0']), None)
             started, last_cmd = [], prev
+            # (a command begun in a pause's tail, up to TOUR_LAG_S after it, is left out only while the copy's game has
+            # written no frame row of it since the pause's end: lag. Once its rows have resumed, the copy was shown again
+            # and a command its owner began then is judged: the lead's review of e2b4521c7)
+            cmd_paused = lambda t: any(a - TOUR_PRE_S <= t <= b or (b < t <= b + TOUR_LAG_S and no_row(b + 1e-6, t)) for a, b in pauses[o])
             for r in srows:   # (in order; one begun at the record's end goes to cut_t)
-                if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started and not paused(r[0]):
+                if r[3] != last_cmd and r[3] != '00000000' and r[3] not in started and not cmd_paused(r[0]):
                     if ended_rec(r[0]) or ((stopped(r[0]) or far(r[0])) and r[3] not in ccmds):
                         cut_t.append(r[0])
                     else:
@@ -7246,7 +7266,23 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     return unjudged_blows
 
 
-def clip_uneven(rows):
+def own_stands(own, ots, t0, t1):
+    """whether the owner's clip stood over [t0, t1] (its frames, sorted, and their times): two frames or more there, one
+    command, its clock moving less than 0.05 units in all. No frames there is no evidence it stood"""
+    a, b = bisect.bisect_left(ots, t0), bisect.bisect_right(ots, t1)
+    w = own[a:b]
+    if len(w) < 2 or any(w[q][3] != w[0][3] for q in range(1, len(w))):
+        return False
+    return sum(abs(w[q][4] - w[q - 1][4]) for q in range(1, len(w))) < 0.05
+
+
+def clip_uneven(rows, own=None, lag=0.0):
+    """the share of a clip's frame steps that hold or jump (rows: one game's frames of an enemy, sorted). own: for a
+    copy, its owner's frames, so a stretch where the copy's clip stands leaves the measure only where its owner's stood
+    too over the same window at the copy's delay `lag` (s): a copy frozen after its first steps while its owner ran on
+    stays measured (the lead's review of e2b4521c7; copy_frozen misses an owner thinned to under COPY_FROZEN_STEPS
+    steps there). None: the rows are an owner's, judged alone"""
+    ots = [x[0] for x in own] if own is not None else None
     n = bad = 0
     k = 1
     while k < len(rows):
@@ -7265,6 +7301,8 @@ def clip_uneven(rows):
         # 7baf43ae in build/beh-night-lynel-own-gear: the owner at 0.000 for 50 to 816 frames, the copy at 0.5 to 1.5,
         # most of its 46 % and 40 % "held" from it alone. A copy standing while its owner moves is copy_frozen's)
         stands = len(steps) > 4 * COPY_FROZEN_STEPS and sum(abs(x) for x in steps[2 * COPY_FROZEN_STEPS:]) < 0.05
+        if stands and own is not None:
+            stands = own_stands(own, ots, rows[k - 1 + 2 * COPY_FROZEN_STEPS][0] - lag, rows[j - 1][0] - lag)
         if len(steps) >= 20 and mov and not stands and sum(steps) / len(steps) > 1e-3:
             ref = mov[len(mov) // 2]
             n += len(steps)

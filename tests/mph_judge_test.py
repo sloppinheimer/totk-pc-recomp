@@ -47,6 +47,23 @@ class MatPhase(unittest.TestCase):
         out, fail = judge(1.5)
         self.assertTrue(fail and 'material phase' in fail[0], out)
 
+    def test_copy_without_its_owners_loop_fails(self):
+        # (the lead's review of e2b4521c7: the copy's lines carry no "mph" at all, its glow never shown)
+        cop = [{'k': 's', 't': x['t'], 'a': [{'id': 'pc1', 'n': 'Enemy_Planted', 'r': 'c'}]} for x in lines('c', 0.0, dt=0.2)]
+        fail, out = [], io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check.mph_judged(lines('o', 0.0), cop, fail)
+        self.assertTrue(fail and 'material absent' in fail[0], out.getvalue())
+
+    def test_record_without_mph_is_not_judged(self):
+        # (an older record: no line carries "mph")
+        strip = lambda ls: [{'k': 's', 't': x['t'], 'a': [{k: v for k, v in a.items() if k != 'mph'} for a in x['a']]} for x in ls]
+        fail, out = [], io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check.mph_judged(strip(lines('o', 0.0)), strip(lines('c', 0.0, dt=0.2)), fail)
+        self.assertFalse(fail, out.getvalue())
+        self.assertIn('0 looping material animations judged', out.getvalue())
+
     def test_owner_with_no_loop_is_not_judged(self):
         out, fail = judge(1.5, loop=0.0)
         self.assertFalse(fail, out)
