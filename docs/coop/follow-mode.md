@@ -74,10 +74,14 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
+From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
+yaws at most 3.7 degrees apart. Nothing steers the pitch; it stayed within 1.1 degrees, and the two cameras' places
+within 0.30 m (median) and 1.16 m (most).
 
 Not covered: the Links' facing. In follow-on2 it was apart by 0.3 degrees at the median but up to 139 at moments: B's
 script ran 0.7 s after A's (above), so at each change of direction B's Link still faced its old way until its own
-input came. A put gives it A's facing; between puts its facing is its own input's. With one pad both get each press
+input came (compared at the same script time instead, it is no closer: 115 degrees at 95 %, as B's camera follows
+A's by the clock, not by the script). A put gives it A's facing; between puts its facing is its own input's. With one pad both get each press
 at once, which the scripts cannot show: the tester's hand play judges it. Also not covered: aiming, the scope, the
 abilities, climbing, gliding, riding (it waits) and fast travel (a put after it), and the other player's name tag,
 which still shows over the hidden stand-in.

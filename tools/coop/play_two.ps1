@@ -41,6 +41,7 @@ param([string]$Name1 = "Player 1", [string]$Name2 = "Player 2", [string]$Size = 
 # One gamepad (the first) moves both games; Minus with the right stick click, or F9, switches to only the game in
 # focus and back (input.c, pad_focus_gate). -TwoPads: game 1 reads the first gamepad, game 2 the second, as before.
 $ErrorActionPreference = 'Stop'
+if ($Follow -and $TwoPads) { throw '-Follow is for one gamepad moving both games; with -TwoPads each player moves their own Link' }
 # Programs started with no console window at all (CREATE_NO_WINDOW): hiding one after the fact does not work when
 # Windows Terminal hosts the consoles. Their environment is this script's (set below for each game).
 function Start-NoConsole([string]$exe, [string]$arguments, [string]$dir) {
