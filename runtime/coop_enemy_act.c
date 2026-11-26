@@ -1047,7 +1047,7 @@ static void moves_step_said(int k, int64_t age) {   // (the step's outcome line,
     rt_log("coop: test: moves: step %d of %d (%s) ends: %s%s", k + 1, mv_n, what, o, why);
 }
 // The tour's enemy gone: no live entry of the sync's (run here or a copy) whose name begins with the tour's prefix
-// within 40 m of this Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
+// within 120 m of a Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
 // enemy that had died at step 24 of 37 (the re-tour of 2026-11-25). A place tour then ends, saying at which step; a
 // spawn tour (TOTK_COOP_TEST_MOVES_WAIT=<s>, both games) holds its next step that long, while the game that made the
 // enemy (TOTK_COOP_TEST_SPAWN, coop_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
@@ -1059,7 +1059,9 @@ static int moves_target_alive(void) {
     size_t n = strlen(mv_prefix);
     // (within 40 m of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
     // the game that does not run it now may run it next. In moves-r6 Bokoblin_D game B's Link stood over 40 m off, B's
-    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more)
+    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more. Within 120 m,
+    // not 40: in moves-r6 the Hinox walked past 40 m of both Links and B's tour said it died at step 20 of 25 while B
+    // ran it on at its full 600 life, the run void under 80 %; the keep range is 160 m, so a live one is never that far)
     int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];
@@ -1072,7 +1074,7 @@ static int moves_target_alive(void) {
         if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
         for (int j = 0; j < np; j++) {
             float dx = e->pose[0] - ps[j][0], dy = e->pose[1] - ps[j][1], dz = e->pose[2] - ps[j][2];
-            if (dx * dx + dy * dy + dz * dz <= 40.f * 40.f) return 1;
+            if (dx * dx + dy * dy + dz * dz <= 120.f * 120.f) return 1;
         }
     }
     return 0;

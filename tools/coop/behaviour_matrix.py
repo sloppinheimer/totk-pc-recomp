@@ -348,6 +348,12 @@ def main():
         return
     first = p[4].split(',')[0] if p[4] else family
     rows = rows_of(p[8])
+    # (a height cell's stand, the setup's eleventh field stand:E:S_A:S_B: its rows not picked are said "not picked at h"
+    # and counted apart from missing: a cell where the enemy could not act is a setup gap, not a sync miss, the lead)
+    stand_h = None
+    if len(p) > 10 and p[10].startswith('stand:'):
+        sp3 = [[float(v) for v in x.split(',')] for x in p[10][6:].split(':')]
+        stand_h = sp3[1][1] - sp3[0][1]
     judged = judge_of(run)   # (the step judge's lines, when this run's check.py has it)
     disagree = []
     games = [read_game(os.path.join(run, g, 'totk.log')) for g in 'AB']
@@ -558,6 +564,9 @@ def main():
             if r['unproven']:
                 n['unproven'] += 1
                 print(f"  {r['label']}: setup unproven (not picked in {last_t and 'the run' or 'no logged time'}; its partner or object may not be one the enemy's search takes){why}")
+            elif stand_h is not None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: not picked at h {stand_h:+.0f} (the stand cell){why}")
             else:
                 n['missing'] += 1
                 print(f"  {r['label']}: missing (not picked){why}")

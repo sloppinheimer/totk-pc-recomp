@@ -696,21 +696,27 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // enemy, not <reach> from it: the behaviour tour's height cells, a stand 8 m over or under the enemy's spawn
     // (research enemy R76 point 1). The enemy is found at any height then, and the reach and the higher-of-the-two rule
     // are not used: the stand is a floor a Link stood on (tools/coop/tour_precheck.py floors), not a guess.
-    static int stand_read, have_stand;
+    // TOTK_COOP_TEST_STAND_AFTER=<n>: the first n puts use the reaches, level with the enemy, and only the later ones the
+    // stand. A Lizalfos lies hidden (Mimic) until a Link comes near: with every put on the +7 m stand it never left
+    // Wait, BeLazy and Mimic in build/beh-h1-one-hand-high and picked nothing; a level put first makes it fight
+    static int stand_read, have_stand, stand_after, nput;
     static float stand[3];
     if (!stand_read) {
         stand_read = 1;
         const char *sv = cfg_get("TOTK_COOP_TEST_STAND");
         have_stand = sv && sscanf(sv, "%f,%f,%f", &stand[0], &stand[1], &stand[2]) == 3;
-        if (sv) rt_log("coop: test: strike: TOTK_COOP_TEST_STAND=%s: %s", sv, have_stand ? "each put on that stand" : "not <x>,<y>,<z>: the reaches used");
+        const char *sa = cfg_get("TOTK_COOP_TEST_STAND_AFTER");
+        stand_after = sa ? atoi(sa) : 0;
+        if (sv) rt_log("coop: test: strike: TOTK_COOP_TEST_STAND=%s: %s (the first %d puts level)", sv, have_stand ? "each put on that stand" : "not <x>,<y>,<z>: the reaches used", stand_after);
     }
+    int on_stand = have_stand && nput >= stand_after;   // (counted at each put made, below)
     // TOTK_COOP_TEST_STRIKE_ANY_H=1: the enemy is taken at any height, the put still 2.5 m over the higher of the two.
     // The behaviour tour's: at the Moblin camp A's Link, put below the Moblin on its slope, was refused twice ("stands
     // 3.3 m above it, none lower"), the Moblin walked past the search, and A was never put again: its Link 72 m off at
     // the median, build/beh-p4b2-unarmed-bokoblin, so the copy game's Link stood past net's 60 m reach rule
     static int anyh_read, anyh;
     if (!anyh_read) { anyh_read = 1; const char *hv = cfg_get("TOTK_COOP_TEST_STRIKE_ANY_H"); anyh = hv && *hv == '1'; }
-    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 || have_stand || anyh ? 1e9f : 2.5f, q, &above);   // (put on its back or on a stand: any height)
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 || on_stand || anyh ? 1e9f : 2.5f, q, &above);   // (put on its back or on a stand: any height)
     char nm[48];
     if (!en) {
         if (said++ < 40) {
@@ -761,7 +767,8 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
-    if (have_stand) {   // (on the stand, facing the enemy from there)
+    nput++;
+    if (on_stand) {   // (on the stand, facing the enemy from there)
         float sx = stand[0] - q[0], sz = stand[2] - q[2], sl = sqrtf(sx * sx + sz * sz);
         if (sl < 0.01f) sx = 0, sz = 1, sl = 1;
         fx = -sx / sl, fz = -sz / sl;
@@ -788,7 +795,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     }
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
-                            have_stand ? ", on its stand" : up > 0 ? ", on its back" : "", now / 1e6);
+                            on_stand ? ", on its stand" : up > 0 ? ", on its back" : "", now / 1e6);
 }
 // TOTK_COOP_TEST_AIM=<from s>,<to s>,<prefixes>[,<radius m>[,<up m>]]: from world second <from> to <to>, this Link's
 // right stick turns the camera toward the nearest live enemy whose name begins with one of the prefixes ("|" between

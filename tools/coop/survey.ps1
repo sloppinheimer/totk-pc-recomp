@@ -478,7 +478,7 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
             }
-            if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB" }
+            if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA;TOTK_COOP_TEST_STAND_AFTER=2"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB;TOTK_COOP_TEST_STAND_AFTER=2" }   # (two level puts first: a hidden Lizalfos notices a Link only near it, coop_notices.c strike_test)
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
