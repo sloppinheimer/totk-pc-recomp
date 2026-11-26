@@ -1427,8 +1427,15 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 #define XLREQ_N 4               // (request slots carried per enemy)
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial; int32_t frame; uint8_t k, pad[3]; char slot[24], action[48]; } MXlReq;
 static struct { uint64_t actor; uint32_t gen; uint64_t act[XLREQ_N]; uint32_t serial[XLREQ_N], sent_at[XLREQ_N]; char name[XLREQ_N][48]; } xr_own[4096];
-static struct { uint64_t actor; uint32_t look, serial[XLREQ_N]; } xr_copy[4096];
-static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slotdiff, n_xr_full, n_xr_empty;
+// (the copy's: the enemy it was kept for (actor, generation, id, epoch: a hand-over's new owner counts its serials
+// from 1 again), the serial taken per slot, and whether a slot's first word was seen yet)
+static struct { uint64_t actor; uint32_t gen, epoch; Enid id; uint32_t look, serial[XLREQ_N]; uint8_t seen[XLREQ_N]; } xr_copy[4096];
+static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slotdiff, n_xr_full, n_xr_empty, n_xr_base;
+// (a first word is a change to ask only when it is fresh: its owner's slot frame when it was sent plus its age here
+// within XLREQ_FRESH frames. The owner tells a change at its frame 0 to 2 and again 10 and 30 frames on; an older one
+// is the owner's standing action, which a copy made later, or one just handed over, takes as it is and does not ask:
+// its owner's game made that action's triggers long before this copy was there)
+#define XLREQ_FRESH 45
 static int xlreq_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_XLREQ"); on = !(e && *e == '0'); }
@@ -1490,8 +1497,8 @@ static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         if (!e || !ap) continue;   // (never asked: nothing to tell)
         if (ap != xr_own[cell].act[j]) {
             char an[48];
+            if (!xlreq_text(ap, an, sizeof an)) { atomic_fetch_add_explicit(&n_xr_bad, 1, memory_order_relaxed); continue; }   // (read again next pre-calc: the pointer is kept only once its name is read)
             xr_own[cell].act[j] = ap;
-            if (!xlreq_text(ap, an, sizeof an)) { atomic_fetch_add_explicit(&n_xr_bad, 1, memory_order_relaxed); continue; }
             if (!strcmp(an, xr_own[cell].name[j]) && xr_own[cell].serial[j]) continue;   // (the same name at another pointer: no new request)
             memcpy(xr_own[cell].name[j], an, sizeof an);
             xr_own[cell].serial[j]++, xr_own[cell].sent_at[j] = 0;
@@ -1521,14 +1528,18 @@ static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         xr_own[cell].sent_at[j] = ((sends + 1) << 24) | (at & 0xffffff);
     }
 }
-static const char *xlreq_pool(const char *s) {   // (an action name kept for good: the component keeps the pointer it is given)
+// (an action name kept for good: the component keeps the pointer it is given. 256 names in all, and at most
+// XLREQ_PEER_N added by any one player, so one game's stream of distinct names cannot take the others' room)
+#define XLREQ_PEER_N 48
+static const char *xlreq_pool(const char *s, int peer) {
     static char pool[256][48];
-    static int used;
+    static int used, by[COOP_MAX_PLAYERS + 1];
     static PlatMutex lk = PLAT_MUTEX_INIT;
     const char *r = NULL;
+    int p = peer > 0 && peer <= COOP_MAX_PLAYERS ? peer : 0;
     plat_mutex_lock(&lk);
     for (int i = 0; i < used && !r; i++) if (!strcmp(pool[i], s)) r = pool[i];
-    if (!r && used < 256) { snprintf(pool[used], sizeof pool[used], "%s", s); r = pool[used++]; }
+    if (!r && used < 256 && by[p] < XLREQ_PEER_N) { snprintf(pool[used], sizeof pool[used], "%s", s); r = pool[used++], by[p]++; }
     plat_mutex_unlock(&lk);
     return r;
 }
@@ -1536,7 +1547,10 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
     if (!xlreq_on()) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
-    if (xr_copy[cell].actor != actor) memset(&xr_copy[cell], 0, sizeof xr_copy[cell]), xr_copy[cell].actor = actor;
+    if (xr_copy[cell].actor != actor || xr_copy[cell].gen != en_tab[i].gen || !enid_eq(xr_copy[cell].id, en_tab[i].id) || xr_copy[cell].epoch != en_tab[i].epoch) {
+        memset(&xr_copy[cell], 0, sizeof xr_copy[cell]);   // (another enemy, or a hand-over: its words start again)
+        xr_copy[cell].actor = actor, xr_copy[cell].gen = en_tab[i].gen, xr_copy[cell].id = en_tab[i].id, xr_copy[cell].epoch = en_tab[i].epoch;
+    }
     uint32_t fr = coop_sess_frame_no();
     if (fr - xr_copy[cell].look < 6) return;   // (its owner's latest words, every 6 frames, as the Act slot's)
     xr_copy[cell].look = fr;
@@ -1552,11 +1566,23 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
         xr_copy[cell].serial[j] = q.serial;
         q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
         int k = first + j;
+        if (!xr_copy[cell].seen[j]) {   // (its first word: asked only when fresh, XLREQ_FRESH)
+            xr_copy[cell].seen[j] = 1;
+            uint64_t af = age / 16666667ull;
+            if (q.frame < 0 || (uint64_t)q.frame + af > XLREQ_FRESH) {
+                uint32_t kb = atomic_fetch_add_explicit(&n_xr_base, 1, memory_order_relaxed);
+                char nm[48];
+                if (kb < 20 || xlreq_say(1, actor))
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's request slot %d %s holds %s since its frame %d (%llu frames ago here): taken as it stands, not asked (%u so taken)",
+                           coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, q.slot, q.action, q.frame, (unsigned long long)af, kb + 1);
+                continue;
+            }
+        }
         char mine[24];
         uint64_t t = coop_rd_ptr(comp + 0x68), sp = t ? coop_rd_ptr(t + 8ull * (uint32_t)k) : 0;
         if (q.k != k || !xlreq_text(sp, mine, sizeof mine) || strcmp(mine, q.slot)) { atomic_fetch_add_explicit(&n_xr_slotdiff, 1, memory_order_relaxed); continue; }   // (another slot here: not given)
         if (!q.action[0]) { atomic_fetch_add_explicit(&n_xr_empty, 1, memory_order_relaxed); continue; }
-        const char *an = xlreq_pool(q.action);
+        const char *an = xlreq_pool(q.action, owner);
         if (!an) { atomic_fetch_add_explicit(&n_xr_full, 1, memory_order_relaxed); continue; }
         _Alignas(16) uint64_t pair[2] = {sp, (uint64_t)(uintptr_t)an};   // (the slot's own name, as the setter compares it first)
         __uint128_t v[2];
