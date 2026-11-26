@@ -2295,6 +2295,7 @@ TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
+TAKE_BACK_MOVING = 0.02   # m a frame: the view's median step over the 10 frames before, under which it stood and has no motion to step back from
 
 
 OWN_CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+ \(run here\): AS_update runs \d+ \(of (\d+) calc entries, (\d+) of the runs ours, '
@@ -2404,7 +2405,11 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
                 mn = math.sqrt(sum(x * x for x in mv))
                 med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
-                if mn > 1e-3:
+                # (a step is "back" only against a view that was moving: TAKE_BACK_MOVING a frame, the median of its 10
+                # before. build/beh-night-golem-arm-bomb: game A's world stood as it gave B a Golem's arm in its flight,
+                # its view still but for one 0.26 m nudge, and its copy's first frames following B's flight, 3.07 m along
+                # it, read as 1.15 m back against that nudge)
+                if mn > 1e-3 and med > TAKE_BACK_MOVING:
                     back = max(back, -sum(st[x] * mv[x] for x in range(3)) / mn)
                 if med > 0.05 and math.sqrt(sum(x * x for x in st)) < 0.2 * med:
                     held += 1
