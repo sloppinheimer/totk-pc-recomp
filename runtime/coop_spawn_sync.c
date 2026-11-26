@@ -1025,7 +1025,50 @@ static int horse_create(Cpu *c, const char *name, const float pos[3], const floa
     }
     return r;
 }
+// An animal's copy that stands where its SPAWN put it, far from its owner, asked again by the enemy sync (remake_pass):
+// deleted, so the re-make below makes it at its owner's place. The maker's SPAWN carries the place the game first made
+// the animal at, and an insect's spawner then puts it elsewhere: Insect_H dbe9491d was "made here at -151.7 128.6
+// 473.0" in game B and first listed by B at 51.6 134.1 537.0, 210 m on (build/night-moves/Bokoblin), 22 of the 171
+// listed insects the move tour records' games made 20 m or more from their SPAWN's place. The copy, made at that place
+// and run by no AI, stays there; beyond its kind's ActorInfo CalcRadius (45 m for an Insect_H) of this game's Link the
+// game never updates it, so the enemy sync never binds it ("lives on in player 2's game and has no actor here"), and
+// each re-make found the key's actor alive and made nothing: the owner's insect missing here 37 s while it stood 41 to
+// 49 m from this Link (8 such misses in those records, 27 to 43 m from the Link, 3 to 48 s). far_sweep keeps it, being
+// under coop_far_m. Only an animal's (a part, an arm or a child is its parent's), only a ready one (state 2 to 6; one
+// being made counts as before), and only REMAKE_STALE_M or more from its owner's place (one nearer is where its owner
+// is and wakes as this Link nears it). Its key, its made[] slot and its far_sweep entry are let go of with it.
+// TOTK_COOP_SPAWN_REMAKE_STALE=0: as before.
+#define REMAKE_STALE_M 20.f
+static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos[3]) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_SPAWN_REMAKE_STALE"); on = !(v && *v == '0'); }
+    if (!on || strncmp(name, "Animal_", 7)) return;
+    for (int i = 0; i < KEYED_N; i++) {
+        uint64_t a = atomic_load(&keyed[i].actor);
+        int32_t st = 0;
+        float q[3];
+        if (!a || atomic_load(&keyed[i].key) != key || keyed_of(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
+            !coop_rd(a + COOP_ACTOR_POS, q, 12))
+            continue;
+        float d = dist3(q, pos);
+        if (!(d >= REMAKE_STALE_M)) continue;
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        for (int j = 0; j < KEYED_N; j++)
+            if (atomic_load(&keyed[j].actor) == a) atomic_store(&keyed[j].actor, 0);
+        for (int k = 0; k < 32; k++)
+            if (made[k].state && made[k].key == key && made[k].actor == a) made_clear(c, k);
+        for (int k = 0; k < 64; k++)
+            if (made_held[k].actor == a) made_held[k].actor = 0;
+        static _Atomic uint32_t n_stale;
+        uint32_t n = atomic_fetch_add(&n_stale, 1) + 1;
+        if (n <= 40 || !(n % 200))
+            rt_log("coop: spawn sync: %s %08x: its copy here stood %.0f m from its owner's place, where its SPAWN put it: deleted, made again there (%u so far)",
+                   name, key, d, n);
+        return;
+    }
+}
 static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3], const float rot[9], int from, const char *why, int remake) {
+    if (remake) remake_stale(c, key, name, pos);   // (an animal's copy left where its SPAWN put it: below)
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
     // until its next try 10 s later, research R36 3.)
