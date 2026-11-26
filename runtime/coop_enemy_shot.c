@@ -58,6 +58,7 @@ typedef struct {
     uint8_t fruit;                // a prepare: its owner's equipment user woke the arrow's fruit with it (en_eu_prep_hook)
     uint8_t res_asked;            // copy: its Shooter's slot was grown for it to its owner's count (slot_grow)
     uint8_t want;                 // the owner's slot of the record: its records in use (+0x34) after the call, 0 not stated
+    uint8_t lie_tries;            // copy: frames its prepare waited for its record's lying projectile to sleep (lie_sleep)
     uint64_t taken_ns;            // copy: when it was taken from the owner
     float va[3], vb[3];
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
@@ -1553,7 +1554,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0;
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->lie_tries = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -1586,6 +1587,58 @@ static int block_here(const Shot *h, uint8_t *q, int *co_out) {
     *co_out = co;
     return texts_foreign(q, here, co);
 }
+// ---- A copy's projectile left lying (survey's beh-live-bow Bokoblin, 2026-11-26) ---------------------------------------
+// The game's prepare (main+0x1bf9af8) wakes its record's projectile at the hand only when that actor is asleep (state 3
+// or 6: main+0x2ae6b74, then main+0x2ba758(actor, pose, 5)); an awake one is left where it is and the record is marked
+// prepared all the same (answer 1) [read]. A shot's flight can end differently in the two games: an arrow that strikes a
+// Link sleeps at once in that Link's game and flies on past its stand-in in the other, to lie in the ground awake. When
+// the owner prepares that record again, its own projectile is asleep and wakes in the hand, while the copy's still lies:
+// in that run game A ran the Bokoblin, shot record 669e0164/6 at 137779.5 (B's Link was struck in B, its arrow asleep
+// there), gave the Bokoblin to B at 788.6, and at B's prepare of /6 (801.3) A's copy prepared an arrow 40.1 m off ("bone
+// follow ... bone index -1"), which A's replayed shoot at 804.0 launched from where it lay ("shot-aim ... its start 39.69
+// m from its owner's"). So before the copy's prepare, a record's projectile that is awake, not prepared (+0xdf not 1), no
+// enemy's part (those the relation keys have their own sleep and wake: coop_enemy_copy.c part_sleep_follow) and more
+// than LIE_M from its shooter (one in hand is 1.5 m from its root) is put to sleep for the reason the prepare wakes, 5
+// (main+0x55251c(actor, 5): a request, made at the actor's next steps), and the prepare waits for it to read asleep, up
+// to LIE_WAIT frames, then is made as before. The lying arrow goes from the copy's game, as its owner's went from its.
+// Counted. TOTK_COOP_EN_TEST_SKIP=J: not.
+#define LIE_M 5.0f
+#define LIE_WAIT 10
+static _Atomic uint32_t n_lie_slept, n_lie_late;
+static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wait a frame
+    uint64_t rp = rec_proj(r);
+    int32_t st = 0;
+    if (!rp || !coop_rd(rp + COOP_ACTOR_STATE, &st, 4)) return 0;
+    if (st == 3 || st == 6) {
+        if (h->lie_tries) {
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx asleep after %u frames: prepared at the hand", h->key, h->idx, (unsigned long long)rp, h->lie_tries);
+        }
+        return 0;
+    }
+    if (st < 2 || st > 5 || en_test_skip('J')) return 0;
+    uint8_t rs = 0;
+    uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
+    if (!coop_rd(r + 0xdf, &rs, 1) || rs == 1 || coop_enemy_rel_key(rp)) return 0;
+    float a[3], b[3];
+    if (!shooter || !coop_rd(rp + COOP_ACTOR_POS, a, 12) || !coop_rd(shooter + COOP_ACTOR_POS, b, 12)) return 0;
+    float d = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    if (!(d > LIE_M)) return 0;
+    if (h->lie_tries >= LIE_WAIT) {
+        uint32_t n = atomic_fetch_add(&n_lie_late, 1) + 1;
+        if (n <= 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx still awake (state %d) %u frames after its sleep was asked: prepared as it is (%u so far)", h->key, h->idx, (unsigned long long)rp, st, h->lie_tries, n);
+        return 0;
+    }
+    if (!h->lie_tries++) {
+        coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, rp, 5, 0, 0);
+        uint32_t n = atomic_fetch_add(&n_lie_slept, 1) + 1;
+        char pn[40];
+        if (n <= 40 || !(n % 200)) rt_log("coop: en: shot: the copy's %08x/%d: its record's %s %llx lies awake (state %d, record state %u) %.1f m from its shooter: put to sleep for its prepare (%u so far)", h->key, h->idx,
+                                         coop_actor_name(rp, pn, sizeof pn), (unsigned long long)rp, st, rs, d, n);
+    }
+    return 1;
+}
+
 // ---- The copy's own thread: the stated call on its own record ---------------------------------------------------------------
 void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map);
@@ -1656,6 +1709,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
+                if (h->kind == 1 && !h->sub && lie_sleep(c, of, r, h)) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc; continue; }   // (its record's projectile left lying: above)
                 char att[48] = "-";
                 int b33 = -1;
                 if (h->kind == 2 && !h->via && !h->sub) { char nm[48]; eu_ready(actor, nm, sizeof nm, &b33); fruit_noted(m, h->key, h->idx, att, sizeof att); }   // (the fruit its own EU prepare woke for this record)
