@@ -50,6 +50,7 @@ static uint32_t fnv_str(const char *s) {
     for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
     return h ? h : 1;
 }
+uint32_t en_cmd_hash(const char *s) { return fnv_str(s); }   // (an AS command's name as EnSlot.cmd hashes it: coop_enemy_fx.c copy_as_make)
 static const char *name_of(uint32_t hash) {
     for (uint32_t i = hash % NAME_N, k = 0; k < NAME_N; k++, i = (i + 1) % NAME_N) {
         uint32_t h = atomic_load_explicit(&names[i].hash, memory_order_acquire);
@@ -8192,6 +8193,19 @@ void en_copy_phase0(Cpu *c) {
             m->show_fd = f > 1 ? 1 : f;
         }
         for (int k = 0; k < sl->nslot; k++) {
+            // (a command the shown slot leaves now: its owner's last stated clock under it, from the newest state before
+            // this one that still had it. The owner states an enemy near a Link every frame, so that is its clock in its
+            // owner's last frame of the command, which the shown clock, the newest state's run on by its rate, can fall
+            // short of by a fraction: copy_as_make, "A command's last frames")
+            if (k < 4 && m->show_on && m->show_slot[k].cmd && sl->sl[k].cmd != m->show_slot[k].cmd) {
+                const EnState *pv = NULL;
+                for (uint32_t j = 0; j < cnt && !pv; j++) {
+                    const EnState *s = &e->st[(e->snap_w - 1 - j) % EN_SNAP_N];
+                    if (s->s.ns < sl->s.ns && k < s->nslot && s->sl[k].cmd == m->show_slot[k].cmd && s->sl[k].cur < EN_CTRL_N) pv = s;
+                }
+                m->show_endcmd[k] = m->show_slot[k].cmd, m->show_endfr[k] = coop_sess_frame_no();
+                m->show_endc[k] = pv ? pv->sl[k].c[pv->sl[k].cur].clock : -1.f;
+            }
             m->show_slot[k] = sl->sl[k];
             m->show_ndc[k] = sl->sl[k].cur < EN_CTRL_N ? sl->sl[k].c[sl->sl[k].cur].clock : 0;   // (the clock its nodes were read with, before it is moved on to T)
             // each controller's clock at T: the stated one plus the rate times the time since (30ths of a second)

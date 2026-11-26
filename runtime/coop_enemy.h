@@ -160,6 +160,10 @@ typedef struct {
     _Atomic uint16_t dp_word;   // (run here) its AI's draws and put-aways, as EnState.dp (a copy's: its replay's, for a later take-over)
     _Atomic uint16_t dp_here;   // every draw and put-away made in this game, whoever made it, in the same bits
     uint8_t show_lift;   // its owner's Liftable state, as EnState.lift, checked where taken (0x80 | 0 to 15), else 0 (PLAN.md step 6.2)
+    // (a copy, slots 0 to 3, written under seq with show_slot) the command its shown slot last left, its owner's last
+    // stated clock under it and the frame (coop_sess_frame_no) the shown slot left it: coop_enemy_fx.c copy_as_make
+    // gives that command's XLink AS record its owner's last frames before it names the next ("A command's last frames")
+    uint32_t show_endcmd[4], show_endfr[4]; float show_endc[4];
     int8_t show_sidx;                 // its owner's running action-sequence index under its brain verb, as EnState.sidx (-1 none)
     uint8_t ho_arm, ho_on;            // (this game ran it and another game took it) its last own place to be eased from, and the ease under way (coop_enemy_copy.c, "The old owner's ease")
     uint32_t ho_frame; float ho_dp[3], ho_dq[4];   // the ease's first frame, and the offset of its last own place and turn from the stream's first
