@@ -2256,7 +2256,12 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         char wh[64];
         snprintf(wh, sizeof wh, "own pick seq %d of brain verb %d", w[k].ix, w[k].bv);
         if (w[k].rec) {
-            int sts = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, w[k].rec, 0, 0, 0) & 0xff);
+            // (the status getter main+0x1a2f168 reads [[[rec+0x18]+0x20]] with no test: an ended record whose graph is
+            // already gone held a 0 there, and the call read address 0 and stopped game B in build/beh-b1-one-hand-chase
+            // (host totk+0x65df077, f_7001a2f168 +0x47, the camp's Bokoblin_Dark at its take-over). The chain is read
+            // here first and the call made only when every link is there; else the status is said as -1)
+            uint64_t g18 = coop_rd_ptr(w[k].rec + 0x18), g20 = g18 ? coop_rd_ptr(g18 + 0x20) : 0, g0 = g20 ? coop_rd_ptr(g20) : 0;
+            int sts = g0 ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, w[k].rec, 0, 0, 0) & 0xff) : -1;
             rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %d ended after %.2f s (its graph's status %d), then %s seq %d", t, nm, (unsigned long long)actor, w[k].ix, w[k].bv, ran, sts,
                    cur ? "record" : "no record", ix);
             beh_window_end(w[k].rec_n, wh, ran, 0.5), w[k].rec_n = 0;
