@@ -25,7 +25,7 @@ on its copy in the other game (coop_enemy_shot.c), judged shot by shot.
   over NJ_KEY of one game's of one record, the record is NOT JUDGED: a judge that skips what it cannot see must not
   pass it.
 
-Usage: shot_replay.py <A totk.log> <B totk.log>. Prints the shot replay lines; exits 1 with a "  FAIL" line when a shot
+Usage: shot_replay.py <A totk.log> <B totk.log> [--each: a line per stated prepare and shoot with its verdict and why]. Prints the shot replay lines; exits 1 with a "  FAIL" line when a shot
 within reach was not made, 2 with a "  NOT JUDGED" line when no shot within reach was judged or too many shoots were
 left not judged, 0 otherwise.
 """
@@ -234,6 +234,12 @@ def main():
     fail, judged, old = False, 0, 0
     shoots_n = shoots_nj = 0
     nj_key = {}
+    every = '--each' in sys.argv
+
+    def each(own, s, verdict, why=''):   # (--each: one line per stated prepare and shoot, in time order)
+        if every and s['kind'] != 'sleeps':
+            print(f"    {own} {s['name']} {s['id'][-8:]} {s['kind'][:-1]} {s['key']}/{s['idx']} no {s['no']} at {s['t']:.2f} (owner answered "
+                  f"{'-' if s.get('ans') is None else s['ans']}): {verdict}" + (f': {why}' if why else ''))
     for own, cp in (('A', 'B'), ('B', 'A')):
         said, _, o, fields = data[own]
         made = data[cp][1]
@@ -245,15 +251,18 @@ def main():
             for s in sorted((s for s in said if s['kind'] == kind), key=lambda s: s['t']):
                 if s['name'].startswith('Enemy_Dragon_'):
                     dragon += 1
+                    each(own, s, 'not judged', "a dragon's")
                     continue
                 if kind != 'sleeps' and s['key'] in fields:
                     nf += 1
+                    each(own, s, 'not judged', 'a field: each game makes its own')
                     continue
                 k = link_near(links[cp], s['t'], 1.5)
                 if k is None:
                     unknown += 1
                 elif ((s['x'] - k[1]) ** 2 + (s['z'] - k[2]) ** 2) ** 0.5 > MISS_NEAR:
                     far += 1
+                    each(own, s, 'not judged', f"the enemy beyond {MISS_NEAR:.0f} m of {cp}'s Link")
                     continue
                 n += 1
                 hi = 2.0 if kind == 'sleeps' else 5.0
@@ -267,8 +276,10 @@ def main():
                         # B's Bokoblin prepare no 20 stated 9 ms after A's last line)
                         n -= 1
                         ended += 1
+                        each(own, s, 'not judged', f"stated within a second of the end of {cp}'s record")
                         continue
                     unmade += 1
+                    each(own, s, 'UNMADE', f"no copy's line in {cp}")
                     continue
                 used.add(fit[0])
                 if made[fit[0]].get('stood'):
@@ -277,8 +288,10 @@ def main():
                     # as a shot out of reach is)
                     n -= 1
                     stood += 1
+                    each(own, s, 'not judged', f"due while {cp}'s world stood, dropped there")
                     continue
                 if made[fit[0]]['ok']:
+                    each(own, s, 'made', "the copy's call answered 1")
                     continue
                 # (a copy's call that answered 0 made nothing, but for a shoot whose owner's answered 0 too: a Lizalfos's
                 # water spit 65dd3315 and a Moblin's shockwave be25741f answer 0 to their SHOOT in the owner's game, so
@@ -289,11 +302,13 @@ def main():
                 if kind != 'shoots' or s['ans'] == 1:
                     answered0 += 1
                     unmade += 1
+                    each(own, s, 'UNMADE', "the copy's call answered 0, its owner's 1 (a refusal)")
                     continue
                 if s['ans'] is None:
                     v, why = None, "its owner's answer not known (an older record, past its game's first 16 answer lines)"
                 else:
                     v, why = flew(samples, taken, own, cp, s, made[fit[0]])
+                each(own, s, 'not judged' if v is None else 'made' if v else 'UNMADE', ("both calls answered 0; " + why) if why else "both calls answered 0; its projectile seen flying as its owner's")
                 if v is None:
                     nj[why] = nj.get(why, 0) + 1
                     nj_key[(own, s['key'])] = nj_key.get((own, s['key']), 0) + 1
