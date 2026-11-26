@@ -6832,6 +6832,21 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t x[31], sp = c->sp, pc = c->pc, body = main_body(actor);
     memcpy(x, c->x, sizeof x);
     if (!off) {   // it thinks again (S 4.8): the interrupt graph gets back what the writes took, the body moves again
+        // (a take-over's controller and contact holder before the take's own writes, and again after them below: the
+        // held-copy take-overs that fell through their floor, coop_enemy_fx.c en_fx_cc_dump. Log only, 60 take-overs of a
+        // copy this game showed (take_slots: coop_enemy.c, set at the change of owner), within 2 s of it, each take once:
+        // the take it was said for is kept by cell, so the cap counts take-overs, not passes)
+        static _Atomic int said_cc;
+        static uint64_t cc_said_take[4096];
+        int cc_cell = (int)(m - en_map) & 4095;
+        int cc_say = st == EM_OWNED && m->take_slots && m->take_ns && en_now() - m->take_ns < 2000000000ull && cc_said_take[cc_cell] != m->take_ns;
+        if (cc_say) cc_said_take[cc_cell] = m->take_ns, cc_say = atomic_fetch_add(&said_cc, 1) < 60;
+        if (cc_say) {
+            int en_fx_cc_dump(uint64_t actor, char *out, int n);   // coop_enemy_fx.c
+            char cd[400];
+            en_fx_cc_dump(actor, cd, sizeof cd);
+            rt_log("coop: en: take: %llx's contact before the take's writes: %s", (unsigned long long)actor, cd);
+        }
         uint64_t ctrl, inst = inline_inst(actor, &ctrl);
         if (inst && m->sw_saved) {
             memcpy((void *)(uintptr_t)(inst + 0x90), &m->sw_qcount, 4), memcpy((void *)(uintptr_t)(inst + 0xd8), &m->sw_bits, 2);
@@ -6947,6 +6962,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
                        (unsigned long long)actor, vb, m->show_verb, restarted ? ", its scheduler stopped and started again" : forced && tl_brain_same_was ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
+        }
+        if (cc_say) {   // (and after them: its body's type, the controller's state and place, and the brain's restart)
+            int en_fx_cc_dump(uint64_t actor, char *out, int n);   // coop_enemy_fx.c
+            char cd[400];
+            en_fx_cc_dump(actor, cd, sizeof cd);
+            rt_log("coop: en: take: %llx's contact after the take's writes: %s", (unsigned long long)actor, cd);
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
             // it unseen, and its own graphs would not know to show it.
