@@ -726,6 +726,7 @@ int input_pad_stick_percent(double pct[2]) {
 // only the game whose window has the focus takes the pad, the others stand. Pressed again, both again. Each game sees
 // the same press on the same pad, so all switch together. TOTK_PAD_FOCUS_ONLY=1 starts in the focus mode.
 static int pad_focus_only = -1, pad_focus_held, f9_was;
+int input_pad_focus_only(void) { return pad_focus_only > 0; }   // (co-op follow mode waits while it is on: coop_follow.c)
 static void pad_focus_gate(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
     if (pad_focus_only < 0) {
         const char *e = cfg_get("TOTK_PAD_FOCUS_ONLY");

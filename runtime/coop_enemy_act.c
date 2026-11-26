@@ -2185,7 +2185,8 @@ int en_appear_hook(Cpu *c) {
 // A record that ran and an AS command that played are each also said as a move tour's step ("test: moves: step N of
 // 0: ...", "<name> <actor>: step N started", "... ends: performed"), the lines check.py's step judge reads, so each is
 // judged on its copy as a tour's step is.
-// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[;...]: the first enemy of the first prefix this game runs is given each, once,
+// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[,...] (',' or ';': the scripts split settings on ';', so they send ',';
+// a second item after a ';' never reached the game): the first enemy of the first prefix this game runs is given each, once,
 // 3 s after it is first watched, by the equipment create main+0xaf100c called as the copy's equip replay calls it
 // (coop_enemy_copy.c; kind 0 weapon, 7 bow, 8 shield): a test-made enemy gets no equipment (research G8 3.1; 13 of
 // 15 spawn tours held nothing).
@@ -2273,28 +2274,40 @@ static void pics_start(int step, uint64_t id, uint64_t t0, const char *nm, const
     en_send_all(ENM_TESTSHOT, &q, sizeof q);
     rt_log("coop: test: shot: step %d of player %d (%s %016llx, %s) at t %.3f: pictures at +0.3 and +0.8 s in both games, ZL held to +1.0 s", step, me, nm, (unsigned long long)id, why, t0 / 1e9);
 }
+// (a step's start from the other game is taken only within 1 s before now to 5 s after: one older or later, a stale
+// message or a wrong clock, would hold this game's ZL long past the step)
 int en_testshot_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_TESTSHOT) return 0;
     if (m->len != (int)sizeof(MTestShot) || !pics_max()) return 1;
     MTestShot q;
     memcpy(&q, m->d, sizeof q);
     uint64_t now = en_now();
+    if (q.t0_ns + 1000000000ull < now || q.t0_ns > now + 5000000000ull) {
+        rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: dropped, its start not within 1 s before to 5 s after now", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
+        return 1;
+    }
     pics_add(q.step, q.by, q.t0_ns, now);
     rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: pictures at +0.3 and +0.8 s, ZL held to +1.0 s", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
     return 1;
 }
-static void pics_poll(void) {   // (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it)
+// (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it. So a picture in the
+// game that was told of the step waits for a calc of a watched enemy there, a copy's too, which comes each frame while
+// one is near; with none, it is taken late, and its line says how late)
+static void pics_poll(void) {
     if (!pics_max()) return;
     uint64_t now = en_now();
     for (int k = 0; k < PIC_N; k++) {
         int r = 3;
         if (atomic_load_explicit(&pic[k].st, memory_order_acquire) != 3 || now < pic[k].due_ns) continue;
         if (!atomic_compare_exchange_strong(&pic[k].st, &r, 2)) continue;
-        void rt_mark_shot(const char *path);   // boot.c
+        int rt_mark_shot(const char *path);   // boot.c
         const char *dir = cfg_get("TOTK_SHOTS_DIR");
         char path[512];
         snprintf(path, sizeof path, "%s/step%03d-by%d-in%d-%02d.png", dir && dir[0] ? dir : ".", pic[k].step, pic[k].by, coop_net_id(), pic[k].plus);
-        rt_mark_shot(path);
+        if (!rt_mark_shot(path)) {   // (another picture still waits for its frame: this one is kept and asked again next calc)
+            atomic_store(&pic[k].st, 3);
+            break;
+        }
         rt_log("coop: test: shot: step %d of player %d, +0.%d s: %s, asked %.0f ms after its time, ZL %s", pic[k].step, pic[k].by, pic[k].plus, path, (now - pic[k].due_ns) / 1e6, coop_test_zl() ? "held" : "not held");
         atomic_store(&pic[k].st, 0);
         break;   // (one a pass: rt_mark_shot keeps one at a time)
@@ -2361,6 +2374,7 @@ void en_test_death_seen(Cpu *c) {
     rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
            nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
+int coop_test_name_match(const char *nm, const char *pat, size_t n);   // coop_enemy_copy.c
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2378,7 +2392,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (const char *p = pfx; *p && !hit; ) {
         const char *e = strchr(p, '|');
         size_t l = e ? (size_t)(e - p) : strlen(p);
-        hit = l && !strncmp(nm, p, l);
+        hit = coop_test_name_match(nm, p, l);   // (a prefix, or an exact name ending in '$': coop_enemy_copy.c)
         p = e ? e + 1 : p + l;
     }
     if (!hit) return;
@@ -2386,7 +2400,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, vb1_ns, own_ns; int ix, bv, verb, verb1, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
@@ -2399,7 +2413,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].verb1 = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
@@ -2550,12 +2564,12 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // first proof's create came the frame game A took the Moriblin back from B, and A crashed in main+0x41bb20 on it
         // that frame, build/beh-p1-spear. Either game may give it, the one that runs it then; the slot's fill comes over
         // to the other by the equipment sync)
-        if (eqs[0] && !w[k].given && !strncmp(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
+        if (eqs[0] && !w[k].given && coop_test_name_match(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
             atomic_compare_exchange_strong(&given, &z, 1)) {
             w[k].given = 1;
             char lst[256];
             snprintf(lst, sizeof lst, "%s", eqs);
-            for (char *it = strtok(lst, ";"); it; it = strtok(NULL, ";")) {
+            for (char *it = strtok(lst, ";,"); it; it = strtok(NULL, ";,")) {
                 int kind = atoi(it);
                 const char *an = strchr(it, ':');
                 if (!an) continue;
@@ -2601,7 +2615,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         w[k].rec = cur, w[k].ix = ix, w[k].rec_ns = now;
         {   // (the first prefix's enemy: the one the puts are made by)
             const char *bar = strchr(pfx, '|');
-            if (!strncmp(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
+            if (coop_test_name_match(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
         }
     }
     {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,
@@ -2673,19 +2687,24 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
     }
-    {   // (slot 0's verb while its action is started: which move of the picked container plays, and how long)
-        uint64_t sl = coop_rd_ptr(bsa + 0x1f0);
+    // (slot 0's verb while its action is started: which move of the picked container plays, and how long; and slot 1's,
+    // the sub-action slot a Lynel's bow plays on (Lynel.sub.action.root: BasicAttack 129, RangedAttack 138,
+    // RangedLargeAttack 139, DrawnBow 205 in its move list), which no row could see, build/beh-lynel-one-hand2)
+    for (int s = 0; s < 2; s++) {
+        int *cur = s ? &w[k].verb1 : &w[k].verb;
+        uint64_t *since = s ? &w[k].vb1_ns : &w[k].vb_ns;
+        uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * (uint64_t)s);
         uint32_t v = 0, f = 0;
         int vb = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && (f & 1) ? (int)v : -1;
-        if (vb != w[k].verb) {
-            if (w[k].verb >= 0)
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d ran %.2f s", t, nm, (unsigned long long)actor, w[k].verb, (now - w[k].vb_ns) / 1e9);
+        if (vb != *cur) {
+            if (*cur >= 0)
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d ran %.2f s", t, nm, (unsigned long long)actor, s, *cur, (now - *since) / 1e9);
             if (vb >= 0) {
                 char hs[64];
                 beh_height(actor, hs, sizeof hs);
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started%s", t, nm, (unsigned long long)actor, vb, hs);
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d started%s", t, nm, (unsigned long long)actor, s, vb, hs);
             }
-            w[k].verb = vb, w[k].vb_ns = now;
+            *cur = vb, *since = now;
         }
     }
 }

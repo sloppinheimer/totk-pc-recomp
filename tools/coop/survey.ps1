@@ -375,13 +375,28 @@ foreach ($x in $todo) {
                         ForEach-Object { , @($_ -split '\|' | ForEach-Object { $_.Trim() }) } | Where-Object { $_[0] -eq $x.f -and $_[1] -eq $Setup }) | Select-Object -First 1
                 if (-not $bh -or -not $bh[2]) { throw "SETUP: no runnable setup '$Setup' for $($x.f) in tools\coop\behaviour_setups.txt" }
                 $bhFirst = @($bh[4] -split ',')[0]
+                # (the toured enemy is named exactly, "<name>$", when the setup's first spawn is of that prefix: the puts
+                # and the watch took any name of the prefix, and "Enemy_Golem" watched a placed Enemy_Golem_Fort_A beside
+                # the setup's Talus, build/beh-night-golem-arm-throw; the partners keep their prefixes)
+                $bhSpawn0 = (($bh[2] -split '\+')[0] -split '~')[0]
+                if ($bhSpawn0 -and $bhSpawn0.StartsWith($bhFirst)) {
+                    $bhFirst = "$bhSpawn0`$"
+                    $bh[4] = (@($bhFirst) + @(@($bh[4] -split ',') | Select-Object -Skip 1)) -join ','
+                }
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                 # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
                 $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"
-                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave)
+                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3] -replace ';', ',')" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave; ',' between items, as run_pair.ps1 splits the settings on ';')
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
-                "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put 2/6/15/30 m from the $bhFirst in turn"
+                # (a tenth field "reach:<m>/<m>/...": the reaches the Links are put at in turn, for an enemy whose body
+                # is wider than 2 m: at 2 m A's Link landed on a Lynel's back and rode it, build/beh-night-lynel-zonai-stone.
+                # B takes the list a half turn on, as it does the 2/6/15/30 default)
+                $bhReachA = '2/6/15/30'
+                if ($bh.Count -ge 10 -and $bh[9] -match '^reach:([\d.]+(/[\d.]+)+)$') { $bhReachA = $Matches[1] }
+                $rl = @($bhReachA -split '/'); $rh = [int][Math]::Floor($rl.Count / 2)
+                $bhReachB = (@($rl[$rh..($rl.Count - 1)]) + @($rl[0..($rh - 1)])) -join '/'
+                "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put $bhReachA m from the $bhFirst in turn"
                 # (an eleventh field "stand:<E>:<S_A>:<S_B>" (x,y,z each): a height cell, research enemy R76 point 1. The
                 # enemy is made at E, not on the arena, and each Link stands on its S and is put back there every 3 s
                 # (TOTK_COOP_TEST_STAND, coop_notices.c strike_test), h being S's height over E. The points are recorded
@@ -391,6 +406,17 @@ foreach ($x in $todo) {
                     $spawnAt = $Matches[1]; $spawnA = $Matches[2]; $spawnB = $Matches[3]; $bhStand = $true
                     $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                     "  stand: the $bhFirst made at $spawnAt; A's Link on $spawnA, B's on $spawnB (h $([Math]::Round([double]($spawnA -split ',')[1] - [double]($spawnAt -split ',')[1], 1)) m)"
+                }
+                # (or "far:<lo>:<hi>": the Links stand <lo> to <hi> m across from the arena's spawn, on recorded floors
+                # within 3 m of its height (tools\coop\arena_spots.py --far), so the enemy first sees them that far off: a
+                # Lynel draws its bow only when its first target is over 35 m away (ToArms [2] LynelFarDrawnBow), and on the
+                # arena's 13 to 16 m stands it drew its weapon, build/beh-lynel-one-hand2. Its reach list keeps the puts
+                # outside that too)
+                elseif ($bh.Count -ge 11 -and $bh[10] -match '^far:([\d.]+):([\d.]+)$') {
+                    $fl2 = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'arena_spots.py') --far $spawnAt $Matches[1] $Matches[2] 2>&1 | ForEach-Object { "$_" })
+                    if ($LASTEXITCODE -ne 0 -or ($fl2[-1] -split ' ').Count -ne 2) { throw "SETUP: far stands: $($fl2 -join ' / ')" }
+                    $spawnA, $spawnB = $fl2[-1] -split ' '
+                    "  far: the $bhFirst made at $spawnAt; A's Link on $spawnA, B's on $spawnB, $($Matches[1]) to $($Matches[2]) m across"
                 }
             }
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
@@ -449,6 +475,21 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
+        # (the tours' puts take their enemy at any height, so each lands on a floor a Link stood still on near the place,
+        # 0.3 m over it, or is not made: TOTK_COOP_TEST_STRIKE_FLOORS, coop_notices.c strike_test. Put 2.5 m over the
+        # higher of the Link and the enemy, one could land in the air past a ledge toward an enemy on it, or inside a big
+        # enemy's body, the lead's review of 2026-11-26. The floors within 80 m of the place's spots or the arena)
+        $flSet = ''
+        if ($Moves -or $bh) {
+            $flPts = @(if ($Spawn -and $spawnAt) { $spawnAt, $spawnA, $spawnB } else { $(if ($PutA) { $PutA } else { $x.a }), $(if ($PutB) { $PutB } else { $x.b }) }) | Where-Object { $_ }
+            if ($flPts) {
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $flFile = Join-Path (Join-Path $root $rel) 'floors.txt'
+                $flSay = & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'floors_near.py') ($flPts -join ';') 80 $flFile 2>&1
+                "  strike floors: $flSay"
+                if (Test-Path $flFile) { $flSet = ";TOTK_COOP_TEST_STRIKE_FLOORS=$flFile" }
+            }
+        }
         if ($Moves) {   # (-Moves: the tour, no swings; -Kill its kill)
             # (each Link put 6 then 15 m from the toured enemy every 4 s, B's 2 s after A's, searched 200 m at any height:
             # with the Links left at the place a wandering enemy left both behind, the Hinox past 40 m of both in moves-r6,
@@ -456,8 +497,8 @@ foreach ($x in $todo) {
             # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
             # (a Link is put back only once it stands over 30 m from the enemy, coop_notices.c TOTK_COOP_TEST_STRIKE_FAR:
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
-            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
-            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
+            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
+            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
             $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
             $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
         }
@@ -466,9 +507,9 @@ foreach ($x in $todo) {
             # 2.5 m height rule A's Link at the Moblin camp was put 4 times, refused twice under the Moblin on its slope,
             # then never found it again, 72 m off at the median through build/beh-p4b2-unarmed-bokoblin; net's reach
             # rule judges an event only while its maker is within 60 m of the copy game's Link, the lead, 2026-11-25)
-            $bhR = 200; $bhAny = ';TOTK_COOP_TEST_STRIKE_ANY_H=1'
-            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
-            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
+            $bhR = 200; $bhAny = ";TOTK_COOP_TEST_STRIKE_ANY_H=1$flSet"
+            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachA,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachB,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
             # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
             # approach or MoveAttack. Each Link is put that far from the enemy once each period, and walked forward (toward
             # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
@@ -479,9 +520,12 @@ foreach ($x in $todo) {
             # hand-over in e1b and p4 was on a paused offer, the lead, 2026-11-25)
             if ($bh.Count -ge 10 -and $bh[9] -match '^swap:([\d.]+):([\d.]+):([\d.]+)$') {
                 $sn = $Matches[1]; $sf = $Matches[2]; $sp = [int]([double]$Matches[3] * 1000)
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
-                "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
+                # (the puts on the PC clock both games share, TOTK_COOP_TEST_STRIKE_PC: on their own world clocks, about 6 s
+                # apart, A's far put and B's near one landed 6 s apart and the swap's margin seldom held,
+                # build/beh-night-bokoblin-swap-nearer; coop_notices.c strike_test)
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_STRIKE_PC=1$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_STRIKE_PC=1$(if ($bh[7]) { ";$($bh[7])" })"
+                "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s on the shared PC clock: the nearer Link changes each time"
             }
             # (a tenth field "out:<at s>:<x>,<y>,<z>:<walk s>": game B walks out of the place, no travel or load: its puts
             # are at 30 m only, till 3 s after <at>; at <at> it is put at x y z (TOTK_COOP_TEST_PUT, a short put told as
@@ -502,7 +546,7 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  out: B's Link put at $oxyz at $oat s, put 30 m from the $bhFirst at $oput s on that line, then walked back $ow s from $($oput + 0.5) s; B's pauses left out"
             }
-            elseif ($bh.Count -ge 10 -and $bh[9]) {
+            elseif ($bh.Count -ge 10 -and $bh[9] -and $bh[9] -notmatch '^reach:') {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
                 $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
@@ -702,11 +746,23 @@ foreach ($x in $todo) {
             # attack or made an effect in it, and is shown when the copy played them; the AI's 0.5 s hold alone is not)
             $visLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown' }) | Select-Object -Last 1
             $vis = if ($visLine -and $visLine -match '^Survey counts: tour visible: (\d+) moves visible on the owner, (\d+) shown') { @([int]$Matches[1], [int]$Matches[2]) } else { $null }
-            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; $(if ($vis) { "VISIBLE $($vis[0]) of startable $startable, shown on the copy $($vis[1])" } else { 'visible ? (no step judge line)' }); ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            # (steps whose enemy stood beyond 40 m of every Link in both games, check.py "out of reach": no player saw them, so
+            # the visible share is of the startable steps less those, and they are listed: build/night-moves/Giant)
+            $reachOut = if ($visLine -and $visLine -match 'out of reach: (\d+) steps \(([\d,]+)\)') { @([int]$Matches[1], $Matches[2]) } else { @(0, '') }
+            $visOf = $startable - $reachOut[0]
+            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; $(if ($vis) { "VISIBLE $($vis[0]) of startable $startable$(if ($reachOut[0]) { " less $($reachOut[0]) out of reach (steps $($reachOut[1]): its enemy beyond 40 m of every Link)" }), shown on the copy $($vis[1])" } else { 'visible ? (no step judge line)' }); ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
             elseif (-not $vis) { $tourVoid = 'no step judge line from check.py: the moves a player could see are not counted' }
-            elseif ($vis[0] / $startable -lt 0.8) { $tourVoid = "visible $($vis[0]) of startable $startable, under 80 % (the rest held by the AI with nothing to see)" }
+            # (but a tour that lost its enemy for more than a quarter of its steps did not test them: void, named)
+            elseif ($reachOut[0] -gt $startable / 4) { $tourVoid = "out of reach $($reachOut[0]) of startable $startable (steps $($reachOut[1])): its enemy beyond 40 m of every Link, no leash put on a recorded floor near it" }
+            elseif ($visOf -le 0 -or $vis[0] / $visOf -lt 0.8) {
+                # (a Link fell: the checker judged the record only up to 3 s before the fall, step6_run.ps1, and the steps
+                # after it read "no copy", not held with nothing to see: build/night-moves/Horablin, 11 of 29, 27 judged whole)
+                $fellCut = @($out | Where-Object { $_ -match 'a Link fell .*: the checker judges the record up to' }) | Select-Object -First 1
+                $tourVoid = if ($fellCut) { "visible $($vis[0]) of $visOf, under 80 %, judged only before a fall ($($fellCut.Trim()))" }
+                            else { "visible $($vis[0]) of $visOf (startable $startable$(if ($reachOut[0]) { " less $($reachOut[0]) out of reach" })), under 80 % (the rest held by the AI with nothing to see)" }
+            }
             if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }
         }
     }

@@ -282,13 +282,18 @@ static void series_shot(const tex_t *t, uint64_t n) {
     shot_scaled(t, path, full ? 0 : 480, full ? 0 : 270, cx, cy, cw, ch);
 }
 
-// The tester's mark (coop_ent_log.c): the next picture presented is saved at this path, 960x540.
+// The tester's mark (coop_ent_log.c) and a tour step's pictures (coop_enemy_act.c): the next picture presented is saved
+// at this path, 960x540. One at a time: 1 when this one is taken, 0 when one still waits for its picture (the caller
+// keeps its own to ask again). Any thread may ask: the claim (0 to 2) is taken before the path is written and the mark
+// set due (1) after, so two callers never write the path at once and the present never reads a half-written one.
 static char mark_path[PLAT_PATH_MAX];
-static int mark_due;   // (set on the game thread, read where pictures are presented)
-void rt_mark_shot(const char *path) {
-    if (__atomic_load_n(&mark_due, __ATOMIC_ACQUIRE)) return;   // (one still waits for its picture)
+static int mark_due;   // (0 free, 2 being written, 1 due; read where pictures are presented)
+int rt_mark_shot(const char *path) {
+    int z = 0;
+    if (!__atomic_compare_exchange_n(&mark_due, &z, 2, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return 0;
     snprintf(mark_path, sizeof mark_path, "%s", path);
     __atomic_store_n(&mark_due, 1, __ATOMIC_RELEASE);
+    return 1;
 }
 
 // The presented picture box-filtered to ow x oh (0: its own size) and saved as a PNG; with a crop (cw, ch not 0) only
@@ -333,7 +338,7 @@ static void shot_scaled(const tex_t *t, const char *path, uint32_t ow, uint32_t 
 void rt_frame_presented(const tex_t *t, uint64_t n) {
     const RtConfig *cfg = rt_config();
     series_shot(t, n);
-    if (__atomic_load_n(&mark_due, __ATOMIC_ACQUIRE)) shot_scaled(t, mark_path, 960, 540, 0, 0, 0, 0), __atomic_store_n(&mark_due, 0, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&mark_due, __ATOMIC_ACQUIRE) == 1) shot_scaled(t, mark_path, 960, 540, 0, 0, 0, 0), __atomic_store_n(&mark_due, 0, __ATOMIC_RELEASE);
     int64_t w = cfg->seconds ? frame_step_world_us() : -1;
     if (w < 0 || (double)w < cfg->seconds * 1e6) return;
     if (cfg->shot) save_shot(t, cfg->shot);
