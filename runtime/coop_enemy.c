@@ -171,13 +171,99 @@ uint64_t en_hash_of(uint64_t a) {
     if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0;
     return h;
 }
-// An actor's keep range: its ActorParam's DisplayRadius plus DeleteRadiusOffset, the base of the far test that deletes
-// it once every observer is beyond it (coop_enemy.c take_far, "A taker beyond the enemy's keep range"); -1 not read.
+// An actor's keep range: the radius of the far test main+0x265928 (the actor's virtual +0x2b0, its answer turned into
+// delete reason 3), which deletes it once every observer is beyond it (take_far, "A taker beyond the enemy's keep
+// range"); -1 not read or not modelled, and the take then goes ahead as before. [read: main+0x265928; research
+// zonai\sync-v3\m2\p8\unload-travel README "the range test"] The test takes the actor alone, however it was made: its
+// placement record P = [actor+0x370] and R = [[P+0x18]+200], ActorInfo's radius record, for a placed enemy as for an
+// area-made animal (ActorInfo.Product.143: Bokoblin_Guard_Junior, Bokoblin_Middle and Moriblin_Middle DisplayRadius
+// 150, DeleteRadiusOffset 10, so 160 m; B took the camp Juniors 176 m off in build/beh-e1b-one-hand and its game deleted
+// them as far 2 s later). What it reads, in its order:
+//   - never far: actor+0x440 bit 21 clear (the test off); bit 29 without bit 26 and without actor+0x5ad bit 2 (kept
+//     near); [P+0xd8]+0xba bit 0; DisplayRadius or DeleteRadiusOffset below 0 or NaN. -1 here: refusing a take for an
+//     actor its game never deletes as far would leave it with an owner that does not run it.
+//   - the base DisplayRadius + DeleteRadiusOffset (R+0xac, R+0xa8), scaled by the actor's scale P+0x70..0x78 by
+//     ApplyScaleType (R+0x88: 0/1/2 times the largest axis capped at 100/10/2, 3 and others times the largest, 4 times
+//     the length, 5 plus the largest, 6 plus the length, 7 plus x + y, 8 none; [P+0x18]+0xbc bit 1 with P+0x9c bits
+//     1..3 at 0 or 1 adds the largest or the length instead);
+//   - plus P+0x10 when it is above 0 (NaN 0; a negative one is left out, which only widens the range), plus 50 m
+//     when P+0x9c bit 15 (70 for one placement hash), and at least 160 m when [P+0x18]+0xbe bit 0 and actor+0x66b
+//     bit 4;
+//   - not modelled, so -1: the placement hashes of its table (-2000, 100, 120 or 220 m), P+0x9c bit 4 (-250) and
+//     P+0x14 bit 18 (a value of the world's).
+// Observer 0 is measured at that range, the others at 40 m more; [inferred: observer 0 is the one at this game's
+// Link, as B's Link at 176 m was beyond the Juniors' 160 and they were deleted]. [inferred: the enemy classes keep this
+// test as their virtual +0x2b0; main+0x265928 is its default, called by main+0x2f48a0 and main+0x9550f0 when the slot
+// holds it.] Under KEEP_RANGE_MIN m is taken as a read gone wrong (no enemy's radius is that small), -1. Each name's
+// range, or why it is not read, is logged once (keep_range_say).
+#define KEEP_RANGE_MIN 10.f
+static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14) {
+    static uint32_t said[128];   // (each name once, with its parts or why it is not read: the proof of the read per kind)
+    static _Atomic uint32_t n_said;
+    char nm[48];
+    coop_actor_name(a, nm, sizeof nm);
+    uint32_t h = 2166136261u, n = atomic_load(&n_said);
+    for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    h |= 1;
+    for (uint32_t k = 0; k < n && k < 128; k++) if (said[k] == h) return;
+    if (n >= 128) return;
+    said[n] = h, atomic_store(&n_said, n + 1);
+    if (why)
+        rt_log("coop: en: own: %s keep range not read: %s; its take goes ahead as before (actor+0x440 %08x, P+0x9c %04x, P+0x14 %08x)", nm, why, f440, p9c, p14);
+    else
+        rt_log("coop: en: own: %s keep range %.1f m (DisplayRadius %.1f + DeleteRadiusOffset %.1f, scale type %u, scale %.2f %.2f %.2f, P+0x10 %.1f; actor+0x440 %08x, P+0x9c %04x, P+0x14 %08x)",
+               nm, r, dr, off, ast, sc[0], sc[1], sc[2], p10, f440, p9c, p14);
+}
 static float keep_range_of(uint64_t a) {
-    uint64_t p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
-    float dr = -1, off = -1;
-    if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr > 0) || !(off >= 0) || !isfinite(dr + off)) return -1;
-    return dr + off;
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
+    uint32_t f440 = 0, p14 = 0, ibc = 0, ast = 0;
+    uint16_t p9c = 0;
+    uint8_t f5ad = 0, f66b = 0, ibe = 0, dba = 0;
+    float dr = -1, off = -1, sc[3] = {1, 1, 1}, p10 = 0, r = -1;
+    uint64_t hash = 0, d8 = 0;
+    const char *why = NULL;
+    static const uint64_t odd[] = { 0xbdc498f0b697e4fdull, 0x91d23958400ff1b9ull, 0xb3b35910830a7a39ull, 0xd96d392bfe06391full, 0xe13465e8025641b1ull,
+                                    0xeed3f3ccb08202abull, 0x084605cd93612695ull, 0x297d1f5578fa3632ull, 0x39d722343a4a5761ull, 0x38948616355060a4ull,
+                                    0x3d26c2653580ccd7ull, 0x6df24fd8024a31a9ull, 0x6e921180739f3878ull };
+    if (!a || !P || !I) return -1;   // (no actor record to name: nothing to say)
+    if (!R) why = "no ActorInfo radius record";
+    else if (!coop_rd(a + 0x440, &f440, 4) || !coop_rd(a + 0x5ad, &f5ad, 1) || !coop_rd(a + 0x66b, &f66b, 1) || !coop_rd(P + 0x14, &p14, 4)
+             || !coop_rd(P + 0x9c, &p9c, 2) || !coop_rd(P + 0x88, &hash, 8) || !coop_rd(P + 0x70, sc, 12) || !coop_rd(P + 0x10, &p10, 4)
+             || !coop_rd(I + 0xbc, &ibc, 4) || !coop_rd(I + 0xbe, &ibe, 1) || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4)
+             || !coop_rd(R + 0x88, &ast, 4))
+        why = "a word of it did not read";
+    else if (!(f440 >> 21 & 1)) why = "its far test is off (actor+0x440 bit 21 clear)";
+    else if ((f440 >> 29 & 1) && !(f440 >> 26 & 1) && !(f5ad >> 2 & 1)) why = "it is kept near (actor+0x440 bit 29)";
+    else if ((d8 = coop_rd_ptr(P + 0xd8)) && coop_rd(d8 + 0xba, &dba, 1) && (dba & 1)) why = "it is kept near ([P+0xd8]+0xba bit 0)";
+    else if (!(dr >= 0) || !(off >= 0)) why = "DisplayRadius or DeleteRadiusOffset below 0 or NaN (never far)";
+    else if (p9c >> 4 & 1) why = "P+0x9c bit 4 (the world's -250 m, not modelled)";
+    else if (p14 >> 18 & 1) why = "P+0x14 bit 18 (a value of the world's, not modelled)";
+    else {
+        for (size_t k = 0; k < sizeof odd / sizeof *odd; k++) if (hash == odd[k]) why = "its placement is in the far test's own table (not modelled)";
+    }
+    if (!why) {
+        float big = fmaxf(sc[0], fmaxf(sc[1], sc[2])), len = sqrtf(sc[0] * sc[0] + sc[1] * sc[1] + sc[2] * sc[2]);
+        int t9c = p9c >> 1 & 7;
+        r = dr + off;
+        if ((ibc >> 1 & 1) && t9c <= 1) r += t9c ? len : big;
+        else switch (ast) {
+            case 0: r *= fminf(big, 100); break;
+            case 1: r *= fminf(big, 10); break;
+            case 2: r *= fminf(big, 2); break;
+            case 4: r *= len; break;
+            case 5: r += big; break;
+            case 6: r += len; break;
+            case 7: r += sc[0] + sc[1]; break;
+            case 8: break;
+            default: r *= big; break;
+        }
+        if (isfinite(p10) && p10 > 0) r += p10;
+        if (p9c >> 15 & 1) r += hash == 0x37ecab662853c6c8ull ? 70 : 50;
+        if ((ibe & 1) && (f66b >> 4 & 1) && r < 160) r = 160;
+        if (!isfinite(r) || r < KEEP_RANGE_MIN) why = "below the floor of 10 m (a read gone wrong)";
+    }
+    keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14);
+    return why ? -1 : r;
 }
 static int take_range_on(void) {
     static int on = -1;
@@ -552,7 +638,7 @@ typedef struct { uint8_t type; uint16_t len; uint8_t d[COOP_CTR_PAYLOAD]; } OutM
 static struct {
     uint64_t inc;
     uint8_t ready, cap_bad, sync_end, burst_owed, was_loading, index_bad, state;
-    uint64_t ready_ns, paused_ns, need_all_ns, said_ns;
+    uint64_t ready_ns, paused_ns, loading_ns, need_all_ns, said_ns;   // (paused_ns, loading_ns: since when it is paused, in a load; 0 not)
     OutMsg *out; uint32_t out_r, out_w;
 } peer[COOP_MAX_PLAYERS + 1];
 static uint64_t load_end_ns;
@@ -1660,17 +1746,21 @@ static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, floa
 // build/beh-e1b-one-hand): game A's world stood and it offered its enemies to every game ("this game's world stands");
 // game B took three camp Guard Juniors 176 m from its Link, its own game deleted them as far 2 s later (reason 3, from
 // main+0x2fd080), and A took them back 9 s after: for those 9 s the enemies had no actor in B, and A's bow Bokoblin's
-// prepares had nothing to replay on. An actor's far delete comes when every observer is beyond its range, whose base is
-// its ActorParam's DisplayRadius plus DeleteRadiusOffset ([R+0xac] + [R+0xa8], R = [[[actor+0x370]+0x18]+200]: the
-// far test main+0x265928 [read: research animals/A-one-roll.md, for an area-made animal]; coop_animal.c orphans uses
-// it). [inferred: that the placed enemies' far delete uses the same range; an Insect_H, base 55 m, was deleted far at
-// 58 m by the same caller, build/beh-p4-unarmed-bokoblin]. So the game that is to take an enemy offered to it, or whose
-// owner has been paused, takes it only while its own Link is within that range of its actor here; beyond it, the enemy
-// stays with its owner (an offer refused here rests or goes to another game). And a game in range waits TAKE_NEAR_NS
-// while another running player's Link, not the owner's, is nearer and in range too, so the nearest game takes it.
-// Animals and enemies alike; an actor whose range is not read is taken as before. Counted. TOTK_COOP_EN_TAKE_RANGE=0:
-// as before. Returns 0 take, 1 not (beyond its range), 2 not yet (a nearer game first).
+// prepares had nothing to replay on. An actor's far delete comes when every observer is beyond its range (keep_range_of:
+// the far test main+0x265928, read for any actor, placed or made; [inferred: that the enemy classes keep that test, the
+// default of their virtual +0x2b0, as the 176 m delete of 160 m Juniors and an Insect_H, 55 m, deleted at 58 m by the
+// same caller (build/beh-p4-unarmed-bokoblin) fit]). So the game that is to take an enemy offered to it, or whose
+// owner has been paused or is in a load, takes it only while its own Link is within that range of its actor here;
+// beyond it, the enemy stays with its owner (an offer refused here rests or goes to another game). And a game in range
+// waits TAKE_NEAR_NS while another running player's Link, not the owner's, is nearer and in range too, so the nearest
+// game takes it. That nearer game counts only when it has an actor to take: no game knows another's actors, so a placed
+// enemy counts (its placement makes it in every game near it), and one made at run time only within REMAKE_M of that
+// game's Link (remake_pass makes it there; beyond, it may have none, and the wait would only hold the take). A placed
+// one that game lacks all the same still holds the take TAKE_NEAR_NS. Animals and enemies alike; an actor whose range
+// is not read is taken as before. Counted. TOTK_COOP_EN_TAKE_RANGE=0: as before. Returns 0 take, 1 not (beyond its
+// range), 2 not yet (a nearer game first).
 #define TAKE_NEAR_NS 750000000ull
+#define REMAKE_M 60.f   // (remake_pass)
 static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
     float p[3], range;
     if (!take_range_on() || e->cell < 0 || !hand_have_me || !en_alive(e->actor, e->gen) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !((range = keep_range_of(e->actor)) > 0)) return 0;
@@ -1697,7 +1787,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
         if (id == owner_id || id <= 0 || id > COOP_MAX_PLAYERS || !peer[id].ready || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float d = 0;
         for (int k = 0; k < 3; k++) d += (p[k] - hand_them[i][k]) * (p[k] - hand_them[i][k]);
-        if (d < dm * dm && d <= range * range) { atomic_fetch_add(&n_wait, 1); return 2; }
+        if (d < dm * dm && d <= range * range && (e->id.b != EN_RT || d <= REMAKE_M * REMAKE_M)) { atomic_fetch_add(&n_wait, 1); return 2; }
     }
     return 0;
 }
@@ -2067,8 +2157,17 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (far == 2) continue;               // (a nearer player's game in range takes it first)
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (far == 1) continue;
+        // (its owner left: taken whatever the range. Nobody else runs it, and the owner's game will not come back for it.
+        // A game beyond its keep range then deletes its actor as far in a moment; it offers the enemy to everyone ("this
+        // game's actor is gone"), a game in range takes it, and with none it rests 2 s later (gone), to be claimed by the
+        // first game in range that runs it (cell_resolve))
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
-        else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
+        else if (ps == COOP_SESS_LOADING) {   // (a loading owner comes back: beyond the keep range it stays the owner's, as a
+            // paused owner's enemy does; its game offers what it runs at the load's start, and those offers are judged by
+            // range too. The original defect of take_far: a far game took it and its own game deleted it 2 s later)
+            if (take_far(e, now, id, peer[id].loading_ns ? peer[id].loading_ns : now)) continue;
+            take(e, "its owner is in a load", now);
+        }
         else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!owner_touch(e, now) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             int due5 = p >= 5 * SEC, dueh = !due5 && p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC;
@@ -2086,8 +2185,8 @@ static void own_pass(uint64_t now, uint32_t frame) {
 // that place under the same key (coop_spawn_sync.c coop_spawn_remake); cell_resolve then finds the entry by the key
 // and binds it as the copy, and far_sweep deletes it when far, as any copy made for another game. Not asked again for
 // an entry within 10 s (a create takes up to 10 s; one the game unloads again would be asked every frame).
-// [guess: 60 m is inside a Bokoblin's own unload radius; facts/enemies.md 13.5 leaves those radii open.]
-#define REMAKE_M 60.f
+// [guess: 60 m is inside a Bokoblin's own unload radius; facts/enemies.md 13.5 leaves those radii open.] (REMAKE_M is
+// defined above take_far, which uses it too.)
 #define POOL_WAIT_NS (5 * SEC)
 static void remake_pass(uint64_t now) {
     int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from);   // coop_spawn_sync.c
@@ -2443,6 +2542,7 @@ void coop_enemy_net(void) {
             peer[id].state = (uint8_t)ps;
         }
         if (ps == COOP_SESS_PAUSED) { if (!peer[id].paused_ns) peer[id].paused_ns = now; } else peer[id].paused_ns = 0;
+        if (ps == COOP_SESS_LOADING) { if (!peer[id].loading_ns) peer[id].loading_ns = now; } else peer[id].loading_ns = 0;
         if (ps == COOP_SESS_LOADING) peer[id].was_loading = 1;
         else if (ps == COOP_SESS_RUNS && peer[id].was_loading) peer[id].was_loading = 0, peer[id].burst_owed = 1;   // it ran again after a load
         any = 1;

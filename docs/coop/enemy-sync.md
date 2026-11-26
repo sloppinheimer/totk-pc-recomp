@@ -438,14 +438,18 @@ When this game no longer runs the enemy (for half a second) or no longer has its
 within 10 s of taking it on an offer (`no_offer_until_ns`). In a load it offers everything at once. An offer to
 everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST records).
 
-A game takes an offered enemy, or one whose owner has been paused, only while its own Link is within the enemy's keep
-range of its actor there (its ActorParam's DisplayRadius plus DeleteRadiusOffset, the far test's base, `coop_enemy.c`
-keep_range_of; that placed enemies' far delete uses it is inferred), and claims a rested one only so: beyond it the
-game deletes the actor as far in a moment. Game B took three Guard Juniors 176 m off at A's menu and deleted them 2 s
-later, and they had no actor there for 9 s (build/beh-e1b-one-hand). A game in range waits 0.75 s while another
-running player's Link, not the owner's, is nearer and in range, so the nearest takes it (`take_far`; counted in its
-"not taken ... beyond its keep range" line; `TOTK_COOP_EN_TAKE_RANGE=0` off). An actor whose range is not read is
-taken as before.
+A game takes an offered enemy, or one whose owner has been paused or is in a load, only while its own Link is within
+the enemy's keep range of its actor there, and claims a rested one only so: beyond it the game deletes the actor as far
+in a moment. The range is the far test's (main+0x265928, read for any actor, placed or made): ActorInfo's
+DisplayRadius plus DeleteRadiusOffset (160 m for the Bokoblins and Moblins, 90 m for a fox), scaled by the actor's
+scale, plus the test's own additions (`coop_enemy.c` keep_range_of). An actor the test never deletes as far, a part of
+it not modelled, or a range under 10 m gives "not read", and the take goes ahead as before; each name's range is logged
+once. Game B took three Guard Juniors 176 m off at A's menu and deleted them 2 s later, and they had no actor there for
+9 s (build/beh-e1b-one-hand). A game in range waits 0.75 s while another running player's Link, not the owner's, is
+nearer and in range and has an actor there (a placed enemy, or one made at run time within 60 m of it), so the
+nearest takes it (`take_far`; counted in its "not taken ... beyond its keep range" line; `TOTK_COOP_EN_TAKE_RANGE=0`
+off). An owner that left is taken from whatever the range: nobody else runs it, and a far taker's delete rests it for
+the first game in range.
 
 Neither offer waits for a ragdoll. Only an AI node ends a full ragdoll (the Recover module calls the recovery start
 main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of PLAN.md
