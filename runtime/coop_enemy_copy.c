@@ -3459,6 +3459,17 @@ static void brain_read(uint64_t actor, uint8_t *verb, uint8_t *tgt) {
     if (bsa) coop_rd(bsa + 0x58, &v, 4);
     *verb = v < 0xff ? (uint8_t)v : 0, *tgt = brain_who(ta);
 }
+// (test, the record's "tg" block, coop_check.c) Whom the enemy's brain names: its battle target (slot 0) and its noticed
+// one (slot 6, noticed_hold's), each a player's net id as the record's "L<id>" names it, -1 no one, -2 some other actor.
+// The behaviour matrix's nearer row judges a target change by these, not by the facing the pose sync carries
+// whatever the slot holds (the lead's review of db445d9f7, 2026-11-26). 0 when it names no one in either.
+int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc) {
+    uint8_t v = 0, t = 0, n = brain_who(brain_slot_actor(brain_slot(actor, 6)));
+    brain_read(actor, &v, &t);
+    *tgt = t == 0 ? -1 : t == 0xff ? -2 : t - 1;
+    *ntc = n == 0 ? -1 : n == 0xff ? -2 : n - 1;
+    return t || n;
+}
 // An actor's link reference: the object the game's actor links point at ([ref+0x40] the actor, [ref+0x48] its id, which
 // is the u32 at actor+0x10). The actor keeps a pointer to it; found by its content, once per call.
 static uint64_t brain_ref_of(uint64_t actor) {

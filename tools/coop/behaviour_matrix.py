@@ -216,8 +216,8 @@ SUMMON_PLACE_M = 2.0   # (its two games' places, frame by frame at the same PC t
 # owner's own rule for turning to the nearer player (coop_enemy_copy.c TWO_MARGIN_M and its 3 s); the owner turned when
 # its facing came within FACE_DEG of that Link within NEAR_S of the swap and held there FACE_HOLD_S)
 NEAR_MARGIN_M, NEAR_HOLD_S, NEAR_S, FACE_DEG, FACE_HOLD_S = 4.0, 3.0, 10.0, 30.0, 1.0
-NEAR_SLOW_S = 5.0   # (a turn later than this after the swap, the sync's 3 s hold and 2 s more, is said "owner slow": a late turn
-# is no clean follow, the lead, 2026-11-26. All times here are the PC session clock both games' records share)
+NEAR_TURN_S = 3.0   # (the owner's target or noticed slot names the newly nearer player within this of the swap, or it did not
+# turn: a turn 9.8 s on is no follow, the lead, 2026-11-26. All times here are the PC session clock both records share)
 KID_BY = re.compile(r'"by":"rel:([0-9a-f]{16})"')
 KID_RK = re.compile(r'"rk":"([0-9a-f]{8})"')
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
@@ -376,6 +376,34 @@ def near_frames(run, tid):
         except OSError:
             pass
     return links, pose
+
+
+def near_targets(run, tid):
+    """[[(t, target, noticed)] for A, for B]: the enemy tid's brain's choice in each game's frames ("tg" in its "k":"f"
+    lines, coop_check.c: each a player's net id as "L<id>" names it, -1 no one, -2 another actor), a sample for every
+    frame (none written: -1, -1); [] for a game whose record has no "tg" line at all (made before that block)"""
+    key = '"r' + tid + '":['
+    out = [[], []]
+    for gi, g in enumerate('AB'):
+        any_tg, rows = False, []
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if not l.startswith('{"k":"f"'):
+                        continue
+                    t = float(re.match(r'\{"k":"f","t":([\d.]+)', l).group(1))
+                    j = l.find('"tg":{')
+                    any_tg |= j >= 0
+                    i = l.find(key, j) if j >= 0 else -1
+                    if i >= 0:
+                        a, b = l[i + len(key):l.index(']', i)].split(',')[:2]
+                        rows.append((t, int(a), int(b)))
+                    else:
+                        rows.append((t, -1, -1))
+        except OSError:
+            pass
+        out[gi] = rows if any_tg else []
+    return out
 
 
 def near_at(series, t, tol=0.2):
@@ -682,43 +710,76 @@ def main():
                         cur, since = s, None
                 elif s == cur:
                     since = None
-            done, follow, missed = [], [], []
-            for t0, who in swaps:
-                turn = None
-                for t in [x for x, _ in side if t0 <= x <= t0 + NEAR_S]:
-                    og = owner_g(t)
-                    span = [t + i * 0.25 for i in range(int(FACE_HOLD_S / 0.25) + 1)]
-                    # (facing the new one and not the old: with both Links on one side of it, facing one is facing both,
-                    # as at 149390 in build/beh-night-bokoblin-swap-nearer, where it still faced player 2 till 149395.6)
-                    if og is not None and all((lambda p, L, O: p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O))(
-                            near_at(pose[og], u), near_at(links[who], u), near_at(links[3 - who], u)) for u in span):
-                        turn = (t, og)
-                        break
-                if not turn:
-                    continue
-                done.append((t0, who, turn))
-                tt, og = turn
-                cg = 1 - og
-                ok = any((lambda p, L, O: p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O))(near_at(pose[cg], u), near_at(links[who], u), near_at(links[3 - who], u))
-                         for u in [tt - PRE_S + i * 0.05 for i in range(int((PRE_S + LAG_S) / 0.05) + 1)])
-                (follow if ok else missed).append((t0, who, tt, og))
             if not swaps:
                 n['unproven'] += 1
                 print(f"  {r['label']}: setup unproven (the nearer Link never changed by {NEAR_MARGIN_M:.0f} m or more for {NEAR_HOLD_S:.0f} s or more{'' if tid and pose[0] and pose[1] else '; no frames of the toured enemy in both games'})")
                 continue
+            # (the owner's turn is a change of its brain's choice, not a facing: the copy's facing comes from its owner's
+            # pose sync whatever its own target slot holds, and a walk or an attack's aim can face a Link too, the lead's
+            # review of db445d9f7. So: performed, each swap where the game running it names the newly nearer player in
+            # its target or noticed slot ("tg", coop_check.c) within NEAR_TURN_S of the swap, having named the other one
+            # before it; on the copy, the other game's copy names that player within the step window (PRE_S before to
+            # LAG_S after the owner's change, not before it already), and its facing comes onto that Link within the
+            # step window of its owner's facing doing so, if the owner's does within NEAR_S. All times on the PC clock)
+            tgs = near_targets(run, tid) if tid else [[], []]
+            if not (tgs[0] and tgs[1]):   # (counted with the unproven: nothing says the owner turned)
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (the record has no target lines, \"tg\" in its frames, in {' and '.join(g for g, s in zip('AB', tgs) if not s) or 'either game'}: made by an exe before them)")
+                continue
+
+            def names_at(g, t, who, tol=0.05):
+                s = near_at(tgs[g], t, tol)
+                return bool(s) and (s[1] == who or s[2] == who)
+
+            def face_on(p, L, O):
+                return p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O)
+            done, missed = [], []
+            for t0, who in swaps:
+                other = 2 if who == 1 else 1
+                turn = None
+                cands = sorted(set(round(x[0], 3) for x in tgs[0] + tgs[1] if t0 <= x[0] <= t0 + NEAR_TURN_S))
+                prev = None
+                for t in cands:
+                    og = owner_g(t)
+                    if og is None:
+                        continue
+                    if names_at(og, t, who):
+                        if prev is not None and prev[1] and not names_at(prev[0], prev[2], who):
+                            turn = (t, og)
+                        break
+                    prev = (og, names_at(og, t, other), t)
+                if not turn:
+                    continue
+                tt, og = turn
+                cg = 1 - og
+                cn = [x[0] for x in tgs[cg] if x[0] >= t0 and (x[1] == who or x[2] == who)]
+                tgt_ok = bool(cn) and tt - PRE_S <= cn[0] <= tt + LAG_S
+                ft = next((t for t in [tt + i * 0.05 for i in range(int(NEAR_S / 0.05))]
+                           if face_on(near_at(pose[og], t), near_at(links[who], t), near_at(links[other], t))), None)
+                if ft is None:
+                    face = 'its owner never faced it'
+                else:
+                    cf = next((t for t in [ft - 1.0 + i * 0.05 for i in range(int((1.0 + LAG_S + 0.5) / 0.05))]
+                               if face_on(near_at(pose[cg], t), near_at(links[who], t), near_at(links[other], t))), None)
+                    face = 'yes' if cf is not None and ft - PRE_S <= cf <= ft + LAG_S else ('already' if cf is not None and cf < ft - PRE_S else 'no')
+                done.append((t0, who, tt, og, tgt_ok, face))
+                if not tgt_ok or face in ('no', 'already'):
+                    missed.append(done[-1])
             if not done:
                 n['unproven'] += 1
-                print(f"  {r['label']}: setup unproven (the owner never turned: {len(swaps)} swaps of the nearer Link, first at {swaps[0][0]:.1f} to player {swaps[0][1]}, none faced within {FACE_DEG:.0f} degrees inside {NEAR_S:.0f} s)")
+                print(f"  {r['label']}: setup unproven (the owner never turned: {len(swaps)} swaps of the nearer Link, first at {swaps[0][0]:.1f} to player {swaps[0][1]}, its target or noticed slot never changed to that player within {NEAR_TURN_S:.0f} s)")
                 continue
             n['performed'] += 1
-            slow = [d for d in done if d[2][0] - d[0] > NEAR_SLOW_S]
-            say = (f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, faced {done[0][2][0] - done[0][0]:.1f} s later in {'AB'[done[0][2][1]]})"
-                   + (f"; owner slow in {len(slow)} of {len(done)} (over {NEAR_SLOW_S:.0f} s: {', '.join('%.1f s' % (d[2][0] - d[0]) for d in slow)})" if slow else ''))
+            say = f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, its slot changed {done[0][2] - done[0][0]:.1f} s later in {'AB'[done[0][3]]})"
             if missed:
-                print(f"  {r['label']}: performed {say}; on the copy: NO (the copy did not face the new nearer Link within {PRE_S:.1f} s before to {LAG_S:.1f} s after its owner in {len(missed)} of {len(done)}: first at {missed[0][2]:.1f}, player {missed[0][1]}, the copy in {'AB'[1 - missed[0][3]]})")
+                m0 = missed[0]
+                print(f"  {r['label']}: performed {say}; on the copy: NO ({len(missed)} of {len(done)}: first at {m0[2]:.1f}, player {m0[1]}, the copy in {'AB'[1 - m0[3]]}: "
+                      + ', '.join(x for x in ("its target or noticed slot did not name that player within %.1f s before to %.1f s after its owner's" % (PRE_S, LAG_S) if not m0[4] else '',
+                                             "its facing did not follow its owner's" if m0[5] == 'no' else "it faced that Link before its owner did" if m0[5] == 'already' else '') if x) + ')')
             else:
                 n['copy'] += 1
-                print(f"  {r['label']}: performed {say}; on the copy: yes (the copy faced it too in all {len(done)})")
+                nf = sum(1 for d in done if d[5] != 'yes')
+                print(f"  {r['label']}: performed {say}; on the copy: yes (its slot named that player in all {len(done)}, its facing followed in {len(done) - nf}{'; facing not judged in %d: its owner never faced it' % nf if nf else ''})")
             continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
         tgt_slot = int(k[3:]) if k.startswith('tgt') else -1
