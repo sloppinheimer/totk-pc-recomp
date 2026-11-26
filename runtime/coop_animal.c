@@ -138,6 +138,12 @@ void coop_an_plan(void) {
         // its owner ran on, up to 10 m off, its rider with it (build/survey-horse-mount4, 69019 to 69028; the path's
         // p95 0.20 m of build/survey-horse-mount3 the same: every third and twelfth frame at 45 to 104 m). coop_mount.c coop_mount_has_rider)
         { int coop_mount_has_rider(int i); if (coop_mount_has_rider(i)) t = 0; }
+        // (one an enemy rides goes at least every third frame: its rider, stated by the enemy sync near every frame at
+        // any distance, sits on the copy's seat in the other game. A Stal horse ridden 120 to 135 m from the other Link
+        // went once a second, its copy held a state up to 1 s old and was 8.96 m off its owner for 76 s while its Stal
+        // Bokoblin rider's copy took 50 states a second (build/night-moves/Bokoblin_D, GameRomHorseBone_AllDay 264c4195,
+        // "3/3k@120" in its owner's tiers). Not every frame: four ridden horses at every frame would pass the budget.)
+        { int coop_mount_enemy_rider(int i); if (t > 1 && coop_mount_enemy_rider(i)) t = 1; }
         int busy = keep_of(e), keep = t == 0 || busy;
         // (a near one standing idle: brain verb None 0, Wait 1, Eat 9 or Wander 18 (research animals/C's enum), no
         // target, under 0.3 m/s: every third frame, still kept. A standing clip runs on smoothly between its states,
