@@ -237,6 +237,19 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   Vo_AttackRotate in HornAttackStart (one-hand step 170, p4 B steps 132 and 157; the p4 record was written
   before copy_as_make's fix above (73fc6fe0e), and whether the one-hand record's exe had it was not checked), Fall's v_Attack_l_a, Vo_SmallDamage (before 63561153e), and the far Guard Junior's Itchy voices (one-hand
   steps 86 and 90).
+- **The Moriblin's roars in beh-e1c-shield-only** (survey's, at 655d806ad; the lead's two, 2026-11-26). Neither
+  happened in a pause, and the copy's AS_update ran.
+  - Step 16 (B): not a miss. The tour left B's window open across the hand-over at 105181.6, until B ran the
+    Moriblin again at 105220, so the judge read 38 s of B's copy-side keys as its owner's. **Fixed** (e355a4656): the
+    tour cuts a window at the change of owner, and check.py's step judge ends one at its game's first "another game's
+    now" line. The same cut moves one-hand steps 86 and 90 (the Guard Junior's Itchy voices) off the missing list.
+  - Step 32 (A): a real miss. The owner's Run (8d57e66a, a 26-frame loop, Suck_Small at its frame 9) reached clock 87.00
+    in its last frame and roared; the copy's last frame of it was 86.99, and its XLink users never passed frame 9.
+    **Fixed** (919d5c124, coop_enemy_fx.c "A command's last frames"): at a name change the old name's record is moved
+    on to its owner's last stated clock first. Not seen in a run yet.
+  - Open: at 105210.94 the copy made a Wait_Suck its owner did not, its Wait (0bd501c0) having run 0.5 past its
+    owner's last clock 2.00. Wait's AS triggers are at 4 and 25, so it is not the AS record; Skl[0]/Wait at frame 3 is
+    a guess, not read.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
