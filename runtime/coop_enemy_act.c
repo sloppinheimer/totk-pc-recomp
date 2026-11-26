@@ -2274,28 +2274,40 @@ static void pics_start(int step, uint64_t id, uint64_t t0, const char *nm, const
     en_send_all(ENM_TESTSHOT, &q, sizeof q);
     rt_log("coop: test: shot: step %d of player %d (%s %016llx, %s) at t %.3f: pictures at +0.3 and +0.8 s in both games, ZL held to +1.0 s", step, me, nm, (unsigned long long)id, why, t0 / 1e9);
 }
+// (a step's start from the other game is taken only within 1 s before now to 5 s after: one older or later, a stale
+// message or a wrong clock, would hold this game's ZL long past the step)
 int en_testshot_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_TESTSHOT) return 0;
     if (m->len != (int)sizeof(MTestShot) || !pics_max()) return 1;
     MTestShot q;
     memcpy(&q, m->d, sizeof q);
     uint64_t now = en_now();
+    if (q.t0_ns + 1000000000ull < now || q.t0_ns > now + 5000000000ull) {
+        rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: dropped, its start not within 1 s before to 5 s after now", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
+        return 1;
+    }
     pics_add(q.step, q.by, q.t0_ns, now);
     rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: pictures at +0.3 and +0.8 s, ZL held to +1.0 s", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
     return 1;
 }
-static void pics_poll(void) {   // (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it)
+// (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it. So a picture in the
+// game that was told of the step waits for a calc of a watched enemy there, a copy's too, which comes each frame while
+// one is near; with none, it is taken late, and its line says how late)
+static void pics_poll(void) {
     if (!pics_max()) return;
     uint64_t now = en_now();
     for (int k = 0; k < PIC_N; k++) {
         int r = 3;
         if (atomic_load_explicit(&pic[k].st, memory_order_acquire) != 3 || now < pic[k].due_ns) continue;
         if (!atomic_compare_exchange_strong(&pic[k].st, &r, 2)) continue;
-        void rt_mark_shot(const char *path);   // boot.c
+        int rt_mark_shot(const char *path);   // boot.c
         const char *dir = cfg_get("TOTK_SHOTS_DIR");
         char path[512];
         snprintf(path, sizeof path, "%s/step%03d-by%d-in%d-%02d.png", dir && dir[0] ? dir : ".", pic[k].step, pic[k].by, coop_net_id(), pic[k].plus);
-        rt_mark_shot(path);
+        if (!rt_mark_shot(path)) {   // (another picture still waits for its frame: this one is kept and asked again next calc)
+            atomic_store(&pic[k].st, 3);
+            break;
+        }
         rt_log("coop: test: shot: step %d of player %d, +0.%d s: %s, asked %.0f ms after its time, ZL %s", pic[k].step, pic[k].by, pic[k].plus, path, (now - pic[k].due_ns) / 1e6, coop_test_zl() ? "held" : "not held");
         atomic_store(&pic[k].st, 0);
         break;   // (one a pass: rt_mark_shot keeps one at a time)

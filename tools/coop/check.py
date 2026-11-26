@@ -5689,6 +5689,15 @@ def game_pauses(d):
     return spans
 
 
+def shot_there(d, path):
+    """whether a logged picture's file is there: at its logged path, or under the record's shots folder (a kept record
+    is copied from where the game wrote it: shots/<game folder name>/<file>)"""
+    if os.path.exists(path):
+        return True
+    f = os.path.basename(path.replace('\\', '/'))
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(d)), 'shots', os.path.basename(os.path.abspath(d)), f))
+
+
 def steps_judged(args, EA, EB, ser, names, fail):
     lines = [log_lines(d) for d in args[:2]]
     pauses = [game_pauses(d) for d in args[:2]]
@@ -5715,8 +5724,8 @@ def steps_judged(args, EA, EB, ser, names, fail):
             if m and pid[gg] is None:
                 pid[gg] = int(m.group(2))   # (said where this game starts a step's pictures: its own id)
             m = re.search(r'coop: test: shot: step (\d+) of player (\d+), \+0\.(\d) s: (\S+), asked ([\d.]+) ms after its time, ZL (held|not held)', l)
-            if m:
-                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6)))
+            if m:   # (a picture asked for is named only when its file is there: a game that closed before its next frame saved none)
+                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6), shot_there(args[gg], m.group(4))))
 
     def pic_note(g, n):
         if pid[g] is None:
@@ -5725,8 +5734,9 @@ def steps_judged(args, EA, EB, ser, names, fail):
         own, cop = pics[g].get((n, pid[g]), []), pics[o].get((n, pid[g]), [])
         if not own and not cop:
             return ''
-        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}" for _, f, z in sorted(L)) or 'none') + f" in {gm}"
-        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if len(own) == 2 and len(cop) == 2 else ' (a pair not complete)')
+        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}{'' if ok else ' (picture missing)'}" for _, f, z, ok in sorted(L)) or 'none') + f" in {gm}"
+        full = len(own) == 2 and len(cop) == 2 and all(x[3] for x in own + cop)
+        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if full else ' (a pair not complete)')
     shown_n = miss_n = unj = visible_n = vis_none = end_cut = 0
     vis_steps, shown_steps, missed_steps, reach_out = set(), set(), set(), set()
     TOUR_VIS['ran'] = True
