@@ -438,8 +438,13 @@ foreach ($x in $todo) {
         # survey_a_putdown.txt, survey_b_putdown.txt)
         if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
-            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+            # (each put searches 200 m and takes the enemy at any height, TOTK_COOP_TEST_STRIKE_ANY_H: at 60 m and the
+            # 2.5 m height rule A's Link at the Moblin camp was put 4 times, refused twice under the Moblin on its slope,
+            # then never found it again, 72 m off at the median through build/beh-p4b2-unarmed-bokoblin; net's reach
+            # rule judges an event only while its maker is within 60 m of the copy game's Link, the lead, 2026-11-25)
+            $bhR = 200; $bhAny = ';TOTK_COOP_TEST_STRIKE_ANY_H=1'
+            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
             # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
             # approach or MoveAttack. Each Link is put that far from the enemy once each period, and walked forward (toward
             # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
@@ -450,16 +455,16 @@ foreach ($x in $todo) {
             # hand-over in e1b and p4 was on a paused offer, the lead, 2026-11-25)
             if ($bh.Count -ge 10 -and $bh[9] -match '^swap:([\d.]+):([\d.]+):([\d.]+)$') {
                 $sn = $Matches[1]; $sf = $Matches[2]; $sp = [int]([double]$Matches[3] * 1000)
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
             }
             elseif ($bh.Count -ge 10 -and $bh[9]) {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
                 $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=$(38 + $wp / 2),$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=$(38 + $wp / 2),$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 foreach ($gw in @(@{ n = 'A'; from = 38.0 }, @{ n = 'B'; from = 38.0 + $wp / 2 })) {
                     $src = if ($gw.n -eq 'A') { $ScriptA } else { $ScriptB }
                     $lines = @(Get-Content (Join-Path $root $src))

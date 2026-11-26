@@ -704,7 +704,13 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         have_stand = sv && sscanf(sv, "%f,%f,%f", &stand[0], &stand[1], &stand[2]) == 3;
         if (sv) rt_log("coop: test: strike: TOTK_COOP_TEST_STAND=%s: %s", sv, have_stand ? "each put on that stand" : "not <x>,<y>,<z>: the reaches used");
     }
-    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 || have_stand ? 1e9f : 2.5f, q, &above);   // (put on its back or on a stand: any height)
+    // TOTK_COOP_TEST_STRIKE_ANY_H=1: the enemy is taken at any height, the put still 2.5 m over the higher of the two.
+    // The behaviour tour's: at the Moblin camp A's Link, put below the Moblin on its slope, was refused twice ("stands
+    // 3.3 m above it, none lower"), the Moblin walked past the search, and A was never put again: its Link 72 m off at
+    // the median, build/beh-p4b2-unarmed-bokoblin, so the copy game's Link stood past net's 60 m reach rule
+    static int anyh_read, anyh;
+    if (!anyh_read) { anyh_read = 1; const char *hv = cfg_get("TOTK_COOP_TEST_STRIKE_ANY_H"); anyh = hv && *hv == '1'; }
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 || have_stand || anyh ? 1e9f : 2.5f, q, &above);   // (put on its back or on a stand: any height)
     char nm[48];
     if (!en) {
         if (said++ < 40) {
