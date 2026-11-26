@@ -2185,7 +2185,8 @@ int en_appear_hook(Cpu *c) {
 // A record that ran and an AS command that played are each also said as a move tour's step ("test: moves: step N of
 // 0: ...", "<name> <actor>: step N started", "... ends: performed"), the lines check.py's step judge reads, so each is
 // judged on its copy as a tour's step is.
-// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[;...]: the first enemy of the first prefix this game runs is given each, once,
+// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[,...] (',' or ';': the scripts split settings on ';', so they send ',';
+// a second item after a ';' never reached the game): the first enemy of the first prefix this game runs is given each, once,
 // 3 s after it is first watched, by the equipment create main+0xaf100c called as the copy's equip replay calls it
 // (coop_enemy_copy.c; kind 0 weapon, 7 bow, 8 shield): a test-made enemy gets no equipment (research G8 3.1; 13 of
 // 15 spawn tours held nothing).
@@ -2555,7 +2556,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             w[k].given = 1;
             char lst[256];
             snprintf(lst, sizeof lst, "%s", eqs);
-            for (char *it = strtok(lst, ";"); it; it = strtok(NULL, ";")) {
+            for (char *it = strtok(lst, ";,"); it; it = strtok(NULL, ";,")) {
                 int kind = atoi(it);
                 const char *an = strchr(it, ':');
                 if (!an) continue;

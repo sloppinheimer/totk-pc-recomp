@@ -378,10 +378,17 @@ foreach ($x in $todo) {
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                 # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
                 $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"
-                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave)
+                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3] -replace ';', ',')" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave; ',' between items, as run_pair.ps1 splits the settings on ';')
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
-                "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put 2/6/15/30 m from the $bhFirst in turn"
+                # (a tenth field "reach:<m>/<m>/...": the reaches the Links are put at in turn, for an enemy whose body
+                # is wider than 2 m: at 2 m A's Link landed on a Lynel's back and rode it, build/beh-night-lynel-zonai-stone.
+                # B takes the list a half turn on, as it does the 2/6/15/30 default)
+                $bhReachA = '2/6/15/30'
+                if ($bh.Count -ge 10 -and $bh[9] -match '^reach:([\d.]+(/[\d.]+)+)$') { $bhReachA = $Matches[1] }
+                $rl = @($bhReachA -split '/'); $rh = [int][Math]::Floor($rl.Count / 2)
+                $bhReachB = (@($rl[$rh..($rl.Count - 1)]) + @($rl[0..($rh - 1)])) -join '/'
+                "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put $bhReachA m from the $bhFirst in turn"
                 # (an eleventh field "stand:<E>:<S_A>:<S_B>" (x,y,z each): a height cell, research enemy R76 point 1. The
                 # enemy is made at E, not on the arena, and each Link stands on its S and is put back there every 3 s
                 # (TOTK_COOP_TEST_STAND, coop_notices.c strike_test), h being S's height over E. The points are recorded
@@ -467,8 +474,8 @@ foreach ($x in $todo) {
             # then never found it again, 72 m off at the median through build/beh-p4b2-unarmed-bokoblin; net's reach
             # rule judges an event only while its maker is within 60 m of the copy game's Link, the lead, 2026-11-25)
             $bhR = 200; $bhAny = ';TOTK_COOP_TEST_STRIKE_ANY_H=1'
-            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
-            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
+            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachA,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachB,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
             # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
             # approach or MoveAttack. Each Link is put that far from the enemy once each period, and walked forward (toward
             # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
@@ -502,7 +509,7 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  out: B's Link put at $oxyz at $oat s, put 30 m from the $bhFirst at $oput s on that line, then walked back $ow s from $($oput + 0.5) s; B's pauses left out"
             }
-            elseif ($bh.Count -ge 10 -and $bh[9]) {
+            elseif ($bh.Count -ge 10 -and $bh[9] -and $bh[9] -notmatch '^reach:') {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
                 $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
