@@ -14,7 +14,11 @@ $families = @(
     # level and up to 3.5 m below it. The spots moved and those flagged say so above their entries; a flagged entry's
     # nostand names the game whose spot has none, a or b, and play_next.ps1 -List says so)
     @{f = 'Bokoblin'; place = 'west camp -447 132 622 (E-5): Middle p965c2117291356fd, a Dark, six Juniors; a Moblin'; a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = 'Enemy_Bokoblin_Middle'; counted = ''; seen = 'step6_run.ps1 west, passed in PLAN step 6.1'; dies = 1}
-    @{f = 'Bokoblin_Boss'; place = 'F-7 567 200 2396: Boss_Middle p918d1c899f92b6ec with four Middles and an Armor_Middle'; a = '565.6,201.3,2401.6'; b = '569.6,201.3,2405.6'; names = 'Enemy_Bokoblin_Boss_*'; counted = 'Enemy_Bokoblin_Boss_'}
+    # (the Boss place's spots moved 2026-11-26: the old ones, 565.6,201.3,2401.6 and 569.6,201.3,2405.6, stood 6.2 and 10.3 m
+    # from the Boss and 1.6 and 1.9 m over their recorded floors, and the pre-check refused the place. The new ones are
+    # floors Links stood still on in the Boss place's runs (build/survey/Bokoblin_Boss, net-sim's lan-wp), 0.3 m over
+    # them, 15 m from the Boss and 13 m or more from every enemy of the camp, 6 m apart)
+    @{f = 'Bokoblin_Boss'; place = 'F-7 567 200 2396: Boss_Middle p918d1c899f92b6ec with four Middles and an Armor_Middle'; a = '566.2,199.7,2410.6'; b = '572.2,199.7,2409.6'; names = 'Enemy_Bokoblin_Boss_*'; counted = 'Enemy_Bokoblin_Boss_'}
     @{f = 'Bokoblin_Bone'; place = 'F-2 740 285 -2395 (the Lost Woods): three Bone_Junior_AllDay (p611e5d4135541238) and a Moriblin_Bone'; a = '738.9,285.9,-2399.0'; b = '742.9,286.1,-2403.0'; names = 'Enemy_Bokoblin_Bone_*'; counted = 'Enemy_Bokoblin_Bone_'; dies = 1}
     @{f = 'Moriblin'; place = 'moblin camp -445 127 1120 (E-6): Moriblin_Middle pe2251e4b7545f750 and seven Bokoblin_Middles'; a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = 'Enemy_Moriblin_Middle'; counted = 'Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark'; seen = 'step6_run.ps1 moblin, layered (PLAN step 6.2); here at the defaults, on its replays'; reach = '2.5'}
     @{f = 'Moriblin_Bone'; place = 'F-2 208 282 -2273 (the Lost Woods): two Moriblin_Bone_Junior_AllDay (pf80db3508f00d769), three Bokoblin_Bone'; a = '206.9,282.4,-2277.2'; b = '210.9,282.2,-2281.2'; names = 'Enemy_Moriblin_Bone_*'; counted = 'Enemy_Moriblin_Bone_'; reach = '2.2'; dies = 1}

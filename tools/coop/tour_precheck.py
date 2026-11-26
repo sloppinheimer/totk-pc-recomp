@@ -268,6 +268,16 @@ def floors(main, cache):
     return out
 
 
+def rules_of(bad):
+    """A refusal's rules, named first on its line ("REFUSE [floor, clear]: ..."): the lead could not tell which rule
+    refused the Boss place from its line, 2026-11-26. The rules: place (in survey_places.ps1 with names and spots),
+    actor (the spawn tour has one to make), moves (a move or a battle sequence), reach (one of its enemies within REACH
+    of a spot), put (each Link has one), floor (each put or stand on a recorded floor within FLOOR_DY of its height),
+    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), arena (no enemy of its
+    name within REACH of the arena), boss (no boss near the arena)"""
+    return '[%s]' % ', '.join(dict.fromkeys(r for r, _ in bad))
+
+
 def floor_at(fl, put):
     """The recorded floor under a put: the still place within FLOOR_XZ m across nearest it in height, or None."""
     c = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= FLOOR_XZ]
@@ -344,11 +354,11 @@ def main():
     for f in fams:
         x = pl.get(f)
         if not x:
-            res[f] = 'REFUSE: no place of that name in survey_places.ps1'
+            res[f] = 'REFUSE [place]: no place of that name in survey_places.ps1'
             continue
         spots = [tuple(float(v) for v in s.split(',')) for s in (x['a'], x['b']) if s]
         if not (x['names'] or x['counted']) or not spots:
-            res[f] = 'REFUSE: the place has no names or no spots'
+            res[f] = 'REFUSE [place]: the place has no names or no spots'
             continue
         is_own = own(x)
         near = sorted((min(math.dist(p, s) for s in spots), n, p, h) for n, p, h, _ in banc if is_own(n))
@@ -380,35 +390,35 @@ def main():
         exact = [n for n in (x['names'] or '').split(',') if n and not n.endswith('*')]
         n = found[f][0] if f in found else (exact[0] if exact else None)
         if not n or 'Pack/Actor/%s.pack.zs' % n not in rom.files:
-            res[f] = 'REFUSE: the spawn tour has no actor to make (%s; names %s)' % (n or 'none found', x['names'])
+            res[f] = 'REFUSE [actor]: the spawn tour has no actor to make (%s; names %s)' % (n or 'none found', x['names'])
             continue
         spots = need_rec[f][1]
         rn = realm(spots)
         ar = ARENAS[rn]
         nm, ns = move_count(rom, verbs, brain, n)
         if nm + ns == 0:
-            res[f] = 'REFUSE: the move list for %s is empty (no move and no battle sequence)' % n
+            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % n
             continue
         bad = []
         for k in 'ab':
             pt = ar[k]
             fo = floor_at(fl, pt)
             if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append("the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
+                bad.append(('floor', "the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
             if math.dist(pt, ar['s']) < CLEAR:
-                bad.append("the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s'])))
+                bad.append(('clear', "the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s']))))
         # (an enemy of the tour's prefix placed within its reach of the arena would be asked the moves too)
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
-            bad.append('%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn))
+            bad.append(('arena', '%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn)))
         # (a boss-class actor near: it joins the fight from farther than an enemy walks, ARENAS says why)
         bosses = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if BOSS.match(q[0]) and math.dist(q[1], ar['s']) <= BOSS_REACH)
         if bosses:
-            bad.append('%s placed %.0f m from the %s arena (a boss: %d m or more)' % (bosses[0][1], bosses[0][0], rn, BOSS_REACH))
+            bad.append(('boss', '%s placed %.0f m from the %s arena (a boss: %d m or more)' % (bosses[0][1], bosses[0][0], rn, BOSS_REACH)))
         for bn, (k, p, fp, ln) in sorted(seen.get(('boss', rn), {}).items()):
-            bad.append('%s run %.0f m from the %s arena in %d records (%s line %d)' % (bn, math.dist(p, ar['s']), rn, k, fp, ln))
+            bad.append(('boss', '%s run %.0f m from the %s arena in %d records (%s line %d)' % (bn, math.dist(p, ar['s']), rn, k, fp, ln)))
         if bad:
-            res[f] = 'REFUSE: spawn tour of %s: %s' % (n, '; '.join(bad))
+            res[f] = 'REFUSE %s: spawn tour of %s: %s' % (rules_of(bad), n, '; '.join(t for _, t in bad))
             continue
         made[f] = (n, rn, ar)
         res[f] = 'OK: spawn tour: %s made by game A at 30 s on the %s arena (%s), both Links %.0f and %.0f m from it on recorded stands; %d moves and %d sequences for it' % (
@@ -417,13 +427,13 @@ def main():
         if f in res:
             continue
         if f not in found:
-            res[f] = 'REFUSE: none of its enemies (%s) is placed within %d m of either spot, nor seen there in any record' % (
+            res[f] = 'REFUSE [reach]: none of its enemies (%s) is placed within %d m of either spot, nor seen there in any record' % (
                 pl[f]['names'], REACH)
             continue
         n, where = found[f][:2]
         nm, ns = move_count(rom, verbs, brain, n)
         if nm + ns == 0:
-            res[f] = 'REFUSE: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
+            res[f] = 'REFUSE [moves]: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
             continue
         # (the puts: on a recorded floor, and clear of the place's own enemies)
         x = pl[f]
@@ -432,24 +442,24 @@ def main():
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]
             if not ps:   # (a place with no spot for this Link and no put given: the run would have nowhere to put it)
-                bad.append('%s: no put given and the place has no %s spot' % (k, k.lower()))
+                bad.append(('put', '%s: no put given and the place has no %s spot' % (k, k.lower())))
                 continue
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
             if not fo:
-                bad.append('%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ))
+                bad.append(('floor', '%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ)))
             elif abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append('%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5]))
+                bad.append(('floor', '%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5])))
             near_en = min((math.dist(pt, q) for q in ens), default=None)
             if near_en is not None and near_en < CLEAR:
-                bad.append('%s put %s: %.1f m from one of its enemies' % (k, ps, near_en))
+                bad.append(('clear', '%s put %s: %.1f m from one of its enemies' % (k, ps, near_en)))
         if puts.get(f, {}).get('W'):
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
             if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
-                bad.append('wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
-        res[f] = ('REFUSE: %s; %s' % (where, '; '.join(bad)) if bad
+                bad.append(('floor', 'wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
+        res[f] = ('REFUSE %s: %s; %s' % (rules_of(bad), where, '; '.join(t for _, t in bad)) if bad
                   else 'OK: %s; %d moves and %d sequences for it; both puts on recorded floors, %d m or more from its enemies' % (
                       where, nm, ns, CLEAR))
     bad = 0
