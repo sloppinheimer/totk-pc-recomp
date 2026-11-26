@@ -222,6 +222,23 @@ def seen_index(main, cache):
     return {fp: v[1] for fp, v in new.items()}
 
 
+def own_tour(fp, n):
+    r"""whether boss n, seen in record file fp (...\<family folder>\A|B\<file>), is not a boss that came to the arena on
+    its own: the arena's boss rule is for those. The King Gleeok's spawn tours of 2026-11-26 made their boss on the
+    surface arena, and their own records then made the arena refuse every later spawn tour (CaveMaster_S, the
+    Lizalfos_PopUp fallback, queue3's setups). So a record whose own toured family is a boss family (its folder's name
+    after a last '-' or space, less a _S/_D/_Dummy suffix, matching BOSS as Enemy_<family>) owns every boss name in it,
+    its parts and bullets too (Rito_Underground: Enemy_DungeonBoss_Rito_SpreadBullet); and a game's working logs folder
+    (build\v143*\logs) is the last run's copy, judged by its record, not a record of its own"""
+    parts = re.split(r'[\\/]', fp)
+    if len(parts) < 3:
+        return False
+    if parts[-2].lower() == 'logs':
+        return True
+    fam = re.sub(r'_(S|D|Dummy)$', '', re.split(r'[- ]', parts[-3])[-1])
+    return bool(fam) and bool(BOSS.match('Enemy_' + fam))
+
+
 def seen_in_records(main, wants):
     """{family: {name: [records, place, record, line]}}: the family's enemies the games ran within REACH of its spots,
     by name, each counted once a record (its first sighting's place, record and line, from seen_index). wants: {family:
@@ -233,6 +250,8 @@ def seen_in_records(main, wants):
         for n, ps in names:
             for f, (is_own, spots, reach) in wants.items():
                 if not is_own(n):
+                    continue
+                if isinstance(f, tuple) and f[0] == 'boss' and own_tour(fp, n):
                     continue
                 q = next((q for q in ps if min(math.dist(q[:3], s) for s in spots) <= reach), None)
                 if q is not None:
