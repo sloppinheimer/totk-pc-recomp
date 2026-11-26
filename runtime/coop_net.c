@@ -37,7 +37,9 @@ enum { HELLO = 1, WELCOME = 2, STATE = 3, LEAVE = 4, BYE = 5, WORLD = 6, HIT = 7
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static NetState mine;                 // lock
 static int mine_set;                  // lock
-static struct { NetState st; uint64_t at_ns; int live; char name[17]; } others[COOP_MAX_PLAYERS + 1];   // lock; by id
+// gear, gear_have: the gear part of the player's last state that carried one (state_unpack); a state without it takes
+// this one, and a player is not shown before its first (its character, "" Link, would make a Link stand-in first).
+static struct { NetState st; uint64_t at_ns; int live; char name[17]; uint8_t gear[COOP_STATE_GEAR]; int gear_have; } others[COOP_MAX_PLAYERS + 1];   // lock; by id
 static _Atomic int my_id;            // 0 until WELCOME
 static int started;                   // the settings were looked at (TOTK_COOP_RELAY joins at start)
 static _Atomic int net_gen;          // a new value stops the running network thread (atomics: a C11 data race otherwise)
@@ -49,7 +51,7 @@ static char last_error[160];           // why the last join failed ("" none)
 // older enemy sync's; a packet of either is dropped.
 // The skeleton pose (coop_world.c packs it): this player's latest out, each other player's latest in.
 static uint8_t pose_out[COOP_POSE_MAX];   // lock
-static int pose_out_len, pose_out_new;   // lock
+static int pose_out_len, pose_out_new, pose_out_key;   // lock (pose_out_key: the pose waiting goes as a key, a keep-alive)
 static struct { uint8_t d[COOP_POSE_MAX]; int len; uint64_t at_ns; } pose_in[COOP_MAX_PLAYERS + 1];   // lock; by id
 #define OBJQ 64   // world-object packets, queued both ways
 static struct { uint8_t d[COOP_OBJS_PACKET_MAX]; int len, from; } objs_out[OBJQ], objs_in[OBJQ];   // lock
@@ -70,7 +72,7 @@ static void set_my_id(int id) {
 static void set_live(int id, int live) {   // (lock held)
     if (others[id].live == live) return;
     others[id].live = live, presence_gen[id]++;
-    if (!live) others[id].name[0] = 0;   // (a new player given this id was shown with the one before's name)
+    if (!live) others[id].name[0] = 0, others[id].gear_have = 0;   // (a new player given this id was shown with the one before's name, or would be with its gear)
 }
 
 static void header(uint8_t *p, int kind) { memcpy(p, "TKCO", 4), p[4] = VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)my_id, p[7] = 0; }
@@ -126,6 +128,60 @@ static int state_clean(NetState *st) {
     for (int k = 0; k < 3; k++) st->fuse[k][31] = 0;
     st->character[sizeof st->character - 1] = 0;
     return 1;
+}
+
+// The STATE packet (net version 51; coop_net.h, "The STATE packet"). A state was 1208 bytes sent whole every 16 ms:
+// its gear part (names, fuses, character, dyes, 352 bytes) changes only on an equip, and of its 16 animation slots
+// and 4 masks (608 bytes) a few are used (the net read of 2026-11-25: 72 KB/s a game, a quarter of all it sent).
+// Packs st into out (room for sizeof(NetState) + 4); with_gear: the gear part goes too. Returns the length.
+static int state_pack(const NetState *st, uint8_t *out, int with_gear) {
+    uint16_t used = 0;
+    int nm = 0, at = 4;
+    for (int i = 0; i < COOP_ANIM_SLOTS; i++) if (st->anim[i].idx != 0xffff) used |= (uint16_t)(1u << i);
+    while (nm < COOP_ANIM_MASKS && st->mask[nm].off) nm++;   // (coop_anim_masks_pack fills the first ones and zeroes the rest)
+    out[0] = with_gear ? 1 : 0, memcpy(out + 1, &used, 2), out[3] = (uint8_t)nm;
+    memcpy(out + at, st, COOP_STATE_CORE), at += (int)COOP_STATE_CORE;
+    if (with_gear) memcpy(out + at, st->gear, COOP_STATE_GEAR), at += (int)COOP_STATE_GEAR;
+    for (int i = 0; i < COOP_ANIM_SLOTS; i++) if (used >> i & 1) memcpy(out + at, &st->anim[i], sizeof st->anim[i]), at += (int)sizeof st->anim[i];
+    for (int k = 0; k < nm; k++) {
+        const CoopMask *m = &st->mask[k];
+        int nb = m->nb > 16 ? 16 : m->nb, nw = m->nw > 16 ? 16 : m->nw;
+        memcpy(out + at, m, 8), out[at + 4] = (uint8_t)nb, out[at + 5] = (uint8_t)nw, at += 8;
+        memcpy(out + at, m->b, (size_t)nb), at += nb;
+        memcpy(out + at, m->w, 4 * (size_t)nw), at += 4 * nw;
+    }
+    return at;
+}
+// The other way: st filled (slots not sent: idx 0xffff; masks not sent: zero), *gear 1 when the gear part came.
+// 0: a packet too short or longer than its parts say.
+static int state_unpack(const uint8_t *in, int len, NetState *st, int *gear) {
+    if (len < 4 + (int)COOP_STATE_CORE) return 0;
+    uint16_t used;
+    memcpy(&used, in + 1, 2);
+    int nm = in[3], at = 4;
+    *gear = in[0] & 1;
+    if (nm > COOP_ANIM_MASKS) return 0;
+    memset(st, 0, sizeof *st);
+    memcpy(st, in + at, COOP_STATE_CORE), at += (int)COOP_STATE_CORE;
+    if (*gear) {
+        if (at + (int)COOP_STATE_GEAR > len) return 0;
+        memcpy(st->gear, in + at, COOP_STATE_GEAR), at += (int)COOP_STATE_GEAR;
+    }
+    for (int i = 0; i < COOP_ANIM_SLOTS; i++) {
+        st->anim[i].idx = 0xffff;
+        if (!(used >> i & 1)) continue;
+        if (at + (int)sizeof st->anim[i] > len) return 0;
+        memcpy(&st->anim[i], in + at, sizeof st->anim[i]), at += (int)sizeof st->anim[i];
+    }
+    for (int k = 0; k < nm; k++) {
+        CoopMask *m = &st->mask[k];
+        if (at + 8 > len) return 0;
+        memcpy(m, in + at, 8), at += 8;
+        if (m->nb > 16 || m->nw > 16 || at + m->nb + 4 * m->nw > len) return 0;
+        memcpy(m->b, in + at, m->nb), at += m->nb;
+        memcpy(m->w, in + at, 4 * (size_t)m->nw), at += 4 * m->nw;
+    }
+    return at == len;
 }
 
 // ---- A test link (TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>; tools/coop/survey.ps1 -Net): every datagram
@@ -284,6 +340,18 @@ static void net_thread(void *arg) {
     NetSim sim;   // (TOTK_COOP_TEST_NET: this thread's late sends; off unless set)
     netsim_init(&sim);
     uint64_t last_hello = 0, last_state = 0, seq = 0, beat = 0, started_ns = plat_now_ns(), heard_ns = 0;
+    static __thread uint8_t gear_sent[COOP_STATE_GEAR];   // (state_pack: the gear part last sent, the states it goes in yet, when it last went)
+    int gear_left = 0;
+    uint64_t gear_ns = 0;
+    memset(gear_sent, 0, sizeof gear_sent);
+    LinkPoseWire *lw = coop_link_pose_new();   // (this thread's pose keys: a new session's first pose is a key)
+    if (!lw) {   // (as the other early exits: the menu says why, and no longer shows "joining"; the review of 1b64c7348)
+        rt_log("coop net: no memory for the pose keys; co-op networking off");
+        snprintf(last_error, sizeof last_error, "no memory for the network");
+        if (net_gen == gen) net_active = 0;
+        closesocket(s), freeaddrinfo(res), free(sim.q);
+        return;
+    }
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
     while (net_gen == gen) {
@@ -303,9 +371,17 @@ static void net_thread(void *arg) {
             plat_mutex_unlock(&lock);
             if (have) {
                 st.seq = (uint32_t)++seq;
+                // The gear part: when it changed, in the 5 states after (a lost one is covered within 80 ms), and once
+                // a second (a new player, or one that missed all five).
+                int with_gear = memcmp(st.gear, gear_sent, COOP_STATE_GEAR) != 0;
+                if (with_gear) memcpy(gear_sent, st.gear, COOP_STATE_GEAR), gear_left = 5;
+                if (gear_left > 0) with_gear = 1, gear_left--;
+                if (now - gear_ns >= 1000000000ull) with_gear = 1;
+                if (with_gear) gear_ns = now;
+                for (int i = 1; i <= COOP_MAX_PLAYERS; i++) st.pose_keys[i - 1] = coop_link_pose_held(lw, i);   // (the net thread's: it decodes the poses)
                 header(buf, STATE);
-                memcpy(buf + HEADER, &st, sizeof st);
-                net_send(&sim, s, buf, HEADER + (int)sizeof st, res);
+                int len = state_pack(&st, buf + HEADER, with_gear);
+                net_send(&sim, s, buf, HEADER + len, res);
             }
             // Once a second (every 60th pass), state or none: keep the relay's seat. (Counted by the states sent, it
             // went once and never again while there was no state, and the relay let the seat go, code review.)
@@ -325,9 +401,17 @@ static void net_thread(void *arg) {
             uint8_t pp[HEADER + COOP_POSE_MAX];
             int pl = 0;
             plat_mutex_lock(&lock);
-            if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pose_out_new = 0;
+            int pkey = 0, nreps = 0;
+            uint32_t reps[COOP_MAX_PLAYERS];   // (the other players' reports of the keys they hold of this player's)
+            if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pkey = pose_out_key, pose_out_new = pose_out_key = 0;
+            int me = my_id;   // (read once: coop_net_leave sets it to 0 before it takes the lock, and pose_keys[-1] read cam_have; the review of 1b64c7348)
+            for (int i = 1; pl && me >= 1 && me <= COOP_MAX_PLAYERS && i <= COOP_MAX_PLAYERS; i++) if (i != me && others[i].live) reps[nreps++] = others[i].st.pose_keys[me - 1];
             plat_mutex_unlock(&lock);
-            if (pl) header(pp, POSE), net_send(&sim, s, pp, HEADER + pl, res);
+            if (pl) {   // (the wire form: coop_link_pose_encode; a pose that does not read as one is not sent)
+                static __thread uint8_t pw[HEADER + COOP_POSE_MAX];
+                int wl = coop_link_pose_encode(lw, pp + HEADER, pl, pw + HEADER, COOP_POSE_MAX, pkey, reps, nreps);
+                if (wl > 0) header(pw, POSE), net_send(&sim, s, pw, HEADER + wl, res);
+            }
             {   // world objects: every queued packet
                 static __thread uint8_t ob[HEADER + COOP_OBJS_PACKET_MAX];
                 for (;;) {
@@ -422,25 +506,42 @@ static void net_thread(void *arg) {
             for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
                 if (i != id && others[i].live && !(seated >> i & 1)) rt_log("coop net: player %d is no longer seated: gone", i), set_live(i, 0);
             plat_mutex_unlock(&lock);
-        } else if (kind == STATE && id >= 1 && id <= COOP_MAX_PLAYERS && n >= HEADER + (int)sizeof(NetState)) {
+        } else if (kind == STATE && id >= 1 && id <= COOP_MAX_PLAYERS) {
             NetState in;
-            memcpy(&in, buf + HEADER, sizeof in);
-            if (!state_clean(&in)) {
+            int with_gear = 0;
+            if (!state_unpack(buf + HEADER, n - HEADER, &in, &with_gear)) {
                 static int said;
-                if (said++ < 5) rt_log("coop net: a state of player %d with a place or rotation that is not a number was dropped", id);
+                if (said++ < 5) rt_log("coop net: a state of player %d of %d bytes that does not read as one was dropped", id, n - HEADER);
                 continue;
             }
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
+            if (!with_gear) {
+                if (!others[id].gear_have) { plat_mutex_unlock(&lock); continue; }   // (no gear yet: not shown before it comes)
+                memcpy(in.gear, others[id].gear, COOP_STATE_GEAR);
+            }
+            if (!state_clean(&in)) {
+                plat_mutex_unlock(&lock);
+                static int said;
+                if (said++ < 5) rt_log("coop net: a state of player %d with a place or rotation that is not a number was dropped", id);
+                continue;
+            }
+            if (with_gear) memcpy(others[id].gear, in.gear, COOP_STATE_GEAR), others[id].gear_have = 1;
             if (!others[id].live) rt_log("coop net: player %d is here", id);
             others[id].st = in;
             others[id].at_ns = plat_now_ns();
             set_live(id, 1);
             plat_mutex_unlock(&lock);
         } else if (kind == POSE && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_POSE_MAX) {
+            static __thread uint8_t pd[COOP_POSE_MAX];   // (back to the pose coop_proxy_pack_mine packs; a delta whose key is not held is dropped)
+            plat_mutex_lock(&lock);
+            uint32_t pgen = presence_gen[id];
+            plat_mutex_unlock(&lock);
+            int dl = coop_link_pose_decode(lw, id, pgen, buf + HEADER, n - HEADER, pd, sizeof pd);
+            if (dl <= 0) continue;
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
-            memcpy(pose_in[id].d, buf + HEADER, n - HEADER), pose_in[id].len = n - HEADER, pose_in[id].at_ns = plat_now_ns();
+            memcpy(pose_in[id].d, pd, (size_t)dl), pose_in[id].len = dl, pose_in[id].at_ns = plat_now_ns();
             plat_mutex_unlock(&lock);
         } else if (kind == OBJS && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_OBJS_PACKET_MAX) {
             plat_mutex_lock(&lock);
@@ -479,6 +580,7 @@ static void net_thread(void *arg) {
     closesocket(s);
     freeaddrinfo(res);
     free(sim.q);   // (what was still in flight is lost, as on a link that closes)
+    coop_link_pose_free(lw);
     rt_log("coop net: left %s", host);
 }
 
@@ -492,7 +594,7 @@ void coop_net_leave(void) {
     ctr_out_n = ctr_in_n = 0;
     // (and what was waiting to go or came for the last session: its pose went first in the next one, code review
     // 2026-11-06)
-    pose_out_new = 0;
+    pose_out_new = pose_out_key = 0;
     for (int i = 0; i <= COOP_MAX_PLAYERS; i++) pose_in[i].len = 0, pose_in[i].at_ns = 0, others[i].name[0] = 0;
     plat_mutex_unlock(&lock);
 }
@@ -561,10 +663,10 @@ int coop_net_remote(int id, NetState *out, uint64_t *age_ns) {
     return live;
 }
 
-void coop_net_pose_send(const void *data, int len) {
+void coop_net_pose_send(const void *data, int len, int key) {
     if (len <= 0 || len > COOP_POSE_MAX) return;
     plat_mutex_lock(&lock);
-    memcpy(pose_out, data, len), pose_out_len = len, pose_out_new = 1;
+    memcpy(pose_out, data, len), pose_out_len = len, pose_out_new = 1, pose_out_key = key;
     plat_mutex_unlock(&lock);
 }
 

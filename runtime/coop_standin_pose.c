@@ -68,7 +68,7 @@ void coop_puppet_tick(uint64_t me) {
     int fresh = len && gen != sent_gen, keep = len && !fresh && now_ns - sent_ns >= 250000000ull;
     if (fresh || keep) memcpy(pkt, pose_latest, len), sent_gen = gen;
     plat_mutex_unlock(&pose_lock);
-    if (fresh || keep) coop_net_pose_send(pkt, len), sent_ns = now_ns, sends++, keeps += keep;
+    if (fresh || keep) coop_net_pose_send(pkt, len, keep), sent_ns = now_ns, sends++, keeps += keep;
     ticks++;
     {   // every 10 s: the ticks, the packs and the poses sent (each pack sent once, and the keep-alives)
         static uint32_t gen_said;
@@ -76,6 +76,7 @@ void coop_puppet_tick(uint64_t me) {
         if (!said_ns) said_ns = now, gen_said = gen;
         else if (now - said_ns >= 10000000000ull) {
             rt_log("coop: pose: %u ticks, %u packed, %u sent (%u of them keep-alives) in %.1f s", ticks, gen - gen_said, sends, keeps, (now - said_ns) / 1e9);
+            coop_link_pose_wire_say();
             said_ns = now, gen_said = gen, ticks = sends = keeps = 0;
         }
     }
@@ -399,4 +400,266 @@ int coop_puppet_before_writer(uint64_t pose, uint64_t skel) {
         return 1;
     }
     return 0;
+}
+
+// ---- The Link's pose on the wire (net version 53) ---------------------------------------------------------------------
+// The pose above (coop_proxy_pack_mine: u16 n | 0x8000, u16 scaled count, 12 bytes a bone, the scale list) took about
+// 1550 bytes, 60 a second: 90 KB/s a game, half of all a game sent (the net read of 2026-11-25). On the wire it goes as
+// the enemy poses do (coop_enemy_pose.c, "The pose on the wire"):
+// - the rotation as the largest component's index and the other three at LP_B bits each (12: 0.7 mm at 2 m from the
+//   root, against the translation's 1/4096 m);
+// - a key pose carries every bone and becomes a reference: every LP_KEY_EVERY poses, at a new skeleton, and every
+//   keep-alive (coop_puppet_tick: a menu sends only those, 4 a second, and each must stand alone); another pose names
+//   a key and carries only the rotations and translations that differ from that key's;
+// - the key a pose is told against is the newest the sender keeps that every other player holds. Each game's STATE
+//   says, for each player, the newest key it holds of that player's and which of the 8 before it (NetState.pose_keys,
+//   coop_link_pose_held), so a lost key costs only itself: with deltas told against the newest key sent, one lost key
+//   refused the 5 poses after it, 1.4 to 1.8 % of the poses over 1.5 % loss, on top of the 1.5 % lost
+//   (build\pose-wire-net, 2026-11-26). Until a key is held (a new stream, a round trip), the poses go as keys;
+// - each side keeps LP_KEYS keys of a stream: a delta names a key about a round trip and a state's interval old (8:
+//   a round trip up to about 0.7 s; 6 refused 0.6 % at 0.5 s, lp_test2.c).
+// The state is the net thread's own (coop_link_pose_new at its start, freed at its end): a left session's thread may
+// still run beside the new one's, and per-thread arrays would take its 300 KB in every thread of the game.
+// Encoded and decoded in the net thread (coop_net.c), which sees every packet; the game polls only the latest, and would
+// miss keys. The receiver turns the wire back into the pose above, so the history, the blend and the put are unchanged.
+// Wire: u8 flags (bit 0 key, bit 1 an unkept key: whole, put on, not kept, id 0), u8 B, u16 key id, u16 n | 0x8000,
+//   u16 scaled count, then
+//   a key: n codes (bit packed, padded to a byte), n translations (3 x s16);
+//   another: the rotation mask and the translation mask (n bits each, a set bit sent), the codes sent, the translations sent;
+//   then the scale list as above (u16 index + 3 floats each).
+#define LP_B 12
+#define LP_KEY_EVERY 6
+#define LP_KEYS 8   // (a report names the newest and the 8 before it)
+#define LP_HDR 8
+typedef struct { uint16_t id, n; int used; uint64_t code[POSE_HIST_BONES]; int16_t t[POSE_HIST_BONES][3]; } LinkKey;
+struct LinkPoseWire {
+    LinkKey tx[LP_KEYS];                          // the sender's last kept keys, newest first
+    int tx_since;                                 // poses since the newest
+    LinkKey rx[COOP_MAX_PLAYERS + 1][LP_KEYS];    // each player's kept keys, newest first
+    uint32_t rx_gen[COOP_MAX_PLAYERS + 1];        // the player's presence number they were kept under (another: forgotten)
+    uint64_t code[POSE_HIST_BONES];               // (scratch)
+    int16_t tr[POSE_HIST_BONES][3];
+};
+LinkPoseWire *coop_link_pose_new(void) { return calloc(1, sizeof(LinkPoseWire)); }
+void coop_link_pose_free(LinkPoseWire *w) { free(w); }
+typedef struct { uint8_t *p; int cap, at; uint64_t acc; int nb; } LpW;
+static void lpw_put(LpW *w, uint64_t v, int bits) {
+    w->acc |= (v & ((1ull << bits) - 1)) << w->nb, w->nb += bits;
+    for (; w->nb >= 8; w->nb -= 8, w->acc >>= 8, w->at++) if (w->at < w->cap) w->p[w->at] = (uint8_t)w->acc;
+}
+static void lpw_flush(LpW *w) { if (w->nb) lpw_put(w, 0, 8 - w->nb); }
+typedef struct { const uint8_t *p; int len, at, bad; uint64_t acc; int nb; } LpR;
+static uint64_t lpr_get(LpR *r, int bits) {
+    while (r->nb < bits) {
+        if (r->at < r->len) r->acc |= (uint64_t)r->p[r->at] << r->nb;
+        else r->bad = 1;
+        r->at++, r->nb += 8;
+    }
+    uint64_t v = r->acc & ((1ull << bits) - 1);
+    r->acc >>= bits, r->nb -= bits;
+    return v;
+}
+static void lp_bone_q(const uint8_t *b, float q[4], int16_t t[3]) {   // a 12-byte bone: its rotation and translation
+    int16_t v[6];
+    memcpy(v, b, 12);
+    int big = v[0] & 3;
+    float s = 0;
+    for (int k = 0, j = 0; k < 4; k++) if (k != big) { q[k] = v[j++] / 32767.0f; s += q[k] * q[k]; }
+    q[big] = s < 1 ? sqrtf(1 - s) : 0;
+    t[0] = v[3], t[1] = v[4], t[2] = v[5];
+}
+static void lp_q_bone(const float qi[4], const int16_t t[3], uint8_t *b) {   // and back, as coop_proxy_pack_mine writes it
+    float q[4], len = sqrtf(qi[0] * qi[0] + qi[1] * qi[1] + qi[2] * qi[2] + qi[3] * qi[3]);
+    int big = 0;
+    for (int k = 0; k < 4; k++) { q[k] = len > 0 ? qi[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
+    float sign = q[big] < 0 ? -1.0f : 1.0f;
+    int16_t v[6];
+    for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = coop_pose_q16(q[k] * sign, 32767.0f);
+    v[0] = (int16_t)((v[0] & ~3) | big);
+    v[3] = t[0], v[4] = t[1], v[5] = t[2];
+    memcpy(b, v, 12);
+}
+static uint64_t lp_code(const float q[4]) {   // the largest component's index, then the other three, LP_B bits each
+    int big = 0;
+    for (int k = 1; k < 4; k++) if (fabsf(q[k]) > fabsf(q[big])) big = k;
+    float sg = q[big] < 0 ? -1.0f : 1.0f, mx = (float)((1u << LP_B) - 1);
+    uint64_t code = (uint64_t)big;
+    for (int k = 0; k < 4; k++) {
+        if (k == big) continue;
+        float u = (q[k] * sg * 1.41421356f + 1) * 0.5f * mx + 0.5f;
+        code = code << LP_B | (uint64_t)(u < 0 ? 0 : u > mx ? mx : u);
+    }
+    return code;
+}
+static void lp_uncode(uint64_t code, float q[4]) {
+    int big = (int)(code >> (3 * LP_B)) & 3, j = 2;
+    float mx = (float)((1u << LP_B) - 1), s = 0;
+    for (int k = 0; k < 4; k++) {
+        if (k == big) continue;
+        float c = ((float)((code >> (j-- * LP_B)) & ((1u << LP_B) - 1)) / mx * 2 - 1) * 0.70710678f;
+        q[k] = c, s += c * c;
+    }
+    q[big] = s < 1 ? sqrtf(1 - s) : 0;
+}
+// (id newer than of, on the u16 ids' circle)
+static int lp_newer(uint16_t id, uint16_t of) { return (int16_t)(uint16_t)(id - of) > 0; }
+// Whether a player's report (NetState.pose_keys: the newest key held in the low 16 bits, 0 none; bit 16 + j: the key
+// j + 1 before it held too) says it holds key id.
+static int lp_report_holds(uint32_t rep, uint16_t id) {
+    uint16_t newest = (uint16_t)rep, d = (uint16_t)(newest - id);
+    if (!newest) return 0;
+    return d == 0 || (d <= 8 && (rep >> (15 + d) & 1));
+}
+static uint16_t lp_tx_ids;
+static _Atomic uint64_t n_lp_key, n_lp_delta, n_lp_refused, n_lp_bytes_in, n_lp_bytes_wire, n_lp_unheld;
+// A pose as coop_proxy_pack_mine packed it (in, len) to the wire (out, max). force_key: a key whatever the count (a
+// keep-alive). reps, nreps: the other players' reports of the keys they hold of this player's (none: no one to tell).
+// 0: it does not read as one or does not fit (then nothing of the sender's changes).
+int coop_link_pose_encode(LinkPoseWire *lw, const uint8_t *in, int len, uint8_t *out, int max, int force_key, const uint32_t *reps, int nreps) {
+    uint16_t hdr = 0, nsc = 0;
+    if (len < 4) return 0;
+    memcpy(&hdr, in, 2), memcpy(&nsc, in + 2, 2);
+    int n = hdr & 0x7fff, sc = 4 + n * 12;
+    if (!n || n > POSE_HIST_BONES || sc + nsc * 14 > len || max < LP_HDR) return 0;
+    uint64_t *code = lw->code;
+    int16_t (*tr)[3] = lw->tr;
+    LinkKey *lp_tx = lw->tx;
+    for (int b = 0; b < n; b++) {
+        float q[4];
+        lp_bone_q(in + 4 + b * 12, q, tr[b]);
+        code[b] = lp_code(q);
+    }
+    const LinkKey *ref = NULL;   // the newest key kept that every other player holds
+    for (int j = 0; j < LP_KEYS && !ref; j++) {
+        if (!lp_tx[j].used || lp_tx[j].n != n) continue;
+        int all = 1;
+        for (int i = 0; i < nreps && all; i++) all = lp_report_holds(reps[i], lp_tx[j].id);
+        if (all) ref = &lp_tx[j];
+    }
+    // A kept key on the cadence (or the stream's first, or a new skeleton); a pose with no key held to tell it against,
+    // or a keep-alive, goes whole as an unkept key (flags bit 1), which the receiver puts on and does not keep: when every
+    // pose was made a kept key while none was held, a round trip of 12 poses or more put the key the reports named out
+    // of the LP_KEYS kept before it came back, and every pose stayed a key (scratchpad lp_test2.c).
+    int kept = !lp_tx[0].used || lp_tx[0].n != n || lw->tx_since + 1 >= LP_KEY_EVERY;
+    int key = kept || force_key || !ref;
+    if (!key && ref != &lp_tx[0]) atomic_fetch_add_explicit(&n_lp_unheld, 1, memory_order_relaxed);   // (told against an older key: the newest not yet held)
+    uint16_t id = kept ? (uint16_t)(lp_tx_ids + 1) : key ? 0 : ref->id;
+    if (kept && !id) id = 1;   // (0 is "none" in a report, and an unkept key's)
+    out[0] = (uint8_t)(key | (key && !kept) << 1), out[1] = LP_B, memcpy(out + 2, &id, 2), memcpy(out + 4, &hdr, 2), memcpy(out + 6, &nsc, 2);
+    int at = LP_HDR, mb = (n + 7) / 8, bits = 2 + 3 * LP_B;
+    if (key) {
+        LpW w = {out, max, at, 0, 0};
+        for (int b = 0; b < n; b++) lpw_put(&w, code[b], bits);
+        lpw_flush(&w), at = w.at;
+        if (at + n * 6 > max) return 0;
+        memcpy(out + at, tr, (size_t)n * 6), at += n * 6;
+    } else {
+        if (at + 2 * mb > max) return 0;
+        uint8_t *rm = out + at, *tm = out + at + mb;
+        memset(rm, 0, (size_t)(2 * mb)), at += 2 * mb;
+        LpW w = {out, max, at, 0, 0};
+        for (int b = 0; b < n; b++) if (code[b] != ref->code[b]) rm[b >> 3] |= (uint8_t)(1 << (b & 7)), lpw_put(&w, code[b], bits);
+        lpw_flush(&w), at = w.at;
+        for (int b = 0; b < n; b++)
+            if (memcmp(tr[b], ref->t[b], 6)) {
+                if (at + 6 > max) return 0;
+                tm[b >> 3] |= (uint8_t)(1 << (b & 7)), memcpy(out + at, tr[b], 6), at += 6;
+            }
+    }
+    if (at > max || at + nsc * 14 > max) return 0;
+    memcpy(out + at, in + sc, (size_t)nsc * 14), at += nsc * 14;
+    if (kept) {   // (kept only once the packet is whole: the review of f56cb7dac)
+        memmove(&lp_tx[1], &lp_tx[0], sizeof lp_tx[0] * (LP_KEYS - 1));
+        lp_tx[0].used = 1, lp_tx[0].n = (uint16_t)n, lp_tx[0].id = lp_tx_ids = id, lw->tx_since = 0;
+        memcpy(lp_tx[0].code, code, sizeof code[0] * n), memcpy(lp_tx[0].t, tr, sizeof tr[0] * n);
+    } else
+        lw->tx_since++;
+    atomic_fetch_add_explicit(key ? &n_lp_key : &n_lp_delta, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&n_lp_bytes_in, (uint64_t)(sc + nsc * 14), memory_order_relaxed);
+    atomic_fetch_add_explicit(&n_lp_bytes_wire, (uint64_t)at, memory_order_relaxed);
+    return at;
+}
+// This game's report of the keys it holds of player id's, for its own STATE (NetState.pose_keys): the newest, and bit
+// 16 + j for the key j + 1 before it. 0: none.
+uint32_t coop_link_pose_held(LinkPoseWire *lw, int id) {
+    if (id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    LinkKey (*lp_rx)[LP_KEYS] = lw->rx;
+    if (!lp_rx[id][0].used) return 0;
+    uint16_t newest = lp_rx[id][0].id;
+    uint32_t rep = newest;
+    for (int j = 1; j < LP_KEYS; j++) {
+        uint16_t d = (uint16_t)(newest - lp_rx[id][j].id);
+        if (lp_rx[id][j].used && d >= 1 && d <= 8) rep |= 1u << (15 + d);
+    }
+    return rep;
+}
+// Player id's wire (in, len) back to the pose coop_proxy_pack_mine packs (out, max), every read bounded; gen: the
+// player's presence number (coop_net.c presence_gen: a new one, a player gone and another in its id, forgets its keys).
+// Its length; 0 it does not read as one, -1 its key is not held.
+int coop_link_pose_decode(LinkPoseWire *lw, int id, uint32_t gen, const uint8_t *in, int len, uint8_t *out, int max) {
+    if (id < 1 || id > COOP_MAX_PLAYERS || len < LP_HDR || in[1] != LP_B) return 0;
+    if (lw->rx_gen[id] != gen) {
+        for (int j = 0; j < LP_KEYS; j++) lw->rx[id][j].used = 0;
+        lw->rx_gen[id] = gen;
+    }
+    uint16_t kid, hdr, nsc;
+    memcpy(&kid, in + 2, 2), memcpy(&hdr, in + 4, 2), memcpy(&nsc, in + 6, 2);
+    int key = in[0] & 1, n = hdr & 0x7fff, mb = (n + 7) / 8, bits = 2 + 3 * LP_B, at = LP_HDR;
+    int unkept = key && (in[0] & 2);   // (an unkept key: put on, not kept; its id 0)
+    if (!n || n > POSE_HIST_BONES || 4 + n * 12 + nsc * 14 > max || (!kid && !unkept)) return 0;
+    LinkKey *ks = lw->rx[id], *k = NULL;
+    for (int j = 0; j < LP_KEYS && !key; j++) if (ks[j].used && ks[j].id == kid && ks[j].n == n) k = &ks[j];
+    if (!key && !k) { atomic_fetch_add_explicit(&n_lp_refused, 1, memory_order_relaxed); return -1; }
+    uint64_t *code = lw->code;
+    int16_t (*tr)[3] = lw->tr;
+    if (key) {
+        LpR r = {in, len, at, 0, 0, 0};
+        for (int b = 0; b < n; b++) code[b] = lpr_get(&r, bits);
+        if (r.bad) return 0;
+        at += (n * bits + 7) / 8;
+        if (at + n * 6 > len) return 0;
+        memcpy(tr, in + at, (size_t)n * 6), at += n * 6;
+    } else {
+        if (at + 2 * mb > len) return 0;
+        const uint8_t *rm = in + at, *tm = in + at + mb;
+        at += 2 * mb;
+        LpR r = {in, len, at, 0, 0, 0};
+        int nr = 0;
+        for (int b = 0; b < n; b++) code[b] = rm[b >> 3] & (1 << (b & 7)) ? (nr++, lpr_get(&r, bits)) : k->code[b];
+        if (r.bad) return 0;
+        at += (nr * bits + 7) / 8;
+        for (int b = 0; b < n; b++) {
+            if (!(tm[b >> 3] & (1 << (b & 7)))) { memcpy(tr[b], k->t[b], 6); continue; }
+            if (at + 6 > len) return 0;
+            memcpy(tr[b], in + at, 6), at += 6;
+        }
+    }
+    if (at + nsc * 14 != len) return 0;
+    memcpy(out, &hdr, 2), memcpy(out + 2, &nsc, 2);
+    for (int b = 0; b < n; b++) {
+        float q[4];
+        lp_uncode(code[b], q);
+        lp_q_bone(q, tr[b], out + 4 + b * 12);
+    }
+    memcpy(out + 4 + n * 12, in + at, (size_t)nsc * 14);
+    if (key && !unkept) {   // (kept in order, newest first: a repeated key is not kept twice, and a late one does not put out a newer; the review of f56cb7dac)
+        int held = 0, at_k = 0;
+        for (int j = 0; j < LP_KEYS; j++) held |= ks[j].used && ks[j].id == kid;
+        while (!held && at_k < LP_KEYS && ks[at_k].used && lp_newer(ks[at_k].id, kid)) at_k++;
+        if (!held && at_k < LP_KEYS) {
+            memmove(&ks[at_k + 1], &ks[at_k], sizeof ks[0] * (size_t)(LP_KEYS - 1 - at_k));
+            ks[at_k].id = kid, ks[at_k].n = (uint16_t)n, ks[at_k].used = 1;
+            memcpy(ks[at_k].code, code, sizeof code[0] * n), memcpy(ks[at_k].t, tr, sizeof tr[0] * n);
+        }
+    }
+    return 4 + n * 12 + nsc * 14;
+}
+// (every 10 s, with the pose line: keys and deltas sent, deltas told against an older key as the newest was not yet held,
+// poses refused for want of their key, bytes against the old form)
+void coop_link_pose_wire_say(void) {
+    uint64_t bi = atomic_exchange(&n_lp_bytes_in, 0), bw = atomic_exchange(&n_lp_bytes_wire, 0);
+    rt_log("coop: pose wire: %llu keys and %llu deltas sent (%llu against an older key), %llu refused for want of their key; %.0f %% of the old form's bytes",
+           (unsigned long long)atomic_exchange(&n_lp_key, 0), (unsigned long long)atomic_exchange(&n_lp_delta, 0),
+           (unsigned long long)atomic_exchange(&n_lp_unheld, 0), (unsigned long long)atomic_exchange(&n_lp_refused, 0),
+           bi ? 100.0 * (double)bw / (double)bi : 0.0);
 }
