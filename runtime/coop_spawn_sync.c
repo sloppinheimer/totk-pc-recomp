@@ -1083,7 +1083,23 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         return;
     }
 }
-static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3], const float rot[9], int from, const char *why, int remake) {
+// Test (TOTK_COOP_TEST_STALE_COPY=<n>): the first n insects made here for another game's SPAWN are made 60 m east of
+// its place, as a copy its owner's spawner moved on is left (remake_stale above): the owner's insect stays where the
+// Links are, and the enemy sync's re-make should delete this copy and make it again at its owner's place
+// ("its copy here stood ... deleted, made again there"). A re-make is made where it is asked.
+static void stale_test(const char *name, int remake, const float pos[3], float out[3]) {
+    memcpy(out, pos, 12);
+    static int n = -1;
+    static _Atomic int done;
+    if (n < 0) { const char *v = cfg_get("TOTK_COOP_TEST_STALE_COPY"); n = v && *v ? atoi(v) : 0; }
+    if (remake || n <= 0 || strncmp(name, "Animal_Insect_", 14) || atomic_load(&done) >= n) return;
+    int k = atomic_fetch_add(&done, 1) + 1;
+    out[0] += 60.f;
+    rt_log("coop: spawn sync: test: %s made 60 m east of its SPAWN's place, as a stale copy (%d of %d)", name, k, n);
+}
+static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in[3], const float rot[9], int from, const char *why, int remake) {
+    float pos[3];
+    stale_test(name, remake, pos_in, pos);
     if (remake) remake_stale(c, key, name, pos);   // (an animal's copy left where its SPAWN put it: below)
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
