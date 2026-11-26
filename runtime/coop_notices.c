@@ -692,7 +692,19 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
     float p[3], q[3], above = 0;
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
-    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 ? 1e9f : 2.5f, q, &above);   // (put on its back: any height)
+    // TOTK_COOP_TEST_STAND=<x>,<y>,<z>: each put lands this Link on that recorded floor (0.3 m over it), facing the
+    // enemy, not <reach> from it: the behaviour tour's height cells, a stand 8 m over or under the enemy's spawn
+    // (research enemy R76 point 1). The enemy is found at any height then, and the reach and the higher-of-the-two rule
+    // are not used: the stand is a floor a Link stood on (tools/coop/tour_precheck.py floors), not a guess.
+    static int stand_read, have_stand;
+    static float stand[3];
+    if (!stand_read) {
+        stand_read = 1;
+        const char *sv = cfg_get("TOTK_COOP_TEST_STAND");
+        have_stand = sv && sscanf(sv, "%f,%f,%f", &stand[0], &stand[1], &stand[2]) == 3;
+        if (sv) rt_log("coop: test: strike: TOTK_COOP_TEST_STAND=%s: %s", sv, have_stand ? "each put on that stand" : "not <x>,<y>,<z>: the reaches used");
+    }
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 || have_stand ? 1e9f : 2.5f, q, &above);   // (put on its back or on a stand: any height)
     char nm[48];
     if (!en) {
         if (said++ < 40) {
@@ -743,6 +755,14 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
+    if (have_stand) {   // (on the stand, facing the enemy from there)
+        float sx = stand[0] - q[0], sz = stand[2] - q[2], sl = sqrtf(sx * sx + sz * sz);
+        if (sl < 0.01f) sx = 0, sz = 1, sl = 1;
+        fx = -sx / sl, fz = -sz / sl;
+        float sm[12] = {fz, 0, fx, stand[0], 0, 1, 0, stand[1] + 0.3f, -fx, 0, fz, stand[2]};
+        memcpy(m, sm, sizeof sm);
+        reach = sl;
+    }
     // TOTK_COOP_TEST_STRIKE_LEASH=<m>: a put more than that far (horizontally) from where this Link stood at the strike's
     // first poll is refused. A swarm's members fly over a ledge's edge: at the Aerocuda ledge each Link was put 1.8 m
     // from one past the edge and fell 24 m, both runs of the swarm-deaths case void (build/survey-swarm, -swarm2).
@@ -762,7 +782,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     }
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
-                            up > 0 ? ", on its back" : "", now / 1e6);
+                            have_stand ? ", on its stand" : up > 0 ? ", on its back" : "", now / 1e6);
 }
 // TOTK_COOP_TEST_AIM=<from s>,<to s>,<prefixes>[,<radius m>[,<up m>]]: from world second <from> to <to>, this Link's
 // right stick turns the camera toward the nearest live enemy whose name begins with one of the prefixes ("|" between

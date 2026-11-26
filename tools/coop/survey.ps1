@@ -381,6 +381,16 @@ foreach ($x in $todo) {
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
                 "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put 2/6/15/30 m from the $bhFirst in turn"
+                # (an eleventh field "stand:<E>:<S_A>:<S_B>" (x,y,z each): a height cell, research enemy R76 point 1. The
+                # enemy is made at E, not on the arena, and each Link stands on its S and is put back there every 3 s
+                # (TOTK_COOP_TEST_STAND, coop_notices.c strike_test), h being S's height over E. The points are recorded
+                # floors, tools\coop\height_stands.py; the place's other enemies are the matrix's "place disturbed")
+                $bhStand = $false
+                if ($bh.Count -ge 11 -and $bh[10] -match '^stand:([-\d.]+,[-\d.]+,[-\d.]+):([-\d.]+,[-\d.]+,[-\d.]+):([-\d.]+,[-\d.]+,[-\d.]+)$') {
+                    $spawnAt = $Matches[1]; $spawnA = $Matches[2]; $spawnB = $Matches[3]; $bhStand = $true
+                    $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
+                    "  stand: the $bhFirst made at $spawnAt; A's Link on $spawnA, B's on $spawnB (h $([Math]::Round([double]($spawnA -split ',')[1] - [double]($spawnAt -split ',')[1], 1)) m)"
+                }
             }
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
@@ -454,6 +464,7 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
             }
+            if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB" }
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
@@ -567,7 +578,7 @@ foreach ($x in $todo) {
                 else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
             }
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
-            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|preempted at once|not startable|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of (?:\d+|open) \(([^)]*)\) ends: (performed|ended at once|preempted at once|not startable|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
                 $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
                 $what[$s] = $w[2].Value
                 # (not startable here beats not run there: the game that ran the enemy is the one that knows)

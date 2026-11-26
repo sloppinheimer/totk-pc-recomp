@@ -4812,9 +4812,9 @@ SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are thi
 # TOUR_STEP_MAX_S (an older move tour: to the next step's start); footsteps and the like (census_common) are
 # left out. A step whose copy the other game did not show (no frame row of it in the window) is not judged. Hand play
 # has no such lines and keeps the count compare alone.
-TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+): (.*)$')
+TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+|open): (.*)$')   # ("of open": the behaviour tour's windows; "of 0" before 2026-11-25)
 TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
-TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of \d+ \((.*?)\) ends: (.*)$')
+TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of (?:\d+|open) \((.*?)\) ends: (.*)$')
 CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
 TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step with no end line: the older tour put a step every 5 s)
 
@@ -4838,7 +4838,7 @@ def tour_steps(lines):
             continue
         m = TOUR_STEP_ON.search(l)
         if m:
-            what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) == '0'
+            what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) in ('0', 'open')
         m = TOUR_STARTED.search(l)
         if m and last is not None:
             s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}

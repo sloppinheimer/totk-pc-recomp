@@ -7,6 +7,7 @@ whatever happened.
 
 The last line is "BEHAVIOURS: ...", which survey.ps1 puts in the batch line.
 """
+import math
 import os
 import re
 import sys
@@ -18,6 +19,9 @@ WATCHED = re.compile(r'coop: test: beh: (\S+) ([0-9a-f]+) id ([0-9a-f]{16}) \((r
 T_LINE = re.compile(r'coop: test: beh: t ([\d.]+) (\S+) ([0-9a-f]+)(?: \((run here|a copy)\))?: (.*)$')
 AS = re.compile(r'AS (\S+) \(after')
 PICK_ON = re.compile(r'own pick seq (-?\d+) of brain verb (\d+) \(record')
+OWN_NAME = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/')
+POS = re.compile(r'coop: en: pos: (\d+) ([0-9a-f]{16}) \S+ (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) ')
+PICK_H = re.compile(r'the nearest Link ([\d.]+) m across, h ([+-][\d.]+) m')
 PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (\d+)\)')
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
@@ -70,6 +74,15 @@ def read_game(path):
                 m = SPAWN.search(l)
                 if m:
                     spawns.append((m.group(1), m.group(2)))
+            if 'coop: en: own: ' in l:
+                m = OWN_NAME.search(l)
+                if m and m.group(1) != '?':   # (the sync's name for an id: the pos lines carry animals and insects too)
+                    extra.setdefault('names', {})[m.group(2)] = m.group(1)
+            if 'coop: en: pos: ' in l:
+                m = POS.search(l)
+                if m:   # (each synced enemy's place about once a second: who else came near the toured one)
+                    extra.setdefault('pos', {}).setdefault(m.group(2), []).append((int(m.group(1)) / 1e9, float(m.group(3)), float(m.group(4)), float(m.group(5))))
+                continue
             if 'test: moves: ' in l and ': step ' in l and ' started' in l:
                 m = STEP_OF.search(l)
                 if m:
@@ -115,6 +128,9 @@ def read_game(path):
             x = PICK_ON.search(rest)
             if x:
                 a['picks'].append([t, None, int(x.group(1)), int(x.group(2)), -1])
+                y = PICK_H.search(rest)
+                if y:   # (the nearest Link's distance across and height over it at the pick: R76 point 1's height windows)
+                    a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
                 continue
             x = VERB_RAN.search(rest)
             if x:
@@ -126,6 +142,9 @@ def read_game(path):
             x = VERB_ON.search(rest)
             if x:
                 a['verbs'].append([t, None, int(x.group(1))])
+                y = PICK_H.search(rest)
+                if y:   # (the same height at a verb's start: the attacks are verb rows)
+                    a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
                 continue
             x = LAYER.search(rest)
             if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
@@ -182,6 +201,7 @@ def judge_of(run):
     return []
 
 
+DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
 
 
@@ -251,10 +271,38 @@ def main():
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
     ho = max([len(a.get('own_t', [])) - 1 for _, _, a in owners] or [0])   # (each game logs every change: the most one game saw)
     print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}{'; handed over %d times (each game judged while it ran it)' % ho if ho else ''}; held: {', '.join(held_names) or 'nothing'}")
-    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0}
+    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0, 'dist': 0}
     # (a missing window that began within 1 s of a change of owner is said "at a hand-over" and still counted as
     # missing: a cluster of them points at the hand-over, the lead, 2026-11-25)
     changes = [t for _, _, a in owners for t, _ in a.get('own_t', [])[1:]]
+    # (the place disturbed: another enemy, not one the setup watches, within DISTURB_M of the toured one. A window it
+    # overlaps is "place disturbed" and not judged, neither shown nor missing: an enemy of the place can bring on or
+    # cut off a move, as the first Depths arena's King Gleeok did, the lead, 2026-11-25. Whether it targeted a Link is
+    # not read: no line says another enemy's target)
+    tids = {a['id'] for _, _, a in owners}
+    # (the setup's own: the toured enemy and the run-time spawns of its spawn list, ids with a zero top half; the place's
+    # own enemies of the same names, placed with a full hash, disturb it as any other)
+    sp_all = {x.split('~')[0] for x in sp_names}
+    watched = tids | {a['id'] for g in games for a in g[0].values() if synced(a) and a['id'].startswith('00000000') and a['name'] in sp_all}
+    dist_t = []
+    names = {i: n for g in games for i, n in g[4].get('names', {}).items()}
+    for g in games:
+        ps = g[4].get('pos', {})
+        tour = sorted(x for i in tids for x in ps.get(i, []))
+        if not tour:
+            continue
+        for i, xs in ps.items():
+            if i in watched or i.strip('0') == '' or not names.get(i, '').startswith('Enemy_'):
+                continue   # (an enemy only: the sync's pos lines carry its animals and insects as well)
+            for t, x, y, z in xs:
+                k = min(range(len(tour)), key=lambda j: abs(tour[j][0] - t))
+                if abs(tour[k][0] - t) <= 1.5 and math.dist((x, y, z), tour[k][1:]) <= DISTURB_M:
+                    dist_t.append((t, i))
+    dist_ids = sorted({f"{names.get(i, '?')} {i}" for _, i in dist_t})
+    print(f"  the place: {'disturbed: ' + ', '.join(dist_ids) + ' within %.0f m of the toured enemy, %d samples from %.1f to %.1f' % (DISTURB_M, len(dist_t), min(t for t, _ in dist_t), max(t for t, _ in dist_t)) if dist_t else 'no other enemy within %.0f m of the toured one' % DISTURB_M} (whether one targeted a Link is not read)")
+
+    def disturbed(t0, t1):
+        return any(t0 - 1.0 <= t <= t1 + 1.0 for t, _ in dist_t)
 
     def at_handover(t):
         return t is not None and any(abs(t - c) <= HAND_S for c in changes)
@@ -346,6 +394,14 @@ def main():
         n['performed'] += 1
         if k == 'thrown':   # (any watched actor run here whose body went to layer 0x10; shown when its copy's did too)
             pass
+        clean = [w for w in wins if not disturbed(w[1], w[2])]
+        if dist_t and not clean:
+            n['dist'] += 1
+            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[wins[0][0]]} at {wins[0][1]:.1f}); on the copy: not judged (place disturbed: every window had another enemy within {DISTURB_M:.0f} m)")
+            continue
+        if len(clean) < len(wins):
+            wins = clean   # (the windows the place left alone; the rest said beside the row)
+            r['label'] += f" ({len(wins)} windows the place left alone judged)"
         gi, t0, t1, a = wins[0]
         if tgt_slot >= 0:   # (the owner's own choice: its brain's table, not a thing the copy shows)
             n['na'] += 1
@@ -397,6 +453,8 @@ def main():
             ptrs = {('AB'[w[0]], w[3].get('ptr')) for w in wins}
             js = [j for j in judged if j[1] == f'AS {cmd}' and j[2] in ('yes', 'no')
                   and (j[0], games['AB'.index(j[0])][4]['steps'].get(j[4])) in ptrs]
+        if js and dist_t:   # (the judge's windows the place disturbed are left out, as the row's own are)
+            js = [j for j in js if not disturbed(*(games['AB'.index(j[0])][4].get('step_t', {}).get(j[4], -1e9),) * 2)]
         if js:
             nos = [j for j in js if j[2] == 'no']
             hn = sum(1 for j in nos if at_handover(games['AB'.index(j[0])][4].get('step_t', {}).get(j[4])))
@@ -413,7 +471,9 @@ def main():
                else (f"the AS check NO, missing {miss}{ah}" if miss else 'the AS check yes'))
         if ok:
             n['copy'] += 1
-        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: {'yes' if ok else 'NO'} ({say})")
+        hs = sorted(w[3].get('pick_h', {}).get(w[1]) for w in wins if w[3].get('pick_h', {}).get(w[1]))
+        hw = (f", at h {min(h for _, h in hs):+.1f} to {max(h for _, h in hs):+.1f} m, {min(d for d, _ in hs):.1f} to {max(d for d, _ in hs):.1f} m across" if hs else '')
+        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s{hw}); on the copy: {'yes' if ok else 'NO'} ({say})")
     for d in disagree:
         print(f"  disagreement: {d}")
     if judged:
@@ -421,9 +481,10 @@ def main():
         print(f"  the step judge over all windows: {len([j for j in judged if j[2] == 'yes'])} shown, {len(nj)} with keys missing"
               + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
-    print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na']}, not judged {n['nocopy']}, the owner's choice only {n['na']}),"
+    print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na'] - n['dist']}, not judged {n['nocopy'] + n['dist']}, the owner's choice only {n['na']}),"
           f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}"
-          + (f"; missing windows at a hand-over {n['hand']}" if n['hand'] else '') + (f"; VOID: {'; '.join(void)}" if void else ''))
+          + (f"; missing windows at a hand-over {n['hand']}" if n['hand'] else '')
+          + (f"; place disturbed (another enemy within {DISTURB_M:.0f} m): {n['dist']} rows not judged, {', '.join(dist_ids)}" if dist_t else '') + (f"; VOID: {'; '.join(void)}" if void else ''))
 
 
 if __name__ == '__main__':
