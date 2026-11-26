@@ -405,6 +405,27 @@ void en_act_owner(Cpu *c) {
             MActL l;
             l.key = en_state_key(a.id) ^ ACTL_KEY, l.a = a;
             coop_ctr_send(0, ENM_ACTL, 0, &l, sizeof l);
+            {   // A measurement, no change: of the repeats streamed, those whose request, variation and form equal the
+                // last streamed for this enemy (the frame stamp left out), every 10 s (cut 4 of docs/coop/internet-play.md,
+                // "The send rate": how much a change test with a keep-alive would save)
+                static uint64_t last_h[EN_MAP_N];
+                static _Atomic uint32_t n_rep, n_same;
+                static _Atomic uint64_t said_ns;
+                uint64_t h = 1469598103934665603ull ^ key;
+                for (int b = 0; b < ACT_REQ; b++) h = (h ^ a.req[b]) * 1099511628211ull;
+                int cell = (int)(m - en_map);
+                if (cell >= 0 && cell < EN_MAP_N) {
+                    if (last_h[cell] == h) atomic_fetch_add_explicit(&n_same, 1, memory_order_relaxed);
+                    last_h[cell] = h;
+                }
+                atomic_fetch_add_explicit(&n_rep, 1, memory_order_relaxed);
+                uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
+                if (!was) atomic_compare_exchange_strong(&said_ns, &was, now);
+                else if (now - was >= 10000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
+                    uint32_t r = atomic_exchange(&n_rep, 0), s = atomic_exchange(&n_same, 0);
+                    rt_log("coop: en: act: Main's repeats streamed: %u in %.1f s, %u of them the same request, variation and form as the enemy's one before", r, (now - was) / 1e9, s);
+                }
+            }
         } else
             en_send_all(ENM_ACT, &a, sizeof a);
         if (changed || a.stop) {
