@@ -459,7 +459,7 @@ static EnCell *map_touch(uint64_t actor) {
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_ntc = m->ntc_done = 0;
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
@@ -899,6 +899,11 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
         gm->give_on = owner != me && was == me;
         if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
         gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: coop_enemy_copy.c slots_apply)
+        // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
+        // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: coop_enemy_copy.c
+        // "The AI's hide")
+        if (owner == me && was && was != me) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
+        atomic_store(&gm->ai_vis_app, 0);
     }
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
@@ -1658,7 +1663,7 @@ static void handover(En *e, uint64_t now) {
     }
     // Nor while it is not drawn: a Wizzrobe handed over in its unseen flight stayed in it for good in the game that
     // took it (its graphs there started from nothing in the middle of the warp; a play session, 2026-11-16).
-    if (e->cur.hide) return;
+    if (e->cur.hide & 3) return;   // (bit 2, its AI asked it drawn, is no hide: coop_enemy_copy.c "The AI's hide")
     // Nor while it is lifted, carried or thrown (its Liftable state above 0): its lift is this game's lifter's, and its
     // copies follow it by this game's states (ENM_LIFT gave it here for that).
     if (lift_state_of(e->actor) > 0) return;
@@ -2403,7 +2408,7 @@ static void take_msg(const CoopCtrMsg *m) {
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
-                         e->cur.hide ? "it is not drawn" :
+                         e->cur.hide & 3 ? "it is not drawn" :
                          coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" :
                          en_touched_here(e) ? "this game's Link stands on or climbs it" : NULL;
         if (no) {
