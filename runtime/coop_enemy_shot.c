@@ -1152,7 +1152,7 @@ static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int co
     }
 }
 static void jw_phase0(void) {
-    void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]);   // coop_check.c
+    void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3], const float vel[3]);   // coop_check.c
     uint32_t frame = coop_sess_frame_no();
     for (int i = 0; i < 16; i++) {
         uint64_t p = atomic_load(&jw[i].proj);
@@ -1163,7 +1163,12 @@ static void jw_phase0(void) {
             int32_t st = 0;
             uint64_t sc = coop_rd_ptr(en_comps(p) + 0x440);
             if (coop_rd(p + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 5 && coop_rd(p + COOP_ACTOR_POS, q, 12) && sc && coop_rd(sc + 0x100, aim, 12))
-                coop_check_shot(jw[i].enemy, jw[i].key, jw[i].idx, jw[i].copy, (int)d, q, aim);
+            {
+                float vel[3] = {NAN, NAN, NAN};
+                uint64_t b = proj_body(p);
+                if (b && !body_vel(b, vel)) vel[0] = vel[1] = vel[2] = NAN;
+                coop_check_shot(jw[i].enemy, jw[i].key, jw[i].idx, jw[i].copy, (int)d, q, aim, vel);
+            }
         }
         if (d >= 90) atomic_store(&jw[i].proj, 0);
     }

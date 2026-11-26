@@ -4829,12 +4829,15 @@ def uses_judged(args, fail, game_names=('A', 'B')):
         shots = defaultdict(list)
         for r in dd:
             if r.get('shot'):
-                shots[r['n']].append(r['t'])
+                shots[r['n']].append((r['t'], r.get('p')))
         # (and from 0.3 s before it: the prepare wakes the projectile 0 to 0.2 s before its shoot, in the same frame the wake
         # logged first. build/beh-night-lizalfos-one-hand-low: A woke its Lizalfos_Water 1 ms before each shoot and B
         # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
-        # same moments)
-        dd = [r for r in dd if r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 for t in shots.get(r['n'], ()))]
+        # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
+        # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
+        # each other still share the window)
+        dd = [r for r in dd if r.get("shot") or not any(-0.3 <= r["t"] - t <= 1.0 and (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)
+                                                        for t, sp in shots.get(r['n'], ()))]
         W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")

@@ -21,6 +21,8 @@ on its copy in the other game (coop_enemy_shot.c), judged shot by shot.
 Usage: shot_replay.py <A totk.log> <B totk.log>. Prints the shot replay lines; exits 1 with a "  FAIL" line when a shot
 within reach was not made, 2 with a "  NOT JUDGED" line when no shot within reach was judged, 0 otherwise.
 """
+import json
+import math
 import os
 import re
 import sys
@@ -49,7 +51,7 @@ def read_log(path):
             m = SAID.search(line)
             if m:
                 said.append(dict(kind=m.group(3), name=m.group(1), id=m.group(2), key=m.group(4), idx=m.group(5), no=m.group(6), t=float(m.group(7)), x=float(m.group(8)), z=float(m.group(9)),
-                                 ans=int(m.group(10)) if m.group(10) else 1))
+                                 ans=int(m.group(10)) if m.group(10) else None))
                 continue
             m = SLEPT.search(line)
             if m:
@@ -72,6 +74,73 @@ def read_log(path):
     return said, made, old, fields
 
 
+FLIGHT1 = re.compile(r'coop: en: shot: flight of \S+ ([0-9a-f]{8}) \((copy|run here)\) \+1 frames: at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+), .*body velocity (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)')
+FLY_MIN = 1.0      # m/s: a copy's projectile slower than this at its first sample did not fly
+FLY_RATIO = 0.5    # and at least this share of its owner's speed (its direction is check.py shot-aim's: an owner's
+                   # first-frame velocity is sometimes the frame after a point-blank hit, build/nb-water's spit no 4 at
+                   # 13.65 15.42 -12.02 against its copy's usual -34.83 2.27 -44.36)
+
+
+def shot_samples(log):
+    """(the game's "j" shot samples at frame 1 by (enemy id, record), [(t, copy, place, velocity or None)]; and its
+    flight lines' first-frame velocities by (record key, place to the centimetre), for records before the samples had
+    one: the flight line's place is the sample's, read in the same frame)"""
+    js = {}
+    end = 0.0
+    path = os.path.join(os.path.dirname(log), 'check.jsonl')
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                m = re.search(r'"t":([\d.]+)', line)
+                if m:
+                    end = max(end, float(m.group(1)))
+                if '"w":"j"' not in line or '"fr":1,' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                js.setdefault((r['a'][1:], r['rec']), []).append((r['t'], r.get('c', 0), r['p'], r.get('vel')))
+    fl = {}
+    with open(log, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            m = FLIGHT1.search(line) if 'flight of' in line else None
+            if m:
+                fl[(m.group(1), tuple(round(float(m.group(k)), 2) for k in (3, 4, 5)))] = [float(m.group(k)) for k in (6, 7, 8)]
+    return js, fl, end
+
+
+def flew(samples, own, cp, s, c):
+    """a stated shoot whose copy's call answered 0 and whose owner's answered 0 or is not stated: True when the copy's
+    projectile moved at its first sample (FLY_MIN, FLY_RATIO of its owner's speed), False when it stood or no projectile
+    of the copy's was sampled where the owner's was, None when the owner's was not sampled or the copy's velocity is not
+    known"""
+    key = (s['id'], f"{s['key']}/{s['idx']}")
+
+    def first(g, copy, t0):
+        js, fl, _ = samples[g]
+        rows = [r for r in js.get(key, []) if bool(r[1]) == copy and t0 - 0.1 <= r[0] <= t0 + 0.5]
+        if not rows:
+            return False, None
+        t, _, p, v = min(rows, key=lambda r: abs(r[0] - t0))
+        if v is None:
+            v = fl.get((s['key'], tuple(round(x, 2) for x in p)))
+        return True, v
+
+    (ho, vo), (hc, vc) = first(own, False, s['t']), first(cp, True, c['t'])
+    so = math.sqrt(sum(x * x for x in vo)) if vo is not None else None
+    if not ho or (so is not None and so < FLY_MIN):
+        return None   # (the owner's shot not sampled, or not moving there either: a Moblin's shockwave be25741f, a field)
+    if not hc:
+        if c['t'] + 0.1 > samples[cp][2]:
+            return None   # (the copy's game's record ended before its first sample)
+        return False  # (the owner's projectile sampled, the copy's not: no projectile of its record awake there)
+    if vc is None:
+        return None   # (a record before the samples' velocity, past its game's 24 flight lines)
+    sc = math.sqrt(sum(x * x for x in vc))
+    return sc >= FLY_MIN and sc >= FLY_RATIO * (so or 0.0)
+
+
 def main():
     logs = {'A': sys.argv[1], 'B': sys.argv[2]}
     data = {g: read_log(p) for g, p in logs.items()}
@@ -80,6 +149,7 @@ def main():
             print(f'  FAIL the shot replay: no log of game {g} ({logs[g]})')
             return 1
     links = {g: audit_links(os.path.dirname(p)) for g, p in logs.items()}
+    samples = {g: shot_samples(p) for g, p in logs.items()}
     fail, judged, old = False, 0, 0
     for own, cp in (('A', 'B'), ('B', 'A')):
         said, _, o, fields = data[own]
@@ -87,7 +157,7 @@ def main():
         old += o
         used = set()
         for kind in ('prepares', 'shoots', 'sleeps'):
-            n = unmade = answered0 = both0 = nf = far = unknown = dragon = 0
+            n = unmade = answered0 = both0 = both0_still = both0_nj = nf = far = unknown = dragon = 0
             for s in sorted((s for s in said if s['kind'] == kind), key=lambda s: s['t']):
                 if s['name'].startswith('Enemy_Dragon_'):
                     dragon += 1
@@ -111,15 +181,24 @@ def main():
                     unmade += 1
                     continue
                 used.add(fit[0])
-                # (a copy's call that answered 0 as its owner's did is made: a Lizalfos's water spit 65dd3315 and a
-                # Moblin's shockwave be25741f answer 0 to their SHOOT in the owner's game too, and the copy's flew the
-                # same at the same velocity: build/beh-night-lizalfos-one-hand-low. The owner's answer is on its
-                # stated line from 2026-11-26; an older line's is taken as 1)
-                if not made[fit[0]]['ok'] and s.get('ans', 1):
+                # (a copy's call that answered 0 as its owner's did is made only when its projectile is seen flying: a
+                # Lizalfos's water spit 65dd3315 and a Moblin's shockwave be25741f answer 0 to their SHOOT in the owner's
+                # game too, so the answer tells nothing, and in build/nb-water B's copy of the first spit stayed asleep
+                # at its shooter's feet while the other 23 flew as their owners'. The owner's answer is on its stated
+                # line from 2026-11-26; an older line's, not known, is judged by the flight as a 0 is)
+                if not made[fit[0]]['ok'] and s.get('ans') == 1:
                     answered0 += 1
                     unmade += 1
                 elif not made[fit[0]]['ok']:
-                    both0 += 1
+                    v = flew(samples, own, cp, s, made[fit[0]])
+                    if v is None:
+                        both0_nj += 1
+                        n -= 1
+                    elif v:
+                        both0 += 1
+                    else:
+                        both0_still += 1
+                        unmade += 1
             judged += n
             extra = []
             if nf:
@@ -133,7 +212,11 @@ def main():
             if answered0:
                 extra.append(f'{answered0} whose call answered 0, not made')
             if both0:
-                extra.append(f"{both0} whose call answered 0 as its owner's did, made")
+                extra.append(f"{both0} whose call answered 0 (its owner's 0 or not stated), its projectile seen flying, made")
+            if both0_still:
+                extra.append(f"{both0_still} whose call answered 0 (its owner's 0 or not stated), its projectile not seen flying, not made")
+            if both0_nj:
+                extra.append(f"{both0_nj} whose call answered 0 (its owner's 0 or not stated) with no shot sample of the copy's projectile, not judged")
             print(f"  shot replay, {own}'s owners' {kind} against {cp}'s copies: {n} stated within reach, {n - unmade} made" + (f" ({'; '.join(extra)})" if extra else ''))
             if unmade:
                 fail = True
