@@ -513,6 +513,40 @@ void coop_check_emit_made(Cpu *c) {
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// An XLink event's end, of a held effect or a trail only (its key ends in Loop or holds Track): a "q" event, "of" "y"
+// the effect system's or "t" the sound system's (they may share a key on one actor), "from" where the free returns to.
+// main+0x3aab38 frees an event, hot (the system's calc ends one, kills, a failed emit); at its entry x0 is the event,
+// whose user is [ev+0x28] and key entry [ev+0x30], as the emit main+0x340b94 stores them (stp x19,x25,[x23,#0x28]), so
+// the key's string is [[ev+0x30]] as coop_check_emit_made reads it. check.py's held-effects rule judges a copy left on
+// past its owner's end, or ended while its owner's still runs. Not written: the free of an event its emit failed to
+// set up (the emit's own call, returning to main+0x340e70), which never played.
+void coop_check_emit_end(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000) return;
+    uint64_t lr = c->x[30];
+    if (lr == MOD_MAIN_BASE + 0x340e70) return;
+    uint64_t user = coop_rd_ptr(c->x[0] + 0x28), entry = coop_rd_ptr(c->x[0] + 0x30), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (user < 0x10000 || kp < 0x10000) return;
+    char key[sizeof ((Ev *)0)->key];
+    memset(key, 0, sizeof key);
+    coop_rd(kp, key, sizeof key - 1);
+    for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    size_t n = strlen(key);
+    // (the key before anything else: this free is hot and an event taken for nothing could push one out, which fails the check)
+    if (!strstr(key, "Track") && !(n >= 4 && !strcmp(key + n - 4, "Loop"))) return;
+    int what = 1;
+    uint64_t a = user_actor(user, 1);
+    if (!a) a = user_actor(user, 2), what = 2;
+    char id[24];
+    if (!a || !any_ident(a, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'q', e->cls = 0, e->shot = 0;
+    e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
+    snprintf(e->b, sizeof e->b, "%s", what == 2 ? "t" : "y");
+    memcpy(e->a, id, sizeof id);
+    memcpy(e->key, key, sizeof key);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
 // this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
 // Link, then the request's properties' hash (check.py "Hit reactions").
@@ -621,6 +655,7 @@ static void ev_flush(FILE *f) {
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
+        else if (e->kind == 'q') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"of\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') {
             fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f]", e->aid, (int)e->idx, e->shot, e->cls, e->v[0], e->v[1], e->v[2]);
