@@ -1229,6 +1229,32 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float ste
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
 static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
+// The owner's newest Act action as this game's copy last heard it (any ENM_ACTXL word, the once-a-second repeats too), by
+// cell, actor and generation, with the time the word reached this game (the transport's own age of the stored word, not
+// when this game polled it: the latest slot keeps a word however old, so a poll's time would make an owner that stopped
+// telling, or went silent, look just heard). Written on the copy's own pre-calc (only a word of the current owner's
+// epoch is taken) and let go at a take-over's judge or a new enemy on the cell. It outlives the action layer's queues, which a stop, a silence
+// or a take-over lets go, and it is carried for every enemy, where ENM_ACT requests are not (the Flux Construct's are
+// not told).
+static struct { uint64_t actor, at_ns; uint32_t gen; char action[40]; } act_heard[4096];
+#define ACT_HEARD_MAX_NS 2500000000ull   // (2.5 s: the word comes once a second while the action holds, at once on a change)
+// At a take-over: whether its old owner was in an interrupt by its newest Act action, 1 an interrupt (its name an
+// interrupt-attribute verb's: every "Interrupt..." and GuardKeep, the attributes of build/re/enemy/verbs/
+// action_verbs_ids.tsv), 0 another action, -1 none for this actor and generation that reached this game within
+// ACT_HEARD_MAX_NS. nm gets the name. The word is then let go: the next owner's are its own.
+int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n) {
+    if (nm && n) nm[0] = 0;
+    if (cell0 < 0 || cell0 >= 4096) return -1;
+    int16_t i = atomic_load(&en_map[cell0].en);
+    int r = -1;
+    if (i >= 0 && i < EN_N && en_tab[i].used && act_heard[cell0].actor == actor && act_heard[cell0].gen == en_tab[i].gen &&
+        act_heard[cell0].action[0] && plat_now_ns() - act_heard[cell0].at_ns <= ACT_HEARD_MAX_NS) {
+        if (nm && n) snprintf(nm, n, "%s", act_heard[cell0].action);
+        r = !strncmp(act_heard[cell0].action, "Interrupt", 9) || !strcmp(act_heard[cell0].action, "GuardKeep");
+    }
+    memset(&act_heard[cell0], 0, sizeof act_heard[cell0]);
+    return r;
+}
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_resync, n_act_held;
 // Whether a copy's carried slot may be moved on: its record's frame is still the one written last. Each user's trigger
 // pass (main+0x390670) keeps the frame it last saw at the record's +0x28 and fires an action's triggers again when the
@@ -1433,6 +1459,14 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         int got = owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
                   q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id) && q.frame <= ACTXL_FRAME_MAX;
         if (got && q.step >= 0.05f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
+        if (act_heard[cell].actor != actor || act_heard[cell].gen != en_tab[i].gen)
+            memset(&act_heard[cell], 0, sizeof act_heard[cell]);   // (a new enemy on the cell: not its last one's word)
+        if (got && age != ~0ull) {   // (its owner's newest Act action and when it reached this game, for a take-over's judge: en_fx_owner_act_interrupt)
+            q.action[sizeof q.action - 1] = 0;
+            act_heard[cell].actor = actor, act_heard[cell].gen = en_tab[i].gen;
+            act_heard[cell].at_ns = plat_now_ns() - age;
+            snprintf(act_heard[cell].action, sizeof act_heard[cell].action, "%s", q.action);
+        }
         if (got && q.serial == act_copy[cell].serial && act_copy[cell].rec >= 0 && act_copy[cell].action[0] && act_copy[cell].step > 0.0f) {
             // (the same action told again, once a second: its frame then, plus its steps since this game heard it at
             // about 60 pre-calcs a second, against the copy's. Behind by more than 3 steps: moved forward to it (the
