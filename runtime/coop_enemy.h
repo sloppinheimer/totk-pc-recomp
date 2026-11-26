@@ -98,7 +98,12 @@ typedef struct {
     _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
-    uint32_t s0_empty_at;             // (a copy) the frame slots_apply first took its owner's slot 0 empty, in a run of empty frames; 0 none (coop_enemy_copy.c slots_apply, "An owner's empty slot 0")
+    // (a copy; coop_enemy_copy.c slots_apply, "An owner's empty slot 0") the owner's stamp of the shown state the slot-0
+    // test last took, how many shown states running have stated slot 0 empty, the frame it last ran, the frame a stop
+    // last did not take, and the command hash a taken stop stopped (not asked again while it reads so)
+    int64_t show_sns, s0_sns;
+    uint32_t s0_frame, s0_try, s0_done;
+    uint8_t s0_n;
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint64_t own_d8, own_g, own_ns; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, the animation player it was read from and when, and whether that was read while this game ran it)
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)

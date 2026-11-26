@@ -474,7 +474,8 @@ static EnCell *map_touch(uint64_t actor) {
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
-        m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0, m->s0_empty_at = 0;
+        m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
+        m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone

@@ -5839,14 +5839,16 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 // has passed the length of in the stand is not moved: it plays from its start until its owner's next command.
 #define NODE_UPDATES 3
 #define AS_GAP_FRAMES 6
-#define SLOT0_EMPTY_FRAMES 6   // (0.1 s: an owner's slot 0 stated empty this long running is stopped on its copy, slots_apply)
+#define SLOT0_EMPTY_STATES 2   // (an owner's slot 0 stated empty in this many of its states running is stopped on its copy, slots_apply)
 static _Atomic uint32_t n_s0_stopped, n_s0_refused;   // (copies' slot 0 stopped as their owner's was empty; stops that did not take)
 static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by default until a pair shows it)
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOT0_STOP"); v = e && *e == '1'; }
     return v;
 }
-static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
+static void s0_clear(EnCell *m) { m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0; }   // ("An owner's empty slot 0": a run starts afresh)
+// (sns: the owner's stamp of the shown state the slots are from, 0 none: a take-over's start)
+static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, int64_t sns, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
@@ -5879,17 +5881,26 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // 3 s), while the copy, whose slot 0 was never emptied here, ran its clip on in place until the owner's next
             // command (bones 0.2 to 1.5 m a second). Who empties the owner's is not read (only main+0xb00abc writes a
             // slot's command "": research animals/quadruped-slot-reader.md 00). So the copy's slot 0 is stopped by the
-            // stop slots 1 and up use below, once its owner's has been stated empty for SLOT0_EMPTY_FRAMES running (a
-            // command changing through an empty moment is not taken), enemies only (a horse's slot 0 is the animal
-            // builder's), not under hold, and asked again 12 frames on when the stop did not take. Off by default until a
-            // pair shows it: TOTK_COOP_EN_SLOT0_STOP=1.
-            if (!s || o->cmd || hold) m->s0_empty_at = 0;
-            else if (slot0_stop_on()) {
-                if (!m->s0_empty_at) m->s0_empty_at = frame ? frame : 1;
+            // stop slots 1 and up use below, once SLOT0_EMPTY_STATES of its owner's states running, as shown (by their
+            // owner's stamps, not this game's frames), stated it empty: a command changing through an empty moment is not
+            // taken. Only on a copy (EM_COPY: a take-over's start runs this on its new owner), only enemies (a horse's slot
+            // 0 is the animal builder's), not under hold. A run starts afresh when slot 0 is stated full, at a hold, when
+            // a frame passed without this test (its calc skipped, owned, no slots), and at a release. A stop that did not
+            // take is asked again 12 frames on (its own wait: a play's is slot_try); one that took is not asked again
+            // while the slot reads the command it stopped (its fade). Off by default until a pair shows it:
+            // TOTK_COOP_EN_SLOT0_STOP=1. (A review of the first version, the lead's, 2026-11-26.)
+            int cp = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+            if (!cp || !s || o->cmd || hold || !sns || (m->s0_frame && frame - m->s0_frame > 1)) s0_clear(m);
+            if (cp && s && !o->cmd && !hold && sns && slot0_stop_on()) {
+                m->s0_frame = frame ? frame : 1;
+                if (sns != m->s0_sns) m->s0_sns = sns, m->s0_n = (uint8_t)(m->s0_n < 255 ? m->s0_n + 1 : 255);
                 char cmd[40], an[48] = "";
                 anim_cmd(s, cmd, sizeof cmd);
-                if (cmd[0] && frame - m->s0_empty_at >= SLOT0_EMPTY_FRAMES) coop_actor_name(actor, an, sizeof an);
-                if (cmd[0] && frame - m->s0_empty_at >= SLOT0_EMPTY_FRAMES && frame - m->slot_try[0] >= 12 && !strncmp(an, "Enemy_", 6)) {
+                uint32_t ch = cmd[0] ? fnv_str(cmd) : 0;
+                if (ch != m->s0_done) m->s0_done = 0;   // (another command since the stop that took: asked again)
+                int due = ch && !m->s0_done && m->s0_n >= SLOT0_EMPTY_STATES && (!m->s0_try || frame - m->s0_try >= 12);
+                if (due) coop_actor_name(actor, an, sizeof an);
+                if (due && !strncmp(an, "Enemy_", 6)) {
                     __uint128_t v0 = c->v[0];
                     float blend = 1.f;
                     uint32_t bits;
@@ -5897,10 +5908,11 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                     c->v[0] = bits;
                     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x2934934, g, 0, 1, 0);
                     c->v[0] = v0;
-                    if (!(r & 1)) m->slot_try[0] = frame;
+                    if (r & 1) m->s0_done = ch, m->s0_try = 0;
+                    else m->s0_try = frame ? frame : 1;
                     atomic_fetch_add_explicit(r & 1 ? &n_s0_stopped : &n_s0_refused, 1, memory_order_relaxed);
                     static _Atomic int said;
-                    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx (%s)'s slot 0: its owner's empty %u frames, %s stopped here (answered %llu; %u stopped, %u not taken so far)", (unsigned long long)actor, an, frame - m->s0_empty_at, cmd, (unsigned long long)(r & 1), atomic_load(&n_s0_stopped), atomic_load(&n_s0_refused));
+                    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx (%s, state %d)'s slot 0: its owner's empty in %u states, %s stopped here (answered %llu; %u stopped, %u not taken so far)", (unsigned long long)actor, an, (int)atomic_load_explicit(&m->state, memory_order_relaxed), m->s0_n, cmd, (unsigned long long)(r & 1), atomic_load(&n_s0_stopped), atomic_load(&n_s0_refused));
                 }
                 continue;
             }
@@ -6168,6 +6180,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     memset(m->was_cmd, 0, sizeof m->was_cmd);   // (a copy again later takes its first state's clocks afresh)
     memset(m->was_moved_ns, 0, sizeof m->was_moved_ns);
+    s0_clear(m);   // ("An owner's empty slot 0": a copy's run is not its new owner's)
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
@@ -6916,7 +6929,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 ton = 0;
             }
             if (ton && tn > 0) {
-                slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
+                slots_apply(c, actor, m, tslot, tn, 0, 0, coop_sess_frame_no());
                 static _Atomic int said_tc;
                 if (atomic_fetch_add(&said_tc, 1) < 60)
                     rt_log("coop: en: take: %llx starts from its old owner's stated clips (slot 0 %08x at %.2f)", (unsigned long long)actor, (unsigned)tslot[0].cmd, tslot[0].c[tslot[0].cur < EN_CTRL_N ? tslot[0].cur : 0].clock);
@@ -7058,10 +7071,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     float pos[3], quat[4];
     static __thread EnSlot slot[EN_SLOT_N];
     int on = 0, nslot = 0, hold = 0, tele = 0;
+    int64_t sns = 0;
     for (int tries = 0; tries < 4; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
-        on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport;
+        on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport, sns = m->show_sns;
         memcpy(pos, m->show_pos, 12), memcpy(quat, m->show_quat, 16), memcpy(slot, m->show_slot, sizeof slot);
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
@@ -7093,7 +7107,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
-        slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
+        slots_apply(c, actor, m, slot, nslot, hold, sns, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
             // What the owner's enemy holds and the copy does not (a weapon fetched again, one picked up) the copy is given by
@@ -8422,7 +8436,7 @@ void en_copy_phase0(Cpu *c) {
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
         // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)
         int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
-        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
+        m->show_nslot = sl->nslot, m->show_sns = sl->s.ns, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];
