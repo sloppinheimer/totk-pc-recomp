@@ -977,7 +977,16 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // a Lynel's HornAttack branch asks verb 185 each frame and the effective-verb rule reads +0x28 first (facts/enemies.md
 // 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
 // [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
-static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; } tv[16];
+static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; int rise; int64_t rise_us; } tv[16];
+// (rise: a hidden enemy asked to come out first, the lead's choice of 2026-11-26 for the Octorok tour. At a move-tour
+// step's first request, when the enemy's own request is Hide (105) and the step's verb is not Appear, Appear (108) is asked
+// with the force in its place (rise 1); once the slot has held Appear with its action started and then let it go, or held
+// it 1.5 s, the next request asks the step's verb with the force (rise 2) and the hold runs 2 s from there. A player sees
+// an Octorok rise, then attack: build/night-moves/Octarock, where 194 and 148 forced on a hiding Octorok held with no clip.
+// The step's window opens at the step's verb's hold ("started late"), never at the Appear, so Appear's clips are not counted
+// as the step's)
+#define VERB_HIDE 105u
+#define VERB_APPEAR 108u
 static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 // TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
@@ -1640,7 +1649,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     if (k < 0) {
         uint64_t zero = 0;
         if (free < 0 || !atomic_compare_exchange_strong(&tv[free].actor, &zero, actor)) return;
-        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2;
+        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2, tv[k].rise = 0, tv[k].rise_us = 0;
     }
     // (the tour: once at each step it begins, its steps not all one period, and again each 3 s while the step's verb is
     // not yet performed, so a step held past its period asks again rather than waiting on the enemy's own choice)
@@ -1656,6 +1665,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         if (moves_on) tv[k].step = atomic_load(&mv_step);
         else while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
         tv[k].hold_us = now + (int64_t)(hold_ms * 1e3);
+        tv[k].rise = 0, tv[k].rise_us = 0;
         atomic_store(&tv[k].first, 1);   // (the next request of the game's own on that slot is rewritten with the force)
     }
 }
@@ -1668,11 +1678,35 @@ void en_test_verb_req(Cpu *c) {
     if (k < 0 || !actor || !req) return;
     int64_t now = frame_step_world_us();
     int first = atomic_load(&tv[k].first);
-    if (!first && now > tv[k].hold_us) return;
+    if (!first && now > tv[k].hold_us && tv[k].rise != 1) return;
     uint32_t s = ~0u, v0 = 0;
     uint16_t fl = 0;
     uint32_t tvv = atomic_load(&tv_verb), tvs = atomic_load(&tv_slot), tvb = atomic_load(&tv_both);   // (the tour steps them)
     if (!coop_rd(req + 0x48, &s, 4) || s != tvs || !coop_rd(req + 0x50, &fl, 2) || (fl & 1) || !coop_rd(req + 0x4c, &v0, 4)) return;   // (another slot, or an interrupt: the game's damage reactions pass)
+    char rnm[48];
+    int reforce = 0;   // (Appear asked again while not yet taken: with the force, as a first ask)
+    if (first && mv_n > 0 && v0 == VERB_HIDE && tvv != VERB_APPEAR) {   // (hiding: Appear first, see tv above)
+        tv[k].rise = 1, tv[k].rise_us = 0, tvv = VERB_APPEAR;
+        rt_log("coop: test: moves: %s %llx: hiding (its own request Hide) at step %d: Appear (108) asked first, the step's verb %u after it rises",
+               coop_actor_name(actor, rnm, sizeof rnm), (unsigned long long)actor, atomic_load(&mv_step) + 1, atomic_load(&tv_verb));
+    } else if (tv[k].rise == 1) {   // (rising: Appear kept until the slot has held it and let it go, or held it 1.5 s)
+        uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
+        uint32_t hv = 0, hf = 0;
+        int holds = sl && coop_rd(sl + 0x4c, &hv, 4) && coop_rd(sl + 0x7c, &hf, 4) && hv == VERB_APPEAR && (hf & 1);
+        if (holds && !tv[k].rise_us) tv[k].rise_us = now;
+        if (!tv[k].rise_us && now > tv[k].hold_us + 2000000) {   // (never rose: left to the step's own end, as before)
+            tv[k].rise = 0;
+            return;
+        }
+        if (!tv[k].rise_us || (holds && now - tv[k].rise_us < 1500000)) {
+            if (holds) return;   // (Appear running: the game's request passes, unforced, as a hold's later requests do)
+            tvv = VERB_APPEAR, reforce = 1;   // (not yet taken: asked again)
+        } else {
+            tv[k].rise = 2, first = 1, tv[k].hold_us = now + 2000000;   // (risen: the step's verb now, with the force, held 2 s)
+            rt_log("coop: test: moves: %s %llx: risen (Appear held %.2f s%s): the step's verb %u asked",
+                   coop_actor_name(actor, rnm, sizeof rnm), (unsigned long long)actor, (now - tv[k].rise_us) / 1e6, holds ? ", still held" : ", then let go", tvv);
+        }
+    }
     static __thread _Alignas(16) uint8_t rq[0x60];
     memcpy(rq, (const void *)(uintptr_t)req, 0x60);
     uint32_t none = tvb ? tvv : VERB_NONE;
@@ -1690,8 +1724,8 @@ void en_test_verb_req(Cpu *c) {
     // in survey-builder's build/moves-b13-Assassin_Rider, which the census then read as the enemy's. Without the force
     // the request still names the verb, so the game's own choice does not take the slot. TOTK_COOP_TEST_MOVES_REFORCE=1:
     // the force on every request of the hold, as before.)
-    int force = first;
-    if (!first && tvb) {
+    int force = first || reforce;
+    if (!first && !reforce && tvb) {
         static int every = -1;
         if (every < 0) { const char *e = cfg_get("TOTK_COOP_TEST_MOVES_REFORCE"); every = e && *e == '1'; }
         uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
