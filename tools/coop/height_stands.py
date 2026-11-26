@@ -52,7 +52,14 @@ def near(g, p, r, cell=10.0):
 
 
 def main():
-    hs = [float(a) for a in sys.argv[1:]] or [8.0, -8.0]
+    global ACROSS
+    args = sys.argv[1:]
+    if '--across' in args:   # (--across 3:5: the stands that near across; a +7 stand 7.7 m across was 10.4 m off the
+        # Lizalfos, past its 10 m inverse-tongue window, and build/beh-h1-one-hand-high picked nothing, R76 point 1)
+        i = args.index('--across')
+        ACROSS = tuple(float(x) for x in args[i + 1].split(':'))
+        del args[i:i + 2]
+    hs = [float(a) for a in args] or [8.0, -8.0]
     pts, banc = load()
     cells = {}   # (one point per 0.5 m cell: the records repeat the same stands thousands of times)
     for p in pts:

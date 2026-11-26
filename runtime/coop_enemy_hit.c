@@ -941,16 +941,44 @@ void en_hit_phase0(void) {
         // follows the tour's last step however long its steps took (tools/coop/survey.ps1 -Kill).
         static int at = -1, done, after_tour;
         static uint64_t first_ns;
-        static char want[48];
+        static char want[48], both[400];
+        static int both_said;
+        static uint64_t both_poll;
         if (at < 0) {
             const char *v = cfg_get("TOTK_COOP_EN_TEST_KILL"), *k = v ? strchr(v, ',') : NULL;
             after_tour = v && !strncmp(v, "tour", 4);
             at = !v ? 0 : after_tour ? (v[4] == '+' ? atoi(v + 5) : 0) + 1 : atoi(v);   // (+1: "tour+0" stays on)
             if (k) snprintf(want, sizeof want, "%s", k + 1);
+            // (",both=<file>" after the prefix: the clock starts only once both games' tours are done. Each game adds
+            // its line to <file> when its own tour is done and waits for the other's: a game whose tour ended first
+            // killed the enemy while the other's tour still had steps, build/moves-r6b Golem_Fort_D, B's steps 8 to 11
+            // left waiting for "no living enemy")
+            char *bp = strstr(want, ",both=");
+            if (bp) *bp = 0;
+            const char *bv = v ? strstr(v, ",both=") : NULL;
+            if (bv) snprintf(both, sizeof both, "%s", bv + 6);
         }
         if (after_tour && at && !done && !first_ns) {   // (the clock starts when this game's tour is done)
             int coop_moves_done(void);
-            if (coop_moves_done()) first_ns = now - SEC;   // (the +1 above taken back)
+            if (coop_moves_done()) {
+                int ready = !both[0];
+                if (both[0] && !both_said) {   // (this game's line, once)
+                    FILE *bf = fopen(both, "a");
+                    if (bf) fprintf(bf, "%llu\n", (unsigned long long)me), fclose(bf);
+                    both_said = 1;
+                    rt_log("coop: en: test: this game's tour is done: its kill waits for the other game's (%s)", both);
+                }
+                if (both[0] && now - both_poll >= SEC) {   // (both lines there: two different players)
+                    both_poll = now;
+                    FILE *bf = fopen(both, "r");
+                    unsigned long long a = 0, b = 0, x;
+                    while (bf && fscanf(bf, "%llu", &x) == 1) { if (!a) a = x; else if (x != a) b = x; }
+                    if (bf) fclose(bf);
+                    ready = a && b;
+                    if (ready) rt_log("coop: en: test: both games' tours are done: the kill's clock starts");
+                }
+                if (ready) first_ns = now - SEC;   // (the +1 above taken back)
+            }
         }
         uint64_t link = coop_player_actor();
         float lp[3];

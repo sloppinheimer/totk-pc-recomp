@@ -7,6 +7,8 @@ whatever happened.
 
 The last line is "BEHAVIOURS: ...", which survey.ps1 puts in the batch line.
 """
+import bisect
+import json
 import math
 import os
 import re
@@ -22,13 +24,14 @@ PICK_ON = re.compile(r'own pick seq (-?\d+) of brain verb (\d+) \(record')
 OWN_NAME = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/')
 POS = re.compile(r'coop: en: pos: (\d+) ([0-9a-f]{16}) \S+ (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) ')
 PICK_H = re.compile(r'the nearest Link ([\d.]+) m across, h ([+-][\d.]+) m')
-PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (\d+)\)')
+PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (-?\d+)\)')   # (-1: its graph already gone, not read)
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
 ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
+THROWN = re.compile(r'thrown actor (\S+) ([0-9a-f]+) ([\d.]+) s after the release: at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+), rigid body layer ([0-9a-f]+)')
 LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
 SYNC_ID = re.compile(r'^sync id [0-9a-f]{16} -> ([0-9a-f]{16})')
@@ -150,6 +153,10 @@ def read_game(path):
             if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
                 a['layer'].append((t, int(x.group(2), 16)))
                 continue
+            x = THROWN.search(rest)
+            if x:   # (the actor its Lifter let go, followed for 1 s in both games: its place and layer)
+                a.setdefault('fly', []).append((t, float(x.group(3)), float(x.group(4)), float(x.group(5)), float(x.group(6)), int(x.group(7), 16), x.group(1), x.group(2)))
+                continue
             x = RELEASE.search(rest)
             if x:   # (research enemy R75: L+0x174 at the release, 2 throw, 3 ThrowObjectByKey)
                 a['rel'].append((t, int(x.group(1))))
@@ -205,6 +212,117 @@ DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
 
 
+def flights(a):
+    """[(release t, moved m, layer 0x10 seen, name)]: each 1 s the actor its Lifter let go was followed. Moved is
+    across the ground (x and z; y is up), so an actor let fall from the hands in place does not count as thrown"""
+    out, cur = [], []
+    for f in a.get('fly', []) + [None]:
+        if f is None or (cur and f[1] <= cur[-1][1]):
+            if cur:
+                t_rel = cur[0][0] - cur[0][1]
+                moved = max(math.dist((cur[0][2], cur[0][4]), (g[2], g[4])) for g in cur)
+                out.append((t_rel, moved, any(g[5] == 0x10 for g in cur), cur[0][6]))
+            cur = []
+        if f is not None:
+            cur.append(f)
+    return out
+
+
+FLY_M = 1.0   # (a let-go actor that moved this far across the ground within its second flew: a throw, not a drop)
+RISE_M = 0.3   # (and rose this far over its place at the release: an arc. A thrown character's rigid body layer stays 0,
+# never R75's 0x10, through its whole flight: beh-p4b-unarmed-bokoblin's Bokoblins rose 1.1 m and crossed 11 m in 1 s)
+HOLD_M = 0.3   # (the held actor's place from its lifter's on the copy within this of the owner's, p90: held on the copy)
+HOLD_AFTER_S = 0.3   # (the hold judged on into the throw's first 0.3 s: the copy's actor leaving the hand late shows there)
+
+
+def flight_info(a):
+    """[{t, moved, rise, ptr}] of each 1 s the actor its Lifter let go was followed: the release time, the move across
+    the ground, the rise over the release's height and the let-go actor's pointer in that game"""
+    out, cur = [], []
+    for f in a.get('fly', []) + [None]:
+        if f is None or (cur and f[1] <= cur[-1][1]):
+            if cur:
+                out.append({'t': cur[0][0] - cur[0][1], 'ptr': cur[0][7],
+                            'moved': max(math.dist((cur[0][2], cur[0][4]), (g[2], g[4])) for g in cur),
+                            'rise': max(g[3] for g in cur) - cur[0][3]})
+            cur = []
+        if f is not None:
+            cur.append(f)
+    return out
+
+
+def frames_of(path):
+    """check.jsonl's frame lines: [(t, {sync id: (x, y, z)})], every synced actor the game shows, run here or a copy"""
+    out = []
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                if not l.startswith('{"k":"f"'):
+                    continue
+                try:
+                    d = json.loads(l)
+                except ValueError:
+                    continue
+                out.append((d['t'], {e[0][1:]: (e[1], e[2], e[3]) for e in d.get('a', []) if isinstance(e, list) and len(e) > 3}))
+    except OSError:
+        pass
+    return out
+
+
+def world_of(path):
+    """check.jsonl's snapshot lines: [(t, world s)], the clock the shots are named by (shots/<g>/w<world ms>.png)"""
+    out = []
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                if l.startswith('{"k":"s"'):
+                    m = re.search(r'"t":([\d.]+),.*?"world":([\d.]+)', l)
+                    if m:
+                        out.append((float(m.group(1)), float(m.group(2))))
+    except OSError:
+        pass
+    return out
+
+
+def shot_near(run, g, wl, t):
+    """(the shot of game g nearest time t, how far from t in s) by its world clock, else None"""
+    if not wl:
+        return None
+    t0, w0 = min(wl, key=lambda x: abs(x[0] - t))
+    w = w0 + (t - t0)
+    try:
+        names = [x for x in os.listdir(os.path.join(run, 'shots', g)) if re.match(r'w\d+\.png$', x)]
+    except OSError:
+        return None
+    if not names:
+        return None
+    best = min(names, key=lambda x: abs(int(x[1:-4]) / 1000.0 - w))
+    return f"shots/{g}/{best}", int(best[1:-4]) / 1000.0 - w
+
+
+def frame_near(fr, ts, t, tol=0.034):
+    """the frame of fr (times ts) nearest t, within tol s (two frames at 60 fps), else None"""
+    i = bisect.bisect_left(ts, t)
+    best = min((j for j in (i - 1, i) if 0 <= j < len(fr)), key=lambda j: abs(ts[j] - t), default=None)
+    return fr[best] if best is not None and abs(ts[best] - t) <= tol else None
+
+
+def track(fr, ts, aid, t0, t1):
+    """[(t, place)] of actor aid in frames fr from t0 to t1"""
+    i = bisect.bisect_left(ts, t0)
+    out = []
+    while i < len(fr) and ts[i] <= t1:
+        if aid in fr[i][1]:
+            out.append((ts[i], fr[i][1][aid]))
+        i += 1
+    return out
+
+
+def p90(xs):
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(0.9 * len(xs)))] if xs else None
+
+
 def own_at(a, t):
     """whether the game ran the actor itself at t (its watcher lines say it; before the first, the first said)"""
     ot = a.get('own_t')
@@ -230,10 +348,34 @@ def main():
         return
     first = p[4].split(',')[0] if p[4] else family
     rows = rows_of(p[8])
+    # (a height cell's stand, the setup's eleventh field stand:E:S_A:S_B: its rows not picked are said "not picked at h"
+    # and counted apart from missing: a cell where the enemy could not act is a setup gap, not a sync miss, the lead)
+    stand_h = None
+    if len(p) > 10 and p[10].startswith('stand:'):
+        sp3 = [[float(v) for v in x.split(',')] for x in p[10][6:].split(':')]
+        stand_h = sp3[1][1] - sp3[0][1]
     judged = judge_of(run)   # (the step judge's lines, when this run's check.py has it)
     disagree = []
     games = [read_game(os.path.join(run, g, 'totk.log')) for g in 'AB']
     last_t = max(g[1] for g in games)
+    fr = [frames_of(os.path.join(run, g, 'check.jsonl')) for g in 'AB']   # (each frame's places: the copy's own view)
+    fts = [[t for t, _ in f] for f in fr]
+
+    def thrown_id(gi, a, t):
+        """the sync id of the actor a's Lifter let go within 1 s of t in game gi (its follow said its pointer)"""
+        fi = [f for f in flight_info(a) if abs(f['t'] - t) <= 1.0]
+        if not fi:
+            return None
+        o = games[gi][0].get(min(fi, key=lambda f: abs(f['t'] - t))['ptr'])
+        return o['id'] if o and synced(o) else None
+
+    def copy_flight(gi, aid, t0):
+        """(moved across, rise) of actor aid's copy in the other game's frames from t0 - PRE_S to t0 + 1 + LAG_S"""
+        tr = track(fr[1 - gi], fts[1 - gi], aid, t0 - PRE_S, t0 + 1.0 + LAG_S)
+        if len(tr) < 2:
+            return None
+        p0 = tr[0][1]
+        return (max(math.dist((p0[0], p0[2]), (p[0], p[2])) for _, p in tr), max(p[1] for _, p in tr) - p0[1])
     # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id.
     # With a spawn list only the first spawn's own name counts, and only with a sync id: the arena's camp enemies share
     # its prefix, and records before the watcher said a changed id show them with id 0 in both games (watched before
@@ -356,6 +498,10 @@ def main():
                 for ptr, a in g[0].items():
                     if ever_own(a):
                         wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10 and own_at(a, t)]
+                        wins += [(gi, tr, tr + 1.0, a) for tr, _, l10, _ in flights(a) if l10 and own_at(a, tr)]   # (the let-go actor's own layer)
+                        # (or its arc: across FLY_M and up RISE_M within its second, the sign for a thrown character)
+                        wins += [(gi, f['t'], f['t'] + 1.0, a) for f in flight_info(a)
+                                 if f['moved'] >= FLY_M and f['rise'] >= RISE_M and own_at(a, f['t'])]
         for gi, _, a in (owners if not k.startswith('@') and k != 'eat' else []):
             if tgt_slot >= 0:   # (the owner's target table took an actor in that slot: the search chose its target)
                 wins += [(gi, t, t, a) for t, sl, ty, _ in a.get('tgt', []) if sl == tgt_slot and ty == 2]
@@ -376,10 +522,11 @@ def main():
                     if st == 3:
                         t1 = a['lift'][i + 1][0] if i + 1 < len(a['lift']) else last_t
                         wins.append((gi, t, t1, a))
-            elif k == 'throw':   # (released as a throw)
+            elif k == 'throw':   # (released as a throw: the release's word 2 or 3, or the let-go actor moving FLY_M within 1 s)
                 for t, how in a['rel']:
                     if how in (2, 3):
                         wins.append((gi, t, t + 1.0, a))
+                wins += [(gi, tr, tr + 1.0, a) for tr, mv, _, _ in flights(a) if mv >= FLY_M and own_at(a, tr)]
             elif k.startswith('eq'):
                 s = int(k[2:])
                 if a.get('rows'):   # (held = the row valid; whether it was ever drawn, said beside it)
@@ -388,6 +535,11 @@ def main():
                     for t, sl, new in a['eq']:
                         if sl == s and new != '-' and own_at(a, t):
                             wins.append((gi, t, t, a))
+        if k in ('throw', 'thrown') and wins:   # (one release can give both a word and a flight: in time order, one per second)
+            ws, wins = sorted(wins, key=lambda w: w[1]), []
+            for w in ws:
+                if not wins or w[0] != wins[-1][0] or w[3] is not wins[-1][3] or w[1] - wins[-1][1] >= 1.0:
+                    wins.append(w)
         if wins and k.startswith('eq') and wins[0][3].get('rows'):
             s = int(k[2:])
             drawn = [t for t, sl, ok, ih in wins[0][3]['rows'] if sl == s and ok and ih]
@@ -412,6 +564,9 @@ def main():
             if r['unproven']:
                 n['unproven'] += 1
                 print(f"  {r['label']}: setup unproven (not picked in {last_t and 'the run' or 'no logged time'}; its partner or object may not be one the enemy's search takes){why}")
+            elif stand_h is not None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: not picked at h {stand_h:+.0f} (the stand cell){why}")
             else:
                 n['missing'] += 1
                 print(f"  {r['label']}: missing (not picked){why}")
@@ -444,9 +599,26 @@ def main():
             n['nocopy'] += 1
             print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: not judged (game {'AB'[1 - gi]} logged no copy of {a['id']})")
             continue
-        if k == 'thrown':
-            ok = any(ly == 0x10 and t0 - PRE_S <= t <= t1 + LAG_S for t, ly in cp['layer'])
-            miss = [] if ok else ["its copy's layer 0x10"]
+        if k in ('throw', 'thrown'):
+            # (every window, each on the copy game's own frames (check.jsonl) of the let-go actor's copy: moved FLY_M
+            # across within the release's second (a throw), and for "flew" rose RISE_M too. The copy's Lifter never
+            # holds while it only plays Lift, so a follow there says nothing: beh-p4b-unarmed-bokoblin's copy followed
+            # nothing in any window, and the old judge took A's own throw at 107141.9 for the copy of B's at 107131.0)
+            per = []
+            for wgi, w0, w1, wa in wins:
+                tid = thrown_id(wgi, wa, w0) or (wa['id'] if k == 'thrown' and not wa.get('lift') and synced(wa) else None)
+                per.append(copy_flight(wgi, tid, w0) if tid else None)
+            jd = [x for x in per if x is not None]
+            if not jd:
+                n['nocopy'] += 1
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (no let-go actor's copy in the other game's frames)")
+                continue
+            if len(jd) < len(per):
+                r['label'] += f" ({len(jd)} of {len(per)} windows judged: the rest had no let-go actor's copy in the frames)"
+            bad = [i for i, x in enumerate(per) if x is not None and (x[0] < FLY_M or (k == 'thrown' and x[1] < RISE_M))]
+            ok = not bad
+            r['label'] += f" (the copy: {min(x[0] for x in jd):.1f} to {max(x[0] for x in jd):.1f} m across, up {min(x[1] for x in jd):.1f} to {max(x[1] for x in jd):.1f} m)"
+            miss = [] if ok else [f"its copy's let-go actor not {'thrown' if k == 'throw' else 'in an arc'} in {len(bad)} of {len(jd)} windows (first at {wins[bad[0]][1]:.1f}: {per[bad[0]][0]:.1f} m across, up {per[bad[0]][1]:.1f} m)"]
         elif k.startswith('eq'):
             s = int(k[2:])
             ok = (any(sl == s and v for _, sl, v, _ in cp['rows']) if cp.get('rows')
@@ -502,6 +674,82 @@ def main():
         hs = sorted(w[3].get('pick_h', {}).get(w[1]) for w in wins if w[3].get('pick_h', {}).get(w[1]))
         hw = (f", at h {min(h for _, h in hs):+.1f} to {max(h for _, h in hs):+.1f} m, {min(d for d, _ in hs):.1f} to {max(d for d, _ in hs):.1f} m across" if hs else '')
         print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s{hw}); on the copy: {'yes' if ok else 'NO'} ({say})")
+    # (held on the copy: each hold of the toured enemy's Lifter (state 3, in the game that ran it) from its start to the
+    # throw's first HOLD_AFTER_S, frame by frame: the held actor's place less the lifter's in the owner's game, and the
+    # same of their copies in the copy game's nearest frame. The copy's lifter does not hold (its Lifter stays out of
+    # state 3 while it plays Lift), so its held actor is placed by its own stream: a lag shows as a drift from the hand,
+    # the lead, 2026-11-25. Each hold "yes" when the difference's p90 is within HOLD_M)
+    wl = [world_of(os.path.join(run, g, 'check.jsonl')) for g in 'AB']
+    nh = {'yes': 0, 'no': 0, 'none': 0}
+    for gi, _, a in owners:
+        for i, (t3, st) in enumerate(a['lift']):
+            if st != 3 or not own_at(a, t3):
+                continue
+            tr = a['lift'][i + 1][0] if i + 1 < len(a['lift']) else last_t
+            hid, mid = thrown_id(gi, a, tr), a['id']
+            if not hid:
+                nh['none'] += 1
+                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f}: not judged (no follow said the held actor at its release)")
+                continue
+            hold, thr, mdr, far = [], [], [], []
+            j = bisect.bisect_left(fts[gi], t3)
+            while j < len(fr[gi]) and fts[gi][j] <= tr + HOLD_AFTER_S:
+                t, pl = fr[gi][j]
+                j += 1
+                c = frame_near(fr[1 - gi], fts[1 - gi], t)
+                if not (c and hid in pl and mid in pl and hid in c[1] and mid in c[1]):
+                    continue
+                o = [pl[hid][q] - pl[mid][q] for q in range(3)]
+                cc = [c[1][hid][q] - c[1][mid][q] for q in range(3)]
+                (hold if t <= tr else thr).append(math.dist(o, cc))
+                mdr.append(math.dist(pl[mid], c[1][mid]))
+                far.append(math.dist(pl[hid], pl[mid]))
+            al = hold + thr
+            if len(al) < 3:
+                nh['none'] += 1
+                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f} ({tr - t3:.2f} s), {hid}: not judged ({len(al)} frames with both actors in both games)")
+                continue
+            # (the copy's path against the owner's shifted later by 0 to 300 ms: the shift that fits best is the
+            # stream's lag; a fit within HOLD_M at it says the copy is late, not off the hand. beh-p4b-unarmed-bokoblin:
+            # A's copy traced B's swing about 100 ms behind, 3 m at the swing's speed)
+            fit = []
+            for sh_ms in range(0, 301, 17):
+                es = []
+                j = bisect.bisect_left(fts[gi], t3)
+                while j < len(fr[gi]) and fts[gi][j] <= tr + HOLD_AFTER_S:
+                    t, pl = fr[gi][j]
+                    j += 1
+                    c = frame_near(fr[1 - gi], fts[1 - gi], t + sh_ms / 1000.0)
+                    if c and hid in pl and mid in pl and hid in c[1] and mid in c[1]:
+                        es.append(math.dist([pl[hid][q] - pl[mid][q] for q in range(3)], [c[1][hid][q] - c[1][mid][q] for q in range(3)]))
+                if len(es) >= 3:
+                    fit.append((p90(es), sh_ms))
+            bf = min(fit) if fit else None
+            # (the copy lifter's own clip lag: its commands from the hold's start to the throw's end, each against the
+            # owner's same command's start. The held one's lag matching it within two frames means the copy's pair
+            # is late together, so the hand and the held one still meet in the copy's own frames)
+            cpl = copies.get((1 - gi, mid))
+            cl = []
+            for t, c in a['as']:
+                if t3 - 0.5 <= t <= tr + 1.0 and c != '-' and cpl:
+                    m2 = [tt - t for tt, cc in cpl['as'] if cc == c and -PRE_S <= tt - t <= 0.5]
+                    if m2:
+                        cl.append(min(m2, key=abs))
+            clag = sorted(cl)[len(cl) // 2] * 1000 if cl else None
+            together = bf is not None and clag is not None and bf[0] <= HOLD_M and abs(bf[1] - clag) <= 34
+            lag_s = (f"; best fit at the copy {bf[1]} ms late: p90 {bf[0]:.2f} m" if bf else '') + \
+                    (f"; the lifter's clips on the copy {clag:.0f} ms late (median of {len(cl)})" if clag is not None else "; the lifter's clips on the copy: none matched")
+            verdict = 'yes' if p90(al) <= HOLD_M else 'yes, late together' if together else 'NO'
+            nh['no' if verdict == 'NO' else 'yes'] += 1
+            tm = (t3 + tr) / 2
+            sh = [shot_near(run, g, wl[q], tm) for q, g in enumerate('AB')]
+            shs = ', '.join(f"{s[0]} ({s[1]:+.2f} s)" for s in sh if s) or 'no shot'
+            print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f} ({tr - t3:.2f} s), {hid} {sorted(far)[len(far) // 2]:.1f} m from the lifter (median): "
+                  f"{verdict} (the held one's place from the lifter's, copy less owner: p90 {p90(al):.2f} m, max {max(al):.2f} m over {len(al)} frames; "
+                  f"in the hold p90 {p90(hold) if hold else float('nan'):.2f} m, in the throw's first {HOLD_AFTER_S:.1f} s p90 {p90(thr) if thr else float('nan'):.2f} m; "
+                  f"the lifter's own place copy less owner p90 {p90(mdr):.2f} m{lag_s}); mid-hold shots: {shs}")
+    if sum(nh.values()):
+        print(f"  held on the copy over all holds: {nh['yes']} within {HOLD_M:.1f} m (p90, at the same time or late together with the lifter's clips), {nh['no']} not, {nh['none']} not judged")
     for d in disagree:
         print(f"  disagreement: {d}")
     if judged:

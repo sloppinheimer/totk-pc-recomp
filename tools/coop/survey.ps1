@@ -400,11 +400,15 @@ foreach ($x in $todo) {
             # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
             # ragdoll on death in the copy's game)
             if ($Kill -and $mvN -and -not $bh) {
-                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
+                # (",both=": the kill waits for both games' tours, each adding its line to that file when its own is done:
+                # A's tour ended first in build/moves-r6b Golem_Fort_D, its kill took the Talus, and B's last 4 steps had none)
+                $killBoth = Join-Path (Join-Path $root $rel) 'tour-done.txt'
+                New-Item -ItemType Directory -Force (Split-Path $killBoth) | Out-Null; Remove-Item $killBoth -ErrorAction SilentlyContinue
+                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx,both=$killBoth"
                 $runSecs += 25
                 # (or the tour ended early, its enemy gone: then no kill comes)
                 $stopWhen += '||*:is made to lose all its life|steps \d+ to \d+ untested'; $stopGrace = 25
-                "  kill: the nearest $mvPfx* 2 s after each game's tour is done; the run ends 25 s after the kill, $runSecs s at most"
+                "  kill: the nearest $mvPfx* 2 s after both games' tours are done; the run ends 25 s after the kill, $runSecs s at most"
             }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
@@ -436,10 +440,24 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
-        if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
+        if ($Moves) {   # (-Moves: the tour, no swings; -Kill its kill)
+            # (each Link put 6 then 15 m from the toured enemy every 4 s, B's 2 s after A's, searched 200 m at any height:
+            # with the Links left at the place a wandering enemy left both behind, the Hinox past 40 m of both in moves-r6,
+            # and net's reach rule judges an event only while its maker is within 60 m of the copy game's Link, the lead,
+            # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
+            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),4000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
+            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),4000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1"
+            $strA = @(@($mvSet, $killSet, $mvWait, $mvLeashA) | Where-Object { $_ }) -join ';'
+            $strB = @(@($mvSet, $killSet, $mvWait, $mvLeashB) | Where-Object { $_ }) -join ';'
+        }
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
-            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+            # (each put searches 200 m and takes the enemy at any height, TOTK_COOP_TEST_STRIKE_ANY_H: at 60 m and the
+            # 2.5 m height rule A's Link at the Moblin camp was put 4 times, refused twice under the Moblin on its slope,
+            # then never found it again, 72 m off at the median through build/beh-p4b2-unarmed-bokoblin; net's reach
+            # rule judges an event only while its maker is within 60 m of the copy game's Link, the lead, 2026-11-25)
+            $bhR = 200; $bhAny = ';TOTK_COOP_TEST_STRIKE_ANY_H=1'
+            $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
             # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
             # approach or MoveAttack. Each Link is put that far from the enemy once each period, and walked forward (toward
             # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
@@ -450,16 +468,16 @@ foreach ($x in $todo) {
             # hand-over in e1b and p4 was on a paused offer, the lead, 2026-11-25)
             if ($bh.Count -ge 10 -and $bh[9] -match '^swap:([\d.]+):([\d.]+):([\d.]+)$') {
                 $sn = $Matches[1]; $sf = $Matches[2]; $sp = [int]([double]$Matches[3] * 1000)
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sn/$sf,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
             }
             elseif ($bh.Count -ge 10 -and $bh[9]) {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
                 $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
-                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=$(38 + $wp / 2),$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=$(38 + $wp / 2),$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 foreach ($gw in @(@{ n = 'A'; from = 38.0 }, @{ n = 'B'; from = 38.0 + $wp / 2 })) {
                     $src = if ($gw.n -eq 'A') { $ScriptA } else { $ScriptB }
                     $lines = @(Get-Content (Join-Path $root $src))
@@ -473,7 +491,7 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
             }
-            if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB" }
+            if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA;TOTK_COOP_TEST_STAND_AFTER=2"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB;TOTK_COOP_TEST_STAND_AFTER=2" }   # (two level puts first: a hidden Lizalfos notices a Link only near it, coop_notices.c strike_test)
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
@@ -719,11 +737,13 @@ foreach ($x in $todo) {
         $gt = if ($gpu.Count) { '{0:N2} ms' -f ($gpu | Measure-Object -Average).Average } else { '?' }
         $mf = Join-Path $root "$rel\$g\memory.txt"
         $cm = if ((Test-Path $mf) -and ("$(Get-Content $mf -TotalCount 1)" -match 'peak commit ([0-9.]+) GB')) { "$($Matches[1]) GB" } else { '?' }
-        $load += "$g fps $fps ($over over 33 ms), gpu $gt, commit $cm"
+        $cj = Join-Path $root "$rel\$g\check.jsonl"   # (frame-time p95 and p99 from its frame lines, tools\coop\frame_times.py)
+        $ft = if (Test-Path $cj) { "$(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\frame_times.py') $cj 2>$null)" -replace ' over \d+ frames', '' } else { '?' }
+        $load += "$g fps $fps ($over over 33 ms), frame $ft, gpu $gt, commit $cm"
     }
     $lagMax = $null; $stMax = $null; $phMax = $null; $ours = $false
     foreach ($l in $checkTxt) {
-        if ($l -match '^  (Enemy_\S+) p[0-9a-f]+ \(run by [AB]\): lag (\d+) ms, .*stutter ([0-9.]+)x') {
+        if ($l -match '^  (Enemy_\S+) [pr][0-9a-f]+ \(run by [AB]\): lag (\d+) ms\b.*?stutter ([0-9.]+)x') {   # (check.txt's "lag 70 ms (least error at 73), ...", a spawned enemy's id r...)
             $n = $Matches[1]; $ours = @($prefixes | Where-Object { $_ -and $n.StartsWith($_) }).Count -gt 0
             if ($ours) { if ($null -eq $lagMax -or [int]$Matches[2] -gt $lagMax) { $lagMax = [int]$Matches[2] }; if ($null -eq $stMax -or [double]$Matches[3] -gt $stMax) { $stMax = [double]$Matches[3] } }
         } elseif ($ours -and $l -match 'phase p95 ([0-9.]+) s') { if ($null -eq $phMax -or [double]$Matches[1] -gt $phMax) { $phMax = [double]$Matches[1] }; $ours = $false }

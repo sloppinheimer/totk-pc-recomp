@@ -1047,7 +1047,7 @@ static void moves_step_said(int k, int64_t age) {   // (the step's outcome line,
     rt_log("coop: test: moves: step %d of %d (%s) ends: %s%s", k + 1, mv_n, what, o, why);
 }
 // The tour's enemy gone: no live entry of the sync's (run here or a copy) whose name begins with the tour's prefix
-// within 40 m of this Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
+// within 120 m of a Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
 // enemy that had died at step 24 of 37 (the re-tour of 2026-11-25). A place tour then ends, saying at which step; a
 // spawn tour (TOTK_COOP_TEST_MOVES_WAIT=<s>, both games) holds its next step that long, while the game that made the
 // enemy (TOTK_COOP_TEST_SPAWN, coop_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
@@ -1059,7 +1059,9 @@ static int moves_target_alive(void) {
     size_t n = strlen(mv_prefix);
     // (within 40 m of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
     // the game that does not run it now may run it next. In moves-r6 Bokoblin_D game B's Link stood over 40 m off, B's
-    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more)
+    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more. Within 120 m,
+    // not 40: in moves-r6 the Hinox walked past 40 m of both Links and B's tour said it died at step 20 of 25 while B
+    // ran it on at its full 600 life, the run void under 80 %; the keep range is 160 m, so a live one is never that far)
     int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];
@@ -1072,7 +1074,7 @@ static int moves_target_alive(void) {
         if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
         for (int j = 0; j < np; j++) {
             float dx = e->pose[0] - ps[j][0], dy = e->pose[1] - ps[j][1], dz = e->pose[2] - ps[j][2];
-            if (dx * dx + dy * dy + dz * dz <= 40.f * 40.f) return 1;
+            if (dx * dx + dy * dy + dz * dz <= 120.f * 120.f) return 1;
         }
     }
     return 0;
@@ -1097,11 +1099,15 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0 && !atomic_load(&st_reask))
                                 || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0 && atomic_load(&st_wait) != 2))
                              : age >= VERB_CAP_US || (age >= (int64_t)(period_ms * 1e3) && (atomic_load(&st_perf) || !atomic_load(&st_ran)));
-        if (done && mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
-        // (said once: a step held at its end while its enemy is gone below comes here again each frame)
+        // (said once: a step held at its end while its enemy is gone below comes here again each frame. The 30 s line
+        // was outside this and said each frame of that wait: 6043 times in build/moves-r6b Golem_Fort_D's B, its next
+        // step waiting 20 s for an enemy the other game's -Kill had taken)
         if (done && atomic_load(&mv_step) == k) {
             static _Atomic int said_k = -1;
-            if (atomic_exchange(&said_k, k) != k) moves_step_said(k, age);
+            if (atomic_exchange(&said_k, k) != k) {
+                if (mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
+                moves_step_said(k, age);
+            }
         }
         if (done) k++;
     }
@@ -1165,6 +1171,38 @@ int coop_moves_done(void) { return mv_n > 0 && atomic_load(&mv_step) >= mv_n && 
 #define FN_SEQ_START 0x4e10dc
 #define FN_BRAIN_VERB_ASK 0xad9844
 static struct { _Atomic uint64_t sched; uint64_t rec; uint32_t until; } seq_arm;
+// A sequence record's graph status, read without running anything. The game's getter main+0x1a2f168 is not a plain
+// read: it passes [[[rec+0x18]+0x20]] (the graph node g) to main+0x39ec, which calls each child's evaluate (vtable
+// +0x78) and stores the result in the child's +0x18 bits 30-31. Calling it from a test hook ran the graph a second
+// time per frame, and on an ended record with a freed graph it read address 0 and stopped game B
+// (build/beh-b1-one-hand-chase). This reads the results the game's own evaluation left and folds them as
+// main+0x39ec does: g+0x90 the child count, g+0x98 entries of 16 bytes (+0 the child, +8 its state). State 0 is
+// skipped, 1 or 2 counts as running; any other state takes the child's stored result: 0 done, 1 running, 3 ends the
+// fold with 3, else failed. Any running gives 1; else none done gives 2 when one failed, else 0. The getter keeps
+// 1 to 3 and says 0 for the rest. Every read goes through coop_rd, so a stale chain gives -1, never a fault.
+static int seq_status_read(uint64_t rec) {
+    uint64_t g18 = rec ? coop_rd_ptr(rec + 0x18) : 0, g20 = g18 ? coop_rd_ptr(g18 + 0x20) : 0, g = g20 ? coop_rd_ptr(g20) : 0;
+    uint32_t n = 0;
+    uint64_t arr = g ? coop_rd_ptr(g + 0x98) : 0;
+    if (!g || !coop_rd(g + 0x90, &n, 4) || (n && !arr) || n > 256) return -1;
+    int run = 0, done = 0, fail = 0, r = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        int32_t st = 0;
+        uint32_t bits = 0;
+        if (!coop_rd(arr + (uint64_t)i * 16 + 8, &st, 4)) return -1;
+        if (st == 0) continue;
+        if (st == 1 || st == 2) { run++; continue; }
+        uint64_t ch = coop_rd_ptr(arr + (uint64_t)i * 16);
+        if (!ch || !coop_rd(ch + 0x18, &bits, 4)) return -1;
+        int v = (int)(bits >> 30);
+        if (v == 0) done++;
+        else if (v == 1) run++;
+        else if (v == 3) { r = 3; break; }
+        else fail++;
+    }
+    if (r < 0) r = run > 0 ? 1 : done < 1 ? (fail > 0 ? 2 : 0) : 0;
+    return (r >= 1 && r <= 3) ? r : 0;
+}
 static uint64_t seq_record(uint64_t sched, uint32_t v, uint32_t ix, uint32_t *count) {
     uint64_t cont = coop_rd_ptr(sched + 0x58 + (uint64_t)v * 0x30 + 0x20), arr = cont ? coop_rd_ptr(cont + 0x18) : 0;
     uint32_t n = 0;
@@ -1371,7 +1409,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
                 if (cur == ma[e].rec) {   // (running: its graph's status, main+0x1a2f168: 2 success, 3 failure, else running)
                     // (0 and 1 both while it runs: Moriblin r4 seq 3, 5 and 18 stayed the running record about 20 s at status 1
                     // and were counted "ran 0.00 s, ended at once"; the reader's read of that log, 2026-11-25)
-                    ma[e].status = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, ma[e].rec, 0, 0, 0) & 0xff);
+                    ma[e].status = seq_status_read(ma[e].rec);   // (-1 when unreadable: neither 2 nor 3, so running)
                     atomic_store(&st_seq_status, ma[e].status);
                     if (ma[e].status != 2 && ma[e].status != 3) {   // (ran how long; performed once it has run PERF_US, or said success)
                         if (!ma[e].on_us) ma[e].on_us = now;
@@ -2126,6 +2164,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
         uint64_t cand;   // (the candidate list's last said signature)
+        uint64_t held_a, fly_a, fly_ns, fly_said_ns;   // (the Lifter's held actor; after its release, the actor followed for 1 s)
     } w[32];
     int k = -1;
     for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
@@ -2137,6 +2176,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
             w[i].cand = ~0ull;
+            w[i].held_a = w[i].fly_a = w[i].fly_ns = w[i].fly_said_ns = 0;
             for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
             uint32_t a3f0 = 0;
             coop_rd(actor + 0x3f0, &a3f0, 4);   // (the id a Lifter keeps of what it threw, L+0x1c8: research enemy R75)
@@ -2222,6 +2262,42 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             w[k].layer = (int)ly;
         }
     }
+    {   // (what its Lifter holds, both games, and after the release that actor's place and rigid body layer every 0.1 s
+        // for 1 s: a throw that does not fly on the copy is what a player sees, and the release's own word, L+0x174, read
+        // 0 at every release of beh-b1-unarmed+barrel. The held actor is the Lifter's link as coop_enemy_carry.c
+        // lifted_by reads it: L+0xd8 the holder, L+0xe0 the id it was made with, valid while the holder's +0x48 is that
+        // id; the actor the holder's +0x40, its +0x3f0 the bound id L+0xc8)
+        uint64_t L = coop_rd_ptr(en_comps(actor) + 0x308), ha = 0;
+        int32_t ph = 0, lid = -1, hid = 0, aid = 0, aown = 0, st = 0;
+        if (L && coop_rd(L + 0x98, &ph, 4) && (ph & 0xff) == 3) {
+            uint64_t h = coop_rd_ptr(L + 0xd8);
+            if (h && coop_rd(L + 0xe0, &lid, 4) && lid != -1 && coop_rd(h + 0x48, &hid, 4) && hid == lid) {
+                uint64_t a = coop_rd_ptr(h + 0x40);
+                if (a && a != actor && coop_rd(a + 0x24, &st, 4) && (uint32_t)(st - 7) >= 5 && coop_rd(L + 0xc8, &aid, 4) && coop_rd(a + 0x3f0, &aown, 4) && aown == aid) ha = a;
+            }
+        }
+        int holding = L && (ph & 0xff) == 3;
+        if (ha) w[k].held_a = ha;
+        else if (w[k].held_a && !holding) {   // (let go: the Lifter left state 3. A frame whose link test failed while it
+                                              // still holds is not a release, and the held actor is kept)
+            w[k].fly_a = w[k].held_a, w[k].fly_ns = now, w[k].fly_said_ns = 0, w[k].held_a = 0;
+        }
+        if (w[k].fly_a && now - w[k].fly_ns <= 1000000000ull && now - w[k].fly_said_ns >= 100000000ull) {
+            uint64_t fa = w[k].fly_a;
+            float fp[3];
+            int32_t fst = 0;
+            uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(fa + 0x228) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
+            uint32_t ly = 0;
+            if (coop_rd(fa + 0x24, &fst, 4) && (uint32_t)(fst - 7) >= 5 && coop_rd(fa + COOP_ACTOR_POS, fp, 12)) {
+                if (rb) coop_rd(rb + 0x8c, &ly, 4);
+                char fn[48];
+                rt_log("coop: test: beh: t %.3f %s %llx (%s): thrown actor %s %llx %.2f s after the release: at %.2f %.2f %.2f, rigid body layer %x%s", t, nm, (unsigned long long)actor, who,
+                       coop_actor_name(fa, fn, sizeof fn), (unsigned long long)fa, (now - w[k].fly_ns) / 1e9, fp[0], fp[1], fp[2], ly, ly == 0x10 ? " (thrown)" : "");
+            } else w[k].fly_a = 0;   // (gone: not followed)
+            w[k].fly_said_ns = now;
+        }
+        if (w[k].fly_a && now - w[k].fly_ns > 1000000000ull) w[k].fly_a = 0;
+    }
     if (!own) { w[k].own_ns = 0; return; }
     if (!w[k].own_ns) w[k].own_ns = now;   // (run here since: a take-over restarts its brain and scheduler)
     uint64_t bsa = en_bsa(actor);
@@ -2271,7 +2347,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         char wh[64];
         snprintf(wh, sizeof wh, "own pick seq %d of brain verb %d", w[k].ix, w[k].bv);
         if (w[k].rec) {
-            int sts = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, w[k].rec, 0, 0, 0) & 0xff);
+            int sts = seq_status_read(w[k].rec);   // (read only; -1 when the ended record's graph is gone)
             rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %d ended after %.2f s (its graph's status %d), then %s seq %d", t, nm, (unsigned long long)actor, w[k].ix, w[k].bv, ran, sts,
                    cur ? "record" : "no record", ix);
             beh_window_end(w[k].rec_n, wh, ran, 0.5), w[k].rec_n = 0;
