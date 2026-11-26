@@ -4,8 +4,9 @@
 #   powershell -ExecutionPolicy Bypass -File tools\coop\follow_test.ps1 [-Tag follow-on] [-Off] [-Travel] [-Seconds 55]
 #   -Off: the control, no follow; both games still write logs\follow.jsonl (TOTK_COOP_TEST_FOLLOW_RECORD=1), and the
 #    check is expected to fail.
-#   -Travel: the long put instead of the walk. Both games stand (idle_3rd.txt), game A fast-travels 640 m at its world 8 s
-#    (TOTK_COOP_TEST_TRAVEL, to Ukouh Shrine), and the check judges A's world 14 to 24 s: game B's Link put there by the
+#   -Travel: the long put instead of the walk. Both games stand (idle_3rd.txt), game A fast-travels 640 m at its world 8 s,
+#    to the floor 5 m from Ukouh Shrine where its Link stood after the test travel's default place (16.6 m above it)
+#    dropped it (buildollow-travel1, A's follow.jsonl: 278.6 1565.36 914.9; TOTK_COOP_TEST_TRAVEL), and the check judges A's world 14 to 24 s: game B's Link put there by the
 #    follow and standing on the ground, not fallen through it. Its frame rate is not judged (B loads the place:
 #    -FpsFloor 45).
 # Claims the GPU slot (tools\coop\slot_claim.ps1; waits up to -WaitS seconds) and releases it after; the logs and
@@ -22,7 +23,7 @@ try {
     $env:COOP_RUN_BY = $Name
     $set = if ($Off) { 'TOTK_COOP_TEST_FOLLOW_RECORD=1' } else { 'TOTK_COOP_FOLLOW=A' }
     $sa, $sb, $setA = 'tools\coop\follow_a.txt', 'tools\coop\follow_b.txt', $set
-    if ($Travel) { $sa = 'tools\coop\idle_3rd.txt'; $sb = $sa; $setA = "$set;TOTK_COOP_TEST_TRAVEL=8" }
+    if ($Travel) { $sa = 'tools\coop\idle_3rd.txt'; $sb = $sa; $setA = "$set;TOTK_COOP_TEST_TRAVEL=8,278.7,1565.5,914.9" }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pair.ps1'), '-Seconds', "$Seconds",
            '-ScriptA', $sa, '-ScriptB', $sb, '-ShotsA', 'w2-22:2', '-ShotsB', 'w2-22:2',
            '-ShotsDir', "build\$Tag", '-ShotsSmall', '-Port', $s.PORT, '-ADir', $s.ADIR, '-BDir', $s.BDIR, '-Row', $s.ROW,
