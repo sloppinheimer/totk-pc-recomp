@@ -3846,33 +3846,33 @@ def open_romfs(root):
     return RomFS(Path(rom_dir))
 
 
-# The insects' reach for "missing". 1.4.3's RSDB/ActorInfo gives each insect kind a CalcRadius (DisplayRadius alike,
-# DeleteRadiusOffset 10): Insect_H, _T and _P 45 m, _Q and _E 40, _S 50, 40 to 70 by kind, all under MISS_NEAR. A game
-# takes up an insect of its own only within that radius of its Link and lets it go about 10 m past it (the far delete
-# at DisplayRadius + DeleteRadiusOffset, docs/coop/facts/engine.md 4.3); the sync sees an actor only from its update
-# (coop_enemy.c coop_enemy_calc's map_touch), and the record lists it only then. In the move tour records of
-# 2026-11-26 (build/night-moves, 16 places), 170 of the 171 first listings of a game's own insects (roles o and l) came
-# within their kind's CalcRadius of that game's Link (one 0 to 5 m past it), and they stayed listed to about 10 m past
-# it. Those records read 73 insects "missing" 27 to 60 m from the other Link, 65 of them past their kind's radius:
-# Insect_H 609b89b3 was made by game A (its census "mk" at 149901.9, never gone) and listed by A only from 150158, when
-# A's Link came within 41 m of it, while B's copy, 37 to 45 m from B's Link, was listed all along. So an insect counts
-# as missing only within its kind's CalcRadius of the other game's Link, where that game would have taken up its own
-# (horizontal, as the rest of this check; between the radius and 10 m past it a game that had it keeps it and one that
-# had not does not take it up, which one row cannot tell, so that band is not counted), and MISS_NEAR for a kind the
-# table does not give or with no romfs to read it from (said once).
-INSECT_CACHE_V = '# check.py insect CalcRadius v1'
+# The insects' reach for "missing": DisplayRadius + DeleteRadiusOffset of the kind's 1.4.3 RSDB/ActorInfo row, the
+# radius of the far unload (each actor's own lifetime function main+0x2f48a0 asks its delete once every observer is
+# beyond it, docs/coop/facts/engine.md 4.3; coop_enemy.c keep_range_of): Insect_H, _T and _P 45 + 10 = 55 m, _Q and _E
+# 50, _S 60, 50 to 110 by kind, capped at MISS_NEAR. Beyond it of the other game's Link that game deletes an insect of
+# its own as far, and a copy made there too, so the one-game insect cannot be shown there and is no miss. The
+# CalcRadius (the DisplayRadius again for every insect kind but Insect_EP) is not used: the ActorInfo parser
+# main+0x8798c0 stores it at the row's +0x90, and the lifetime function reads it there in a second range, CalcRadius
+# plus the row's +0x98, taken for the classes with [[P+0x18]+0xbc] bit 17 (main+0x2f5290 on), which was not followed
+# further; its use as a bound of the update is not read. In the move tour
+# records of 2026-11-26 (build/night-moves, 16 places) 170 of the 171 first listings of a game's own insects (roles o
+# and l) came within the kind's CalcRadius of that game's Link (a correlation, not a read): between the CalcRadius and
+# the far range the game may not update its insect, which this reach still counts as missing (horizontal, as the
+# rest of this check), and MISS_NEAR for a kind the table does not give or with no romfs to read it from (said once).
+INSECT_CACHE_V = '# check.py insect far range v1'
 _INSECT_REACH = None
 
 
 def insect_reach(name):
-    """the reach within which a one-game actor named name counts as missing: its ActorInfo CalcRadius for an
-    Animal_Insect_ kind (read once from the extracted romfs, cached in build\\insect_calc_radius.tsv), else MISS_NEAR"""
+    """the reach within which a one-game actor named name counts as missing: its ActorInfo DisplayRadius +
+    DeleteRadiusOffset for an Animal_Insect_ kind (read once from the extracted romfs, cached in
+    build\\insect_far_range.tsv), else MISS_NEAR"""
     global _INSECT_REACH
     if not name or not name.startswith('Animal_Insect_'):
         return MISS_NEAR
     if _INSECT_REACH is None:
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        cache = os.path.join(root, 'build', 'insect_calc_radius.tsv')
+        cache = os.path.join(root, 'build', 'insect_far_range.tsv')
         got = {}
         try:
             with open(cache, encoding='utf-8') as f:
@@ -3891,9 +3891,9 @@ def insect_reach(name):
                 import byml
                 try:
                     for row in byml.read(rom.unzs(rom.read('RSDB/ActorInfo.Product.143.rstbl.byml.zs'))):
-                        n, r = str(row.get('__RowId', '')), row.get('CalcRadius')
-                        if n.startswith('Animal_Insect_') and r is not None and float(r) > 0:
-                            got[n] = float(r)
+                        n, r, o = str(row.get('__RowId', '')), row.get('DisplayRadius'), row.get('DeleteRadiusOffset')
+                        if n.startswith('Animal_Insect_') and r is not None and o is not None and float(r) > 0 and float(o) >= 0:
+                            got[n] = float(r) + float(o)
                 except Exception:   # (a table the reader can't take: the flat reach)
                     got = {}
                 if got:
@@ -3902,7 +3902,7 @@ def insect_reach(name):
                         f.write(INSECT_CACHE_V + '\n' + ''.join('%s\t%.1f\n' % kv for kv in sorted(got.items())))
         _INSECT_REACH = got
         if not got:
-            print(f"  (the insects' CalcRadius not read: no extracted romfs or its ActorInfo; insects judged at {MISS_NEAR:.0f} m)")
+            print(f"  (the insects' far range not read: no extracted romfs or its ActorInfo; insects judged at {MISS_NEAR:.0f} m)")
     return min(MISS_NEAR, _INSECT_REACH.get(name, MISS_NEAR))
 
 
@@ -5209,7 +5209,7 @@ def main():
     for i, ss in sorted(far.items()):
         reach = insect_reach(names.get(i))
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {reach:.0f} m of the other\'s Link'
-              + (" (its kind's CalcRadius; not counted)" if reach < MISS_NEAR else ' (not counted)'))
+              + (" (its kind's far range; not counted)" if reach < MISS_NEAR else ' (not counted)'))
     if in_load:
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
               'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '

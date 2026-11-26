@@ -966,8 +966,39 @@ static int claims_allowed(uint64_t now) {
     return 1;
 }
 
+// Each kind's base far range, DisplayRadius + DeleteRadiusOffset of its ActorInfo row R = [[[actor+0x370]+0x18]+200]
+// (R+0xac, R+0xa8: the far unload's base, docs/coop/facts/engine.md 4.3, keep_range_of above), noted by name as any
+// actor of it binds here (bind), for remake_pass, which has no actor to read it from. The base alone, as coop_animal.c
+// orphans: the per-actor additions of keep_range_of only widen it but for a scale under 1. 0: not seen yet.
+#define FAR_KIND_N 256
+static struct { uint32_t h; float m; } far_kind[FAR_KIND_N];
+static uint32_t far_kind_h(const char *nm) {
+    uint32_t h = 2166136261u;
+    for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h | 1;
+}
+static void far_kind_note(uint64_t a) {
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
+    float dr = -1, off = -1;
+    char nm[48];
+    if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !(dr + off >= KEEP_RANGE_MIN) ||
+        !coop_actor_name(a, nm, sizeof nm)[0])
+        return;
+    uint32_t h = far_kind_h(nm), k = h % FAR_KIND_N;
+    for (int n = 0; n < FAR_KIND_N; n++, k = (k + 1) % FAR_KIND_N) {
+        if (far_kind[k].h == h) return;
+        if (!far_kind[k].h) { far_kind[k].m = dr + off, far_kind[k].h = h; return; }
+    }
+}
+static float far_kind_m(const char *nm) {
+    uint32_t h = far_kind_h(nm), k = h % FAR_KIND_N;
+    for (int n = 0; n < FAR_KIND_N && far_kind[k].h; n++, k = (k + 1) % FAR_KIND_N)
+        if (far_kind[k].h == h) return far_kind[k].m;
+    return 0;
+}
 static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     if (e->cell >= 0 && &en_map[e->cell] != m) cell_unbind(e);
+    if (e->actor != actor) far_kind_note(actor);
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
@@ -2282,6 +2313,19 @@ static void remake_pass(uint64_t now) {
         if (!en_owner_place(e, pos, quat)) continue;
         float d = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[1] - lp[1]) * (pos[1] - lp[1]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
         if (d > REMAKE_M) continue;
+        // (nor beyond its kind's own far range of this Link (far_kind_m): this game's far unload deletes an actor there
+        // as soon as it is made, and the re-make asked it again 10 s later, round and round. An insect's is under
+        // REMAKE_M: Insect_H's DisplayRadius 45 + DeleteRadiusOffset 10, so 55 m; Insect_E and _Q 50 (1.4.3's
+        // RSDB/ActorInfo). A kind no actor of which has bound here yet goes by REMAKE_M as before.)
+        float fk = far_kind_m(e->name);
+        if (fk > 0 && d > fk) {
+            static unsigned n_far_kind;
+            if (n_far_kind++ < 20 || !(n_far_kind % 500))
+                rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: not made again, its owner's place %.1f m from this Link is beyond its kind's far range %.0f m (%u so far)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, id, d, fk, n_far_kind);
+            e->remake_ns = now;
+            continue;
+        }
         en_rot_of_quat(quat, r);
         e->remake_ns = now;
         if (coop_spawn_remake((uint32_t)e->id.a, e->name, pos, r, id))

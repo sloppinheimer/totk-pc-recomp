@@ -187,7 +187,16 @@ void coop_an_plan(void) {
 static float sent_pos[EN_N][3], sent_vel[EN_N][3];
 static int64_t sent_st_ns[EN_N];
 static uint8_t dr_now[EN_N];   // (this frame's send is run_off's: counted in the second's line)
-static uint32_t sec_dr;
+static uint8_t dr_sec[EN_N];   // (each animal's run_off sends this second, against RUNOFF_PER_S)
+static uint32_t sec_dr, sec_dr_held;
+// At most this many run_off sends of one animal a second, and none once the animals' bytes this second (sec_bytes,
+// each send's own and its MOUNT's) are at the budget the tiers were planned to (budget_bps): the tiers' plan charges
+// each animal its tier's period only, and a send this rule adds comes on top. Replayed on the move tour records of
+// 2026-11-26 (build/night-moves, every owned animal of both games, per frame, coop_an_due's rule), the rule added 0 to
+// 30 % to the animals' states (Bokoblin A 23.6 to 28.0 a second, Lizalfos A 26.9 to 33.1) and no animal went over its
+// tier's rate by more than 3 a second; the cap bounds the cases the records did not have: a carried animal, a flock's
+// turn, a velocity of 0 while it moves (each frame off by over 5 cm). Counted in the second's line as held.
+#define RUNOFF_PER_S 10
 // How far the copy's run-on may stray before its owner states it again (TOTK_COOP_AN_RUNOFF_CM, centimetres, default
 // 5; 0 off). 10 cm left two of the night records' insect copies at 1.46 and 1.47 times their owners' acceleration
 // against the 1.5 the checker allows, 5 cm at 1.32 and 1.43 (the records' run-ons put back to their owners' path
@@ -228,7 +237,10 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     // a4e5a691 run by A, stutter 2.19x; d980f5c3 run by B 1.54x, e1de3b2f in beh-night-bokoblin-shield-only 1.92x).
     // One state at each turn or stop: the copy's place stays within that distance of its owner's path, whatever the
     // tier. Not beyond 120 m of every other Link or when the budget put it to once a second (tier 3).
-    if (t < 3 && sent_st_ns[i] && run_off(e, i)) return dr_now[i] = 1, 1;
+    if (t < 3 && sent_st_ns[i] && run_off(e, i)) {
+        if (dr_sec[i] < RUNOFF_PER_S && sec_bytes < budget_bps()) return dr_sec[i]++, dr_now[i] = 1, 1;
+        sec_dr_held++;
+    }
     dr_now[i] = 0;
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
@@ -253,7 +265,7 @@ void coop_an_flock_sent(const En *e, uint32_t bytes) {
     est_flock[i] = est_flock[i] > 0 ? 0.9f * est_flock[i] + 0.1f * (float)bytes : (float)bytes;
     sec_bytes += bytes;
 }
-void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0, sent_st_ns[i] = 0, dr_now[i] = 0; }   // (leave[] is checked by id and epoch)
+void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0, sent_st_ns[i] = 0, dr_now[i] = 0, dr_sec[i] = 0; }   // (leave[] is checked by id and epoch)
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
@@ -304,8 +316,8 @@ void coop_an_second(void) {
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
-            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off)",
-                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half, sec_dr);
+            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target), %u as the copy's run-on strayed (run_off; %u frames of one held by its cap or the budget)",
+                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half, sec_dr, sec_dr_held);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -318,7 +330,8 @@ void coop_an_second(void) {
         }
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
-    sec_states = sec_bytes = sec_down = sec_half = sec_dr = 0;
+    sec_states = sec_bytes = sec_down = sec_half = sec_dr = sec_dr_held = 0;
+    memset(dr_sec, 0, sizeof dr_sec);
 }
 
 // ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------

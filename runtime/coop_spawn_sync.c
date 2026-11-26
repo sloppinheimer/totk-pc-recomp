@@ -1030,8 +1030,9 @@ static int horse_create(Cpu *c, const char *name, const float pos[3], const floa
 // the animal at, and an insect's spawner then puts it elsewhere: Insect_H dbe9491d was "made here at -151.7 128.6
 // 473.0" in game B and first listed by B at 51.6 134.1 537.0, 210 m on (build/night-moves/Bokoblin), 22 of the 171
 // listed insects the move tour records' games made 20 m or more from their SPAWN's place. The copy, made at that place
-// and run by no AI, stays there; beyond its kind's ActorInfo CalcRadius (45 m for an Insect_H) of this game's Link the
-// game never updates it, so the enemy sync never binds it ("lives on in player 2's game and has no actor here"), and
+// and run by no AI, stays there; the enemy sync never bound it ("lives on in player 2's game and has no actor here": a
+// game's own insects were first listed within their kind's ActorInfo CalcRadius, 45 m for an Insect_H, of its Link in
+// 170 of those 171 cases, a correlation; the CalcRadius's use as the update's bound is not read), and
 // each re-make found the key's actor alive and made nothing: the owner's insect missing here 37 s while it stood 41 to
 // 49 m from this Link (8 such misses in those records, 27 to 43 m from the Link, 3 to 48 s). far_sweep keeps it, being
 // under coop_far_m. Only an animal's (a part, an arm or a child is its parent's), only a ready one (state 2 to 6; one
@@ -1047,11 +1048,26 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         uint64_t a = atomic_load(&keyed[i].actor);
         int32_t st = 0;
         float q[3];
+        char nm[48];
         if (!a || atomic_load(&keyed[i].key) != key || keyed_of(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
-            !coop_rd(a + COOP_ACTOR_POS, q, 12))
+            strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_rd(a + COOP_ACTOR_POS, q, 12))
             continue;
         float d = dist3(q, pos);
         if (!(d >= REMAKE_STALE_M)) continue;
+        // (only a copy this game made for another game's SPAWN: keyed[] holds this game's own animals too, the ones it
+        // made and sent. One of those another game took over and runs is asked again here once its own actor here is
+        // asleep (no update, no cell), and it is this game's own: never deleted)
+        int copy = 0;
+        for (int k = 0; k < 32 && !copy; k++) copy = made[k].state && made[k].key == key && made[k].actor == a;
+        for (int k = 0; k < 64 && !copy; k++) copy = made_held[k].actor == a && made_held[k].key == key;
+        if (!copy) {
+            static _Atomic uint32_t n_own;
+            uint32_t n = atomic_fetch_add(&n_own, 1) + 1;
+            if (n <= 20 || !(n % 200))
+                rt_log("coop: spawn sync: %s %08x: its actor here stands %.0f m from its owner's place but is this game's own (not made here for another game): kept (%u so far)",
+                       name, key, d, n);
+            continue;
+        }
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
         for (int j = 0; j < KEYED_N; j++)
             if (atomic_load(&keyed[j].actor) == a) atomic_store(&keyed[j].actor, 0);
