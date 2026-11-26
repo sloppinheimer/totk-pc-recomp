@@ -457,11 +457,30 @@ if ($audit_rc -ne 0) { $ok = $false }
 # follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
 # enemy, other than the two counts that the named lines below make up, is counted)
 $prefixes = $counted -split ','
-# (an actor named with its sync id that is not an enemy, an animal or an insect, is another family's: Golem's only
+# (an animal named with its sync id, an insect or a horse, is another family's: Golem's only
 # finding was two insects missing in B 57 and 59 m off, and with no Enemy_ in it the run read "the checker failed and
 # named nothing", build/night-moves/Golem, the lead, 2026-11-26)
-$actorRe = '\b[A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+ [pr]?[0-9a-f]{8,16}\b'
+# (animals only, check.py an_class's: an Animal_ name, or a GameRomHorse that is not its saddle or reins. A toured enemy's
+# own weapon, arrow, part or held thing missing in one game stays that run's own, counted, the lead's review of d0cf305a6)
+$actorRe = '\b(Animal_[A-Za-z0-9_]+|GameRomHorse(?!Saddle|Reins)[A-Za-z0-9_]*) [pr]?[0-9a-f]{8,16}\b'
 function Ours($line) {
+    # (a thing its shooter or maker made, by check.py's own attribution, "its shooter <name> ..." or "made by <name> (its
+    # parent by the relation ...)": the family's own when that one is, whatever the thing's name. Zombie_Boss's own
+    # bullets, Enemy_Zombie_Bullet woken in one game only, "its shooter Enemy_Zombie_Boss_Junior (by the relation, ...)",
+    # were listed as another family's, build/night-moves/Zombie_Boss, the lead, 2026-11-26)
+    foreach ($mk in [regex]::Matches($line, '(?:its shooter|made by|its holder) (\S+)')) {
+        $who = $mk.Groups[1].Value
+        if (@($prefixes | Where-Object { $_ -and $who.StartsWith($_) }).Count) { return $true }
+    }
+    # (a count line of check.py with its actors, " (of: <name> <id>, ...)": judged by every one of them: one of the layer's
+    # enemies, ours; all animals or other families' enemies, another family's; anything else, counted as before)
+    if ($line -match '\(of: (.*?)(, \.\.\.)?\)\s*$') {
+        $items = @($Matches[1] -split ', ')
+        $kinds = @(foreach ($it in $items) { if ($it -match '^Enemy_') { if (@($prefixes | Where-Object { $_ -and $it.StartsWith($_) }).Count) { 'ours' } else { 'other' } } elseif ($it -match ('^' + $actorRe)) { 'animal' } else { 'else' } })
+        if ($kinds -contains 'ours') { return $true }
+        if ($kinds -contains 'else') { return $null }
+        return $false
+    }
     $m = [regex]::Match($line, 'Enemy_\S+')
     if (-not $m.Success) { if ($line -match $actorRe) { return $false }; return $null }
     foreach ($p in $prefixes) { if ($m.Value.StartsWith($p)) { return $true } }

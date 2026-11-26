@@ -825,6 +825,13 @@ foreach ($x in $todo) {
     $onLink = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: enemy blows on a Link' }) | Select-Object -First 1) 'on a Link: (.*)$'
     $deaths = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: deaths seen' }) | Select-Object -First 1) 'both games: (.*)$'
     $fightNote = "fight: A's Link landed $hitA, B's $hitB, the family on a Link $onLink, deaths in both games $deaths"
+    # (a wake put's place, its "wake" field: an enemy must leave its Sleep clip on its owner, check.py wakes_judged, or the
+    # wake did not work and the tour judged sleeping enemies: setup unproven, not judged, never a pass)
+    if ($wkA) {
+        $wkLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: wakes: (\d+) ' }) | Select-Object -Last 1
+        if (-not $wkLine -or $wkLine -match '^Survey counts: wakes: 0 ') { $nj += "the wake: no enemy left its Sleep clip on its owner (setup unproven: the wake put at $wkA woke nothing)" }
+        else { $fightNote += "; wakes: $($wkLine -replace '^Survey counts: wakes: ', '')" }
+    }
     # (a move or behaviour tour swings no sword: survey_a_moves.txt and survey_b_moves.txt leave the Y swings out, so it
     # is judged on its steps and the fight is a note only. Golem's move tour, with its only finding another family's,
     # read NOT JUDGED for "A's Link landed 0 blows on the family (2 asked)", build/night-moves/Golem, 2026-11-26)
