@@ -4451,6 +4451,7 @@ PL_FX_BEFORE, PL_FX_AFTER = 0.3, 0.8   # an effect or sound of the stand-in's wi
 PL_CLIP_S = 0.6                        # a clip the stand-in starts within this of its Link's start of it
 PL_SRW_S = 0.5                         # a stand-in's start of a clip within this of its last start of it is that start weighted again
 PL_FLASH_S = 0.03                      # a clip its Link's slot held less than this (one frame, at 60 fps) is not judged
+PL_FAINT_W = 0.1                       # a Link's start under this weight is shown by its stand-in's start of it under 0.05 too ("pf")
 PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long before is given as the cause
 PL_MIN = 1                             # a key or clip one side made this many times with none on the other is a finding:
                                        # one missing sword swing is one (2 forgave it, research enemy R77 3)
@@ -4536,14 +4537,15 @@ def pl_kind(k):
 
 
 def player_lines(d):
-    """[pa and pc records] of a game (runtime/coop_check.c players_frame) and its "me" (its player id)"""
-    pa, pc, me = [], [], None
+    """[pa and pc records] of a game (runtime/coop_check.c players_frame), its "me" (its player id) and [pf records]
+    (a stand-in's starts under 0.05 weight)"""
+    pa, pc, me, pf = [], [], None, []
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return pa, pc, me
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
-            if '"k":"pa"' in line or '"k":"pc"' in line or (me is None and '"k":"s"' in line):
+            if '"k":"pa"' in line or '"k":"pc"' in line or '"k":"pf"' in line or (me is None and '"k":"s"' in line):
                 try:
                     r = json.loads(line)
                 except json.JSONDecodeError:
@@ -4553,9 +4555,11 @@ def player_lines(d):
                     pa.append(r)
                 elif k == 'pc':
                     pc.append(r)
+                elif k == 'pf':
+                    pf.append(r)
                 elif k == 's' and me is None:
                     me = r.get('me')
-    return pa, pc, me
+    return pa, pc, me, pf
 
 
 def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
@@ -4683,6 +4687,20 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         cmiss = defaultdict(list)
         def is_flash(gr):
             return all(r['_held'] < PL_FLASH_S for r in gr)
+        # (a Link's start under PL_FAINT_W with no stand-in start of it: shown when the stand-in's slot took that clip
+        # under 0.05 weight within PL_CLIP_S, a "pf" line, one to one. The census logs a start at 0.05 and over; a
+        # blend partner such as SlippingDownLand's clip 1136 starts at 0.05 on the Link and its weight moves each
+        # frame, so its stand-in, which takes its owner's slots a frame apart from the census's reading, logged no
+        # start of it once in five, fed every frame: build/beh-live-spear, 2026-11-26. A clip that never reached the
+        # stand-in has no "pf" line either, and still fails)
+        pf_theirs = [r for r in P[o][3] if r['a'] == a] if len(P[o]) > 3 else []
+        used_pf, faint = set(), 0
+        def take_faint(r0):
+            j = next((j for j, y in enumerate(pf_theirs) if j not in used_pf and y['clip'] == r0['clip'] and abs(y['t'] - r0['t']) <= PL_CLIP_S), None)
+            if j is None:
+                return False
+            used_pf.add(j)
+            return True
         for fl in (False, True):
             for gr in sorted((x for x in g_mine if is_flash(x) == fl), key=lambda x: x[0]['t']):
                 t0 = gr[0]['t']
@@ -4692,6 +4710,8 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
                     usedc.update(jx[id(v)] for v in y)
                 elif fl:
                     flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
+                elif gr[0].get('w', 1) < PL_FAINT_W and take_faint(gr[0]):
+                    faint += 1
                 else:
                     cmiss[(gr[0]['clip'], gr[0].get('cmd', ''))].append(t0)
         cextra = defaultdict(int)
@@ -4701,6 +4721,7 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         print(f"  player {pid}'s Link (game {game_names[g]}) against its stand-in in game {game_names[o]}: effects and sounds {len(mine)} and {len(theirs)}, "
               f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired"
               + (f"; {flash} held one frame on the Link and not on its stand-in, not judged" if flash else '')
+              + (f"; {faint} started under {PL_FAINT_W:g} weight on the Link and under 0.05 on its stand-in, paired" if faint else '')
               + (f"; {early} outside the stand-in's time there (its first {PL_NEW_S:g} s after each make, or after it or the record ended), not judged" if early else '')
               + ("; its stand-in never recorded there" if st0 is None else ''))
         kmiss, kext = defaultdict(int), defaultdict(int)

@@ -1116,9 +1116,21 @@ static void players_frame(uint64_t me) {
             pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
             if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
-            if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
             int moved = 0;
             for (int s = 0; s < ns && !moved; s++) moved = shown[s] == idx[j];
+            if (!(w[j] >= 0.05f)) {   // (a slot set with no weight shows nothing)
+                // A stand-in's start under that weight: a "pf" line, which check.py pairs only with a start its Link
+                // made under 0.1. A Link's blend partner starts that faint and its weight moves each frame, and the
+                // stand-in takes its slots a frame apart from the census's reading of the Link: SlippingDownLand's
+                // clip 1136 started at 0.05 on the Link, and its stand-in, fed every frame, logged no start in one of
+                // five (build/beh-live-spear, 2026-11-26).
+                if (co[i] != me && !moved && w[j] > 0.001f && idx[j] != 65535) {
+                    int o = snprintf(ln, sizeof ln, "{\"k\":\"pf\",\"t\":%.6f,\"a\":\"L%d\",\"own\":0,\"sl\":%d,\"clip\":%u,\"w\":%.3f}\n", t, id, j,
+                                     (unsigned)idx[j], w[j]);
+                    if (o < (int)sizeof ln) fq_put(ln, o);
+                }
+                continue;
+            }
             if (moved) continue;   // (shown already: moved between slots, above)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
                              co[i] == me, j, (unsigned)idx[j], w[j], co[i] == me ? cmd : "");
