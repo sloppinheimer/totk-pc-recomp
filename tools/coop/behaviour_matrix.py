@@ -210,6 +210,10 @@ def judge_of(run):
 
 DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
 SUMMON_S = 5.0   # (a summon's product: first seen this soon after the summon verb began)
+# (the "nearer" row: a swap is the other Link nearer the owner's enemy by NEAR_MARGIN_M or more for NEAR_HOLD_S, the
+# owner's own rule for turning to the nearer player (coop_enemy_copy.c TWO_MARGIN_M and its 3 s); the owner turned when
+# its facing came within FACE_DEG of that Link within NEAR_S of the swap and held there FACE_HOLD_S)
+NEAR_MARGIN_M, NEAR_HOLD_S, NEAR_S, FACE_DEG, FACE_HOLD_S = 4.0, 3.0, 10.0, 30.0, 1.0
 KID_BY = re.compile(r'"by":"rel:([0-9a-f]{16})"')
 KID_RK = re.compile(r'"rk":"([0-9a-f]{8})"')
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
@@ -324,6 +328,55 @@ def track(fr, ts, aid, t0, t1):
 def p90(xs):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, int(0.9 * len(xs)))] if xs else None
+
+
+def near_frames(run, tid):
+    """For the "nearer" row, from both games' check.jsonl: each Link's place from its own game's "lk" lines
+    ({1: [(t, x, y, z)], 2: ...}, player 1 in game A), and the enemy tid's place and facing in each game's own frames
+    ([[(t, x, y, z, fx, fz)] for A, for B]: its "r<id>" entry, which a game writes whether it runs it or shows it; the
+    facing is its rotation's forward axis, +z turned by the quaternion)"""
+    key = '"r' + tid + '"'
+    links, pose = {1: [], 2: []}, [[], []]
+    for gi, g in enumerate('AB'):
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if l.startswith('{"k":"lk"'):
+                        try:
+                            r = json.loads(l)
+                        except ValueError:
+                            continue
+                        for e in r.get('lk', []):
+                            if e[0] == f'L{gi + 1}':
+                                links[gi + 1].append((r['t'], e[1], e[2], e[3]))
+                    elif l.startswith('{"k":"f"') and key in l:
+                        mt = re.match(r'\{"k":"f","t":([\d.]+)', l)
+                        i = l.index(key)
+                        v = l[i:l.index(']', i)].split(',')
+                        try:
+                            x, y, z, qx, qy, qz, qw = (float(s) for s in v[1:8])
+                        except ValueError:
+                            continue
+                        pose[gi].append((float(mt.group(1)), x, y, z, 2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)))
+        except OSError:
+            pass
+    return links, pose
+
+
+def near_at(series, t, tol=0.2):
+    """the sample of a time-sorted series nearest t, within tol s; None if none"""
+    if not series:
+        return None
+    i = bisect.bisect_left(series, (t,))
+    best = min((j for j in (i - 1, i) if 0 <= j < len(series)), key=lambda j: abs(series[j][0] - t))
+    return series[best] if abs(series[best][0] - t) <= tol else None
+
+
+def face_deg(p, L):
+    """the angle in degrees between the enemy sample p's facing and the line from it to the Link sample L (across)"""
+    dx, dz = L[1] - p[1], L[3] - p[3]
+    n = math.hypot(dx, dz) * math.hypot(p[4], p[5])
+    return math.degrees(math.acos(max(-1.0, min(1.0, (p[4] * dx + p[5] * dz) / n)))) if n > 1e-6 else 180.0
 
 
 def own_at(a, t):
@@ -522,6 +575,78 @@ def main():
         if k.startswith('-'):
             n['notset'] += 1
             print(f"  {r['label']}: not set up ({k[1:]})")
+            continue
+        if k == 'nearer':   # (the target to the nearer Link: judged by facing, frame by frame, both games' own frames)
+            # (the sync's target lines, "en: two: ... turns from player" and the copies' "target slot 0 filled with",
+            # carry no time, so the owner's turn is read from its facing: each swap of the nearer Link (NEAR_MARGIN_M,
+            # held NEAR_HOLD_S), the owner game's enemy facing the new one within FACE_DEG inside NEAR_S, held
+            # FACE_HOLD_S; on the copy, the other game's copy facing it too within the step judge's window (PRE_S, LAG_S).
+            # build/beh-night-bokoblin-swap-nearer had no row of its purpose, the lead, 2026-11-26)
+            tid = next((a['id'] for _, _, a in owners if a.get('id')), None)
+            links, pose = near_frames(run, tid) if tid else ({1: [], 2: []}, [[], []])
+            own_g = [(gi, a) for gi, _, a in owners]
+
+            def owner_g(t):
+                return next((gi for gi, a in own_g if own_at(a, t)), None)
+            ta = max(pose[0][0][0], pose[1][0][0]) if pose[0] and pose[1] else 0
+            tb = min(pose[0][-1][0], pose[1][-1][0]) if pose[0] and pose[1] else 0
+            ts = [x / 4 for x in range(int(ta * 4) + 1, int(tb * 4))] if tb > ta else []   # (every 0.25 s while both games show it)
+            side = []   # (t, the nearer Link with the margin, or 0 within it)
+            for t in ts:
+                og = owner_g(t)
+                p = near_at(pose[og], t) if og is not None else None
+                L1, L2 = near_at(links[1], t), near_at(links[2], t)
+                if p and L1 and L2:
+                    d1, d2 = math.dist(p[1:4], L1[1:]), math.dist(p[1:4], L2[1:])
+                    side.append((t, 1 if d1 + NEAR_MARGIN_M <= d2 else 2 if d2 + NEAR_MARGIN_M <= d1 else 0))
+                    if len(side) == 1:   # (the side it starts on: the plainly nearer one, its fight's first target)
+                        first = 1 if d1 <= d2 else 2
+            swaps, cur, since = [], (first if side else 0), None
+            for t, s in side:   # (a side held NEAR_HOLD_S, after another held side: a swap at its start)
+                if s and s != cur:
+                    if since is None or since[1] != s:
+                        since = (t, s)
+                    if t - since[0] >= NEAR_HOLD_S:
+                        if cur:
+                            swaps.append(since)
+                        cur, since = s, None
+                elif s == cur:
+                    since = None
+            done, follow, missed = [], [], []
+            for t0, who in swaps:
+                turn = None
+                for t in [x for x, _ in side if t0 <= x <= t0 + NEAR_S]:
+                    og = owner_g(t)
+                    span = [t + i * 0.25 for i in range(int(FACE_HOLD_S / 0.25) + 1)]
+                    # (facing the new one and not the old: with both Links on one side of it, facing one is facing both,
+                    # as at 149390 in build/beh-night-bokoblin-swap-nearer, where it still faced player 2 till 149395.6)
+                    if og is not None and all((lambda p, L, O: p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O))(
+                            near_at(pose[og], u), near_at(links[who], u), near_at(links[3 - who], u)) for u in span):
+                        turn = (t, og)
+                        break
+                if not turn:
+                    continue
+                done.append((t0, who, turn))
+                tt, og = turn
+                cg = 1 - og
+                ok = any((lambda p, L, O: p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O))(near_at(pose[cg], u), near_at(links[who], u), near_at(links[3 - who], u))
+                         for u in [tt - PRE_S + i * 0.05 for i in range(int((PRE_S + LAG_S) / 0.05) + 1)])
+                (follow if ok else missed).append((t0, who, tt, og))
+            if not swaps:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven (the nearer Link never changed by {NEAR_MARGIN_M:.0f} m or more for {NEAR_HOLD_S:.0f} s or more{'' if tid and pose[0] and pose[1] else '; no frames of the toured enemy in both games'})")
+                continue
+            if not done:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven (the owner never turned: {len(swaps)} swaps of the nearer Link, first at {swaps[0][0]:.1f} to player {swaps[0][1]}, none faced within {FACE_DEG:.0f} degrees inside {NEAR_S:.0f} s)")
+                continue
+            n['performed'] += 1
+            say = f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, faced {done[0][2][0] - done[0][0]:.1f} s later in {'AB'[done[0][2][1]]})"
+            if missed:
+                print(f"  {r['label']}: performed {say}; on the copy: NO (the copy did not face the new nearer Link within {PRE_S:.1f} s before to {LAG_S:.1f} s after its owner in {len(missed)} of {len(done)}: first at {missed[0][2]:.1f}, player {missed[0][1]}, the copy in {'AB'[1 - missed[0][3]]})")
+            else:
+                n['copy'] += 1
+                print(f"  {r['label']}: performed {say}; on the copy: yes (the copy faced it too in all {len(done)})")
             continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
         tgt_slot = int(k[3:]) if k.startswith('tgt') else -1
