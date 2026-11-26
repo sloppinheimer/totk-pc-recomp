@@ -18,7 +18,7 @@
 //   whose queue out_flush sends in order and keeps what the link could not take), and one still alive after its make
 //   (its handle {pool u8, index s16 at +2, generation s32 at +4} names a live event, as main+0x7c44f8 checks it) is told
 //   again when it ends, always after its make: an end is queued only once its make has been, and an event whose make
-//   was not queued is not tracked. A frame queues at most PHX_SEND_MAX and leaves PHX_SEND_KEEP places free in each
+//   was not queued is not tracked. Its end is told at the game's stop of it, not at its free after the fade (phx_over). A frame queues at most PHX_SEND_MAX and leaves PHX_SEND_KEEP places free in each
 //   player's queue (coop_enemy.c en_out_room_of, which en_send drops past), per player: a player whose queue has not
 //   PHX_PEER_MIN places past those is skipped for the frame and counted, the others still served, and only when every
 //   player is so stalled does the frame wait (the lead's review: one stalled player held every other's back). A stalled
@@ -191,6 +191,21 @@ static int phx_alive(const uint8_t h[8]) {
     uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
     int32_t g = 0;
     return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
+}
+// A live event the game has asked to stop: the stops main+0xab5b6c (the foot component's, its trails' own when the
+// speed falls) and main+0x6e34e8 (the pair's) set bit 0x10 of the event's +8, then have each of its playing assets fade
+// out with the fade given (-1: each asset's own) [read]; the event is freed by its system's calc once they have, about
+// 0.5 s later for a GrassTrackLoop. Its end is told here at that bit, so the copy's game stops its own with the same
+// fade at the same time: told at the free, the copy began its fade about 0.54 s after its owner's ended (beh-live-one-hand,
+// -two-hand and -bow, moblin-builder 2026-11-26; the copy's own fade is the same stop's, main+0x6e34e8 with -1).
+static int phx_over(const uint8_t h[8]) {   // (1: gone, or asked to stop)
+    if (!phx_alive(h)) return 1;
+    int8_t pool = (int8_t)h[0];
+    int16_t ix;
+    memcpy(&ix, h + 2, 2);
+    uint64_t b = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f388) + 8ull * (uint64_t)pool), st = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f390) + 8ull * (uint64_t)pool);
+    uint32_t fl = 0;
+    return b && st && coop_rd(b + st * (uint64_t)ix + 8, &fl, 4) && (fl & 0x10);
 }
 
 static PlatMutex phx_lk;
@@ -545,7 +560,7 @@ void en_physfx_phase0(Cpu *c) {
         if (d) atomic_fetch_add_explicit(&n_drop_alone, d, memory_order_relaxed);
         goto told;
     }
-    for (int j = 0; j < PHX_LIVE; j++) if (phx_live[j].used && phx_live[j].told && !phx_alive(phx_live[j].h)) {   // (an end only once its make has gone)
+    for (int j = 0; j < PHX_LIVE; j++) if (phx_live[j].used && phx_live[j].told && phx_over(phx_live[j].h)) {   // (an end only once its make has gone; at the stop, phx_over)
         if (phx_end_n >= PHX_END) { atomic_fetch_add_explicit(&n_drop_end, 1, memory_order_relaxed); continue; }   // (kept, told when there is room)
         phx_live[j].used = 0;
         put(phx_end, &phx_end_n, PHX_END, &n_drop_end, phx_live[j].id, phx_live[j].ev, phx_live[j].kind, 2, phx_live[j].key);
