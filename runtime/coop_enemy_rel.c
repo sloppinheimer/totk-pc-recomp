@@ -808,6 +808,11 @@ void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
     Enid id = en_tab[ei].id;
+    // (its owner's game paused or in a load, by its heartbeat (coop_sess_peer): its repeats stand with its world, as its
+    // clock does, so its live words are not aged meanwhile; else a copy in a game that runs would take them as gone
+    // after 5 s and delete a meat its owner still holds. The owner's game offers its enemies at such a stand and this
+    // game may take them over, carrying the words on; the lead's review, 2026-11-25)
+    int ops = coop_sess_peer(en_peer_id(en_tab[ei].owner)), owner_stands = ops == COOP_SESS_PAUSED || ops == COOP_SESS_LOADING;
     struct { char key[32]; uint8_t live; int j; } w[4];
     int nw = 0;
     plat_mutex_lock(&hk_lk);
@@ -818,7 +823,8 @@ void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
         if (!hk_in[j].used || !enid_eq(hk_in[j].id, id)) continue;
         // (a live word its owner has not said again in 5 s, twice its repeat: taken as gone. Its owner's game no longer
         // runs it, or the gone word was lost with that game)
-        if (hk_in[j].live && f - hk_in[j].at > 300) hk_in[j].live = 0, hk_in[j].at = f;
+        if (hk_in[j].live && owner_stands) hk_in[j].at = f;
+        else if (hk_in[j].live && f - hk_in[j].at > 300) hk_in[j].live = 0, hk_in[j].at = f;
         // (a gone word is kept 2 s, and 5 s after this game's last ask, and each look deletes what is there: the copy's
         // own create may still be making it. An enemy that goes stops its owner's repeat, so its words end so too)
         if (!hk_in[j].live && f - hk_in[j].at > 120 && (!hk_in[j].tried_at || f - hk_in[j].tried_at > 300)) { hk_in[j].used = 0; continue; }
