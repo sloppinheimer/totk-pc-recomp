@@ -97,6 +97,9 @@ def read_game(path):
             a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': [], 'layer': []})
             if m.group(4):
                 a['own'] = m.group(4) == 'run here'
+                ot = a.setdefault('own_t', [])   # (each change of who runs it: the sync hands an enemy over to the nearer game)
+                if not ot or ot[-1][1] != a['own']:
+                    ot.append((t, a['own']))
             x = AS.search(rest)
             if x and rest.startswith('AS '):
                 a['as'].append((t, x.group(1)))
@@ -178,6 +181,23 @@ def judge_of(run):
     return []
 
 
+def own_at(a, t):
+    """whether the game ran the actor itself at t (its watcher lines say it; before the first, the first said)"""
+    ot = a.get('own_t')
+    if not ot:
+        return a['own']
+    o = ot[0][1]
+    for t1, o1 in ot:
+        if t1 > t:
+            break
+        o = o1
+    return o
+
+
+def ever_own(a):
+    return a['own'] or any(o for _, o in a.get('own_t', []))
+
+
 def main():
     run, setups, family, setup = sys.argv[1:5]
     p = setup_line(setups, family, setup)
@@ -199,11 +219,11 @@ def main():
     def synced(a):
         return bool(a['id']) and a['id'].strip('0?') != ''
     owners = [(gi, ptr, a) for gi, g in enumerate(games) for ptr, a in g[0].items()
-              if a['own'] and synced(a) and (a['name'] == sp_first if sp_first else a['name'].startswith(first))]
+              if ever_own(a) and synced(a) and (a['name'] == sp_first if sp_first else a['name'].startswith(first))]
     copies = {}
     for gi, g in enumerate(games):
         for ptr, a in g[0].items():
-            if not a['own'] and synced(a):
+            if synced(a):   # (any game's actor of that id: one run here some of the time is the copy the rest of it)
                 copies.setdefault((gi, a['id']), a)
     void = []
     # (the setup itself: each equipment taken, each spawn made)
@@ -225,7 +245,8 @@ def main():
         void.append(f"no {first}* watched as run by either game")
     held_names = sorted({e[2] for _, _, a in owners for e in a['eq'] if e[2] != '-'})
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
-    print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}; held: {', '.join(held_names) or 'nothing'}")
+    ho = max([len(a.get('own_t', [])) - 1 for _, _, a in owners] or [0])   # (each game logs every change: the most one game saw)
+    print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}{'; handed over %d times (each game judged while it ran it)' % ho if ho else ''}; held: {', '.join(held_names) or 'nothing'}")
     n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0}
     for r in rows:
         k = r['key']
@@ -239,10 +260,10 @@ def main():
             pp, _, cmd = k[1:].partition(':as')
             for gi, g in enumerate(games):
                 for ptr, a in g[0].items():
-                    if a['own'] and synced(a) and a['name'].startswith(pp):   # (with a sync id only: see the toured enemy above)
+                    if ever_own(a) and synced(a) and a['name'].startswith(pp):   # (with a sync id only: see the toured enemy above)
                         for i, (t, c) in enumerate(a['as']):
                             t1 = a['as'][i + 1][0] if i + 1 < len(a['as']) else last_t
-                            if c == cmd and t1 - t >= 0.2:
+                            if c == cmd and t1 - t >= 0.2 and own_at(a, t):
                                 wins.append((gi, t, t1, dict(a, ptr=ptr)))
         if k == 'eat':   # (the food's death request with cause 6, Eaten: research enemy R75 point 2)
             for gi, g in enumerate(games):
@@ -250,8 +271,8 @@ def main():
         if k == 'thrown':
             for gi, g in enumerate(games):
                 for ptr, a in g[0].items():
-                    if a['own']:
-                        wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10]
+                    if ever_own(a):
+                        wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10 and own_at(a, t)]
         for gi, _, a in (owners if not k.startswith('@') and k != 'eat' else []):
             if tgt_slot >= 0:   # (the owner's target table took an actor in that slot: the search chose its target)
                 wins += [(gi, t, t, a) for t, sl, ty, _ in a.get('tgt', []) if sl == tgt_slot and ty == 2]
@@ -279,10 +300,10 @@ def main():
             elif k.startswith('eq'):
                 s = int(k[2:])
                 if a.get('rows'):   # (held = the row valid; whether it was ever drawn, said beside it)
-                    wins += [(gi, t, t, a) for t, sl, ok, _ in a['rows'] if sl == s and ok][:1]
+                    wins += [(gi, t, t, a) for t, sl, ok, _ in a['rows'] if sl == s and ok and own_at(a, t)][:1]
                 else:
                     for t, sl, new in a['eq']:
-                        if sl == s and new != '-':
+                        if sl == s and new != '-' and own_at(a, t):
                             wins.append((gi, t, t, a))
         if wins and k.startswith('eq') and wins[0][3].get('rows'):
             s = int(k[2:])
