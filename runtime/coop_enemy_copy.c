@@ -6810,9 +6810,13 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!off) {   // it thinks again (S 4.8): the interrupt graph gets back what the writes took, the body moves again
         // (a take-over's controller and contact holder before the take's own writes, and again after them below: the
         // held-copy take-overs that fell through their floor, coop_enemy_fx.c en_fx_cc_dump. Log only, 60 take-overs of a
-        // copy this game showed (take_slots: coop_enemy.c, set at the change of owner), within 2 s of it)
+        // copy this game showed (take_slots: coop_enemy.c, set at the change of owner), within 2 s of it, each take once:
+        // the take it was said for is kept by cell, so the cap counts take-overs, not passes)
         static _Atomic int said_cc;
-        int cc_say = st == EM_OWNED && m->take_slots && en_now() - m->take_ns < 2000000000ull && atomic_fetch_add(&said_cc, 1) < 60;
+        static uint64_t cc_said_take[4096];
+        int cc_cell = (int)(m - en_map) & 4095;
+        int cc_say = st == EM_OWNED && m->take_slots && m->take_ns && en_now() - m->take_ns < 2000000000ull && cc_said_take[cc_cell] != m->take_ns;
+        if (cc_say) cc_said_take[cc_cell] = m->take_ns, cc_say = atomic_fetch_add(&said_cc, 1) < 60;
         if (cc_say) {
             int en_fx_cc_dump(uint64_t actor, char *out, int n);   // coop_enemy_fx.c
             char cd[400];
