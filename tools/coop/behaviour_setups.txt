@@ -57,6 +57,16 @@ Bokoblin | one-hand-far | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bok
 # So B's Link is put 199.5 m from the nearest Junior (a floor 5 records stood on, -116.3 138.8 750.7) at its 86 s, the
 # second before A's 90 s pause showed in B in beh-e1b3 (B's clock about 2.5 s behind A's there), back at 100 s)
 Bokoblin | one-hand-far200 | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_TRAVEL=86,-116.3,138.8,750.7;TOTK_COOP_TEST_TRAVEL_BACK=100 | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+# (build/beh-e1b4-one-hand-far200: B owned the Guard Juniors, its own game deleted them as far on landing 199 m off,
+# and A's pause fell in B's travel load, when offers are dropped. animal2's read of build/beh-e1b-one-hand: B held A's
+# Juniors as copies 167 to 200 m off for 12.7 s and took them at A's stand. So here B walks out, no travel or load
+# (the out field, survey.ps1): it keeps what A's 32 s pause gives it (its own pauses left out), is put on the line
+# from the Middle away from the Juniors (-23.2 132.0 539.3, a floor 8 records stood on) at 60.5 s and 30 m out on it
+# at 62 s, and walks back 21 s at about 5.5 m/s (build/beh-b2-one-hand-chase) to some 145 m along it, 180 m from the
+# nearest Junior (the line is recorded floor to 100 m, at 131 to 133 m high; past that not). On the way it offers the
+# Juniors to A by distance; A's 90 s stand, about 3 s after B stops, offers them back: B must say "not taken from
+# player 1: ... beyond its keep range 160 m" and keep its copies)
+Bokoblin | one-hand-out | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0 | out:60.5:-23.2,132.0,539.3:21
 Bokoblin | two-hand | Enemy_Bokoblin_Middle | 0:Weapon_Lsword_108 | Enemy_Bokoblin | 130 | | | two-hand branch [18] BokoblinTwoHandWeapon=s12:18; BasicAttack=v129; HornAttack=v185; weapon held=eq0
 Bokoblin | spear | Enemy_Bokoblin_Middle | 0:Weapon_Spear_112 | Enemy_Bokoblin | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; MoveAttack=-the spear-move setup; HornAttack=v185; weapon held=eq0
 Bokoblin | bow | Enemy_Bokoblin_Middle | 7:Weapon_Bow_002 | Enemy_Bokoblin | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3
@@ -84,7 +94,28 @@ Lizalfos | one-hand | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfo
 Lizalfos | one-hand-high | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfos | 130 | | | one-hand branch [18] LizalfosStepAttack=s12:18; BasicAttack=v129; JumpAttack (h up to +5)=v131; SpecialAttack01 (the tongue at h -5 to +5 within 10 m, R76 point 1 says a heavy one outside that: the h it fired at is beside it)=v148; HornAttack (17 m)=v185; weapon held=eq0 | | stand:2382.6,322.6,2623.2:2390.3,329.6,2622.2:2388.2,329.6,2622.5
 Lizalfos | one-hand-low | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfos | 130 | | | one-hand branch [18] LizalfosStepAttack=s12:18; BasicAttack=v129; JumpAttack (h up to +5)=v131; SpecialAttack01 (the tongue at h -5 to +5 within 10 m, R76 point 1 says a heavy one outside that: the h it fired at is beside it)=v148; HornAttack (17 m)=v185; weapon held=eq0 | | stand:2390.3,329.6,2622.2:2382.6,322.6,2623.2:2382.6,322.6,2623.2
 Lizalfos | not set up | | | | | | | tongue (h -5 to +5, within 10 m)=-needs puts at h 0, +8, -8; horn (h -5 to +5, within 17 m)=-needs height puts; SpecialAttack01 heavy (h beyond 5, within 10 m)=-needs height puts; JumpAttack (h <= +5)=-needs height puts; unarmed BasicAttack (h <= +0.5)=-needs height puts; spear BasicAttack (h -5 to +5)=-needs height puts; pick up its own thrown weapon (the weapon throw at low life, R76 point 3)=-needs a low-life setup
-Horriblin | not set up | | | | | | | spear SpinAttack (h -1 to +1, the only height pick)=-one height put; hanging (ceiling) attacks=-needs a ceiling place
+# Horriblin (behaviours.md "Horriblin"; LandBattle brain verb 12, Horablin_LandBattle's 18 records, the weapon class
+# branches 14 to 17. The family is survey_places.ps1's Horablin: a row's first field is the family's name, and this
+# one read "Horriblin" before, matching no family. Every placed Horriblin carries a spear but 6 of 214)
+Horablin | spear | Enemy_Horablin_Middle | 0:Weapon_Spear_112 | Enemy_Horablin | 130 | | | spear branch [16] HorablinTwoHandThrustWeapon=s12:16; BasicAttack=v129; SpinAttack=v134; HornAttack=v185; weapon held=eq0
+Horablin | one-hand | Enemy_Horablin_Middle | 0:Weapon_Sword_103 | Enemy_Horablin | 130 | | | one-hand branch [14] HorablinOneHandWeapon=s12:14; BasicAttack=v129; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+Horablin | two-hand | Enemy_Horablin_Middle | 0:Weapon_Lsword_108 | Enemy_Horablin | 130 | | | two-hand branch [15] HorablinTwoHandWeapon=s12:15; BasicAttack=v129; HornAttack=v185; weapon held=eq0
+Horablin | unarmed | Enemy_Horablin_Middle | | Enemy_Horablin | 130 | | | unarmed branch [17] HorablinUnarmed=s12:17; BasicAttack=v129; HornAttack=v185; to the ceiling [3] (no Sub target, moving type 0)=s12:3?; JumpToCeiling=v16?
+Horablin | not set up | | | | | | | spear SpinAttack (h -1 to +1, the only height pick)=-one height put; hanging (ceiling) attacks (HangingBattle, HorablinCeilingBattle)=-needs a ceiling place; creep [4] (a Link climbing)=-needs a climb; throw from the ceiling (a held Low liftable)=-needs a ceiling and a barrel
+#
+# Hinox (behaviours.md "Hinox"; LandBattle brain verb 12, ForestGiant_Middle_LandBattle's 15 records). Its weapon is a
+# tree it pulls out of the ground (Hunt slot, [2]) or picks up (Sub, [3]), never placed: no tree weapon actor is read, so
+# only the punch is set up. A spawned Hinox may lie in its Sleep form first [guess: not read for a test spawn]
+Giant | unarmed | Enemy_Giant_Middle | | Enemy_Giant | 160 | | | unarmed branch [14] ForestGiant_Middle_LandBattle_Unarmed_Punch=s12:14; BasicAttack=v129; HornAttack=v185; SpecialAttack04=v250
+Giant | not set up | | | | | | | thin tree [11] ThrowWeapon=-needs a tree it pulls (Hunt) or a tree weapon (no actor read); thick tree [12] SpecialAttack02 (5.8 m), ThrowWeapon=-the same; very thin tree [13] SpecialAttack02, SpecialAttack03, RushAttack (5 m)=-the same; pull a tree [2]=-a tree the Hunt slot takes; Struggle [1] (a Zonai device between it and a Link within 8 m)=-needs a device
+#
+# Stalkoblin (behaviours.md "Stal variants": the Bokoblin's LandBattle, 22 records, the same branches as the Bokoblin
+# setups above). The _AllDay kind stands by day; most placed ones carry a bow (31 of 76) or a spear (22)
+Bokoblin_Bone | bow | Enemy_Bokoblin_Bone_Junior_AllDay | 7:Weapon_Bow_002 | Enemy_Bokoblin_Bone | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3
+Bokoblin_Bone | spear | Enemy_Bokoblin_Bone_Junior_AllDay | 0:Weapon_Spear_112 | Enemy_Bokoblin_Bone | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; HornAttack=v185; weapon held=eq0
+Bokoblin_Bone | one-hand | Enemy_Bokoblin_Bone_Junior_AllDay | 0:Weapon_Sword_103 | Enemy_Bokoblin_Bone | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+Bokoblin_Bone | unarmed | Enemy_Bokoblin_Bone_Junior_AllDay | | Enemy_Bokoblin_Bone | 130 | | | unarmed branch [21] BokoblinUnarmed=s12:21; BasicAttack=v129; HornAttack=v185
+Bokoblin_Bone | not set up | | | | | | | to arms (ToArms: its head or an arm knocked off, walking to it)=-needs a hit that takes a part off; breaking up (BreakingUp)=-the kill; rising (SpringOut)=-the night near-create manager
 # Lynel (verbs from build/moves-b9-Lynel_D; its own equipment from its equip params: which melee class it draws is read
 # from the equipment rows; the Zonai-gear cell adds a hover stone 5 m off, R76 point 2: whether a spawned stone is ON
 # is not read, so SpecialAttack03 is unproven until verb 150 shows)
@@ -115,3 +146,7 @@ Golem | arm-bomb | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_B
 # never threw: the battle's first nodes choose Drawn or the throw by the target's distance. Here both Links stand 12 and
 # 20 m off, trading every 10 s (the swap field), within the 25 m past which the chase battle [3] comes first)
 Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10
+# (parts' part death wait and warm-up put, the lead, 2026-11-26: an arm thrown while A's world stands. In
+# build/beh-t2b-arm-bomb-far the throws came from A's 88 s and from B's 78 to 111 s (B's clock some 3 s behind A's),
+# so A opens its inventory at its 101 s for 3 s besides its script's 32 and 90 s pauses)
+Golem | arm-bomb-stand | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10 | | astand:101:3

@@ -312,7 +312,7 @@ foreach ($x in $todo) {
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)
-        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''
+        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''; $mvShare = ''
         if ($Moves) {
             $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
             $mvTxt = Join-Path $root "$rel\moves.txt"
@@ -376,7 +376,8 @@ foreach ($x in $todo) {
                 if (-not $bh -or -not $bh[2]) { throw "SETUP: no runnable setup '$Setup' for $($x.f) in tools\coop\behaviour_setups.txt" }
                 $bhFirst = @($bh[4] -split ',')[0]
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
-                $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|')"
+                # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
+                $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"
                 $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave)
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
@@ -395,6 +396,14 @@ foreach ($x in $todo) {
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
             $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
+            # (the two tours' shared step file: a step whose game does not run the enemy waits for it, from the other
+            # game's step when it takes it, and ends with the other's tour; coop_enemy_act.c moves_share. build/moves-live2:
+            # B's tour was done before A handed it the Middle, and steps 31 to 37 ran in neither game)
+            if ($mvN -and -not $bh) {
+                $mvShareF = Join-Path (Join-Path $root $rel) 'tour-steps.txt'
+                New-Item -ItemType Directory -Force (Split-Path $mvShareF) | Out-Null; Remove-Item $mvShareF -ErrorAction SilentlyContinue
+                $mvShare = "TOTK_COOP_TEST_MOVES_SHARE=$mvShareF"
+            }
             # (-Kill: 2 s after each game's tour is done (TOTK_COOP_EN_TEST_KILL=tour+2, coop_enemy_hit.c), that game kills
             # the family's enemy it runs nearest its Link, and the run ends 25 s after the first kill, so the death and its
             # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
@@ -449,8 +458,8 @@ foreach ($x in $todo) {
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
             $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
             $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
-            $strA = @(@($mvSet, $killSet, $mvWait, $mvLeashA) | Where-Object { $_ }) -join ';'
-            $strB = @(@($mvSet, $killSet, $mvWait, $mvLeashB) | Where-Object { $_ }) -join ';'
+            $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
+            $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
         }
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
             # (each put searches 200 m and takes the enemy at any height, TOTK_COOP_TEST_STRIKE_ANY_H: at 60 m and the
@@ -474,6 +483,25 @@ foreach ($x in $todo) {
                 $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
             }
+            # (a tenth field "out:<at s>:<x>,<y>,<z>:<walk s>": game B walks out of the place, no travel or load: its puts
+            # are at 30 m only, till 3 s after <at>; at <at> it is put at x y z (TOTK_COOP_TEST_PUT, a short put told as
+            # none), so its next put, on the line from the enemy to it, sets its bearing; from 0.5 s after that put it walks
+            # back for <walk s>, and stands. B's own pauses are left out of its script: with them it gives A what it runs, and
+            # a standing game drops the offers it is sent. A runs the tour as ever, its second pause (its 90 s) after B's walk.
+            # The keep range's take on a copy B still runs, the lead, 2026-11-26)
+            elseif ($bh.Count -ge 10 -and $bh[9] -match '^out:([\d.]+):(-?[\d.]+),(-?[\d.]+),(-?[\d.]+):([\d.]+)$') {
+                $oat = [double]$Matches[1]; $oxyz = "$($Matches[2]),$($Matches[3]),$($Matches[4])"; $ow = [double]$Matches[5]
+                $oput = 38 + 3 * [Math]::Ceiling(($oat - 38) / 3)   # (B's first put after <at>: the puts are at 38 s and every 3 s)
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($oput + 0.5),3000,30,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_PUT=$oat,$oxyz$(if ($bh[7]) { ";$($bh[7])" })"
+                $lines = @(Get-Content (Join-Path $root $ScriptB) | Where-Object { $_ -notmatch '^@\d+ PLUS ' })
+                $lines += "@$([int](($oput + 0.5) * 1000)) LSTICK 0 -32767 $([int]($ow * 1000))"
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $wf = Join-Path (Join-Path $root $rel) 'walk_B.txt'
+                Set-Content -Encoding ascii $wf $lines
+                $ScriptB = $wf
+                $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
+                "  out: B's Link put at $oxyz at $oat s, put 30 m from the $bhFirst at $oput s on that line, then walked back $ow s from $($oput + 0.5) s; B's pauses left out"
+            }
             elseif ($bh.Count -ge 10 -and $bh[9]) {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
@@ -492,6 +520,20 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
+            }
+            # (a twelfth field "astand:<at s>:<hold s>": game A opens its inventory at <at> and closes it <hold> later, a
+            # stand of its own over a moment the setup times, on top of its script's pauses: parts' Talus fixes, an arm
+            # thrown while A's world stands, the lead, 2026-11-26)
+            if ($bh.Count -ge 12 -and $bh[11] -match '^astand:([\d.]+):([\d.]+)$') {
+                $ast = [double]$Matches[1]; $ahd = [double]$Matches[2]
+                $asrc = if ([IO.Path]::IsPathRooted($ScriptA)) { $ScriptA } else { Join-Path $root $ScriptA }
+                $lines = @(Get-Content $asrc) + @("@$([int]($ast * 1000)) PLUS 150", "@$([int](($ast + $ahd) * 1000)) PLUS 150")
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $af = Join-Path (Join-Path $root $rel) 'stand_A.txt'
+                Set-Content -Encoding ascii $af $lines
+                $ScriptA = $af
+                $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
+                "  astand: A's inventory open from $ast s for $ahd s"
             }
             if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA;TOTK_COOP_TEST_STAND_AFTER=2"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB;TOTK_COOP_TEST_STAND_AFTER=2" }   # (two level puts first: a hidden Lizalfos notices a Link only near it, coop_notices.c strike_test)
         }
@@ -638,6 +680,21 @@ foreach ($x in $todo) {
             $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
             # (a sequence of another form's container, a mount's or a seat's, cannot be asked of the enemy on foot: out of
             # M', listed; moves-r6 Bokoblin_Archer's last six steps, HorseRide and RideSeat, read "not asked")
+            # (the runtime says so only when a game owning the enemy asks the step; a step neither game ran is told by its
+            # container's size: a verb's steps asked of a container of N records name the enemy's own, and that verb's
+            # steps from a container of another size are another form's. moves-live2 Bokoblin: the Middle went to B after
+            # B's tour had ended, so HorseRide's 4 and RideSeat's 2 read "not run here" in both and counted as startable)
+            $seqOf = @{}; $ownN = @{}
+            foreach ($g in 'A', 'B') {
+                foreach ($m in @(Select-String -Path (Join-Path $root "$rel\$g\totk.log") -Pattern "test: moves: step (\d+) of \d+: action sequence \d+ of (\d+) in brain verb (\d+)'s container" -ErrorAction SilentlyContinue)) {
+                    $w = $m.Matches[0].Groups; $seqOf[[int]$w[1].Value] = @($w[3].Value, $w[2].Value)
+                }
+            }
+            foreach ($s in $seqOf.Keys) { if ($best.ContainsKey($s) -and $best[$s] -ge 2) { $ownN["$($seqOf[$s][0])|$($seqOf[$s][1])"] = 1; $ownN[$seqOf[$s][0]] = 1 } }
+            foreach ($s in @($seqOf.Keys)) {
+                $vb, $cn = $seqOf[$s]
+                if ($best.ContainsKey($s) -and $best[$s] -ge 0 -and $best[$s] -le 1 -and $ownN.ContainsKey($vb) -and -not $ownN.ContainsKey("$vb|$cn")) { $best[$s] = -1 }
+            }
             $noStart = @($best.Keys | Where-Object { $best[$_] -eq -1 } | Sort-Object)
             $startable = $mN - $once.Count - $noStart.Count
             $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or ($best[$_] -lt 3 -and $best[$_] -ge 0) })

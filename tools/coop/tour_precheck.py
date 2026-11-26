@@ -28,7 +28,9 @@ and the Depths Hinox place's the same (Enemy_Giant_Junior first, Enemy_Giant_Mid
 Prints one line per family, "OK" or "REFUSE" with the reason, then "PREFIX <family> <prefix> <name>" for each one passed:
 the tour's prefix, what the names of all the place's own enemies found there begin with, and the name its move list is
 read for (what survey.ps1 -Moves gives the tour); exits 1 when any is refused. The Banc enemies are cached in
-build/tour_precheck_banc.tsv of the main checkout (made once from the RomFS; delete it to read the map again)."""
+build/tour_precheck_banc.tsv of the main checkout (made once from the RomFS; delete it to read the map again). The
+records are read once each: their still Links in the main checkout's build/tour_precheck_floors2.json, their enemies'
+sightings in this checkout's build/tour_precheck_seen.json, each record again only when its size or time changes."""
 import json, math, os, re, subprocess, sys
 from pathlib import Path
 
@@ -106,35 +108,121 @@ def banc_enemies(rom, cache):
     return out
 
 
-def seen_in_records(main, wants):
-    """{family: {name: [records, place, record, line]}}: the family's enemies the games ran within REACH of its spots,
-    by name, each counted once a record (its first sighting's place, record and line). wants: {family: (test of a
-    name, spots[, reach in m, REACH if left out])}."""
-    wants = {f: (w[0], w[1], w[2] if len(w) > 2 else REACH) for f, w in wants.items()}
-    seen = {f: {} for f in wants}
-    roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
-    for root in roots:
-        for fp in root.rglob('check.jsonl'):
+_RECORDS = {}
+
+
+def record_files(main):
+    """[(path, [size, mtime])] of every run record (check.jsonl) under the main checkout's and the worktrees' build
+    folders: one os.walk shared by both scans (two pathlib rglob walks took 45 s of a 130 s run, 2026-11-26)"""
+    # (and the walk itself kept in this checkout's build/tour_precheck_dirs.json: a folder is listed again only when its
+    # own time changed, which an entry made or removed in it changes; else its subfolders and whether it holds a record
+    # are the cache's. The full walk lists 4.2 million entries, 9 s of a cached run, most in folders of frames and shots)
+    if main not in _RECORDS:
+        cache = HERE.parents[1] / 'build' / 'tour_precheck_dirs.json'
+        try:
+            old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+        except ValueError:
+            old = {}
+        new, out = {}, []
+        todo = [str(r) for r in reversed([main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build')))]
+        while todo:
+            d = todo.pop()
             try:
-                fh = open(fp, encoding='utf-8', errors='replace')
+                mt = os.stat(d).st_mtime_ns
             except OSError:
                 continue
-            here = set()
-            with fh:
-                for ln, line in enumerate(fh, 1):
-                    if not line.startswith('{"k":"s"') or '"a":[{' not in line:
+            e = old.get(d)
+            if not e or e[0] != mt:
+                subs, has = [], False
+                try:
+                    with os.scandir(d) as it:
+                        for x in it:
+                            if x.is_dir(follow_symlinks=False):
+                                subs.append(x.name)
+                            elif x.name == 'check.jsonl':
+                                has = True
+                except OSError:
+                    continue
+                e = [mt, subs, has]
+            new[d] = e
+            todo += [os.path.join(d, s) for s in reversed(e[1])]   # (os.walk's order: which record is "first" stays)
+            if e[2]:
+                fp = os.path.join(d, 'check.jsonl')
+                try:
+                    st = os.stat(fp)
+                except OSError:
+                    continue
+                out.append((fp, [st.st_size, int(st.st_mtime)]))
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(new), encoding='utf-8')
+        _RECORDS[main] = out
+    return _RECORDS[main]
+
+
+SEEN_CELL = 2.0   # (a record's enemy sightings kept one per 2 m cell: a reach is judged on that cell's first sighting, at most 1.4 m off the original)
+
+
+def seen_index(main, cache):
+    """{record: [[name, [[x, y, z, line], ...]], ...]}: every Enemy_ actor each record's "s" lines list, its sightings in
+    the record's order, the first in each SEEN_CELL m cell kept, cached per record by its size and time like floors()
+    (the full read took 60 s of every run, 2026-11-26)"""
+    try:
+        old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    except ValueError:
+        old = {}
+    if old.get('v') != 1:
+        old = {}
+    new, changed = {'v': 1}, False
+    for fp, sig in record_files(main):
+        if fp in old and old[fp][0] == sig:
+            new[fp] = old[fp]
+            continue
+        changed = True
+        names, cells = {}, set()
+        try:
+            fh = open(fp, encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        with fh:
+            for ln, line in enumerate(fh, 1):
+                if not line.startswith('{"k":"s"') or '"a":[{' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                for a in r.get('a') or []:
+                    n, p = a.get('n', ''), a.get('p')
+                    if not n.startswith('Enemy_') or not p:
                         continue
-                    try:
-                        r = json.loads(line)
-                    except ValueError:
-                        continue
-                    for a in r.get('a') or []:
-                        n = a.get('n', '')
-                        for f, (is_own, spots, reach) in wants.items():
-                            if (f, n) not in here and is_own(n) and min(math.dist(a['p'], s) for s in spots) <= reach:
-                                here.add((f, n))
-                                e = seen[f].setdefault(n, [0, a['p'], str(fp), ln])
-                                e[0] += 1
+                    c = (n, int(p[0] // SEEN_CELL), int(p[1] // SEEN_CELL), int(p[2] // SEEN_CELL))
+                    if c not in cells:
+                        cells.add(c)
+                        names.setdefault(n, []).append([round(p[0], 2), round(p[1], 2), round(p[2], 2), ln])
+        new[fp] = [sig, list(names.items())]
+    if changed or len(new) != len(old):
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(new), encoding='utf-8')
+    del new['v']
+    return {fp: v[1] for fp, v in new.items()}
+
+
+def seen_in_records(main, wants):
+    """{family: {name: [records, place, record, line]}}: the family's enemies the games ran within REACH of its spots,
+    by name, each counted once a record (its first sighting's place, record and line, from seen_index). wants: {family:
+    (test of a name, spots[, reach in m, REACH if left out])}."""
+    wants = {f: (w[0], w[1], w[2] if len(w) > 2 else REACH) for f, w in wants.items()}
+    seen = {f: {} for f in wants}
+    idx = seen_index(main, HERE.parents[1] / 'build' / 'tour_precheck_seen.json')   # (this checkout's own build folder)
+    for fp, names in idx.items():
+        for n, ps in names:
+            for f, (is_own, spots, reach) in wants.items():
+                if not is_own(n):
+                    continue
+                q = next((q for q in ps if min(math.dist(q[:3], s) for s in spots) <= reach), None)
+                if q is not None:
+                    e = seen[f].setdefault(n, [0, q[:3], fp, q[3]])
+                    e[0] += 1
     return seen
 
 
@@ -143,45 +231,38 @@ def floors(main, cache):
     (links[0] of the "s" lines; within 0.3 m) and did not then drop, cached per record by its size and time."""
     old = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
     new, out = {}, []
-    roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
-    for root in roots:
-        for fp in root.rglob('check.jsonl'):
+    for fp, sig in record_files(main):   # (the records from record_files' one walk)
+        if fp in old and old[fp][0] == sig:
+            rows = old[fp][1]
+        else:
+            rows, s0 = [], None
             try:
-                st = fp.stat()
+                fh = open(fp, encoding='utf-8', errors='replace')
             except OSError:
                 continue
-            key, sig = str(fp), [st.st_size, int(st.st_mtime)]
-            if key in old and old[key][0] == sig:
-                rows = old[key][1]
-            else:
-                rows, s0 = [], None
-                try:
-                    fh = open(fp, encoding='utf-8', errors='replace')
-                except OSError:
-                    continue
-                with fh:
-                    for ln, line in enumerate(fh, 1):
-                        if not line.startswith('{"k":"s"'):
-                            continue
-                        try:
-                            r = json.loads(line)
-                        except ValueError:
-                            continue
-                        if not r.get('links'):
-                            continue
-                        p, t = r['links'][0], r.get('world', r['t'])
-                        if s0 is None or math.dist(p, s0[0]) > 0.3:
-                            # (a spell that ends in a drop of more than 0.8 m was a put held in the air, not a floor:
-                            # the dry runs' puts 3 m up were held still 2 s, then fell, build/dry-stands2)
-                            if s0 is not None and s0[2] - s0[1] >= 2 and p[1] > s0[0][1] - 0.8:
-                                rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
-                            s0 = [p, t, t, ln]
-                        else:
-                            s0[2] = t
-                    if s0 is not None and s0[2] - s0[1] >= 2:
-                        rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
-            new[key] = [sig, rows]
-            out += [(x, y, z, dur, key, ln) for x, y, z, dur, ln in rows]
+            with fh:
+                for ln, line in enumerate(fh, 1):
+                    if not line.startswith('{"k":"s"'):
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not r.get('links'):
+                        continue
+                    p, t = r['links'][0], r.get('world', r['t'])
+                    if s0 is None or math.dist(p, s0[0]) > 0.3:
+                        # (a spell that ends in a drop of more than 0.8 m was a put held in the air, not a floor:
+                        # the dry runs' puts 3 m up were held still 2 s, then fell, build/dry-stands2)
+                        if s0 is not None and s0[2] - s0[1] >= 2 and p[1] > s0[0][1] - 0.8:
+                            rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
+                        s0 = [p, t, t, ln]
+                    else:
+                        s0[2] = t
+                if s0 is not None and s0[2] - s0[1] >= 2:
+                    rows.append([round(s0[0][0], 2), round(s0[0][1], 2), round(s0[0][2], 2), round(s0[2] - s0[1], 1), s0[3]])
+        new[fp] = [sig, rows]
+        out += [(x, y, z, dur, fp, ln) for x, y, z, dur, ln in rows]
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(new), encoding='utf-8')
     return out
