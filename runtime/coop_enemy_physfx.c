@@ -49,6 +49,7 @@
 // which writes the invalid form before the emit, and stores it in its record (main+0x1c00e48, main+0x1c00e78) and
 // reads nothing else [ghidra]: a refused one leaves that record an invalid handle, as an emit that found nothing does.
 // TOTK_COOP_EN_PHYSFX=0 turns it off (on by default since build/phx-b1 and build/phx-b2 judged it).
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -351,6 +352,28 @@ static int put(MPhysFx *q, int *n, int cap, _Atomic uint32_t *drops, Enid id, ui
     return 1;
 }
 
+// A copy's refused landing, kept as a landing for its feet (the lead's Bokoblin items, 2026-11-26). The foot component
+// main+0x3291a0 makes FootStep_Land through the wrapper (its call returning to main+0x32b448) and only when that emit
+// gives back a live handle sets +0x98, the clock of its last step, and +0xac to its clock +0xa8; each foot's FootStep
+// then comes only when the clock is more than 2.0 past +0x98, so a landing's touch-down makes no step [read: that
+// function, its land test and its foot loop]. A copy's own landing is refused here, its owner's carried, so its feet
+// stepped at the touch-down: in beh-night-bokoblin-one-hand-chase and -swap-nearer every Land a copy played was
+// followed 65 to 100 ms later by two FootSteps in one frame, the owners' own Lands never, and those were all of the
+// copies' "effects made the owner had not" (FootStep 59 against 70, 77 against 87, 46 against 52, 41 against 47)
+// [seen]. So the refusal writes both as the live handle would. Not done: the rest of that path (BushTrack, carried
+// from the owner anyway, and main+0x1c011e0's call with 2.0, not read). The component is the copy's own
+// ([comps+0x468]), in the update that called this emit on its own thread. TOTK_COOP_EN_TEST_SKIP=T: not written.
+#define PHX_FOOT_LAND 0x32b448
+static _Atomic uint32_t n_foot_land;
+static void phx_foot_landed(uint64_t actor) {
+    if (actor < 0x10000 || en_test_skip('T')) return;
+    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    float clk = 0;
+    if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
+    mem_guest_write(F + 0x98, &clk, 4), mem_guest_write(F + 0xac, &clk, 4);
+    uint32_t q = atomic_fetch_add_explicit(&n_foot_land, 1, memory_order_relaxed);
+    if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a copy's own landing refused, kept for its feet: %llx's foot component's last step set to its clock %.2f (%u so far)", (unsigned long long)actor, clk, q + 1);
+}
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_physfx_emit(Cpu *c) {
     if (!phx_on() || phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
@@ -446,6 +469,7 @@ int coop_physfx_emit(Cpu *c) {
         if (q < 3 || (q & 4095) == 0) rt_log("coop: en: physfx: the copy hand %s %016llx: its own '%s' not made: its owner's are carried (%u asks refused so far)", name, (unsigned long long)id.a, key, q + 1);
         return 1;
     }
+    if (from2 == PHX_FOOT_LAND && !strcmp(key, "FootStep_Land")) phx_foot_landed(g_actor);   // (its foot component's own landing kept)
     uint32_t r = atomic_fetch_add_explicit(&n_refused, 1, memory_order_relaxed);
     if (r < 10 || (r & 4095) == 0) rt_log("coop: en: physfx: the copy of %s %016llx: its own '%s' not made: its owner's are carried (%u refused so far)", name, (unsigned long long)id.a, key, r + 1);
     return 1;

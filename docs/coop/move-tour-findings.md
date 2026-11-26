@@ -305,6 +305,25 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   them is now left out (tests/clip_uneven_test.py): both records judge 0.0 % for the copy both ways. Not fixed: the
   copy's standing pose is 0.5 to 1.5 units into the clip against its owner's 0 (its run-on past the newest state); not
   measured as visible. Whether a Link was mounted is not in the frame rows read.
+- **The Bokoblin copies' extra effects** (beh-night-bokoblin-one-hand-chase and -swap-nearer on main b07cbf071, 6 to 8 %
+  "made the owner had not"): all of them FootStep (the checker's per-key counts: 59 against 70, 77 against 87, 46
+  against 52, 41 against 47). Every Land a copy played, its owner's carried one, was followed 65 to 100 ms later by two
+  FootSteps in one frame; the owners' own Lands never were. The foot component main+0x3291a0 sets +0x98 (its last
+  step's clock) and +0xac to its clock only when its FootStep_Land emit gives back a live handle, and a foot steps only
+  more than 2.0 past +0x98 [read]. A copy's own Land is refused (physfx), so its feet stepped at the touch-down. Fixed:
+  the refusal writes both, as the live handle would (coop_enemy_physfx.c phx_foot_landed; TOTK_COOP_EN_TEST_SKIP=T off).
+  Not run. Junior 5cb495b6's 83 % (run by A) is 5 of 6 keys: its one unpaired pawing, at 149460.69, came as A took
+  it over from B (the hand-over to the nearer player at 149460); every pawing before it paired. Not read further.
+- **Bokoblin_Guard_Junior's 2a396ed0 and 1979ee35 "not on the copy"** (chase step 72, swap-nearer step 238): the
+  checker's. The bowman stood 46 m from the copy game's Link, past the frame line's 40 m (runtime/coop_check.c), and that
+  game's rows of it stopped 21 ms before and 61 ms after its owner began the command, which the copy shows about 0.08 s
+  later. A part its owner made under TOUR_LAG_S before the copy game's rows of that enemy stop is now cut as at the
+  record's end, unless the copy showed it.
+- **Vo_Dance and v_Search not on A's copies** (swap-nearer steps 53 and 55, a 41 s pick): the checker's. B's two
+  Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, with no frame row of them in either game. A key its
+  owner made only while the copy's game had no row of it within 0.5 s is no longer looked for, as the effects measure's
+  near() does; one the copy made anyway still counts. Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
+  shown, 0 missing (3 before); beh-night-lizalfos-one-hand unchanged (98, 3).
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
