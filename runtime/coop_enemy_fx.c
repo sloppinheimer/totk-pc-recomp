@@ -782,13 +782,14 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)eu, eg, er, (unsigned long long)su, sg, sr);
 }
 static void actxl_send(uint64_t actor, EnCell *m);   // (below, "A copy's Skl and Act slots")
+static void matph_send(uint64_t actor, EnCell *m);   // (below, "A copy's material animations")
 static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's RagdollReaction slot")
 static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
 static void asb_take(EnCell *m, uint8_t n[4]);       // (the same: how many step backs its owner told per slot)
 void en_fx_owned(uint64_t actor, EnCell *m) {
     void en_holdkid_owned(uint64_t actor, EnCell *m);   // coop_enemy_rel.c: its holder children made by its graph, told
     en_holdkid_owned(actor, m);
-    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m);
+    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), matph_send(actor, m);
 }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
 // object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
@@ -1465,6 +1466,128 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)act_copy[cell].wrote, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
     }
 }
+// ---- A copy's material animations (ENM_MATPH; the lead's Zonai items, 2026-11-26) ----------------------------------
+// The XLink poll's part main+0x2b80360 names and moves the users' Mat slots (their index after the AS and Skl groups)
+// from the model's animation player: main+0x2be374 (the actor's [+0x228]+8 model unit, its +0x28) +0x40, its material
+// animations' count the u16 at +0xfa, their entries at +0x50 (0x20 bytes each, +0x48 of them at most), each one's
+// animation id at +0 (its name by main+0x2836f8c) and its frame the float at [[[[entry+0x10]]+8]]; a changed id is named
+// (main+0x2b7b308), an unchanged one's frame moved (main+0x2b7b374) [read: Ghidra; main+0x1b5707c reads the same frame
+// for its query]. That float is the animation's own frame, which its player steps and wraps at the loop's end [guess:
+// the chain has the shape of an animation object's frame-control pointer at +8; no symbol names it]. Each game plays a
+// copy's material animations on its own clock, so a looping one runs at its own phase: the Zonai constructs'
+// Mat[0]/StringLoop (its frame-0 PowerStedy, ZonauPower_Steady) wrapped 1.8 s from its owner's on a Flux Construct and
+// about 10 s on a Zonai Golem in build/night-moves/Zonau_Robot and Zonau_Golem, the copies' glow pulsing apart with it.
+// The owner tells each entry's id, frame, step per pre-calc and loop end (the highest frame before a wrap seen, 0 not
+// yet) every 10 frames; the copy's game, on an entry of the same id, moves the frame forward to its owner's (the frame
+// told plus its steps since) when it is more than 3 steps behind, through the loop's end when it is ahead by more and
+// the end is known (one wrap, as its own would make). Never moved back by a little: a frame lower than the record's
+// last is the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
+// TOTK_COOP_EN_MATPH=0 off; TOTK_COOP_EN_TEST_SKIP=M: not written.
+#define MATPH_N 4
+#define MATPH_KEY 0x4d41545000000000ull
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; uint32_t mid[MATPH_N]; float frame[MATPH_N], step[MATPH_N], end[MATPH_N]; } MMatPh;
+static struct { uint64_t actor; uint32_t gen, sent_at; float last[MATPH_N], step[MATPH_N], end[MATPH_N]; uint32_t mid[MATPH_N]; } mat_own[4096];
+static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
+static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other;
+static int matph_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = !(e && *e == '0'); }
+    return on;
+}
+static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
+    uint64_t c8 = en_comps(actor) ? coop_rd_ptr(en_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
+    // (main+0x2be374 returns the unit's +0x28 when its +0xf0 virtual is the plain one, main+0xb2d7c0; any other is not read)
+    if (!vt || coop_rd_ptr(vt + 0xf0) != MOD_MAIN_BASE + 0xb2d7c0) return 0;
+    uint64_t u = coop_rd_ptr(c8 + 0x28), p = u ? coop_rd_ptr(u + 0x40) : 0;
+    uint16_t n = 0;
+    uint32_t cap = 0;
+    if (!p || !coop_rd(p + 0xfa, &n, 2) || !coop_rd(p + 0x48, &cap, 4)) return 0;
+    *arr = coop_rd_ptr(p + 0x50);
+    int k = n < cap ? n : (int)cap;
+    return *arr ? (k < MATPH_N ? k : MATPH_N) : 0;
+}
+static uint64_t mat_frame_at(uint64_t entry) {   // (the float's address, [[[[entry+0x10]]+8]]; 0 not read)
+    uint64_t a = coop_rd_ptr(entry + 0x10), b = a ? coop_rd_ptr(a) : 0, c = b ? coop_rd_ptr(b) : 0;
+    uint64_t f = c ? coop_rd_ptr(c + 8) : 0;
+    return f > 0x10000 ? f : 0;
+}
+int en_read_mat(uint64_t actor, uint32_t id[MATPH_N], float fr[MATPH_N]) {   // (for coop_check.c: reads only)
+    uint64_t arr = 0;
+    int n = mat_entries(actor, &arr);
+    for (int k = 0; k < n; k++) {
+        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
+        id[k] = 0, fr[k] = 0;
+        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id[k], 4) || !fa || !coop_rd(fa, &fr[k], 4) || !isfinite(fr[k])) return k;
+    }
+    return n;
+}
+static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
+    if (!matph_on()) return;
+    int cell = (int)(m - en_map) & 4095;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    if (mat_own[cell].actor != actor || mat_own[cell].gen != en_tab[i].gen)
+        memset(&mat_own[cell], 0, sizeof mat_own[cell]), mat_own[cell].actor = actor, mat_own[cell].gen = en_tab[i].gen;
+    uint64_t arr = 0;
+    int n = mat_entries(actor, &arr);
+    MMatPh q = {0};
+    for (int k = 0; k < n; k++) {
+        uint32_t id = 0;
+        float f = 0;
+        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
+        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id, 4) || !fa || !coop_rd(fa, &f, 4) || !isfinite(f)) { n = k; break; }
+        if (id != mat_own[cell].mid[k]) mat_own[cell].step[k] = 0, mat_own[cell].end[k] = 0;
+        else if (f < mat_own[cell].last[k]) { if (mat_own[cell].last[k] > mat_own[cell].end[k]) mat_own[cell].end[k] = mat_own[cell].last[k]; }   // (a wrap: the frame before it, its end)
+        else if (f > mat_own[cell].last[k] && f - mat_own[cell].last[k] < 8.0f) mat_own[cell].step[k] = f - mat_own[cell].last[k];
+        mat_own[cell].mid[k] = id, mat_own[cell].last[k] = f;
+        q.mid[k] = id, q.frame[k] = f, q.step[k] = mat_own[cell].step[k], q.end[k] = mat_own[cell].end[k];
+    }
+    uint32_t fr = coop_sess_frame_no();
+    if (!n || (mat_own[cell].sent_at && fr - mat_own[cell].sent_at < 10)) return;
+    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ MATPH_KEY, q.n = (uint8_t)n;
+    int ids[COOP_MAX_PLAYERS];
+    char names[COOP_MAX_PLAYERS][17];
+    int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
+    for (int k = 0; k < np; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_MATPH, 0, &q, sizeof q);
+    mat_own[cell].sent_at = fr ? fr : 1;
+    uint32_t ns = atomic_fetch_add_explicit(&n_mat_sent, 1, memory_order_relaxed);
+    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other)); }
+}
+static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
+    if (!matph_on() || en_test_skip('M')) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    uint32_t fr = coop_sess_frame_no();
+    if (mat_copy[cell].actor == actor && fr - mat_copy[cell].look < 6) return;   // (every 6 frames: the latest slot takes its lock)
+    mat_copy[cell].actor = actor, mat_copy[cell].look = fr;
+    int owner = en_peer_id(en_tab[i].owner);
+    MMatPh q;
+    uint64_t age = ~0ull;
+    if (owner <= 0 || coop_ctr_latest(owner, ENM_MATPH, en_state_key(en_tab[i].id) ^ MATPH_KEY, &q, sizeof q, &age) != (int)sizeof q
+        || q.epoch != en_tab[i].epoch || !enid_eq(q.id, en_tab[i].id) || q.n > MATPH_N) return;
+    uint64_t af = age / 16666667ull;
+    if (af > 30) return;   // (a word over half a second old: its owner gone quiet, not run on)
+    uint64_t arr = 0;
+    int n = mat_entries(actor, &arr);
+    for (int k = 0; k < n && k < q.n; k++) {
+        uint32_t id = 0;
+        float cur = 0, st = q.step[k], end = q.end[k];
+        uint64_t fa = mat_frame_at(arr + 0x20ull * (uint64_t)k);
+        if (!coop_rd(arr + 0x20ull * (uint64_t)k, &id, 4) || !fa || !coop_rd(fa, &cur, 4) || !isfinite(cur)) continue;
+        if (id != q.mid[k]) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
+        if (!(st > 0.0f && st < 8.0f) || !isfinite(q.frame[k]) || !isfinite(end) || end < 0.0f) continue;
+        float want = q.frame[k] + st * (float)af, slack = 3.0f * st, d = want - cur;
+        if (end >= 1.0f) {
+            want = fmodf(want, end);
+            d = fmodf(want - cur, end);
+            if (d < 0.0f) d += end;
+            if (d <= slack || d >= end - slack) continue;   // (in step, or a little ahead: left)
+            if (want < cur) atomic_fetch_add_explicit(&n_mat_wrapped, 1, memory_order_relaxed);
+        } else if (d <= slack) continue;   // (its end not known yet: only moved forward)
+        memcpy((void *)(uintptr_t)fa, &want, 4);
+        atomic_fetch_add_explicit(&n_mat_moved, 1, memory_order_relaxed);
+    }
+}
 // ---- A copy's RagdollReaction slot (the lead's list after the spawn tours, 2026-11-25) -----------------------------
 // The damage voices of many families hang on the XLink users' slot RagdollReaction [read: the SLink2 users' slot, action
 // and trigger tables]: a Bokoblin's Vo_SmallDamage on HeadSmallDamage and HeadSmallDamage_WhileAttacking (and on Act
@@ -2072,6 +2195,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!fx_on()) return;
     copy_as_poll(c, actor, m, (cell - 1) & 4095);
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act and RagdollReaction slots, above; the calc's v0 and v1 put back)
+    copy_matph(actor, m, (cell - 1) & 4095);   // (its material animations' phase, its owner's)
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');

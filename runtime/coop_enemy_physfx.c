@@ -160,6 +160,14 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // game. No ELink or SLink trigger names the key [read: the users' tables]. Carried by the first path, the enemy's own
 // users: the second emits on the thing's users, which are not the sync's (not seen in the records).
 #define PHX_SCRA_VIA_ENEMY 0x2ff5bc
+// And the AI node ExecuteGenericEmitEffectInputActorUpdateMtx's: main+0x231eec8 (beside the class's name, registered at
+// main+0x231f0ec) emits its ELinkKeyName input on its Actor input's XLink through the by-key helper main+0x6d24a4 (the
+// call returning to main+0x231ef30), its handle pair at +0x20 of the node [ghidra; that this is the class's enter is
+// read from its place and its inputs, not from its vtable]. The Lynel's SpecialAttack03 module has one with the key
+// Roar on the Lynel itself [read: AI/Lynel.action.SpecialAttack03.module.ainb node 1], and a copy runs no AI: in
+// build/night-moves/Lynel and Lynel_D the owner B's Roar from this helper (155141.49, 165881.47) came on neither copy,
+// the Roar its slot's trigger makes paired in both.
+#define PHX_EMIT_NODE 0x231ef30
 static int phx_ride_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
@@ -169,7 +177,7 @@ static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cach
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
-    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0 || from3 == PHX_EMIT_NODE;   // (the ChemicalAttack node; the generic emit node)
     if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590 || from3 == PHX_SCRA_VIA_ENEMY;   // (a Gloom hand's MiasmaGround; ScraBuild_WaitEquipment)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
