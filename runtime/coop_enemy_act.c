@@ -1080,7 +1080,7 @@ static int moves_target_alive(void) {
     float lp[3];
     if (!me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return 1;   // (no Link to measure from: not judged gone)
     size_t n = strlen(mv_prefix);
-    // (within 40 m of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
+    // (within 120 m across of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
     // the game that does not run it now may run it next. In moves-r6 Bokoblin_D game B's Link stood over 40 m off, B's
     // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more. Within 120 m,
     // not 40: in moves-r6 the Hinox walked past 40 m of both Links and B's tour said it died at step 20 of 25 while B
@@ -1095,9 +1095,12 @@ static int moves_target_alive(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
+        // (across, not in 3D: a flier above its Links is no farther from them for flying up. night-moves/Drake_Mix: its
+        // third air battle took the King Gleeok 114 m up, 132 m from both Links at its full 12000 life, and the tour
+        // said it died at step 19 of 23)
         for (int j = 0; j < np; j++) {
-            float dx = e->pose[0] - ps[j][0], dy = e->pose[1] - ps[j][1], dz = e->pose[2] - ps[j][2];
-            if (dx * dx + dy * dy + dz * dz <= 120.f * 120.f) return 1;
+            float dx = e->pose[0] - ps[j][0], dz = e->pose[2] - ps[j][2];
+            if (dx * dx + dz * dz <= 120.f * 120.f) return 1;
         }
     }
     return 0;
