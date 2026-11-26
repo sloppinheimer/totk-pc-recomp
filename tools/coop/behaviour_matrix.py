@@ -622,7 +622,7 @@ def main():
                         mb, mr = KID_BY.search(lc), KID_RK.search(lc)
                         if mb and mr and mb.group(1) in tids:
                             kids['00000000' + mr.group(1)] = mr.group(1)
-                            mn = re.search(r'"n":"([^"]+)"', lc)   # (its name from its own create record, the sync's lines aside)
+                            mn = re.match(r'\{"k":"mk[a-z]*","t":[\d.]+,"n":"([^"]+)"', lc)   # (its name from its own create record, the sync's lines aside)
                             if mn and not names.get('00000000' + mr.group(1)):
                                 names['00000000' + mr.group(1)] = mn.group(1)
         except OSError:

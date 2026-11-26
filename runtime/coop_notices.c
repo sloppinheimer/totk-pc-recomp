@@ -812,18 +812,37 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     {
         enum { FLOORS_N = 8192 };
         static float (*fl)[3];
-        static int nfl = -1;
+        static int nfl = -1, fl_set;
+        static char fl_path[260];
         if (nfl < 0) {
             nfl = 0;
             const char *fp = cfg_get("TOTK_COOP_TEST_STRIKE_FLOORS");
-            FILE *ff = fp && *fp ? fopen(fp, "r") : NULL;
+            fl_set = fp && *fp;
+            snprintf(fl_path, sizeof fl_path, "%s", fl_set ? fp : "");
+            FILE *ff = fl_set ? fopen(fp, "r") : NULL;
+            int all = 0;
+            float tmp[3];
             if (ff && (fl = calloc(FLOORS_N, sizeof *fl)))
-                while (nfl < FLOORS_N && fscanf(ff, "%f %f %f", &fl[nfl][0], &fl[nfl][1], &fl[nfl][2]) == 3) nfl++;
+                while (fscanf(ff, "%f %f %f", &tmp[0], &tmp[1], &tmp[2]) == 3) {
+                    if (nfl < FLOORS_N) memcpy(fl[nfl++], tmp, sizeof tmp);
+                    all++;
+                }
             if (ff) fclose(ff);
-            if (fp) rt_log("coop: test: strike: %d recorded floors read from %s: each put lands on one", nfl, fp);
+            if (fl_set) {
+                if (all > nfl) rt_log("coop: test: strike: %d recorded floors read from %s, cut at %d of %d", nfl, fp, FLOORS_N, all);
+                else rt_log("coop: test: strike: %d recorded floors read from %s%s", nfl, fp, ff ? ": each put lands on one" : " (not opened)");
+            }
+        }
+        // (the floors asked for and none read: no put at all, never the in-air one, the lead's review of b0f80cf7f)
+        if (fl_set && nfl == 0 && up <= 0 && !on_stand) {
+            if (said++ < 40) rt_log("coop: test: strike: no recorded floors in %s: no put at %.1f s", fl_path, now / 1e6);
+            return;
         }
         if (nfl > 0 && up <= 0 && !on_stand) {
-            const float BAND = 2.0f, DROP = 3.5f;
+            // (BODY: no floor this near the enemy's live place, whatever the reach. A Pebblit, a Talus or a Hinox stood where
+            // old runs' Links stood still 0 to 3 m from where it stands now, and a reach of 1.2 or 4 m took those floors, the
+            // lead's review. Its body's radius is not read here: 3.5 m is a guess at those bodies' size, not a read value)
+            const float BAND = 2.0f, DROP = 3.5f, BODY = 3.5f;
             int best = -1;
             float bd = 1e30f, br = (float)reach;
             for (int tr = 0; tr < nreach + 1 && best < 0; tr++) {   // (this reach, then the list's others in turn)
@@ -832,7 +851,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
                 float tx = q[0] + dx * rr, tz = q[2] + dz * rr;
                 for (int k = 0; k < nfl; k++) {
                     float hr = sqrtf((fl[k][0] - q[0]) * (fl[k][0] - q[0]) + (fl[k][2] - q[2]) * (fl[k][2] - q[2]));
-                    if (fabsf(hr - rr) > BAND || fl[k][1] < y - DROP || fl[k][1] > y + 0.5f) continue;
+                    if (fabsf(hr - rr) > BAND || hr < BODY || fl[k][1] < y - DROP || fl[k][1] > y + 0.5f) continue;
                     float dt = (fl[k][0] - tx) * (fl[k][0] - tx) + (fl[k][2] - tz) * (fl[k][2] - tz);
                     if (dt < bd) bd = dt, best = k, br = rr;
                 }
