@@ -2319,6 +2319,26 @@ int coop_enemy_rt_shown_elsewhere(uint32_t key) {
     return kept;
 }
 
+// For a copy's own holder child (coop_enemy_copy.c holder_kid_follow): 1 when another game runs a live entry of the
+// run-time enemy of that key whose owner's latest state says its actor is awake (EnState.slp stated, its asleep bit
+// clear), 0 when none or it sleeps or its sleep is not stated, 2 when the lock is busy (asked again later). Read off the
+// entry, not the child's cell: a child asleep here runs no calc and has no cell until it wakes (build/wiz-kids2: B's
+// Keese "has no actor here" through the whole summon, so a wake that waited for its cell never came).
+int coop_enemy_rt_awake_elsewhere(uint32_t key) {
+    if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 2;
+    uint64_t me = coop_ctr_me();
+    int r = 0;
+    for (int i = 0; i < EN_N; i++) {
+        const En *e = &en_tab[i];
+        if (!e->used || e->id.a != key || e->id.b != EN_RT || e->life != EN_LIVE || !e->owner || e->owner == me || !e->snap_w) continue;
+        uint8_t sl = e->st[(e->snap_w - 1) % EN_SNAP_N].slp;
+        r = (sl & 0x81) == 0x80;
+        break;
+    }
+    plat_mutex_unlock(&en_lock);
+    return r;
+}
+
 // The place another game's run-time enemy of that key is stated at (its entry's pose), for a copy woken from this game's
 // own sleeping child (coop_enemy_copy.c holder_kid_follow). 1 when known.
 int coop_enemy_rt_place(uint32_t key, float out[3]) {
