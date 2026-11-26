@@ -671,6 +671,21 @@ foreach ($x in $todo) {
             $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
             # (a sequence of another form's container, a mount's or a seat's, cannot be asked of the enemy on foot: out of
             # M', listed; moves-r6 Bokoblin_Archer's last six steps, HorseRide and RideSeat, read "not asked")
+            # (the runtime says so only when a game owning the enemy asks the step; a step neither game ran is told by its
+            # container's size: a verb's steps asked of a container of N records name the enemy's own, and that verb's
+            # steps from a container of another size are another form's. moves-live2 Bokoblin: the Middle went to B after
+            # B's tour had ended, so HorseRide's 4 and RideSeat's 2 read "not run here" in both and counted as startable)
+            $seqOf = @{}; $ownN = @{}
+            foreach ($g in 'A', 'B') {
+                foreach ($m in @(Select-String -Path (Join-Path $root "$rel\$g\totk.log") -Pattern "test: moves: step (\d+) of \d+: action sequence \d+ of (\d+) in brain verb (\d+)'s container" -ErrorAction SilentlyContinue)) {
+                    $w = $m.Matches[0].Groups; $seqOf[[int]$w[1].Value] = @($w[3].Value, $w[2].Value)
+                }
+            }
+            foreach ($s in $seqOf.Keys) { if ($best.ContainsKey($s) -and $best[$s] -ge 2) { $ownN["$($seqOf[$s][0])|$($seqOf[$s][1])"] = 1; $ownN[$seqOf[$s][0]] = 1 } }
+            foreach ($s in @($seqOf.Keys)) {
+                $vb, $cn = $seqOf[$s]
+                if ($best.ContainsKey($s) -and $best[$s] -ge 0 -and $best[$s] -le 1 -and $ownN.ContainsKey($vb) -and -not $ownN.ContainsKey("$vb|$cn")) { $best[$s] = -1 }
+            }
             $noStart = @($best.Keys | Where-Object { $best[$_] -eq -1 } | Sort-Object)
             $startable = $mN - $once.Count - $noStart.Count
             $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or ($best[$_] -lt 3 -and $best[$_] -ge 0) })
