@@ -359,6 +359,16 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   SearchFanLaserLoop and Sensor on the copy in every step the owner made them, and the copy's log has the bound key
   line "IsFanLaserOn 0 -> 1, its owner's". Read, not judged: ZonauStringParticle (an ELink property on the distance to
   the camera, so possibly each game's own view) and ZonauPower_Steady (Mat[0]/StringLoop's phase, ENM_MATPH's ground).
+- **A copy's clip past its owner's empty slot 0** (checks builder's overrun list, build/night-moves): in all five
+  records the owner's own slot 0 went to no command (00000000) for 2.0 s (Lizalfos_PopUp 3.0 s) and the copy left the
+  old clip 0.09 s after its owner's next command: Bokoblin_Bone cc19f413 (B none 150850.40 to 150852.40, A's copy on
+  StalSleep to 416.5 until 150852.49), Moriblin_Bone, Chuchu_Fire, Lizalfos_D (the same command again after the gap)
+  and Lizalfos_PopUp [read: the records' "f" rows, scratchpad cmdtrace.py]. No timeout: slots_apply skips a stated
+  empty command on slot 0 (coop_enemy_copy.c, "slot 0 always plays the body's command"; the partial-slot removal
+  main+0x2934934 was read for slots 1 and up only), so the copy's clock runs on past the clip's end. Not read yet: what
+  empties the owner's slot 0 (main+0xb00abc's three callers, slot_empty_say's comment), whether the copy's pose differs
+  while it runs on (a one-shot past its end may hold its last frame), and Chuchu_Ice's 500 ms late loop restart, a
+  separate path. No fix yet.
 - **The burrowers' slot freezes** (Molduga, Frox): a copy's carried XLink slot yielded to a user frame its game had
   named long before and left (main+0x288df0 clears a record's action, +0x30, when no action matches, and keeps its
   frame), so the slot stood 500 to 1000 times a record. xl_frame_ok now reads only the records that hold an action
