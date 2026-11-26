@@ -361,6 +361,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->show_ntc = m->ntc_done = 0;
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
@@ -525,7 +526,9 @@ static void moon_apply(uint32_t no, const char *why) {
 }
 
 void en_log_own(const En *e, const char *what, const char *why) {
-    rt_log("coop: en: own: %s %016llx/%u epoch %u %s (%s)", e->name[0] ? e->name : "?", (unsigned long long)e->id.a, e->id.b, e->epoch, what, why);
+    // (its time on the clock of the "pos:" lines, coop_sess_frame_ns: check.py's step judge cuts a tour step at a change
+    // of owner by it)
+    rt_log("coop: en: own: %s %016llx/%u epoch %u %s (%s) at %llu", e->name[0] ? e->name : "?", (unsigned long long)e->id.a, e->id.b, e->epoch, what, why, (unsigned long long)coop_sess_frame_ns());
 }
 
 // ---- Peers and sending ------------------------------------------------------------------------------------------------
