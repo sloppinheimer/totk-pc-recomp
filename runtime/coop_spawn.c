@@ -625,6 +625,11 @@ int coop_hook(Cpu *c, uint64_t addr) {
         coop_check_emit_made(c);
         return 0;
     }
+    if (addr == MOD_MAIN_BASE + 0x3aab38) {   // an XLink event freed, hot: the record's "q", a held effect's end (coop_check.c)
+        void coop_check_emit_end(Cpu *c);
+        coop_check_emit_end(c);
+        return 0;
+    }
     if (addr == MOD_MAIN_BASE + 0x40a240) {   // the body-pair collision predicate (hot): stand-ins off contraptions (coop_life.c)
         int coop_life_veto(Cpu *c);
         return coop_life_veto(c);
