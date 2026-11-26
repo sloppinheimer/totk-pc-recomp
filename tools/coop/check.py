@@ -5601,6 +5601,12 @@ def steps_judged(args, EA, EB, ser, names, fail):
             ccmds = {r[3] for r in crows}
             cmd_missing = [c for c in started if c not in ccmds]
             arm_missing = own_armed and not any(r[5] for r in crows)
+            if not own and not orows:
+                # (the owner's game wrote no frame row of it in the step, e.g. no Link within CHECK_NEAR: what it
+                # played is unknown, which is not the same as nothing played)
+                print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[g]} recorded no frame of its owner in the step)")
+                unj += 1
+                continue
             if not own and not started and not own_armed:
                 vis_none += 1
                 print(f"  {label} in {'AB'[g]}: nothing visible: its owner started no animation, armed no attack and made no effect or voice in the step ({s['t1'] - s['t0']:.2f} s)")
