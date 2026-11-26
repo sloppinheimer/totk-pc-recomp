@@ -5673,9 +5673,9 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0xc, &sp, 4) ||
             !coop_rd(nd + 0x14, &len, 4) || !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
         float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
-        if (isnan(jump) && (nf & 2) && len > 0) {   // (a looping node by its phase: a clock laps past its length while its node wraps, and
-            d = fmodf(d, len);                      // a whole lap's d moved +8 and +0x20 a lap though +4 came back where it was)
-            if (d > len / 2) d -= len; else if (d < -len / 2) d += len;
+        if (isnan(jump) && (nf & 2) && len > 0 && fabsf(d) >= len) {   // (a looping node whose clock lapped, by its phase: a whole
+            d = fmodf(d, len);                      // lap's d moved +8 and +0x20 a lap though +4 came back where it was; within
+            if (d > len / 2) d -= len; else if (d < -len / 2) d += len;   // a lap, as before: the lead's review)
         }
         if (isnan(jump) && d < 3.f) continue;   // (already with its clock, or ahead: left alone)
         float nt = t + d;
@@ -5752,10 +5752,11 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 // behind through Run. In Golem_D the play was the game's own, A's AI's as owner just before its stand made it a copy
 // (Turn at clock 0.0 from 88988.0): no node_due at all, and its node stood 11.5 units behind for 26 s of Turn. So the
 // window is also counted in AS updates (NODE_UPDATES after the count at the play), and opened at a copy's first update
-// after a gap of AS_GAP_FRAMES or more with none, whoever played what its slots hold. Its follow runs only once the
+// after a gap of AS_GAP_FRAMES or more with none that its own game's world stood through, whoever played what its
+// slots hold. Its follow runs only once the
 // count has moved past the mark: before that the slot holds only the nodes it had (the old command's, which a follow
 // would drag to the new clock for the whole stand), and the gap is measured only against a count this copy period read.
-// A looping node is moved by its phase against the clock, not by whole laps (nodes_shift). A non-looping node the clock
+// A looping node whose clock lapped is moved by its phase against the clock, not by whole laps (nodes_shift). A non-looping node the clock
 // has passed the length of in the stand is not moved: it plays from its start until its owner's next command.
 #define NODE_UPDATES 3
 #define AS_GAP_FRAMES 6
@@ -5769,11 +5770,16 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     if (have_d8 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {
         // (a gap only against a count read in this copy period, slots_apply having run on the cell the frame before:
         // its first call after a stretch as owner, or after none at all, only takes the count, which may be in a stand)
-        if (!m->sa_frame || frame - m->sa_frame > 1) m->as_d8 = d8, m->as_frame = frame;
+        // (and only a gap this game's world stood through, AS_GAP_FRAMES of its frames or more with coop_sess_run_no
+        // unmoved: a copy calc'd each frame whose AS update the game skips for long, its world running, reopened the
+        // window at every update and dragged a fading node of a slot not stated to the new clock; the lead's review)
+        uint32_t run = coop_sess_run_no();
+        if (!m->sa_frame || frame - m->sa_frame > 1) m->as_d8 = d8, m->as_frame = frame, m->as_run = run;
         else if (d8 != m->as_d8) {
-            if (frame - m->as_frame >= AS_GAP_FRAMES)   // (the first update after a gap: the nodes it made)
+            uint32_t gap = frame - m->as_frame, ran = run - m->as_run;
+            if (gap >= AS_GAP_FRAMES && (ran >= gap ? 0 : gap - ran) >= AS_GAP_FRAMES)   // (the first update after a stand: the nodes it made)
                 for (int k = 0; k < EN_SLOT_N; k++) m->node_d8[k] = d8 - 1, m->node_d8_on |= (uint8_t)(1u << k);
-            m->as_d8 = d8, m->as_frame = frame;
+            m->as_d8 = d8, m->as_frame = frame, m->as_run = run;
         }
         m->sa_frame = frame;
     }
