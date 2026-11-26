@@ -1,7 +1,8 @@
 """New Link spots for survey places the move tour's pre-check refuses (tools/coop/tour_precheck.py, its "clear" and
 "floor" rules): for each family, two recorded floors (a place a game's own Link stood still on in some run) that the
 pre-check takes, CLEAR m or more from every one of the place's own enemies (their map placements and their first places
-in the records, as the pre-check reads them) and within NEAR_M of the nearest of them, SPREAD_M apart, nearest the old
+in the records, as the pre-check reads them) and within NEAR_M of the nearest of them, at its height within LEVEL_M,
+SPREAD_M apart, nearest the old
 spots. Each spot is the floor 0.3 m up. The pre-check refused 57 of the 85 places by "clear" on 2026-11-26: their spots
 were set 4 to 10 m from the enemy, before the 12 m rule.
 
@@ -20,6 +21,8 @@ from coop_mode_keys import RomFS   # noqa: E402
 NEAR_M = 25.0        # (the nearer spot within this of its nearest enemy: the tour's leash brings the Links in from there)
 SPREAD_M = (3.0, 8.0)   # (the two spots this far apart, as the places' own were)
 UP_M = 0.3
+LEVEL_M = 2.5   # (each spot within this of its nearest enemy's height: strike_test passes over an enemy more than 2.5 m above the
+# Link, coop_notices.c; the first pass set 11 places' spots 3 to 11 m under or over their enemy, the lead's review)
 
 
 def main():
@@ -52,6 +55,9 @@ def main():
             if min(math.dist(put, s) for s in spots) > tp.REACH:
                 continue
             de = min(math.dist(put, e) for e in ens)
+            ne = min(ens, key=lambda e: math.dist(put, e))
+            if abs(ne[1] - put[1]) > LEVEL_M:
+                continue
             if de < tp.CLEAR + 1.0 or de > NEAR_M or tp.floor_at(fl, put) is None or not tp.floor_ok(put, tp.floor_at(fl, put)):
                 continue
             cand.append(put)
