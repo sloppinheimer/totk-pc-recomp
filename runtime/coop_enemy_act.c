@@ -2017,6 +2017,26 @@ static _Atomic int beh_step;   // (the windows said as steps, numbered across bo
 // reach while one begun after the put runs, coop_notices.c strike_test)
 static _Atomic uint64_t beh_rec_ns;
 uint64_t coop_beh_record_since(void) { return atomic_load(&beh_rec_ns); }
+// The nearest Link's distance across and height over the actor, h, as ", the nearest Link <d> m across, h <h> m" (empty
+// when nothing is read): said at each own pick and each slot-0 verb start, so the matrix gives the height each move
+// fired at. The Lizalfos' and Horriblin's picks have height windows, research enemy R76 point 1.
+static void beh_height(uint64_t actor, char *out, size_t n) {
+    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
+    float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9], ep[3];
+    int ids[COOP_MAX_PLAYERS];
+    uint64_t acts[COOP_MAX_PLAYERS], me = coop_player_actor();
+    out[0] = 0;
+    int np = coop_player_places(ps, rs, ids, acts, COOP_MAX_PLAYERS);
+    if (np < 0) np = 0;
+    if (me && coop_rd(me + COOP_ACTOR_POS, ps[np], 12)) np++;
+    if (!coop_rd(actor + COOP_ACTOR_POS, ep, 12)) return;
+    float bd = 1e9f, bh = 0;
+    for (int j = 0; j < np; j++) {
+        float dd = hypotf(ps[j][0] - ep[0], ps[j][2] - ep[2]);
+        if (dd < bd) bd = dd, bh = ps[j][1] - ep[1];
+    }
+    if (bd < 1e8f) snprintf(out, n, ", the nearest Link %.1f m across, h %+.1f m", bd, bh);
+}
 static void beh_window(const char *name, uint64_t actor, const char *what, int *n_out) {
     int n = atomic_fetch_add(&beh_step, 1) + 1;
     *n_out = n;
@@ -2242,7 +2262,9 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             beh_window_end(w[k].rec_n, wh, ran, 0.5), w[k].rec_n = 0;
         }
         if (cur) {
-            rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %u (record %llx)", t, nm, (unsigned long long)actor, ix, bv, (unsigned long long)cur);
+            char hs[64];
+            beh_height(actor, hs, sizeof hs);
+            rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %u (record %llx)%s", t, nm, (unsigned long long)actor, ix, bv, (unsigned long long)cur, hs);
             snprintf(wh, sizeof wh, "own pick seq %d of brain verb %u", ix, bv);
             beh_window(nm, actor, wh, &w[k].rec_n);
         }
@@ -2328,7 +2350,11 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (vb != w[k].verb) {
             if (w[k].verb >= 0)
                 rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d ran %.2f s", t, nm, (unsigned long long)actor, w[k].verb, (now - w[k].vb_ns) / 1e9);
-            if (vb >= 0) rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started", t, nm, (unsigned long long)actor, vb);
+            if (vb >= 0) {
+                char hs[64];
+                beh_height(actor, hs, sizeof hs);
+                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started%s", t, nm, (unsigned long long)actor, vb, hs);
+            }
             w[k].verb = vb, w[k].vb_ns = now;
         }
     }

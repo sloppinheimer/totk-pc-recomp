@@ -18,6 +18,7 @@ WATCHED = re.compile(r'coop: test: beh: (\S+) ([0-9a-f]+) id ([0-9a-f]{16}) \((r
 T_LINE = re.compile(r'coop: test: beh: t ([\d.]+) (\S+) ([0-9a-f]+)(?: \((run here|a copy)\))?: (.*)$')
 AS = re.compile(r'AS (\S+) \(after')
 PICK_ON = re.compile(r'own pick seq (-?\d+) of brain verb (\d+) \(record')
+PICK_H = re.compile(r'the nearest Link ([\d.]+) m across, h ([+-][\d.]+) m')
 PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (\d+)\)')
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
@@ -115,6 +116,9 @@ def read_game(path):
             x = PICK_ON.search(rest)
             if x:
                 a['picks'].append([t, None, int(x.group(1)), int(x.group(2)), -1])
+                y = PICK_H.search(rest)
+                if y:   # (the nearest Link's distance across and height over it at the pick: R76 point 1's height windows)
+                    a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
                 continue
             x = VERB_RAN.search(rest)
             if x:
@@ -126,6 +130,9 @@ def read_game(path):
             x = VERB_ON.search(rest)
             if x:
                 a['verbs'].append([t, None, int(x.group(1))])
+                y = PICK_H.search(rest)
+                if y:   # (the same height at a verb's start: the attacks are verb rows)
+                    a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
                 continue
             x = LAYER.search(rest)
             if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
@@ -413,7 +420,9 @@ def main():
                else (f"the AS check NO, missing {miss}{ah}" if miss else 'the AS check yes'))
         if ok:
             n['copy'] += 1
-        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: {'yes' if ok else 'NO'} ({say})")
+        hs = sorted(w[3].get('pick_h', {}).get(w[1]) for w in wins if w[3].get('pick_h', {}).get(w[1]))
+        hw = (f", at h {min(h for _, h in hs):+.1f} to {max(h for _, h in hs):+.1f} m, {min(d for d, _ in hs):.1f} to {max(d for d, _ in hs):.1f} m across" if hs else '')
+        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s{hw}); on the copy: {'yes' if ok else 'NO'} ({say})")
     for d in disagree:
         print(f"  disagreement: {d}")
     if judged:
