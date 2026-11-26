@@ -165,3 +165,50 @@ Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TE
 # build/beh-t2b-arm-bomb-far the throws came from A's 88 s and from B's 78 to 111 s (B's clock some 3 s behind A's),
 # so A opens its inventory at its 101 s for 3 s besides its script's 32 and 90 s pauses)
 Golem | arm-bomb-stand | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10 | | astand:101:3
+#
+# Soldier Constructs (Zonau_Robot; behaviours.md "Constructs: the read of 2026-11-26"; LandBattle brain verb 12, its
+# weapon branch sequences 16 to 22, its Zonai-shield attacks 9 and 10). A device is a fused attachment given with its
+# holder, "<weapon or shield>+<device>" (coop_enemy_act.c beh_eq_create: the create's attachName, as the maps place
+# EquipmentUser_Attachment_Weapon and _Shield). The shield attacks pick by the device's kind, ZonauRobotParam:
+# CloseSpecialParts (FlameThrower, SnowMachine, ElectricGenerator, LightMirror, FlashLight, Chaser, wheels, WindGenerator,
+# WaterPump) give MoveAttack, RangedSpecialParts (Beamos, Cannon) RangedLargeAttack at 12 to 30 m. A device fused to the
+# weapon has no sequence of its own: the weapon's branch runs and the device works on the swing; no row key reads a
+# device's own action yet (the follow-up: a row for its effect or its shot)
+Zonau_Robot | one-hand | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101 | Enemy_Zonau_Robot | 130 | | | one-hand branch [18] Zonau_Robot_OneHandWeapon=s12:18; BasicAttack=v129; SpinAttack (under 6.4 m)=v134; HornAttack (under 8.9 m)=v185; LargeAttack=v130; weapon held=eq0
+Zonau_Robot | two-hand | Enemy_Zonau_Robot_Middle | 0:Weapon_Lsword_101 | Enemy_Zonau_Robot | 130 | | | two-hand branch [19] Zonau_Robot_TwoHandWeapon=s12:19; BasicAttack (height window)=v129; LargeAttack=v130; HornAttack=v185; weapon held=eq0
+Zonau_Robot | spear | Enemy_Zonau_Robot_Middle | 0:Weapon_Spear_108 | Enemy_Zonau_Robot | 130 | | | spear branch [20] Zonau_Robot_Middle_TwoHandThrustWeapon=s12:20; BasicAttack=v129; DashAttack (swift)=v137; HornAttack=v185; weapon held=eq0
+Zonau_Robot | bow | Enemy_Zonau_Robot_Middle | 7:Weapon_Bow_105 | Enemy_Zonau_Robot | 130 | | | bow branch [16] RangedAttackOnly=s12:16; RangedAttack=v138; bow held=eq3
+Zonau_Robot | one-hand+shield | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_101 | Enemy_Zonau_Robot | 130 | | | one-hand branch [18]=s12:18; BasicAttack=v129; weapon held=eq0; shield held=eq4; shield attack with no device [9] (enters, every attack weighed 0 without a Zonai shield)=-not a behaviour: no attack picks
+Zonau_Robot | shield-only | Enemy_Zonau_Robot_Middle | 8:Weapon_Shield_101 | Enemy_Zonau_Robot | 130 | | | ThrowAwayShield [5]=s12:5?; ThrowAwayShield, verb 213 ThrowAwayEquipment (as read for the Moblin)=v213; shield held=eq4
+Zonau_Robot | unarmed | Enemy_Zonau_Robot_Middle | | Enemy_Zonau_Robot | 130 | | | unarmed branch [22] Zonau_Robot_Unarmed=s12:22; BasicAttack=v129; HornAttack=v185
+Zonau_Robot | shield-flame | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_FlameThrower_A_01 | Enemy_Zonau_Robot | 130 | | | Zonai shield, close part: shield attack [9] ZonauShieldOnly=s12:9?; MoveAttack (pick ZonauShield Close)=v146?; one-hand branch [18]=s12:18; shield held=eq4
+Zonau_Robot | shield-mirror | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_108;8:Weapon_Shield_107+SpObj_LightMirror_A_01 | Enemy_Zonau_Robot | 130 | | | Zonai shield, close part (the maps' most placed shield device, 12): shield attack [9]=s12:9?; MoveAttack=v146?; one-hand branch [18]=s12:18; shield held=eq4
+Zonau_Robot | shield-snow | Enemy_Zonau_Robot_Senior | 0:Weapon_Sword_163;8:Weapon_Shield_102+SpObj_SnowMachine_A_01 | Enemy_Zonau_Robot | 130 | | | Zonai shield, close part: shield attack [9]=s12:9?; MoveAttack=v146?; one-hand branch [18]=s12:18; shield held=eq4
+Zonau_Robot | shield-beam | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_Beamos_A_01 | Enemy_Zonau_Robot | 130 | | | Zonai shield, ranged part: ranged shield attack [10] (12 to 30 m, line of sight)=s12:10?; RangedLargeAttack (pick ZonauShield Ranged)=v139?; swift shield attack [9]=s12:9?; one-hand branch [18]=s12:18; shield held=eq4
+Zonau_Robot | shield-cannon | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_Cannon_A_01 | Enemy_Zonau_Robot | 130 | | | Zonai shield, ranged part: ranged shield attack [10]=s12:10?; RangedLargeAttack=v139?; one-hand branch [18]=s12:18; shield held=eq4
+Zonau_Robot | weapon-flame | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_168+SpObj_FlameThrower_A_01 | Enemy_Zonau_Robot | 130 | | | one-hand branch [18]=s12:18; BasicAttack (the fused flame emitter works on the swing)=v129; weapon held=eq0; the flame itself=-no row key for a device's action yet
+Zonau_Robot | weapon-beam | Enemy_Zonau_Robot_Senior | 0:Weapon_Sword_163+SpObj_Beamos_A_01 | Enemy_Zonau_Robot | 130 | | | one-hand branch [18]=s12:18; BasicAttack=v129; weapon held=eq0; the beam itself (BeamosBeam blows were seen in the records of 2026-11-20)=-no row key for a device's action yet
+Zonau_Robot | weapon-shock | Enemy_Zonau_Robot_Senior | 0:Weapon_Sword_163+SpObj_ElectricBoxGenerator | Enemy_Zonau_Robot | 130 | | | one-hand branch [18]=s12:18; BasicAttack=v129; weapon held=eq0; the shock itself=-no row key for a device's action yet
+Zonau_Robot | spear-spike | Enemy_Zonau_Robot_Senior | 0:Weapon_Spear_108+DgnObj_SpikeBall_A | Enemy_Zonau_Robot | 130 | | | spear branch [20]=s12:20; BasicAttack=v129; DashAttack=v137; weapon held=eq0
+Zonau_Robot | not set up | | | | | | | rocket arrows (EquipmentUser_Attachment_Arrow SpObj_Rocket_A_01, 52 placed)=-the arrow attachment is not the create's attachName: unread how a bow is given one; rock basket ThrowRock [21]=-needs a basket; no-nav-mesh battle [11] to [14]=-needs a floor off the nav mesh; buried in a sand pile=-needs sand; RideSeat and AirPlatform stacks=-a placed machine
+# (the distance hand-over on, the play settings: the family "-handover" run of survey.ps1 drops TOTK_COOP_EN_HANDOVER=0;
+# the Links trade which is nearer every 10 s, so the Soldier is taken while it holds its Zonai shield and fights with it)
+Zonau_Robot_D-handover | shield-flame-take | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_FlameThrower_A_01 | Enemy_Zonau_Robot | 160 | | | shield attack [9]=s12:9?; MoveAttack=v146?; one-hand branch [18]=s12:18; weapon held=eq0; shield held=eq4 | swap:12:20:10
+Zonau_Robot_D-handover | shield-beam-take | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_Beamos_A_01 | Enemy_Zonau_Robot | 160 | | | ranged shield attack [10]=s12:10?; RangedLargeAttack=v139?; one-hand branch [18]=s12:18; shield held=eq4 | swap:12:20:10
+Zonau_Robot_D | one-hand | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101 | Enemy_Zonau_Robot | 130 | | | one-hand branch [18]=s12:18; BasicAttack=v129; SpinAttack=v134; HornAttack=v185; weapon held=eq0
+Zonau_Robot_D | shield-flame | Enemy_Zonau_Robot_Middle | 0:Weapon_Sword_101;8:Weapon_Shield_107+SpObj_FlameThrower_A_01 | Enemy_Zonau_Robot | 130 | | | shield attack [9]=s12:9?; MoveAttack=v146?; one-hand branch [18]=s12:18; shield held=eq4
+#
+# Captain Constructs (Zonau_Golem; LandBattle brain verb 12, 16 sequences). Its device is a Zonai device it takes and
+# fuses: from a Reference link the map gives ([1], none for a spawn) or by its own search ([6], IsWantToReattach starts
+# true): ZonauGolemParam's AttachPriorityCalculatorParam scores the things 5 to 20 m off by kind (Beamos, Cannon,
+# FlameThrower, SnowMachine, ElectricGenerator 1.2, others 0.85 to 1.0) against a threshold of 120, the distance's
+# share of the score not read. So the device is spawned 8 m beside it. The weapon type the branches ask
+# (ZonauGolemWeaponType: ShooterSpObj, Cannon, PillerSpObj, Rod) is then the fused device's; which device actor gives
+# which type is not read past the names (Beamos ShooterSpObj, flame thrower PillerSpObj: behaviours.md)
+Zonau_Golem | sword | Enemy_Zonau_Golem_Junior | | Enemy_Zonau_Golem | 130 | | | its own sword (ZonauGolemParam WeaponSword Weapon_Sword_021) [14] Zonau_GolemOneHandWeapon=s12:14; BasicAttack=v129; LargeAttack=v130; JumpAttack=v131; SpinAttack=v134; HornAttack=v185; DodgeAttack=v135; weapon held=eq0
+Zonau_Golem | beam | Enemy_Zonau_Golem_Junior+SpObj_Beamos_A_01~8,0 | | Enemy_Zonau_Golem | 160 | | | takes the device [6] (its own search)=s12:6?; PickUp=v55?; Beamos branch [7] Zonau_GolemBeamosAttackedWeapon=s12:7?; SpecialAttack01=v148?; RangedAttack=v138?
+Zonau_Golem | flame | Enemy_Zonau_Golem_Junior+SpObj_FlameThrower_A_01~8,0 | | Enemy_Zonau_Golem | 160 | | | takes the device [6]=s12:6?; PickUp=v55?; flame thrower branch [10] Zonau_GolemFlameThrowerWeapon (line of sight)=s12:10?; SpecialAttack02=v149?
+Zonau_Golem | cannon | Enemy_Zonau_Golem_Junior+SpObj_Cannon_A_01~8,0 | | Enemy_Zonau_Golem | 160 | | | takes the device [6]=s12:6?; PickUp=v55?; cannon branch [8] Zonau_GolemCannonWeapon=s12:8?; SpecialAttack03=v150?
+Zonau_Golem | shock | Enemy_Zonau_Golem_Junior+SpObj_ElectricBoxGenerator~8,0 | | Enemy_Zonau_Golem | 160 | | | takes the device [6]=s12:6?; PickUp=v55?; a fused device not of the four kinds [13] Zonau_GolemOneHandWeapon=s12:13?; BasicAttack=v129
+Zonau_Golem | snow | Enemy_Zonau_Golem_Junior+SpObj_SnowMachine_A_01~8,0 | | Enemy_Zonau_Golem | 160 | | | takes the device [6]=s12:6?; PickUp=v55?; a fused device not of the four kinds [13]=s12:13?; BasicAttack=v129
+Zonau_Golem | not set up | | | | | | | the device from a Reference link [1]=-a map link, which a spawn has not; rod branch [9], [15]=-no rod device read; ranged arm [11], [12] (10 to 100 m, no shield, IsPreferRangedWeaponAttach)=-the blackboard key's setter not read; no-nav-mesh battle [2]=-needs a floor off the nav mesh

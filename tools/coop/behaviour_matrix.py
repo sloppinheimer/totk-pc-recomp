@@ -547,7 +547,8 @@ def main():
     # (the setup itself: each equipment taken, each spawn made)
     for gi, g in enumerate(games):
         for nm, kind, r in g[2]:
-            held = any(e[1] == {0: 0, 7: 3, 8: 4}.get(kind, -1) and e[2] == nm for _, _, a in owners for e in a['eq'])
+            # (a "<holder>+<device>" setup: the slot holds the holder, the device being its fused attachment)
+            held = any(e[1] == {0: 0, 7: 3, 8: 4}.get(kind, -1) and e[2] == nm.split('+')[0] for _, _, a in owners for e in a['eq'])
             print(f"  setup: {nm} given in {'AB'[gi]} by the create, kind {kind} (it answered {r}): {'held' if held else 'never in its slot'}")
             if not held:
                 void.append(f"{nm} never in its slot")

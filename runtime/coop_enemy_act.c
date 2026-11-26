@@ -2338,13 +2338,19 @@ static void beh_window_end(int n, const char *what, double ran_s, double min_s) 
 static void beh_window_cut(int n, const char *what, double ran_s, double min_s) {
     if (n > 0) rt_log("coop: test: moves: step %d of open (%s) ends: %s, cut at a change of owner (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
 }
+// (name may be "<actor>+<attachment>": the attachment is the create's attachName, its 7th argument (research enemy G8
+// 3.2), the fused thing a placement names by EquipmentUser_Attachment_Weapon or _Shield, e.g. a Soldier Construct's
+// Weapon_Shield_107+SpObj_FlameThrower_A_01; without one it is "", as before)
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     if (!eu) return 0;
+    const char *plus = strchr(name, '+');
+    int nl = plus ? (int)(plus - name) : (int)strlen(name);
     for (int j = 0; j < 2; j++) {
         memset(st[j], 0, 0x60);
-        snprintf((char *)st[j] + 0x10, 0x40, "%s", j ? "" : name);
+        if (j) snprintf((char *)st[j] + 0x10, 0x40, "%s", plus ? plus + 1 : "");
+        else snprintf((char *)st[j] + 0x10, 0x40, "%.*s", nl, name);
         uint64_t tp = (uint64_t)(uintptr_t)(st[j] + 0x10);
         int32_t cap = 0x40;
         memcpy(st[j], &tp, 8), memcpy(st[j] + 8, &cap, 4);
