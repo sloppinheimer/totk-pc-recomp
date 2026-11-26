@@ -464,6 +464,29 @@ static void animal_not_sent(const char *nm, const char *why) {
         if (!said[k].h) { said[k].h = h; rt_log("coop: spawn sync: %s made here not sent: %s (said once per name and reason)", nm, why); return; }
     }
 }
+// ---- A summon held until it wakes (the lead, 2026-11-26; build/wiz-kids3) ----------------------------------------------
+// A Wizzrobe's holder makes its Keese and Chuchu asleep (state 3) at its holder create, in the game that runs it, and
+// its summon wakes one later. Sent at its make, asleep, it went to a game whose copy Wizzrobe held no such child yet,
+// which made one by name (spawn_make), and that one ran: in build/wiz-kids3 B's Wizzrobe made its Chuchu at 164124.7,
+// "made here ... sent to the others", A made it by name, and it fought in A 26 s while B's slept, nobody's summon
+// ("missing ... in A only 59 s"). So a holder child of a summon's kind (summon_kid: Enemy_Keese* but a swarm's
+// Keese_Cadaver, Enemy_Chuchu*) asleep at its send is held, keyed by its relation as before, and sent once it is awake
+// here while this game runs it and its parent (coop_spawn_key_child, which the relation's walk calls for each live child
+// every ten frames); a game whose parent holds its own child takes the key on its own walk, as before. Counted.
+static int summon_kid(uint64_t a, const char *nm) {
+    uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+    if (strncmp(nm, "Enemy_Chuchu", 12) && (strncmp(nm, "Enemy_Keese", 11) || strstr(nm, "Cadaver"))) return 0;
+    return coop_enemy_rel_holder_parent(a, NULL, 0) != 0;
+}
+static int asleep_st(uint64_t a) {
+    int32_t st = 0;
+    return coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
+}
+#define HELD_N 32
+uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
+static _Atomic uint64_t held_kid[HELD_N];
+static _Atomic uint32_t n_held, n_held_sent;
+static __thread int send_late;   // (this thread's spawn_send: a held summon now awake, keyed by its relation already)
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -476,7 +499,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             return 0;
         }
     }
-    if (keyed_of(a)) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
+    if (keyed_of(a) && !(send_late && keyed_of(a) == coop_enemy_rel_key(a))) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
     for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a) return 0;
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made[k].state && made[k].actor == a) ours = 1;
@@ -494,6 +517,20 @@ static int spawn_send(uint64_t a, const char *nm) {
     // q1_child_actors.tsv): a Talus's arms, a Stal head, a Hinox's eye and attention points, a Gleeok's attention, a Keese
     // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
     if (!pkey && reserve_child_name(nm)) return 0;
+    if (pkey && !send_late && asleep_st(a) && summon_kid(a, nm)) {   // (held until it wakes: above)
+        int f = -1;
+        for (int i = 0; i < HELD_N; i++) {
+            uint64_t h = atomic_load(&held_kid[i]);
+            if (h == a) { f = -2; break; }
+            if (f == -1 && !h) f = i;
+        }
+        if (f >= 0) atomic_store(&held_kid[f], a);
+        if (f != -2) {
+            uint32_t k = atomic_fetch_add(&n_held, 1);
+            if (k < 40) rt_log("coop: spawn sync: %s %llx %08x, a summon asleep in its holder: held until it wakes here (%u held so far%s)", nm, (unsigned long long)a, pkey, k + 1, f == -1 ? "; the held list full: it goes when keyed only" : "");
+        }
+        return 0;
+    }
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
     {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
         // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
@@ -899,6 +936,20 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         }
         char nm0[48];
         rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
+    }
+    for (int i = 0; k == key && i < HELD_N; i++) {   // (a summon held asleep, now awake here while this game runs it and its parent: sent)
+        if (atomic_load(&held_kid[i]) != a) continue;
+        char hn[48];
+        uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+        uint64_t par = coop_enemy_rel_holder_parent(a, NULL, 0);
+        if (asleep_st(a) || coop_enemy_is_copy(a) || !par || coop_enemy_is_copy(par)) break;   // (still asleep, or another game's: held on)
+        atomic_store(&held_kid[i], 0);
+        send_late = 1;
+        int sent = spawn_send(a, coop_actor_name(a, hn, sizeof hn));
+        send_late = 0;
+        uint32_t ks = sent ? atomic_fetch_add(&n_held_sent, 1) + 1 : atomic_load(&n_held_sent);
+        if (ks <= 40) rt_log("coop: spawn sync: %s %llx %08x, a held summon, is awake here: %s (%u sent so far)", hn, (unsigned long long)a, key, sent ? "sent" : "not sent (spawn_send said why)", ks);
+        break;
     }
     if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
     // A second child of one place, with a key of its own (coop_enemy_rel.c rel_put: a Keese swarm's later fallen body)
