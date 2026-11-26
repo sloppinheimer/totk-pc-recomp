@@ -1165,6 +1165,38 @@ int coop_moves_done(void) { return mv_n > 0 && atomic_load(&mv_step) >= mv_n && 
 #define FN_SEQ_START 0x4e10dc
 #define FN_BRAIN_VERB_ASK 0xad9844
 static struct { _Atomic uint64_t sched; uint64_t rec; uint32_t until; } seq_arm;
+// A sequence record's graph status, read without running anything. The game's getter main+0x1a2f168 is not a plain
+// read: it passes [[[rec+0x18]+0x20]] (the graph node g) to main+0x39ec, which calls each child's evaluate (vtable
+// +0x78) and stores the result in the child's +0x18 bits 30-31. Calling it from a test hook ran the graph a second
+// time per frame, and on an ended record with a freed graph it read address 0 and stopped game B
+// (build/beh-b1-one-hand-chase). This reads the results the game's own evaluation left and folds them as
+// main+0x39ec does: g+0x90 the child count, g+0x98 entries of 16 bytes (+0 the child, +8 its state). State 0 is
+// skipped, 1 or 2 counts as running; any other state takes the child's stored result: 0 done, 1 running, 3 ends the
+// fold with 3, else failed. Any running gives 1; else none done gives 2 when one failed, else 0. The getter keeps
+// 1 to 3 and says 0 for the rest. Every read goes through coop_rd, so a stale chain gives -1, never a fault.
+static int seq_status_read(uint64_t rec) {
+    uint64_t g18 = rec ? coop_rd_ptr(rec + 0x18) : 0, g20 = g18 ? coop_rd_ptr(g18 + 0x20) : 0, g = g20 ? coop_rd_ptr(g20) : 0;
+    uint32_t n = 0;
+    uint64_t arr = g ? coop_rd_ptr(g + 0x98) : 0;
+    if (!g || !coop_rd(g + 0x90, &n, 4) || (n && !arr) || n > 256) return -1;
+    int run = 0, done = 0, fail = 0, r = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        int32_t st = 0;
+        uint32_t bits = 0;
+        if (!coop_rd(arr + (uint64_t)i * 16 + 8, &st, 4)) return -1;
+        if (st == 0) continue;
+        if (st == 1 || st == 2) { run++; continue; }
+        uint64_t ch = coop_rd_ptr(arr + (uint64_t)i * 16);
+        if (!ch || !coop_rd(ch + 0x18, &bits, 4)) return -1;
+        int v = (int)(bits >> 30);
+        if (v == 0) done++;
+        else if (v == 1) run++;
+        else if (v == 3) { r = 3; break; }
+        else fail++;
+    }
+    if (r < 0) r = run > 0 ? 1 : done < 1 ? (fail > 0 ? 2 : 0) : 0;
+    return (r >= 1 && r <= 3) ? r : 0;
+}
 static uint64_t seq_record(uint64_t sched, uint32_t v, uint32_t ix, uint32_t *count) {
     uint64_t cont = coop_rd_ptr(sched + 0x58 + (uint64_t)v * 0x30 + 0x20), arr = cont ? coop_rd_ptr(cont + 0x18) : 0;
     uint32_t n = 0;
@@ -1371,7 +1403,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
                 if (cur == ma[e].rec) {   // (running: its graph's status, main+0x1a2f168: 2 success, 3 failure, else running)
                     // (0 and 1 both while it runs: Moriblin r4 seq 3, 5 and 18 stayed the running record about 20 s at status 1
                     // and were counted "ran 0.00 s, ended at once"; the reader's read of that log, 2026-11-25)
-                    ma[e].status = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, ma[e].rec, 0, 0, 0) & 0xff);
+                    ma[e].status = seq_status_read(ma[e].rec);   // (-1 when unreadable: neither 2 nor 3, so running)
                     atomic_store(&st_seq_status, ma[e].status);
                     if (ma[e].status != 2 && ma[e].status != 3) {   // (ran how long; performed once it has run PERF_US, or said success)
                         if (!ma[e].on_us) ma[e].on_us = now;
@@ -2238,8 +2270,10 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                 if (a && a != actor && coop_rd(a + 0x24, &st, 4) && (uint32_t)(st - 7) >= 5 && coop_rd(L + 0xc8, &aid, 4) && coop_rd(a + 0x3f0, &aown, 4) && aown == aid) ha = a;
             }
         }
+        int holding = L && (ph & 0xff) == 3;
         if (ha) w[k].held_a = ha;
-        else if (w[k].held_a) {   // (let go: follow it)
+        else if (w[k].held_a && !holding) {   // (let go: the Lifter left state 3. A frame whose link test failed while it
+                                              // still holds is not a release, and the held actor is kept)
             w[k].fly_a = w[k].held_a, w[k].fly_ns = now, w[k].fly_said_ns = 0, w[k].held_a = 0;
         }
         if (w[k].fly_a && now - w[k].fly_ns <= 1000000000ull && now - w[k].fly_said_ns >= 100000000ull) {
@@ -2307,12 +2341,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         char wh[64];
         snprintf(wh, sizeof wh, "own pick seq %d of brain verb %d", w[k].ix, w[k].bv);
         if (w[k].rec) {
-            // (the status getter main+0x1a2f168 reads [[[rec+0x18]+0x20]] with no test: an ended record whose graph is
-            // already gone held a 0 there, and the call read address 0 and stopped game B in build/beh-b1-one-hand-chase
-            // (host totk+0x65df077, f_7001a2f168 +0x47, the camp's Bokoblin_Dark at its take-over). The chain is read
-            // here first and the call made only when every link is there; else the status is said as -1)
-            uint64_t g18 = coop_rd_ptr(w[k].rec + 0x18), g20 = g18 ? coop_rd_ptr(g18 + 0x20) : 0, g0 = g20 ? coop_rd_ptr(g20) : 0;
-            int sts = g0 ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, w[k].rec, 0, 0, 0) & 0xff) : -1;
+            int sts = seq_status_read(w[k].rec);   // (read only; -1 when the ended record's graph is gone)
             rt_log("coop: test: beh: t %.3f %s %llx: own pick seq %d of brain verb %d ended after %.2f s (its graph's status %d), then %s seq %d", t, nm, (unsigned long long)actor, w[k].ix, w[k].bv, ran, sts,
                    cur ? "record" : "no record", ix);
             beh_window_end(w[k].rec_n, wh, ran, 0.5), w[k].rec_n = 0;
