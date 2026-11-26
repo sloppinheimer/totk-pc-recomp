@@ -74,6 +74,7 @@ def read_game(path):
                 m = STEP_OF.search(l)
                 if m:
                     extra['steps'][int(m.group(3))] = m.group(2)
+                    extra.setdefault('step_t', {})[int(m.group(3))] = last_t   # (the step line has no stamp: the last one before it)
                 continue
             if 'test: beh:' not in l:
                 continue
@@ -181,6 +182,9 @@ def judge_of(run):
     return []
 
 
+HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
+
+
 def own_at(a, t):
     """whether the game ran the actor itself at t (its watcher lines say it; before the first, the first said)"""
     ot = a.get('own_t')
@@ -247,7 +251,13 @@ def main():
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
     ho = max([len(a.get('own_t', [])) - 1 for _, _, a in owners] or [0])   # (each game logs every change: the most one game saw)
     print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}{'; handed over %d times (each game judged while it ran it)' % ho if ho else ''}; held: {', '.join(held_names) or 'nothing'}")
-    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0}
+    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0}
+    # (a missing window that began within 1 s of a change of owner is said "at a hand-over" and still counted as
+    # missing: a cluster of them points at the hand-over, the lead, 2026-11-25)
+    changes = [t for _, _, a in owners for t, _ in a.get('own_t', [])[1:]]
+
+    def at_handover(t):
+        return t is not None and any(abs(t - c) <= HAND_S for c in changes)
     for r in rows:
         k = r['key']
         if k.startswith('-'):
@@ -389,12 +399,18 @@ def main():
                   and (j[0], games['AB'.index(j[0])][4]['steps'].get(j[4])) in ptrs]
         if js:
             nos = [j for j in js if j[2] == 'no']
-            jv = f"NO, missing {nos[0][3]} ({len(nos)} of {len(js)} windows)" if nos else f"yes ({len(js)} windows)"
+            hn = sum(1 for j in nos if at_handover(games['AB'.index(j[0])][4].get('step_t', {}).get(j[4])))
+            jv = (f"NO, missing {nos[0][3]} ({len(nos)} of {len(js)} windows{', %d of them at a hand-over' % hn if hn else ''})" if nos
+                  else f"yes ({len(js)} windows)")
+            n['hand'] += hn
             if bool(nos) != bool(miss):
                 disagree.append(f"{r['label']}: the step judge {'NO' if nos else 'yes'}, the AS check {'NO' if miss else 'yes'}")
         ok = not miss and not jv.startswith('NO')
-        say = (f"the step judge {jv}; the AS check {'NO, missing ' + str(miss) if miss else 'yes'}" if jv
-               else (f"the AS check NO, missing {miss}" if miss else 'the AS check yes'))
+        ah = ' (at a hand-over)' if miss and at_handover(t0) else ''
+        if ah:
+            n['hand'] += 1
+        say = (f"the step judge {jv}; the AS check {'NO, missing ' + str(miss) + ah if miss else 'yes'}" if jv
+               else (f"the AS check NO, missing {miss}{ah}" if miss else 'the AS check yes'))
         if ok:
             n['copy'] += 1
         print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: {'yes' if ok else 'NO'} ({say})")
@@ -406,7 +422,8 @@ def main():
               + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
     print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na']}, not judged {n['nocopy']}, the owner's choice only {n['na']}),"
-          f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}" + (f"; VOID: {'; '.join(void)}" if void else ''))
+          f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}"
+          + (f"; missing windows at a hand-over {n['hand']}" if n['hand'] else '') + (f"; VOID: {'; '.join(void)}" if void else ''))
 
 
 if __name__ == '__main__':
