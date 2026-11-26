@@ -4085,6 +4085,47 @@ PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long be
 PL_MIN = 1                             # a key or clip one side made this many times with none on the other is a finding:
                                        # one missing sword swing is one (2 forgave it, research enemy R77 3)
 PL_KIND_MIN = 2                        # and of a kind PL_KINDS sums (footsteps, voices, trails, landings ...), this many
+PL_NEW_S = 1.0                         # the first this long of a stand-in (made, or made again after a load or a travel)
+                                       # and of its Link's record is not judged, either side: what a new actor shows first
+
+
+def pl_spans(d, a, own):
+    """when game d had actor a ("L<id>": its own Link with own True, a stand-in with own False): [(t0, t1)], from its
+    Link lines (each frame, "lk": a gap over 0.25 s ends a span) cut again at each make of it ("pn", runtime/coop_check.c
+    players_frame), or None in a record without Link lines; and the record's last time"""
+    path = logf(d, 'check.jsonl')
+    ts, news, last, seen = [], [], None, False
+    if not os.path.exists(path):
+        return None, None
+    tag, tag_pn = f'["{a}",', f'"a":"{a}","own":{1 if own else 0}'
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            k = line.find('"t":')
+            if k >= 0:
+                try:
+                    last = float(line[k + 4:line.index(',', k)])
+                except ValueError:
+                    pass
+            if '"k":"lk"' in line:
+                seen = True
+                if tag in line:
+                    ts.append(last)
+            elif '"k":"pn"' in line and tag_pn in line:
+                news.append(last)
+    if not seen:
+        return None, last
+    out = []
+    for t in ts:
+        if out and t - out[-1][1] <= 0.25 and not any(out[-1][1] < x <= t for x in news):
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return [tuple(x) for x in out], last
+
+
+def pl_in(spans, t, before=0.0, after=0.0):
+    """t judged in one of spans: past its first PL_NEW_S plus before, and after more of it still to come"""
+    return any(s0 + PL_NEW_S + before <= t and t + after <= s1 for s0, s1 in spans)
 # What a Link makes that its stand-in is not meant to (each with why); filled from the first pair's record.
 PLAYER_OWN = [
     (r'^(Se_Sys|Sys_|UI_|Ui_)', "a system or menu sound of the player's own game"),
@@ -4158,45 +4199,61 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
     for g in (0, 1):
         pid = P[g][2]
         a, o = f'L{pid}', 1 - g
-        # (what the Link did before the other game first recorded its stand-in is not judged: there was nothing there to
-        # show it. Each record's first "pa" lines are the Link's slots as they stood when the record began, and the
-        # stand-in is made seconds later: in every kept record from beh-e1 to parts-del2, Wait's clips 1063 and 459 at
-        # the Link's first line, the stand-in's first 2 to 3 s later, which PL_MIN 1 would fail)
+        # (what a Link did is judged only while the other game showed its stand-in, from PL_NEW_S after each make of it
+        # to its end there less the window it has to show it in; what the stand-in did, only while its Link's own game
+        # recorded it too. Each record's first "pa" lines are the Link's slots as they stood when the record began, and
+        # the stand-in is made seconds later: Wait's clips 1063 and 459 at the Link's first line in every kept record,
+        # its stand-in's 2 to 3 s later. And a start in a record's last moments has nothing after it in the other game,
+        # which may have stopped first: of the 12 kept records PL_MIN 1 newly failed, 7 had their lines there
+        # (beh-e1-one-hand's last Land, beh-p2-spear's Fall and Land 1 to 5 s after B's record ended, inet-150g's last
+        # DotonCharge with its magic effects). Spans from the Link lines each frame; in an older record from the
+        # stand-in's first line to the other record's end)
+        so, end_o = pl_spans(args[o], a, False)
+        sg, end_g = pl_spans(args[g], a, True)
         st0 = min((r['t'] for r in P[o][0] if r['a'] == a and not r.get('own')), default=None)
         st0 = min([t for t in (st0, min((x['t'] for x in E[o] if x.get('a') == a), default=None)) if t is not None], default=None)
+        if so is None:
+            so = [(st0, end_o)] if st0 is not None and end_o is not None else []
+        if sg is None:
+            g0 = min((r['t'] for r in P[g][0] if r['a'] == a and r.get('own')), default=None)
+            sg = [(g0, end_g)] if g0 is not None and end_g is not None else []
         early = 0
         # effects and sounds
-        mine = [x for x in E[g] if x['w'] in 'yt' and x.get('a') == a]
-        if st0 is not None:
-            early += sum(1 for x in mine if x['t'] < st0)
-            mine = [x for x in mine if x['t'] >= st0]
-        else:
-            early, mine = len(mine), []   # (no stand-in recorded in the other game at all: nothing judged, said below)
+        # (every one of the Link's is paired, so a stand-in's start of one the Link made outside the judged time is not
+        # left over as the stand-in's own; only the judged ones count as missing)
+        mine_all = [x for x in E[g] if x['w'] in 'yt' and x.get('a') == a]
+        mine = [x for x in mine_all if pl_in(so, x['t'], 0, PL_FX_AFTER)]
+        early += len(mine_all) - len(mine)
         theirs = [x for x in E[o] if x['w'] in 'yt' and x.get('a') == a]
         used = set()
         miss, extra = defaultdict(list), defaultdict(int)
         left = defaultdict(int)
-        for x in mine:
+        judged_ids = {id(x) for x in mine}
+        for x in mine_all:
             why = next((w for rx, w in own if rx.search(x.get('key', ''))), None)
             if why:
-                left[(x.get('key'), why)] += 1
+                left[(x.get('key'), why)] += id(x) in judged_ids
                 continue
             m = next((j for j, y in enumerate(theirs) if j not in used and y.get('key') == x.get('key') and x['t'] - PL_FX_BEFORE <= y['t'] <= x['t'] + PL_FX_AFTER), None)
             if m is None:
-                miss[x.get('key')].append(x['t'])
+                if id(x) in judged_ids:
+                    miss[x.get('key')].append(x['t'])
             else:
                 used.add(m)
         for j, y in enumerate(theirs):
-            if j not in used and not any(rx.search(y.get('key', '')) for rx, _ in own):
+            # (the stand-in's own, judged where both it and its Link's record ran: its first PL_NEW_S of each make left out)
+            if j not in used and not any(rx.search(y.get('key', '')) for rx, _ in own) and pl_in(so, y['t']) and pl_in(sg, y['t'], PL_FX_BEFORE, PL_FX_BEFORE):
                 extra[y.get('key')] += 1
         # clips started
         # (clip 65535 is a slot let go of, no clip: not judged)
         cl_mine = [r for r in P[g][0] if r['a'] == a and r.get('own') and r['clip'] != 65535]
-        if st0 is not None:
-            early += sum(1 for r in cl_mine if r['t'] < st0)
-            cl_mine = [r for r in cl_mine if r['t'] >= st0]
-        else:
-            early, cl_mine = early + len(cl_mine), []
+        early += sum(1 for r in cl_mine if not pl_in(so, r['t'], 0, PL_CLIP_S))
+        cl_mine = [r for r in cl_mine if pl_in(so, r['t'], 0, PL_CLIP_S)]
+        if st0 is None and (mine or cl_mine or early):
+            # (a stand-in never recorded at all in the other game, while that game recorded: nothing of its Link was
+            # shown there; no other check of this file sees it)
+            if any(r['a'] != a for r in P[o][0]):
+                fail.append(f"players: player {pid}'s stand-in was never recorded in game {game_names[o]} (its Link's {early} effects and clip starts not shown)")
         # (a clip its Link's slot held under PL_FLASH_S, the next start in that slot a frame on, is not judged: the
         # stand-in takes its owner's slots at the pose rate and steps over it. moves-r7's Bokoblin_D: at each DamageM the
         # Link's slot 1 went 457, 459, 458 one frame apart, and the stand-in 457 then 458, three times "clip 459 started
@@ -4210,7 +4267,13 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         usedc = set()
         cmiss = defaultdict(list)
         for r in cl_mine:
+            # (a clip start is shown when the stand-in started that clip within PL_CLIP_S, whichever of its Link's starts
+            # that start was paired with first: a Link weights a blend clip again and again (SlippingDownLand's 1135,
+            # 1137 at weights 0.05 to 0.1, three to four times in 0.6 s), its stand-in fewer, and one-to-one pairing left
+            # the last start over though the stand-in showed the clip throughout; 6 of the 12 records' lines)
             m = next((j for j, y in enumerate(cl_theirs) if j not in usedc and y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
+            if m is None:
+                m = next((j for j, y in enumerate(cl_theirs) if y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
             if m is None and r['_held'] < PL_FLASH_S:
                 flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
             elif m is None:
@@ -4224,7 +4287,7 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         print(f"  player {pid}'s Link (game {game_names[g]}) against its stand-in in game {game_names[o]}: effects and sounds {len(mine)} and {len(theirs)}, "
               f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired"
               + (f"; {flash} held one frame on the Link and not on its stand-in, not judged" if flash else '')
-              + (f"; {early} before the stand-in was first recorded there, not judged" if early else '')
+              + (f"; {early} outside the stand-in's time there (its first {PL_NEW_S:g} s after each make, or after it or the record ended), not judged" if early else '')
               + ("; its stand-in never recorded there" if st0 is None else ''))
         kmiss, kext = defaultdict(int), defaultdict(int)
         for k, ts in miss.items():
@@ -4268,12 +4331,13 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
 # stands and its owner's.
 def link_rows(d):
     """{player id: [series rows]} of a game's Link lines, one per frame, as series() keeps an enemy's: (t, place, turn,
-    no command, clock 0, no arming, the frame's number, no flags, the pose [nine bones, view 3] or None, None), and per
-    id its skeleton's bone counts; None when the record has no Link line (older than R77 3)"""
+    no command, clock 0, no arming, the frame's number, no flags, the pose [nine bones, view 3] or None, None), per id
+    its skeleton's bone counts, and when that game's world stood by its own Link line ("ps" 1: coop_runs_for_ms below
+    0), [(t0, t1)]; None when the record has no Link line (older than R77 3)"""
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return None
-    out, nb, seen = defaultdict(list), defaultdict(lambda: defaultdict(int)), False
+    out, nb, seen, ps = defaultdict(list), defaultdict(lambda: defaultdict(int)), False, []
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
             if '"k":"lk"' not in line:
@@ -4283,6 +4347,11 @@ def link_rows(d):
             except json.JSONDecodeError:
                 continue
             seen = True
+            if r.get('ps'):
+                if ps and r['t'] - ps[-1][1] <= 0.1:
+                    ps[-1][1] = r['t']
+                else:
+                    ps.append([r['t'], r['t']])
             for a in r.get('lk', []):
                 if len(a) < 9:
                     continue
@@ -4292,20 +4361,30 @@ def link_rows(d):
                 pose = list(a[9:18]) + [3] if a[8] and len(a) >= 18 else None
                 nb[pid][a[8]] += 1
                 out[pid].append((r['t'], a[1:4], a[4:8], '00000000', 0.0, None, r.get('fr'), None, pose, None))
-    return (out, nb) if seen else None
+    return (out, nb, [(a - 0.05, b + 0.05) for a, b in ps]) if seen else None
+
+
+STANDIN_MIN_PAIRED = 30   # a stand-in is judged on its place when this many of its frames pair with its Link's
 
 
 def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
+    """judges each Link's stand-in; returns (the stand-ins judged on their place and lag, those whose drawn pose was
+    judged, why each other one was not): main makes a record with none judged NOT JUDGED (the lead's review of 19c96f9ba:
+    a run whose stand-in was never recorded passed)"""
     print("Stand-ins' motion (each Link in its own game against its stand-in in the other, frame by frame: lag, place error at that lag, stutter, drawn pose):")
     L = [link_rows(d) for d in args[:2]]
+    judged, posed, why = [], [], []
     if L[0] is None or L[1] is None:
-        print('  no Link lines in ' + ' and '.join(game_names[g] for g in (0, 1) if L[0 + g] is None) +
-              ' (a record older than research enemy R77 3): not judged')
-        return
+        w = 'no Link lines in ' + ' and '.join(game_names[g] for g in (0, 1) if L[0 + g] is None) + ' (a record older than research enemy R77 3)'
+        print(f'  {w}: not judged')
+        return judged, posed, [w]
     P = [player_lines(d)[2] for d in args[:2]]
+    # (each game's own stands by its Link line's "ps", beside the audit's and the log's: stood_of)
+    stood = [list(stood[g]) + L[g][2] for g in (0, 1)]
     for g in (0, 1):
         pid, o = P[g], 1 - g
         if pid is None:
+            why.append(f'game {game_names[g]}: no "me" in its record')
             print(f'  game {game_names[g]}: no "me" in its record, its Link not known: not judged')
             continue
         own = list(L[g][0].get(pid, []))
@@ -4317,7 +4396,8 @@ def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
                 cop.append(r)
         tag = f"player {pid}'s stand-in in game {game_names[o]}"
         if not own or not cop:
-            print(f"  {tag}: {len(own)} Link frames, {len(cop)} stand-in frames within {OWN_NEAR:.0f} m of that game's Link: not judged")
+            why.append(f"{tag}: {len(own)} Link frames, {len(cop)} stand-in frames within {OWN_NEAR:.0f} m of that game's Link")
+            print(f"  {why[-1]}: not judged")
             continue
         # (the pose only where both skeletons have one bone count: the probe's bones are n/4, n/2 and 3n/4 of each)
         nl = max(L[g][1][pid], key=L[g][1][pid].get)
@@ -4331,9 +4411,17 @@ def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
         global COPY_GAME
         COPY_GAME = o
         r = motion(own, cop, [], (), None, stood[o], None, stood[g], hitch[o], hitch[g])
+        # (judged on its place where enough frames paired: at its fitted lag, or with its Link standing at the usual
+        # lag, where a stand-in off its still Link is as wrong as one off a running one)
+        if (r.get('paired') or 0) >= STANDIN_MIN_PAIRED:
+            judged.append(tag)
+        else:
+            why.append(f"{tag}: {r.get('paired') or 0} frames paired with its Link's (under {STANDIN_MIN_PAIRED})")
+        if r.get('pose_p95') is not None:
+            posed.append(tag)
         if r.get('lag_ms') is None:
             print(f"  {tag}: its Link moved {r['moved_s']:.1f} s, too little for lag and stutter" +
-                  (f"; error p95 {r['err_p95']:.2f} m over {r['paired']} frames" if r.get('paired') else '; no frame paired'))
+                  (f"; error p95 {r['err_p95']:.2f} m over {r['paired']} frames at the usual lag" if r.get('paired') else '; no frame paired'))
         else:
             print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
                   + (f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else 'stutter not measured')
@@ -4343,11 +4431,16 @@ def standins_motion(args, stood, hitch, fail, game_names=('A', 'B')):
         elif pose_why:
             print(f'      {pose_why}')
         for key, v, bad, msg in (('lag_ms', r.get('lag_ms'), lambda v: v > TARGET['lag_ms'], f"lag over {TARGET['lag_ms']} ms"),
-                                 ('err_p95', r.get('err_p95') if r.get('lag_ms') is not None else None, lambda v: v > TARGET['err_p95'], f"place error p95 over {TARGET['err_p95']} m"),
+                                 ('err_p95', r.get('err_p95') if (r.get('paired') or 0) >= STANDIN_MIN_PAIRED else None, lambda v: v > TARGET['err_p95'], f"place error p95 over {TARGET['err_p95']} m"),
                                  ('stutter', r.get('stutter'), lambda v: v > TARGET['stutter'], f"stutter over {TARGET['stutter']}x"),
                                  ('pose_p95', r.get('pose_p95'), lambda v: v > POSE_P95, f"drawn pose p95 over {POSE_P95} m")):
             if v is not None and not (isinstance(v, float) and math.isnan(v)) and bad(v):
                 fail.append(f"stand-in: {tag}: {msg} ({v:.2f})" if isinstance(v, float) else f"stand-in: {tag}: {msg} ({v})")
+        if r.get('pose_p95') is None and not pose_why:
+            pose_why = f"its pose too few frames ({r.get('pose_n', 0)}, 30 asked)"
+        if pose_why:
+            why.append(f'{tag}: {pose_why}')
+    return judged, posed, why
 
 
 # ---- The uses' census (docs/coop/census.md): each wake of a pooled actor ("wk": a shot fired, an impact shown) paired
@@ -4804,7 +4897,7 @@ def main():
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     steps_judged(args, EA, EB, ser, names, fail)   # (a move tour's each performed step: its effects and voices on its copy)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
-    standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
+    sm_judged, sm_posed, sm_why = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
@@ -4888,7 +4981,9 @@ def main():
         for f_ in fail:
             print(f'  {f_}')
         return 1
-    if not moved or empty or floor_short:
+    if not moved or empty or floor_short or not sm_judged:
+        if not sm_judged:
+            print("NOT JUDGED: no Link's stand-in judged on its place and lag (" + '; '.join(sm_why[:4]) + ')')
         if not moved:
             print('NOT JUDGED: no enemy copy moved enough (2 s) to measure lag, place error at that lag and stutter.')
         elif floor_short:
@@ -4897,6 +4992,8 @@ def main():
         if empty:
             print(f"NOT JUDGED: nothing recorded of {', '.join(empty)} (a fight has all three; a hook that never fires has none).")
         return 2
+    if not sm_posed:
+        print("Not judged in this pass: the stand-ins' drawn pose (" + '; '.join(w for w in sm_why if 'pose' in w)[:300] + ')')
     print('PASS')
     return 0
 

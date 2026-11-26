@@ -31,6 +31,8 @@
 // A Link line ("lk") each frame gives this game's Link and each stand-in of another player's: its place, its turn and
 // three bones of its drawn pose, so check.py judges a stand-in's lag, place error, stutter and pose against its Link
 // (research enemy R77 3: before, a stand-in was judged once a second by sync_audit, on place, gear and hands only).
+// And a "pn" line when a Link or stand-in actor is new (made, or made again after a load or a travel), so check.py
+// judges neither side's first moments of it.
 // On with TOTK_COOP_DEBUG=1 (the pair scripts set it); TOTK_COOP_CHECK=0 turns it off, =1 on alone.
 //
 // TOTK_COOP_TEST_NUDGE=<t>,<s>,<m> (a test of the checker, PLAN.md step 1): from t world seconds, the first enemy copy
@@ -1052,7 +1054,12 @@ static void players_frame(uint64_t me) {
     for (int i = 0; i < k; i++) {
         int id = ids[i];
         if (id < 0 || id >= PL_N || !co[i]) continue;
-        if (pl[id].actor != co[i]) memset(&pl[id], 0, sizeof pl[id]), pl[id].actor = co[i];
+        if (pl[id].actor != co[i]) {   // (a new actor, made or made again after a load or a travel: a "pn" line, so
+            // check.py judges neither side's first moments of it, what a new actor shows first; check.py pl_spans)
+            memset(&pl[id], 0, sizeof pl[id]), pl[id].actor = co[i];
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"pn\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d}\n", t, id, co[i] == me);
+            if (o < (int)sizeof ln) fq_put(ln, o);
+        }
         uint16_t idx[PL_SLOTS];
         float w[PL_SLOTS];
         int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
@@ -1111,6 +1118,13 @@ static void links_line(uint64_t me) {
         for (int j = 0; j < 7; j++) ok &= isfinite(pose[j]) && fabsf(pose[j]) < 1e6f;
         if (!ok) continue;
         int got = coop_actor_bones3(acts[i], b, &nb);
+        {   // (each player's bone count as read, once: whether the skeleton path reaches a Link and a stand-in)
+            // (the first count read, or none after 600 tries: a model loads after its actor)
+            static int tries[COOP_MAX_PLAYERS + 1][2];
+            int sl = ids[i] >= 0 && ids[i] <= COOP_MAX_PLAYERS ? ids[i] : 0, *tr = &tries[sl][i == 0];
+            if (*tr >= 0 && (got || ++*tr >= 600))
+                *tr = -1, rt_log("coop: check: player %d's %s: skeleton of %d bones read for the Link line", ids[i], i == 0 ? "Link" : "stand-in", got ? nb : 0);
+        }
         o += snprintf(ln + o, sizeof ln - o, "%s[\"L%d\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,%d", w++ ? "," : "", ids[i],
                       pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], got ? nb : 0);
         for (int j = 0; got && j < 9; j++) o += snprintf(ln + o, sizeof ln - o, ",%.3f", b[j]);

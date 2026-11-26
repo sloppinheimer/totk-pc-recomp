@@ -499,8 +499,10 @@ double coop_enemy_pose_shown_at(uint64_t a) {
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
 // The probe's three bones (n/4, n/2, 3n/4 of the skeleton, each from bone 0 by its finals, turned into the actor's root
 // frame), and bone 0's final and the actor's rows for the probe's other values. 0: none read.
-static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) {
-    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
+static int probe3_of(uint64_t a, uint64_t sk, float out[9], float m0[16], float r[9]);
+static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) { return probe3_of(a, enemy_skeleton(a), out, m0, r); }
+static int probe3_of(uint64_t a, uint64_t sk, float out[9], float m0[16], float r[9]) {   // (sk: a's skeleton, enemy_skeleton)
+    uint64_t wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
     float m[16];
     if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, 64) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
@@ -516,14 +518,17 @@ static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) {
     return 1;
 }
 // Any actor's probe bones, as probe3 reads them, without the pose test's gate, and its skeleton's bone count in *nb:
-// the mismatch checker's Link rows (coop_check.c links_line), this game's Link and each stand-in. The stand-in's model
-// is found by the same path (coop_standin_anim.c anim_player_of). 0: none read.
+// the mismatch checker's Link rows (coop_check.c links_line), this game's Link and each stand-in. The model is found by
+// the path coop_standin_anim.c anim_player_of takes for both: the players' census reads this game's Link's animation
+// slots through it ([[[Link+0x228]+8]+0x28]+0x40), and every kept record carries the Link's own clips. The steps from the
+// model to its skeleton (enemy_skeleton) are the model's own, read on enemies only; is_skeleton refuses a wrong one, and
+// the count it read for each is logged once (coop_check.c links_line). 0: none read.
 int coop_actor_bones3(uint64_t a, float out[9], int *nb) {
     float m0[16], r[9];
     uint64_t sk = enemy_skeleton(a);
     uint16_t n = 0;
     *nb = 0;
-    if (!sk || !coop_rd(sk + 0x48, &n, 2) || !probe3(a, out, m0, r)) return 0;
+    if (!sk || !coop_rd(sk + 0x48, &n, 2) || !probe3_of(a, sk, out, m0, r)) return 0;
     *nb = n;
     return 1;
 }
