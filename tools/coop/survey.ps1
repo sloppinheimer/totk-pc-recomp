@@ -846,14 +846,14 @@ foreach ($x in $todo) {
     # is judged on its steps and the Links' own blows are not asked. Golem's move tour, with its only finding another family's,
     # read NOT JUDGED for "A's Link landed 0 blows on the family (2 asked)", build/night-moves/Golem, 2026-11-26)
     # (only the two "Link landed" asks go: the family's blow on a Link stays asked of a move tour of a family that fights
-    # on foot (no "nofight"), a death in both games of a -Kill tour, and a record with no counts is not judged, the lead's
+    # on foot (no "nofight"), a death in both games of a -Kill tour of a family that dies ("dies"), and a record with no counts is not judged, the lead's
     # review of d9e8e4a71. A behaviour setup asks its own question, and its fight is a note)
     if ($Moves -and -not $bh) {
         if (-not $landedLine) { $nj += 'the fight: no counts from the checker' }
         else {
             $short = @()
             if ($onLink -lt 1 -and -not $x.nofight) { $short += 'no blow of the family on a Link' }
-            if ($Kill -and $deaths -lt 1) { $short += 'no death of the family seen in both games' }
+            if ($Kill -and $x.dies -and $deaths -lt 1) { $short += 'no death of the family seen in both games' }   # (a family that dies, as the fight's branch asks)
             if ($short) { $nj += "the fight: $($short -join ', ')" }
         }
     }

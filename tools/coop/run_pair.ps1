@@ -335,12 +335,14 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
             if ($r.Success) {
                 $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value); $s.nrec++
                 $mm = [regex]::Match($l, '"me":(\d+)'); if ($mm.Success) { $s.me = $mm.Groups[1].Value }
+                $mt = [regex]::Match($l, '"k":"s","v":\d+,"t":(-?[\d.]+)'); $s.hereT = if ($mt.Success) { [double]$mt.Groups[1].Value } else { $null }
             }
             # (a blow on this game's own Link, the record's "h" row: a fall after it is the blow's knock-down, not the put's
             # landing. night-moves/Treant: B's Link stood 4 s on the recorded floor its put chose, then a run-time
-            # Evermean's BasicAttack knocked it into a ragdoll down the slope and the fall was named the put's)
-            $h = [regex]::Match($l, '"k":"e".*?"w":"h","a":"L(\d+)","by":"([^"]*)"')
-            if ($h.Success -and $s.me -and $h.Groups[1].Value -eq $s.me) { $s.hit = @{ t = $now; by = $h.Groups[2].Value } }
+            # Evermean's BasicAttack knocked it into a ragdoll down the slope and the fall was named the put's. Kept by
+            # the record's own time, "t", so the fall below can tell when it came)
+            $h = [regex]::Match($l, '"k":"e","t":(-?[\d.]+),"w":"h","a":"L(\d+)","by":"([^"]*)"')
+            if ($h.Success -and $s.me -and $h.Groups[2].Value -eq $s.me) { $s.hits = @(@($s.hits | Select-Object -Last 19) + @{ t = [double]$h.Groups[1].Value; by = $h.Groups[3].Value }) }
         }
         # (17, path: a game not joined 30 s after its start; the likely cause named: two net versions, or the port)
         $since = ($now - $launched[$(if ($k -eq 'A') { 0 } else { 1 })]).TotalSeconds
@@ -378,9 +380,15 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                         if ($null -ne $u.prev -and ([math]::Abs($u.prev - $s.here[1]) -lt 0.3 -or $age -ge 3)) { $u.top = $s.here[1] }
                         else { $u.prev = $s.here[1]; $u.prevn = $s.nrec }
                     }
+                    if ($null -ne $u.top) { $u.topT = $s.hereT }   # (the record's time it had landed)
                 }
+                # (the fall began at the first record a metre under where it landed, by the record's time)
+                if ($null -ne $u.top -and $null -eq $u.fallT -and $u.top - $s.here[1] -gt 1) { $u.fallT = $s.hereT }
                 if ($null -ne $u.top -and $u.top - $s.here[1] -gt 5) {
-                    $kd = if ($s.hit -and $s.hit.t -ge $u.t) { "; knocked down: a blow of $($s.hit.by) on it $('{0:N0}' -f ($s.hit.t - $u.t).TotalSeconds) s after the put, after it had landed" } else { '' }
+                    # ("knocked down" only for a blow whose own time, the record's, came after the Link had landed and
+                    # before its fall began; else the plain fall, the lead's re-review of 02963318e)
+                    $kb = if ($null -ne $u.topT -and $null -ne $u.fallT) { @($s.hits | Where-Object { $_ -and $_.t -gt $u.topT -and $_.t -le $u.fallT }) | Select-Object -Last 1 } else { $null }
+                    $kd = if ($kb) { "; knocked down: a blow of $($kb.by) on it at record time $('{0:N1}' -f $kb.t), $('{0:N1}' -f ($kb.t - $u.topT)) s after it had landed and before its fall began" } else { '' }
                     return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))$kd" }
                 }
             }

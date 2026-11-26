@@ -51,3 +51,7 @@ can reach today, for the reasons below. Where an English name is not certain, it
 - **Bees, Bee_Swarm.** Never placed: a BeeHome makes them. The bee-spawn case makes one.
 
 `tools/coop/survey_coverage.py <romfs dir>` prints the list again: run it after a change to the places or the game version.
+
+## Open: an animal the toured enemy holds
+
+step6_run.ps1 files a finding under other families only when every actor it names is a proved animal that the toured family does not ride (`Ours`, from check.py `enemy_mounts`). What an enemy holds or swallows is not in the record. So an animal the toured family holds, such as a Moblin's catch, is not told apart from a free one, and its finding would go under other families. No night record has one (2026-11-26).
