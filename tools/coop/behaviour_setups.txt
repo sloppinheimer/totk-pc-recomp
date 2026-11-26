@@ -57,6 +57,16 @@ Bokoblin | one-hand-far | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bok
 # So B's Link is put 199.5 m from the nearest Junior (a floor 5 records stood on, -116.3 138.8 750.7) at its 86 s, the
 # second before A's 90 s pause showed in B in beh-e1b3 (B's clock about 2.5 s behind A's there), back at 100 s)
 Bokoblin | one-hand-far200 | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_TRAVEL=86,-116.3,138.8,750.7;TOTK_COOP_TEST_TRAVEL_BACK=100 | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+# (build/beh-e1b4-one-hand-far200: B owned the Guard Juniors, its own game deleted them as far on landing 199 m off,
+# and A's pause fell in B's travel load, when offers are dropped. animal2's read of build/beh-e1b-one-hand: B held A's
+# Juniors as copies 167 to 200 m off for 12.7 s and took them at A's stand. So here B walks out, no travel or load
+# (the out field, survey.ps1): it keeps what A's 32 s pause gives it (its own pauses left out), is put on the line
+# from the Middle away from the Juniors (-23.2 132.0 539.3, a floor 8 records stood on) at 60.5 s and 30 m out on it
+# at 62 s, and walks back 21 s at about 5.5 m/s (build/beh-b2-one-hand-chase) to some 145 m along it, 180 m from the
+# nearest Junior (the line is recorded floor to 100 m, at 131 to 133 m high; past that not). On the way it offers the
+# Juniors to A by distance; A's 90 s stand, about 3 s after B stops, offers them back: B must say "not taken from
+# player 1: ... beyond its keep range 160 m" and keep its copies)
+Bokoblin | one-hand-out | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0 | out:60.5:-23.2,132.0,539.3:21
 Bokoblin | two-hand | Enemy_Bokoblin_Middle | 0:Weapon_Lsword_108 | Enemy_Bokoblin | 130 | | | two-hand branch [18] BokoblinTwoHandWeapon=s12:18; BasicAttack=v129; HornAttack=v185; weapon held=eq0
 Bokoblin | spear | Enemy_Bokoblin_Middle | 0:Weapon_Spear_112 | Enemy_Bokoblin | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; MoveAttack=-the spear-move setup; HornAttack=v185; weapon held=eq0
 Bokoblin | bow | Enemy_Bokoblin_Middle | 7:Weapon_Bow_002 | Enemy_Bokoblin | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3

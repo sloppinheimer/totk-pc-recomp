@@ -474,6 +474,25 @@ foreach ($x in $todo) {
                 $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$sp,$sf/$sn,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
                 "  swap: A's Link put $sn then $sf m from the $bhFirst, B's $sf then $sn m, every $($sp / 1000) s: the nearer Link changes each time"
             }
+            # (a tenth field "out:<at s>:<x>,<y>,<z>:<walk s>": game B walks out of the place, no travel or load: its puts
+            # are at 30 m only, till 3 s after <at>; at <at> it is put at x y z (TOTK_COOP_TEST_PUT, a short put told as
+            # none), so its next put, on the line from the enemy to it, sets its bearing; from 0.5 s after that put it walks
+            # back for <walk s>, and stands. B's own pauses are left out of its script: with them it gives A what it runs, and
+            # a standing game drops the offers it is sent. A runs the tour as ever, its second pause (its 90 s) after B's walk.
+            # The keep range's take on a copy B still runs, the lead, 2026-11-26)
+            elseif ($bh.Count -ge 10 -and $bh[9] -match '^out:([\d.]+):(-?[\d.]+),(-?[\d.]+),(-?[\d.]+):([\d.]+)$') {
+                $oat = [double]$Matches[1]; $oxyz = "$($Matches[2]),$($Matches[3]),$($Matches[4])"; $ow = [double]$Matches[5]
+                $oput = 38 + 3 * [Math]::Ceiling(($oat - 38) / 3)   # (B's first put after <at>: the puts are at 38 s and every 3 s)
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($oput + 0.5),3000,30,$bhFirst,0,$bhR$bhAny;TOTK_COOP_TEST_PUT=$oat,$oxyz$(if ($bh[7]) { ";$($bh[7])" })"
+                $lines = @(Get-Content (Join-Path $root $ScriptB) | Where-Object { $_ -notmatch '^@\d+ PLUS ' })
+                $lines += "@$([int](($oput + 0.5) * 1000)) LSTICK 0 -32767 $([int]($ow * 1000))"
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $wf = Join-Path (Join-Path $root $rel) 'walk_B.txt'
+                Set-Content -Encoding ascii $wf $lines
+                $ScriptB = $wf
+                $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
+                "  out: B's Link put at $oxyz at $oat s, put 30 m from the $bhFirst at $oput s on that line, then walked back $ow s from $($oput + 0.5) s; B's pauses left out"
+            }
             elseif ($bh.Count -ge 10 -and $bh[9]) {
                 $wk = $bh[9] -split ':'
                 $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
