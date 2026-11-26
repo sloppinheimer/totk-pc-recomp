@@ -1209,19 +1209,29 @@ static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_ree
 // pass's call at main+0x3916e0). So a frame found other than the one written last is left to that writer from then on
 // (counted), until the slot is named again.
 static _Atomic uint32_t n_frame_yield;
+// Only a record that holds one of its user's actions (+0x30) is read. Naming a record with a name none of its user's
+// actions has clears +0x30 and leaves its frame (+0x24, +0x28) as it was; one that matches sets both to the frame
+// given [read: main+0x288df0]. The effect user's record was read first, and where its user had fewer actions on the
+// slot than the sound user its frame stayed at the last one it held, so the copy's slot was left to "the game's own
+// writer" at its first move and stood at the frame it was named at: the young Frox's Act/JumpAttack (its SLink user's
+// JumpAttack at 35, Land at 10, Vo_JumpAttack at 15; its ELink user's Act has none of them) came on none of the
+// copies in build/night-moves/Mogurudo_Baby, 0 of 15 moves shown, every "frame is N, not the 0 last written" line
+// read just after a naming at 0. Now the frame is judged on the records that hold an action, both users.
 static int xl_frame_ok(uint64_t actor, uint64_t xl, int r, int32_t last, uint8_t *yield, const char *slot) {
     if (*yield || r < 0) return 0;
     uint64_t eu = coop_rd_ptr(xl + 0x70), su = coop_rd_ptr(xl + 0x78);
-    uint64_t rec = 0;
     uint32_t ix = 0, cnt = 0;
-    for (int u = 0; u < 2 && !rec; u++) {   // (the record r of the effect user, else the sound user's: as xl_slots reads them)
+    int32_t now = 0;
+    int off = 0;
+    for (int u = 0; u < 2 && !off; u++) {   // (the record r of each user, as xl_slots reads them)
         uint64_t U = u ? su : eu;
         if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) continue;
         uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
-        if (arr && coop_rd(cur + 0x30, &cnt, 4) && (uint32_t)r < cnt) { rec = coop_rd_ptr(arr + 8ull * (uint32_t)r); if (rec < 0x10000) rec = 0; }
+        uint64_t rec = arr && coop_rd(cur + 0x30, &cnt, 4) && (uint32_t)r < cnt ? coop_rd_ptr(arr + 8ull * (uint32_t)r) : 0;
+        if (rec < 0x10000 || !coop_rd_ptr(rec + 0x30)) continue;   // (no record, or none of its user's actions held: its frame is not moved by a naming)
+        if (coop_rd(rec + 0x24, &now, 4) && now != last) off = 1;
     }
-    int32_t now = 0;
-    if (rec && coop_rd(rec + 0x24, &now, 4) && now != last) {
+    if (off) {
         *yield = 1;
         uint32_t k = atomic_fetch_add_explicit(&n_frame_yield, 1, memory_order_relaxed);
         char nm[48];
