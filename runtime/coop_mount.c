@@ -903,6 +903,36 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     x->seated_on = on == want ? on : 0;
     return x->seated_on != 0;
 }
+// A horse copy's own quadruped command driver held off, so the slot 0 its owner states stays played. The horse copies
+// of the move tour records of 2026-11-26 showed an empty slot 0 where their owners played: build/night-moves/Bokoblin_D,
+// its four GameRomHorseBone_AllDay ridden by Stal Bokoblins, 179 to 228 s each ("slot 0: A Move_Ridden B -"), their
+// riders' copies, seated by the game on the copies' seat bones, at error p95 0.39 to 0.70 m and stutter 2.9 to 21x over
+// horses at 0.04 to 0.13 m; Bokoblin_Bone's two wild herd horses' copies 3 and 7 s (one ridden by a Bokoblin, one not),
+// Q+0x220 a009 -> a029 at each onset and the AS set's current AS ([G+0x60]+0x18) G itself before and after (the
+// set switch, main+0x2934d00, did not fire). The driver main+0x4be790 (called from the Q update main+0x4910c0 at
+// 0x4913bc, Q = [comps+0x3e0]) owns slot [Q+0x74] and overrides a command played from outside: it plays its own name
+// when unridden, and resets its state when ridden and the slot holds neither its name nor its event's [read: research
+// animals/quadruped-slot-reader.md 0 and 3]; which of its paths leaves the slot empty is not read. Its first test,
+// [QS+0x8c] bit 3 with QS = Q+0x20, so Q+0xac bit 3, returns at once [read: the lifted f_70004be790]; main+0xb003b4 clears
+// the bit, so it is set before each calc. What the copy then lacks, its owner states: the gear (gear_write), slot 0 and 1
+// (the stated slots). Only a horse that wears no tack: main+0xd98eb8 stops an attached actor's slot 0 with the same bit
+// (a saddle's or bridle's clip) [read: the reader's 6]. TOTK_COOP_HORSE_HOLD=0: not held.
+static void driver_hold(uint64_t actor, const MMount *m) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_HORSE_HOLD"); on = !(v && *v == '0'); }
+    if (!on) return;
+    uint32_t have[3];
+    tack_read(actor, have);
+    if (have[0] || have[1] || have[2] || m->tack[0] || m->tack[1] || m->tack[2]) return;
+    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0);
+    uint8_t b = 0;
+    if (!q || !coop_rd(q + 0xac, &b, 1) || (b & 8)) return;
+    b |= 8;
+    mem_guest_write(q + 0xac, &b, 1);
+    static _Atomic uint32_t n_held;
+    uint32_t n = atomic_fetch_add_explicit(&n_held, 1, memory_order_relaxed) + 1;
+    if (n <= 5 || !(n % 3000)) rt_log("coop: mount: the horse copy %llx's own command driver held off (Q+0xac bit 3) before its calc (%u frames so far)", (unsigned long long)actor, n);
+}
 // After the animation is asked: the gait values and the tack (spec 7.1, 4.5).
 void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     if (!coop_mounts_on()) return;
@@ -932,6 +962,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
         call_fv(c, set, b, (uint64_t)(uintptr_t)&p, m.gait[k], NULL);
     }
     if (kind != KIND_HORSE) return;
+    driver_hold(actor, &m);
     // The tack: a slot its owner's horse fills and the copy's does not is filled by the game's tack call, once in a
     // second, three tries a slot. (A copy made by name wears nothing: research H2 section 4.)
     uint32_t have[3];
