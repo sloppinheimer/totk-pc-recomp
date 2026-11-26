@@ -2374,15 +2374,19 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 // [read: Ghidra]. A copy's nodes do not run, so its own children slept while its owner's fell or flew ("missing: in A
 // only", build/survey-flock2; a summoned Keese in A only 72 s, its copy in B in state 3 all that time, and a Chuchu in B
 // only 23 s, build/night-moves/Wizzrobe and beh-night-wizzrobe-summon). So, as a Stal head (stal_head_follow), a copy
-// wakes its own child of a key whose owner's child runs in another game (a live or dying entry of that key), by the same
-// call, at its owner's child's place; the copy's child is then bound as the copy of its owner's by its key, and placed
-// by its owner's state, and put back to sleep as its owner's sleeps (part_sleep_follow). Any holder slot but a Stal's
+// wakes its own child of a key whose owner's child runs live in another game (a live entry of that key, not a dying
+// one), by the same wake, at its owner's child's place; the copy's child is then bound as the copy of its owner's by
+// its key, and placed by its owner's state, and put back to sleep as its owner's sleeps (part_sleep_follow). Any holder slot but a Stal's
 // BoneHead and a Stalnox's Eye, which stal_head_follow wakes by its body's material, and "WeakPoint", a Talus's or a
 // Molduga's weak point, which is no holder slot. So today a Wizzrobe's Keese and Chuchu, and a Keese swarm's
 // Keese_AllDays members besides its bodies [seen: the "en: rel:" lines of the saved runs; an Evermean's Real is its
-// Dummy's, which the enemy sync does not run]. The wake takes the first sleeping child: the owner's woke in the same
-// order, so it is the same index while both games' slots agree; the line says which woke. Later children, made new into a slot while the first still live, carry a key of their own and come by the spawn
-// sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
+// Dummy's, which the enemy sync does not run]. Only a Keese's or a Chuchu's kind (Enemy_Keese*, Enemy_Chuchu*), the
+// kinds a summoner or a swarm holds, so no other part a holder may hold is woken by this (the lead's review). The wake is
+// asked of that child's own entry, its vtable +0x18 (entry, block, parent), the call the holder's wake makes on the slot's
+// first sleeping entry (main+0x1b11a5c) [read: Ghidra]: the holder's wake itself took index 0 whatever the owner's woke,
+// a false summon where a slot holds several (the lead's review). And only once the child has its cell here, so its
+// owner's stated sleep is known. Later children, made new into a slot while the first still live, carry a key of their
+// own and come by the spawn sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
 static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
@@ -2391,7 +2395,8 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 30) return;
     int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max);   // coop_enemy_rel.c
-    int coop_enemy_rt_shown_elsewhere(uint32_t key);   // coop_enemy.c
+    int coop_enemy_rt_kept_elsewhere(uint32_t key);   // coop_enemy.c
+    uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child);   // coop_enemy_rel.c
     uint64_t ch[16];
     uint32_t keys[16], ix[16];
     char kn[16][32];
@@ -2400,22 +2405,23 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         int32_t st = 0;
         // (stal_head_follow's; and a Talus's or Molduga's weak point, keyed under "WeakPoint" from its WeakPointUser, no holder slot)
         if (!strcmp(kn[i], "BoneHead") || !strcmp(kn[i], "Eye") || !strcmp(kn[i], "WeakPoint")) continue;
-        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_shown_elsewhere(keys[i]) != 1) continue;
-        // (not one whose owner states it asleep: part_sleep_follow would put it back to sleep, a wake and a sleep each second)
+        char cn[48];
+        coop_actor_name(ch[i], cn, sizeof cn);
+        if (strncmp(cn, "Enemy_Keese", 11) && strncmp(cn, "Enemy_Chuchu", 12)) continue;   // (a summon's or a swarm's kind only: above)
+        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_kept_elsewhere(keys[i]) != 1) continue;
+        // (with its cell here, and not one whose owner states it asleep: part_sleep_follow would put it back to sleep, a
+        // wake and a sleep each second)
         const EnCell *km = en_cell_of(ch[i]);
-        if (km && (km->show_slp & 0x81) == 0x81) continue;
-        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        if (!km || (km->show_slp & 0x81) == 0x81) continue;
+        uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
+        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
-        if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        if (!wk || !hp || !coop_rd(body + COOP_ACTOR_POS, p, 12)) continue;
         // (woken where its owner's body is stated, not at the swarm: the game's own wake puts it where the block says, and
         // at the copy swarm's place two of three bodies lay 9 and 13 m from their owners', build/survey-swarm5)
         int coop_enemy_rt_place(uint32_t key, float out[3]);   // coop_enemy.c
         int at_owner = coop_enemy_rt_place(keys[i], p);
-        static __thread char ks[32];
-        static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
-        snprintf(ks, sizeof ks, "%s", kn[i]);
-        kp = ks;
         memset(blk, 0, sizeof blk);
         memcpy(blk, p, 12);
         float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -2424,7 +2430,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         *t = fr;
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
+        uint64_t r = coop_guest_call(c, wk, ent, (uint64_t)(uintptr_t)blk, hp, 0) & 1;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         int32_t st2 = 0;
         coop_rd(ch[i] + COOP_ACTOR_STATE, &st2, 4);
@@ -2432,7 +2438,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         if (atomic_fetch_add(&said, 1) < 40)
             rt_log("coop: en: holder wake: the copy %s %llx's child %08x (slot %s, index %u) runs in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
                    name, (unsigned long long)body, keys[i], kn[i], ix[i], at_owner ? "at its owner's place" : "at its parent (its owner's place not known)", p[0], p[1], p[2],
-                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep (another index woke)" : "awake", (int)st2);
+                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep" : "awake", (int)st2);
         return;   // (one a pass: the next in 30 frames)
     }
 }
