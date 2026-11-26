@@ -214,6 +214,8 @@ SUMMON_S = 5.0   # (a summon's product: first seen this soon after the summon ve
 # owner's own rule for turning to the nearer player (coop_enemy_copy.c TWO_MARGIN_M and its 3 s); the owner turned when
 # its facing came within FACE_DEG of that Link within NEAR_S of the swap and held there FACE_HOLD_S)
 NEAR_MARGIN_M, NEAR_HOLD_S, NEAR_S, FACE_DEG, FACE_HOLD_S = 4.0, 3.0, 10.0, 30.0, 1.0
+NEAR_SLOW_S = 5.0   # (a turn later than this after the swap, the sync's 3 s hold and 2 s more, is said "owner slow": a late turn
+# is no clean follow, the lead, 2026-11-26. All times here are the PC session clock both games' records share)
 KID_BY = re.compile(r'"by":"rel:([0-9a-f]{16})"')
 KID_RK = re.compile(r'"rk":"([0-9a-f]{8})"')
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
@@ -652,7 +654,9 @@ def main():
                 print(f"  {r['label']}: setup unproven (the owner never turned: {len(swaps)} swaps of the nearer Link, first at {swaps[0][0]:.1f} to player {swaps[0][1]}, none faced within {FACE_DEG:.0f} degrees inside {NEAR_S:.0f} s)")
                 continue
             n['performed'] += 1
-            say = f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, faced {done[0][2][0] - done[0][0]:.1f} s later in {'AB'[done[0][2][1]]})"
+            slow = [d for d in done if d[2][0] - d[0] > NEAR_SLOW_S]
+            say = (f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, faced {done[0][2][0] - done[0][0]:.1f} s later in {'AB'[done[0][2][1]]})"
+                   + (f"; owner slow in {len(slow)} of {len(done)} (over {NEAR_SLOW_S:.0f} s: {', '.join('%.1f s' % (d[2][0] - d[0]) for d in slow)})" if slow else ''))
             if missed:
                 print(f"  {r['label']}: performed {say}; on the copy: NO (the copy did not face the new nearer Link within {PRE_S:.1f} s before to {LAG_S:.1f} s after its owner in {len(missed)} of {len(done)}: first at {missed[0][2]:.1f}, player {missed[0][1]}, the copy in {'AB'[1 - missed[0][3]]})")
             else:

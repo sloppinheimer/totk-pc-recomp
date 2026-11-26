@@ -680,7 +680,24 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         }
         next_us = (int64_t)(from_s * 1e6);
     }
-    if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
+    // TOTK_COOP_TEST_STRIKE_PC=1: the puts fall on the PC session clock, which every game on this PC shares, at each
+    // multiple of the period, the reach picked by that multiple (a list read in turn from there), so two games' puts
+    // land in the same frame. On each game's own world clock they came about 6 s apart, the two games' worlds started
+    // that far apart, and the swap setup's near and far puts never made the margin it asks for
+    // (build/beh-night-bokoblin-swap-nearer). The world seconds <from> and <to> still bound them
+    static int pc_read, pc_mode;
+    static int64_t pc_slot = -1;
+    if (!pc_read) { pc_read = 1; const char *pv = cfg_get("TOTK_COOP_TEST_STRIKE_PC"); pc_mode = pv && *pv == '1'; }
+    if (from_s < 0 || now > (int64_t)(to_s * 1e6) || (pc_mode ? now < (int64_t)(from_s * 1e6) : now < next_us)) return;
+    if (pc_mode) {
+        uint64_t coop_sess_frame_pc_ns(void);
+        int64_t sl = (int64_t)(coop_sess_frame_pc_ns() / 1000000ull / (uint64_t)period_ms);
+        if (sl == pc_slot) return;
+        int first = pc_slot < 0;
+        pc_slot = sl;
+        if (first) return;   // (the first slot seen is joined at its next edge, the one the other game puts at too)
+        ri = (int)(sl % nreach);
+    }
     if (travel_away) {   // (a test travel has this Link away until its travel back: no put brings it back early)
         while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
         if (said++ < 40) rt_log("coop: test: strike: this Link is away on a test travel: no put at %.1f s", now / 1e6);
@@ -692,7 +709,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         static uint64_t put_ns;
         uint64_t coop_beh_record_since(void);
         uint64_t en_now(void);
-        uint64_t rs = nreach > 1 ? coop_beh_record_since() : 0;
+        uint64_t rs = nreach > 1 && !pc_mode ? coop_beh_record_since() : 0;   // (not on the shared clock: a held put would land apart)
         if (rs && put_ns && rs > put_ns && now - put_us < 8000000) return;
         put_us = now, put_ns = en_now();
     }
