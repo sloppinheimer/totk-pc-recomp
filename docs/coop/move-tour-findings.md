@@ -350,6 +350,15 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   frame. The record's "mph" carries each entry's id, frame, rate and loop in both games, and check.py mph_judged fails a
   copy over 0.3 s from its owner's phase (tests/mph_judge_test.py). Built, not run. The equip line's "(2)" and "(0)"
   are the in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
+  The night tour's Zonau_Robot_D (Senior and Middle_Lookout: SearchFanLaserLoop unshown in every spell, Sensor and
+  SearchFanLaserStart never on the copy) ran main's exe, without the bound key. Senior and Middle_Lookout play
+  Junior's ELink and SLink users (their packs hold only Enemy_Zonau_Robot_Junior's ELinkParam and SLinkParam, their
+  ActorParam chain Senior or Middle_Lookout < Middle < Junior), whose three fan-laser keys (the ELink's Sensor, the SLink's
+  SearchFanLaserStart and SearchFanLaserLoop) come only from property IsFanLaserOn, and bk_keys' "Enemy_Zonau_Robot"
+  prefix takes all three. **Pass rule for the Zonau_Robot_D pair** (MATPH off): the step judge shows SearchFanLaserStart,
+  SearchFanLaserLoop and Sensor on the copy in every step the owner made them, and the copy's log has the bound key
+  line "IsFanLaserOn 0 -> 1, its owner's". Read, not judged: ZonauStringParticle (an ELink property on the distance to
+  the camera, so possibly each game's own view) and ZonauPower_Steady (Mat[0]/StringLoop's phase, ENM_MATPH's ground).
 - **The burrowers' slot freezes** (Molduga, Frox): a copy's carried XLink slot yielded to a user frame its game had
   named long before and left (main+0x288df0 clears a record's action, +0x30, when no action matches, and keeps its
   frame), so the slot stood 500 to 1000 times a record. xl_frame_ok now reads only the records that hold an action
