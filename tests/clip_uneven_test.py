@@ -61,6 +61,15 @@ class ClipUneven(unittest.TestCase):
         own = rows([0.0] * 80, t0=100.0 - 5 / 60.0)
         self.assertEqual(check.copy_frozen(cop, own, 0.0), [])
 
+    def test_slow_clip_on_both_sides_is_no_freeze(self):
+        # (a clip at rate 0.01, its clock stepping 0.005 a frame on the copy and its owner alike: below COPY_DRIFT, but its
+        # own step; neither a freeze nor held)
+        cop = rows(run(80, step=0.005), cmd='5105c11b')
+        own = rows(run(90, step=0.005), cmd='5105c11b', t0=100.0 - 5 / 60.0)
+        self.assertEqual(check.copy_frozen(cop, own, 0.0), [])
+        share, n = check.clip_uneven(cop)
+        self.assertEqual((share, n), (0.0, 79))
+
     def test_thinned_clip_counts(self):
         clocks = [0.5 * (q // 4) for q in range(120)]   # (its clock moves one frame in four)
         share, n = check.clip_uneven(rows(clocks, cmd='0bd501c0'))
