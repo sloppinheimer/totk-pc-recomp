@@ -250,6 +250,11 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   - Open: at 105210.94 the copy made a Wait_Suck its owner did not, its Wait (0bd501c0) having run 0.5 past its
     owner's last clock 2.00. Wait's AS triggers are at 4 and 25, so it is not the AS record; Skl[0]/Wait at frame 3 is
     a guess, not read.
+- **GrassTrackLoop "ended 2 s or more before its owner's"** (beh-live-one-hand, -two-hand and -bow, 2026-11-26): not
+  an early stop. The owner ends a spell and restarts it 10 to 12 ms later. The copy's end of the old spell came about
+  0.54 s after the owner's end, and paired by key it read as the new spell's end. Fixed in the checker: each end is
+  paired with its own start by the event's generation (54dcfe600). The 0.54 s was real: the end was told at the
+  owner's free, after its fade, and the copy then faded again. Now it is told at the owner's stop (0cda881cd).
 - **The spear camp's Bokoblins 40 to 60 m from the copy's Link** (survey's beh-b1-spear and beh-b1-spear-move
   rejudged under the reach rule, main c11b718d8; the lead's ask, 2026-11-25). A ran the camp's Dark Bokoblin p01e28 and
   Juniors p5cb49, p8e74 and paced2 from 105854.6 to 105876.4, and B's copies showed 0 to 33 % of their effects.

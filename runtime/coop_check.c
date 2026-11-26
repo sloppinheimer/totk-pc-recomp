@@ -488,30 +488,66 @@ void coop_check_emit(Cpu *c, int sound) {
 // property's), a component's (footsteps), or the enemy sync's replay. The copy's game made none of a Molduga's dust, a
 // Chuchu's ice or an Ice Lizalfos's horn trail (the tester's plays, 2026-11-22), which no node starts and so the "x"
 // record never saw; this one judges what is drawn.
-void coop_check_emit_made(Cpu *c) {
-    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return;
+// A held effect's or a trail's make (loop_key) carries its event's generation ("ev"), which its end's "q" line carries
+// too, so check.py pairs each end with its own make. Paired by key alone, a copy's end of its owner's last spell, told
+// at the owner's end and made about 0.54 s after it, fell after the owner's restart 12 ms after that end and read as the
+// new spell's end: "ended 2 s or more before its owner's" in beh-live-one-hand, -two-hand and -bow (moblin-builder,
+// 2026-11-26). The generation is the system's serial that the event setup main+0x340f00 stores at the event's +0x20,
+// and the handle's +4 holds it [read]. It is known only once the emit has run, so for these keys this hook runs the emit
+// itself and reads it then: from the handle out (x2) when the caller asked for one, else from the user's newest event
+// (the emit puts a made one at the head of the user's list, +0x28, links at +0x3c into the event, and counts it at +0x38
+// [read: main+0x340b94]). 0 (not written) when the emit made none. 1: the emit was run here.
+static int loop_key(const char *key) {
+    size_t n = strlen(key);
+    return strstr(key, "Track") || (n >= 4 && !strcmp(key + n - 4, "Loop"));
+}
+__thread int coop_check_emit_redo;   // (set as this hook runs the emit: coop_spawn.c's entry of it takes it and runs no hook,
+                                     // so the hooks before this one, which returned 0, run once per emit, not again inside it)
+int coop_check_emit_made(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return 0;
     int what = 1;
-    uint64_t a = user_actor(c->x[0], 1);
-    if (!a) a = user_actor(c->x[0], 2), what = 2;
+    uint64_t user = c->x[0], a = user_actor(user, 1);
+    if (!a) a = user_actor(user, 2), what = 2;
     char id[24];
-    if (!a || !any_ident(a, id, sizeof id)) return;
+    if (!a || !any_ident(a, id, sizeof id)) return 0;
     uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
-    if (kp < 0x10000) return;
-    Ev *e = ev_take();
-    if (!e) return;
-    e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    if (kp < 0x10000) return 0;
+    char key[sizeof ((Ev *)0)->key];
+    memset(key, 0, sizeof key);
+    coop_rd(kp, key, sizeof key - 1);
+    for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     // (where it was called from, which places its source: "from" the emit's return, x30 at its entry; "from2" the
     // return saved in its caller's frame record, [x29 + 8], which names the caller of a wrapper such as searchAndEmit
     // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; PLAN.md,
-    // the Ice Lizalfos's ice trail)
+    // the Ice Lizalfos's ice trail. Read before the emit runs below, which changes the registers.)
     uint64_t lr = c->x[30], lr2 = c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0;
+    uint32_t gen = 0;
+    int ran = 0;
+    if (loop_key(key)) {
+        uint64_t hp = c->x[2];
+        int32_t n0 = 0, n1 = 0;
+        coop_rd(user + 0x38, &n0, 4);
+        coop_check_emit_redo = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
+        rt_dispatch(c);
+        coop_check_emit_redo = 0, ran = 1;
+        uint8_t h[8];
+        int16_t ix = -1;
+        if (hp > 0x10000 && coop_rd(hp, h, 8) && (memcpy(&ix, h + 2, 2), ix >= 0)) memcpy(&gen, h + 4, 4);
+        else if (coop_rd(user + 0x38, &n1, 4) && n1 > n0) {
+            int32_t off = 0;
+            uint64_t head = coop_rd_ptr(user + 0x28);
+            if (head > 0x10000 && coop_rd(user + 0x3c, &off, 4) && coop_rd_ptr(head - (int64_t)off + 0x28) == user) coop_rd(head - (int64_t)off + 0x20, &gen, 4);
+        }
+    }
+    Ev *e = ev_take();
+    if (!e) return ran;
+    e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0, e->idx = (int32_t)gen;
     e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
     snprintf(e->b, sizeof e->b, "%#x", lr2 >= MOD_MAIN_BASE && lr2 - MOD_MAIN_BASE < 0x10000000ull ? (unsigned)(lr2 - MOD_MAIN_BASE) : 0u);
     memcpy(e->a, id, sizeof id);
-    memset(e->key, 0, sizeof e->key);
-    coop_rd(kp, e->key, sizeof e->key - 1);
-    for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    memcpy(e->key, key, sizeof key);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
+    return ran;
 }
 // An XLink event's end, of a held effect or a trail only (its key ends in Loop or holds Track): a "q" event, "of" "y"
 // the effect system's or "t" the sound system's (they may share a key on one actor), "from" where the free returns to.
@@ -531,9 +567,10 @@ void coop_check_emit_end(Cpu *c) {
     memset(key, 0, sizeof key);
     coop_rd(kp, key, sizeof key - 1);
     for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
-    size_t n = strlen(key);
     // (the key before anything else: this free is hot and an event taken for nothing could push one out, which fails the check)
-    if (!strstr(key, "Track") && !(n >= 4 && !strcmp(key + n - 4, "Loop"))) return;
+    if (!loop_key(key)) return;
+    uint32_t gen = 0;   // (the event's generation, its make's "ev": coop_check_emit_made)
+    coop_rd(c->x[0] + 0x20, &gen, 4);
     int what = 1;
     uint64_t a = user_actor(user, 1);
     if (!a) a = user_actor(user, 2), what = 2;
@@ -541,7 +578,7 @@ void coop_check_emit_end(Cpu *c) {
     if (!a || !any_ident(a, id, sizeof id)) { atomic_fetch_add_explicit(&q_noact, 1, memory_order_relaxed); return; }
     Ev *e = ev_take();
     if (!e) return;
-    e->kind = 'q', e->cls = 0, e->shot = 0;
+    e->kind = 'q', e->cls = 0, e->shot = 0, e->idx = (int32_t)gen;
     e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
     snprintf(e->b, sizeof e->b, "%s", what == 2 ? "t" : "y");
     memcpy(e->a, id, sizeof id);
@@ -655,8 +692,13 @@ static void ev_flush(FILE *f) {
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
-        else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
-        else if (e->kind == 'q') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"of\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
+        else if (e->kind == 'y' || e->kind == 't' || e->kind == 'q') {   // ("ev": a held one's event generation, 0 not written)
+            fputs(",\"key\":", f), put_str(f, e->key);
+            if (e->kind == 'q') fprintf(f, ",\"of\":\"%s\",\"from\":\"%#x\"", e->b, e->aid);
+            else fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"", e->aid, e->b);
+            if (e->idx) fprintf(f, ",\"ev\":%u", (uint32_t)e->idx);
+            fputs("}\n", f);
+        }
         else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') {
             fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f]", e->aid, (int)e->idx, e->shot, e->cls, e->v[0], e->v[1], e->v[2]);
