@@ -1099,11 +1099,15 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0 && !atomic_load(&st_reask))
                                 || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0 && atomic_load(&st_wait) != 2))
                              : age >= VERB_CAP_US || (age >= (int64_t)(period_ms * 1e3) && (atomic_load(&st_perf) || !atomic_load(&st_ran)));
-        if (done && mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
-        // (said once: a step held at its end while its enemy is gone below comes here again each frame)
+        // (said once: a step held at its end while its enemy is gone below comes here again each frame. The 30 s line
+        // was outside this and said each frame of that wait: 6043 times in build/moves-r6b Golem_Fort_D's B, its next
+        // step waiting 20 s for an enemy the other game's -Kill had taken)
         if (done && atomic_load(&mv_step) == k) {
             static _Atomic int said_k = -1;
-            if (atomic_exchange(&said_k, k) != k) moves_step_said(k, age);
+            if (atomic_exchange(&said_k, k) != k) {
+                if (mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
+                moves_step_said(k, age);
+            }
         }
         if (done) k++;
     }

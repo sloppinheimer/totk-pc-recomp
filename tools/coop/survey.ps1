@@ -400,11 +400,15 @@ foreach ($x in $todo) {
             # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
             # ragdoll on death in the copy's game)
             if ($Kill -and $mvN -and -not $bh) {
-                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
+                # (",both=": the kill waits for both games' tours, each adding its line to that file when its own is done:
+                # A's tour ended first in build/moves-r6b Golem_Fort_D, its kill took the Talus, and B's last 4 steps had none)
+                $killBoth = Join-Path (Join-Path $root $rel) 'tour-done.txt'
+                New-Item -ItemType Directory -Force (Split-Path $killBoth) | Out-Null; Remove-Item $killBoth -ErrorAction SilentlyContinue
+                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx,both=$killBoth"
                 $runSecs += 25
                 # (or the tour ended early, its enemy gone: then no kill comes)
                 $stopWhen += '||*:is made to lose all its life|steps \d+ to \d+ untested'; $stopGrace = 25
-                "  kill: the nearest $mvPfx* 2 s after each game's tour is done; the run ends 25 s after the kill, $runSecs s at most"
+                "  kill: the nearest $mvPfx* 2 s after both games' tours are done; the run ends 25 s after the kill, $runSecs s at most"
             }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
