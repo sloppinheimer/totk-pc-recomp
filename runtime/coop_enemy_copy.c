@@ -2748,6 +2748,14 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+    // (the Zonai constructs' fan laser: their ELink and SLink users' property trigger IsFanLaserOn makes Sensor and
+    // SearchFanLaserStart (and its loop) [read: the users' property tables, Enemy_Zonau_Robot_* and Enemy_Zonau_Golem_*],
+    // and it reads this actor-blackboard bool of the EnemyLaserUser table [read: research enemy/gaps R59-data keys.tsv],
+    // which only their AI sets; a copy runs no AI, so build/night-moves/Zonau_Robot's step 1 had the owner B's Sensor and
+    // SearchFanLaserStart at 160168.19 and none on A's copy, every one from the property pass (the emits' caller
+    // main+0x3921f8 in main+0x390670, its second trigger call, made once per entry into the condition))
+    {"Enemy_Zonau_Golem", "IsFanLaserOn", BBT_BOOL},
+    {"Enemy_Zonau_Robot", "IsFanLaserOn", BBT_BOOL},
     // (the Gleeok's IsFlying, its FlyingUser key: its brain's wait is Drake_Wait_Flying or Drake_Wait_Ground by it, and a
     // copy's AI never sets it, so a take-over in flight restarted its AI with the copy's False and it stood on air in
     // its ground wait, the tester's play of 2026-11-22: survey builder's take-over-mode note, research R59 a T key)

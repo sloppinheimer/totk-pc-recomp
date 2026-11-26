@@ -151,6 +151,15 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // and the copy's own refused, only while a player's Link rides it (coop_mount.c coop_mount_has_rider): an enemy's AS
 // triggers and footsteps pair 98 % and more and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
 #define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
+// And a Zonai construct's ScraBuild_WaitEquipment, a held effect of its equipment user ([comps+0x230]): main+0x2ff1b0
+// emits it by key while that user's thing in build waits (its +0x3ee4 0 or 8 through the by-key helper main+0x4f4e40 on
+// the enemy's XLink, the call returning to main+0x2ff5bc; 3 through main+0x6d24a4 on the thing's own, returning to
+// main+0x2ff550), only when none is alive (main+0xb9b684 on its pair at +0x4478), and stops it (main+0x6e34e8) when the
+// wait ends [ghidra]. A copy's user never waits so, as its owner's equipment state is not run there: the night tour's
+// build/night-moves/Zonau_Golem had each owner's (4 in B, 2 in A, every one from 0x2ff5bc) and none in the copies'
+// game. No ELink or SLink trigger names the key [read: the users' tables]. Carried by the first path, the enemy's own
+// users: the second emits on the thing's users, which are not the sync's (not seen in the records).
+#define PHX_SCRA_VIA_ENEMY 0x2ff5bc
 static int phx_ride_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
@@ -161,7 +170,7 @@ static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
     if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
-    if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590;   // (a Gloom hand's MiasmaGround)
+    if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590 || from3 == PHX_SCRA_VIA_ENEMY;   // (a Gloom hand's MiasmaGround; ScraBuild_WaitEquipment)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }

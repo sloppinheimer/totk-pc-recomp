@@ -337,6 +337,15 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   an attack armed), as the effects measure's near() does; one the copy made anyway still counts. A step whose only such
   keys were far is still judged on a command begun or an attack armed near (it was skipped whole before). Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
   shown, 0 missing (3 before); beh-night-lizalfos-one-hand unchanged (98, 3).
+- **The Zonai constructs' laser, power and equip-build effects** (build/night-moves/Zonau_Robot step 1, Zonau_Golem
+  steps 1 and 9). Three causes [read: the users' tables (scratchpad xl_find.py), the records' emits and roles]:
+  Sensor and SearchFanLaserStart are the property trigger IsFanLaserOn, an actor-blackboard bool only the AI sets:
+  now a bound key of both families (coop_enemy_copy.c bk_keys). ScraBuild_WaitEquipment is a held effect the
+  equipment user's main+0x2ff1b0 makes by key while its thing in build waits, 6 of 6 by an owner: now carried
+  (coop_enemy_physfx.c, as a Gloom hand's MiasmaGround). PowerStedy and ZonauPower_Steady are Mat[0]/StringLoop's
+  frame-0 trigger: named in step (0.1 s), but the loop's wraps run on each game's own phase (1.8 s and about 10 s
+  apart), the Mat slot's frame not carried; not fixed. Built, not run. The equip line's "(2)" and "(0)" are the
+  in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
