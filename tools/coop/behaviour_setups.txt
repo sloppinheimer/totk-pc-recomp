@@ -45,6 +45,11 @@ Moriblin | not set up | | | | | | | Chemical on the weapon [4] (a burning thing)
 # Bokoblin (behaviours.md "Bokoblin"; LandBattle brain verb 12, sequences 15 to 21)
 Bokoblin | unarmed+barrel | Enemy_Bokoblin_Middle+Barrel~3,0 | | Enemy_Bokoblin | 130 | | | unarmed branch [21] BokoblinUnarmed=s12:21; BasicAttack=v129; HornAttack=v185; Throw slot took an actor (the target chosen)=tgt3?; PickUp a thing to throw [8]=s12:8&tgt3?; Lift=v43?; held a lifted actor (Lifter state 3)=lift?; Throw [0]=s12:0&tgt3?; Throw verb=v46?; threw it (released as a throw)=throw?; the thrown one flew (an arc: 1 m across and 0.3 m up within its second, or its rigid body layer 0x10)=thrown?
 Bokoblin | one-hand | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+# The keep range's take (the lead, 2026-11-25): A's second pause (its 90 s, survey_a_moves.txt) offers the camp's
+# enemies while B's Link stands 1508 m off on a recorded floor (162 m from any enemy; 80 to 100 s, B's strike puts
+# paused while it is away, coop_notices.c travel_away), beyond their 160 m keep range: B must log "not taken ... beyond
+# its keep range" and leave no 9 s gap; B then comes back for the effects within reach
+Bokoblin | one-hand-far | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_TRAVEL=80,127.4,135.9,-965.1;TOTK_COOP_TEST_TRAVEL_BACK=100 | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
 Bokoblin | two-hand | Enemy_Bokoblin_Middle | 0:Weapon_Lsword_108 | Enemy_Bokoblin | 130 | | | two-hand branch [18] BokoblinTwoHandWeapon=s12:18; BasicAttack=v129; HornAttack=v185; weapon held=eq0
 Bokoblin | spear | Enemy_Bokoblin_Middle | 0:Weapon_Spear_112 | Enemy_Bokoblin | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; MoveAttack=-the spear-move setup; HornAttack=v185; weapon held=eq0
 Bokoblin | bow | Enemy_Bokoblin_Middle | 7:Weapon_Bow_002 | Enemy_Bokoblin | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3
@@ -84,3 +89,8 @@ Gleeok | not set up | | | | | | | phase change to flight (DrakePhase changes, th
 # asleep and fewer than 3 summoned, R76 points 4 and 6: whether a spawned Wizzrobe has its holder's children is not read)
 Wizzrobe | summon | Enemy_Wizzrobe_Electric | | Enemy_Wizzrobe | 160 | | | Summon=v119?; BasicAttack (the rod shot)=v129; LargeAttack=v130
 Wizzrobe | not set up | | | | | | | summon verb 119 (IsSummonAttack, fewer than 3 summoned, its holder's ActorKey child a Keese or a Chuchu asleep, the child's time/weather/temperature test; a Chuchu needs level ground: probes 2 m left and right, 2.5 m behind, ground within 6 m below: R76 points 4 and 6)=-needs a fresh Wizzrobe on level nav-mesh ground, Link on the nav mesh at 2/6/15/30 m with long holds, setup unproven until 119 shows; a second time-of-day cell if it never does
+# Talus arm throw (the lead, 2026-11-25): parts' wake fix (e66bcbfd6, a thrown arm woken by the replayed prepare) and its
+# ReactionEffect carry (1707b18c7) need an arm thrown, and the move tour's RangedAttack step (verb 138) was held 0.5 s in
+# build/moves-talus1, not long enough for a throw, and not run in B. Here the Talus picks its own attacks with each Link put
+# 2, 6, 15 and 30 m from it: RangedAttack at the far puts
+Golem | arm-throw | Enemy_Golem_Junior | | Enemy_Golem | 160 | | | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106

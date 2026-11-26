@@ -579,6 +579,9 @@ static void travel_keep(Cpu *c, uint64_t me, int64_t now) {
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
 }
 
+// (set while a TOTK_COOP_TEST_TRAVEL has put this Link away and its TRAVEL_BACK has not yet put it back: strike_test
+// makes no put then, so a Link sent beyond an enemy's keep range stays there, build/beh-e1b3)
+static int travel_away;
 static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     // TOTK_COOP_TEST_TRAVEL=<s>[,x,y,z]: at that world time this Link is put at x y z, as a fast travel would put it,
     // and it is told as one. The default is 5 m from Ukouh Shrine's marker (274.9 1579.3 912.7) on the Great Sky
@@ -598,6 +601,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
             from_m[row * 4 + 3] = p[row];
         }
         if (!have_from) back_done = 1;   // (nowhere known to come back to)
+        travel_away = !back_done && cfg_get("TOTK_COOP_TEST_TRAVEL_BACK") != NULL;
         _Alignas(16) float m[12] = {1, 0, 0, 279.0f, 0, 1, 0, 1582.0f, 0, 0, 1, 915.0f};
         const char *xyz = strchr(v, ',');
         if (xyz) sscanf(xyz + 1, "%f,%f,%f", &m[3], &m[7], &m[11]);
@@ -607,7 +611,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     }
     const char *b = done && !back_done ? cfg_get("TOTK_COOP_TEST_TRAVEL_BACK") : NULL;
     if (b && now >= (int64_t)(atof(b) * 1e6)) {
-        back_done = 1;
+        back_done = 1, travel_away = 0;
         travel_put(c, me, from_m, now, "travel back");
         rt_log("coop: test: travel back: this Link put back at %.1f %.1f %.1f", from_m[3], from_m[7], from_m[11]);
         return;
@@ -677,6 +681,11 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         next_us = (int64_t)(from_s * 1e6);
     }
     if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
+    if (travel_away) {   // (a test travel has this Link away until its travel back: no put brings it back early)
+        while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
+        if (said++ < 40) rt_log("coop: test: strike: this Link is away on a test travel: no put at %.1f s", now / 1e6);
+        return;
+    }
     {   // (a list of reaches, the behaviour tour: each held while an own-pick record of the toured enemy begun after the
         // put still runs, 8 s at most, so a put does not cut off the attack its reach brought on; the lead, 2026-11-25)
         static int64_t put_us;

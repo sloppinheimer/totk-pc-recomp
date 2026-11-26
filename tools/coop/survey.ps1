@@ -737,7 +737,7 @@ foreach ($x in $todo) {
     }
     $lagMax = $null; $stMax = $null; $phMax = $null; $ours = $false
     foreach ($l in $checkTxt) {
-        if ($l -match '^  (Enemy_\S+) p[0-9a-f]+ \(run by [AB]\): lag (\d+) ms, .*stutter ([0-9.]+)x') {
+        if ($l -match '^  (Enemy_\S+) [pr][0-9a-f]+ \(run by [AB]\): lag (\d+) ms\b.*?stutter ([0-9.]+)x') {   # (check.txt's "lag 70 ms (least error at 73), ...", a spawned enemy's id r...)
             $n = $Matches[1]; $ours = @($prefixes | Where-Object { $_ -and $n.StartsWith($_) }).Count -gt 0
             if ($ours) { if ($null -eq $lagMax -or [int]$Matches[2] -gt $lagMax) { $lagMax = [int]$Matches[2] }; if ($null -eq $stMax -or [double]$Matches[3] -gt $stMax) { $stMax = [double]$Matches[3] } }
         } elseif ($ours -and $l -match 'phase p95 ([0-9.]+) s') { if ($null -eq $phMax -or [double]$Matches[1] -gt $phMax) { $phMax = [double]$Matches[1] }; $ours = $false }
