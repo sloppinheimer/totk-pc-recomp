@@ -39,7 +39,7 @@ TARGET = re.compile(r'target slot (\d+) \((\w+)\) type (-?\d+) -> (\d+).*\(actor
 CAND = re.compile(r'Sub candidate list: (\d+) entries:(.*)$')
 DEATH = re.compile(r'coop: test: beh: t ([\d.]+) death request cause (\d+) \((\w+)\) on (\S+) ([0-9a-f?]+) \(\+0x3f0 ([0-9a-f]+)\), from main\+([0-9a-f]+)')
 STEP_OF = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
-ATT_LINE = re.compile(r'coop: test: beh: t [\d.]+ (\S+) [0-9a-f]+ \((run here|a copy)\): equipment row \d+\'s attachment \S+ -> (\S+)')
+ATT_LINE = re.compile(r'coop: test: beh: t [\d.]+ (\S+) ([0-9a-f]+) \((run here|a copy)\): equipment row \d+\'s attachment \S+ -> (\S+)')   # (the device by its full actor name, as coop_actor_name gives it and the setup names it)
 SPAWN = re.compile(r'coop: spawn (\S+) at [-\d.]+ [-\d.]+ [-\d.]+ \(Link.*request (queued|refused)')
 
 
@@ -554,24 +554,28 @@ def main():
             if not held:
                 void.append(f"{nm} never in its slot")
     # (a "<holder>+<device>" item: the device seen fused on the toured enemy's item, on the game that ran it and on the
-    # copy, in each game: coop_enemy_act.c en_test_behave's "equipment row N's attachment" lines)
+    # copy: coop_enemy_act.c en_test_behave's "equipment row N's attachment" lines. Only the toured enemy's lines count,
+    # by its sync id through each game's address of it, and owner and copy must be the same enemy; the device is matched by
+    # its full actor name, the setup's text after '+', e.g. SpObj_FlameThrower_A_01)
+    toured = {a['id'] for _, _, a in owners}
     for it in [x for x in (p[3].split(';') if p[3] else []) if '+' in x]:
         dev = it.split('+', 1)[1].strip()
-        seen = {}
+        seen = {}   # (sync id -> {(game, who)})
         for gi, g in enumerate('AB'):
+            ids = {ptr: a['id'] for ptr, a in games[gi][0].items()}
             try:
                 with open(os.path.join(run, g, 'totk.log'), encoding='utf-8', errors='replace') as f:
                     for l in f:
                         m = ATT_LINE.search(l)
-                        if m and m.group(3) == dev:
-                            seen[(gi, m.group(2))] = True
+                        if m and m.group(4) == dev and ids.get(m.group(2)) in toured:
+                            seen.setdefault(ids[m.group(2)], set()).add((gi, m.group(3)))
             except OSError:
                 pass
-        where = ', '.join(f"{'AB'[gi]} {who}" for gi in (0, 1) for who in ('run here', 'a copy') if seen.get((gi, who)))
-        both = all(any(seen.get((gi, w)) for gi in (0, 1)) for w in ('run here', 'a copy'))
-        print(f"  setup: {dev} fused: {where or 'never seen'}{'' if both else ' (not on both the owner and the copy)'}")
-        if not both:
-            void.append(f"{dev} not seen fused on both the owner and the copy")
+        good = [i for i, s in seen.items() if {w for _, w in s} >= {'run here', 'a copy'}]
+        where = '; '.join(f"{i}: " + ', '.join(f"{'AB'[gi]} {w}" for gi, w in sorted(s)) for i, s in seen.items())
+        print(f"  setup: {dev} fused: {where or 'never seen on the toured enemy'}{'' if good else ' (not on one enemy as both its owner and its copy)'}")
+        if not good:
+            void.append(f"{dev} not seen fused on the toured enemy as both its owner and its copy")
     want_eq = [x for x in p[3].split(';') if x.strip()] if p[3] else []
     if want_eq and not any(g[2] for g in games):
         void.append('no equipment create was made')
