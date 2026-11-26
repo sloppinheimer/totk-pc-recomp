@@ -49,6 +49,10 @@ foreach ($j in @($jobs)) {
         Start-Sleep 12
         $bw = 'C:\Dev\totkCoop\build\build-wait.txt'
         while ((Test-Path $bw) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+        # (and no pair while the tester plays (build\tester-playing.flag, the lead's launch): gpu-slot.ps1 refuses a claim
+        # then, which the claim before each run applied; held across runs, the batch waits here instead)
+        $tp = 'C:\Dev\totkCoop\build\tester-playing.flag'
+        if (Test-Path $tp) { "the tester plays: the batch waits before $f$(if ($su) { " ($su)" })"; while (Test-Path $tp) { Start-Sleep 10 } }
     }
     $first = $false
     # (build\tour-stop.flag in this checkout stops the batch between two runs, the slot free: the lead's word,
