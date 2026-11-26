@@ -1,4 +1,4 @@
-﻿# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -363,7 +363,8 @@ foreach ($x in $todo) {
             # appear verbs lead its list, coop_move_list.py APPEAR_VERBS, and a ceiling Keese moved off its ceiling first
             # would hang through no step, the lead's review of d6dcd9f3a. An item is <verb> or <verb>@<slot>)
             $lastNames = @(("$($x.last)" -split ',') | Where-Object { $_ })
-            if ($mvPfx -like 'Enemy_Horablin*' -or "$actor" -like 'Enemy_Horablin*') { $lastNames += 'JumpOffCeiling' }
+            # (this place's own prefix, read here: $mvPfx is set below and still holds the family toured before this one)
+            if ("$(($pcPfx -split ' ')[2])" -like 'Enemy_Horablin*' -or "$actor" -like 'Enemy_Horablin*') { $lastNames += 'JumpOffCeiling' }
             $vName = @{}
             foreach ($ml in Get-Content $mvTxt) { if ($ml -match '^(\d+) (\S+)') { $vName[$Matches[1]] = $Matches[2] } }
             $mvItems = @($mvList -split '\|' | Where-Object { $_ })
@@ -645,16 +646,19 @@ foreach ($x in $todo) {
     if ($Rejudge) {
         $kept = @()
         if (Test-Path $guardTxt) { $kept = @(Get-Content $guardTxt | Where-Object { $_ -match '^GUARD: ' }) }
-        elseif (Test-Path (Join-Path $root "$rel\run.txt")) { $kept = @(Get-Content (Join-Path $root "$rel\run.txt") | Where-Object { $_ -match '^GUARD: ' }) }
+        if (-not $kept.Count -and (Test-Path (Join-Path $root "$rel\run.txt"))) { $kept = @(Get-Content (Join-Path $root "$rel\run.txt") | Where-Object { $_ -match '^GUARD: ' }) }
         if ($kept.Count) {
             $kept | Set-Content $guardTxt
             $gc = [regex]::Match($kept[-1], '\(exit (\d+)\)')
             $rc = if ($gc.Success) { [int]$gc.Groups[1].Value } else { 10 }
             $out = @($kept) + @("survey: -Rejudge: the run was stopped by a guard (guard.txt): void, as it was") + $out
         }
-    } elseif ($rc -ge 10 -and $rc -le 19) {
-        @($out | Where-Object { $_ -match '^GUARD: ' }) | Set-Content $guardTxt
-    } else { Remove-Item $guardTxt -ErrorAction SilentlyContinue }   # (a run no guard stopped: an older run's guard.txt goes)
+    } else {
+        # (only a GUARD line makes a guard.txt: an exit 10 to 19 with none would leave an empty one that -Rejudge reads)
+        $gl = @(if ($rc -ge 10 -and $rc -le 19) { $out | Where-Object { $_ -match '^GUARD: ' } })
+        if ($gl.Count) { $gl | Set-Content $guardTxt }
+        else { Remove-Item $guardTxt -ErrorAction SilentlyContinue }   # (a run no guard stopped: an older run's guard.txt goes)
+    }
     $out | Set-Content (Join-Path $root "$rel\run.txt")
     $refused = @($out | Where-Object { $_ -like 'survey: the run stopped: PRECHECK: *' }) | Select-Object -First 1
     if ($refused) {   # (no pair was started: nothing for the ledger)

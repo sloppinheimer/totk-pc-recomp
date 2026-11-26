@@ -1080,11 +1080,12 @@ static int moves_target_alive(void) {
     float lp[3];
     if (!me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return 1;   // (no Link to measure from: not judged gone)
     size_t n = strlen(mv_prefix);
-    // (within 120 m across of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
-    // the game that does not run it now may run it next. In moves-r6 Bokoblin_D game B's Link stood over 40 m off, B's
-    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more. Within 120 m,
-    // not 40: in moves-r6 the Hinox walked past 40 m of both Links and B's tour said it died at step 20 of 25 while B
-    // ran it on at its full 600 life, the run void under 80 %; the keep range is 160 m, so a live one is never that far)
+    // (alive while within 120 m across of any Link, this one or another player's, and not 120 m or more below it: the
+    // enemy near the other Link is the tour's as much, and the game that does not run it now may run it next. An older
+    // rule measured from this game's Link alone, 40 m: in moves-r6 Bokoblin_D game B's Link stood farther off, B's tour
+    // ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more; and the Hinox walked
+    // past 40 m of both Links and B's tour said it died at step 20 of 25 while B ran it on at its full 600 life, the run
+    // void under 80 %. The keep range is 160 m, so a live one is never 120 m across from every Link)
     int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];

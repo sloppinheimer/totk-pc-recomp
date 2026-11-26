@@ -292,7 +292,10 @@ def burns(main, cache):
     is not one: PV303 is the Link's damage voice too, and no other night record's own Link has a spell over 51 s. Nor a
     fire that came with a blow on the Link (an "h" row on it within BURN_HIT_S before): an enemy's fire, not the
     ground's. build/moves-b1/Bokoblin_Bone's 120 s burn was a Stal Bokoblin's (p611e5d4135541238) fire arrows, a shot
-    on B's Link 0.02 s before each fire and every 3 s, the lead's review of d5727d421. The cache holds BURN_RULES: a
+    on B's Link 0.02 s before each fire and every 3 s, the lead's review of d5727d421. Only that fire is passed over:
+    an earlier fire with no blow before it still starts a spell, so a Link knocked into a floor fire counts. An "h" row
+    on the Link ("a" the Link) is a blow it took; its own blows name it as "by" (check.py cause_at), and they do not
+    count. The cache holds BURN_RULES: a
     change of the rules reads every record again"""
     raw = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
     old = raw.get('recs', {}) if raw.get('rules') == BURN_RULES else {}
@@ -329,7 +332,8 @@ def burns(main, cache):
                     if r.get('w') == 'h':
                         hit = t
                     elif r.get('key') == 'Chemical_Fire':
-                        fire = t if hit is None or t - hit > BURN_HIT_S else None
+                        if hit is None or t - hit > BURN_HIT_S:   # (one after a blow is passed over; an earlier fire stays)
+                            fire = t
                     elif r.get('key') == 'PV303' and r.get('w') == 't':
                         if spell and t - spell[1] <= BURN_GAP_S:
                             spell[1] = t
@@ -347,7 +351,7 @@ def burns(main, cache):
 
 
 BURN_S, BURN_GAP_S, BURN_HIT_S = 120.0, 6.0, 3.0
-BURN_RULES = 'burns 2: spell %g s, gap %g s, no blow %g s before' % (BURN_S, BURN_GAP_S, BURN_HIT_S)
+BURN_RULES = 'burns 3:spell %g s, gap %g s, no blow %g s before' % (BURN_S, BURN_GAP_S, BURN_HIT_S)
 
 
 # (no put where a Link caught fire: a recorded burn within BURN_XZ across and BURN_DY in height, burns above)
