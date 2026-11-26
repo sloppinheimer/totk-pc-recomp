@@ -5840,6 +5840,7 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 #define NODE_UPDATES 3
 #define AS_GAP_FRAMES 6
 #define SLOT0_EMPTY_STATES 2   // (an owner's slot 0 stated empty in this many of its states running is stopped on its copy, slots_apply)
+#define SLOT0_GAP_FRAMES 30    // (0.5 s without the test starts its run afresh: a calc that skips frames (LOD, ev_perf) still counts; the lead's read)
 static _Atomic uint32_t n_s0_stopped, n_s0_refused;   // (copies' slot 0 stopped as their owner's was empty; stops that did not take)
 static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by default until a pair shows it)
     static int v = -1;
@@ -5885,12 +5886,12 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // owner's stamps, not this game's frames), stated it empty: a command changing through an empty moment is not
             // taken. Only on a copy (EM_COPY: a take-over's start runs this on its new owner), only enemies (a horse's slot
             // 0 is the animal builder's), not under hold. A run starts afresh when slot 0 is stated full, at a hold, when
-            // a frame passed without this test (its calc skipped, owned, no slots), and at a release. A stop that did not
+            // SLOT0_GAP_FRAMES passed without this test (its calc skipped long, owned, no slots), and at a release. A stop that did not
             // take is asked again 12 frames on (its own wait: a play's is slot_try); one that took is not asked again
             // while the slot reads the command it stopped (its fade). Off by default until a pair shows it:
             // TOTK_COOP_EN_SLOT0_STOP=1. (A review of the first version, the lead's, 2026-11-26.)
             int cp = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
-            if (!cp || !s || o->cmd || hold || !sns || (m->s0_frame && frame - m->s0_frame > 1)) s0_clear(m);
+            if (!cp || !s || o->cmd || hold || !sns || (m->s0_frame && frame - m->s0_frame > SLOT0_GAP_FRAMES)) s0_clear(m);
             if (cp && s && !o->cmd && !hold && sns && slot0_stop_on()) {
                 m->s0_frame = frame ? frame : 1;
                 if (sns != m->s0_sns) m->s0_sns = sns, m->s0_n = (uint8_t)(m->s0_n < 255 ? m->s0_n + 1 : 255);
