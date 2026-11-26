@@ -58,8 +58,20 @@ static int follow_role(void) {
 
 static float wrap_deg(float a) { return remainderf(a, 360.0f); }
 static int finite3(const float *v) { return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]); }
-// The yaw of a direction about +Y, in degrees: increasing as it turns left (counter-clockwise seen from above), as the
-// free camera's yaw does (mouse_direct.c: a mouse moved right lowers it). -1000 for a direction with no level part.
+// What another game sends, checked here (docs/coop/README.md rule 7): a place within the map (12000 x 10000 m, the
+// sky and the Depths within a few km up and down) and a rotation whose rows are of unit length.
+static int in_world(const float p[3]) { return finite3(p) && fabsf(p[0]) < 8000 && fabsf(p[1]) < 8000 && fabsf(p[2]) < 8000; }
+static int rotation_ok(const float r[9]) {
+    for (int i = 0; i < 3; i++) {
+        if (!finite3(r + 3 * i)) return 0;
+        float l = r[3 * i] * r[3 * i] + r[3 * i + 1] * r[3 * i + 1] + r[3 * i + 2] * r[3 * i + 2];
+        if (l < 0.8f || l > 1.2f) return 0;
+    }
+    return 1;
+}
+// The yaw of a direction about +Y, in degrees: increasing as it turns left (counter-clockwise seen from above). The free
+// camera's own yaw (mouse_direct.c orbit_angles) grows the other way: turned by +d, this yaw fell by d (the first run,
+// build/follow-dry1, turned it by +error and spun the camera 20 degrees a frame). -1000 for a direction with no level part.
 static float yaw_of(const float d[3]) {
     if (!finite3(d) || d[0] * d[0] + d[2] * d[2] < 0.04f) return -1000;
     return atan2f(-d[0], -d[2]) * 180.0f / PI_F;
@@ -77,10 +89,10 @@ float coop_follow_orbit_yaw(void) {
     float d = 0;
     plat_mutex_lock(&cam_lk);
     if (cam_pend_ns && plat_now_ns() - cam_pend_ns < 150000000ull) {
-        d = cam_pend * CAM_GAIN;
+        d = -cam_pend * CAM_GAIN;   // (the free camera's yaw grows as it turns right: measured, follow-dry1)
         if (d > CAM_STEP_DEG) d = CAM_STEP_DEG;
         if (d < -CAM_STEP_DEG) d = -CAM_STEP_DEG;
-        cam_pend -= d;
+        cam_pend += d;
         cam_fixed_sum += fabsf(d);
     }
     plat_mutex_unlock(&cam_lk);
@@ -159,7 +171,8 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         }
         uint16_t coop_map_here(void);
         if (!why && (age > STATE_MAX_NS || !L.frame_ns)) why = "waits: the leader's state is old";
-        else if (!why && !finite3(L.pos)) why = "waits: the leader's place is not a number";
+        else if (!why && !in_world(L.pos)) why = "waits: the leader's place is not in the world";
+        else if (!why && !rotation_ok(L.rot)) why = "waits: the leader's rotation is not one";
         else if (!why && L.map != st->map) why = "waits: the leader is in another map";
         else if (!why && (coop_sess_loading() || coop_runs_for_ms() < 0)) why = "waits: this game is in a menu or a load";
         else if (!why && focus_only()) why = "waits: the pad moves only the game in focus";
@@ -178,6 +191,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             memcpy(want, L.pos, 12);
             int moving = span > 0.005 && span < 0.2;
             for (int k = 0; k < 3 && moving; k++) want[k] += (float)((last.pos[k] - prev.pos[k]) / span * dt);
+            if (!in_world(want)) memcpy(want, L.pos, 12);   // (a jump between two states: no carrying on)
             float dx = want[0] - st->pos[0], dy = want[1] - st->pos[1], dz = want[2] - st->pos[2], level = sqrtf(dx * dx + dz * dz);
             if (level > worst) worst = level;
             if (now >= hold_until && (level > CORR_M || fabsf(dy) > CORR_UP_M)) {
@@ -187,7 +201,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     m[r * 4 + 3] = want[r];
                 }
                 int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
-                if (finite3(L.rot) && finite3(L.rot + 3) && finite3(L.rot + 6)) {
+                {
                     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
                     if (far) n_far++, r_far++, hold_until = now + 1000000000ull;
                     else n_puts++, r_puts++, hold_until = now + 20000000ull;   // (the put is taken in this frame's update: a tick later it shows)

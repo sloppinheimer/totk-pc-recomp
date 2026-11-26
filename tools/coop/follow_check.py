@@ -1,14 +1,15 @@
 """Follow mode's check (docs/coop/follow-mode.md): how close game B's Link and camera kept to game A's.
 
-    python tools/coop/follow_check.py <game A's folder or logs folder> <game B's> [--level 0.5] [--yaw 5]
+    python tools/coop/follow_check.py <game A's folder or logs folder> <game B's> [--level=0.5] [--yaw=5] [--from=20 --to=32]
 
 Each game writes logs/follow.jsonl with TOTK_COOP_DEBUG=1 (runtime/coop_follow.c, record): ten times a second its own
 Link's place and facing and its camera's yaw as the PlayerCamera actor has it, stamped with the PC's performance
 counter, which two games on one PC share. Each of B's samples is paired with A's at the same moment (A's two samples
 around it, interpolated), so what is compared is what both windows showed then, not what the follow logged about itself.
 
-The walk is judged: from A's Link's first step after B began to follow, to 1 s after its last step (a step: more than
-0.5 m/s between samples). It passes when B's Link stayed within --level metres of A's (level) and the two cameras'
+The walk is judged: game A's world seconds --from to --to (20 to 32: tools/coop/follow_a.txt walks from 20 s to 31 s),
+or with --from=-1 from A's Link's first step after B began to follow to 1 s after its last (a step: more than 0.5 m/s
+between samples). It passes when B's Link stayed within --level metres of A's (level) and the two cameras'
 yaws within --yaw degrees at every sample of it. Exit 0 pass, 1 fail, 2 nothing to judge.
 """
 import json
@@ -81,6 +82,13 @@ def main():
         print('follow_check: game A\'s Link never walked after B began to follow')
         return 2
     t0, t1 = steps[0], steps[-1] + 1_000_000_000
+    w0, w1 = opts.get('--from', 20.0), opts.get('--to', 32.0)
+    if w0 >= 0:   # (A's world seconds to the performance counter, by A's own samples)
+        inside = [a['t'] for a in A if w0 * 1e6 <= a['w'] <= w1 * 1e6]
+        if not inside:
+            print(f'follow_check: game A\'s world never ran from {w0} to {w1} s')
+            return 2
+        t0, t1 = max(inside[0], on), inside[-1]
     rows = []
     for s in B:
         if not (t0 <= s['t'] <= t1):

@@ -39,8 +39,9 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   states (at most 0.15 s; on one PC both games' frame stamps are the one performance counter).
 - The camera: the yaw of each game's camera is taken from its own camera query (`NetState.cam_dirz`, as
   `coop_cam_pack` fills it for the enemy sync), so both are read the same way. The error goes to the camera hook, which
-  turns the free camera by half of it a frame (at most 20 degrees). A yaw grows as the camera turns left, as the free
-  camera's own does (a mouse moved right lowers it). Only the free camera is turned: aiming, the scope, abilities and
+  turns the free camera by half of it a frame (at most 20 degrees). The yaw here grows as the camera turns left; the
+  free camera's own yaw grows as it turns right, so the hook turns it by minus the error (measured: the first run,
+  turned by plus the error, spun the camera 20 degrees a frame). Only the free camera is turned: aiming, the scope, abilities and
   scripted cameras are left to the game, and the error is taken up when the free camera is back.
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
