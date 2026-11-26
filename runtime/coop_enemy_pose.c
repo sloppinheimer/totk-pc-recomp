@@ -515,6 +515,18 @@ static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) {
     }
     return 1;
 }
+// Any actor's probe bones, as probe3 reads them, without the pose test's gate, and its skeleton's bone count in *nb:
+// the mismatch checker's Link rows (coop_check.c links_line), this game's Link and each stand-in. The stand-in's model
+// is found by the same path (coop_standin_anim.c anim_player_of). 0: none read.
+int coop_actor_bones3(uint64_t a, float out[9], int *nb) {
+    float m0[16], r[9];
+    uint64_t sk = enemy_skeleton(a);
+    uint16_t n = 0;
+    *nb = 0;
+    if (!sk || !coop_rd(sk + 0x48, &n, 2) || !probe3(a, out, m0, r)) return 0;
+    *nb = n;
+    return 1;
+}
 // (test) per cell, an owned enemy's probe bones as they stood right after its own model phase, where the stream samples
 // its pose (en_pose_phase): the probe sets them beside the bones it reads at the frame line, so a stage that writes the
 // owner's bones after the sample shows as a gap. The constructs' deaths: their copies drew a fall of their own while put

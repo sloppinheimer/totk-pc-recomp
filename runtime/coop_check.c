@@ -28,6 +28,9 @@
 // The per-frame line also carries each stand-in of another player's Link ("sl": its id, its weapon's attack byte,
 // EquipmentUser +0x660, which coop_players.c sets from its owner's state, and its weapon's place), so a blow of that
 // player missing in this game can be told apart: no attack on, or the weapon not where the enemy was (research R31 1.4).
+// A Link line ("lk") each frame gives this game's Link and each stand-in of another player's: its place, its turn and
+// three bones of its drawn pose, so check.py judges a stand-in's lag, place error, stutter and pose against its Link
+// (research enemy R77 3: before, a stand-in was judged once a second by sync_audit, on place, gear and hands only).
 // On with TOTK_COOP_DEBUG=1 (the pair scripts set it); TOTK_COOP_CHECK=0 turns it off, =1 on alone.
 //
 // TOTK_COOP_TEST_NUDGE=<t>,<s>,<m> (a test of the checker, PLAN.md step 1): from t world seconds, the first enemy copy
@@ -1085,6 +1088,37 @@ static void players_frame(uint64_t me) {
         }
     }
 }
+// The Link line: {"k":"lk","t","fr","ps","lk":[[who, x, y, z, qx, qy, qz, qw, the skeleton's bone count (0: none read),
+// then nine floats when read: bones n/4, n/2 and 3n/4 from bone 0 in the actor's root frame]]}, who "L<player id>". The
+// actor's own place and turn, what this game draws: not the place its player reports (coop_player_places), which is the
+// state the wire carried. Written every frame the record runs, an enemy near or not, so a record that has the Link
+// line has it throughout (check.py: one with none is older and is not judged on it).
+static void links_line(uint64_t me) {
+    int coop_actor_bones3(uint64_t a, float out[9], int *nb);   // coop_enemy_pose.c
+    int coop_runs_for_ms(void);   // coop_players.c
+    uint64_t acts[COOP_MAX_PLAYERS + 1];
+    int ids[COOP_MAX_PLAYERS + 1];
+    acts[0] = me, ids[0] = coop_net_id();
+    int k = 1 + coop_player_actors(acts + 1, ids + 1, COOP_MAX_PLAYERS);
+    char ln[2048];
+    int o = snprintf(ln, sizeof ln, "{\"k\":\"lk\",\"t\":%.6f,\"fr\":%u,\"ps\":%d,\"lk\":[", coop_sess_frame_pc_ns() / 1e9,
+                     coop_sess_frame_no(), coop_runs_for_ms() < 0);
+    for (int i = 0, w = 0; i < k && o < (int)sizeof ln - 400; i++) {
+        float pose[7], b[9];
+        int nb = 0;
+        en_pose_of(acts[i], pose);
+        int ok = 1;
+        for (int j = 0; j < 7; j++) ok &= isfinite(pose[j]) && fabsf(pose[j]) < 1e6f;
+        if (!ok) continue;
+        int got = coop_actor_bones3(acts[i], b, &nb);
+        o += snprintf(ln + o, sizeof ln - o, "%s[\"L%d\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,%d", w++ ? "," : "", ids[i],
+                      pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], got ? nb : 0);
+        for (int j = 0; got && j < 9; j++) o += snprintf(ln + o, sizeof ln - o, ",%.3f", b[j]);
+        o += snprintf(ln + o, sizeof ln - o, "]");
+    }
+    o += snprintf(ln + o, sizeof ln - o, "]}\n");
+    if (o < (int)sizeof ln) fq_put(ln, o);
+}
 void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the flock record, coop_enemy_flock.c)
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
@@ -1093,6 +1127,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     int nl = links_of(me, lp);
     if (coop_census_on()) census_frame(me, lp, nl);   // (the actors made near a Link: "The census", above)
     if (coop_census_on()) players_frame(me);   // (each Link's clips and commands: "The players' census", above)
+    links_line(me);   // (this Link and each stand-in, place, turn and pose: "The Link line", above)
     int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
     int fs = coop_enemy_flip_state();
     char fsx[16] = "";
