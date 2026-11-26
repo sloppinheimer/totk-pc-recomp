@@ -1233,8 +1233,15 @@ static void shot_state(Shot *h, Enid id, const char *name) {
                    (unsigned long long)id.a, id.b, h->key, nnamed);
         }
     }
-    if (ok && atomic_load(&n_sent) <= 12)
-        rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via, n);
+    // Every one under TOTK_COOP_DEBUG (the first 12 otherwise): tools/coop/shot_replay.py pairs it with its copy's line by
+    // the enemy's id, the record and the shot's number, and judges it by the enemy's place against the copy's game's
+    // Link (its audit.jsonl), both on this PC's counter, which TOTK_COOP_TEST_CLOCK's skew leaves alone.
+    if (ok && (coop_debug() || atomic_load(&n_sent) <= 12)) {
+        float p[3] = {0};
+        if (h->actor) coop_rd(h->actor + COOP_ACTOR_POS, p, 12);
+        rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u, number %u, pc %.3f, at %.2f %.2f): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via,
+               (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9, p[0], p[2], n);
+    }
 }
 // (owner, phase 0 under the enemy lock) each enemy run here: its Shooter's slots in use, stated on a change and every 5 s
 // to its copies ("A copy's pool in step"). Once in 10 frames.
@@ -1746,9 +1753,11 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                        rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
                 rec_say(1, h->kind == 2 ? "shoot" : "prepare", r);
             }
-            if (atomic_load(&n_done) + atomic_load(&n_miss) <= 12)
-                rt_log("coop: en: shot: the copy %llx %s its projectile %08x/%d as its owner's did: %s (the call answered %llx)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx,
-                       r ? "made" : "no such record here", (unsigned long long)ret);
+            // (every one under TOTK_COOP_DEBUG, the first 12 otherwise; its enemy, number and time pair it with its owner's
+            // stated line in tools/coop/shot_replay.py)
+            if (coop_debug() || atomic_load(&n_done) + atomic_load(&n_miss) <= 12)
+                rt_log("coop: en: shot: the copy %llx %s its projectile %08x/%d as its owner's did: %s (the call answered %llx; enemy %016llx, number %u, pc %.3f)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx,
+                       r ? "made" : "no such record here", (unsigned long long)ret, (unsigned long long)h->id.a, (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
             if (r && h->kind == 1 && atomic_load(&n_done) <= 12) rt_log("coop: en: shot: (held at the bone '%s')", h->bone);
             if (r && h->tries) rt_log("coop: en: shot: (the projectile was asked for first: %d frames)", h->tries);
             atomic_store(&h->state, 0);
@@ -1873,7 +1882,14 @@ int en_shs_hook(Cpu *c, uint64_t off) {
         q.id = en_tab[ei].id, q.seq = own_seq[m - en_map];   // (the last shot it made before this sleep)
         en_send_all(ENM_SHS, &q, sizeof q);
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: shot: %s puts its Shooter's shots to sleep (main+%#x, %08x, %u): told to its copies", en_tab[ei].name, q.fn, q.a1, q.a2);
+        // (every one under TOTK_COOP_DEBUG, the first 30 otherwise: tools/coop/shot_replay.py pairs it with its copy's by
+        // the enemy, the call and its arguments and the shot number before it, and judges it by the enemy's place)
+        if (atomic_fetch_add(&said, 1) < 30 || coop_debug()) {
+            float p[3] = {0};
+            coop_rd(actor + COOP_ACTOR_POS, p, 12);
+            rt_log("coop: en: shot: %s %016llx puts its Shooter's shots to sleep (main+%#x, %08x, %u; number %u, pc %.3f, at %.2f %.2f): told to its copies", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, q.fn, q.a1, q.a2,
+                   (unsigned)q.seq, coop_sess_frame_pc_ns() / 1e9, p[0], p[2]);
+        }
     }
     plat_mutex_unlock(&en_lock);
     return 0;
@@ -1949,7 +1965,9 @@ static int shs_make(Cpu *c, uint64_t actor, EnCell *m, uint16_t before_q, int be
             shs_own_over(cell - 1);
             if (before) atomic_fetch_add(&n_shs_before, 1);
             static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: shot: the copy %llx puts its Shooter's shots to sleep as its owner's did (main+%#x)%s", (unsigned long long)actor, shsq[k].fn, before ? ", before its next shot" : "");
+            if (atomic_fetch_add(&said, 1) < 30 || coop_debug())
+                rt_log("coop: en: shot: the copy %llx puts its Shooter's shots to sleep as its owner's did (main+%#x, %08x, %u; enemy %016llx, number %u, pc %.3f)%s", (unsigned long long)actor, shsq[k].fn, shsq[k].a1, shsq[k].a2,
+                       (unsigned long long)shsq[k].id.a, (unsigned)shsq[k].seq, coop_sess_frame_pc_ns() / 1e9, before ? ", before its next shot" : "");
         }
         atomic_store(&shsq[k].cell, 0);
     }
