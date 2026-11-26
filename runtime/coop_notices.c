@@ -802,6 +802,54 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
+    // TOTK_COOP_TEST_STRIKE_FLOORS=<file>: the floors Links stood still on near the place, "x y z" a line (survey.ps1
+    // writes them from tools/coop/tour_precheck.py's floors). Each put lands 0.3 m over one of them: the one at its reach
+    // from the enemy (within STRIKE_FLOOR_BAND m) and from STRIKE_FLOOR_DROP under the put's height to 0.5 m over it,
+    // nearest the put's spot; at no such floor the list's next reaches are tried, and at none the put is not made. With
+    // TOTK_COOP_TEST_STRIKE_ANY_H the put stood 2.5 m over the higher of this Link and the enemy, at whatever was there:
+    // past a ledge's edge in the air toward an enemy on it, or inside a big enemy's body at a short reach, the lead's
+    // review of 2026-11-26 (no ray is read here: the recorded floors are the ground known)
+    {
+        enum { FLOORS_N = 8192 };
+        static float (*fl)[3];
+        static int nfl = -1;
+        if (nfl < 0) {
+            nfl = 0;
+            const char *fp = cfg_get("TOTK_COOP_TEST_STRIKE_FLOORS");
+            FILE *ff = fp && *fp ? fopen(fp, "r") : NULL;
+            if (ff && (fl = calloc(FLOORS_N, sizeof *fl)))
+                while (nfl < FLOORS_N && fscanf(ff, "%f %f %f", &fl[nfl][0], &fl[nfl][1], &fl[nfl][2]) == 3) nfl++;
+            if (ff) fclose(ff);
+            if (fp) rt_log("coop: test: strike: %d recorded floors read from %s: each put lands on one", nfl, fp);
+        }
+        if (nfl > 0 && up <= 0 && !on_stand) {
+            const float BAND = 2.0f, DROP = 3.5f;
+            int best = -1;
+            float bd = 1e30f, br = (float)reach;
+            for (int tr = 0; tr < nreach + 1 && best < 0; tr++) {   // (this reach, then the list's others in turn)
+                float rr = tr == 0 ? (float)reach : (float)reaches[(ri + tr - 1) % nreach];
+                if (tr > 0 && rr == (float)reach) continue;
+                float tx = q[0] + dx * rr, tz = q[2] + dz * rr;
+                for (int k = 0; k < nfl; k++) {
+                    float hr = sqrtf((fl[k][0] - q[0]) * (fl[k][0] - q[0]) + (fl[k][2] - q[2]) * (fl[k][2] - q[2]));
+                    if (fabsf(hr - rr) > BAND || fl[k][1] < y - DROP || fl[k][1] > y + 0.5f) continue;
+                    float dt = (fl[k][0] - tx) * (fl[k][0] - tx) + (fl[k][2] - tz) * (fl[k][2] - tz);
+                    if (dt < bd) bd = dt, best = k, br = rr;
+                }
+            }
+            if (best < 0) {
+                if (said++ < 40) rt_log("coop: test: strike: no recorded floor at any reach from %s %llx within %.1f m under the put's height: no put at %.1f s",
+                                        coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, DROP, now / 1e6);
+                return;
+            }
+            float ux = fl[best][0] - q[0], uz = fl[best][2] - q[2], ul = sqrtf(ux * ux + uz * uz);
+            if (ul < 0.01f) ux = dx, uz = dz, ul = 1;
+            ux /= ul, uz /= ul;   // (facing the enemy from the floor)
+            float sm[12] = {-uz, 0, -ux, fl[best][0], 0, 1, 0, fl[best][1] + 0.3f, ux, 0, -uz, fl[best][2]};
+            memcpy(m, sm, sizeof sm);
+            reach = br;
+        }
+    }
     nput++;
     if (on_stand) {   // (on the stand, facing the enemy from there)
         float sx = stand[0] - q[0], sz = stand[2] - q[2], sl = sqrtf(sx * sx + sz * sz);

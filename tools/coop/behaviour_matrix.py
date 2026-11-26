@@ -469,6 +469,9 @@ def frames_by_id(run):
                                 hp[gi].setdefault(a['id'][1:], []).append((r['t'], a['hp']))
         except OSError:
             pass
+        for d in (fr[gi], hp[gi]):   # (in time order: near_at bisects them, and a product's first frame is the earliest)
+            for xs in d.values():
+                xs.sort()
     return fr, hp
 
 
@@ -619,6 +622,9 @@ def main():
                         mb, mr = KID_BY.search(lc), KID_RK.search(lc)
                         if mb and mr and mb.group(1) in tids:
                             kids['00000000' + mr.group(1)] = mr.group(1)
+                            mn = re.search(r'"n":"([^"]+)"', lc)   # (its name from its own create record, the sync's lines aside)
+                            if mn and not names.get('00000000' + mr.group(1)):
+                                names['00000000' + mr.group(1)] = mn.group(1)
         except OSError:
             pass
     # (a summon row, "v<N>&child[:<kind>,...]": its products, from both games' frames (frames_by_id, made and placed
@@ -892,11 +898,15 @@ def main():
             pstart = {}
             for _, w0, _, _ in wins:
                 for i, kk in kids.items():
-                    if kk.startswith('('):
-                        s0 = first_fr[i][0] if i in first_fr and w0 - 0.5 <= first_fr[i][0] <= w0 + SUMMON_S else None
-                    else:
-                        c0 = claim_t.get(i)
-                        s0 = c0 if c0 is not None and w0 - 0.5 <= c0 <= w0 + SUMMON_S else (w0 if c0 is None else None)
+                    # (a child by relation too must be of a kind the row names, and starts at its claim, or with no
+                    # claim line at its first frame, within the window: with the summon's own start it was a product of
+                    # every summon window, the lead's review of ab85b9c38)
+                    if sum_kinds and not names.get(i, '').startswith(sum_kinds):
+                        continue
+                    c0 = None if kk.startswith('(') else claim_t.get(i)
+                    s0 = c0 if c0 is not None else (first_fr[i][0] if i in first_fr else None)
+                    if s0 is not None and not w0 - 0.5 <= s0 <= w0 + SUMMON_S:
+                        s0 = None
                     if s0 is not None and any(x[0] >= s0 for g in (0, 1) for x in fr[g].get(i, [])):
                         pstart.setdefault(i, s0)
             prods = sorted(pstart)

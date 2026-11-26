@@ -464,6 +464,21 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
+        # (the tours' puts take their enemy at any height, so each lands on a floor a Link stood still on near the place,
+        # 0.3 m over it, or is not made: TOTK_COOP_TEST_STRIKE_FLOORS, coop_notices.c strike_test. Put 2.5 m over the
+        # higher of the Link and the enemy, one could land in the air past a ledge toward an enemy on it, or inside a big
+        # enemy's body, the lead's review of 2026-11-26. The floors within 80 m of the place's spots or the arena)
+        $flSet = ''
+        if ($Moves -or $bh) {
+            $flPts = @(if ($Spawn -and $spawnAt) { $spawnAt, $spawnA, $spawnB } else { $(if ($PutA) { $PutA } else { $x.a }), $(if ($PutB) { $PutB } else { $x.b }) }) | Where-Object { $_ }
+            if ($flPts) {
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $flFile = Join-Path (Join-Path $root $rel) 'floors.txt'
+                $flSay = & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'floors_near.py') ($flPts -join ';') 80 $flFile 2>&1
+                "  strike floors: $flSay"
+                if (Test-Path $flFile) { $flSet = ";TOTK_COOP_TEST_STRIKE_FLOORS=$flFile" }
+            }
+        }
         if ($Moves) {   # (-Moves: the tour, no swings; -Kill its kill)
             # (each Link put 6 then 15 m from the toured enemy every 4 s, B's 2 s after A's, searched 200 m at any height:
             # with the Links left at the place a wandering enemy left both behind, the Hinox past 40 m of both in moves-r6,
@@ -471,8 +486,8 @@ foreach ($x in $todo) {
             # 2026-11-25. A flier is never put by, coop_notices.c strike_test)
             # (a Link is put back only once it stands over 30 m from the enemy, coop_notices.c TOTK_COOP_TEST_STRIKE_FAR:
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
-            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
-            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
+            $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
+            $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30$flSet"
             $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
             $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
         }
@@ -481,7 +496,7 @@ foreach ($x in $todo) {
             # 2.5 m height rule A's Link at the Moblin camp was put 4 times, refused twice under the Moblin on its slope,
             # then never found it again, 72 m off at the median through build/beh-p4b2-unarmed-bokoblin; net's reach
             # rule judges an event only while its maker is within 60 m of the copy game's Link, the lead, 2026-11-25)
-            $bhR = 200; $bhAny = ';TOTK_COOP_TEST_STRIKE_ANY_H=1'
+            $bhR = 200; $bhAny = ";TOTK_COOP_TEST_STRIKE_ANY_H=1$flSet"
             $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachA,$bhFirst,0,$bhR$bhAny$(if ($bh[6]) { ";$($bh[6])" })"
             $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,$bhReachB,$bhFirst,0,$bhR$bhAny$(if ($bh[7]) { ";$($bh[7])" })"
             # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
