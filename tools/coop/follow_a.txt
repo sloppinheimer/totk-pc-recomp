@@ -1,0 +1,14 @@
+# Follow-mode test, game A (the leader; tools/coop/follow_check.py, docs/coop/follow-mode.md): the 100% save (third in
+# the Continue list), then from 20 s a walk with turns: forward, forward while the camera turns right, left, the camera
+# back left, backward. About 7 m forward in all, short of the island's edge (walk_far_3rd.txt: 9 s straight went off).
+480 A 4
+700 DOWN 4
+760 DOWN 4
+820 A 4
+980 A 4
+@20000 LSTICK 0 32767 2500
+@22500 LSTICK 0 32767 3000
+@22500 RSTICK 32767 0 1200
+@25500 LSTICK -32767 0 2000
+@27500 RSTICK -32767 0 1500
+@29000 LSTICK 0 -32767 2000

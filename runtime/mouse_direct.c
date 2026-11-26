@@ -576,6 +576,7 @@ static void orbit_angles(Cpu *c) {
         plat_mutex_unlock(&sample_lock);
         orbit.object = 0;
     }
+    { float coop_follow_orbit_yaw(void), fy = coop_follow_orbit_yaw(); if (fy) guest_float_store(yaw_at, wrap_degrees(guest_float(yaw_at) + fy)), guest_float_store(object + 0x120, wrap_degrees(guest_float(object + 0x120) + fy)); }   // (co-op follow mode: this camera kept at the leader's yaw, coop_follow.c)
     uint32_t bits;
     memcpy(&bits, (const void *)(uintptr_t)pitch_at, sizeof bits);
     c->v[ml->orbit_reg] = bits;   // displaced ldr s12, [sp, #0x44] (1.2.1 ldr s13, [sp, #0x3c])
