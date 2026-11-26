@@ -172,8 +172,9 @@ int coop_enemy_resume_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_RESUME"); on = e && *e == '1'; }
     return flip_which(NULL) == FLIP_RESUME ? coop_enemy_flip_state() : on;
 }
-// (the old owner's ease, TOTK_COOP_EN_HO_EASE=1, or by the flip test's turns with TOTK_COOP_EN_TEST_FLIP=hoease:
-// coop_enemy_copy.c, "The old owner's ease")
+// (the old owner's ease, on by default since 2026-11-26 (TOTK_COOP_EN_HO_EASE=0: off), or by the flip test's turns with
+// TOTK_COOP_EN_TEST_FLIP=hoease: coop_enemy_copy.c, "The old owner's ease". The lead's decision after night-moves' Lynel
+// and Sandworm: the old owner's view stepped back 1.30 and 1.48 m onto its new owner's start, the ease off)
 // (the new owner's controller given the place it is drawn at before its first calc, TOTK_COOP_EN_TAKE_PLACE=1, or by the
 // flip test's turns with TOTK_COOP_EN_TEST_FLIP=place: coop_enemy_copy.c, "The controller's place at a take-over")
 int coop_enemy_place_on(void) {
@@ -191,7 +192,7 @@ int coop_enemy_takestate_on(void) {
 }
 int coop_enemy_hoease_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HO_EASE"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HO_EASE"); on = !(e && *e == '0'); }
     return flip_which(NULL) == FLIP_HOEASE ? coop_enemy_flip_state() : on;
 }
 // TOTK_COOP_EN_POSE_MODELROOT=1: a streamed copy's model matrix is its own actor's times its owner's model against its
