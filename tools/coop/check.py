@@ -5648,6 +5648,7 @@ SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sam
 SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
 SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
+SHOT_VEL_MIN = 1.0    # m/s: a sample's body velocity this fast in both games judges the shot by its flight's direction
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
                       # degrees for 0.5 m of start lag)
@@ -6052,7 +6053,18 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
             da = [o['aim'][k] - o['p'][k] for k in range(3)] if o.get('aim') else [0.0] * 3
             db = [x['aim'][k] - x['p'][k] for k in range(3)] if x.get('aim') else [0.0] * 3
             na, nb = math.sqrt(sum(v * v for v in da)), math.sqrt(sum(v * v for v in db))
-            ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
+            # (a thrown or fired shot, its body velocity in both samples, is judged by the direction it flies: its "aim
+            # point" is its launch place, so place minus launch is the start's offset seen from a metre or two away.
+            # A Horriblin's rock (Horablin_Rock_Weapon) in build/beh-night-horablin-spear and -one-hand flew with its
+            # owner's very velocity, 0.83 m beside it all the way, and was called 26 degrees off at frame 10)
+            va, vb = o.get('vel'), x.get('vel')
+            sa = math.sqrt(sum(v * v for v in va)) if va else 0.0
+            sb = math.sqrt(sum(v * v for v in vb)) if vb else 0.0
+            if sa > SHOT_VEL_MIN and sb > SHOT_VEL_MIN:
+                da, db, na, nb = va, vb, max(sa, SHOT_AIM_MIN_M), max(sb, SHOT_AIM_MIN_M)
+                ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(va, vb)) / (sa * sb)))))
+            else:
+                ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
             off = dist(o['p'], x['p'])
             why = []
             if o['fr'] == 1 and off > SHOT_START_M:
