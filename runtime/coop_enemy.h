@@ -21,6 +21,18 @@ typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a 
 #define EN_BK_N 8         // actor-blackboard keys stated (coop_enemy_copy.c bk_keys; the Flux Construct uses seven, its four block keys and the three of every family; the Mucktorok six; the Boss Bokoblin, the Gibdo and the captain four: a ninth is dropped without a word, so raise this first, with KC_N in coop_enemy_copy.c; bkm is a byte, so past 8 it must grow too)
 #define EN_AK_N 3         // node-written animation-blackboard floats stated (coop_enemy_copy.c ak_keys) (coop_enemy_pose.c, "An owner's looks")
 #define EN_CTRL_N 4       // blend controllers of a slot
+// The reach within which a player sees an enemy (horizontal, from a Link shown in a game: its own or another player's
+// stand-in), one number for the four rules that keep an enemy whole there: its owner states it every frame
+// (coop_enemy_copy.c, the send rule), the owner's LOD is held for another player's stand-in and a copy's for this game's
+// Link (lod_hold), and a copy in the reduced body is stepped (clip_drive). It is check.py's MISS_NEAR, the reach its
+// effect, use and shot rules judge in. At 40 m, in survey's beh-b1-spear, game B's copies of the camp's three Bokoblin
+// Juniors and its Dark Bokoblin 50 to 62 m from B's Link were not held and took the reduced body on 60 of 60 calc
+// entries a second from 105858 to 105876: their foot component's clock stood (+0xa8 6.638 in every foot line), so they
+// made none of their owners' FootStep, and their drawn pose stood 1.6 to 2.6 m from their owners' (check.txt drawn-pose).
+// Over both games of beh-b1-spear and beh-b1-spear-move no copy within 45 m of its game's Link took the reduced body in
+// any second, and in B most copies past 50 m did. A held enemy costs one full calc a frame and a state a frame.
+#define EN_SEEN_M 60.f
+#define EN_SEEN_FAR_M 65.f   // (a hold, once made, is let go past this: the band keeps it from flickering at the edge, research R55)
 #define EN_ND_N 10        // active clip nodes stated (coop_enemy_copy.c, "The drawn clip nodes")
 typedef struct { uint16_t def; uint8_t slot, fl; float t, len; } EnNode;   // an active clip node: its definition's index in its ASB's node table (the same in both games), its slot, fl bit 0 looping, its own time (+4) and length (+0x14)
 

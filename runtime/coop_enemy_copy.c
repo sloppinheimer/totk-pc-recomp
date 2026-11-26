@@ -6045,7 +6045,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
 // copy-seconds; why is not known (the line now counts the calc entries and those that read the mask).
 #define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
 #define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
-#define CLIP_NEAR_M 40.f
+#define CLIP_NEAR_M EN_SEEN_M   // (coop_enemy.h: one reach for the four rules that keep an enemy whole near a player)
 // The players' places (the other players' first, then this game's Link), read once a frame per calc thread: a calc
 // thread runs many copies' calcs a frame. *nst: how many of them are another player's. The others' are their reported
 // places (coop_players.c coop_player_places), not their stand-ins' actor fields: what decides here is whether that
@@ -6320,10 +6320,10 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 // number the game passes nowhere (LOD_HOLD_N, 0x10: the game's immediates are 1 to 0xf [read], three calls pass a
 // register [guess that none is 0x10]), and let go when no stand-in is near or this game stops running it. Takes effect at
 // the manager's next update. clip_drive's owner branch stays as the fallback (it acts only when a gate still holds).
-// [guess: the 40 m, until the copy's game reports its own view of the copy; the cost: one full calc a frame per held
-// enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
+// [guess: the reach (EN_SEEN_M, 40 m before 2026-11-25), until the copy's game reports its own view of the copy; the
+// cost: one full calc a frame per held enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
 #define LOD_HOLD_N 0x10
-#define LOD_FAR_M 45.f   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
+#define LOD_FAR_M EN_SEEN_FAR_M   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
 static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
     if (!lod || want == m->lod_held) return;
@@ -8000,8 +8000,11 @@ void en_copy_phase0(Cpu *c) {
                 float dx = links[k][0] - s->s.pos[0], dy = links[k][1] - s->s.pos[1], dz = links[k][2] - s->s.pos[2], q = dx * dx + dy * dy + dz * dz;
                 if (q < near2) near2 = q;
             }
-            // every frame while a player is within 40 m, every second frame while it moved, else once a second (S 6.1)
-            int due = near2 < 40.f * 40.f || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
+            // every frame while a player is within EN_SEEN_M (40 m before 2026-11-25: past it, in survey's
+            // beh-b1-spear-move, A stated the Junior p8e74 once in 399 and 933 ms as it threw a stone 63 to 67 m from B's
+            // Link, and B's copy made none of its dig2, v_jump and v_Throw), every second frame while it moved, else once a
+            // second (S 6.1)
+            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
             if (en_kind_animal(e->kind)) {   // (an animal's own rates and budget: coop_animal.c)
                 int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2);
                 due = coop_an_due(e, frame, now, d2);
