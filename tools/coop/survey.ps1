@@ -344,18 +344,19 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
+            $pcFam = $x.f -replace '-handover$', ''   # (a -handover run is its family's place and enemies with the play settings: the pre-check knows the family's name only)
             $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
-                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($wkA) { "W=$wkA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
-            $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
-            $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
-            if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $pcFam $(if ($PutA) { "A=$PutA" }) $(if ($wkA) { "W=$wkA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+            $pcLine = @($pc | Where-Object { $_ -like "$($pcFam): *" }) | Select-Object -First 1
+            $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $pcFam *" }) | Select-Object -First 1
+            if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $pcFam $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
             if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }
             "  pre-check: $pcLine"
             # (-Spawn: the spawn tour, tools\coop\tour_precheck.py ARENAS: game A makes the family's enemy at 30 s on an open
             # floor of the family's realm, and both Links stand on the arena's recorded stands 13 to 16 m from it)
             $spawnAt = ''; $spawnA = ''; $spawnB = ''; $spawnSet = ''
             if ($Spawn) {
-                $sl = @($pc | Where-Object { $_ -like "SPAWN $($x.f) *" }) | Select-Object -First 1
+                $sl = @($pc | Where-Object { $_ -like "SPAWN $pcFam *" }) | Select-Object -First 1
                 if (-not $sl) { throw "PRECHECK: no spawn line for $($x.f): $pcLine" }
                 $sq = $sl -split ' '
                 $spawnAt = $sq[3]; $spawnA = $sq[4]; $spawnB = $sq[5]
