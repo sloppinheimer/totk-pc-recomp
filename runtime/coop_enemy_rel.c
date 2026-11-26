@@ -469,15 +469,17 @@ uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_
     }
     return 0;
 }
-// (that parent's children in that holder slot here, each with its key and its index in the slot, those keyed by their
-// place only; how many, up to max)
-int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max) {
+// (that parent's children in that holder slot here, or in any of its holder slots with kname NULL, each with its key,
+// its index in the slot and, with kn, its slot's name; those keyed by their place only; how many, up to max)
+int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max) {
     int n = 0;
-    if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
+    if (!parent || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N && n < max; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        if (!c || rel[i].derived || rel[i].parent != parent || strcmp(rel[i].kname, kname) || !rel_live(&rel[i], c)) continue;
-        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx, n++;
+        if (!c || rel[i].derived || rel[i].parent != parent || !rel[i].kname[0] || (kname && strcmp(rel[i].kname, kname)) || !rel_live(&rel[i], c)) continue;
+        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx;
+        if (kn) snprintf(kn[n], sizeof kn[n], "%s", rel[i].kname);
+        n++;
     }
     return n;
 }
