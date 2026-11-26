@@ -312,7 +312,7 @@ foreach ($x in $todo) {
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)
-        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''
+        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''; $mvShare = ''
         if ($Moves) {
             $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
             $mvTxt = Join-Path $root "$rel\moves.txt"
@@ -395,6 +395,14 @@ foreach ($x in $todo) {
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
             $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
+            # (the two tours' shared step file: a step whose game does not run the enemy waits for it, from the other
+            # game's step when it takes it, and ends with the other's tour; coop_enemy_act.c moves_share. build/moves-live2:
+            # B's tour was done before A handed it the Middle, and steps 31 to 37 ran in neither game)
+            if ($mvN -and -not $bh) {
+                $mvShareF = Join-Path (Join-Path $root $rel) 'tour-steps.txt'
+                New-Item -ItemType Directory -Force (Split-Path $mvShareF) | Out-Null; Remove-Item $mvShareF -ErrorAction SilentlyContinue
+                $mvShare = "TOTK_COOP_TEST_MOVES_SHARE=$mvShareF"
+            }
             # (-Kill: 2 s after each game's tour is done (TOTK_COOP_EN_TEST_KILL=tour+2, coop_enemy_hit.c), that game kills
             # the family's enemy it runs nearest its Link, and the run ends 25 s after the first kill, so the death and its
             # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
@@ -449,8 +457,8 @@ foreach ($x in $todo) {
             # a put every 4 s whatever the distance moved the enemy's target under its attacks, the tester, 2026-11-26)
             $mvLeashA = "TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),2000,6/15,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
             $mvLeashB = "TOTK_COOP_TEST_STRIKE=40,$($runSecs - 5),2000,15/6,$mvPfx,0,200;TOTK_COOP_TEST_STRIKE_ANY_H=1;TOTK_COOP_TEST_STRIKE_FAR=30"
-            $strA = @(@($mvSet, $killSet, $mvWait, $mvLeashA) | Where-Object { $_ }) -join ';'
-            $strB = @(@($mvSet, $killSet, $mvWait, $mvLeashB) | Where-Object { $_ }) -join ';'
+            $strA = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashA) | Where-Object { $_ }) -join ';'
+            $strB = @(@($mvSet, $killSet, $mvWait, $mvShare, $mvLeashB) | Where-Object { $_ }) -join ';'
         }
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
             # (each put searches 200 m and takes the enemy at any height, TOTK_COOP_TEST_STRIKE_ANY_H: at 60 m and the

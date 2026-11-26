@@ -222,7 +222,10 @@ $leftOut = @(
     "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
     "Octarock (Octorok): left out after four runs (the sixth survey and before) in which the two Forest Octoroks at H-5 stayed hidden; back in as the Octarock place above, whose strike puts face them"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
-    "Bosses: the temple bosses' own fights, Moragia, Ganondorf and Phantom Ganon are placed only with a Presence on a quest flag and a forbidding event (temples, the castle, the Depths' last battle); the DungeonBoss_Underground place takes one of the twelve Depths rematches, which have neither. Enemy parts (arms, heads, weak points, bullets) are not whole enemies"
+    # (the coverage list, tools\coop\survey_coverage.py and docs\coop\survey-coverage.md, 2026-11-26)
+    "CDungeon_Practice (the training Construct): placed only in the combat-training shrines; a pair reaches it only with both Links in a shrine, and the Shrine_Enter place has no run yet"
+    "Army_Manager_*: no body; each holds an enemy group's shared boss bar (Life_BossLifeGaugeSubtitle), its enemies the camps' own kinds"
+    "Bosses: the temple bosses' own fights, Moragia, the Goron chapter's MiddleBoss_Goron, Ganondorf and Phantom Ganon are placed only with a Presence on a quest flag and a forbidding event (temples, the castle, the Depths' last battle); the DungeonBoss_Underground place takes one of the twelve Depths rematches, which have neither. Enemy parts (arms, heads, weak points, bullets) are not whole enemies"
 )
 
 # The special moves forced for certain (tools\coop\survey.ps1 -Cases <names|all>; the tester's list, 2026-11-20). Each

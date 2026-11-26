@@ -4357,7 +4357,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # each game makes it only while its own Link is that near, whoever stood nearest. Neither game shows a fire
             # there: no wake, no fruit gone from the tree. One left out by this is counted by name, so a field the other
             # game should have made within 57 m still fails)
-            if n.startswith('Expand') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_FRUIT_M) and hanging_fruit_at(pl(r)):
+            # (the hanging fruit itself too, made at its own place on the tree: in build/beh-night-moriblin-one-hand-chase
+            # game B made two of the Obj_TreeChemical_B_01's FireFruit going away (state 2 and 7), asleep and gone in
+            # 0.4 s, its own Link 65.1 m off and A's 67.0 m; A's one pair took one, the other stood unpaired)
+            if (n.startswith('Expand') or n.endswith('Fruit')) and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_FRUIT_M) and hanging_fruit_at(pl(r)):
                 own_fruit[g][n] += 1
                 continue
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
@@ -4445,7 +4448,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "
                   f"(a map-placed actor may load nearer): " + ', '.join(f"{n} {c}" for n, c in sorted(own_far[g].items(), key=lambda x: -x[1])[:20]))
         if own_fruit[g]:
-            print(f"  not judged, a hanging fruit's field made in game {game_names[g]} with the other game's own Link over {CENSUS_FRUIT_M:.0f} m "
+            print(f"  not judged, a hanging fruit or its field made in game {game_names[g]} with the other game's own Link over {CENSUS_FRUIT_M:.0f} m "
                   f"off (each game makes it only within that of its own Link): " + ', '.join(f"{n} {c}" for n, c in sorted(own_fruit[g].items(), key=lambda x: -x[1])))
     if not placed_fruits():
         print("  hanging fruits' fields judged as any map-placed thing: no extracted romfs to read the placed fruits from")

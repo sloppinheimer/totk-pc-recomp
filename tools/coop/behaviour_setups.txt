@@ -94,7 +94,28 @@ Lizalfos | one-hand | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfo
 Lizalfos | one-hand-high | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfos | 130 | | | one-hand branch [18] LizalfosStepAttack=s12:18; BasicAttack=v129; JumpAttack (h up to +5)=v131; SpecialAttack01 (the tongue at h -5 to +5 within 10 m, R76 point 1 says a heavy one outside that: the h it fired at is beside it)=v148; HornAttack (17 m)=v185; weapon held=eq0 | | stand:2382.6,322.6,2623.2:2390.3,329.6,2622.2:2388.2,329.6,2622.5
 Lizalfos | one-hand-low | Enemy_Lizalfos_Middle | 0:Weapon_Sword_103 | Enemy_Lizalfos | 130 | | | one-hand branch [18] LizalfosStepAttack=s12:18; BasicAttack=v129; JumpAttack (h up to +5)=v131; SpecialAttack01 (the tongue at h -5 to +5 within 10 m, R76 point 1 says a heavy one outside that: the h it fired at is beside it)=v148; HornAttack (17 m)=v185; weapon held=eq0 | | stand:2390.3,329.6,2622.2:2382.6,322.6,2623.2:2382.6,322.6,2623.2
 Lizalfos | not set up | | | | | | | tongue (h -5 to +5, within 10 m)=-needs puts at h 0, +8, -8; horn (h -5 to +5, within 17 m)=-needs height puts; SpecialAttack01 heavy (h beyond 5, within 10 m)=-needs height puts; JumpAttack (h <= +5)=-needs height puts; unarmed BasicAttack (h <= +0.5)=-needs height puts; spear BasicAttack (h -5 to +5)=-needs height puts; pick up its own thrown weapon (the weapon throw at low life, R76 point 3)=-needs a low-life setup
-Horriblin | not set up | | | | | | | spear SpinAttack (h -1 to +1, the only height pick)=-one height put; hanging (ceiling) attacks=-needs a ceiling place
+# Horriblin (behaviours.md "Horriblin"; LandBattle brain verb 12, Horablin_LandBattle's 18 records, the weapon class
+# branches 14 to 17. The family is survey_places.ps1's Horablin: a row's first field is the family's name, and this
+# one read "Horriblin" before, matching no family. Every placed Horriblin carries a spear but 6 of 214)
+Horablin | spear | Enemy_Horablin_Middle | 0:Weapon_Spear_112 | Enemy_Horablin | 130 | | | spear branch [16] HorablinTwoHandThrustWeapon=s12:16; BasicAttack=v129; SpinAttack=v134; HornAttack=v185; weapon held=eq0
+Horablin | one-hand | Enemy_Horablin_Middle | 0:Weapon_Sword_103 | Enemy_Horablin | 130 | | | one-hand branch [14] HorablinOneHandWeapon=s12:14; BasicAttack=v129; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+Horablin | two-hand | Enemy_Horablin_Middle | 0:Weapon_Lsword_108 | Enemy_Horablin | 130 | | | two-hand branch [15] HorablinTwoHandWeapon=s12:15; BasicAttack=v129; HornAttack=v185; weapon held=eq0
+Horablin | unarmed | Enemy_Horablin_Middle | | Enemy_Horablin | 130 | | | unarmed branch [17] HorablinUnarmed=s12:17; BasicAttack=v129; HornAttack=v185; to the ceiling [3] (no Sub target, moving type 0)=s12:3?; JumpToCeiling=v16?
+Horablin | not set up | | | | | | | spear SpinAttack (h -1 to +1, the only height pick)=-one height put; hanging (ceiling) attacks (HangingBattle, HorablinCeilingBattle)=-needs a ceiling place; creep [4] (a Link climbing)=-needs a climb; throw from the ceiling (a held Low liftable)=-needs a ceiling and a barrel
+#
+# Hinox (behaviours.md "Hinox"; LandBattle brain verb 12, ForestGiant_Middle_LandBattle's 15 records). Its weapon is a
+# tree it pulls out of the ground (Hunt slot, [2]) or picks up (Sub, [3]), never placed: no tree weapon actor is read, so
+# only the punch is set up. A spawned Hinox may lie in its Sleep form first [guess: not read for a test spawn]
+Giant | unarmed | Enemy_Giant_Middle | | Enemy_Giant | 160 | | | unarmed branch [14] ForestGiant_Middle_LandBattle_Unarmed_Punch=s12:14; BasicAttack=v129; HornAttack=v185; SpecialAttack04=v250
+Giant | not set up | | | | | | | thin tree [11] ThrowWeapon=-needs a tree it pulls (Hunt) or a tree weapon (no actor read); thick tree [12] SpecialAttack02 (5.8 m), ThrowWeapon=-the same; very thin tree [13] SpecialAttack02, SpecialAttack03, RushAttack (5 m)=-the same; pull a tree [2]=-a tree the Hunt slot takes; Struggle [1] (a Zonai device between it and a Link within 8 m)=-needs a device
+#
+# Stalkoblin (behaviours.md "Stal variants": the Bokoblin's LandBattle, 22 records, the same branches as the Bokoblin
+# setups above). The _AllDay kind stands by day; most placed ones carry a bow (31 of 76) or a spear (22)
+Bokoblin_Bone | bow | Enemy_Bokoblin_Bone_Junior_AllDay | 7:Weapon_Bow_002 | Enemy_Bokoblin_Bone | 130 | | | bow branch [15] RangedAttackOnly=s12:15; RangedAttack=v138; bow held=eq3
+Bokoblin_Bone | spear | Enemy_Bokoblin_Bone_Junior_AllDay | 0:Weapon_Spear_112 | Enemy_Bokoblin_Bone | 130 | | | spear branch [19] BokoblinTwoHandThrustWeapon=s12:19; BasicAttack=v129; SpinAttack=v134; HornAttack=v185; weapon held=eq0
+Bokoblin_Bone | one-hand | Enemy_Bokoblin_Bone_Junior_AllDay | 0:Weapon_Sword_103 | Enemy_Bokoblin_Bone | 130 | | | one-hand branch [17] BokoblinOneHandWeapon=s12:17; BasicAttack (under 4.2 m)=v129; LargeAttack=v130; JumpAttack=v131; HornAttack (under 10 m)=v185; weapon held=eq0
+Bokoblin_Bone | unarmed | Enemy_Bokoblin_Bone_Junior_AllDay | | Enemy_Bokoblin_Bone | 130 | | | unarmed branch [21] BokoblinUnarmed=s12:21; BasicAttack=v129; HornAttack=v185
+Bokoblin_Bone | not set up | | | | | | | to arms (ToArms: its head or an arm knocked off, walking to it)=-needs a hit that takes a part off; breaking up (BreakingUp)=-the kill; rising (SpringOut)=-the night near-create manager
 # Lynel (verbs from build/moves-b9-Lynel_D; its own equipment from its equip params: which melee class it draws is read
 # from the equipment rows; the Zonai-gear cell adds a hover stone 5 m off, R76 point 2: whether a spawned stone is ON
 # is not read, so SpecialAttack03 is unproven until verb 150 shows)
