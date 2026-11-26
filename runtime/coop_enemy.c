@@ -1826,7 +1826,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
 // its bit cleared so) while this game's Link stood on it unbroken (read 2026-11-25 from both games' touch and own
 // lines). Each touch take is now logged with the owner's newest state (own_pass).
 // Until a state of the new epoch comes the owner's touch is not known and nothing is claimed by touch, for at most
-// OWNER_TOUCH_WAIT_NS: within 40 m an owner states an enemy every frame (coop_enemy_copy.c, the pace notes), so its
+// OWNER_TOUCH_WAIT_NS: within EN_SEEN_M an owner states an enemy every frame (coop_enemy_copy.c, the send rule), so its
 // first state comes one way of the link after its claim; an owner that states nothing for that long states no touch.
 // What stays: a Link that lands on an enemy after another game's Link still claims it if the owner's touch bit has not
 // reached this game TOUCH_CLAIM_NS after the landing, the newest state being one way of the link old (75 ms at a
