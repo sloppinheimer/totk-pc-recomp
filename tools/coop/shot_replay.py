@@ -21,13 +21,12 @@ on its copy in the other game (coop_enemy_shot.c), judged shot by shot.
 Usage: shot_replay.py <A totk.log> <B totk.log>. Prints the shot replay lines; exits 1 with a "  FAIL" line when a shot
 within reach was not made, 2 with a "  NOT JUDGED" line when no shot within reach was judged, 0 otherwise.
 """
-import json
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check import MISS_NEAR  # noqa: E402  (the checker's one distance, not a copy of it)
+from check import MISS_NEAR, audit_links, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
 
 TAIL = r'number (\d+), pc ([\d.]+)'
 SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated')
@@ -72,32 +71,6 @@ def read_log(path):
     return said, made, old, fields
 
 
-def links_of(log_path):
-    """the game's own Link by its audit's seconds (the PC's counter): [(t, x, z)]"""
-    path = os.path.join(os.path.dirname(log_path), 'audit.jsonl')
-    out = []
-    if not os.path.exists(path):
-        return out
-    with open(path, encoding='utf-8-sig', errors='replace') as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            p = (r.get('me') or {}).get('p')
-            if 't' in r and p and len(p) == 3:
-                out.append((r['t'], p[0], p[2]))
-    return out
-
-
-def nearest(rows, t, within):
-    best = None
-    for r in rows:
-        if abs(r[0] - t) <= within and (best is None or abs(r[0] - t) < abs(best[0] - t)):
-            best = r
-    return best
-
-
 def main():
     logs = {'A': sys.argv[1], 'B': sys.argv[2]}
     data = {g: read_log(p) for g, p in logs.items()}
@@ -105,7 +78,7 @@ def main():
         if d is None:
             print(f'  FAIL the shot replay: no log of game {g} ({logs[g]})')
             return 1
-    links = {g: links_of(p) for g, p in logs.items()}
+    links = {g: audit_links(os.path.dirname(p)) for g, p in logs.items()}
     fail, judged, old = False, 0, 0
     for own, cp in (('A', 'B'), ('B', 'A')):
         said, _, o, fields = data[own]
@@ -121,7 +94,7 @@ def main():
                 if kind != 'sleeps' and s['key'] in fields:
                     nf += 1
                     continue
-                k = nearest(links[cp], s['t'], 1.5)
+                k = link_near(links[cp], s['t'], 1.5)
                 if k is None:
                     unknown += 1
                 elif ((s['x'] - k[1]) ** 2 + (s['z'] - k[2]) ** 2) ** 0.5 > MISS_NEAR:
