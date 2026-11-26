@@ -10,7 +10,8 @@ around it, interpolated), so what is compared is what both windows showed then, 
 The walk is judged: game A's world seconds --from to --to (10 to 22: tools/coop/follow_a.txt walks from 10 s to 21 s),
 or with --from=-1 from A's Link's first step after B began to follow to 1 s after its last (a step: more than 0.5 m/s
 between samples). It passes when B's Link stayed within --level metres of A's (level) and the two cameras'
-yaws within --yaw degrees at every sample of it. Exit 0 pass, 1 fail, 2 nothing to judge.
+yaws within --yaw degrees, and B 1.5 m or less above or below A (not fallen through the ground), at every sample of
+it. Exit 0 pass, 1 fail, 2 nothing to judge.
 """
 import json
 import math
@@ -131,8 +132,10 @@ def main():
     if spin:
         print(f'  B\'s camera turned at most {max(spin):.0f} degrees a second (0.1 s steps), the follow\'s turns at most '
               f'{max(fol) if fol else 0:.0f} degrees a second')
-    ok = lv[-1] <= max_level and yw and yw[-1] <= max_yaw and len(yw) >= len(rows) * 0.9
-    print(f'follow_check: {"PASS" if ok else "FAIL"} (level within {max_level} m and yaw within {max_yaw} degrees at every sample)')
+    worst_up = max(abs(r[3]) for r in rows)
+    ok = lv[-1] <= max_level and yw and yw[-1] <= max_yaw and len(yw) >= len(rows) * 0.9 and worst_up <= 1.5
+    print(f'follow_check: {"PASS" if ok else "FAIL"} (level within {max_level} m, up or down within 1.5 m (most {worst_up:.2f}) '
+          f'and yaw within {max_yaw} degrees at every sample)')
     return 0 if ok else 1
 
 

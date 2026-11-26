@@ -46,6 +46,13 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
   the leader's state is old or in another map.
+- The long put (over 6 m) waits until the leader has landed (under 3 m/s up or down), puts B 0.3 m above the
+  leader's place and holds: once a second it puts again, at the leader's place then, while B stands over 2 m off or
+  3 m under it, done after 30 ticks B stood there with the world moving, given up after 10 s. A wait (a menu, a load,
+  the put's own load, a map change) pauses the hold: its clocks move on by the wait.
+- A small put is checked a tick later: B's Link must be within 0.2 m of it plus what its own speed at the put carried
+  it since (a sprint or a glide is not a miss; a Link held by a body only B has has no speed of its own). Three misses
+  in a row hold the puts off 0.25 s, doubling to 2 s. A wait drops the check and the count.
 - Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
   `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
@@ -72,7 +79,14 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-dry1 | on, the camera turned by plus the error | 0.15 / 0.31 / 0.34 m | 169 / 178 / 180 degrees: B's camera spun 20 degrees a frame | FAIL: the sign (fixed) |
 | follow-on2 | on | 0.14 / 0.31 / 0.33 m (56 corrections in the walk, none long) | 0.01 / 2.9 / 3.7 degrees | PASS |
 | follow-on4 | on, turns capped at 180 degrees a second; the walk at world 10 to 22 s | 0.13 / 0.30 / 0.34 m (40 corrections) | 0.03 / 2.9 / 3.7 degrees; the follow turned the camera at most 96 degrees a second | PASS |
+| follow-travel2 | on; A fast-travels 636 m to a recorded floor by Ukouh Shrine (`-Travel`), judged at A's world 14 to 24 s | 0.01 / 0.20 / 0.28 m; up or down at most 0.74 m; the long put stood after 0.7 s, no second put | 0.01 / 0.04 / 0.07 degrees | PASS |
 | follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
+| follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
+
+follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
+above; it fell with A's 16.6 m and landed 0.03 m from it at the same height (1565.4), and the long put counted as done
+0.8 s after it, with no second put. The judged window (A's world 14 to 24 s) was never reached, so it is no proof; follow-travel2
+(the floor that run recorded) is.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
