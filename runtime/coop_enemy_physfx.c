@@ -147,15 +147,23 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // A rider's input drives them on its owner's horse (ReinBridle, SpursWeak, Vo_Breath_ShortWeak, Vo_Angry), which the
 // copy's horse, ridden by a stand-in, never gets: build/survey-horse-mount3, B's horse ridden by B's Link made 45
 // ReinBridle, 42 SpursWeak, 34 Vo_Breath_ShortWeak and 162 FootStep after the mount, A's copy 2, 0, 0 and 0. Carried,
-// and the copy's own refused, only while a player's Link rides it (coop_mount.c coop_mount_has_rider): an enemy's AS
-// triggers and footsteps pair 98 % and more and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
+// and the copy's own refused, while a player's Link rides it (coop_mount.c coop_mount_has_rider), and for a horse at any
+// time (KIND_HORSE: a wild one, a Stal Bokoblin's, one an enemy rides): its copy makes almost none of them unridden
+// either. The move tour records of 2026-11-26 (build/night-moves): Bokoblin_Bone's two wild herd horses run by B (its
+// "herd: a wild horse tag" line; one ridden by a Bokoblin from the tour's forced HorseRide move, Move_Ridden), 87 and
+// 89 ReinBridle and 180 and 178 FootStep by B against A's copies' 0 and 0, and 1 Vo_WaitSnort; Giant_Bone_Night's wild
+// GameRomHorse12 b082939b, never ridden (Move_Normal, Wait), 29 ReinBridle and 64 FootStep while A ran it, B's copy
+// none, and 18 ReinBridle, 8 SpursWeak, 7 Vo_Breath_ShortWeak while B ran it, A's copy none of them; the copies' AS ran
+// every frame near (AS_update 60 a second, ours). [inferred: the horse's triggers follow its own horse control, its
+// gear and speed, which a copy's switched-off AI does not run.] An enemy's AS triggers and footsteps pair 98 % and more
+// and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
 #define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
 static int phx_ride_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
     return v;
 }
-static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's ridden mounts: phx_cache_tick)
+static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts: phx_cache_tick)
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
@@ -301,7 +309,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
-        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && coop_mount_has_rider(i)), memory_order_relaxed); }
+        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && (coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -405,7 +413,7 @@ int coop_physfx_emit(Cpu *c) {
         plat_mutex_unlock(&phx_lk);
         if (ride_from) {
             uint32_t q = atomic_fetch_add_explicit(&n_ride_sent, 1, memory_order_relaxed);
-            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
+            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, a horse or ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
         }
         return 1;
     }

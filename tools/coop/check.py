@@ -829,7 +829,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
                     # read "missing" for the 4 s of the load at the camp's place)
                     in_load.append((i, s))
-                elif lk and hdist(x['p'], lk) <= MISS_NEAR:
+                elif lk and hdist(x['p'], lk) <= animal_reach(x.get('n')):
                     seen[('missing', i)].append((s, f"in {'A' if a else 'B'} only, {hdist(x['p'], lk):.0f} m from {'B' if a else 'A'}'s Link"))
                 else:
                     far[i].append(s)
@@ -2946,6 +2946,10 @@ def riders_judged(args, names, fail):
 
 
 MOUNT_RIDES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider \d+ at \S+ \S+ \S+; rides ([0-9a-f]{16})')
+MOUNT_STATES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider (\d+) at')
+
+
+MOUNTS_STATED = {}   # mount id -> [name, the riders its owner stated (0 none, 1.. a player's Link, 255 an enemy)], for rides_judged
 
 
 def enemy_mounts(args):
@@ -2955,6 +2959,7 @@ def enemy_mounts(args):
     toured enemy is that enemy's own, counted, not another family's (a Stal Bokoblin's horse missing in one game, the
     lead's review of d9e8e4a71). With the mount sync off in a game ("coop: mount: on" not logged) no ride is known there"""
     on, seen = [], {}
+    MOUNTS_STATED.clear()
     for d in args[:2]:
         L = log_lines(d)
         on.append(any('coop: mount: on' in l for l in L))
@@ -2962,12 +2967,134 @@ def enemy_mounts(args):
             m = MOUNT_RIDES.search(l)
             if m and m.group(3) != '0' * 16:
                 seen.setdefault((m.group(2), m.group(3)), m.group(1))
+            m = MOUNT_STATES.search(l)
+            if m and not m.group(1).startswith('Enemy_'):
+                r = MOUNTS_STATED.setdefault(m.group(2), [m.group(1), set()])
+                r[1].add(int(m.group(3)))
     print(f'Enemies on a mount (each game\'s "coop: mount:" lines, what a copy\'s owner states it rides; the mount sync on in A: '
           f'{"yes" if on[0] else "no"}, in B: {"yes" if len(on) > 1 and on[1] else "no"}):')
     for (rid, mid), nm in sorted(seen.items()):
         print(f'  rides: {nm} {rid} on {mid}')
     if not seen:
         print('  none stated')
+    return seen
+
+
+# A ridden mount's copy plays its owner's clip, and its rider's copy rides it where its owner's does. The game seats a
+# rider's copy on its mount's copy by the mount's seat bone, so a copy that plays no clip carries its rider on a seat
+# that does not move: build/night-moves/Bokoblin_D (main 8df4c8518), four Stal horses ridden by Stal Bokoblins, their
+# copies' slot 0 empty in 75 to 99 % of their frames, the riders' copies at error p95 0.33 to 0.70 m and stutter 1.45 to
+# 21x over mounts at 0.04 to 0.13 m. Per mount (enemy_mounts' "rides:" pairs: the
+# lines a copy of an ENEMY rider logs, so a player's ride is not among them; mount_riders_judged judges those) and copy
+# game, over the ridden frames only: the frames of a second in which its owner's game has the rider within RIDE_NEAR_M
+# of the mount (a "rides:" pair is never ended, so a mount ridden only a while would else be judged on its free time).
+# There the share of its copy's frames whose slot 0 plays a command (the frame record's [8] not 00000000) against its
+# owner's own share; under RIDE_CLIP_OF of that fails. Under RIDE_CLIP_MIN frames is said and not judged; a copy
+# missing in a game is the census's to fail ("missing", above). A mount the frame record has under neither r nor p is
+# said and counted, not judged. Its own and its rider's place error p95 and stutter, by owner, as "Every frame"
+# measured them (report_motion), are listed beside it; they fail there against TARGET, not again here. A mount whose
+# copy logs its owner's statements (a horse: an insect or a bird logs them too) but that is in no "rides:" pair is listed as "not judged: no rides pair", with the
+# riders its owner stated and the frames of its owner's game in which an enemy stood within RIDE_NEAR_M of it, so a
+# rider the mount log missed shows (build/night-moves/Bokoblin_Bone_D: two Stal horses whose owners state rider 0
+# throughout, never within RIDE_NEAR_M of an enemy, and the four ridden ones rider 255).
+RIDE_CLIP_OF = 0.90
+RIDE_CLIP_MIN = 60
+RIDE_NEAR_M = 2.5
+
+
+def rides_judged(seen, SA, SB, FA, FB, names, fail):
+    paired = {mid for (_, mid) in seen}
+    unpaired = {mid: v for mid, v in MOUNTS_STATED.items() if mid not in paired and 'Horse' in v[0]}   # (an enemy rides a horse only)
+    if not seen and not unpaired:
+        return
+    print(f'Ridden mounts (the clip on the mount\'s copy over the seconds its rider sat on it in its owner\'s game: its frames '
+          f'playing a command against its owner\'s, at least {RIDE_CLIP_OF:.0%} of it; the mount\'s and the rider\'s place error '
+          f'and stutter by owner):')
+    ids = set()
+    for F in (FA, FB):
+        for r in F:
+            for x in r.get('a', []):
+                if x:
+                    ids.add(x[0])
+    pairs, skipped = [], []
+    for (rid, mid), rn in sorted(seen.items()):
+        mk = next((k for k in ('r' + mid, 'p' + mid) if k in ids), None)
+        rk = next((k for k in ('p' + rid, 'r' + rid) if k in ids), None)
+        if mk is None or rk is None:
+            skipped.append(f'{rn} {rid} on {mid}' + (' (the mount not in the frame record)' if mk is None else ' (the rider not in the frame record)'))
+            continue
+        pairs.append((mk, rk, rn))
+    lone = {next((k for k in ('r' + mid, 'p' + mid) if k in ids), 'r' + mid): mid for mid in unpaired}
+    keys = {mk for mk, _, _ in pairs} | {rk for _, rk, _ in pairs} | set(lone)
+    role = [defaultdict(dict), defaultdict(dict)]
+    for g, S in enumerate((SA, SB)):
+        for snap in S:
+            for a in snap.get('a', []):
+                if a.get('id') in keys:
+                    role[g][a['id']][int(snap['t'])] = a.get('r')
+    pos = [defaultdict(dict), defaultdict(dict)]   # game -> id -> frame time -> (place, slot 0 command)
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('a', []):
+                if x and x[0] in keys and len(x) >= 9:
+                    pos[g][x[0]][r['t']] = ((x[1], x[2], x[3]), x[8])
+    def mot(i, w):
+        m = MOTION_OF.get((i, w))
+        if not m or m.get('err_p95') is None:
+            return f'run by {"AB"[w]}: not measured'
+        st = f"{m['stutter']:.2f}x" if m.get('stutter') is not None else 'not measured'
+        return f'run by {"AB"[w]}: p95 {m["err_p95"]:.2f} m, stutter {st}'
+    for mk, rk, rn in pairs:
+        print(f'  {names.get(mk, "?")} {mk} ridden by {rn} {rk}:')
+        for g in (0, 1):
+            o = 1 - g
+            # (the seconds its owner's game ran the mount and had the rider within RIDE_NEAR_M of it)
+            ridden = set()
+            for t, (p, _) in pos[o][mk].items():
+                if role[o][mk].get(int(t)) != 'o':
+                    continue
+                rp = pos[o][rk].get(t)
+                if rp and math.dist(p, rp[0]) <= RIDE_NEAR_M:
+                    ridden.add(int(t))
+            cf = [c for t, (_, c) in pos[g][mk].items() if int(t) in ridden and role[g][mk].get(int(t)) == 'c']
+            of = [c for t, (_, c) in pos[o][mk].items() if int(t) in ridden]
+            if not cf and not ridden:
+                continue
+            if len(cf) < RIDE_CLIP_MIN or len(of) < RIDE_CLIP_MIN:
+                print(f'    copy in {"AB"[g]}: {len(cf)} copy and {len(of)} owner frames in its {len(ridden)} ridden seconds: not judged')
+                continue
+            cs = sum(c != '00000000' for c in cf) / len(cf)
+            osh = sum(c != '00000000' for c in of) / len(of)
+            bad = cs < RIDE_CLIP_OF * osh
+            print(f'    copy in {"AB"[g]}: clip playing in {cs:.0%} of {len(cf)} frames, its owner in {osh:.0%} of {len(of)}, over {len(ridden)} ridden seconds'
+                  + (' FAIL' if bad else ''))
+            if bad:
+                fail.append(f'ridden mount: {names.get(mk, "?")} {mk} (copy in {"AB"[g]}): clip playing in {cs:.0%} of its ridden frames, '
+                            f'under {RIDE_CLIP_OF:.0%} of its owner\'s {osh:.0%}')
+        print(f'    mount: {mot(mk, 0)}; {mot(mk, 1)}')
+        print(f'    rider: {mot(rk, 0)}; {mot(rk, 1)}')
+    if skipped:
+        print(f'  {len(skipped)} ride(s) not judged: ' + '; '.join(skipped))
+    if lone:
+        # (each frame of its owner's game: an enemy within RIDE_NEAR_M of it, the mount in role o there)
+        near, owned = defaultdict(int), defaultdict(int)
+        for g, F in enumerate((FA, FB)):
+            for r in F:
+                xs = [x for x in r.get('a', []) if x and len(x) >= 4]
+                ms = [x for x in xs if x[0] in lone and role[g][x[0]].get(int(r['t'])) == 'o']
+                if not ms:
+                    continue
+                en = [(x[1], x[2], x[3]) for x in xs if names.get(x[0], '').startswith('Enemy_')]
+                for x in ms:
+                    owned[x[0]] += 1
+                    near[x[0]] += any(math.dist((x[1], x[2], x[3]), e) <= RIDE_NEAR_M for e in en)
+        out = []
+        for k, mid in sorted(lone.items()):
+            nm, rs = unpaired[mid]
+            said = ', '.join('none' if v == 0 else 'an enemy' if v == 255 else f"player {v}'s Link" for v in sorted(rs))
+            out.append(f'{nm} {k} (its owner stated rider: {said}; an enemy within {RIDE_NEAR_M} m of it in {near[k]} of its owner\'s '
+                       f'{owned[k]} frames)')
+        print(f'  not judged: no rides pair ({len(out)}): ' + '; '.join(out))
 
 
 def of_actors(xs):
@@ -3989,6 +4116,97 @@ CENSUS_FRUIT_M = 57.0  # and the element field of a fruit the map hangs on a tre
                        # drops it at 60 to 73 m (build/beh-live-bow, -spear, -two-hand: the three FireFruit of the
                        # Obj_TreeChemical_B_01 at -61 129 609, B's own Link 56.7 m off made them, A's never nearer than 65.8 m)
 CENSUS_FRUIT_AT = 0.3  # a field this near a placed fruit's place is that fruit's (the tree's fields lay within 0.01 m of theirs)
+def open_romfs(root):
+    """the extracted romfs (this checkout's build\\extracted\\v143\\romfs, else the main checkout's) as
+    coop_mode_keys.RomFS, or None when neither is there"""
+    import subprocess
+    roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
+    try:
+        common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
+                                text=True, cwd=root).stdout.strip()
+        if common:
+            roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
+    except OSError:
+        pass
+    rom_dir = next((p for p in roms if os.path.isdir(p)), None)
+    if rom_dir is None:
+        return None
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (here, os.path.dirname(here)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from pathlib import Path
+    from coop_mode_keys import RomFS
+    return RomFS(Path(rom_dir))
+
+
+# An animal's reach for "missing": DisplayRadius + DeleteRadiusOffset of the kind's 1.4.3 RSDB/ActorInfo row, the
+# radius of the far unload (each actor's own lifetime function main+0x2f48a0 asks its delete once every observer is
+# beyond it, docs/coop/facts/engine.md 4.3; coop_enemy.c keep_range_of): Insect_H, _T and _P 45 + 10 = 55 m, _Q and _E
+# 50, _S 60, 50 to 110 by kind; the little birds 55, the herons 100; capped at MISS_NEAR. Beyond it of the other game's
+# Link that game deletes an animal of its own as far, and a copy made there too, so the one-game animal cannot be shown
+# there and is no miss (the Sandworm record's four LittleBird_E at 56 and 57 m). What holds that: [read] the far test
+# deletes an actor once every observer pair is out of range, pair 0 at that radius and the others at 40 m more
+# (facts/engine.md 4.3); [measured] game B deleted camp Juniors as far 2 s after its Link stood 176 m off, past their
+# 150 + 10 m (coop_enemy.c keep_range_of, build/beh-e1b-one-hand), so no observer near the Link held them to 200 m;
+# [inferred] observer 0 is the Link. Not read: the metric (the row's R+0xb0; this check is horizontal, and a horizontal
+# distance past the range is past it in 3D, by XZ and by Manhattan too, though not always by Chebyshev). The
+# CalcRadius (the DisplayRadius again for every insect kind but Insect_EP) is not used: the ActorInfo parser
+# main+0x8798c0 stores it at the row's +0x90, and the lifetime function reads it there in a second range, CalcRadius
+# plus the row's +0x98, taken for the classes with [[P+0x18]+0xbc] bit 17 (main+0x2f5290 on), which was not followed
+# further; its use as a bound of the update is not read. In the move tour
+# records of 2026-11-26 (build/night-moves, 16 places) 170 of the 171 first listings of a game's own insects (roles o
+# and l) came within the kind's CalcRadius of that game's Link (a correlation, not a read): between the CalcRadius and
+# the far range the game may not update it, which this reach still counts as missing (the Sandworm record's three
+# LittleBird_E at 47 to 51 m, 38 of the night records' insects at 45 to 55 m; horizontal, as the
+# rest of this check), and MISS_NEAR for a kind the table does not give or with no romfs to read it from (said once).
+ANIMAL_CACHE_V = '# check.py animal far range v1'
+_ANIMAL_REACH = None
+
+
+def animal_reach(name):
+    """the reach within which a one-game actor named name counts as missing: its ActorInfo DisplayRadius +
+    DeleteRadiusOffset for an Animal_ kind (read once from the extracted romfs, cached in
+    build\\animal_far_range.tsv), else MISS_NEAR"""
+    global _ANIMAL_REACH
+    if not name or not name.startswith('Animal_'):
+        return MISS_NEAR
+    if _ANIMAL_REACH is None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        cache = os.path.join(root, 'build', 'animal_far_range.tsv')
+        got = {}
+        try:
+            with open(cache, encoding='utf-8') as f:
+                lines = f.read().splitlines()
+            if lines and lines[0] == ANIMAL_CACHE_V:
+                for l in lines[1:]:
+                    n, r = l.split('\t')
+                    got[n] = float(r)
+            else:
+                lines = None
+        except OSError:
+            lines = None
+        if lines is None:
+            rom = open_romfs(root)
+            if rom is not None:
+                import byml
+                try:
+                    for row in byml.read(rom.unzs(rom.read('RSDB/ActorInfo.Product.143.rstbl.byml.zs'))):
+                        n, r, o = str(row.get('__RowId', '')), row.get('DisplayRadius'), row.get('DeleteRadiusOffset')
+                        if n.startswith('Animal_') and r is not None and o is not None and float(r) > 0 and float(o) >= 0:
+                            got[n] = float(r) + float(o)
+                except Exception:   # (a table the reader can't take: the flat reach)
+                    got = {}
+                if got:
+                    os.makedirs(os.path.dirname(cache), exist_ok=True)
+                    with open(cache, 'w', encoding='utf-8') as f:
+                        f.write(ANIMAL_CACHE_V + '\n' + ''.join('%s\t%.1f\n' % kv for kv in sorted(got.items())))
+        _ANIMAL_REACH = got
+        if not got:
+            print(f"  (the animals' far range not read: no extracted romfs or its ActorInfo; animals judged at {MISS_NEAR:.0f} m)")
+    return min(MISS_NEAR, _ANIMAL_REACH.get(name, MISS_NEAR))
+
+
 FRUIT_CACHE_V = '# check.py placed fruits v1'
 _PLACED_FRUIT = None
 
@@ -4016,27 +4234,11 @@ def placed_fruits():
     except OSError:
         lines = None
     if lines is None:
-        import subprocess
-        roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
-        try:
-            common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
-                                    text=True, cwd=root).stdout.strip()
-            if common:
-                roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
-        except OSError:
-            pass
-        rom_dir = next((p for p in roms if os.path.isdir(p)), None)
-        if rom_dir is None:
+        rom = open_romfs(root)
+        if rom is None:
             _PLACED_FRUIT = {}
             return _PLACED_FRUIT
-        here = os.path.dirname(os.path.abspath(__file__))
-        for p in (here, os.path.dirname(here)):
-            if p not in sys.path:
-                sys.path.insert(0, p)
-        from pathlib import Path
-        from coop_mode_keys import RomFS
         import byml
-        rom = RomFS(Path(rom_dir))
         for p in sorted(rom.files):
             if not p.startswith(('Banc/MainField/', 'Banc/MinusField/')) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
                 continue
@@ -5359,7 +5561,9 @@ def main():
         print('  no difference held two seconds')
     animals_line(SA, SB, kinds, names, u_held)
     for i, ss in sorted(far.items()):
-        print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
+        reach = animal_reach(names.get(i))
+        print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {reach:.0f} m of the other\'s Link'
+              + (" (its kind's far range; not counted)" if reach < MISS_NEAR else ' (not counted)'))
     if in_load:
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
               'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '
@@ -5629,7 +5833,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
-    enemy_mounts(args)
+    rides_judged(enemy_mounts(args), SA, SB, FA, FB, names, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
@@ -7249,7 +7453,11 @@ def copy_overrun(cop, own, lag):
     return out
 
 
+MOTION_OF = {}   # (id, owner game 0/1) -> report_motion's result, for rides_judged
+
+
 def report_motion(i, who, r, names, fail):
+    MOTION_OF[(i, who)] = r
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
         if r.get('paired'):

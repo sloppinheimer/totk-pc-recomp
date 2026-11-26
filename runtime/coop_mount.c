@@ -460,6 +460,12 @@ int coop_mount_has_rider(int i) {
     uint8_t r = mt[i].rider;
     return r >= 1 && r != 0xff && kind_is_mount(en_tab[i].kind);
 }
+// A horse or an animal one of this game's enemies rides, as this game's MOUNT states it (rider 0xff): coop_animal.c
+// states it at least every third frame, as the enemy sync states its rider.
+int coop_mount_enemy_rider(int i) {
+    if (i < 0 || i >= EN_N || !ride_on() || !mt_have[i]) return 0;
+    return mt[i].rider == 0xff && kind_is_mount(en_tab[i].kind);
+}
 // An entry another game runs whose last state names a rider: not taken because its owner is paused (spec 4.6: the
 // rider is in a menu, still sitting on it).
 int coop_mount_ridden(const En *e) {

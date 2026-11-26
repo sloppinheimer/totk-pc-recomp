@@ -969,8 +969,39 @@ static int claims_allowed(uint64_t now) {
     return 1;
 }
 
+// Each kind's base far range, DisplayRadius + DeleteRadiusOffset of its ActorInfo row R = [[[actor+0x370]+0x18]+200]
+// (R+0xac, R+0xa8: the far unload's base, docs/coop/facts/engine.md 4.3, keep_range_of above), noted by name as any
+// actor of it binds here (bind), for remake_pass, which has no actor to read it from. The base alone, as coop_animal.c
+// orphans: the per-actor additions of keep_range_of only widen it but for a scale under 1. 0: not seen yet.
+#define FAR_KIND_N 256
+static struct { uint32_t h; float m; } far_kind[FAR_KIND_N];
+static uint32_t far_kind_h(const char *nm) {
+    uint32_t h = 2166136261u;
+    for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h | 1;
+}
+static void far_kind_note(uint64_t a) {
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
+    float dr = -1, off = -1;
+    char nm[48];
+    if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !(dr + off >= KEEP_RANGE_MIN) ||
+        !coop_actor_name(a, nm, sizeof nm)[0])
+        return;
+    uint32_t h = far_kind_h(nm), k = h % FAR_KIND_N;
+    for (int n = 0; n < FAR_KIND_N; n++, k = (k + 1) % FAR_KIND_N) {
+        if (far_kind[k].h == h) return;
+        if (!far_kind[k].h) { far_kind[k].m = dr + off, far_kind[k].h = h; return; }
+    }
+}
+static float far_kind_m(const char *nm) {
+    uint32_t h = far_kind_h(nm), k = h % FAR_KIND_N;
+    for (int n = 0; n < FAR_KIND_N && far_kind[k].h; n++, k = (k + 1) % FAR_KIND_N)
+        if (far_kind[k].h == h) return far_kind[k].m;
+    return 0;
+}
 static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     if (e->cell >= 0 && &en_map[e->cell] != m) cell_unbind(e);
+    if (e->actor != actor) far_kind_note(actor);
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
@@ -2242,6 +2273,8 @@ static void own_pass(uint64_t now, uint32_t frame) {
 // [guess: 60 m is inside a Bokoblin's own unload radius; facts/enemies.md 13.5 leaves those radii open.] (REMAKE_M is
 // defined above take_far, which uses it too.)
 #define POOL_WAIT_NS (5 * SEC)
+#define REMAKE_BURST 3
+#define REMAKE_BURST_NS (60 * SEC)
 static void remake_pass(uint64_t now) {
     int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from);   // coop_spawn_sync.c
     int en_owner_place(const En *e, float pos[3], float quat[4]);   // coop_enemy_copy.c
@@ -2285,8 +2318,45 @@ static void remake_pass(uint64_t now) {
         if (!en_owner_place(e, pos, quat)) continue;
         float d = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[1] - lp[1]) * (pos[1] - lp[1]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
         if (d > REMAKE_M) continue;
+        // (nor beyond its kind's own far range of this Link (far_kind_m): this game's far unload deletes an actor there
+        // as soon as it is made, and the re-make asked it again 10 s later, round and round. An insect's is under
+        // REMAKE_M: Insect_H's DisplayRadius 45 + DeleteRadiusOffset 10, so 55 m; Insect_E and _Q 50 (1.4.3's
+        // RSDB/ActorInfo). A kind no actor of which has bound here yet goes by REMAKE_M as before.)
+        // (measured across the ground: the far test's metric for these rows, R+0xb0, is not read, and a horizontal test
+        // only errs toward a re-make, one a 10 s. Measured in 3D, Insect_H de388904 owned by B, 53 m from A's Link
+        // across the ground and 55.7 m in 3D, was not made again and missing in A for 12 s, build/review-lynel.)
+        float fk = far_kind_m(e->name), dh = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
+        if (fk > 0 && dh > fk) {
+            static unsigned n_far_kind;
+            if (n_far_kind++ < 20 || !(n_far_kind % 500))
+                rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: not made again, its owner's place %.1f m from this Link across the ground is beyond its kind's far range %.0f m (%u so far)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, id, dh, fk, n_far_kind);
+            e->remake_ns = now;
+            continue;
+        }
+        // (at most REMAKE_BURST re-makes of one entry within REMAKE_BURST_NS of its first, then none for REMAKE_BURST_NS: a copy this game's
+        // far unload deletes at once, as one made past its kind's far range by a metric other than the one above (the
+        // game's, R+0xb0, is not read), would else be made again every 10 s for as long as its owner stays there; the
+        // lead's review of 99865dc6e. Counted.)
+        // (the count runs from its first re-make; the third within REMAKE_BURST_NS starts a wait of REMAKE_BURST_NS from then)
+        static Enid burst_id[EN_N];
+        static uint64_t burst_t0[EN_N], burst_until[EN_N];
+        static uint8_t burst_n[EN_N];
+        static unsigned n_burst;
+        if (!enid_eq(burst_id[i], e->id)) burst_id[i] = e->id, burst_t0[i] = now, burst_n[i] = 0, burst_until[i] = 0;
+        if (burst_until[i] && now < burst_until[i]) { e->remake_ns = now; continue; }
+        if (burst_until[i] || now - burst_t0[i] > REMAKE_BURST_NS) burst_t0[i] = now, burst_n[i] = 0, burst_until[i] = 0;
+        if (burst_n[i] >= REMAKE_BURST) {
+            burst_until[i] = now + REMAKE_BURST_NS;
+            if (n_burst++ < 20 || !(n_burst % 200))
+                rt_log("coop: en: own: %s %016llx/%u made again %u times in %.0f s: not again for %llu s (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b,
+                       REMAKE_BURST, (double)(now - burst_t0[i]) / 1e9, (unsigned long long)(REMAKE_BURST_NS / SEC), n_burst);
+            e->remake_ns = now;
+            continue;
+        }
         en_rot_of_quat(quat, r);
         e->remake_ns = now;
+        burst_n[i]++;
         if (coop_spawn_remake((uint32_t)e->id.a, e->name, pos, r, id))
             rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: made again here, at its owner's place %.1f m from this Link", e->name, (unsigned long long)e->id.a, e->id.b, id, d);
     }
