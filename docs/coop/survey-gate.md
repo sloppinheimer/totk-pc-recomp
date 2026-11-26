@@ -60,7 +60,7 @@ games alone on the machine, with the drawn-pose probe on. Its summary goes under
 | lynel-charge | Lynel | RushAttack in both games |
 | horriblin-hang | Horablin | WaitRoof, Ceiling, Hanging or Roof in both |
 | talus-ore | Golem | Damage or Down in both (a strike on the ore) |
-| talus-throw | Golem | Throw_R, Throw_L or RepairArm in both; no parts finding |
+| talus-throw | Golem | Throw_R, Throw_L or RepairArm in both; no parts finding. No RepairArm for up to 83 s comes inside the test's forcing: its forced throw (TOTK_COOP_TEST_VERB 40 to 110 s, 3 s in every 9) rewrites the owner's own requests, mostly BasicAttack; the repair (in Golem.action.Drawn) came once the forcing ended, in the owner's game and on main's exe alike (build/parts-talus, parts-talus2, talus-control in the parts-hang worktree). Inside the window A's AI never repaired in three runs and B's did in two (3 repairs); why is not read |
 | likelike-swallow | Toby place | an Eat command past EatSearch, EatAttackStart and EatAttackFail, or Spit or Digest |
 | weather-change | Bokoblin | the guest pinned to the host's rain (`weather: pinned to the host's`); no weather-state mismatch |
 | molduga-bomb | Sandworm | Eat, InsideBomb, Confus or Down in both |
