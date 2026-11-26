@@ -657,6 +657,30 @@ static int xl_has_crc(uint64_t U, uint32_t crc) {
 // not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
 // The fields that update reads first: +0xb8 (0: it returns at once), +0xb9 (set each frame, a step counts only while
 // set), +0x9c and +0xa8 (its times), and the word whose nonzero makes it return, [[F+0x18]+0x228]+0x68 then +200.
+// The foot test's controller cc = [[comps+0x50]+0x20] (its +0x189 bit 2 sends the foot test away, main+0x3299a4) and
+// the contact holder [K+0x30] (K = [[cc+0x10]+8]) whose contact data the controller step main+0x240440 copies into K's
+// contact block [K+0x20], and from which its move state is chosen: it zeroes that data while the holder's +0x188 is 0
+// and copies it only when its +0x190 or +0x191 and its +0x19c bit 5 are set [read]. Said for the Moblins taken back from
+// a held copy that fell through their floor (build/floor-skips1: +0x189 0x70 standing, 0x24 on the copy, 0x30 then 0x20
+// after the take): cc's vtable as a main+ offset names its class, and whether the holder is cc itself is printed.
+// Log only.
+int en_fx_cc_dump(uint64_t actor, char *out, int n) {
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph > 0x10000 ? coop_rd_ptr(ph + 0x20) : 0;
+    uint64_t vt = cc > 0x10000 ? coop_rd_ptr(cc) : 0, cct = cc > 0x10000 ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct > 0x10000 ? coop_rd_ptr(cct + 8) : 0, h = k > 0x10000 ? coop_rd_ptr(k + 0x30) : 0;
+    uint64_t hvt = h > 0x10000 ? coop_rd_ptr(h) : 0;
+    uint8_t cb[10], hb[10];
+    uint16_t c19c = 0, h19c = 0;
+    memset(cb, 0xff, sizeof cb), memset(hb, 0xff, sizeof hb);
+    if (cc > 0x10000) coop_rd(cc + 0x188, cb, sizeof cb), coop_rd(cc + 0x19c, &c19c, 2);
+    if (h > 0x10000) coop_rd(h + 0x188, hb, sizeof hb), coop_rd(h + 0x19c, &h19c, 2);
+    unsigned long long vo = vt > MOD_MAIN_BASE && vt - MOD_MAIN_BASE < 0x4000000 ? (unsigned long long)(vt - MOD_MAIN_BASE) : 0;
+    unsigned long long ho = hvt > MOD_MAIN_BASE && hvt - MOD_MAIN_BASE < 0x4000000 ? (unsigned long long)(hvt - MOD_MAIN_BASE) : 0;
+    return snprintf(out, (size_t)n,
+                    "cc %llx vtable main+0x%llx +0x188.. %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x +0x19c %04x; K %llx, its +0x30 %llx%s vtable main+0x%llx +0x188.. %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x +0x19c %04x",
+                    (unsigned long long)cc, vo, cb[0], cb[1], cb[2], cb[3], cb[4], cb[5], cb[6], cb[7], cb[8], cb[9], c19c, (unsigned long long)k, (unsigned long long)h,
+                    h && h == cc ? " (cc itself)" : "", ho, hb[0], hb[1], hb[2], hb[3], hb[4], hb[5], hb[6], hb[7], hb[8], hb[9], h19c);
+}
 static void foot_say(uint64_t actor, int cell, const char *role) {
     static uint32_t said_at[4096];
     static _Atomic int n;
@@ -743,9 +767,11 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         snprintf(ug, sizeof ug, "effect %x/%x sound %x/%x managers +0x8c %d %d", w[0][0], w[0][1], w[1][0], w[1][1], g0, g1);
     }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; frames holding an action since the last line: effect user %u, sound user %u of %u; frames its AS slot 0 is named HornAttackSharp* %u, its effect user given that name %u, its sound user %u; effect user slots %s; sound user slots %s",
+    char cd[400];
+    en_fx_cc_dump(actor, cd, sizeof cd);
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; frames holding an action since the last line: effect user %u, sound user %u of %u; frames its AS slot 0 is named HornAttackSharp* %u, its effect user given that name %u, its sound user %u; effect user slots %s; sound user slots %s; contact: %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, hold_e[cell], hold_s[cell], hold_fr[cell], horn_n[cell], horn_e[cell], horn_s[cell], sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, hold_e[cell], hold_s[cell], hold_fr[cell], horn_n[cell], horn_e[cell], horn_s[cell], sl[0], sl[1], cd);
     hold_e[cell] = hold_s[cell] = hold_fr[cell] = horn_n[cell] = horn_e[cell] = horn_s[cell] = 0;
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
