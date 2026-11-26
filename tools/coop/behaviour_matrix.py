@@ -209,6 +209,9 @@ def judge_of(run):
 
 
 DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
+SUMMON_S = 5.0   # (a summon's product: first seen this soon after the summon verb began)
+KID_BY = re.compile(r'"by":"rel:([0-9a-f]{16})"')
+KID_RK = re.compile(r'"rk":"([0-9a-f]{8})"')
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
 
 
@@ -457,6 +460,38 @@ def main():
 
     def own_part(n):
         return any(n.startswith(f) for f in fams) and any(p in n for p in PART)
+    # (nor what the toured enemy made: its children by relation, each game's create record "by":"rel:<its id>" with
+    # the child's key "rk" (the sync's id 00000000<rk>, coop_spawn.c), and any enemy first seen within SUMMON_S of the
+    # start of one of its summons and within DISTURB_M of it. A Wizzrobe's summoned Keese disturbed both its Summon
+    # and its LargeAttack in build/beh-night-wizzrobe-summon, so a summon could never be judged, the lead, 2026-11-26)
+    kids = {}   # (child id: its key)
+    for g in 'AB':
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as fc:
+                for lc in fc:
+                    if '"by":"rel:' in lc:
+                        mb, mr = KID_BY.search(lc), KID_RK.search(lc)
+                        if mb and mr and mb.group(1) in tids:
+                            kids['00000000' + mr.group(1)] = mr.group(1)
+        except OSError:
+            pass
+    sum_rows = [r for r in rows if r['link'] == 'child' and r['key'].startswith('v')]
+    sum_t = sorted(t0 for r in sum_rows for _, _, a in owners for t0, _, v in a['verbs'] if v == int(r['key'][1:]))
+    first_pos = {}
+    for g in games:
+        for i, xs in g[4].get('pos', {}).items():
+            if xs and (i not in first_pos or xs[0][0] < first_pos[i][0]):
+                first_pos[i] = xs[0]
+    tour_all = sorted(x for g in games for i in tids for x in g[4].get('pos', {}).get(i, []))
+    for i, (ft, x, y, z) in first_pos.items():
+        if i in kids or i in tids or not tour_all or not any(st - 0.5 <= ft <= st + SUMMON_S for st in sum_t):
+            continue
+        k = min(range(len(tour_all)), key=lambda j: abs(tour_all[j][0] - ft))
+        if math.dist((x, y, z), tour_all[k][1:]) <= DISTURB_M:
+            kids[i] = '(first seen %.1f s after its summon)' % min(ft - st for st in sum_t if ft >= st - 0.5)
+    if kids:
+        print(f"  its own made enemies (left out of the place's): {', '.join(sorted(names.get(i, '?') + ' ' + i + (' key ' + k if not k.startswith('(') else ' ' + k) for i, k in kids.items()))}")
+    watched |= set(kids)
     for g in games:
         ps = g[4].get('pos', {})
         tour = sorted(x for i in tids for x in ps.get(i, []))
@@ -581,6 +616,34 @@ def main():
                 print(f"  {r['label']}: missing (not picked){why}")
             continue
         n['performed'] += 1
+        if r['link'] == 'child' and k.startswith('v'):
+            # (a summon, "v<N>&child": judged on what it made, not on the summoner's clip. Its products are the toured
+            # enemy's own made enemies first seen within SUMMON_S of a window's start; each must stand in both games'
+            # own frames ("k":"f", the actors a game has: a copy is there by its "r<id>"), or the row is a miss)
+            prods = sorted(i for i in kids if i in first_pos and any(w[1] - 0.5 <= first_pos[i][0] <= w[1] + SUMMON_S for w in wins))
+            gi, t0 = wins[0][0], wins[0][1]
+            if not prods:
+                n['nocopy'] += 1
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (no enemy of its own first seen within {SUMMON_S:.0f} s of it)")
+                continue
+            seen = [set(), set()]
+            for fg, g in enumerate('AB'):
+                try:
+                    with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as fc:
+                        for lc in fc:
+                            if lc.startswith('{"k":"f"'):
+                                seen[fg].update(i for i in prods if '"r' + i + '"' in lc)
+                except OSError:
+                    pass
+            one = [i for i in prods if not (i in seen[0] and i in seen[1])]
+            desc = lambda i: f"{names.get(i, '?')} {i}{' key ' + kids[i] if not kids[i].startswith('(') else ''}"
+            if one:
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: NO (summoned enemy in one game only: "
+                      + ', '.join(f"{desc(i)} in {'A' if i in seen[0] else 'B' if i in seen[1] else 'neither'} only" for i in one) + ')')
+            else:
+                n['copy'] += 1
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: yes (summoned {', '.join(desc(i) for i in prods)} in both games)")
+            continue
         if k == 'thrown':   # (any watched actor run here whose body went to layer 0x10; shown when its copy's did too)
             pass
         clean = [w for w in wins if not disturbed(w[1], w[2])]
