@@ -3995,7 +3995,12 @@ def open_romfs(root):
 # beyond it, docs/coop/facts/engine.md 4.3; coop_enemy.c keep_range_of): Insect_H, _T and _P 45 + 10 = 55 m, _Q and _E
 # 50, _S 60, 50 to 110 by kind; the little birds 55, the herons 100; capped at MISS_NEAR. Beyond it of the other game's
 # Link that game deletes an animal of its own as far, and a copy made there too, so the one-game animal cannot be shown
-# there and is no miss (the Sandworm record's four LittleBird_E at 56 and 57 m). The
+# there and is no miss (the Sandworm record's four LittleBird_E at 56 and 57 m). What holds that: [read] the far test
+# deletes an actor once every observer pair is out of range, pair 0 at that radius and the others at 40 m more
+# (facts/engine.md 4.3); [measured] game B deleted camp Juniors as far 2 s after its Link stood 176 m off, past their
+# 150 + 10 m (coop_enemy.c keep_range_of, build/beh-e1b-one-hand), so no observer near the Link held them to 200 m;
+# [inferred] observer 0 is the Link. Not read: the metric (the row's R+0xb0; this check is horizontal, and a horizontal
+# distance past the range is past it in 3D, by XZ and by Manhattan too, though not always by Chebyshev). The
 # CalcRadius (the DisplayRadius again for every insect kind but Insect_EP) is not used: the ActorInfo parser
 # main+0x8798c0 stores it at the row's +0x90, and the lifetime function reads it there in a second range, CalcRadius
 # plus the row's +0x98, taken for the classes with [[P+0x18]+0xbc] bit 17 (main+0x2f5290 on), which was not followed

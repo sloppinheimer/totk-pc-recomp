@@ -2273,6 +2273,8 @@ static void own_pass(uint64_t now, uint32_t frame) {
 // [guess: 60 m is inside a Bokoblin's own unload radius; facts/enemies.md 13.5 leaves those radii open.] (REMAKE_M is
 // defined above take_far, which uses it too.)
 #define POOL_WAIT_NS (5 * SEC)
+#define REMAKE_BURST 3
+#define REMAKE_BURST_NS (60 * SEC)
 static void remake_pass(uint64_t now) {
     int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from);   // coop_spawn_sync.c
     int en_owner_place(const En *e, float pos[3], float quat[4]);   // coop_enemy_copy.c
@@ -2332,8 +2334,25 @@ static void remake_pass(uint64_t now) {
             e->remake_ns = now;
             continue;
         }
+        // (at most REMAKE_BURST re-makes of one entry in REMAKE_BURST_NS, then none for REMAKE_BURST_NS: a copy this game's
+        // far unload deletes at once, as one made past its kind's far range by a metric other than the one above (the
+        // game's, R+0xb0, is not read), would else be made again every 10 s for as long as its owner stays there; the
+        // lead's review of 99865dc6e. Counted.)
+        static Enid burst_id[EN_N];
+        static uint64_t burst_t0[EN_N];
+        static uint8_t burst_n[EN_N];
+        static unsigned n_burst;
+        if (!enid_eq(burst_id[i], e->id) || now - burst_t0[i] > REMAKE_BURST_NS) burst_id[i] = e->id, burst_t0[i] = now, burst_n[i] = 0;
+        if (burst_n[i] >= REMAKE_BURST) {
+            if (n_burst++ < 20 || !(n_burst % 200))
+                rt_log("coop: en: own: %s %016llx/%u made again %u times in %llu s: not again till then (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b,
+                       REMAKE_BURST, (unsigned long long)(REMAKE_BURST_NS / SEC), n_burst);
+            e->remake_ns = now;
+            continue;
+        }
         en_rot_of_quat(quat, r);
         e->remake_ns = now;
+        burst_n[i]++;
         if (coop_spawn_remake((uint32_t)e->id.a, e->name, pos, r, id))
             rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: made again here, at its owner's place %.1f m from this Link", e->name, (unsigned long long)e->id.a, e->id.b, id, d);
     }
