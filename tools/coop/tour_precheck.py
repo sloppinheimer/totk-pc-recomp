@@ -427,6 +427,16 @@ def own(x):
     return lambda n: n in exact or any(n.startswith(p) for p in pres)
 
 
+def run_name(rom, n):
+    """The name a made actor runs under: a *_Dummy actor runs without its "_Dummy" when that actor's pack exists, as
+    the map's Enemy_Treant_Broadleaf_Dummy runs as Enemy_Treant_Broadleaf. night-moves/Treant_D's spawn tour made
+    Enemy_Treant_E_Dummy, which ran as "Enemy_Treant_E 15f5cb590 (run here)"; asked of Enemy_Treant_E_Dummy*, the tour
+    found no living one, 0 of 4 steps (the lead, 2026-11-26). The running actor's pack is also the one its moves are
+    read from: Enemy_Treant_E has 4 moves and 2 battle sequences, its Dummy's pack 4 and none."""
+    r = n[:-len('_Dummy')] if n.endswith('_Dummy') else n
+    return r if 'Pack/Actor/%s.pack.zs' % r in rom.files else n
+
+
 def tour_prefix(names):
     """The tour's prefix: what all the place's own enemies' names found there begin with (the Horablin place has a
     Junior and a Dark, the Lizalfos place several kinds), cut back to a whole word of the name."""
@@ -521,9 +531,9 @@ def main():
         spots = need_rec[f][1]
         rn = realm(spots)
         ar = ARENAS[rn]
-        nm, ns = move_count(rom, verbs, brain, n)
+        nm, ns = move_count(rom, verbs, brain, run_name(rom, n))
         if nm + ns == 0:
-            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % n
+            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % run_name(rom, n)
             continue
         bad = []
         for k in 'ab':
@@ -609,10 +619,12 @@ def main():
     for f in fams:
         if res[f].startswith('OK') and f in made:   # (the spawn tour: the made actor alone is asked; where to make it and stand)
             n, rn, ar = made[f]
-            print('PREFIX %s %s %s' % (f, n, n))
+            run = run_name(rom, n)
+            print('PREFIX %s %s %s' % (f, run, run))
             print('SPAWN %s %s %s %s %s' % (f, n, *(','.join('%.1f' % v for v in ar[k]) for k in 'sab')))
         elif res[f].startswith('OK'):
-            print('PREFIX %s %s %s' % (f, tour_prefix(found[f][2]), found[f][0]))
+            # (a place no record has: the map's *_Dummy name, run without its "_Dummy", run_name)
+            print('PREFIX %s %s %s' % (f, tour_prefix([run_name(rom, q) for q in found[f][2]]), run_name(rom, found[f][0])))
     sys.exit(1 if bad else 0)
 
 
