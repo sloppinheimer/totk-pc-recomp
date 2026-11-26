@@ -3928,12 +3928,12 @@ FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts diffe
 # a start within LOOP_GAP_S of the one before going on the same spell; a spell is shown when the copy's game started that
 # key on that enemy from LOOP_SLACK_S before the spell's first start to MATCH_S after its last (a copy may begin it a
 # little early, or carry it over from a start just before). A spell not shown is a finding.
-LOOP_KEY = re.compile(r'Loop$|Track')
+LOOP_KEY = re.compile(r'Loop\Z|Track')   # (as runtime/coop_check.c coop_check_emit_end tests a key: Loop at its end, Track anywhere)
 LOOP_GAP_S = 3.0
 LOOP_WIN_S = 5.0   # and a spell is at most this long: a loop restarting every 3 s or less is one chain for a whole fight,
                    # which one copy start passed (the lead's review of 2f46debae); each 5 s window of it needs its own
 LOOP_SLACK_S = 1.0
-LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': []}
+LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': [], 'ends_nj': None, 'q_noact': [0, 0]}   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each; the ends' NOT JUDGED; each game's ends the hook found no actor for)
 # Their ends: a record from the stop events on (runtime/coop_check.c coop_check_emit_end, the "q" lines: an XLink event
 # freed, of a held effect or a trail, "of" its system) judges a copy left on past its owner's end, or ended while its
 # owner's ran on. Judged from the ends, not by pairing each start with a stop: a start line is written at the emit's
@@ -3945,7 +3945,7 @@ LOOP_STATE = {'spells': 0, 'judged': 0, 'nj_keys': []}
 # the other's last start through T + STOP_S (frame lines without a gap over STOP_GAP_S: a game that lost the enemy from
 # its list of users loses its ends too), it ran by one owner, and no game stood.
 STOP_S = 2.0
-STOP_GAP_S = 1.0   # (the run's spells and those judged, and each key with spells and none judged: main says NOT JUDGED for each)
+STOP_GAP_S = 1.0
 
 
 def fx_count_ok(a, b):
@@ -5194,6 +5194,7 @@ def main():
     REACH['copy'].clear()
     REACH['owner'] = owner
     REACH['subj'] = record_subject(args)
+    LOOP_STATE['q_noact'] = [max([s.get('q_noact', 0) for s in S] or [0]) for S in (SA, SB)]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
@@ -5303,9 +5304,11 @@ def main():
             print(f'  {f_}')
         return 1
     loop_nj = LOOP_STATE['spells'] and not LOOP_STATE['judged']
-    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys'] or reach_nj:
+    if not moved or empty or floor_short or sm_unj or loop_nj or LOOP_STATE['nj_keys'] or reach_nj or LOOP_STATE['ends_nj']:
         for r_ in reach_nj:
             print(f"NOT JUDGED: {r_}")
+        if LOOP_STATE['ends_nj']:
+            print(f"NOT JUDGED: {LOOP_STATE['ends_nj']}")
         if loop_nj:
             print(f"NOT JUDGED: {LOOP_STATE['spells']} spells of held effects and trails, none with its copy recorded near a Link through it.")
         for k_ in LOOP_STATE['nj_keys']:
@@ -5735,12 +5738,22 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     print(f'Survey counts: deaths seen in both games: {fmt(deaths)}')
 
 
-def loop_ends(E, owner_at, shown, stood, names, fail):
+def loop_ends(E, owner_at, shown, stood, names, fail, subj_spells=0):
     """held effects' and trails' ends (the "q" lines) in the two games, each game's end against the other game's: the
-    copy's still on STOP_S after its owner's ended, or ended STOP_S while its owner's ran on (STOP_S above)"""
-    if not all(any(e['w'] == 'q' for e in E[g]) for g in (0, 1)):
-        if any(any(e['w'] == 'q' for e in E[g]) for g in (0, 1)):
-            print('  their ends: not judged (one game only recorded them)')
+    copy's still on STOP_S after its owner's ended, or ended STOP_S while its owner's ran on (STOP_S above). Never
+    silent (the lead's review of 28f8c9f19): a record without them says so; one with them where spells of the record's
+    subject were judged (subj_spells) but none of its ends was is NOT JUDGED (LOOP_STATE['ends_nj'], exit 2)."""
+    LOOP_STATE['ends_nj'] = None
+    has_q = [any(e['w'] == 'q' for e in E[g]) for g in (0, 1)]
+    noact = LOOP_STATE['q_noact']
+    noact_s = f"; ends the hook found no listed actor for: A {noact[0]}, B {noact[1]}" if any(noact) else ''
+    if not any(has_q):
+        print('  loop ends: not recorded (no q lines: an older build or the record off)')
+        return
+    if not all(has_q):
+        print(f"  loop ends: not judged (only game {'AB'[has_q.index(True)]} recorded them){noact_s}")
+        if subj_spells:
+            LOOP_STATE['ends_nj'] = f"loop ends: only game {'AB'[has_q.index(True)]} recorded them, so none of the subject's was judged ({subj_spells} of its spells were)"
         return
     lines = [defaultdict(list), defaultdict(list)]   # (actor, system, key) -> [(t, 0 an end or 1 a start)]
     for g in (0, 1):
@@ -5812,12 +5825,15 @@ def loop_ends(E, owner_at, shown, stood, names, fail):
                     r[3 * side + 1] += 1
                     if r[3 * side + 2] is None:
                         r[3 * side + 2] = t
-    if not res and not any(nj):
-        return
-    print(f"  their ends (the \"q\" lines), each against the other game's within {STOP_S:g} s: the owners' {sum(r[0] for r in res.values())} judged, "
+    subj_n = sum(r[0] + r[3] for (i, ow, k), r in res.items() if is_subject(names.get(i)))
+    if subj_spells and not subj_n:
+        LOOP_STATE['ends_nj'] = (f"loop ends: none of the subject's judged, though {subj_spells} of its spells were "
+                                 f"({sum(r[0] + r[3] for r in res.values())} of other enemies' judged, {sum(nj)} not judged, the rest restarts or without an owner)")
+    print(f"  loop ends (the \"q\" lines), each against the other game's within {STOP_S:g} s: the owners' {sum(r[0] for r in res.values())} judged, "
           f"{sum(r[1] for r in res.values())} with the copy still on after; the copies' {sum(r[3] for r in res.values())} judged, "
           f"{sum(r[4] for r in res.values())} while the owner's ran on"
-          + (f"; not judged: {nj[0]} of the owners' and {nj[1]} of the copies' (a game did not list the enemy near a Link through it, its owner changed, or a game stood)" if any(nj) else ''))
+          + (f"; not judged: {nj[0]} of the owners' and {nj[1]} of the copies' (a game did not list the enemy near a Link through it, its owner changed, or a game stood)" if any(nj) else '')
+          + ('' if res or any(nj) else '; every end a restart or without an owner') + noact_s)
     for (i, ow, k), (n0, b0, t0, n1, b1, t1) in sorted(res.items(), key=lambda x: (-x[1][1] - x[1][4], x[0])):
         if b0:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its copy's {k} still on {STOP_S:g} s after its owner's ended, {b0} of {n0} ends judged (the first at {t0:.2f})")
@@ -6166,7 +6182,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         LOOP_STATE['nj_keys'].append(f"{k} of {names.get(i, '?')} {i} (run by {'AB'[ow]}), {nj} spells, none judged (the copy's game did not show that enemy near a Link through the spell, or a game stood)")
                     if u:
                         fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its owner's {k} not shown on the copy in {u} of {n} spells judged (the first from {t0:.2f})")
-                loop_ends(E, owner_at, shown, stood, names, fail)
+                loop_ends(E, owner_at, shown, stood, names, fail, sum(x[3] for x in loops if is_subject(names.get(x[0]))))
             for (i, ow), ks in sorted(never.items()):
                 fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): {what[1]} its owner made and the copy's game never did: {', '.join(sorted(ks)[:8])}")
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():

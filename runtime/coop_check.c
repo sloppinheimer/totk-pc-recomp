@@ -520,6 +520,7 @@ void coop_check_emit_made(Cpu *c) {
 // the key's string is [[ev+0x30]] as coop_check_emit_made reads it. check.py's held-effects rule judges a copy left on
 // past its owner's end, or ended while its owner's still runs. Not written: the free of an event its emit failed to
 // set up (the emit's own call, returning to main+0x340e70), which never played.
+static _Atomic uint32_t q_noact;   // (ends of a held effect whose user the table has no actor for: the second's "q_noact")
 void coop_check_emit_end(Cpu *c) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000) return;
     uint64_t lr = c->x[30];
@@ -537,7 +538,7 @@ void coop_check_emit_end(Cpu *c) {
     uint64_t a = user_actor(user, 1);
     if (!a) a = user_actor(user, 2), what = 2;
     char id[24];
-    if (!a || !any_ident(a, id, sizeof id)) return;
+    if (!a || !any_ident(a, id, sizeof id)) { atomic_fetch_add_explicit(&q_noact, 1, memory_order_relaxed); return; }
     Ev *e = ev_take();
     if (!e) return;
     e->kind = 'q', e->cls = 0, e->shot = 0;
@@ -1570,7 +1571,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     }
     atomic_store_explicit(&users_n[ub], un, memory_order_relaxed);
     atomic_store_explicit(&users_cur, ub, memory_order_release);
-    if (snap) fprintf(f, "],\"over\":%d,\"arms_full\":%u,\"wild_full\":%u}\n", over, atomic_load(&arms_full), atomic_load(&wild_full));   // (actors the hooks' tables left out)
+    if (snap) fprintf(f, "],\"over\":%d,\"arms_full\":%u,\"wild_full\":%u,\"q_noact\":%u}\n", over, atomic_load(&arms_full), atomic_load(&wild_full), atomic_load(&q_noact));   // (actors the hooks' tables left out)
     if (snap) fflush(f);
 }
 
