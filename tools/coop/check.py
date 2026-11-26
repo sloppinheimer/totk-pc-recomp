@@ -815,6 +815,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 # 57810 and its actor gone at 57812.4, when A ran again. A world that stands keeps its actors)
                 if x.get('r') == 'o' and (x.get('ds') or 0) & 1 and any(t0 <= s <= t1 for t0, t1 in stood[1 - other]):
                     dying_kept.append((i, s))
+                elif any(t0 <= s <= t1 for t0, t1 in stood[other]):
+                    # (an actor its owner's game woke or made while the other's world stood, in a menu: that game has no
+                    # copy of it until it runs again, as its own actor is a cell only from its first calc awake. Survey's
+                    # beh-t2b-arm-bomb-far: game A in its menu from about 120083.5 to 85.1 while its owner's Talus threw
+                    # both right arms; A's copies of them bound at 85.23. Its stands pad a second either side, so a miss
+                    # that lasts past the stand is still one)
+                    in_stand.append((i, s))
                 elif s in loads[other]:
                     # (in a load the game lets its copies go and its Link reads where it was before the load: in the
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
@@ -2597,14 +2604,27 @@ HELD_RUN_S = 2      # seconds running without, a FAIL
 HELD_MIN_S = 10     # the share is judged only over this many seconds or more: a rock held 1 or 2 s, sampled once a second at the copy's lag, cannot give one
 
 
-def held_judged(SA, SB, fail):
+def held_judged(SA, SB, fail, stood=None):
     """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
     ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
     and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
     when the copy's flag is its owner's and every projectile its owner holds (state 1) is held in the copy's game by the
     same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
-    matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field."""
+    matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field.
+    A projectile's hidden mask in "pj" is its model's raw +0x9d byte, while a projectile is hidden by its mask or by its
+    drawn bit: the owner's AI hides it by the bit alone (OneShotModelSetVisible), its copy by the mask (coop_enemy_copy.c
+    "The AI's hide"), and a copy's own node at its replayed prepare clears the bit too. So where both games have the
+    projectile's own row that second (by name, within HELD_M of the place "pj" gives), the two are compared by whether
+    each is drawn, as the drawn rows judge it: its "hide" (coop_check.c snap_actor: the raw mask, with bit 0 for its
+    owner's AI hide) 0 and its drawn bit "vis" 1. Without both rows, by the mask, the owner's with its AI's hide when its
+    row is there. A Talus's held arms, not drawn in either game, read unmatched in 14 of 15 s before (build/beh-t2b-arm-
+    bomb-far in the step2-refusals worktree: the owner's mask 00 with its drawn bit off, the copy's 01).
+    A second in which either game's world stood (stood: stood_of per game) is not judged, as the frame judges leave a
+    copy out then: a copy in a game that sits in its menu shows nothing of its owner's newer states (that record's
+    second 84, game A in its menu while its owner's Talus threw both right arms)."""
+    stands = [iv for g in (stood or ()) for iv in g]
     snap = [defaultdict(dict), defaultdict(dict)]
+    rows_at = [defaultdict(list), defaultdict(list)]   # (game, second) -> (name, place, hide) of every actor row
     name = {}
     for g, S in enumerate((SA, SB)):
         for r in S:
@@ -2612,16 +2632,38 @@ def held_judged(SA, SB, fail):
                 if 'id' in e:
                     snap[g][e['id']][int(r['t'])] = e
                     name[e['id']] = e.get('n', '?')
+                    if 'hide' in e and 'vis' in e and 'p' in e:
+                        rows_at[g][int(r['t'])].append((e.get('n'), e['p'], e['hide'], e['vis']))
+
+    def own_row(g, sec, p):
+        """(hide, vis) of held projectile p's own row in game g that second (above), or None"""
+        best = None
+        for n, pl, h, v in rows_at[g].get(sec, ()):
+            if n == p[0]:
+                d = math.dist(pl[:3], p[2:5])
+                if d <= HELD_M and (best is None or d < best[0]):
+                    best = (d, h, v)
+        return best[1:] if best else None
+
+    def same_hide(og, sec, p, q):
+        """whether the copy's held q is hidden as its owner's p is (above)"""
+        ro, rc = own_row(og, sec, p), own_row(1 - og, sec, q)
+        if ro and rc:
+            return (ro[0] == 0 and ro[1] == 1) == (rc[0] == 0 and rc[1] == 1)
+        return q[5] == (p[5] | (ro[0] & 1) if ro else p[5])
     rows = []
     for i in sorted(set(snap[0]) & set(snap[1])):
-        n_me = bad_me = n_pj = bad_pj = off_pj = 0
+        n_me = bad_me = n_pj = bad_pj = off_pj = n_st = 0
         run = longest = prun = plong = 0
         ex = []
         for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
             a, b = snap[0][i][sec], snap[1][i][sec]
-            if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
-            elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
+            if a.get('r') == 'o' and b.get('r') == 'c': o, c, og = a, b, 0
+            elif b.get('r') == 'o' and a.get('r') == 'c': o, c, og = b, a, 1
             else: continue
+            if any(a0 <= sec + 1 and a1 >= sec for a0, a1 in stands):
+                n_st += 1
+                continue
             bad = off = False
             if 'me' in o and 'me' in c:
                 n_me += 1
@@ -2631,7 +2673,7 @@ def held_judged(SA, SB, fail):
             if held:
                 n_pj += 1
                 for p in held:
-                    same = [q for q in c.get('pj', []) if q[0] == p[0] and q[1] == 1 and q[5] == p[5]]
+                    same = [q for q in c.get('pj', []) if q[0] == p[0] and q[1] == 1 and same_hide(og, sec, p, q)]
                     if not same:
                         bad_pj += 1; bad = True
                         if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
@@ -2651,7 +2693,9 @@ def held_judged(SA, SB, fail):
             continue
         nm = f'{name.get(i, "?")} {i}'
         rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing or differently hidden {bad_pj} of {n_pj} s'
-                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s')
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s'
+                    + (f'; {n_st} s not judged (a game stood)' if n_st else '')
+                    + ('' if not n_pj else f'; held share not judged (under {HELD_MIN_S} s held)' if n_pj < HELD_MIN_S else f'; held share {100 * (1 - bad_pj / n_pj):.0f} %'))
         for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
             if nn >= HELD_MIN_S and 1 - nb / nn < HELD_SHARE:
                 fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
@@ -5226,7 +5270,7 @@ def main():
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
-    held_judged(SA, SB, fail)
+    held_judged(SA, SB, fail, stood)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
