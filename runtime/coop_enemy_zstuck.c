@@ -39,6 +39,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cfg.h"
@@ -144,7 +145,7 @@ static PlatMutex zs_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_said, n_rel, n_gone, n_taken, n_made, n_fail, n_att, n_relh, n_del, n_adopt, n_adopt_fail, n_bad;
 
 // ---- The owner: its slots stated ----
-static struct { uint64_t actor; uint32_t gen, life; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[4096];
+static struct { uint64_t actor; uint32_t gen, life, dw; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[4096];
 static uint32_t zo_lives;
 static void zs_send(const MZStuck *q, int n) {
     if (!n) return;
@@ -169,6 +170,28 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     if (zo[cell].actor != actor || zo[cell].gen != en_tab[ei].gen) memset(&zo[cell], 0, sizeof zo[cell]), zo[cell].actor = actor, zo[cell].gen = en_tab[ei].gen, zo[cell].life = ++zo_lives;
     int32_t n = 0;
     if (node && (!coop_rd(node + ZN_N, &n, 4) || n < 0 || n > ZS_SLOTS)) n = 0;
+    // (the Gibdo's death word, D = comps+0x1c8, D+0x20: bit 0 valid, bits 1-3 the phase, bits 4-8 the cause, facts/enemies.md
+    // 9.2; the update's release by state is cause 16 LifeDepleted at phase 7. Each change while it dies is logged with
+    // every slot: linked or not, its item alive or not, and where: whether the owner drops its items there or keeps them)
+    uint32_t dw = 0;
+    { uint64_t D = coop_rd_ptr(en_comps(actor) + 0x1c8); if (D) coop_rd(D + 0x20, &dw, 4); }
+    char dline[400] = "", rname[ZS_SLOTS][40];
+    float rpos[ZS_SLOTS][3];
+    memset(rname, 0, sizeof rname), memset(rpos, 0, sizeof rpos);
+    if (dw != zo[cell].dw && (dw & 1) && (dw & 0xe)) {
+        int o = snprintf(dline, sizeof dline, "death word %x (phase %u, cause %u), node %s, count %d:", dw, (dw >> 1) & 7, (dw >> 4) & 0x1f, node ? "found" : "not found", n);
+        for (int k = 0; k < ZS_SLOTS && o > 0 && o < (int)sizeof dline; k++) {
+            uint64_t L = node ? node + ZN_L + 0x18ull * k : 0, li = L ? zs_link_actor(L) : 0, it = zo[cell].k[k].item, ref = zo[cell].k[k].ref;
+            uint32_t rid = 0;
+            int lives = it && ref && coop_rd(ref + 0x48, &rid, 4) && rid == zo[cell].k[k].rid && coop_rd_ptr(ref + 0x40) == it && alive_st(it);
+            float ip[3] = {0};
+            if (lives) coop_rd(it + COOP_ACTOR_POS, ip, 12);
+            o += snprintf(dline + o, sizeof dline - o, " slot %d %s, its stated item %s", k, li ? "linked" : "not linked", !it ? "none" : lives ? "alive" : "gone");
+            if (lives && o < (int)sizeof dline) o += snprintf(dline + o, sizeof dline - o, " at %.2f %.2f %.2f", ip[0], ip[1], ip[2]);
+            if (o < (int)sizeof dline) o += snprintf(dline + o, sizeof dline - o, ";");
+        }
+    }
+    zo[cell].dw = dw;
     for (int k = 0; k < ZS_SLOTS; k++) {
         uint8_t done = 0;
         uint64_t L = node ? node + ZN_L + 0x18ull * k : 0, item = k < n && L && coop_rd(node + ZN_DONE + k, &done, 1) && done ? zs_link_actor(L) : 0;
@@ -195,16 +218,26 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
         MZStuck *w = &q[nq++];
         memset(w, 0, sizeof *w);
         w->id = en_tab[ei].id, w->seq = ++zo[cell].k[k].seq, w->life = zo[cell].life, w->slot = (uint8_t)k, w->st = lives ? ZS_REL : ZS_GONE, w->n = (uint8_t)n;
+        if (lives) coop_actor_name(it, rname[nq - 1], sizeof rname[0]), coop_rd(it + COOP_ACTOR_POS, rpos[nq - 1], 12);   // (for its line only: not sent)
         zo[cell].k[k].st = w->st;
         atomic_fetch_add(lives ? &n_rel : &n_gone, 1);
     }
     plat_mutex_unlock(&zs_lk);
     zs_send(q, nq);
+    if (dline[0]) rt_log("coop: en: zstuck: %s %llx (run here) dying: %s", en_tab[ei].name, (unsigned long long)actor, dline);
     for (int i = 0; i < nq; i++) {
-        static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 40 && (q[i].st != ZS_ATT || q[i].seq == 1))
-            rt_log("coop: en: zstuck: %s %llx (run here) slot %u of %u %s%s%s (bone %s)", en_tab[ei].name, (unsigned long long)actor, q[i].slot, q[i].n,
-                   q[i].st == ZS_ATT ? "holds " : q[i].st == ZS_REL ? "let go of its item" : "item gone", q[i].name, q[i].st == ZS_ATT ? ", told to its copies" : "", q[i].bone[0] ? q[i].bone : "-");
+        // (the hold lines and the let-go / gone lines capped apart: the holds used the one cap up before any death,
+        // build/zstuck-proof Zombie and Zombie_D)
+        static _Atomic int said, said_end;
+        if (q[i].st == ZS_ATT) {
+            if (q[i].seq == 1 && atomic_fetch_add(&said, 1) < 40)
+                rt_log("coop: en: zstuck: %s %llx (run here) slot %u of %u holds %s, told to its copies (bone %s)", en_tab[ei].name, (unsigned long long)actor, q[i].slot, q[i].n, q[i].name, q[i].bone[0] ? q[i].bone : "-");
+        } else if (atomic_fetch_add(&said_end, 1) < 200) {
+            if (q[i].st == ZS_REL)
+                rt_log("coop: en: zstuck: %s %llx (run here) slot %u of %u let go of its item %s, now at %.2f %.2f %.2f (death word %x)", en_tab[ei].name, (unsigned long long)actor,
+                       q[i].slot, q[i].n, rname[i], rpos[i][0], rpos[i][1], rpos[i][2], dw);
+            else rt_log("coop: en: zstuck: %s %llx (run here) slot %u of %u: its item gone (death word %x)", en_tab[ei].name, (unsigned long long)actor, q[i].slot, q[i].n, dw);
+        }
     }
 }
 
