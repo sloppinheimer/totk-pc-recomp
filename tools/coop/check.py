@@ -5696,6 +5696,29 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 if len(p) >= 2 and p[0].isdigit():
                     verb_name.setdefault(p[0], p[1])
     print("The move tour, step by step (each performed step's animations, armed attack, effects and voices, its owner's against its copy's game):")
+    # (an attack step's pictures, in both games at its start + 0.3 s and + 0.8 s, ZL held: coop_enemy_act.c "A tour
+    # step's pictures in both games". Each game logs each picture it asks for, "coop: test: shot: step N of player P,
+    # +0.3 s: <path>, ..."; a step's own are the lines of its owner's player id, which its owner's game logs as its own)
+    pics = [defaultdict(list), defaultdict(list)]   # (game -> (step, owner's player id) -> [(plus, file name)])
+    pid = [None, None]
+    for gg in (0, 1):
+        for l in lines[gg]:
+            m = re.search(r'coop: test: shot: step (\d+) of player (\d+) \(\S+ [0-9a-f]+, .*?\) at t ', l)
+            if m and pid[gg] is None:
+                pid[gg] = int(m.group(2))   # (said where this game starts a step's pictures: its own id)
+            m = re.search(r'coop: test: shot: step (\d+) of player (\d+), \+0\.(\d) s: (\S+), asked ([\d.]+) ms after its time, ZL (held|not held)', l)
+            if m:
+                pics[gg][(int(m.group(1)), int(m.group(2)))].append((m.group(3), os.path.basename(m.group(4)), m.group(6)))
+
+    def pic_note(g, n):
+        if pid[g] is None:
+            return ''
+        o = 1 - g
+        own, cop = pics[g].get((n, pid[g]), []), pics[o].get((n, pid[g]), [])
+        if not own and not cop:
+            return ''
+        say = lambda L, gm: (', '.join(f"{f}{'' if z == 'held' else ' (ZL not held)'}" for _, f, z in sorted(L)) or 'none') + f" in {gm}"
+        return f"; pictures: {say(own, 'AB'[g])}; {say(cop, 'AB'[o])}" + ('' if len(own) == 2 and len(cop) == 2 else ' (a pair not complete)')
     shown_n = miss_n = unj = visible_n = vis_none = end_cut = 0
     vis_steps, shown_steps, missed_steps = set(), set(), set()
     TOUR_VIS['ran'] = True
@@ -5782,12 +5805,12 @@ def steps_judged(args, EA, EB, ser, names, fail):
             if what_missing:
                 miss_n += 1
                 missed_steps.add(s['n'])
-                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {'; '.join(what_missing)} (its owner: {seen})")
+                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {'; '.join(what_missing)} (its owner: {seen})" + pic_note(g, s['n']))
                 fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} did not show {'; '.join(what_missing)}")
             else:
                 shown_n += 1
                 shown_steps.add(s['n'])
-                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({seen})" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({seen})" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else '') + pic_note(g, s['n']))
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}"
           + (f" ({end_cut} of them as the copy's record ended under {TOUR_LAG_S:g} s after a part of it)" if end_cut else ''))
     print(f"Survey counts: tour visible: {len(vis_steps)} moves visible on the owner, {len(shown_steps - missed_steps)} shown on the copy in every game that ran them;"

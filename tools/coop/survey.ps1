@@ -376,7 +376,8 @@ foreach ($x in $todo) {
                 if (-not $bh -or -not $bh[2]) { throw "SETUP: no runnable setup '$Setup' for $($x.f) in tools\coop\behaviour_setups.txt" }
                 $bhFirst = @($bh[4] -split ',')[0]
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
-                $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|')"
+                # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
+                $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"
                 $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave)
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
