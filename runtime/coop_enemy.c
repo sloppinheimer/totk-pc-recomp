@@ -189,22 +189,28 @@ uint64_t en_hash_of(uint64_t a) {
 //   - plus P+0x10 when it is above 0 (NaN 0; a negative one is left out, which only widens the range), plus 50 m
 //     when P+0x9c bit 15 (70 for one placement hash), and at least 160 m when [P+0x18]+0xbe bit 0 and actor+0x66b
 //     bit 4;
-//   - not modelled, so -1: the placement hashes of its table (-2000, 100, 120 or 220 m), P+0x9c bit 4 (-250) and
-//     P+0x14 bit 18 (a value of the world's).
+//   - two terms of the world's, read live from V = [[[main+0x395e008]]] (the object whose vtable +0x78 and observer
+//     slots V+0x10.., mask V+0xa0, the test reads; three loads, main+0x265968..0x265974): -250 m when P+0x9c bit 4 and
+//     the byte V+0xd1 is not 0 (main+0x265ccc..0x265cf0: with V+0xd1 at 0, bit 4 adds nothing), and -1500 m
+//     (DAT_7102d01544, bytes 00 80 bb c4) when P+0x14 bit 18 and [V+0xa8]+0xed30 bit 20 (main+0x265cf8, the decompile's
+//     plVar24[0x15]). Either makes the range 0 or less: the game then deletes the actor as far at any distance, and the
+//     range is not read (a take changes nothing there);
+//   - not modelled, so -1: the placement hashes of its table (-2000, 100, 120 or 220 m).
 // Observer 0 is measured at that range, the others at 40 m more; [inferred: observer 0 is the one at this game's
 // Link, as B's Link at 176 m was beyond the Juniors' 160 and they were deleted]. [inferred: the enemy classes keep this
 // test as their virtual +0x2b0; main+0x265928 is its default, called by main+0x2f48a0 and main+0x9550f0 when the slot
 // holds it.] Under KEEP_RANGE_MIN m is taken as a read gone wrong (no enemy's radius is that small), -1. Each name's
 // range, or why it is not read, is logged once (keep_range_say).
 #define KEEP_RANGE_MIN 10.f
-static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14) {
+#define FAR_WORLD_SLOT 0x395e008   // [[[main+]]] = V (keep_range_of; the actor manager slot, one load further)
+static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14, uint64_t V) {
     static uint32_t said[128];   // (each name once, with its parts or why it is not read: the proof of the read per kind)
     static _Atomic uint32_t n_said;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     uint32_t h = 2166136261u, n = atomic_load(&n_said);
     for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-    h |= 1;
+    h = (h | 3) ^ (why ? 2 : 0);   // (once per name read and once not read: a world term that comes and goes shows both)
     for (uint32_t k = 0; k < n && k < 128; k++) if (said[k] == h) return;
     if (n >= 128) return;
     said[n] = h, atomic_store(&n_said, n + 1);
@@ -213,6 +219,18 @@ static void keep_range_say(uint64_t a, float r, const char *why, float dr, float
     else
         rt_log("coop: en: own: %s keep range %.1f m (DisplayRadius %.1f + DeleteRadiusOffset %.1f, scale type %u, scale %.2f %.2f %.2f, P+0x10 %.1f; actor+0x440 %08x, P+0x9c %04x, P+0x14 %08x)",
                nm, r, dr, off, ast, sc[0], sc[1], sc[2], p10, f440, p9c, p14);
+    {   // (V's own words once: its +0xd1, and its observer 0 against this game's Link, the proof that V is the test's)
+        static int v_said;
+        uint64_t link = coop_player_actor();
+        uint8_t d1 = 0;
+        uint32_t mask = 0;
+        float o0[3] = {0}, lp[3] = {0};
+        if (!v_said && V && link && coop_rd(V + 0xd1, &d1, 1) && coop_rd(V + 0xa0, &mask, 4) && coop_rd(V + 0x10, o0, 12) && coop_rd(link + COOP_ACTOR_POS, lp, 12)) {
+            v_said = 1;
+            rt_log("coop: en: own: the far test's world V %llx: +0xd1 %u, observer mask %08x, observer 0 at %.1f %.1f %.1f, this game's Link at %.1f %.1f %.1f",
+                   (unsigned long long)V, d1, mask, o0[0], o0[1], o0[2], lp[0], lp[1], lp[2]);
+        }
+    }
 }
 static float keep_range_of(uint64_t a) {
     uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
@@ -220,7 +238,9 @@ static float keep_range_of(uint64_t a) {
     uint16_t p9c = 0;
     uint8_t f5ad = 0, f66b = 0, ibe = 0, dba = 0;
     float dr = -1, off = -1, sc[3] = {1, 1, 1}, p10 = 0, r = -1;
-    uint64_t hash = 0, d8 = 0;
+    uint64_t hash = 0, d8 = 0, V = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + FAR_WORLD_SLOT))), W = 0;
+    uint8_t vd1 = 0;
+    uint32_t wfl = 0;
     const char *why = NULL;
     static const uint64_t odd[] = { 0xbdc498f0b697e4fdull, 0x91d23958400ff1b9ull, 0xb3b35910830a7a39ull, 0xd96d392bfe06391full, 0xe13465e8025641b1ull,
                                     0xeed3f3ccb08202abull, 0x084605cd93612695ull, 0x297d1f5578fa3632ull, 0x39d722343a4a5761ull, 0x38948616355060a4ull,
@@ -236,8 +256,10 @@ static float keep_range_of(uint64_t a) {
     else if ((f440 >> 29 & 1) && !(f440 >> 26 & 1) && !(f5ad >> 2 & 1)) why = "it is kept near (actor+0x440 bit 29)";
     else if ((d8 = coop_rd_ptr(P + 0xd8)) && coop_rd(d8 + 0xba, &dba, 1) && (dba & 1)) why = "it is kept near ([P+0xd8]+0xba bit 0)";
     else if (!(dr >= 0) || !(off >= 0)) why = "DisplayRadius or DeleteRadiusOffset below 0 or NaN (never far)";
-    else if (p9c >> 4 & 1) why = "P+0x9c bit 4 (the world's -250 m, not modelled)";
-    else if (p14 >> 18 & 1) why = "P+0x14 bit 18 (a value of the world's, not modelled)";
+    else if ((p9c >> 4 & 1) && (!V || !coop_rd(V + 0xd1, &vd1, 1))) why = "P+0x9c bit 4 and the world V not read";
+    else if ((p9c >> 4 & 1) && vd1) why = "P+0x9c bit 4 with V+0xd1 set (the world's -250 m: deleted as far at any distance)";
+    else if ((p14 >> 18 & 1) && (!V || !coop_rd(V + 0xa8, &W, 8) || (W && !coop_rd(W + 0xed30, &wfl, 4)))) why = "P+0x14 bit 18 and the world V not read";
+    else if ((p14 >> 18 & 1) && W && (wfl >> 20 & 1)) why = "P+0x14 bit 18 with [V+0xa8]+0xed30 bit 20 (the world's -1500 m: deleted as far at any distance)";
     else {
         for (size_t k = 0; k < sizeof odd / sizeof *odd; k++) if (hash == odd[k]) why = "its placement is in the far test's own table (not modelled)";
     }
@@ -262,7 +284,7 @@ static float keep_range_of(uint64_t a) {
         if ((ibe & 1) && (f66b >> 4 & 1) && r < 160) r = 160;
         if (!isfinite(r) || r < KEEP_RANGE_MIN) why = "below the floor of 10 m (a read gone wrong)";
     }
-    keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14);
+    keep_range_say(a, r, why, dr, off, ast, sc, p10, f440, p9c, p14, V);
     return why ? -1 : r;
 }
 static int take_range_on(void) {
@@ -451,14 +473,15 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
-        for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
+        for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
+        m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_ntc = m->ntc_done = 0;
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
@@ -897,6 +920,12 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
         EnCell *gm = &en_map[e->cell];
         gm->give_on = owner != me && was == me;
         if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
+        gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: coop_enemy_copy.c slots_apply)
+        // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
+        // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: coop_enemy_copy.c
+        // "The AI's hide")
+        if (owner == me && was && was != me) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
+        atomic_store(&gm->ai_vis_app, 0);
     }
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
@@ -1656,7 +1685,7 @@ static void handover(En *e, uint64_t now) {
     }
     // Nor while it is not drawn: a Wizzrobe handed over in its unseen flight stayed in it for good in the game that
     // took it (its graphs there started from nothing in the middle of the warp; a play session, 2026-11-16).
-    if (e->cur.hide) return;
+    if (e->cur.hide & 3) return;   // (bit 2, its AI asked it drawn, is no hide: coop_enemy_copy.c "The AI's hide")
     // Nor while it is lifted, carried or thrown (its Liftable state above 0): its lift is this game's lifter's, and its
     // copies follow it by this game's states (ENM_LIFT gave it here for that).
     if (lift_state_of(e->actor) > 0) return;
@@ -1826,7 +1855,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
 // its bit cleared so) while this game's Link stood on it unbroken (read 2026-11-25 from both games' touch and own
 // lines). Each touch take is now logged with the owner's newest state (own_pass).
 // Until a state of the new epoch comes the owner's touch is not known and nothing is claimed by touch, for at most
-// OWNER_TOUCH_WAIT_NS: within 40 m an owner states an enemy every frame (coop_enemy_copy.c, the pace notes), so its
+// OWNER_TOUCH_WAIT_NS: within EN_SEEN_M an owner states an enemy every frame (coop_enemy_copy.c, the send rule), so its
 // first state comes one way of the link after its claim; an owner that states nothing for that long states no touch.
 // What stays: a Link that lands on an enemy after another game's Link still claims it if the owner's touch bit has not
 // reached this game TOUCH_CLAIM_NS after the landing, the newest state being one way of the link old (75 ms at a
@@ -2401,7 +2430,7 @@ static void take_msg(const CoopCtrMsg *m) {
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
-                         e->cur.hide ? "it is not drawn" :
+                         e->cur.hide & 3 ? "it is not drawn" :
                          coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" :
                          en_touched_here(e) ? "this game's Link stands on or climbs it" : NULL;
         if (no) {

@@ -179,7 +179,54 @@ static void netsim_flush(NetSim *m, Sock s, const struct addrinfo *res) {
         m->said_ns = now, m->sent = m->lost = m->full = 0, m->n_max = 0, m->late_sum = 0;
     }
 }
+// The send and receive rates for the audit (coop_net_rate_audit, logs/audit.jsonl's "net"): bytes and datagrams, each
+// way, by kind (a CTR packet by its CtrHdr type, byte 4 of its payload: an enemy sync message's ENM number). Bytes are
+// the UDP payload as the game hands it to the socket (or to the test link, whatever it then loses or delays); each
+// datagram costs 28 bytes more of IPv4 and UDP headers on the wire. Counted always (relaxed adds on the net thread),
+// written only while the audit writes.
+#define NR_KEYS 512
+static _Atomic uint64_t nr_b[2][NR_KEYS], nr_n[2][NR_KEYS];   // [0 sent, 1 received][the kind, or 256 + the CTR type]
+static void nr_count(int dir, const uint8_t *p, int len) {
+    if (len < HEADER) return;
+    int k = p[5] == CTR && len > HEADER + 4 ? 256 + p[HEADER + 4] : p[5];
+    atomic_fetch_add_explicit(&nr_b[dir][k], (uint64_t)len, memory_order_relaxed);
+    atomic_fetch_add_explicit(&nr_n[dir][k], 1, memory_order_relaxed);
+}
+// ,"net":{"dt":s,"tx":[bytes,datagrams],"rx":[...],"txk":[["kind",datagrams,bytes],...],"rxk":[...]}: since the last
+// call (the audit's line before; dt 0 on the first, which counts from the start), the six largest kinds by bytes each way
+void coop_net_rate_audit(FILE *f) {
+    static uint64_t prev_b[2][NR_KEYS], prev_n[2][NR_KEYS], prev_ns;
+    static const char *kn[12] = {"0", "hello", "welcome", "state", "leave", "bye", "world", "hit", "pose", "objs", "epose", "ctr"};
+    uint64_t now = plat_now_ns();
+    fprintf(f, ",\"net\":{\"dt\":%.3f", prev_ns ? (now - prev_ns) / 1e9 : 0.0);
+    prev_ns = now;
+    for (int dir = 0; dir < 2; dir++) {
+        uint64_t db[NR_KEYS], dn[NR_KEYS], tb = 0, tn = 0;
+        for (int k = 0; k < NR_KEYS; k++) {
+            uint64_t b = atomic_load_explicit(&nr_b[dir][k], memory_order_relaxed), n = atomic_load_explicit(&nr_n[dir][k], memory_order_relaxed);
+            db[k] = b - prev_b[dir][k], dn[k] = n - prev_n[dir][k], prev_b[dir][k] = b, prev_n[dir][k] = n;
+            tb += db[k], tn += dn[k];
+        }
+        fprintf(f, ",\"%s\":[%llu,%llu],\"%sk\":[", dir ? "rx" : "tx", (unsigned long long)tb, (unsigned long long)tn, dir ? "rx" : "tx");
+        for (int m = 0; m < 6; m++) {
+            int best = -1;
+            for (int k = 0; k < NR_KEYS; k++)
+                if (db[k] && (best < 0 || db[k] > db[best])) best = k;
+            if (best < 0) break;
+            char nm[16];
+            if (best >= 256) snprintf(nm, sizeof nm, "ctr%d", best - 256);
+            else if (best < 12) snprintf(nm, sizeof nm, "%s", kn[best]);
+            else snprintf(nm, sizeof nm, "k%d", best);
+            fprintf(f, "%s[\"%s\",%llu,%llu]", m ? "," : "", nm, (unsigned long long)dn[best], (unsigned long long)db[best]);
+            db[best] = 0;
+        }
+        fputc(']', f);
+    }
+    fputc('}', f);
+}
+
 static void net_send(NetSim *m, Sock s, const uint8_t *p, int len, const struct addrinfo *res) {
+    nr_count(0, p, len);
     if (!m->on) { sendto(s, (const char *)p, len, 0, res->ai_addr, (int)res->ai_addrlen); return; }
     if (m->loss_pct > 0 && netsim_rnd(m) % 100000u < (uint32_t)(m->loss_pct * 1000)) { m->lost++; return; }
     if (m->n >= NETSIM_N || len > NETSIM_MAX || len < 0) { m->full++; return; }
@@ -348,6 +395,7 @@ static void net_thread(void *arg) {
             plat_mutex_unlock(&lock);
         }
         if (n < HEADER || memcmp(buf, "TKCO", 4) || buf[4] != VERSION) continue;
+        nr_count(1, buf, n);
         heard_ns = plat_now_ns();
         int kind = buf[5], id = buf[6];
         if (kind == WELCOME) {

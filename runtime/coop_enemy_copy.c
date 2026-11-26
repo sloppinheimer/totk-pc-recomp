@@ -1569,8 +1569,15 @@ int coop_enemy_mat_shown(const EnCell *m) {
 // run, PLAN.md "The survey's forced moves"). A copy, running no node, never has it asked: a Chuchu hidden in the ground
 // for its spring-out stood drawn in the other game. The owner keeps the last request (the node's tick, main+0x1920,
 // sees the node in x0; its actor [[[node+8]+8]+0x1f8]) and states it as bit 1 of EnState.hide; the copy ORs it into
-// the model controller's "not drawn" byte it already writes from bit 0 (show_hide). The bare drawn bit is not written on a copy: 14 of the game's functions write it
-// too (LOD, draw), and it would be fought [read: R62]. TOTK_COOP_EN_AI_HIDE=0 turns it off.
+// the model controller's "not drawn" byte it already writes from bit 0 (show_hide). The bare drawn bit is not followed on a copy: 14 of the game's functions write it
+// too (LOD, draw), and it would be fought [read: R62]. A show is stated too, as bit 2, and a copy sets its drawn bit
+// once at each new one, as the node itself does: a Talus arm is prepared hidden in both games (the copy's own game
+// cleared its bit at its prepare: "own mask 00 bit 1", then "bit 0", in build/moves-talus1 B), its owner's flight
+// asks it drawn, and the copy's arm stood undrawn for 49 s while its owner's lay drawn (survey's Talus run on
+// 612e2a2bf). The copy's own node running clears what was applied, and its owner's request is applied again at the
+// next state. At a take-over the new owner's request is its old owner's (coop_enemy.c, the change of owner), not the
+// one its own AI made when it last ran it (that game stated "hidden" for a thrown arm its old owner had shown).
+// TOTK_COOP_EN_AI_HIDE=0 turns it off.
 static int ai_hide_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_AI_HIDE"); on = !(e && *e == '0'); }
@@ -1581,6 +1588,14 @@ static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the r
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     uint8_t v = 0;
     uint64_t in = coop_rd_ptr(node + 0x20);   // (a pointer to the IsVisible input's value: R64 1.1)
+    if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {   // (the copy's own node: its owner's request is applied again after it)
+        uint8_t app = atomic_exchange(&m->ai_vis_app, 0);
+        static _Atomic int said_c;
+        char cn[48];
+        if (in && coop_rd(in, &v, 1) && atomic_fetch_add(&said_c, 1) < 40)
+            rt_log("coop: en: ai hide: the copy %s %llx's own node asks it %s (its owner's request %02x, applied again at its next state)", coop_actor_name(a, cn, sizeof cn), (unsigned long long)a, v & 1 ? "drawn" : "hidden", app);
+        return;
+    }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !in || !coop_rd(in, &v, 1)) return;
     uint8_t want = (uint8_t)(0x80 | (v & 1)), was = atomic_exchange(&m->ai_vis, want);
     static _Atomic int said;
@@ -2011,6 +2026,7 @@ static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     }
 }
 static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x80; }
+static uint8_t ai_shown(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x81; }
 int coop_enemy_ai_hidden(EnCell *m) { return ai_hidden(m); }   // (coop_check.c: what the owner's model shows)
 
 // ---- The Aerocuda's hit bodies (research enemy/gaps R62, R64 2) ----------------------------------------------------------
@@ -5673,6 +5689,10 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0xc, &sp, 4) ||
             !coop_rd(nd + 0x14, &len, 4) || !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
         float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
+        if (isnan(jump) && (nf & 2) && len > 0 && fabsf(d) >= len) {   // (a looping node whose clock lapped, by its phase: a whole
+            d = fmodf(d, len);                      // lap's d moved +8 and +0x20 a lap though +4 came back where it was; within
+            if (d > len / 2) d -= len; else if (d < -len / 2) d += len;   // a lap, as before: the lead's review)
+        }
         if (isnan(jump) && d < 3.f) continue;   // (already with its clock, or ahead: left alone)
         float nt = t + d;
         if ((nf & 2) && len > 0) nt = node_wrap(nt, len, 1);   // (a looping node wraps by whole lengths, as the step does: R53 1; the shift was dropped whole before)
@@ -5737,10 +5757,48 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
 // clip in a frame, against its AS_update count there)
 enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
+// A play's nodes in a copy whose own AS stood (moves-r2 Golem_Fort_D and Golem_D, the step2-refusals worktree's
+// build/moves-r2). A play's clip nodes are made at the slot's next AS update, and the 3 frames of node_due put them at
+// the clock then. A copy whose own game stands (a menu: A's scripted pause, 105 frames with G+0xd8 unmoved) makes no
+// update, while slots_apply goes on writing its clock to its owner's; its node was made at the first update after, at
+// its start, the window long gone, and drew its clip that far behind its clock for the rest of the command. The Fort
+// Talus's copy in A played RepairArm_R at 89384.0 in such a stand: from the resume at 89385.68 its node stood 50.0
+// units behind (the motion line: 61 paired, none within half a unit), its body's bones 2.3 to 3.0 m off its owner's
+// and its attached left arm 2.4 to 3.6 m, until RepairArm_L began at 89388.4; B's copy, after B's stand, 10 units
+// behind through Run. In Golem_D the play was the game's own, A's AI's as owner just before its stand made it a copy
+// (Turn at clock 0.0 from 88988.0): no node_due at all, and its node stood 11.5 units behind for 26 s of Turn. So the
+// window is also counted in AS updates (NODE_UPDATES after the count at the play), and opened at a copy's first update
+// after a gap of AS_GAP_FRAMES or more with none that its own game's world stood through, whoever played what its
+// slots hold. Its follow runs only once the
+// count has moved past the mark: before that the slot holds only the nodes it had (the old command's, which a follow
+// would drag to the new clock for the whole stand), and the gap is measured only against a count this copy period read.
+// A looping node whose clock lapped is moved by its phase against the clock, not by whole laps (nodes_shift). A non-looping node the clock
+// has passed the length of in the stand is not moved: it plays from its start until its owner's next command.
+#define NODE_UPDATES 3
+#define AS_GAP_FRAMES 6
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
+    uint64_t d8w = 0;
+    int have_d8 = g && coop_rd(g + 0xd8, &d8w, 8);
+    uint32_t d8 = (uint32_t)d8w;
+    if (have_d8 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {
+        // (a gap only against a count read in this copy period, slots_apply having run on the cell the frame before:
+        // its first call after a stretch as owner, or after none at all, only takes the count, which may be in a stand)
+        // (and only a gap this game's world stood through, AS_GAP_FRAMES of its frames or more with coop_sess_run_no
+        // unmoved: a copy calc'd each frame whose AS update the game skips for long, its world running, reopened the
+        // window at every update and dragged a fading node of a slot not stated to the new clock; the lead's review)
+        uint32_t run = coop_sess_run_no();
+        if (!m->sa_frame || frame - m->sa_frame > 1) m->as_d8 = d8, m->as_frame = frame, m->as_run = run;
+        else if (d8 != m->as_d8) {
+            uint32_t gap = frame - m->as_frame, ran = run - m->as_run;
+            if (gap >= AS_GAP_FRAMES && (ran >= gap ? 0 : gap - ran) >= AS_GAP_FRAMES)   // (the first update after a stand: the nodes it made)
+                for (int k = 0; k < EN_SLOT_N; k++) m->node_d8[k] = d8 - 1, m->node_d8_on |= (uint8_t)(1u << k);
+            m->as_d8 = d8, m->as_frame = frame, m->as_run = run;
+        }
+        m->sa_frame = frame;
+    }
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
@@ -5897,7 +5955,13 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         int stated = 0;
         for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == i;
         int have_nd = nodes_on() && stated && i < 8 && (m->nd_ok >> i & 1);
-        if ((int32_t)(m->node_due[i] - frame) > 0 && !played && !have_nd) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
+        int due_u = 0;   // (the window in AS updates: a play's or a gap's, from the update after its mark)
+        if (have_d8 && (m->node_d8_on >> i & 1)) {
+            uint32_t u = d8 - m->node_d8[i];
+            if (u >= NODE_UPDATES) m->node_d8_on &= (uint8_t)~(1u << i);
+            else due_u = u >= 1;
+        }
+        if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played && !have_nd) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         float ne = 0;
         int np = stated && !hold ? nodes_meet(m, g, i, wantc, rate, 0, &ne) : 0;
@@ -5924,7 +5988,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (!played) atomic_fetch_add_explicit(&m->n_hard, 1, memory_order_relaxed);
             // (its clip nodes with it: at once for a jump of the clip in hand, and for 3 frames after a play, whose
             // nodes the next update makes; back as well as on: nodes_shift)
-            if (played) m->node_due[i] = frame + 3;
+            if (played) {
+                m->node_due[i] = frame + 3;
+                if (have_d8) m->node_d8[i] = d8, m->node_d8_on |= (uint8_t)(1u << i);   // (and from the update it makes, however late)
+            }
             else if (have_nd && np) { float x; nodes_meet(m, g, i, wantc, rate, 1, &x); }   // (its paired nodes at their owner's times)
             else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
         } else if (e < -0.5f && rate > 0) {
@@ -6045,7 +6112,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
 // copy-seconds; why is not known (the line now counts the calc entries and those that read the mask).
 #define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
 #define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
-#define CLIP_NEAR_M 40.f
+#define CLIP_NEAR_M EN_SEEN_M   // (coop_enemy.h: one reach for the four rules that keep an enemy whole near a player)
 // The players' places (the other players' first, then this game's Link), read once a frame per calc thread: a calc
 // thread runs many copies' calcs a frame. *nst: how many of them are another player's. The others' are their reported
 // places (coop_players.c coop_player_places), not their stand-ins' actor fields: what decides here is whether that
@@ -6320,10 +6387,10 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 // number the game passes nowhere (LOD_HOLD_N, 0x10: the game's immediates are 1 to 0xf [read], three calls pass a
 // register [guess that none is 0x10]), and let go when no stand-in is near or this game stops running it. Takes effect at
 // the manager's next update. clip_drive's owner branch stays as the fallback (it acts only when a gate still holds).
-// [guess: the 40 m, until the copy's game reports its own view of the copy; the cost: one full calc a frame per held
-// enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
+// [guess: the reach (EN_SEEN_M, 40 m before 2026-11-25), until the copy's game reports its own view of the copy; the
+// cost: one full calc a frame per held enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
 #define LOD_HOLD_N 0x10
-#define LOD_FAR_M 45.f   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
+#define LOD_FAR_M EN_SEEN_FAR_M   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
 static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
     if (!lod || want == m->lod_held) return;
@@ -6804,10 +6871,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy((void *)(uintptr_t)(gmc + 0x9d), &zero, 1);
                 __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 0x200u, __ATOMIC_SEQ_CST);
             }
-            if (ai_hide_on() && (m->show_hide & 2)) {   // (its AI had hidden it: it stays hidden as its AI's own node left it, by bit 23, until its AI shows it)
-                ST32(actor + 0x444, LD32(actor + 0x444) | 0x800000u);
-                atomic_store(&m->ai_vis, 0x80);
-            }
+            // (its AI had hidden it: it stays hidden as its AI's own node left it, by bit 23, until its AI shows it; or shown.
+            // The bit was set here until this, drawing a hidden one; its request is taken at the change of owner, coop_enemy.c)
+            if (ai_hidden(m)) ST32(actor + 0x444, LD32(actor + 0x444) & ~0x800000u);
+            else if (ai_shown(m)) ST32(actor + 0x444, LD32(actor + 0x444) | 0x800000u);
         }
         m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
@@ -7773,7 +7840,7 @@ void en_copy_phase0(Cpu *c) {
                 if (gmc) coop_rd(gmc + 0x9d, &hm, 1);
                 coop_rd(e->actor + 0x444, &fl, 4);
                 uint8_t vb = (uint8_t)(fl >> 23 & 1);
-                hm = (uint8_t)((hm & 1) | ai_hidden(m) << 1);   // (bit 1: its AI asked it hidden, "The AI's hide")
+                hm = (uint8_t)((hm & 1) | ai_hidden(m) << 1 | ai_shown(m) << 2);   // (bit 1: its AI asked it hidden, bit 2 drawn: "The AI's hide")
                 if (hm != s->hide || vb != s->vis) { e->send_burst = 3; rt_log("coop: en: hide: %s %016llx (run here) mask %02x -> %02x, bit %u -> %u, slot 0 plays %08x", e->name, (unsigned long long)e->id.a, s->hide, hm, s->vis, vb, s->nslot ? s->sl[0].cmd : 0); }
                 s->hide = hm, s->vis = vb;
                 {   // (its AI's no-hit and perception: "No-hit and perception")
@@ -8000,8 +8067,11 @@ void en_copy_phase0(Cpu *c) {
                 float dx = links[k][0] - s->s.pos[0], dy = links[k][1] - s->s.pos[1], dz = links[k][2] - s->s.pos[2], q = dx * dx + dy * dy + dz * dz;
                 if (q < near2) near2 = q;
             }
-            // every frame while a player is within 40 m, every second frame while it moved, else once a second (S 6.1)
-            int due = near2 < 40.f * 40.f || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
+            // every frame while a player is within EN_SEEN_M (40 m before 2026-11-25: past it, in survey's
+            // beh-b1-spear-move, A stated the Junior p8e74 once in 399 and 933 ms as it threw a stone 63 to 67 m from B's
+            // Link, and B's copy made none of its dig2, v_jump and v_Throw), every second frame while it moved, else once a
+            // second (S 6.1)
+            int due = near2 < EN_SEEN_M * EN_SEEN_M || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
             if (en_kind_animal(e->kind)) {   // (an animal's own rates and budget: coop_animal.c)
                 int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2);
                 due = coop_an_due(e, frame, now, d2);
@@ -8251,6 +8321,16 @@ void en_copy_phase0(Cpu *c) {
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
         e->hp = sl->hp;
         gmc_log(e->actor, "copy");
+        if (ai_hide_on()) {   // (its owner's AI's last request, once on its drawn bit as the node would: "The AI's hide"; a hide is the mask's)
+            uint8_t req = sl->hide & 2 ? 0x80 : sl->hide & 4 ? 0x81 : 0;
+            if (req && atomic_exchange(&m->ai_vis_app, req) != req && (req & 1)) {
+                uint32_t fl = 0;
+                coop_rd(e->actor + 0x444, &fl, 4);
+                __atomic_fetch_or((uint32_t *)(uintptr_t)(e->actor + 0x444), 0x800000u, __ATOMIC_SEQ_CST);
+                static int said_s;
+                if (said_s++ < 60) rt_log("coop: en: ai hide: the copy %s %016llx drawn as its owner's AI asked (its drawn bit was %u)", e->name, (unsigned long long)e->id.a, fl >> 23 & 1);
+            }
+        }
         if (coop_debug()) {   // (record) the copy's own hidden mask and bit against its owner's
             uint64_t gmc = coop_rd_ptr(en_comps(e->actor) + 0x280);
             uint8_t hm = 0;
