@@ -4776,9 +4776,14 @@ USE_MAKER_M = 40.0   # or, with the same maker, this distance (a beam that wakes
 USE_MIN = 2          # unpaired with no maker known (or only the nearest enemy) this many times is a finding; one is with its maker known
 
 
-def uses_judged(args, fail, game_names=('A', 'B')):
+def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
-    a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise"""
+    a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise. Two
+    wakes within one stand of either game (stood_of, padded a second either side), widened by USE_PAIR_S, pair however
+    far apart in time: a game whose world stands wakes nothing until it runs again, so its copy's wake comes at the
+    stand's end, seconds after its owner's (survey's beh-live-bow Bokoblin: game B in its scripted pause from about
+    137753.3 to 57.3, the copy's replayed prepare at 54.74 asked its arrow awake, and it woke at 56.44, 1.7 s after its
+    owner's in A). A wake with no match even so stays a finding"""
     W = []
     for d in args[:2]:
         w, live = [], {}
@@ -4840,19 +4845,26 @@ def uses_judged(args, fail, game_names=('A', 'B')):
     used = [set(), set()]
     pairs = []
     by = {}
+    spans = sorted((t0 - USE_PAIR_S, t1 + USE_PAIR_S) for gs in (stood or ()) for t0, t1 in gs)
+    n_st = 0
+
+    def near_in_time(t, u):   # (within USE_PAIR_S, or both within one stand of either game: above)
+        return abs(t - u) <= USE_PAIR_S or any(t0 <= t <= t1 and t0 <= u <= t1 for t0, t1 in spans)
+
     for g in (0, 1):
         o = 1 - g
         for k, r in enumerate(W[g]):
             if k in used[g]:
                 continue
             n = r.get('n')
-            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and abs(x['t'] - r['t']) <= USE_PAIR_S and
+            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and near_in_time(x['t'], r['t']) and
                     (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
                 used[g].add(k), used[o].add(m), pairs.append((g, k, o, m))
                 e[2] += 1
+                n_st += abs(W[o][m]['t'] - r['t']) > USE_PAIR_S
                 continue
             if not other_near(g, r['t'], r['p']):
                 continue
@@ -4877,7 +4889,8 @@ def uses_judged(args, fail, game_names=('A', 'B')):
     if not rows:
         print("  none unpaired")
     nt = reach_note('uses', "the copy's game")
-    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}" + (f"; of those unpaired, {nt}" if nt else ''))
+    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}" + (f"; of those unpaired, {nt}" if nt else '') +
+          (f"; {n_st} of the pairs over a game's stand, more than {USE_PAIR_S:.0f} s apart" if n_st else ''))
     for g, k, o, m in pairs:   # (a pair is judged, once, its maker named by either side)
         reach_pair('uses', maker_name(g, W[g][k].get('by', '')) or maker_name(o, W[o][m].get('by', '')))
 
@@ -5247,7 +5260,7 @@ def main():
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     sm_judged, sm_posed, sm_why, sm_unj = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
-    uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
+    uses_judged(args, fail, stood=stood)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
