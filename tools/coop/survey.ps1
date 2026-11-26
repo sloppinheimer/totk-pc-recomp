@@ -407,6 +407,17 @@ foreach ($x in $todo) {
                     $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                     "  stand: the $bhFirst made at $spawnAt; A's Link on $spawnA, B's on $spawnB (h $([Math]::Round([double]($spawnA -split ',')[1] - [double]($spawnAt -split ',')[1], 1)) m)"
                 }
+                # (or "far:<lo>:<hi>": the Links stand <lo> to <hi> m across from the arena's spawn, on recorded floors
+                # within 3 m of its height (tools\coop\arena_spots.py --far), so the enemy first sees them that far off: a
+                # Lynel draws its bow only when its first target is over 35 m away (ToArms [2] LynelFarDrawnBow), and on the
+                # arena's 13 to 16 m stands it drew its weapon, build/beh-lynel-one-hand2. Its reach list keeps the puts
+                # outside that too)
+                elseif ($bh.Count -ge 11 -and $bh[10] -match '^far:([\d.]+):([\d.]+)$') {
+                    $fl2 = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'arena_spots.py') --far $spawnAt $Matches[1] $Matches[2] 2>&1 | ForEach-Object { "$_" })
+                    if ($LASTEXITCODE -ne 0 -or ($fl2[-1] -split ' ').Count -ne 2) { throw "SETUP: far stands: $($fl2 -join ' / ')" }
+                    $spawnA, $spawnB = $fl2[-1] -split ' '
+                    "  far: the $bhFirst made at $spawnAt; A's Link on $spawnA, B's on $spawnB, $($Matches[1]) to $($Matches[2]) m across"
+                }
             }
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)

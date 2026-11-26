@@ -73,9 +73,35 @@ def candidates(rom, want):
     return out
 
 
+def far_stands(s, lo, hi):
+    """Two stands lo to hi m across from s on recorded floors within 3 m of its height, 2.5 to 8 m apart, the pair
+    nearest lo: a setup's "far:<lo>:<hi>" (survey.ps1), so the enemy first sees its Links that far off. None if none."""
+    fl = tp.floors(tp.repo_main(), tp.repo_main() / 'build' / 'tour_precheck_floors2.json')
+    st, seen = [], set()
+    for f in fl:
+        d = math.hypot(f[0] - s[0], f[2] - s[2])
+        c = (round(f[0]), round(f[2]))
+        if lo <= d <= hi and abs(f[1] - s[1]) <= 3 and c not in seen:
+            seen.add(c)
+            st.append((d, (f[0], f[1] + UP_M, f[2])))
+    st.sort()
+    for i, (da, a) in enumerate(st):
+        for db, b in st[i + 1:]:
+            if 2.5 <= math.dist(a, b) <= 8:
+                return a, b
+    return None
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
+    if sys.argv[1] == '--far':   # (--far x,y,z <lo> <hi>: prints "A B" as x,y,z each, or exits 1)
+        s = tuple(float(v) for v in sys.argv[2].split(','))
+        ab = far_stands(s, float(sys.argv[3]), float(sys.argv[4]))
+        if not ab:
+            sys.exit('no two recorded floors %s to %s m across from %s within 3 m of its height' % (sys.argv[3], sys.argv[4], sys.argv[2]))
+        print(' '.join('%.1f,%.1f,%.1f' % p for p in ab))
+        return
     rom = RomFS(Path(sys.argv[1]))
     want = sys.argv[2:] or list(REALMS)
     out = candidates(rom, want)
