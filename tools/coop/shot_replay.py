@@ -36,7 +36,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check import MISS_NEAR, audit_links, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
+from check import MISS_NEAR, audit_links, game_pauses, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
 
 TAIL = r'number (\d+), pc ([\d.]+)'
 SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated(?: \(\d+ bytes; answered (\d)\))?')
@@ -231,10 +231,18 @@ def main():
     links = {g: audit_links(os.path.dirname(p)) for g, p in logs.items()}
     samples = {g: shot_samples(p) for g, p in logs.items()}
     taken = {g: set() for g in logs}
-    fail, judged, old = False, 0, 0
-    shoots_n = shoots_nj = 0
+    fail, judged, old = False, {'prepares': 0, 'shoots': 0, 'sleeps': 0}, 0
+    asked = {'prepares': 0, 'shoots': 0}   # (within reach and asked of the copy, by kind: NJ_SHARE's base)
+    njn = {'prepares': 0, 'shoots': 0}     # (of those, not judged: the flight's, a stand's, a record's end)
     nj_key = {}
     every = '--each' in sys.argv
+    pauses = {g: game_pauses(os.path.dirname(p)) for g, p in logs.items()}
+
+    def stood_by_record(g, t0, t1):
+        """the share of [t0, t1] its game's own record shows it standing (check.py game_pauses, its frames' "ps")"""
+        if t1 <= t0:
+            return 1.0 if any(a <= t0 <= b for a, b in pauses[g]) else 0.0
+        return sum(max(0.0, min(b, t1) - max(a, t0)) for a, b in pauses[g]) / (t1 - t0)
 
     def each(own, s, verdict, why=''):   # (--each: one line per stated prepare and shoot, in time order)
         if every and s['kind'] != 'sleeps':
@@ -246,23 +254,32 @@ def main():
         old += o
         used = set()
         for kind in ('prepares', 'shoots', 'sleeps'):
-            n = unmade = answered0 = flown = nf = far = unknown = dragon = stood = ended = 0
+            n = unmade = answered0 = flown = nf = far = unknown = dragon = 0
             nj, still = {}, {}
+
+            def not_judged(s, why):
+                nj[why] = nj.get(why, 0) + 1
+                nj_key[(own, kind, s['key'])] = nj_key.get((own, kind, s['key']), 0) + 1
+                each(own, s, 'not judged', why)
+
+            def not_made(s, why):
+                still[why] = still.get(why, 0) + 1
+                each(own, s, 'UNMADE', why)
             for s in sorted((s for s in said if s['kind'] == kind), key=lambda s: s['t']):
                 if s['name'].startswith('Enemy_Dragon_'):
                     dragon += 1
-                    each(own, s, 'not judged', "a dragon's")
+                    each(own, s, 'left out', "a dragon's, replayed by coop_dragon.c's own lines")
                     continue
                 if kind != 'sleeps' and s['key'] in fields:
                     nf += 1
-                    each(own, s, 'not judged', 'a field: each game makes its own')
+                    each(own, s, 'left out', 'a field: each game makes its own')
                     continue
                 k = link_near(links[cp], s['t'], 1.5)
                 if k is None:
                     unknown += 1
                 elif ((s['x'] - k[1]) ** 2 + (s['z'] - k[2]) ** 2) ** 0.5 > MISS_NEAR:
                     far += 1
-                    each(own, s, 'not judged', f"the enemy beyond {MISS_NEAR:.0f} m of {cp}'s Link")
+                    each(own, s, 'left out', f"the enemy beyond {MISS_NEAR:.0f} m of {cp}'s Link")
                     continue
                 n += 1
                 hi = 2.0 if kind == 'sleeps' else 5.0
@@ -274,23 +291,26 @@ def main():
                     if s['t'] + 1.0 > samples[cp][2]:
                         # (its copy's game's record ended before its copy's line could come: beh-night-lizalfos-one-hand-low,
                         # B's Bokoblin prepare no 20 stated 9 ms after A's last line)
-                        n -= 1
-                        ended += 1
-                        each(own, s, 'not judged', f"stated within a second of the end of {cp}'s record")
+                        not_judged(s, f"stated within a second of the end of {cp}'s record, with no copy's line")
                         continue
                     unmade += 1
-                    each(own, s, 'UNMADE', f"no copy's line in {cp}")
+                    not_made(s, f"no copy's line in {cp}")
                     continue
                 used.add(fit[0])
-                if made[fit[0]].get('stood'):
-                    # (due on the copy while its game's world stood, a menu or a load: held there, and dropped once over a
-                    # second old when it ran again, its owner's shot long over; coop_enemy_shot.c en_shot_precalc. Left out
-                    # as a shot out of reach is)
-                    n -= 1
-                    stood += 1
-                    each(own, s, 'not judged', f"due while {cp}'s world stood, dropped there")
+                c = made[fit[0]]
+                if c.get('stood'):
+                    # (dropped by the copy as due while its game's world stood, a menu or a load: coop_enemy_shot.c phase 0.
+                    # Taken only where that game's own record shows it standing for most of the shot's wait, from its
+                    # owner's line to the drop, as the runtime's rule asks: a drop its record shows no such stand for is a
+                    # miss, never excused by the line alone. The lead's review of 631283642)
+                    share = stood_by_record(cp, s['t'], c['t'])
+                    if share > 0.5:
+                        not_judged(s, f"dropped on {cp}'s copy as due while its world stood, its record showing that stand")
+                    else:
+                        unmade += 1
+                        not_made(s, f"dropped on {cp}'s copy as due while its world stood, but its record shows it standing {share:.0%} of the wait")
                     continue
-                if made[fit[0]]['ok']:
+                if c['ok']:
                     each(own, s, 'made', "the copy's call answered 1")
                     continue
                 # (a copy's call that answered 0 made nothing, but for a shoot whose owner's answered 0 too: a Lizalfos's
@@ -305,45 +325,42 @@ def main():
                     each(own, s, 'UNMADE', "the copy's call answered 0, its owner's 1 (a refusal)")
                     continue
                 if s['ans'] is None:
-                    v, why = None, "its owner's answer not known (an older record, past its game's first 16 answer lines)"
-                else:
-                    v, why = flew(samples, taken, own, cp, s, made[fit[0]])
-                each(own, s, 'not judged' if v is None else 'made' if v else 'UNMADE', ("both calls answered 0; " + why) if why else "both calls answered 0; its projectile seen flying as its owner's")
+                    not_judged(s, "both calls answered 0, its owner's answer not known (an older record, past its game's first 16 answer lines)")
+                    continue
+                v, why = flew(samples, taken, own, cp, s, c)
                 if v is None:
-                    nj[why] = nj.get(why, 0) + 1
-                    nj_key[(own, s['key'])] = nj_key.get((own, s['key']), 0) + 1
+                    not_judged(s, 'both calls answered 0; ' + why)
                 elif v:
                     flown += 1
+                    each(own, s, 'made', "both calls answered 0; its projectile seen flying as its owner's")
                 else:
-                    still[why] = still.get(why, 0) + 1
                     unmade += 1
+                    not_made(s, 'both calls answered 0; ' + why)
             n_nj = sum(nj.values())
-            judged += n - n_nj
-            if kind == 'shoots':
-                shoots_n += n
-                shoots_nj += n_nj
-            extra = []
+            judged[kind] += n - n_nj
+            if kind in asked:
+                asked[kind] += n
+                njn[kind] += n_nj
+            left = []
             if nf:
-                extra.append(f'{nf} stated of a field, each game makes its own, not asked of the copy')
+                left.append(f'{nf} of a field, each game makes its own')
             if dragon:
-                extra.append(f"{dragon} of a dragon, replayed by coop_dragon.c's own lines, not judged here")
-            if ended:
-                extra.append(f"{ended} stated within a second of the end of {cp}'s record, with no copy's line, not judged")
-            if stood:
-                extra.append(f"{stood} due on {cp}'s copy while its world stood, dropped there once over a second old, not judged")
+                left.append(f"{dragon} of a dragon, replayed by coop_dragon.c's own lines")
             if far:
-                extra.append(f"{far} while the enemy stood beyond {MISS_NEAR:.0f} m of {cp}'s Link, not judged")
+                left.append(f"{far} while the enemy stood beyond {MISS_NEAR:.0f} m of {cp}'s Link")
+            extra = []
             if unknown:
                 extra.append(f"{unknown} judged with the distance not known (no audit second of {cp}'s Link near it)")
             if answered0:
-                extra.append(f'{answered0} whose call answered 0, not made')
+                extra.append(f'{answered0} whose call answered 0, its owner\'s 1, not made')
             if flown:
                 extra.append(f"{flown} whose call answered 0 as its owner's did, its projectile seen flying as its owner's, made")
             for why, m in sorted(still.items()):
-                extra.append(f"{m} whose call answered 0 as its owner's did, not made: {why}")
+                extra.append(f"{m} not made: {why}")
             for why, m in sorted(nj.items()):
-                extra.append(f"{m} whose call answered 0 as its owner's did, not judged: {why}")
-            print(f"  shot replay, {own}'s owners' {kind} against {cp}'s copies: {n} stated within reach, {n - n_nj} judged, {n - n_nj - unmade} made, {n_nj} not judged" + (f" ({'; '.join(extra)})" if extra else ''))
+                extra.append(f"{m} not judged: {why}")
+            print(f"  shot replay, {own}'s owners' {kind} against {cp}'s copies: {n} stated within reach, {n - n_nj} judged, {n - n_nj - unmade} made, {n_nj} not judged"
+                  + (f"; left out: {', '.join(left)}" if left else '') + (f" ({'; '.join(extra)})" if extra else ''))
             if unmade:
                 fail = True
                 print(f"  FAIL a refused Shooter call of a copy whose owner's result was not all made: {own} stated {n} {kind} within reach, {n - n_nj} judged, {cp} made {n - n_nj - unmade}")
@@ -351,16 +368,19 @@ def main():
         print(f'  shot replay: {old} shot lines of a build before they named their enemy, number and time, not paired')
     if fail:
         return 1
-    if old and not judged:
+    if old and not sum(judged.values()):
         print(f'  NOT JUDGED the shot replay: {old} shot lines of a build before they named their enemy, number and time, which cannot be paired')
         return 2
-    if not judged:
+    if not sum(judged.values()):
         print("  NOT JUDGED the shot replay: no owner's shot was stated within reach of the other game's Link")
         return 2
-    over = sorted((f"{g}'s {key}: {m}" for (g, key), m in nj_key.items() if m > NJ_KEY))
-    if shoots_nj > NJ_SHARE * shoots_n or over:
-        print(f"  NOT JUDGED the shot replay: {shoots_nj} of the {shoots_n} shoots within reach not judged (at most {NJ_SHARE:.0%}, and {NJ_KEY} of one game's of one record"
-              + (f"; over that: {', '.join(over)}" if over else '') + ')')
+    # (not judged, prepares and shoots each against their own count: a prepare's not judged are a stand's or a record's
+    # end, a shoot's the flight's too; and per game, kind and record)
+    over = [f"{kind}: {njn[kind]} of {asked[kind]}" for kind in asked if njn[kind] > NJ_SHARE * asked[kind]]
+    over += sorted(f"{g}'s {kind} of {key}: {m}" for (g, kind, key), m in nj_key.items() if m > NJ_KEY)
+    if over:
+        print(f"  NOT JUDGED the shot replay: too many within reach not judged (at most {NJ_SHARE:.0%} of each kind, and {NJ_KEY} of one game's kind of one record): "
+              + ', '.join(over))
         return 2
     return 0
 
