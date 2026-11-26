@@ -1131,18 +1131,20 @@ static int moves_share(void) {
     }
     return mv_share_on;
 }
-static void moves_share_put(int k, int waits) {   // (k < 0: this game's tour is done; waits: its step k waits)
+// (k < 0: this game's tour is done. kind 0: step k begins, 1: it waits, 2: it was performed here, so a game taking the
+// enemy over goes on after it: in build/moves-pause1 game B performed step 15, A took the Bokoblin Middle and ran 15 again)
+static void moves_share_put(int k, int kind) {
     if (!moves_share()) return;
     FILE *f = fopen(mv_share, "a");
     if (!f) return;
     if (k < 0) fprintf(f, "%llu done\n", (unsigned long long)coop_ctr_me());
-    else fprintf(f, "%llu %s%d\n", (unsigned long long)coop_ctr_me(), waits ? "w" : "", k);
+    else fprintf(f, "%llu %s%d\n", (unsigned long long)coop_ctr_me(), kind == 1 ? "w" : kind == 2 ? "p" : "", k);
     fclose(f);
 }
-// (the other game's last line: its step, or -1 with none; *done 1 when its tour is done, *waits 1 when its step waits.
-// Read line by line, a line torn by the two games' writes skipped)
-static int moves_share_other(int *done, int *waits) {
-    *done = 0, *waits = 0;
+// (the other game's last line: its step, or -1 with none; *done 1 when its tour is done, *waits 1 when its step waits,
+// *perf the last step it performed (-1 none). Read line by line, a line torn by the two games' writes skipped)
+static int moves_share_other(int *done, int *waits, int *perf) {
+    *done = 0, *waits = 0, *perf = -1;
     FILE *f = moves_share() ? fopen(mv_share, "r") : NULL;
     if (!f) return -1;
     unsigned long long me = (unsigned long long)coop_ctr_me(), id;
@@ -1152,6 +1154,7 @@ static int moves_share_other(int *done, int *waits) {
         if (sscanf(ln, "%llu %15s", &id, w) != 2 || id == me) continue;
         if (!strcmp(w, "done")) *done = 1;
         else if (w[0] == 'w' && w[1] >= '0' && w[1] <= '9') step = atoi(w + 1), *done = 0, *waits = 1;
+        else if (w[0] == 'p' && w[1] >= '0' && w[1] <= '9') *perf = atoi(w + 1);
         else if (w[0] >= '0' && w[0] <= '9') step = atoi(w), *done = 0, *waits = 0;
     }
     fclose(f);
@@ -1183,9 +1186,19 @@ static void moves_done_other(int k) {   // (the other game's tour done, this gam
 // does when the other game is further on; from en_test_verb, before the step's ask. The other's tour done by then, this
 // one ends with it, as a waiting step's would)
 static void moves_resume(int64_t now, int k) {
-    int od = 0, ow = 0, oj = moves_share_other(&od, &ow);
+    int od = 0, ow = 0, op = -1, oj = moves_share_other(&od, &ow, &op);
     if (od) { moves_done_other(k); return; }
     int j = oj > k && oj < mv_n ? oj : k;
+    if (op == j) j++;   // (the other game performed that step: the next)
+    if (j >= mv_n) {   // (it performed the last: this game's tour is done too)
+        if (atomic_exchange(&mv_step, mv_n) != mv_n) {
+            rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: the other game performed the steps to the last", mv_prefix, k + 1, mv_n);
+            rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
+            atomic_store(&tv_verb, 0u), moves_seq_disarm();
+            moves_share_put(-1, 0);
+        }
+        return;
+    }
     if (j != k) rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: it goes on at the other game's step %d (steps %d to %d were the other game's)", mv_prefix, k + 1, mv_n, j + 1, k + 1, j);
     else rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: the step begins now", mv_prefix, k + 1, mv_n);
     moves_begin(j, now);
@@ -1198,6 +1211,8 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
     else if (k < mv_n) {
         int64_t age = now - t0;
+        static _Atomic int perf_said = -1;   // (step k performed here: said once in the shared step file)
+        if (atomic_load(&st_perf) && atomic_exchange(&perf_said, k) != k) moves_share_put(k, 2);
         int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0 && !atomic_load(&st_reask))
                                 || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0 && atomic_load(&st_wait) != 2))
                              : age >= VERB_CAP_US || (age >= (int64_t)(period_ms * 1e3) && (atomic_load(&st_perf) || !atomic_load(&st_ran)));
@@ -1211,7 +1226,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
             static _Atomic int64_t poll_us, both_us;
             static _Atomic int other_k = -1, other_done, other_waits;
             if (now - atomic_load(&poll_us) >= 1000000) {
-                int od = 0, ow = 0, oj = moves_share_other(&od, &ow);
+                int od = 0, ow = 0, op = -1, oj = moves_share_other(&od, &ow, &op);
                 atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&other_waits, ow), atomic_store(&poll_us, now);
                 if (!ow || !atomic_load(&mv_paused)) atomic_store(&both_us, 0);
                 else if (!atomic_load(&both_us)) atomic_store(&both_us, now);
