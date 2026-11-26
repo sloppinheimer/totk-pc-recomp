@@ -6,8 +6,8 @@
 #    check is expected to fail.
 #   -Travel: the long put instead of the walk. Both games stand (idle_3rd.txt), game A fast-travels 640 m at its world 8 s,
 #    to the floor 5 m from Ukouh Shrine where its Link stood after the test travel's default place (16.6 m above it)
-#    dropped it (buildollow-travel1, A's follow.jsonl: 278.6 1565.36 914.9; TOTK_COOP_TEST_TRAVEL), and the check judges A's world 14 to 24 s: game B's Link put there by the
-#    follow and standing on the ground, not fallen through it. Its frame rate is not judged (B loads the place:
+#    dropped it (build\follow-travel1, A's follow.jsonl: 278.6 1565.36 914.9; TOTK_COOP_TEST_TRAVEL), and the check
+#    judges A's world 14 to 24 s: game B's Link put there by the follow and standing on the ground, not fallen through it. Its frame rate is not judged (B loads the place:
 #    -FpsFloor 45).
 # Claims the GPU slot (tools\coop\slot_claim.ps1; waits up to -WaitS seconds) and releases it after; the logs and
 # pictures go to build\<Tag>.
