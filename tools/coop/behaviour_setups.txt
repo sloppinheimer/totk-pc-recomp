@@ -125,3 +125,7 @@ Golem | arm-bomb | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_B
 # never threw: the battle's first nodes choose Drawn or the throw by the target's distance. Here both Links stand 12 and
 # 20 m off, trading every 10 s (the swap field), within the 25 m past which the chase battle [3] comes first)
 Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10
+# (parts' part death wait and warm-up put, the lead, 2026-11-26: an arm thrown while A's world stands. In
+# build/beh-t2b-arm-bomb-far the throws came from A's 88 s and from B's 78 to 111 s (B's clock some 3 s behind A's),
+# so A opens its inventory at its 101 s for 3 s besides its script's 32 and 90 s pauses)
+Golem | arm-bomb-stand | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10 | | astand:101:3

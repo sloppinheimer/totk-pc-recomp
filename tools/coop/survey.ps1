@@ -512,6 +512,20 @@ foreach ($x in $todo) {
                 $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
                 "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
             }
+            # (a twelfth field "astand:<at s>:<hold s>": game A opens its inventory at <at> and closes it <hold> later, a
+            # stand of its own over a moment the setup times, on top of its script's pauses: parts' Talus fixes, an arm
+            # thrown while A's world stands, the lead, 2026-11-26)
+            if ($bh.Count -ge 12 -and $bh[11] -match '^astand:([\d.]+):([\d.]+)$') {
+                $ast = [double]$Matches[1]; $ahd = [double]$Matches[2]
+                $asrc = if ([IO.Path]::IsPathRooted($ScriptA)) { $ScriptA } else { Join-Path $root $ScriptA }
+                $lines = @(Get-Content $asrc) + @("@$([int]($ast * 1000)) PLUS 150", "@$([int](($ast + $ahd) * 1000)) PLUS 150")
+                New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                $af = Join-Path (Join-Path $root $rel) 'stand_A.txt'
+                Set-Content -Encoding ascii $af $lines
+                $ScriptA = $af
+                $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
+                "  astand: A's inventory open from $ast s for $ahd s"
+            }
             if ($bhStand) { $strA += ";TOTK_COOP_TEST_STAND=$spawnA;TOTK_COOP_TEST_STAND_AFTER=2"; $strB += ";TOTK_COOP_TEST_STAND=$spawnB;TOTK_COOP_TEST_STAND_AFTER=2" }   # (two level puts first: a hidden Lizalfos notices a Link only near it, coop_notices.c strike_test)
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
