@@ -829,7 +829,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
                     # read "missing" for the 4 s of the load at the camp's place)
                     in_load.append((i, s))
-                elif lk and hdist(x['p'], lk) <= MISS_NEAR:
+                elif lk and hdist(x['p'], lk) <= insect_reach(x.get('n')):
                     seen[('missing', i)].append((s, f"in {'A' if a else 'B'} only, {hdist(x['p'], lk):.0f} m from {'B' if a else 'A'}'s Link"))
                 else:
                     far[i].append(s)
@@ -3822,6 +3822,90 @@ CENSUS_FRUIT_M = 57.0  # and the element field of a fruit the map hangs on a tre
                        # drops it at 60 to 73 m (build/beh-live-bow, -spear, -two-hand: the three FireFruit of the
                        # Obj_TreeChemical_B_01 at -61 129 609, B's own Link 56.7 m off made them, A's never nearer than 65.8 m)
 CENSUS_FRUIT_AT = 0.3  # a field this near a placed fruit's place is that fruit's (the tree's fields lay within 0.01 m of theirs)
+def open_romfs(root):
+    """the extracted romfs (this checkout's build\\extracted\\v143\\romfs, else the main checkout's) as
+    coop_mode_keys.RomFS, or None when neither is there"""
+    import subprocess
+    roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
+    try:
+        common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
+                                text=True, cwd=root).stdout.strip()
+        if common:
+            roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
+    except OSError:
+        pass
+    rom_dir = next((p for p in roms if os.path.isdir(p)), None)
+    if rom_dir is None:
+        return None
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (here, os.path.dirname(here)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from pathlib import Path
+    from coop_mode_keys import RomFS
+    return RomFS(Path(rom_dir))
+
+
+# The insects' reach for "missing". 1.4.3's RSDB/ActorInfo gives each insect kind a CalcRadius (DisplayRadius alike,
+# DeleteRadiusOffset 10): Insect_H, _T and _P 45 m, _Q and _E 40, _S 50, 40 to 70 by kind, all under MISS_NEAR. A game
+# takes up an insect of its own only within that radius of its Link and lets it go about 10 m past it (the far delete
+# at DisplayRadius + DeleteRadiusOffset, docs/coop/facts/engine.md 4.3); the sync sees an actor only from its update
+# (coop_enemy.c coop_enemy_calc's map_touch), and the record lists it only then. In the move tour records of
+# 2026-11-26 (build/night-moves, 16 places), 170 of the 171 first listings of a game's own insects (roles o and l) came
+# within their kind's CalcRadius of that game's Link (one 0 to 5 m past it), and they stayed listed to about 10 m past
+# it. Those records read 73 insects "missing" 27 to 60 m from the other Link, 65 of them past their kind's radius:
+# Insect_H 609b89b3 was made by game A (its census "mk" at 149901.9, never gone) and listed by A only from 150158, when
+# A's Link came within 41 m of it, while B's copy, 37 to 45 m from B's Link, was listed all along. So an insect counts
+# as missing only within its kind's CalcRadius of the other game's Link, where that game would have taken up its own
+# (horizontal, as the rest of this check; between the radius and 10 m past it a game that had it keeps it and one that
+# had not does not take it up, which one row cannot tell, so that band is not counted), and MISS_NEAR for a kind the
+# table does not give or with no romfs to read it from (said once).
+INSECT_CACHE_V = '# check.py insect CalcRadius v1'
+_INSECT_REACH = None
+
+
+def insect_reach(name):
+    """the reach within which a one-game actor named name counts as missing: its ActorInfo CalcRadius for an
+    Animal_Insect_ kind (read once from the extracted romfs, cached in build\\insect_calc_radius.tsv), else MISS_NEAR"""
+    global _INSECT_REACH
+    if not name or not name.startswith('Animal_Insect_'):
+        return MISS_NEAR
+    if _INSECT_REACH is None:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        cache = os.path.join(root, 'build', 'insect_calc_radius.tsv')
+        got = {}
+        try:
+            with open(cache, encoding='utf-8') as f:
+                lines = f.read().splitlines()
+            if lines and lines[0] == INSECT_CACHE_V:
+                for l in lines[1:]:
+                    n, r = l.split('\t')
+                    got[n] = float(r)
+            else:
+                lines = None
+        except OSError:
+            lines = None
+        if lines is None:
+            rom = open_romfs(root)
+            if rom is not None:
+                import byml
+                try:
+                    for row in byml.read(rom.unzs(rom.read('RSDB/ActorInfo.Product.143.rstbl.byml.zs'))):
+                        n, r = str(row.get('__RowId', '')), row.get('CalcRadius')
+                        if n.startswith('Animal_Insect_') and r is not None and float(r) > 0:
+                            got[n] = float(r)
+                except Exception:   # (a table the reader can't take: the flat reach)
+                    got = {}
+                if got:
+                    os.makedirs(os.path.dirname(cache), exist_ok=True)
+                    with open(cache, 'w', encoding='utf-8') as f:
+                        f.write(INSECT_CACHE_V + '\n' + ''.join('%s\t%.1f\n' % kv for kv in sorted(got.items())))
+        _INSECT_REACH = got
+        if not got:
+            print(f"  (the insects' CalcRadius not read: no extracted romfs or its ActorInfo; insects judged at {MISS_NEAR:.0f} m)")
+    return min(MISS_NEAR, _INSECT_REACH.get(name, MISS_NEAR))
+
+
 FRUIT_CACHE_V = '# check.py placed fruits v1'
 _PLACED_FRUIT = None
 
@@ -3849,27 +3933,11 @@ def placed_fruits():
     except OSError:
         lines = None
     if lines is None:
-        import subprocess
-        roms = [os.path.join(root, 'build', 'extracted', 'v143', 'romfs')]
-        try:
-            common = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
-                                    text=True, cwd=root).stdout.strip()
-            if common:
-                roms.append(os.path.join(os.path.dirname(common), 'build', 'extracted', 'v143', 'romfs'))
-        except OSError:
-            pass
-        rom_dir = next((p for p in roms if os.path.isdir(p)), None)
-        if rom_dir is None:
+        rom = open_romfs(root)
+        if rom is None:
             _PLACED_FRUIT = {}
             return _PLACED_FRUIT
-        here = os.path.dirname(os.path.abspath(__file__))
-        for p in (here, os.path.dirname(here)):
-            if p not in sys.path:
-                sys.path.insert(0, p)
-        from pathlib import Path
-        from coop_mode_keys import RomFS
         import byml
-        rom = RomFS(Path(rom_dir))
         for p in sorted(rom.files):
             if not p.startswith(('Banc/MainField/', 'Banc/MinusField/')) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
                 continue
@@ -5139,7 +5207,9 @@ def main():
         print('  no difference held two seconds')
     animals_line(SA, SB, kinds, names, u_held)
     for i, ss in sorted(far.items()):
-        print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
+        reach = insect_reach(names.get(i))
+        print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {reach:.0f} m of the other\'s Link'
+              + (" (its kind's CalcRadius; not counted)" if reach < MISS_NEAR else ' (not counted)'))
     if in_load:
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
               'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '
