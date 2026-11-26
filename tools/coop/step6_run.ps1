@@ -343,30 +343,13 @@ $dropCarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -m
 "  refused drop or throw records of a copy that its own game carried by its owner's let-go (EQUIP) within $dropWindowS s: $($dropCarried.Count)"
 $uncarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^($carried)$" -and $dropCarried -notcontains $_ })
 if ($uncarried) { $ok = $false; "  FAIL engine calls refused under a copy's action that nothing carries: $($uncarried.Count)"; $uncarried | Select-Object -First 6 | ForEach-Object { "    $($_.Line.Trim())" } }
+# (each owner's stated shot judged on its copy, shot by shot, by tools/coop/shot_replay.py: only while its enemy stood
+# within check.py's 60 m of the copy's game's Link, and made only where the copy's call answered 1; the lead's
+# decision after survey's beh-e1b-one-hand, whose copies 117 to 178 m off made none of their owners' shots)
 if ($refusedCalls.Count -gt $uncarried.Count) {
-    foreach ($pair in @(@('A', 'B'), @('B', 'A'))) {
-        $own = $pair[0]; $cp = $pair[1]
-        foreach ($k in @(@('prepares', 'prepares its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'prepares its projectile \S+ as its owner''s did: made'),
-                        @('shoots', 'shoots its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'shoots its projectile \S+ as its owner''s did: made'),
-                        @('sleeps', 'puts its Shooter''s shots to sleep \(main\+0x[0-9a-f]+, [0-9a-f]+, \d+\): told to its copies', 'puts its Shooter''s shots to sleep as its owner''s did'))) {
-            $stated = @(Lines $own "coop: en: shot: Enemy_\S+ [0-9a-f]{16} $($k[1])") + @(Lines $own "coop: en: shot: Enemy_\S+ $($k[1])")
-            # (a stated shot whose projectile, by its key, the owner's flight line names a field: a fused material's or the
-            # element system's (coop_players.c shot_effect_name), which each game makes for itself or not at all, so its
-            # copy is not asked to make it. The survey's third Bokoblin_Boss run: a Guard Bokoblin's shock arrow made an
-            # ExpandFruitElectricWaterField through its Shooter (shooter 132) in A, stated as its sixth prepare and shoot;
-            # B's copy had no such record, and B's world made no field of its own then)
-            $fieldNames = @()
-            foreach ($st in $stated) {
-                if ($st.Line -notmatch 'its projectile ([0-9a-f]+)/') { continue }
-                $fl = Lines $own "coop: en: shot: flight of (ElectricWaterBall|Expand\S*|IceWall_Piece|SmokeBomb_Smoke) $($Matches[1]) " | Select-Object -First 1
-                if ($fl) { $fieldNames += $fl.Matches[0].Groups[1].Value }
-            }
-            $n = $stated.Count - $fieldNames.Count
-            $m = (Lines $cp "coop: en: shot: the copy \S* ?$($k[2])").Count
-            "  shot replay, $own's owners' $($k[0]) against $cp's copies: $n stated, $m made$(if ($fieldNames) { " (and $($fieldNames.Count) stated of a field, $(($fieldNames | Select-Object -Unique) -join ', '): each game makes its own, not asked of the copy)" })"
-            if ($m -lt $n) { $ok = $false; "  FAIL a refused Shooter call of a copy whose owner's result was not all made: $own stated $n $($k[0]), $cp made $m" }
-        }
-    }
+    $sr = @(& $py (Join-Path $PSScriptRoot 'shot_replay.py') $logs.A $logs.B)
+    $sr
+    if ($sr -match '^\s+FAIL ') { $ok = $false }
 }
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
 "  replays the layer's names leave out that had something to make: $($dropped.Count)"

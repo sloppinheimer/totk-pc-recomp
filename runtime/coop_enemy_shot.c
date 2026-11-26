@@ -1873,7 +1873,7 @@ int en_shs_hook(Cpu *c, uint64_t off) {
         q.id = en_tab[ei].id, q.seq = own_seq[m - en_map];   // (the last shot it made before this sleep)
         en_send_all(ENM_SHS, &q, sizeof q);
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: shot: %s puts its Shooter's shots to sleep (main+%#x, %08x, %u): told to its copies", en_tab[ei].name, q.fn, q.a1, q.a2);
+        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: shot: %s %016llx puts its Shooter's shots to sleep (main+%#x, %08x, %u): told to its copies", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, q.fn, q.a1, q.a2);   // (its id: tools/coop/shot_replay.py judges a sleep by its enemy's distance)
     }
     plat_mutex_unlock(&en_lock);
     return 0;
