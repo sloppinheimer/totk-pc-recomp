@@ -250,6 +250,27 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   - Open: at 105210.94 the copy made a Wait_Suck its owner did not, its Wait (0bd501c0) having run 0.5 past its
     owner's last clock 2.00. Wait's AS triggers are at 4 and 25, so it is not the AS record; Skl[0]/Wait at frame 3 is
     a guess, not read.
+- **The spear camp's Bokoblins 40 to 60 m from the copy's Link** (survey's beh-b1-spear and beh-b1-spear-move
+  rejudged under the reach rule, main c11b718d8; the lead's ask, 2026-11-25). A ran the camp's Dark Bokoblin p01e28 and
+  Juniors p5cb49, p8e74 and paced2 from 105854.6 to 105876.4, and B's copies showed 0 to 33 % of their effects.
+  - What was missing: within 60 m of B's Link, only FootStep (main+0x32a5e8, the foot component). Every voice and AS
+    key of theirs in reach was shown (the Dark 6 of 6, paced2 7 of 7). B's Link was 52 to 62 m off at those steps.
+  - Why: the four copies were not LOD-held (the copy hold's reach was 40 m, let go past 45 m), and B's LOD manager ran
+    them in the reduced body on 60 of 60 calc entries a second (actor+0x3fc 0x22901, 0x2e941). The game's own AS_update
+    still ran 60 a second, so the voices came. The foot component's update did not run: its clock +0xa8 stood at
+    6.638, its air time at 0, in every foot line of all four. Their drawn pose stood 1.6 to 2.6 m from their owners'
+    through the same 13 to 16 s (check.txt drawn-pose), so a player saw it.
+  - Across both records and both games, no copy within 45 m of its game's Link took the reduced body in any second.
+    In B, from 50 m on, most did. B's owners took it in no second to 75 m of B's Link; A's owners in spear-move did in
+    some seconds from 40 m (16 of 48 at 40 to 45 m).
+  - spear-move steps 210 and 220 (p8e74's PickupAndThrowStone: dig2, v_jump, v_Throw, 63 to 67 m from B's Link): from
+    106123.2 the copy was in the reduced body more than 40 m from both Links, so clip_drive stopped (AS_update 0 a
+    second). Its owner's states also thinned past the 40 m send rule (gaps of 399 and 933 ms).
+  - **Fixed** (coop_enemy.h EN_SEEN_M): one reach, 60 m (check.py's MISS_NEAR), let go past 65 m, for the owner's
+    every-frame states, both LOD holds and clip_drive. Not run yet. The rerun's measure: B's copies in reach have the
+    reduced body in 0 seconds, their foot clock moves, and FootStep is found at 95 % or more.
+  - Open: spear-move step 66 (p8e74's WaitAtCamp Vo_Dance at 106098.23, from2 0x2890c0, 97 m from B's Link) fits
+    neither cause: the copy's AS ran 60 a second. Not read.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
