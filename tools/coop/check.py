@@ -4168,6 +4168,15 @@ def census_common(k):
 
 
 SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
+# (the runtime's line once a game's arrow lines reach their cap, coop_enemy_shot.c arrow_say. Records made before it was
+# said, at a cap of 400: a game with exactly 400 such lines stopped there too)
+SHOT_CAP = 'coop: en: shot: arrow: lines stop here'
+SHOT_CAP_OLD = 400
+# (a copy's shoot dropped as due while its game's world stood: coop_enemy_shot.c phase 0. Not a miss of the replay: the
+# copy's world did not run while it was due, and a shot made a second late is not made. shot_replay.py judges each such
+# drop against the record's own stands; here it is only taken off the count it is owed. build/night-moves/Lizalfos_D: an
+# Ice Lizalfos's 2 shoots of 27 dropped in game A's stand read as lost)
+SHOT_STOOD = re.compile(r"coop: en: shot: the copy \S+'s shoot of ([0-9a-f]{8})/\d+ dropped: due while this game's world stood.*\(enemy ([0-9a-f]{16}), ")
 SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind in ('Beam_Small', 'Burst_Beam_Small', 'Burst_Beam_Large')] + \
              ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
 
@@ -4179,11 +4188,23 @@ def shots_judged(args, fail, game_names=('A', 'B')):
     and shootable key, the owner's shots are matched with the copy's replays in the other game; a difference is a
     finding. The keys are named where a known name hashes to them (MurmurHash3, as the game hashes its keys)."""
     own, rep = defaultdict(int), defaultdict(int)
+    capped = set()   # (games whose arrow lines stopped at the runtime's cap: coop_enemy_shot.c arrow_say)
+    stood = defaultdict(int)   # (copy's game, enemy, key): shoots a copy dropped as due while its world stood
     for g, d in enumerate(args):
+        n_lines = 0
         for l in log_lines(d):
             m = SHOT_LINE.search(l)
             if m:
                 (rep if m.group(1) else own)[(g, m.group(2), m.group(3))] += 1
+                n_lines += 1
+            elif SHOT_CAP in l:
+                capped.add(g)
+            elif 'dropped: due while this game' in l:
+                md = SHOT_STOOD.search(l)
+                if md:
+                    stood[(g, md.group(2), md.group(1))] += 1
+        if n_lines == SHOT_CAP_OLD:
+            capped.add(g)
     names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
     # (the reach rule: a shot line has no time; the record's "u" lines have, with their shooter (coop_check.c
     # coop_check_shot_use), but not one for one: a fruit's field carries its guard as shooter, and an older record wrote
@@ -4211,10 +4232,14 @@ def shots_judged(args, fail, game_names=('A', 'B')):
         if is_subject(next((v[0] for i, v in sub_names[g].items() if i[1:] == en), None)):
             REACH['n']['shots'][3] += n - nf
             REACH['n']['shots'][4] += nf
+        cap = capped & {g, 1 - g}
+        ns = stood.get((1 - g, en, key), 0)
         print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}'
-              + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else ''))
+              + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else '')
+              + (f', {ns} dropped there as due while its world stood (shot_replay.py judges each against its stands)' if ns else '')
+              + (f' (not judged: game {" and ".join(game_names[k] for k in sorted(cap))}\'s arrow lines stopped at the cap, so its count is short; shot_replay.py judges each shot)' if cap else ''))
         rows += 1
-        if r < n - nf:
+        if r < n - nf - ns and not cap:
             fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
     for (g, en, key), r in sorted(rep.items()):
         if (1 - g, en, key) not in own:
