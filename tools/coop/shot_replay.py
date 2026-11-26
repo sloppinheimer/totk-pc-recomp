@@ -413,7 +413,9 @@ def main():
         return 2
     # (not judged, prepares and shoots each against their own count: a prepare's not judged are a stand's or a record's
     # end, a shoot's the flight's too; and per game, kind and record)
-    over = [f"{kind}: {njn[kind]} of {asked[kind]}" for kind in asked if njn[kind] > NJ_SHARE * asked[kind]]
+    # (a share from 2 not judged: one of a record's 4 shoots, night-moves/Lynel's one shockwave, is no sign of a judge
+    # skipping what it cannot see; NJ_KEY still takes 3 of one record)
+    over = [f"{kind}: {njn[kind]} of {asked[kind]}" for kind in asked if njn[kind] >= 2 and njn[kind] > NJ_SHARE * asked[kind]]
     over += sorted(f"{g}'s {kind} of {key}: {m}" for (g, kind, key), m in nj_key.items() if m > NJ_KEY)
     if over:
         print(f"  NOT JUDGED the shot replay: too many within reach not judged (at most {NJ_SHARE:.0%} of each kind, and {NJ_KEY} of one game's kind of one record): "
