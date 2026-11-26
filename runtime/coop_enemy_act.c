@@ -1402,11 +1402,11 @@ static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
 // The step's answer, the frame after it is asked: a verb's slot holding the asked verb with its action started (slot
 // +0x4c, the "action started" bit 0 of +0x7c), or the scheduler running the asked record (sched+0xb80). Counted.
 
-static void moves_answer(uint64_t actor, int k) {
+static int moves_answer(uint64_t actor, int k) {
     uint64_t bsa = en_bsa(actor);
     int ok = 0;
     char nm[48];
-    if (!bsa) return;
+    if (!bsa) return 0;
     if (mv_seq[k]) {
         uint32_t n = 0;
         uint64_t rec = seq_record(bsa + 0x1a88, mv_verb[k], mv_slot[k], &n), cur = coop_rd_ptr(bsa + 0x1a88 + 0xb80);
@@ -1419,6 +1419,7 @@ static void moves_answer(uint64_t actor, int k) {
         rt_log("coop: test: moves: %s %llx: step %d %s (slot %u holds verb %u, flags %x)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, ok ? "started" : "not started", mv_slot[k], v, f);
     }
     if (ok) atomic_fetch_add(&mv_started, 1);
+    return ok;
 }
 // This Link's life kept at its value at the tour's first step (the life component's own setter, coop_world.c).
 static void moves_keep_life(void) {
@@ -1508,22 +1509,30 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         // (per enemy: the step it was last asked and answered at, in a small table by actor)
         // (and for the step's outcome: when the verb was first seen held, or the sequence running, in this hold of it;
         // the step it was performed at; the times it was cancelled, said a few times each step)
-        static struct { _Atomic uint64_t actor; int asked, answered, ended, perf, cuts, cut_k; uint32_t at; uint64_t rec; int status; int64_t on_us; } ma[16];
+        static struct { _Atomic uint64_t actor; int asked, answered, started, ended, perf, cuts, cut_k; uint32_t at; uint64_t rec; int status; int64_t on_us; } ma[16];
         int e = -1;
         for (int i = 0; i < 16 && e < 0; i++) if (atomic_load(&ma[i].actor) == actor) e = i;
-        for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = ma[i].perf = ma[i].cut_k = -1; }
+        for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = ma[i].started = ma[i].perf = ma[i].cut_k = -1; }
         if (e >= 0) {
             uint32_t fr = coop_sess_frame_no();
             // (this game runs the tour's enemy while its step waited for it: the step begins now, nothing asked this frame)
             if (atomic_load(&mv_paused) && atomic_exchange(&mv_paused, 0)) { moves_resume(now, k); return; }
             atomic_store(&st_ran, 1);
-            if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, moves_answer(actor, k);
+            if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, ma[e].started = moves_answer(actor, k) ? k : -1;
             if (!mv_seq[k] && ma[e].asked == k && ma[e].perf != k) {   // (a verb: held with its action started, how long)
                 uint64_t bs = en_bsa(actor), sl = bs ? coop_rd_ptr(bs + 0x1f0 + 8ull * mv_slot[k]) : 0;
                 uint32_t v = 0, f = 0, s78 = 0;
                 int held = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && v == mv_verb[k] && (f & 1);
                 char nm2[48];
                 if (held) {
+                    // (a verb held after its answer said "not started": the step starts now. A fresh enemy's slot still held
+                    // verb 0 the frame after the ask and took the verb at its next own request, and with no "started" line
+                    // check.py tour_steps opened no window, so the step went unjudged though it played clips: build/night-moves
+                    // Octarock_D steps 3 and 5, each on an Octorok made again a moment before)
+                    if (!ma[e].on_us && ma[e].started != k) {
+                        ma[e].started = k, atomic_fetch_add(&mv_started, 1);
+                        rt_log("coop: test: moves: %s %llx: step %d started late, at its own next request (slot %u holds verb %u, flags %x)", coop_actor_name(actor, nm2, sizeof nm2), (unsigned long long)actor, k + 1, mv_slot[k], v, f);
+                    }
                     if (!ma[e].on_us) ma[e].on_us = now;
                     int64_t d = now - ma[e].on_us;
                     if (d > atomic_load(&st_held_us)) atomic_store(&st_held_us, d);
