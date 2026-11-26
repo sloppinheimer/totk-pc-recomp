@@ -3748,6 +3748,16 @@ CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 FX_PLACES = {}   # (enemy id, owner game, key) -> the first time one game made it with none paired in the other (by time)
 FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts differ by more than both of these is a finding
+# A held effect, a loop or a trail (its key ends in Loop or holds Track): the record has its starts only, and the two
+# games restart one a few frames apart (pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone),
+# so it is judged neither by count nor start by start but by presence over time (research enemy R77 9: a copy that
+# never showed its owner's ElectricLoop glow passed before). The owner's starts of one enemy's key are taken as spells,
+# a start within LOOP_GAP_S of the one before going on the same spell; a spell is shown when the copy's game started that
+# key on that enemy from LOOP_SLACK_S before the spell's first start to MATCH_S after its last (a copy may begin it a
+# little early, or carry it over from a start just before). A spell not shown is a finding.
+LOOP_KEY = re.compile(r'Loop$|Track')
+LOOP_GAP_S = 3.0
+LOOP_SLACK_S = 1.0
 
 
 def fx_count_ok(a, b):
@@ -5392,7 +5402,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # time pairing only places the ones a count leaves over. A copy starts its owner's at the pose stream's delay, give
         # or take its own AS's frame, so a time window drops some it did make: moblin-builder's check of the moves-b tours against
         # the raw emit counts, Horablin Dig 48 and 48, Lizalfos Vo_Jump 78 and 85, each listed as made in one game only)
-        cnt = defaultdict(lambda: [0, 0, [], []])   # (id, owner game, key) -> owner's, copy's, owner's unpaired times, copy's unpaired times
+        cnt = defaultdict(lambda: [0, 0, [], [], [], []])   # (id, owner game, key) -> owner's, copy's, owner's unpaired times, copy's unpaired times, owner's times, copy's times
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] not in kinds:
@@ -5472,8 +5482,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     by_kind[e['w']][0] += 1
                     c = cnt[(i, ow, tagk(e))]
                     c[0] += 1
+                    c[4].append(e['t'])
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
-                    if take(pool, e['t'], lambda x: x['key'] == e['key']):
+                    mt = take(pool, e['t'], lambda x: x['key'] == e['key'])
+                    if mt:
+                        c[5].append(mt['t'])
                         e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
@@ -5513,6 +5526,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                            and e['t'] - MATCH_S <= x['t'] <= e['t'] + 0.3), None)   # (one owner's event for one copy's: a second start is still extra)
                 c = cnt[(e['a'], ow, tagk(e))]
                 c[1] += 1
+                c[5].append(e['t'])
                 if ox:
                     ox['paired'] = 1
                     continue
@@ -5532,7 +5546,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 v[1], v[3], v[4], v[5] = 0, 0, [], []
             places = {}
             never = defaultdict(list)   # (enemy, owner) -> [keys its owner made that its copy's game never did]
-            for (i, ow, k), (n_own, n_cp, t_own, t_cp) in cnt.items():
+            loops = []   # (enemy, owner, key, spells, spells not shown, the first not shown)
+            for (i, ow, k), (n_own, n_cp, t_own, t_cp, *_) in cnt.items():
                 v = fx[(i, ow)]
                 d = n_own - n_cp
                 ok = fx_count_ok(n_own, n_cp)
@@ -5555,6 +5570,28 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if ts:
                     places[(i, ow, k)] = min(ts)
             FX_PLACES.update(places)
+            if kinds == 'yt':
+                for (i, ow, k), c in cnt.items():
+                    if not LOOP_KEY.search(k) or not c[4]:
+                        continue
+                    own_t, cp_t = sorted(c[4]), sorted(c[5])
+                    spells = [[own_t[0], own_t[0]]]
+                    for t in own_t[1:]:
+                        if t - spells[-1][1] <= LOOP_GAP_S:
+                            spells[-1][1] = t
+                        else:
+                            spells.append([t, t])
+                    unshown = [sp for sp in spells if not any(sp[0] - LOOP_SLACK_S <= t <= sp[1] + MATCH_S for t in cp_t)]
+                    loops.append((i, ow, k, len(spells), len(unshown), unshown[0][0] if unshown else None))
+                if loops:
+                    sh = sum(x[3] - x[4] for x in loops)
+                    print(f"  held effects and trails (a key ending Loop or holding Track), by presence: {sum(x[3] for x in loops)} spells of their owners', "
+                          f"{sh} shown in the copy's game too")
+                for i, ow, k, n, u, t0 in sorted(loops, key=lambda x: -x[4]):
+                    if not u:
+                        continue
+                    print(f"    {names.get(i, '?')} {i} (run by {'AB'[ow]}): {k} {u} of {n} spells not shown on the copy, the first from {t0:.2f}")
+                    fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its owner's {k} not shown on the copy in {u} of {n} spells (the first from {t0:.2f})")
             for (i, ow), ks in sorted(never.items()):
                 fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): {what[1]} its owner made and the copy's game never did: {', '.join(sorted(ks)[:8])}")
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
