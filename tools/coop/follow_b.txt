@@ -1,0 +1,16 @@
+# Follow-mode test, game B (the follower): game A's walk (follow_a.txt), and before it, from 2 s, input of its own
+# that game A does not get: the camera turned right about 90 degrees, then 1.5 s forward. With the follow off the two
+# Links stand apart and look apart when the common walk begins; with it on, the follow undoes it.
+480 A 4
+700 DOWN 4
+760 DOWN 4
+820 A 4
+980 A 4
+@2000 RSTICK 32767 0 1300
+@3500 LSTICK 0 32767 1500
+@10000 LSTICK 0 32767 2500
+@12500 LSTICK 0 32767 3000
+@12500 RSTICK 32767 0 1200
+@15500 LSTICK -32767 0 2000
+@17500 RSTICK -32767 0 1500
+@19000 LSTICK 0 -32767 2000

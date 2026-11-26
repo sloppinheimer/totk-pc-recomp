@@ -399,7 +399,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; float v[6]; } Ev;   // idx, v: a shot sample's record index, and its projectile's place and aim point ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; uint16_t no; float v[9]; } Ev;   // idx, no, v: a shot sample's record index, its shot's number (0 not stated), and its projectile's place, aim point and body velocity ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -427,16 +427,17 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
 // A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
 // that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
 // lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
-// owner's").
-void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
+// owner's"), and its main body's velocity (nan none read), by which tools/coop/shot_replay.py tells a copy's shot that
+// flew from one that stayed where it was.
+void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     char id[24];
     if (!enemy || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]) || !any_ident(enemy, id, sizeof id)) return;
     Ev *e = ev_take();
     if (!e) return;
-    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
+    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->no = (uint16_t)no, e->b[0] = 0, e->key[0] = 0;
     memcpy(e->a, id, sizeof id);
-    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
+    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12), memcpy(e->v + 6, vel, 12);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // A shot's use (the uses' census, docs/coop/census.md): every Shooter's shoot (main+0x1bfbc44, x0 the Shooter S, x1 the
@@ -462,8 +463,12 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
     char id[24] = "-", sn[24] = "";
     if (shooter > 0x10000 && !any_ident(shooter, id, sizeof id)) {
         uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+        uint64_t coop_enemy_fruit_maker(uint64_t a);   // coop_enemy_shot.c: an arrow's fruit's enemy
         uint64_t h = coop_enemy_holder(shooter);
-        if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        if (!h || !any_ident(h, id, sizeof id)) {
+            h = coop_enemy_fruit_maker(shooter);   // (an arrow's fruit shooting its own field: the enemy whose arrow it rode)
+            if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+        }
     }
     if (shooter > 0x10000) coop_actor_name(shooter, sn, sizeof sn);
     Ev *e = ev_take();
@@ -713,9 +718,11 @@ static void ev_flush(FILE *f) {
         else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') {
             fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f]", e->aid, (int)e->idx, e->shot, e->cls, e->v[0], e->v[1], e->v[2]);
+            if (e->no) fprintf(f, ",\"no\":%u", (unsigned)e->no);   // (its shot's number, as its stated or made line gives it: shot_replay.py ties the sample to that shot)
             // (an aim point not set is nan in its x, the rest 0: pose-pack's build/phx-b2, a Chuchu_Ice's shot wrote
             // "aim":[nan,0.000,0.000], which no JSON reader takes. Left out then: check.py judges that sample by its place)
             if (isfinite(e->v[3]) && isfinite(e->v[4]) && isfinite(e->v[5])) fprintf(f, ",\"aim\":[%.3f,%.3f,%.3f]", e->v[3], e->v[4], e->v[5]);
+            if (isfinite(e->v[6]) && isfinite(e->v[7]) && isfinite(e->v[8])) fprintf(f, ",\"vel\":[%.2f,%.2f,%.2f]", e->v[6], e->v[7], e->v[8]);
             fputs("}\n", f);
         }
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
@@ -1169,9 +1176,21 @@ static void players_frame(uint64_t me) {
             pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
             if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
-            if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
             int moved = 0;
             for (int s = 0; s < ns && !moved; s++) moved = shown[s] == idx[j];
+            if (!(w[j] >= 0.05f)) {   // (a slot set with no weight shows nothing)
+                // A stand-in's start under that weight: a "pf" line, which check.py pairs only with a start its Link
+                // made under 0.1. A Link's blend partner starts that faint and its weight moves each frame, and the
+                // stand-in takes its slots a frame apart from the census's reading of the Link: SlippingDownLand's
+                // clip 1136 started at 0.05 on the Link, and its stand-in, fed every frame, logged no start in one of
+                // five (build/beh-live-spear, 2026-11-26).
+                if (co[i] != me && !moved && w[j] > 0.001f && idx[j] != 65535) {
+                    int o = snprintf(ln, sizeof ln, "{\"k\":\"pf\",\"t\":%.6f,\"a\":\"L%d\",\"own\":0,\"sl\":%d,\"clip\":%u,\"w\":%.3f}\n", t, id, j,
+                                     (unsigned)idx[j], w[j]);
+                    if (o < (int)sizeof ln) fq_put(ln, o);
+                }
+                continue;
+            }
             if (moved) continue;   // (shown already: moved between slots, above)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
                              co[i] == me, j, (unsigned)idx[j], w[j], co[i] == me ? cmd : "");
@@ -1325,6 +1344,26 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
                            isfinite(rate) ? rate : -1.f, m->ct_path, isfinite(m->ct_e) ? m->ct_e : 0.f, fr_now - m->ct_frame, g126);
         }
         if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
+    {   // (each enemy's brain's choice, "tg": {id: [its battle target, its noticed one]}, each a player's net id as "L<id>"
+        // names it, -1 no one, -2 some other actor; only an enemy that names anyone, run here or a copy: the behaviour
+        // matrix's nearer row, coop_enemy_copy.c coop_enemy_target_players)
+        int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc);
+        int tg = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            int t0 = -1, n0 = -1;
+            float pose[7];
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || !coop_enemy_target_players(a, &t0, &n0)) continue;
+            en_pose_of(a, pose);
+            if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d]", tg++ ? "," : ",\"tg\":{", id, t0, n0);
+        }
+        if (tg) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     {   // (each swarm's first four members, "fk": {id: [1 run here or 0 a copy, its member count, then the four members'
         // places in its root's frame, x y z each, after the hash of their animation command (0 none)]}: check.py's flock test, PLAN.md "A copy's flock")

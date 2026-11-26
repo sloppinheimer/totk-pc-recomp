@@ -177,6 +177,7 @@ static PlatMutex pub_lock = PLAT_MUTEX_INIT;
 static struct { int n, ids[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
 // ("Another map") counts: changes of a player between this game's map and another, its reports while in another, and
 // the ticks it was left out of the published places (every rule that measures a player's distance reads those)
+static _Atomic uint32_t n_warps;   // stand-in reports taken as a warp (shown there at once, not blended to)
 static _Atomic uint32_t n_away_changes, n_away_reports, n_away_left_out, n_map_both_unknown;   // (both_unknown: reports of a player in a shrine not known while this game's is not known either, taken as one map)
 static void players_publish(void) {
     int n = 0;
@@ -1447,9 +1448,9 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         if (e > s->jit_max) s->jit_max = e;
         if (s->jit_n >= 60) {
             rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms; at its owner's T %u between "
-                   "two reports, %u past the newest, %u before the oldest; %u on the world clock) at %.1f s", (int)(s - slots),
+                   "two reports, %u past the newest, %u before the oldest; %u on the world clock; %u warps in all) at %.1f s", (int)(s - slots),
                    s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, puppet_delay_ms(), s->br[0], s->br[1], s->br[2], s->br[3],
-                   frame_step_world_us() / 1e6);
+                   atomic_load(&n_warps), frame_step_world_us() / 1e6);
             s->jit_sum = s->jit_max = 0, s->jit_n = 0, memset(s->br, 0, sizeof s->br);
         }
     }
@@ -8007,7 +8008,8 @@ static void standin_eaten_hide(int i, Slot *s) {
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
     // (and while its owner is in another map: "Another map"; or in a cutscene: coop_story.c)
-    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    int coop_follow_hides(int net_id, uint64_t standin);   // (follow mode: the two Links stand as one, coop_follow.c)
+    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 || coop_follow_hides(s->net_id, s->actor) ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
     if (nb == b) return;
     memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
     if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
@@ -8319,6 +8321,7 @@ void coop_players_tick(Cpu *c) {
         coop_blur_pack(c, me, &st);
         { void coop_cam_pack(Cpu *c, NetState *st); coop_cam_pack(c, &st); }   // (this game's camera, for an enemy run elsewhere that fights this Link: coop_enemy_copy.c)
         coop_net_publish(&st);
+        { void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st); coop_follow_tick(c, me, &st); }   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
@@ -8444,13 +8447,29 @@ void coop_players_tick(Cpu *c) {
             if (st.frame_ns && s->f_last_ns && st.frame_ns > s->f_last_ns) dt = (double)(st.frame_ns - s->f_last_ns) / 1e9;
             float d[3] = {st.pos[0] - s->want_pos[0], st.pos[1] - s->want_pos[1], st.pos[2] - s->want_pos[2]};
             float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && d2 < 100 ? (float)(d[k] / dt) : 0;   // 10 m: a warp
+            // A warp, shown there at once with no blending: 10 m, or a step 2 m off its prediction (below). The move tour's strike puts (coop_notices.c,
+            // every 4 s before TOTK_COOP_TEST_STRIKE_FAR) moved a Link 2.5 to 40 m in one frame (144 m/s and more), and
+            // with only the 10 m mark (before 100 m/s, then this) its stand-in eased across those under 10 m in two or three frames, 1.2 m and more a frame:
+            // the stand-in stutter of build/beh-live-bow (2.23x and 1.72x; 1.06x and 0.87x with the 0.35 s round each
+            // such step left out) and of the 1.06 to 3.44x spread of the earlier survey runs. An owner's own motion
+            // stayed at or under 60 m/s a frame in the four beh-live records.
+            // Taken by where the report stands against where the last one's velocity carried it, 2 m or more off: by speed
+            // between reports a put missed whenever two reports were two frames apart (the net thread sends each 16 ms,
+            // the frames are 16.7) or one frame read its Link twice either side of the put, and the stand-in eased
+            // across it (build/beh-night-moriblin-one-hand-chase: a 2.5 m put at 143981.0 crossed in two frames, stutter
+            // 4.43x, 0.96x with each put's frames left out). On the owners' own frames read 1 and 2 frames apart in five
+            // records this took 391 of the 394 puts and 2 other steps; the speed rule 370 and none.
+            float pdt = dt > 0 && dt < 0.5 && !same_frame ? (float)dt : 0, dev2 = 0;
+            for (int k = 0; k < 3; k++) { float e = d[k] - s->vel[k] * pdt; dev2 += e * e; }
+            int warp = d2 >= 100 || (s->have_want && dev2 >= 4.0f);
+            if (warp) atomic_fetch_add(&n_warps, 1);
+            if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && !warp ? (float)(d[k] / dt) : 0;
             s->last_seq = st.seq, s->last_ns = at;
             if (st.frame_ns) s->f_last_ns = st.frame_ns, atomic_store(&s->f_newest, st.frame_ns);
             plat_mutex_lock(&lock);
             unsigned w = s->nhist % 16;
             if (same_frame && s->nhist) w = (s->nhist - 1) % 16, s->nhist--;   // (in the newest's place)
-            if (d2 >= 100) s->nhist = 0, w = 0;   // a warp: no blending across it
+            if (warp) s->nhist = 0, w = 0;   // a warp: no blending across it
             s->hist[w].ns = at, s->hist[w].f_ns = st.frame_ns;
             int64_t lw = frame_step_world_us();
             s->hist[w].w_us = st.world_us >= 0 && lw >= 0 ? st.world_us : -1;

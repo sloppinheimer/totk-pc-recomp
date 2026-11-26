@@ -726,6 +726,7 @@ int input_pad_stick_percent(double pct[2]) {
 // only the game whose window has the focus takes the pad, the others stand. Pressed again, both again. Each game sees
 // the same press on the same pad, so all switch together. TOTK_PAD_FOCUS_ONLY=1 starts in the focus mode.
 static int pad_focus_only = -1, pad_focus_held, f9_was;
+int input_pad_focus_only(void) { return pad_focus_only > 0; }   // (co-op follow mode waits while it is on: coop_follow.c)
 static void pad_focus_gate(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
     if (pad_focus_only < 0) {
         const char *e = cfg_get("TOTK_PAD_FOCUS_ONLY");
@@ -838,6 +839,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
         else if (kbm_used) __atomic_store_n(&g_kbm_last, 1, __ATOMIC_RELAXED);
     }
     script_apply(&b, sl, sr);
+    { int coop_test_zl(void); if (coop_test_zl()) b |= 1ull << B_ZL; }   // (a behaviour tour's step pictures: ZL held so the camera locks on, coop_enemy_act.c)
     wheel_route(&b, sl, sr);
     gameplay_tweaks_apply(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), input_gameplay_active(), &b, &sl[0], &sl[1], &sr[0], &sr[1]);
     rec_apply(b, sl, sr);

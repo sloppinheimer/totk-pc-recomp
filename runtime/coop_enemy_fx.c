@@ -532,6 +532,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
+    { int en_testshot_msg(const CoopCtrMsg *m); if (en_testshot_msg(m)) return 1; }   // coop_enemy_act.c: a tour step's pictures in both games (test only)
     if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
@@ -786,10 +787,11 @@ static void matph_send(uint64_t actor, EnCell *m);   // (below, "A copy's materi
 static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's RagdollReaction slot")
 static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
 static void asb_take(EnCell *m, uint8_t n[4]);       // (the same: how many step backs its owner told per slot)
+static void xlreq_send(uint64_t actor, EnCell *m);   // (below, "A copy's request slots")
 void en_fx_owned(uint64_t actor, EnCell *m) {
     void en_holdkid_owned(uint64_t actor, EnCell *m);   // coop_enemy_rel.c: its holder children made by its graph, told
     en_holdkid_owned(actor, m);
-    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), matph_send(actor, m);
+    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), xlreq_send(actor, m), matph_send(actor, m);
 }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
 // object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
@@ -1588,6 +1590,208 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
         atomic_fetch_add_explicit(&n_mat_moved, 1, memory_order_relaxed);
     }
 }
+// ---- A copy's request slots (the lead's item of 2026-11-26: the heron's Feather, build/beh-live-two-hand and beh-live-bow) ----
+// A heron's ELink user (Animal_Heron_B, read in ELink2/elink2.Product.140.belnk) has one slot, メインステート
+// (MainState), with three actions: 空中死亡 (death in the air) and 通常死亡 (death) make Feather and Feather_NoSpeed, and
+// 逃走 (flight) makes Feather from frame 0. Its owner's game made it from the naming (main+0x288df0, the emit's caller
+// main+0x2890c0) and its copy's game never did: each heron's effects found fell to 83-89 %, one Feather short.
+// The XLink component (the actor's components +0x298, main+0x194fa44) names that slot only on request: its setter
+// main+0x1b95a58 takes {slot name, action name}, looks the slot up among the component's slots +0x28.. (+0x29 of them;
+// names at +0x68, +0x60 of them), and when the action is another one, sets the slot's entry ([+0x48][k]) +0xc, its frame
+// counter, to 0 and +0x10 to the action's name, and names the users' record k at frame 0 (main+0x1b94504). The
+// component's update (main+0x2526e4) then moves that slot's frame by one an update [read]. The callers seen are the
+// AI's actions, through the request object at +0x58 of the action's owner (main+0x2262f9c and main+0x23428f0 ask
+// メインステート for オン, オフ, 静止, 移動); 逃走 is in no AI, Logic or animal pack file nor in the program, so who
+// asks it is not read [inferred: an AI action, as a copy runs none]. A copy's component never hears the request, and
+// a frame-0 trigger needs the naming itself.
+// The setter does nothing else: its slot loop, the two writes and main+0x1b94504, which names record k on each user its
+// slot masks (+0x34, +0x38) name, through main+0x2546ac and main+0x288df0 (the XLink naming and its one-shots) [read:
+// f_7001b95a58]. It starts no AI. Any actor's request slots are carried, enemies' as well: a trigger on such a slot
+// made by its owner alone is one of these.
+// So the owner's game reads each request slot's entry at its pre-calc (up to 4: the action name at +0x10 and the frame at
+// +0xc) and states a changed action at once, and the same word 10 and 30 frames on in case one is lost, never while the
+// slot stands (ENM_XLREQ, latest-only, one key per slot; a copy made later hears none until the next change);
+// the copy's game calls the same setter on its copy's component with that slot's own name and the owner's action, so
+// the game's own code names it at frame 0 and moves its frame as the owner's does. The same action told again is
+// nothing (the setter's own test), as on the owner. The action names are kept for good in a pool of their own (the
+// component keeps the pointer it is given). Its effects come by the word's delay, as the Act slot's do. Counted.
+// TOTK_COOP_EN_XLREQ=0: off.
+#define XL_COMP_OFF 0x298       // (the actor's components: its XLink component, main+0x194fa44)
+#define FN_XLREQ_SET 0x1b95a58  // (component, {slot name, action name}): main+0x1b95a58
+#define XLREQ_KEY 0x584c524500000000ull
+#define XLREQ_N 4               // (request slots carried per enemy)
+typedef struct { uint64_t key; Enid id; uint32_t epoch, serial; int32_t frame; uint8_t k, pad[3]; char slot[24], action[48]; } MXlReq;
+static struct { uint64_t actor; uint32_t gen; uint64_t act[XLREQ_N]; uint32_t serial[XLREQ_N], sent_at[XLREQ_N]; char name[XLREQ_N][48]; } xr_own[4096];
+// (the copy's: the enemy it was kept for (actor, generation, id, epoch: a hand-over's new owner counts its serials
+// from 1 again), the serial taken per slot, and whether a slot's first word was seen yet)
+static struct { uint64_t actor; uint32_t gen, epoch; Enid id; uint32_t look, serial[XLREQ_N]; uint8_t seen[XLREQ_N]; } xr_copy[4096];
+static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slotdiff, n_xr_full, n_xr_empty, n_xr_base;
+// (a first word is a change to ask only when it is fresh: its owner's slot frame when it was sent plus its age here
+// within XLREQ_FRESH frames. The owner tells a change at its frame 0 to 2 and again 10 and 30 frames on; an older one
+// is the owner's standing action, which a copy made later, or one just handed over, takes as it is and does not ask:
+// its owner's game made that action's triggers long before this copy was there)
+#define XLREQ_FRESH 45
+static int xlreq_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_XLREQ"); on = !(e && *e == '0'); }
+    return on;
+}
+// (the actor's XLink component and its request slots: the first index and how many, up to XLREQ_N; 0 none. Its +0x70
+// is the actor and its +0x80 the users' holder the rest of this file reads, else it is not taken)
+static uint64_t xlreq_comp(uint64_t actor, int *first, int *n) {
+    uint64_t comps = en_comps(actor), comp = comps ? coop_rd_ptr(comps + XL_COMP_OFF) : 0;
+    int8_t f = 0;
+    uint8_t cnt = 0;
+    uint32_t nsl = 0;
+    if (comp < 0x10000 || coop_rd_ptr(comp + 0x70) != actor || coop_rd_ptr(comp + 0x80) != coop_rd_ptr(comps + 0x68) ||
+        !coop_rd(comp + 0x28, &f, 1) || !coop_rd(comp + 0x29, &cnt, 1) || !coop_rd(comp + 0x60, &nsl, 4) || f < 0 || !cnt || (uint32_t)f + cnt > nsl)
+        return 0;
+    *first = f, *n = cnt > XLREQ_N ? XLREQ_N : cnt;
+    return comp;
+}
+static int xlreq_text(uint64_t p, char *out, int max) {   // (a name the game holds: 1 when it ends within max and has no control byte)
+    if (p < 0x10000 || !coop_rd(p, out, (size_t)max - 1)) return 0;
+    out[max - 1] = 0;
+    for (int i = 0; i < max - 1; i++) { if (!out[i]) return 1; if ((uint8_t)out[i] < 0x20) return 0; }
+    return 0;
+}
+static int xlreq_slot(uint64_t comp, int k, char *out, int max) { uint64_t t = coop_rd_ptr(comp + 0x68); return t && xlreq_text(coop_rd_ptr(t + 8ull * (uint32_t)k), out, max); }
+static int xlreq_say(int kind, uint64_t actor) {   // (the first three of each kind for each actor name, as the Act lines)
+    static struct { uint32_t h; uint8_t n[2]; } tab[128];
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    char nm[48];
+    uint32_t h = 2166136261u;
+    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    int say = 0;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < 128; i++) {
+        if (tab[i].h && tab[i].h != h) continue;
+        tab[i].h = h;
+        if (tab[i].n[kind & 1] < 3) tab[i].n[kind & 1]++, say = 1;
+        break;
+    }
+    plat_mutex_unlock(&lk);
+    return say;
+}
+static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
+    if (!xlreq_on()) return;
+    int cell = (int)(m - en_map) & 4095;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    int first = 0, n = 0;
+    uint64_t comp = xlreq_comp(actor, &first, &n), ents = comp ? coop_rd_ptr(comp + 0x48) : 0;
+    if (!ents) return;
+    if (xr_own[cell].actor != actor || xr_own[cell].gen != en_tab[i].gen) {   // (a new enemy on this cell: none of its last one's words)
+        memset(&xr_own[cell], 0, sizeof xr_own[cell]);
+        xr_own[cell].actor = actor, xr_own[cell].gen = en_tab[i].gen;
+    }
+    uint32_t fr = coop_sess_frame_no();
+    for (int j = 0; j < n; j++) {
+        int k = first + j;
+        uint64_t e = coop_rd_ptr(ents + 8ull * (uint32_t)k), ap = e ? coop_rd_ptr(e + 0x10) : 0;
+        if (!e || !ap) continue;   // (never asked: nothing to tell)
+        if (ap != xr_own[cell].act[j]) {
+            char an[48];
+            if (!xlreq_text(ap, an, sizeof an)) { atomic_fetch_add_explicit(&n_xr_bad, 1, memory_order_relaxed); continue; }   // (read again next pre-calc: the pointer is kept only once its name is read)
+            xr_own[cell].act[j] = ap;
+            if (!strcmp(an, xr_own[cell].name[j]) && xr_own[cell].serial[j]) continue;   // (the same name at another pointer: no new request)
+            memcpy(xr_own[cell].name[j], an, sizeof an);
+            xr_own[cell].serial[j]++, xr_own[cell].sent_at[j] = 0;
+            atomic_fetch_add_explicit(&n_xr_noted, 1, memory_order_relaxed);
+        }
+        // (told at the change, and the same word again 10 and 30 frames on, then not: a lost word costs no request, and
+        // nothing is sent while the slot stands. sent_at counts the sends of this serial in its top byte)
+        uint32_t sends = xr_own[cell].sent_at[j] >> 24, at = xr_own[cell].sent_at[j] & 0xffffff;
+        if (!xr_own[cell].serial[j] || sends >= 3 || (sends && ((fr - at) & 0xffffff) < (sends == 1 ? 10u : 30u))) continue;
+        MXlReq q;
+        memset(&q, 0, sizeof q);
+        q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.serial = xr_own[cell].serial[j], q.k = (uint8_t)k;
+        q.key = en_state_key(q.id) ^ XLREQ_KEY ^ (uint64_t)j;
+        coop_rd(e + 0xc, &q.frame, 4);
+        memcpy(q.action, xr_own[cell].name[j], sizeof q.action);
+        if (!xlreq_slot(comp, k, q.slot, sizeof q.slot)) continue;
+        int ids[COOP_MAX_PLAYERS];
+        char names[COOP_MAX_PLAYERS][17];
+        int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
+        for (int p = 0; p < np; p++) if (ids[p] > 0) coop_ctr_send(ids[p], ENM_XLREQ, 0, &q, sizeof q);
+        uint32_t ns = atomic_fetch_add_explicit(&n_xr_sent, 1, memory_order_relaxed);
+        char nm[48];
+        if (!sends && (ns < 20 || xlreq_say(0, actor)))
+            rt_log("coop: en: fx: %s %llx (run here): its request slot %d %s holds %s at frame %d, told to its copies (%u sent, %u changes noted, %u names not read)", coop_actor_name(actor, nm, sizeof nm),
+                   (unsigned long long)actor, k, q.slot, q.action, q.frame, ns + 1, atomic_load(&n_xr_noted), atomic_load(&n_xr_bad));
+        if (!sends) at = fr;   // (the change's frame: the repeats are timed from it)
+        xr_own[cell].sent_at[j] = ((sends + 1) << 24) | (at & 0xffffff);
+    }
+}
+// (an action name kept for good: the component keeps the pointer it is given. 256 names in all, and at most
+// XLREQ_PEER_N added by any one player, so one game's stream of distinct names cannot take the others' room)
+#define XLREQ_PEER_N 48
+static const char *xlreq_pool(const char *s, int peer) {
+    static char pool[256][48];
+    static int used, by[COOP_MAX_PLAYERS + 1];
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    const char *r = NULL;
+    int p = peer > 0 && peer <= COOP_MAX_PLAYERS ? peer : 0;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < used && !r; i++) if (!strcmp(pool[i], s)) r = pool[i];
+    if (!r && used < 256 && by[p] < XLREQ_PEER_N) { snprintf(pool[used], sizeof pool[used], "%s", s); r = pool[used++], by[p]++; }
+    plat_mutex_unlock(&lk);
+    return r;
+}
+static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
+    if (!xlreq_on()) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    if (xr_copy[cell].actor != actor || xr_copy[cell].gen != en_tab[i].gen || !enid_eq(xr_copy[cell].id, en_tab[i].id) || xr_copy[cell].epoch != en_tab[i].epoch) {
+        memset(&xr_copy[cell], 0, sizeof xr_copy[cell]);   // (another enemy, or a hand-over: its words start again)
+        xr_copy[cell].actor = actor, xr_copy[cell].gen = en_tab[i].gen, xr_copy[cell].id = en_tab[i].id, xr_copy[cell].epoch = en_tab[i].epoch;
+    }
+    uint32_t fr = coop_sess_frame_no();
+    if (fr - xr_copy[cell].look < 6) return;   // (its owner's latest words, every 6 frames, as the Act slot's)
+    xr_copy[cell].look = fr;
+    int first = 0, n = 0, owner = en_peer_id(en_tab[i].owner);
+    uint64_t comp = owner > 0 ? xlreq_comp(actor, &first, &n) : 0;
+    if (!comp) return;
+    for (int j = 0; j < n; j++) {
+        MXlReq q;
+        uint64_t age = 0;
+        if (coop_ctr_latest(owner, ENM_XLREQ, en_state_key(en_tab[i].id) ^ XLREQ_KEY ^ (uint64_t)j, &q, sizeof q, &age) != (int)sizeof q ||
+            q.epoch != en_tab[i].epoch || !enid_eq(q.id, en_tab[i].id) || q.serial == xr_copy[cell].serial[j])
+            continue;
+        xr_copy[cell].serial[j] = q.serial;
+        q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
+        int k = first + j;
+        if (!xr_copy[cell].seen[j]) {   // (its first word: asked only when fresh, XLREQ_FRESH)
+            xr_copy[cell].seen[j] = 1;
+            uint64_t af = age / 16666667ull;
+            if (q.frame < 0 || (uint64_t)q.frame + af > XLREQ_FRESH) {
+                uint32_t kb = atomic_fetch_add_explicit(&n_xr_base, 1, memory_order_relaxed);
+                char nm[48];
+                if (kb < 20 || xlreq_say(1, actor))
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's request slot %d %s holds %s since its frame %d (%llu frames ago here): taken as it stands, not asked (%u so taken)",
+                           coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, q.slot, q.action, q.frame, (unsigned long long)af, kb + 1);
+                continue;
+            }
+        }
+        char mine[24];
+        uint64_t t = coop_rd_ptr(comp + 0x68), sp = t ? coop_rd_ptr(t + 8ull * (uint32_t)k) : 0;
+        if (q.k != k || !xlreq_text(sp, mine, sizeof mine) || strcmp(mine, q.slot)) { atomic_fetch_add_explicit(&n_xr_slotdiff, 1, memory_order_relaxed); continue; }   // (another slot here: not given)
+        if (!q.action[0]) { atomic_fetch_add_explicit(&n_xr_empty, 1, memory_order_relaxed); continue; }
+        const char *an = xlreq_pool(q.action, owner);
+        if (!an) { atomic_fetch_add_explicit(&n_xr_full, 1, memory_order_relaxed); continue; }
+        _Alignas(16) uint64_t pair[2] = {sp, (uint64_t)(uintptr_t)an};   // (the slot's own name, as the setter compares it first)
+        __uint128_t v[2];
+        memcpy(v, c->v, sizeof v);
+        coop_guest_call(c, MOD_MAIN_BASE + FN_XLREQ_SET, comp, (uint64_t)(uintptr_t)pair, 0, 0);
+        memcpy(c->v, v, sizeof v);
+        uint32_t ka = atomic_fetch_add_explicit(&n_xr_applied, 1, memory_order_relaxed);
+        char nm[48];
+        if (ka < 20 || !((ka + 1) % 600) || xlreq_say(1, actor))
+            rt_log("coop: en: fx: the copy %s %llx: its owner's request slot %d %s action %s (its frame %d there) asked of its XLink component (%u asked, %u for another slot, %u empty, %u not kept: the pool full)",
+                   coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, q.slot, q.action, q.frame, ka + 1, atomic_load(&n_xr_slotdiff),
+                   atomic_load(&n_xr_empty), atomic_load(&n_xr_full));
+    }
+}
 // ---- A copy's RagdollReaction slot (the lead's list after the spawn tours, 2026-11-25) -----------------------------
 // The damage voices of many families hang on the XLink users' slot RagdollReaction [read: the SLink2 users' slot, action
 // and trigger tables]: a Bokoblin's Vo_SmallDamage on HeadSmallDamage and HeadSmallDamage_WhileAttacking (and on Act
@@ -2194,7 +2398,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     { void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
     if (!fx_on()) return;
     copy_as_poll(c, actor, m, (cell - 1) & 4095);
-    { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act and RagdollReaction slots, above; the calc's v0 and v1 put back)
+    { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); copy_xlreq(c, actor, m, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
     copy_matph(actor, m, (cell - 1) & 4095);   // (its material animations' phase, its owner's)
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c

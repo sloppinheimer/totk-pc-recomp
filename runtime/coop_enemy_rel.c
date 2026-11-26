@@ -469,17 +469,41 @@ uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_
     }
     return 0;
 }
-// (that parent's children in that holder slot here, each with its key and its index in the slot, those keyed by their
-// place only; how many, up to max)
-int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max) {
+// (that parent's children in that holder slot here, or in any of its holder slots with kname NULL, each with its key,
+// its index in the slot and, with kn, its slot's name; those keyed by their place only; how many, up to max)
+int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max) {
     int n = 0;
-    if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
+    if (!parent || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N && n < max; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        if (!c || rel[i].derived || rel[i].parent != parent || strcmp(rel[i].kname, kname) || !rel_live(&rel[i], c)) continue;
-        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx, n++;
+        if (!c || rel[i].derived || rel[i].parent != parent || !rel[i].kname[0] || (kname && strcmp(rel[i].kname, kname)) || !rel_live(&rel[i], c)) continue;
+        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx;
+        if (kn) snprintf(kn[n], sizeof kn[n], "%s", rel[i].kname);
+        n++;
     }
     return n;
+}
+// That parent's holder entry of that slot and index here whose child is that actor (walk_holder's tree: the slot's
+// entries at node +0x30, each entry's +0x28 the child's actor link), 0 none: the one entry a wake of exactly that child
+// is asked of (coop_enemy_copy.c holder_kid_follow).
+uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child) {
+    uint64_t H = parent && kname ? coop_rd_ptr(en_comps(parent) + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0;
+    uint64_t stack[64];
+    int sp = 0, visited = 0;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t n = stack[--sp];
+        uint64_t l = coop_rd_ptr(n), r = coop_rd_ptr(n + 8);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        uint64_t kp = coop_rd_ptr(n + 0x18), arr = coop_rd_ptr(n + 0x30);
+        uint32_t cnt = 0;
+        char kn[32] = "";
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, kname) || !arr || !coop_rd(n + 0x28, &cnt, 4) || idx >= cnt || cnt > 16) continue;
+        uint64_t e = coop_rd_ptr(arr + 8ull * idx);
+        return e && link_actor(e + 0x28) == child ? e : 0;
+    }
+    return 0;
 }
 int coop_enemy_rel_derived(uint64_t child) {   // 1: a second child of its place, with a key of its own (rel_put)
     if (!child || !atomic_load(&rel_n_used)) return 0;

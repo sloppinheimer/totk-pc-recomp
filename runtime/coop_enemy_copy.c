@@ -2363,42 +2363,66 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     }
 }
 
-// ---- A Keese swarm's first fallen bodies (the lead, 2026-11-22; PLAN.md "A swarm's member deaths") ---------------------
-// A Keese swarm makes ten Keese_Cadaver children in its holder slot Keese_Cadaver with itself, asleep, in every game, keyed
-// alike by their relation. Its kill nodes wake them as its first fallen bodies: the holder's wake main+0x1b11a5c(holder,
+// ---- A holder child its owner's AI woke: a Keese swarm's first fallen bodies, a Wizzrobe's summons ----------------------
+// (the lead, 2026-11-22, PLAN.md "A swarm's member deaths"; 2026-11-26, a Wizzrobe's summons in one game only)
+// An enemy's ActorHolder makes its children asleep, in every game, keyed alike by their relation: a Keese swarm's ten
+// Keese_Cadaver bodies with itself, a Wizzrobe's Keese and Chuchu at its holder create (OneShotActorHolderTryRequest-
+// CreateActor, facts/enemies.md "The ActorHolder component"), each game's own [seen: build/night-moves/Wizzrobe, the
+// Keese made in state 3 in both games, "mk" rows, rel key 15810009 in both]. The owner's nodes wake them, a swarm's kill
+// nodes its bodies as its first fallen, a Wizzrobe's summon its Keese or Chuchu: the holder's wake main+0x1b11a5c(holder,
 // &slot name, &block) wakes the slot's first sleeping child in index order (main+0x1b1171c tries each entry's +0x10)
-// [read: Ghidra]. A copy's nodes do not run, so its own children slept while its owner's fell ("missing: in A only",
-// build/survey-flock2). So, as a Stal head (stal_head_follow), a copy swarm wakes its own child of a key whose owner's
-// child runs in another game (a live entry of that key), by the same call, at the swarm's place; the copy's child is then
-// bound as the copy of its owner's by its key, and placed by its owner's state. The wake takes the first sleeping child:
-// the owner's woke in the same order, so it is the same index while both games' slots agree; the line says which woke.
-// Later bodies, made new into the slot while the first still lie, carry a key of their own and come by the spawn sync
-// (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
-static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+// [read: Ghidra]. A copy's nodes do not run, so its own children slept while its owner's fell or flew ("missing: in A
+// only", build/survey-flock2; a summoned Keese in A only 72 s, its copy in B in state 3 all that time, and a Chuchu in B
+// only 23 s, build/night-moves/Wizzrobe and beh-night-wizzrobe-summon). So, as a Stal head (stal_head_follow), a copy
+// wakes its own child of a key whose owner's child runs live in another game (a live entry of that key, not a dying
+// one), by the same wake, at its owner's child's place; the copy's child is then bound as the copy of its owner's by
+// its key, and placed by its owner's state, and put back to sleep as its owner's sleeps (part_sleep_follow). Any holder slot but a Stal's
+// BoneHead and a Stalnox's Eye, which stal_head_follow wakes by its body's material, and "WeakPoint", a Talus's or a
+// Molduga's weak point, which is no holder slot. So today a Wizzrobe's Keese and Chuchu, and a Keese swarm's
+// Keese_AllDays members besides its bodies [seen: the "en: rel:" lines of the saved runs; an Evermean's Real is its
+// Dummy's, which the enemy sync does not run]. Only a Keese's or a Chuchu's kind (Enemy_Keese*, Enemy_Chuchu*), the
+// kinds a summoner or a swarm holds, so no other part a holder may hold is woken by this (the lead's review). The wake is
+// asked of that child's own entry, its vtable +0x18 (entry, block, parent), the call the holder's wake makes on the slot's
+// first sleeping entry (main+0x1b11a5c) [read: Ghidra]: the holder's wake itself took index 0 whatever the owner's woke,
+// a false summon where a slot holds several (the lead's review). And only while its owner's latest state says its child
+// is awake, read off the entry (coop_enemy.c coop_enemy_rt_awake_elsewhere): a child asleep here has no cell to carry
+// that state until it wakes; that state no more than 0.5 s old, and an entry its owner has not stated yet waited for
+// 2 s on the entry itself and then woken (coop_enemy_rt_awake_elsewhere). Later children, made new into a slot while the first still live, carry a key of their
+// own and come by the spawn sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
+static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
-    if (!on || strncmp(name, "Enemy_Keese_Swarm", 17)) return;
+    if (!on) return;
     static uint32_t tried[4096];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 30) return;
-    int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max);   // coop_enemy_rel.c
-    int coop_enemy_rt_shown_elsewhere(uint32_t key);   // coop_enemy.c
+    int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max);   // coop_enemy_rel.c
+    int coop_enemy_rt_awake_elsewhere(uint32_t key);   // coop_enemy.c
+    uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child);   // coop_enemy_rel.c
     uint64_t ch[16];
     uint32_t keys[16], ix[16];
-    int n = coop_enemy_rel_holder_children(body, "Keese_Cadaver", ch, keys, ix, 16);
+    char kn[16][32];
+    int n = coop_enemy_rel_holder_children(body, NULL, ch, keys, ix, kn, 16);
     for (int i = 0; i < n; i++) {
         int32_t st = 0;
-        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_shown_elsewhere(keys[i]) != 1) continue;
-        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        // (stal_head_follow's; and a Talus's or Molduga's weak point, keyed under "WeakPoint" from its WeakPointUser, no holder slot)
+        if (!strcmp(kn[i], "BoneHead") || !strcmp(kn[i], "Eye") || !strcmp(kn[i], "WeakPoint")) continue;
+        char cn[48];
+        coop_actor_name(ch[i], cn, sizeof cn);
+        if (strncmp(cn, "Enemy_Keese", 11) && strncmp(cn, "Enemy_Chuchu", 12)) continue;   // (a summon's or a swarm's kind only: above)
+        // (its owner's child live and stated awake: one stated asleep would be put back to sleep here by part_sleep_follow,
+        // a wake and a sleep each second)
+        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3)) continue;
+        if (coop_enemy_rt_awake_elsewhere(keys[i]) != 1) continue;
+        uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
+        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
-        if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        if (!wk || !hp || !coop_rd(body + COOP_ACTOR_POS, p, 12)) continue;
         // (woken where its owner's body is stated, not at the swarm: the game's own wake puts it where the block says, and
         // at the copy swarm's place two of three bodies lay 9 and 13 m from their owners', build/survey-swarm5)
         int coop_enemy_rt_place(uint32_t key, float out[3]);   // coop_enemy.c
         int at_owner = coop_enemy_rt_place(keys[i], p);
-        static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
-        kp = "Keese_Cadaver";
         memset(blk, 0, sizeof blk);
         memcpy(blk, p, 12);
         float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -2407,15 +2431,15 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
         *t = fr;
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
+        uint64_t r = coop_guest_call(c, wk, ent, (uint64_t)(uintptr_t)blk, hp, 0) & 1;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         int32_t st2 = 0;
         coop_rd(ch[i] + COOP_ACTOR_STATE, &st2, 4);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40)
-            rt_log("coop: en: swarm: the copy %s %llx's body %08x (index %u) falls in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
-                   name, (unsigned long long)body, keys[i], ix[i], at_owner ? "at its owner's place" : "at the swarm (its owner's place not known)", p[0], p[1], p[2],
-                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep (another index woke)" : "awake", (int)st2);
+            rt_log("coop: en: holder wake: the copy %s %llx's child %08x (slot %s, index %u) runs in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
+                   name, (unsigned long long)body, keys[i], kn[i], ix[i], at_owner ? "at its owner's place" : "at its parent (its owner's place not known)", p[0], p[1], p[2],
+                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep" : "awake", (int)st2);
         return;   // (one a pass: the next in 30 frames)
     }
 }
@@ -3467,6 +3491,17 @@ static void brain_read(uint64_t actor, uint8_t *verb, uint8_t *tgt) {
     if (bsa) coop_rd(bsa + 0x58, &v, 4);
     *verb = v < 0xff ? (uint8_t)v : 0, *tgt = brain_who(ta);
 }
+// (test, the record's "tg" block, coop_check.c) Whom the enemy's brain names: its battle target (slot 0) and its noticed
+// one (slot 6, noticed_hold's), each a player's net id as the record's "L<id>" names it, -1 no one, -2 some other actor.
+// The behaviour matrix's nearer row judges a target change by these, not by the facing the pose sync carries
+// whatever the slot holds (the lead's review of db445d9f7, 2026-11-26). 0 when it names no one in either.
+int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc) {
+    uint8_t v = 0, t = 0, n = brain_who(brain_slot_actor(brain_slot(actor, 6)));
+    brain_read(actor, &v, &t);
+    *tgt = t == 0 ? -1 : t == 0xff ? -2 : t - 1;
+    *ntc = n == 0 ? -1 : n == 0xff ? -2 : n - 1;
+    return t || n;
+}
 // An actor's link reference: the object the game's actor links point at ([ref+0x40] the actor, [ref+0x48] its id, which
 // is the u32 at actor+0x10). The actor keeps a pointer to it; found by its content, once per call.
 static uint64_t brain_ref_of(uint64_t actor) {
@@ -4076,8 +4111,17 @@ int coop_enemy_young_near(const float p[3], float m) {
     }
     return 0;
 }
+// (test) Whether the actor name nm matches the n characters at pat, one entry of a '|'-separated list: its prefix, or,
+// with a '$' as its last character, that exact name. The tests' lists took prefixes only, and "Enemy_Golem" took a
+// placed Enemy_Golem_Fort_A as well as the setup's Talus (build/beh-night-golem-arm-throw): survey.ps1 now names the
+// setup's toured enemy exactly
+int coop_test_name_match(const char *nm, const char *pat, size_t n) {
+    if (!n) return 0;
+    if (pat[n - 1] == '$') return strlen(nm) == n - 1 && !strncmp(nm, pat, n - 1);
+    return !strncmp(nm, pat, n);
+}
 // (test, TOTK_COOP_TEST_STRIKE, coop_notices.c) The live enemy this game has an actor of, of a listed kind, its name
-// beginning with one of the '|'-separated prefixes, standing no more than max_up above p, nearest p horizontally within
+// beginning with one of the '|'-separated prefixes (or equal to one ending in '$'), standing no more than max_up above p, nearest p horizontally within
 // max_m, with life left: its actor, and its place in out; 0 none. *above (when given) is set when one nearer stood
 // higher than that, and holds how far above the nearest such one stood.
 uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above) {
@@ -4100,7 +4144,7 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
         for (const char *s = prefixes; *s && !ok;) {
             const char *e = strchr(s, '|');
             size_t n = e ? (size_t)(e - s) : strlen(s);
-            ok = n && !strncmp(nm, s, n);
+            ok = coop_test_name_match(nm, s, n);
             s = e ? e + 1 : s + n;
         }
         if (!ok) continue;
@@ -5519,9 +5563,12 @@ void en_take_warp_hook(Cpu *c) {
 // while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
 // frames (build/mold-act, 318.235; check.py's stutter 4.78x). The new owner's simulation stays the truth; here, in the
 // old owner's game alone and as drawn only, the copy keeps its last own place's offset from the stream's first place
-// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. TOTK_COOP_EN_HO_EASE=1, off by default;
+// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. On by default (TOTK_COOP_EN_HO_EASE=0: off),
+// over the copy's own delay, 6 frames (it was 12 while off by default): night-moves' Lynel, Sandworm (Molduga) and Toby
+// (Aerocuda) stepped back 1.30, 1.48 and 1.85 m in one frame onto their new owners' starts, as one game must when the
+// new owner starts where it drew its copy; eased, the gap goes 0.22 to 0.31 m a frame (the lead's decision, 2026-11-26).
 // TOTK_COOP_EN_TEST_FLIP=hoease,<s>.
-#define HO_EASE_FRAMES 12
+#define HO_EASE_FRAMES 6
 int coop_enemy_hoease_on(void);   // coop_enemy_pose.c
 static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z, w
     o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
@@ -5529,8 +5576,16 @@ static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z,
     o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
     o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
 }
-static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
+// tele: the owner's state is a teleport or warp (show_teleport bit 1); the copy then goes there at once, as its owner's
+// enemy did, and any ease armed or under way is dropped.
+static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4], int tele) {
     uint32_t f = coop_sess_frame_no();
+    if (tele && (m->ho_arm || m->ho_on)) {
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: ease: %llx: its owner's state is a teleport, put there, not eased", (unsigned long long)actor);
+        m->ho_arm = 0, m->ho_on = 0, m->ev_ease = 0;
+        return;
+    }
     if (m->ho_arm) {
         m->ho_arm = 0, m->ho_on = 0;
         float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
@@ -6971,7 +7026,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
     }
-    (void)tele;
     if (st == EM_COPY && on) {
         if (m->pinned == 2) {   // was it where it was put a frame ago?
             float p[3];
@@ -6984,12 +7038,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (!coop_mount_precalc_ride(c, actor, m)) {   // (a rider seated on a horse here is placed by its seat: coop_mount.c)
-            ho_ease(actor, m, pos, quat);
+            ho_ease(actor, m, pos, quat, tele & 2);
             put(c, actor, pos, quat);
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); cadaver_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
@@ -8324,7 +8378,11 @@ void en_copy_phase0(Cpu *c) {
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
-        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
+        // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
+        // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
+        // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)
+        int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
+        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];
@@ -8364,7 +8422,36 @@ void en_copy_phase0(Cpu *c) {
                 rate *= (sl->sl[k].trate - 1) / 254.0;
                 if (!k && sl->sl[k].trate < 250) atomic_fetch_add(&n_slow_played, 1), slow_say();
             }
-            if (!(k < 32 && stood >> k & 1))
+            // A new play between the two states about T (the lead's item of 2026-11-26): the later state shows the same
+            // command on the same controller more than a unit under the earlier one, so its owner played it again at
+            // about b's time less b's clock at the rate. From that moment the clock shown is b's run back to T, not a's run
+            // on past it. Animal_Insect_H's 0bd501c0, which its AI plays again at 9.0, ran to 10.5 on the copy (three
+            // frames at 0.5) every time, in build/beh-live-two-hand and beh-moblin-bow: an animal is stated every few
+            // frames (coop_animal.c coop_an_due), and until T reached the state after the restart the one before ran on.
+            // Only the clock: places are as before, and no state is sent for it (an owner's send at the restart,
+            // 287db164f, was taken out on main). TOTK_COOP_EN_TEST_SKIP=R: as before.
+            int fell = 0;
+            if (a && b && sl == a && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2) && k < b->nslot && rate > 0 && !en_test_skip('R')) {
+                const EnSlot *x = &a->sl[k], *y = &b->sl[k];
+                if (x->cmd && x->cmd == y->cmd && x->cur == y->cur && x->cur < EN_CTRL_N && y->c[y->cur].clock < x->c[x->cur].clock - 1.f) {
+                    int64_t tr = b->s.ns - (int64_t)((double)y->c[y->cur].clock / (rate * 30.0) * 1e9);
+                    if (tr <= a->s.ns) tr = a->s.ns + 1;
+                    if (T[id] >= tr) {
+                        double back = (double)(T[id] - b->s.ns) / 1e9;   // (T is before b: negative)
+                        m->show_slot[k] = *y, m->show_ndc[k] = y->c[y->cur].clock, fell = 1;
+                        for (int j = 0; j < EN_CTRL_N; j++) {
+                            float cj = m->show_slot[k].c[j].clock + (float)(rate * back * 30.0);
+                            m->show_slot[k].c[j].clock = cj > 0 ? cj : 0;
+                        }
+                        static _Atomic uint32_t n_fell;
+                        uint32_t nf = atomic_fetch_add(&n_fell, 1) + 1;
+                        if (nf <= 20 || !(nf % 2000))
+                            rt_log("coop: en: clip: %s %016llx slot %d: its owner played it again between two states (%.1f, then %.1f): shown from the later one, at %.2f (%u so far)",
+                                   e->name, (unsigned long long)e->id.a, k, x->c[x->cur].clock, y->c[y->cur].clock, m->show_slot[k].c[y->cur].clock, nf);
+                    }
+                }
+            }
+            if (!fell && !(k < 32 && stood >> k & 1))
                 for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
         }
         m->show_on = 1;

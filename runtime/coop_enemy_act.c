@@ -61,6 +61,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1028,6 +1029,7 @@ static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, 
 // that runs no enemy of the tour (a copy's game) steps on its period, since the step does nothing there.
 #define PERF_US 500000
 #define VERB_CAP_US 10000000
+#define BOTH_WAIT_US 15000000   // (both games' steps waiting this long, neither running the enemy: the step ends)
 static _Atomic int st_ran, st_took, st_perf, st_quick, st_seq_asked, st_seq_status = -1;
 static _Atomic int64_t st_held_us;   // (a verb step: the longest the verb was held; a sequence: the longest it ran)
 static _Atomic int st_wait;   // (the step: its enemy was in a reaction when it was to be asked; 2 while it is now)
@@ -1101,13 +1103,105 @@ static int moves_target_alive(void) {
     return 0;
 }
 static _Atomic int mv_early;   // (the tour ended early: its kill not made, coop_moves_done)
+static void moves_share_put(int k, int waits);
 static int moves_end(int k, const char *why) {   // (the tour ended early, at step k: the steps from k on untested)
     if (atomic_exchange(&mv_step, mv_n) == mv_n) return mv_n;
     atomic_store(&mv_early, 1);
+    moves_share_put(-1, 0);   // (the other game's waiting step waits no longer)
     atomic_store(&tv_verb, 0u), moves_seq_disarm();
     rt_log("coop: test: moves: %s at step %d of %d: steps %d to %d untested", why, k + 1, mv_n, k + 1, mv_n);
     rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (ended early)", atomic_load(&mv_took), mv_n, atomic_load(&mv_started));
     return mv_n;
+}
+// The two games' tours share their steps (TOTK_COOP_TEST_MOVES_SHARE=<file>, survey.ps1 -Moves: both games on one PC
+// write to one file). A step this game does not run its enemy in waits instead of ending at its period: in
+// build/moves-live2 game B ran the Bokoblin Middle as a copy from its step 1, its steps ended one by one, its tour was
+// done before game A handed it the Middle at A's step 30, and steps 31 to 37 ran in neither game. The waiting game goes
+// on when it takes the enemy, from the other game's step when that is further on (the steps between were the other's),
+// and ends when the other game's tour is done. Hand-overs stay as they are: they are part of what a tour shows.
+// Each game adds "<player> <step>" as a step begins and "<player> done" when its tour ends; the other's last line counts.
+static char mv_share[400];
+static int mv_share_on = -1;
+static _Atomic int mv_paused;   // (1 while this game's step waits for its enemy)
+static int moves_share(void) {
+    if (mv_share_on < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_MOVES_SHARE");
+        mv_share_on = v && *v ? 1 : 0;
+        if (mv_share_on) snprintf(mv_share, sizeof mv_share, "%s", v);
+    }
+    return mv_share_on;
+}
+// (k < 0: this game's tour is done. kind 0: step k begins, 1: it waits, 2: it was performed here, so a game taking the
+// enemy over goes on after it: in build/moves-pause1 game B performed step 15, A took the Bokoblin Middle and ran 15 again)
+static void moves_share_put(int k, int kind) {
+    if (!moves_share()) return;
+    FILE *f = fopen(mv_share, "a");
+    if (!f) return;
+    if (k < 0) fprintf(f, "%llu done\n", (unsigned long long)coop_ctr_me());
+    else fprintf(f, "%llu %s%d\n", (unsigned long long)coop_ctr_me(), kind == 1 ? "w" : kind == 2 ? "p" : "", k);
+    fclose(f);
+}
+// (the other game's last line: its step, or -1 with none; *done 1 when its tour is done, *waits 1 when its step waits,
+// *perf the last step it performed (-1 none). Read line by line, a line torn by the two games' writes skipped)
+static int moves_share_other(int *done, int *waits, int *perf) {
+    *done = 0, *waits = 0, *perf = -1;
+    FILE *f = moves_share() ? fopen(mv_share, "r") : NULL;
+    if (!f) return -1;
+    unsigned long long me = (unsigned long long)coop_ctr_me(), id;
+    char ln[64], w[16];
+    int step = -1;
+    while (fgets(ln, sizeof ln, f)) {
+        if (sscanf(ln, "%llu %15s", &id, w) != 2 || id == me) continue;
+        if (!strcmp(w, "done")) *done = 1;
+        else if (w[0] == 'w' && w[1] >= '0' && w[1] <= '9') step = atoi(w + 1), *done = 0, *waits = 1;
+        else if (w[0] == 'p' && w[1] >= '0' && w[1] <= '9') *perf = atoi(w + 1);
+        else if (w[0] >= '0' && w[0] <= '9') step = atoi(w), *done = 0, *waits = 0;
+    }
+    fclose(f);
+    return step;
+}
+static void moves_begin(int k, int64_t now) {   // (step k begins in this game: its outcome's counters reset, its ask set)
+    atomic_store(&mv_step, k);
+    atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
+    atomic_store(&st_ran, 0), atomic_store(&st_took, 0), atomic_store(&st_perf, 0), atomic_store(&st_quick, 0);
+    atomic_store(&st_seq_asked, 0), atomic_store(&st_seq_status, -1), atomic_store(&st_held_us, 0);
+    atomic_store(&st_wait, 0), atomic_store(&st_reask, 0), atomic_store(&st_cut_b, -1), atomic_store(&st_cut_rec, 0), atomic_store(&st_pre, 0);
+    atomic_store(&st_nostart_n, -1);
+    moves_seq_disarm();
+    if (mv_seq[k]) atomic_store(&tv_verb, 0u);   // (a sequence: no request is rewritten in its step)
+    else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
+    if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
+    else rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
+    moves_share_put(k, 0);
+}
+static void moves_done_other(int k) {   // (the other game's tour done, this game's ends with it: its steps from k on not run here)
+    atomic_store(&mv_paused, 0);
+    if (atomic_exchange(&mv_step, mv_n) == mv_n) return;
+    rt_log("coop: test: moves: the other game's tour is done and this game runs no %s*: steps %d to %d not run here", mv_prefix, k + 1, mv_n);
+    rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
+    atomic_store(&tv_verb, 0u), moves_seq_disarm();
+    moves_share_put(-1, 0);
+}
+// (this game's first run of the tour's enemy while its step waited: the step begins now, or the other game's step
+// does when the other game is further on; from en_test_verb, before the step's ask. The other's tour done by then, this
+// one ends with it, as a waiting step's would)
+static void moves_resume(int64_t now, int k) {
+    int od = 0, ow = 0, op = -1, oj = moves_share_other(&od, &ow, &op);
+    if (od) { moves_done_other(k); return; }
+    int j = oj > k && oj < mv_n ? oj : k;
+    if (op == j) j++;   // (the other game performed that step: the next)
+    if (j >= mv_n) {   // (it performed the last: this game's tour is done too)
+        if (atomic_exchange(&mv_step, mv_n) != mv_n) {
+            rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: the other game performed the steps to the last", mv_prefix, k + 1, mv_n);
+            rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
+            atomic_store(&tv_verb, 0u), moves_seq_disarm();
+            moves_share_put(-1, 0);
+        }
+        return;
+    }
+    if (j != k) rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: it goes on at the other game's step %d (steps %d to %d were the other game's)", mv_prefix, k + 1, mv_n, j + 1, k + 1, j);
+    else rt_log("coop: test: moves: this game runs the toured %s* again at step %d of %d: the step begins now", mv_prefix, k + 1, mv_n);
+    moves_begin(j, now);
 }
 static int moves_step(int64_t now, double from_s, double period_ms) {
     if (now < (int64_t)(from_s * 1e6)) return -1;
@@ -1117,9 +1211,40 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
     else if (k < mv_n) {
         int64_t age = now - t0;
+        static _Atomic int perf_said = -1;   // (step k performed here: said once in the shared step file)
+        if (atomic_load(&st_perf) && atomic_exchange(&perf_said, k) != k) moves_share_put(k, 2);
         int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0 && !atomic_load(&st_reask))
                                 || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0 && atomic_load(&st_wait) != 2))
                              : age >= VERB_CAP_US || (age >= (int64_t)(period_ms * 1e3) && (atomic_load(&st_perf) || !atomic_load(&st_ran)));
+        // (a step this game ran no enemy of the tour in waits while the other game's tour goes on, the shared step file
+        // read once a second; the other's tour done, this one ends at once. A step whose enemy is gone from both games
+        // goes on, so a step's change below sees it gone and waits for a fresh one or ends the tour, as before)
+        // (Both games waiting, neither running the enemy (a hand-over's gap, or one neither game loads near its Link):
+        // after BOTH_WAIT_US of that the step ends as before, so the tour is bounded. A calc that read the step's start
+        // before another thread began a new one leaves it: the step's start is read again before it waits)
+        if (done && !atomic_load(&st_ran) && moves_share() && atomic_load(&mv_step) == k && atomic_load(&mv_step_us) == t0) {
+            static _Atomic int64_t poll_us, both_us;
+            static _Atomic int other_k = -1, other_done, other_waits;
+            if (now - atomic_load(&poll_us) >= 1000000) {
+                int od = 0, ow = 0, op = -1, oj = moves_share_other(&od, &ow, &op);
+                atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&other_waits, ow), atomic_store(&poll_us, now);
+                if (!ow || !atomic_load(&mv_paused)) atomic_store(&both_us, 0);
+                else if (!atomic_load(&both_us)) atomic_store(&both_us, now);
+            }
+            if (atomic_load(&other_done)) { moves_done_other(k); return mv_n; }
+            int64_t b0 = atomic_load(&both_us);
+            if (moves_target_alive() && !(b0 && now - b0 >= BOTH_WAIT_US)) {
+                if (!atomic_exchange(&mv_paused, 1)) {
+                    rt_log("coop: test: moves: step %d of %d waits: this game runs no %s* (the other game's tour at step %d); it goes on when this game takes it", k + 1, mv_n, mv_prefix, atomic_load(&other_k) + 1);
+                    moves_share_put(k, 1);
+                }
+                atomic_store(&tv_verb, 0u);
+                return k;
+            }
+            if (b0 && atomic_load(&mv_paused))
+                rt_log("coop: test: moves: step %d of %d: both games waited %d s, neither running a %s*: the step ends", k + 1, mv_n, (int)(BOTH_WAIT_US / 1000000), mv_prefix);
+            atomic_store(&mv_paused, 0), atomic_store(&both_us, 0);
+        }
         // (said once: a step held at its end while its enemy is gone below comes here again each frame. The 30 s line
         // was outside this and said each frame of that wait: 6043 times in build/moves-r6b Golem_Fort_D's B, its next
         // step waiting 20 s for an enemy the other game's -Kill had taken)
@@ -1134,8 +1259,10 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     }
     if (k >= mv_n) {
         int was = atomic_exchange(&mv_step, mv_n);
-        if (was != mv_n && was >= 0)
+        if (was != mv_n && was >= 0) {
             rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
+            moves_share_put(-1, 0);
+        }
         return mv_n;
     }
     if (k != atomic_load(&mv_step)) {   // (a step about to begin: its enemy must be there)
@@ -1162,18 +1289,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         int64_t g1 = atomic_exchange(&gone_us, 0);
         if (g1) rt_log("coop: test: moves: a living %s* again after %.1f s: the tour goes on at step %d", mv_prefix, (now - g1) / 1e6, k + 1);
     }
-    if (atomic_exchange(&mv_step, k) != k) {
-        atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
-        atomic_store(&st_ran, 0), atomic_store(&st_took, 0), atomic_store(&st_perf, 0), atomic_store(&st_quick, 0);
-        atomic_store(&st_seq_asked, 0), atomic_store(&st_seq_status, -1), atomic_store(&st_held_us, 0);
-        atomic_store(&st_wait, 0), atomic_store(&st_reask, 0), atomic_store(&st_cut_b, -1), atomic_store(&st_cut_rec, 0), atomic_store(&st_pre, 0);
-        atomic_store(&st_nostart_n, -1);
-        moves_seq_disarm();
-        if (mv_seq[k]) atomic_store(&tv_verb, 0u);   // (a sequence: no request is rewritten in its step)
-        else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
-        if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
-        else rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
-    }
+    if (atomic_exchange(&mv_step, k) != k) moves_begin(k, now);
     return k;
 }
 // Whether this game's move tour has stepped past its last step (TOTK_COOP_EN_TEST_KILL=tour+<s>, coop_enemy_hit.c).
@@ -1391,6 +1507,8 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = ma[i].perf = ma[i].cut_k = -1; }
         if (e >= 0) {
             uint32_t fr = coop_sess_frame_no();
+            // (this game runs the tour's enemy while its step waited for it: the step begins now, nothing asked this frame)
+            if (atomic_load(&mv_paused) && atomic_exchange(&mv_paused, 0)) { moves_resume(now, k); return; }
             atomic_store(&st_ran, 1);
             if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, moves_answer(actor, k);
             if (!mv_seq[k] && ma[e].asked == k && ma[e].perf != k) {   // (a verb: held with its action started, how long)
@@ -2067,7 +2185,8 @@ int en_appear_hook(Cpu *c) {
 // A record that ran and an AS command that played are each also said as a move tour's step ("test: moves: step N of
 // 0: ...", "<name> <actor>: step N started", "... ends: performed"), the lines check.py's step judge reads, so each is
 // judged on its copy as a tour's step is.
-// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[;...]: the first enemy of the first prefix this game runs is given each, once,
+// TOTK_COOP_TEST_BEHAVE_EQUIP=<kind>:<actor>[,...] (',' or ';': the scripts split settings on ';', so they send ',';
+// a second item after a ';' never reached the game): the first enemy of the first prefix this game runs is given each, once,
 // 3 s after it is first watched, by the equipment create main+0xaf100c called as the copy's equip replay calls it
 // (coop_enemy_copy.c; kind 0 weapon, 7 bow, 8 shield): a test-made enemy gets no equipment (research G8 3.1; 13 of
 // 15 spawn tours held nothing).
@@ -2096,6 +2215,105 @@ static void beh_height(uint64_t actor, char *out, size_t n) {
     }
     if (bd < 1e8f) snprintf(out, n, ", the nearest Link %.1f m across, h %+.1f m", bd, bh);
 }
+// ---- A tour step's pictures in both games (the lead, 2026-11-26: the tester's order that the tests be legitimate) ----
+// The survey's pictures were taken on fixed world-time schedules in each game, so they framed different moments and never
+// one attack from both games (survey's beh-moblin-one-hand: A's at 106 s the Moblin by A's Link, B's at 100 s by B's).
+// So each behaviour-tour step that starts an attack in the game that runs the enemy (slot 0's AS command named ...Attack...,
+// or its attack armed in a step not yet pictured: coop_enemy_cnd_armed) takes two pictures in BOTH games, at the attack's
+// start + 0.3 s and + 0.8 s on the PC clock (en_now, one clock for both games on one PC): its owner's game here, the other
+// game at the same PC times from ENM_TESTSHOT. Each is the next picture presented (boot.c rt_mark_shot, 960x540), saved in
+// TOTK_SHOTS_DIR as step<NNN>-by<owner's player id>-in<this game's player id>-<03|08>.png and logged ("coop: test: shot:
+// ..."), which check.py's step line names. So the camera frames the enemy, each game's Link holds ZL (lock-on, which turns
+// the camera to the nearest enemy: the toured one, or its copy) from the attack's start (the other game: from the message)
+// to + 1.0 s, through the input's own path (input.c, ORed in as the scripted input is); the scripted input cannot, as the
+// attack's time is not known when the script is written. Whether the lock took is not read (the player's target is not
+// known in memory: facts/engine.md 12.3): the picture's reticle says. TOTK_COOP_TEST_STEP_SHOTS=<steps>, in both games,
+// with the behaviour tour on: at most that many attack steps pictured by each game as owner (0 or unset: none, nothing
+// sent).
+#define PIC_N 16
+int coop_net_id(void);   // coop_net.h
+static struct { _Atomic int st; uint64_t due_ns; int step, by, plus; } pic[PIC_N];   // (st 0 free, 1 filled, 2 being taken)
+static _Atomic uint64_t zl_from_ns, zl_to_ns;
+static _Atomic int pic_steps;
+static int pics_max(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *s = cfg_get("TOTK_COOP_TEST_STEP_SHOTS"), *b = cfg_get("TOTK_COOP_TEST_BEHAVE");
+        v = s && b && b[0] ? atoi(s) : 0;
+        if (v < 0) v = 0;
+    }
+    return v;
+}
+int coop_test_zl(void) {   // (input.c, the input's own thread)
+    if (!pics_max()) return 0;
+    uint64_t now = en_now(), a = atomic_load_explicit(&zl_from_ns, memory_order_relaxed), b = atomic_load_explicit(&zl_to_ns, memory_order_relaxed);
+    return a && now >= a && now < b;
+}
+typedef struct { uint64_t id; int32_t step, by; uint64_t t0_ns; } MTestShot;
+static void pics_add(int step, int by, uint64_t t0, uint64_t zl_from) {
+    for (int plus = 3; plus <= 8; plus += 5) {
+        int k = 0;
+        for (; k < PIC_N; k++) {
+            int z = 0;
+            if (atomic_compare_exchange_strong(&pic[k].st, &z, 1)) break;
+        }
+        if (k == PIC_N) { rt_log("coop: test: shot: step %d of player %d: no free picture slot for +0.%d s", step, by, plus); continue; }
+        pic[k].due_ns = t0 + (uint64_t)plus * 100000000ull, pic[k].step = step, pic[k].by = by, pic[k].plus = plus;
+        atomic_store(&pic[k].st, 3);   // (ready: 3)
+    }
+    uint64_t to = t0 + 1000000000ull;
+    atomic_store(&zl_to_ns, to), atomic_store(&zl_from_ns, zl_from);   // (a later step's window replaces an earlier one; both start at or before now)
+}
+static void pics_start(int step, uint64_t id, uint64_t t0, const char *nm, const char *why) {
+    int mx = pics_max();
+    if (!mx || step <= 0) return;
+    if (atomic_fetch_add(&pic_steps, 1) >= mx) return;
+    int me = coop_net_id();
+    pics_add(step, me, t0, t0);
+    MTestShot q = {id, step, me, t0};
+    en_send_all(ENM_TESTSHOT, &q, sizeof q);
+    rt_log("coop: test: shot: step %d of player %d (%s %016llx, %s) at t %.3f: pictures at +0.3 and +0.8 s in both games, ZL held to +1.0 s", step, me, nm, (unsigned long long)id, why, t0 / 1e9);
+}
+// (a step's start from the other game is taken only within 1 s before now to 5 s after: one older or later, a stale
+// message or a wrong clock, would hold this game's ZL long past the step)
+int en_testshot_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_TESTSHOT) return 0;
+    if (m->len != (int)sizeof(MTestShot) || !pics_max()) return 1;
+    MTestShot q;
+    memcpy(&q, m->d, sizeof q);
+    uint64_t now = en_now();
+    if (q.t0_ns + 1000000000ull < now || q.t0_ns > now + 5000000000ull) {
+        rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: dropped, its start not within 1 s before to 5 s after now", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
+        return 1;
+    }
+    pics_add(q.step, q.by, q.t0_ns, now);
+    rt_log("coop: test: shot: step %d of player %d (enemy %016llx) at t %.3f, told here at %.3f: pictures at +0.3 and +0.8 s, ZL held to +1.0 s", q.step, q.by, (unsigned long long)q.id, q.t0_ns / 1e9, now / 1e9);
+    return 1;
+}
+// (each watched enemy's calc, any thread: each picture is taken once, by whichever thread claims it. So a picture in the
+// game that was told of the step waits for a calc of a watched enemy there, a copy's too, which comes each frame while
+// one is near; with none, it is taken late, and its line says how late)
+static void pics_poll(void) {
+    if (!pics_max()) return;
+    uint64_t now = en_now();
+    for (int k = 0; k < PIC_N; k++) {
+        int r = 3;
+        if (atomic_load_explicit(&pic[k].st, memory_order_acquire) != 3 || now < pic[k].due_ns) continue;
+        if (!atomic_compare_exchange_strong(&pic[k].st, &r, 2)) continue;
+        int rt_mark_shot(const char *path);   // boot.c
+        const char *dir = cfg_get("TOTK_SHOTS_DIR");
+        char path[512];
+        snprintf(path, sizeof path, "%s/step%03d-by%d-in%d-%02d.png", dir && dir[0] ? dir : ".", pic[k].step, pic[k].by, coop_net_id(), pic[k].plus);
+        if (!rt_mark_shot(path)) {   // (another picture still waits for its frame: this one is kept and asked again next calc)
+            atomic_store(&pic[k].st, 3);
+            break;
+        }
+        rt_log("coop: test: shot: step %d of player %d, +0.%d s: %s, asked %.0f ms after its time, ZL %s", pic[k].step, pic[k].by, pic[k].plus, path, (now - pic[k].due_ns) / 1e6, coop_test_zl() ? "held" : "not held");
+        atomic_store(&pic[k].st, 0);
+        break;   // (one a pass: rt_mark_shot keeps one at a time)
+    }
+}
+
 static void beh_window(const char *name, uint64_t actor, const char *what, int *n_out) {
     int n = atomic_fetch_add(&beh_step, 1) + 1;
     *n_out = n;
@@ -2156,6 +2374,7 @@ void en_test_death_seen(Cpu *c) {
     rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
            nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
+int coop_test_name_match(const char *nm, const char *pat, size_t n);   // coop_enemy_copy.c
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2166,13 +2385,14 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (on) rt_log("coop: test: beh: watching %s (nothing asked of them)%s%s", pfx, eqs[0] ? "; the first run here given " : "", eqs);
     }
     if (!on || !actor) return;
+    pics_poll();   // ("A tour step's pictures in both games")
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
     int hit = 0;
     for (const char *p = pfx; *p && !hit; ) {
         const char *e = strchr(p, '|');
         size_t l = e ? (size_t)(e - p) : strlen(p);
-        hit = l && !strncmp(nm, p, l);
+        hit = coop_test_name_match(nm, p, l);   // (a prefix, or an exact name ending in '$': coop_enemy_copy.c)
         p = e ? e + 1 : p + l;
     }
     if (!hit) return;
@@ -2180,20 +2400,21 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, vb1_ns, own_ns; int ix, bv, verb, verb1, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
         uint64_t cand;   // (the candidate list's last said signature)
         uint64_t held_a, fly_a, fly_ns, fly_said_ns;   // (the Lifter's held actor; after its release, the actor followed for 1 s)
+        uint32_t armd; int pic_step;   // (its armed bits last read; the AS step pictured last: "A tour step's pictures")
     } w[32];
     int k = -1;
     for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
-            w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].verb1 = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
             for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
             w[i].cand = ~0ull;
@@ -2239,9 +2460,20 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                 beh_window_end(w[k].as_n, wh, ran, 0.2), w[k].as_n = 0;
                 snprintf(wh, sizeof wh, "AS %s", cmd);
                 if (cmd[0]) beh_window(nm, actor, wh, &w[k].as_n);
+                if (cmd[0] && strstr(cmd, "Attack")) pics_start(w[k].as_n, w[k].id, now, nm, wh), w[k].pic_step = w[k].as_n;   // ("A tour step's pictures")
             }
             snprintf(w[k].as, sizeof w[k].as, "%s", cmd), w[k].as_ns = now;
         }
+    }
+    if (pics_max()) {   // (an attack armed in an AS step not yet pictured: "A tour step's pictures")
+        uint32_t coop_enemy_cnd_armed(uint64_t actor);   // coop_enemy_copy.c
+        uint32_t a = coop_enemy_cnd_armed(actor);
+        if (own && a && !w[k].armd && w[k].as_n > 0 && w[k].pic_step != w[k].as_n) {
+            char wh[64];
+            snprintf(wh, sizeof wh, "AS %s, armed", w[k].as);
+            pics_start(w[k].as_n, w[k].id, now, nm, wh), w[k].pic_step = w[k].as_n;
+        }
+        w[k].armd = a;
     }
     {   // (its equipment, by slot, in both games)
         char held[EN_EQ_N][40];
@@ -2332,12 +2564,12 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // first proof's create came the frame game A took the Moriblin back from B, and A crashed in main+0x41bb20 on it
         // that frame, build/beh-p1-spear. Either game may give it, the one that runs it then; the slot's fill comes over
         // to the other by the equipment sync)
-        if (eqs[0] && !w[k].given && !strncmp(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
+        if (eqs[0] && !w[k].given && coop_test_name_match(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
             atomic_compare_exchange_strong(&given, &z, 1)) {
             w[k].given = 1;
             char lst[256];
             snprintf(lst, sizeof lst, "%s", eqs);
-            for (char *it = strtok(lst, ";"); it; it = strtok(NULL, ";")) {
+            for (char *it = strtok(lst, ";,"); it; it = strtok(NULL, ";,")) {
                 int kind = atoi(it);
                 const char *an = strchr(it, ':');
                 if (!an) continue;
@@ -2383,7 +2615,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         w[k].rec = cur, w[k].ix = ix, w[k].rec_ns = now;
         {   // (the first prefix's enemy: the one the puts are made by)
             const char *bar = strchr(pfx, '|');
-            if (!strncmp(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
+            if (coop_test_name_match(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
         }
     }
     {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,
@@ -2455,19 +2687,24 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
     }
-    {   // (slot 0's verb while its action is started: which move of the picked container plays, and how long)
-        uint64_t sl = coop_rd_ptr(bsa + 0x1f0);
+    // (slot 0's verb while its action is started: which move of the picked container plays, and how long; and slot 1's,
+    // the sub-action slot a Lynel's bow plays on (Lynel.sub.action.root: BasicAttack 129, RangedAttack 138,
+    // RangedLargeAttack 139, DrawnBow 205 in its move list), which no row could see, build/beh-lynel-one-hand2)
+    for (int s = 0; s < 2; s++) {
+        int *cur = s ? &w[k].verb1 : &w[k].verb;
+        uint64_t *since = s ? &w[k].vb1_ns : &w[k].vb_ns;
+        uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * (uint64_t)s);
         uint32_t v = 0, f = 0;
         int vb = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && (f & 1) ? (int)v : -1;
-        if (vb != w[k].verb) {
-            if (w[k].verb >= 0)
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d ran %.2f s", t, nm, (unsigned long long)actor, w[k].verb, (now - w[k].vb_ns) / 1e9);
+        if (vb != *cur) {
+            if (*cur >= 0)
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d ran %.2f s", t, nm, (unsigned long long)actor, s, *cur, (now - *since) / 1e9);
             if (vb >= 0) {
                 char hs[64];
                 beh_height(actor, hs, sizeof hs);
-                rt_log("coop: test: beh: t %.3f %s %llx: slot 0 verb %d started%s", t, nm, (unsigned long long)actor, vb, hs);
+                rt_log("coop: test: beh: t %.3f %s %llx: slot %d verb %d started%s", t, nm, (unsigned long long)actor, s, vb, hs);
             }
-            w[k].verb = vb, w[k].vb_ns = now;
+            *cur = vb, *since = now;
         }
     }
 }

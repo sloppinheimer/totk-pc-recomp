@@ -25,8 +25,8 @@ OWN_NAME = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/')
 POS = re.compile(r'coop: en: pos: (\d+) ([0-9a-f]{16}) \S+ (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) ')
 PICK_H = re.compile(r'the nearest Link ([\d.]+) m across, h ([+-][\d.]+) m')
 PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after ([\d.]+) s \(its graph\'s status (-?\d+)\)')   # (-1: its graph already gone, not read)
-VERB_ON = re.compile(r'slot 0 verb (\d+) started')
-VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
+VERB_ON = re.compile(r'slot ([01]) verb (\d+) started')   # (slot 1's as 1000 + its verb: a Lynel's bow plays on slot 1, row key v1:<N>)
+VERB_RAN = re.compile(r'slot ([01]) verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
 ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
@@ -138,13 +138,13 @@ def read_game(path):
             x = VERB_RAN.search(rest)
             if x:
                 for v in reversed(a['verbs']):
-                    if v[1] is None and v[2] == int(x.group(1)):
+                    if v[1] is None and v[2] == 1000 * int(x.group(1)) + int(x.group(2)):
                         v[1] = t
                         break
                 continue
             x = VERB_ON.search(rest)
             if x:
-                a['verbs'].append([t, None, int(x.group(1))])
+                a['verbs'].append([t, None, 1000 * int(x.group(1)) + int(x.group(2))])
                 y = PICK_H.search(rest)
                 if y:   # (the same height at a verb's start: the attacks are verb rows)
                     a.setdefault('pick_h', {})[t] = (float(y.group(1)), float(y.group(2)))
@@ -209,6 +209,17 @@ def judge_of(run):
 
 
 DISTURB_M = 20.0   # (another enemy this near the toured one disturbs the place)
+SUMMON_S = 5.0   # (a summon's product: taken up by the sync this soon after the summon verb began)
+SUMMON_NEAR_M = 8.0   # (a product with no relation: first framed this near its summoner)
+SUMMON_PLACE_M = 2.0   # (its two games' places, frame by frame at the same PC time, within this at the median)
+# (the "nearer" row: a swap is the other Link nearer the owner's enemy by NEAR_MARGIN_M or more for NEAR_HOLD_S, the
+# owner's own rule for turning to the nearer player (coop_enemy_copy.c TWO_MARGIN_M and its 3 s); the owner turned when
+# its facing came within FACE_DEG of that Link within NEAR_S of the swap and held there FACE_HOLD_S)
+NEAR_MARGIN_M, NEAR_HOLD_S, NEAR_S, FACE_DEG, FACE_HOLD_S = 4.0, 3.0, 10.0, 30.0, 1.0
+NEAR_TURN_S = 3.0   # (the owner's battle target (slot 0) names the newly nearer player within this of the swap, or it did not
+# turn: a turn 9.8 s on is no follow, the lead, 2026-11-26. All times here are the PC session clock both records share)
+KID_BY = re.compile(r'"by":"rel:([0-9a-f]{16})"')
+KID_RK = re.compile(r'"rk":"([0-9a-f]{8})"')
 HAND_S = 1.0   # (a window starting this near a change of owner is "at a hand-over")
 
 
@@ -226,6 +237,17 @@ def flights(a):
         if f is not None:
             cur.append(f)
     return out
+
+
+PROP_NOT_REC = "a prop's flight isn't recorded (frames list enemy cells only)"
+
+
+def let_go_props(a, t0, t1=None):
+    """the names of the non-enemies a's Lifter let go within 1 s of t0 (or between t0 and t1): a prop's place is in
+    no frame of either game (coop_check.c coop_check_frame writes the enemy cells), so its flight on the copy can't be
+    judged, the lead, 2026-11-26"""
+    lo, hi = t0 - 1.0, (t1 if t1 is not None else t0) + 1.0
+    return sorted({str(f[3]) for f in flights(a) if lo <= f[0] <= hi and f[3] and not str(f[3]).startswith('Enemy_')})
 
 
 FLY_M = 1.0   # (a let-go actor that moved this far across the ground within its second flew: a throw, not a drop)
@@ -323,6 +345,136 @@ def p90(xs):
     return xs[min(len(xs) - 1, int(0.9 * len(xs)))] if xs else None
 
 
+def near_frames(run, tid):
+    """For the "nearer" row, from both games' check.jsonl: each Link's place from its own game's "lk" lines
+    ({1: [(t, x, y, z)], 2: ...}, player 1 in game A), and the enemy tid's place and facing in each game's own frames
+    ([[(t, x, y, z, fx, fz)] for A, for B]: its "r<id>" entry, which a game writes whether it runs it or shows it; the
+    facing is its rotation's forward axis, +z turned by the quaternion)"""
+    key = '"r' + tid + '"'
+    links, pose = {1: [], 2: []}, [[], []]
+    for gi, g in enumerate('AB'):
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if l.startswith('{"k":"lk"'):
+                        try:
+                            r = json.loads(l)
+                        except ValueError:
+                            continue
+                        for e in r.get('lk', []):
+                            if e[0] == f'L{gi + 1}':
+                                links[gi + 1].append((r['t'], e[1], e[2], e[3]))
+                    elif l.startswith('{"k":"f"') and key in l:
+                        mt = re.match(r'\{"k":"f","t":([\d.]+)', l)
+                        i = l.index(key)
+                        v = l[i:l.index(']', i)].split(',')
+                        try:
+                            x, y, z, qx, qy, qz, qw = (float(s) for s in v[1:8])
+                        except ValueError:
+                            continue
+                        pose[gi].append((float(mt.group(1)), x, y, z, 2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)))
+        except OSError:
+            pass
+    return links, pose
+
+
+def near_targets(run, tid):
+    """[[(t, target, noticed)] for A, for B]: the enemy tid's brain's choice in each game's frames ("tg" in its "k":"f"
+    lines, coop_check.c: each a player's net id as "L<id>" names it, -1 no one, -2 another actor), a sample for every
+    frame (none written: -1, -1); [] for a game whose record has no "tg" line at all (made before that block)"""
+    key = '"r' + tid + '":['
+    out = [[], []]
+    for gi, g in enumerate('AB'):
+        any_tg, rows = False, []
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if not l.startswith('{"k":"f"'):
+                        continue
+                    t = float(re.match(r'\{"k":"f","t":([\d.]+)', l).group(1))
+                    j = l.find('"tg":{')
+                    any_tg |= j >= 0
+                    e = l.find('}', j) if j >= 0 else -1   # (the tg object holds arrays only: its first '}' closes it)
+                    i = l.find(key, j, e) if j >= 0 and e > j else -1
+                    if i >= 0:
+                        a, b = l[i + len(key):l.index(']', i)].split(',')[:2]
+                        rows.append((t, int(a), int(b)))
+                    else:
+                        rows.append((t, -1, -1))
+        except OSError:
+            pass
+        out[gi] = rows if any_tg else []
+    return out
+
+
+def near_at(series, t, tol=0.2):
+    """the sample of a time-sorted series nearest t, within tol s; None if none"""
+    if not series:
+        return None
+    i = bisect.bisect_left(series, (t,))
+    best = min((j for j in (i - 1, i) if 0 <= j < len(series)), key=lambda j: abs(series[j][0] - t))
+    return series[best] if abs(series[best][0] - t) <= tol else None
+
+
+def face_deg(p, L):
+    """the angle in degrees between the enemy sample p's facing and the line from it to the Link sample L (across)"""
+    dx, dz = L[1] - p[1], L[3] - p[3]
+    n = math.hypot(dx, dz) * math.hypot(p[4], p[5])
+    return math.degrees(math.acos(max(-1.0, min(1.0, (p[4] * dx + p[5] * dz) / n)))) if n > 1e-6 else 180.0
+
+
+OWN_AT = re.compile(r'coop: en: own: \S+ ([0-9a-f]{16})/\S+ epoch \d+ .*? at (\d{12,})\s*$')
+
+
+def claims_of(run):
+    """{sync id: the earliest stamped change of who runs it in either game's log, in s on the PC clock}: when the sync
+    first took an enemy up (a holder child the game made asleep long before has its start here)"""
+    out = {}
+    for g in 'AB':
+        try:
+            with open(os.path.join(run, g, 'totk.log'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if 'coop: en: own: ' in l and ' epoch ' in l:
+                        m = OWN_AT.search(l)
+                        if m:
+                            t = int(m.group(2)) / 1e9
+                            if t < out.get(m.group(1), 1e30):
+                                out[m.group(1)] = t
+        except OSError:
+            pass
+    return out
+
+
+def frames_by_id(run):
+    """([{sync id: [(t, x, y, z)]} of game A's frames, of B's], [{sync id: [(t, life)]} of A's snapshots, of B's]): every
+    enemy the game has, run there or a copy ("r<id>" or a placed one's "p<hash>" in its "k":"f" lines, the same with "hp" in its "s"
+    lines; keyed by the 16 digits)"""
+    fr, hp = [{}, {}], [{}, {}]
+    ent = re.compile(r'\["[rp]([0-9a-f]{16})",(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),')   # (a placed one is "p<hash>", a made one "r<id>")
+    for gi, g in enumerate('AB'):
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as f:
+                for l in f:
+                    if l.startswith('{"k":"f"'):
+                        t = float(re.match(r'\{"k":"f","t":([\d.]+)', l).group(1))
+                        for m in ent.finditer(l):
+                            fr[gi].setdefault(m.group(1), []).append((t, float(m.group(2)), float(m.group(3)), float(m.group(4))))
+                    elif l.startswith('{"k":"s"'):
+                        try:
+                            r = json.loads(l)
+                        except ValueError:
+                            continue
+                        for a in r.get('a', []):
+                            if str(a.get('id', ''))[:1] in ('r', 'p') and 'hp' in a:
+                                hp[gi].setdefault(a['id'][1:], []).append((r['t'], a['hp']))
+        except OSError:
+            pass
+        for d in (fr[gi], hp[gi]):   # (in time order: near_at bisects them, and a product's first frame is the earliest)
+            for xs in d.values():
+                xs.sort()
+    return fr, hp
+
+
 def own_at(a, t):
     """whether the game ran the actor itself at t (its watcher lines say it; before the first, the first said)"""
     ot = a.get('own_t')
@@ -413,7 +565,7 @@ def main():
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
     ho = max([len(a.get('own_t', [])) - 1 for _, _, a in owners] or [0])   # (each game logs every change: the most one game saw)
     print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}{'; handed over %d times (each game judged while it ran it)' % ho if ho else ''}; held: {', '.join(held_names) or 'nothing'}")
-    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0, 'stood': 0, 'dist': 0}
+    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0, 'hand': 0, 'stood': 0, 'dist': 0, 'prop': 0}
     # (a missing window that began within 1 s of a change of owner is said "at a hand-over" and still counted as
     # missing: a cluster of them points at the hand-over, the lead, 2026-11-25)
     # (each change: when, and whether the old owner's world stood then (its audit says paused, loading or a menu within
@@ -457,6 +609,51 @@ def main():
 
     def own_part(n):
         return any(n.startswith(f) for f in fams) and any(p in n for p in PART)
+    # (nor what the toured enemy made: its children by relation, each game's create record "by":"rel:<its id>" with
+    # the child's key "rk" (the sync's id 00000000<rk>, coop_spawn.c), and any enemy first seen within SUMMON_S of the
+    # start of one of its summons and within DISTURB_M of it. A Wizzrobe's summoned Keese disturbed both its Summon
+    # and its LargeAttack in build/beh-night-wizzrobe-summon, so a summon could never be judged, the lead, 2026-11-26)
+    kids = {}   # (child id: its key, or how it was taken for the summon's product)
+    for g in 'AB':
+        try:
+            with open(os.path.join(run, g, 'check.jsonl'), encoding='utf-8', errors='replace') as fc:
+                for lc in fc:
+                    if '"by":"rel:' in lc:
+                        mb, mr = KID_BY.search(lc), KID_RK.search(lc)
+                        if mb and mr and mb.group(1) in tids:
+                            kids['00000000' + mr.group(1)] = mr.group(1)
+                            mn = re.match(r'\{"k":"mk[a-z]*","t":[\d.]+,"n":"([^"]+)"', lc)   # (its name from its own create record, the sync's lines aside)
+                            if mn and not names.get('00000000' + mr.group(1)):
+                                names['00000000' + mr.group(1)] = mn.group(1)
+        except OSError:
+            pass
+    # (a summon row, "v<N>&child[:<kind>,...]": its products, from both games' frames (frames_by_id, made and placed
+    # ids). A child by relation is a product of each summon it stands in a frame after: a Wizzrobe's Keese stood as its
+    # holder child, asleep, from the Wizzrobe's make on, and the summon woke it; its start is the sync's first stamped
+    # claim of it (claims_of) when the log has one, else the summon's. One with no relation only when it is of a kind
+    # the row names, made at run time (a sync id with a zero top half: a camp's own Keese is placed, "p<hash>"), and its
+    # first frame in either game, within SUMMON_S of the summon, stands within SUMMON_NEAR_M of the summoner at that
+    # moment (the lead's reviews of 6dda519b2 and 0e4f0623d: a camp enemy that wandered in was taken as the product)
+    sum_rows = [r for r in rows if r['link'].startswith('child') and r['key'].startswith('v')]
+    sum_t = sorted(t0 for r in sum_rows for _, _, a in owners for t0, _, v in a['verbs'] if v == int(r['key'][1:]))
+    sum_kinds = tuple(x for r in sum_rows for x in r['link'].partition(':')[2].split(',') if x)
+    claim_t = claims_of(run) if sum_rows else {}
+    sframes = frames_by_id(run) if sum_rows else ([{}, {}], [{}, {}])
+    first_fr = {}
+    for fr in sframes[0]:
+        for i, xs in fr.items():
+            if xs and (i not in first_fr or xs[0][0] < first_fr[i][0]):
+                first_fr[i] = xs[0]
+    for i, first in first_fr.items():
+        if i in kids or i in tids or not sum_kinds or not i.startswith('00000000') or not names.get(i, '').startswith(sum_kinds):
+            continue
+        st = [s for s in sum_t if s - 0.5 <= first[0] <= s + SUMMON_S]
+        sp = [p for p in (near_at(fr.get(t, []), first[0], 0.5) for fr in sframes[0] for t in tids) if p]
+        if st and sp and math.dist(first[1:4], sp[0][1:4]) <= SUMMON_NEAR_M:
+            kids[i] = '(a %s made at run time, first framed %.1f m from its summoner %.1f s after its summon)' % (names[i], math.dist(first[1:4], sp[0][1:4]), first[0] - st[0])
+    if kids:
+        print(f"  its own made enemies (left out of the place's): {', '.join(sorted(names.get(i, '?') + ' ' + i + (' key ' + k if not k.startswith('(') else ' ' + k) for i, k in kids.items()))}")
+    watched |= set(kids)
     for g in games:
         ps = g[4].get('pos', {})
         tour = sorted(x for i in tids for x in ps.get(i, []))
@@ -487,6 +684,153 @@ def main():
         if k.startswith('-'):
             n['notset'] += 1
             print(f"  {r['label']}: not set up ({k[1:]})")
+            continue
+        if k == 'nearer':   # (the target to the nearer Link: judged by facing, frame by frame, both games' own frames)
+            # (the sync's target lines, "en: two: ... turns from player" and the copies' "target slot 0 filled with",
+            # carry no time, so the owner's turn is read from its facing: each swap of the nearer Link (NEAR_MARGIN_M,
+            # held NEAR_HOLD_S), the owner game's enemy facing the new one within FACE_DEG inside NEAR_S, held
+            # FACE_HOLD_S; on the copy, the other game's copy facing it too within the step judge's window (PRE_S, LAG_S).
+            # build/beh-night-bokoblin-swap-nearer had no row of its purpose, the lead, 2026-11-26)
+            tid = next((a['id'] for _, _, a in owners if a.get('id')), None)
+            links, pose = near_frames(run, tid) if tid else ({1: [], 2: []}, [[], []])
+            own_g = [(gi, a) for gi, _, a in owners]
+
+            def owner_g(t):
+                return next((gi for gi, a in own_g if own_at(a, t)), None)
+            ta = max(pose[0][0][0], pose[1][0][0]) if pose[0] and pose[1] else 0
+            tb = min(pose[0][-1][0], pose[1][-1][0]) if pose[0] and pose[1] else 0
+            ts = [x / 4 for x in range(int(ta * 4) + 1, int(tb * 4))] if tb > ta else []   # (every 0.25 s while both games show it)
+            side = []   # (t, the nearer Link with the margin, or 0 within it)
+            for t in ts:
+                og = owner_g(t)
+                p = near_at(pose[og], t) if og is not None else None
+                L1, L2 = near_at(links[1], t), near_at(links[2], t)
+                if p and L1 and L2:
+                    d1, d2 = math.dist(p[1:4], L1[1:]), math.dist(p[1:4], L2[1:])
+                    side.append((t, 1 if d1 + NEAR_MARGIN_M <= d2 else 2 if d2 + NEAR_MARGIN_M <= d1 else 0))
+                    if len(side) == 1:   # (the side it starts on: the plainly nearer one, its fight's first target)
+                        first = 1 if d1 <= d2 else 2
+            swaps, cur, since = [], (first if side else 0), None
+            for t, s in side:   # (a side held NEAR_HOLD_S, after another held side: a swap at its start)
+                if s and s != cur:
+                    if since is None or since[1] != s:
+                        since = (t, s)
+                    if t - since[0] >= NEAR_HOLD_S:
+                        if cur:
+                            swaps.append(since)
+                        cur, since = s, None
+                elif s == cur:
+                    since = None
+            if not swaps:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven (the nearer Link never changed by {NEAR_MARGIN_M:.0f} m or more for {NEAR_HOLD_S:.0f} s or more{'' if tid and pose[0] and pose[1] else '; no frames of the toured enemy in both games'})")
+                continue
+            # (the owner's turn is a change of its brain's choice, not a facing: the copy's facing comes from its owner's
+            # pose sync whatever its own target slot holds, and a walk or an attack's aim can face a Link too, the lead's
+            # review of db445d9f7. So: performed, each swap where the game running it names the newly nearer player in
+            # its battle target, slot 0 ("tg", coop_check.c; slot 6, the noticed one, a copy takes from its owner) within NEAR_TURN_S of the swap, having named the other one
+            # before it; on the copy, the other game's copy names that player within the step window (PRE_S before to
+            # LAG_S after the owner's change, not before it already), and its facing comes onto that Link within the
+            # step window of its owner's facing doing so, if the owner's does within NEAR_S. All times on the PC clock)
+            tgs = near_targets(run, tid) if tid else [[], []]
+            if not (tgs[0] and tgs[1]):   # (counted with the unproven: nothing says the owner turned)
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (the record has no target lines, \"tg\" in its frames, in {' and '.join(g for g, s in zip('AB', tgs) if not s) or 'either game'}: made by an exe before them)")
+                continue
+
+            def names_at(g, t, who, tol=0.05):   # (the battle target, slot 0: the brain's own choice. Slot 6, the noticed one,
+                # is written on a copy from its owner's by noticed_hold whatever its brain chose, the lead's review of 27a58111e)
+                s = near_at(tgs[g], t, tol)
+                return bool(s) and s[1] == who
+
+            def face_on(p, L, O):
+                return p and L and O and face_deg(p, L) <= FACE_DEG < face_deg(p, O)
+            done, missed = [], []
+            for t0, who in swaps:
+                other = 2 if who == 1 else 1
+                turn = None
+                cands = sorted(set(round(x[0], 3) for x in tgs[0] + tgs[1] if t0 <= x[0] <= t0 + NEAR_TURN_S))
+                prev = None
+                for t in cands:
+                    og = owner_g(t)
+                    if og is None:
+                        continue
+                    if names_at(og, t, who):
+                        if prev is not None and prev[1] and not names_at(prev[0], prev[2], who):
+                            turn = (t, og)
+                        break
+                    prev = (og, names_at(og, t, other), t)
+                if not turn:
+                    continue
+                tt, og = turn
+                cg = 1 - og
+                cn = [x[0] for x in tgs[cg] if x[0] >= t0 and x[1] == who]
+                tgt_ok = bool(cn) and tt - PRE_S <= cn[0] <= tt + LAG_S
+                ft = next((t for t in [tt + i * 0.05 for i in range(int(NEAR_S / 0.05))]
+                           if face_on(near_at(pose[og], t), near_at(links[who], t), near_at(links[other], t))), None)
+                if ft is None:
+                    face = 'its owner never faced it'
+                else:
+                    cf = next((t for t in [ft - 1.0 + i * 0.05 for i in range(int((1.0 + LAG_S + 0.5) / 0.05))]
+                               if face_on(near_at(pose[cg], t), near_at(links[who], t), near_at(links[other], t))), None)
+                    face = 'yes' if cf is not None and ft - PRE_S <= cf <= ft + LAG_S else ('already' if cf is not None and cf < ft - PRE_S else 'no')
+                done.append((t0, who, tt, og, tgt_ok, face))
+                if not tgt_ok or face in ('no', 'already'):
+                    missed.append(done[-1])
+            if not done:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven (the owner never turned: {len(swaps)} swaps of the nearer Link, first at {swaps[0][0]:.1f} to player {swaps[0][1]}, its battle target (slot 0) never changed to that player within {NEAR_TURN_S:.0f} s)")
+                continue
+            n['performed'] += 1
+            say = f"{len(done)} of {len(swaps)} swaps turned to (first at {done[0][0]:.1f} to player {done[0][1]}, its battle target changed {done[0][2] - done[0][0]:.1f} s later in {'AB'[done[0][3]]})"
+            if missed:
+                m0 = missed[0]
+                print(f"  {r['label']}: performed {say}; on the copy: NO ({len(missed)} of {len(done)}: first at {m0[2]:.1f}, player {m0[1]}, the copy in {'AB'[1 - m0[3]]}: "
+                      + ', '.join(x for x in ("its battle target (slot 0) did not name that player within %.1f s before to %.1f s after its owner's" % (PRE_S, LAG_S) if not m0[4] else '',
+                                             "its facing did not follow its owner's" if m0[5] == 'no' else "it faced that Link before its owner did" if m0[5] == 'already' else '') if x) + ')')
+            else:
+                n['copy'] += 1
+                nf = sum(1 for d in done if d[5] != 'yes')
+                print(f"  {r['label']}: performed {say}; on the copy: yes (its battle target named that player in all {len(done)}, its facing followed in {len(done) - nf}{'; facing not judged in %d: its owner never faced it' % nf if nf else ''})")
+            continue
+        if k.startswith('noticed:'):   # ("noticed:<m>": the toured enemy first noticed a Link beyond <m> across)
+            # (a Lynel draws its bow, not its weapon, when its first target is more than 35 m off across (ToArms [2]
+            # LynelFarDrawnBow, research enemy/behaviours-data/Enemy_Lynel_Middle.bsa.txt); a run where it never noticed a
+            # Link that far is a setup gap, not a sync miss, the lead, 2026-11-26. The first frame, in the game running it,
+            # whose "tg" names a player in its battle target (slot 0) or its noticed one (slot 6); the across distance from
+            # its own frame to that Link's own place)
+            far_m = float(k.split(':')[1])
+            tid = next((a['id'] for _, _, a in owners if a.get('id')), None)
+            tgs = near_targets(run, tid) if tid else [[], []]
+            links, pose = near_frames(run, tid) if tid else ({1: [], 2: []}, [[], []])
+            if not (tgs[0] or tgs[1]):
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (the record has no target lines, \"tg\" in its frames: made by an exe before them)")
+                continue
+            hit = None
+            for gi, _, a in owners:
+                for t, t0s, t6 in tgs[gi]:
+                    who = t0s if t0s in (1, 2) else t6 if t6 in (1, 2) else 0
+                    if who and own_at(a, t) and (hit is None or t < hit[0]):
+                        hit = (t, gi, who)
+                        break
+            if hit is None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven: not noticed beyond {far_m:.0f} m (it named no Link as its target or noticed one in the run)")
+                continue
+            t, gi, who = hit
+            p, L = near_at(pose[gi], t, 0.5), near_at(links[who], t, 0.5)
+            d = math.hypot(L[1] - p[1], L[3] - p[3]) if p and L else None
+            if d is None:
+                n['unproven'] += 1
+                print(f"  {r['label']}: not judged (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, no place of it or that Link then)")
+            elif d < far_m:
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven: not noticed beyond {far_m:.0f} m (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, {d:.1f} m across)")
+            else:
+                n['performed'] += 1
+                n['na'] += 1
+                print(f"  {r['label']}: performed (it noticed player {who} first at {t:.1f} in {'AB'[gi]}, {d:.1f} m across); on the copy: not applicable (the owner's choice)")
             continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
         tgt_slot = int(k[3:]) if k.startswith('tgt') else -1
@@ -521,7 +865,7 @@ def main():
                     if seq == s and bv == v and (dur >= PERF_S or sts == 2):
                         wins.append((gi, t0, t1 if t1 is not None else last_t, a))
             elif k.startswith('v'):
-                vb = int(k[1:])
+                vb = 1000 + int(k[3:]) if k.startswith('v1:') else int(k[1:])
                 for t0, t1, v in a['verbs']:
                     dur = (t1 if t1 is not None else last_t) - t0
                     if v == vb and dur >= PERF_S:
@@ -581,6 +925,66 @@ def main():
                 print(f"  {r['label']}: missing (not picked){why}")
             continue
         n['performed'] += 1
+        if r['link'].startswith('child') and k.startswith('v'):
+            # (a summon, "v<N>&child[:<kind>,...]": judged on what it made, not on the summoner's clip. Its products (kids,
+            # above) of each window: a child by relation that stands in a frame of either game after its start (its claim
+            # when that falls in the window, else the window's start; one claimed outside it is no product of it), one
+            # with no relation whose first frame falls in the window. Each must stand in both games' own frames after its
+            # start, at one place (SUMMON_PLACE_M at the median of their frames at the same PC time), and alive in both
+            # games' snapshots; in one game only, or dead in one, it is a miss; alive but never sampled after its start
+            # is not judged. None made at all is the owner's summon making nothing, not a copy's miss)
+            fr, hp = sframes
+            pstart = {}
+            for _, w0, _, _ in wins:
+                for i, kk in kids.items():
+                    # (a child by relation too must be of a kind the row names, and starts at its claim, or with no
+                    # claim line at its first frame, within the window: with the summon's own start it was a product of
+                    # every summon window, the lead's review of ab85b9c38)
+                    if sum_kinds and not names.get(i, '').startswith(sum_kinds):
+                        continue
+                    c0 = None if kk.startswith('(') else claim_t.get(i)
+                    s0 = c0 if c0 is not None else (first_fr[i][0] if i in first_fr else None)
+                    if s0 is not None and not w0 - 0.5 <= s0 <= w0 + SUMMON_S:
+                        s0 = None
+                    if s0 is not None and any(x[0] >= s0 for g in (0, 1) for x in fr[g].get(i, [])):
+                        pstart.setdefault(i, s0)
+            prods = sorted(pstart)
+            gi, t0 = wins[0][0], wins[0][1]
+            head = f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: "
+            if not prods:
+                n['nocopy'] += 1
+                print(head + f"not judged (the owner's summon made nothing: no enemy of its own in either game's frames within {SUMMON_S:.0f} s of it)")
+                continue
+            desc = lambda i: f"{names.get(i, '?')} {i}{' key ' + kids[i] if not kids[i].startswith('(') else ' ' + kids[i]}"
+            bad, unsampled = [], []
+            for i in prods:
+                ct = pstart[i]
+                inn = [bool([x for x in fr[g].get(i, []) if x[0] >= ct]) for g in (0, 1)]
+                if not all(inn):
+                    bad.append(f"summoned enemy in one game only: {desc(i)} in {'A' if inn[0] else 'B'} only")
+                    continue
+                fb = [x for x in fr[1].get(i, []) if x[0] >= ct]
+                ds = sorted(math.dist(p[1:4], q[1:4]) for p in fr[0][i] if p[0] >= ct for q in [near_at(fb, p[0], 0.05)] if q)
+                med = ds[len(ds) // 2] if ds else None
+                if med is None:
+                    bad.append(f"{desc(i)}: no frame of it at the same time in both games")
+                elif med > SUMMON_PLACE_M:
+                    bad.append(f"{desc(i)}: its two games' places {med:.1f} m apart at the median")
+                for g in (0, 1):
+                    hs = [h for t, h in hp[g].get(i, []) if t >= ct]
+                    if not hs:
+                        unsampled.append(f"{desc(i)}: alive not sampled in game {'AB'[g]}")
+                    elif not any(h > 0 for h in hs):
+                        bad.append(f"{desc(i)}: dead in game {'AB'[g]}'s snapshots")
+            if bad:
+                print(head + 'NO (' + '; '.join(bad) + ')')
+            elif unsampled:
+                n['nocopy'] += 1
+                print(head + 'not judged (' + '; '.join(unsampled) + '; in both games at one place)')
+            else:
+                n['copy'] += 1
+                print(head + f"yes (summoned {', '.join(desc(i) for i in prods)} in both games, at one place and alive)")
+            continue
         if k == 'thrown':   # (any watched actor run here whose body went to layer 0x10; shown when its copy's did too)
             pass
         clean = [w for w in wins if not disturbed(w[1], w[2])]
@@ -620,7 +1024,11 @@ def main():
             jd = [x for x in per if x is not None]
             if not jd:
                 n['nocopy'] += 1
-                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged (no let-go actor's copy in the other game's frames)")
+                pr = sorted({nm for _, w0, _, wa in wins for nm in let_go_props(wa, w0)})
+                print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}); on the copy: not judged ("
+                      + (f"{PROP_NOT_REC}; let go: {', '.join(pr)})" if pr else "no let-go actor's copy in the other game's frames)"))
+                if pr:
+                    n['prop'] += 1
                 continue
             if len(jd) < len(per):
                 r['label'] += f" ({len(jd)} of {len(per)} windows judged: the rest had no let-go actor's copy in the frames)"
@@ -698,7 +1106,9 @@ def main():
             hid, mid = thrown_id(gi, a, tr), a['id']
             if not hid:
                 nh['none'] += 1
-                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f}: not judged (no follow said the held actor at its release)")
+                pr = let_go_props(a, tr)
+                print(f"  held on the copy: hold in {'AB'[gi]} {t3:.1f} to {tr:.1f}: not judged ("
+                      + (f"{PROP_NOT_REC}; held: {', '.join(pr)})" if pr else "no follow said the held actor at its release)"))
                 continue
             hold, thr, mdr, far = [], [], [], []
             j = bisect.bisect_left(fts[gi], t3)
@@ -766,11 +1176,16 @@ def main():
         print(f"  the step judge over all windows: {len([j for j in judged if j[2] == 'yes'])} shown, {len(nj)} with keys missing"
               + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
+    # (a setup that spawns a non-enemy to throw: its throw rows can never be shown on the copy, so its line says so
+    # whether or not a throw was made)
+    props = sorted({s.split('~')[0] for s in sp_names[1:] if not s.startswith('Enemy_')}) if any(r['key'] in ('throw', 'thrown') for r in rows) else []
     print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na'] - n['dist']}, not judged {n['nocopy'] + n['dist']}, the owner's choice only {n['na']}),"
           f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}"
           + (f"; missing windows at a hand-over {n['hand']}" if n['hand'] else '')
           + (f"; missing windows while the copy's game stood {n['stood']}" if n['stood'] else '')
-          + (f"; place disturbed (another enemy within {DISTURB_M:.0f} m): {n['dist']} rows not judged, {', '.join(dist_ids)}" if dist_t else '') + (f"; VOID: {'; '.join(void)}" if void else ''))
+          + (f"; place disturbed (another enemy within {DISTURB_M:.0f} m): {n['dist']} rows not judged, {', '.join(dist_ids)}" if dist_t else '')
+          + (f"; THIS SETUP CAN'T JUDGE A PROP THROW ON THE COPY (its {', '.join(props)}: {PROP_NOT_REC}): {n['prop']} rows not judged for it" if props or n['prop'] else '')
+          + (f"; VOID: {'; '.join(void)}" if void else ''))
 
 
 if __name__ == '__main__':

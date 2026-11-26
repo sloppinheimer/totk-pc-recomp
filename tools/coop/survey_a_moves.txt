@@ -4,11 +4,15 @@
 # -Moves picks this script). survey_a.txt says what the rest does.
 # Its Y swings are left out too: the Links' blows killed the toured enemy before the tour's last steps (Bokoblin_Archer
 # died at step 24 of 37), and the tour's own kill (survey.ps1 -Kill) ends it once its steps are done.
+# Its pauses all come before the tour's first step, which survey.ps1 starts at 80 s: A at 32 and 56 s, B at 44 and 68 s,
+# 12 s apart so each game's pause follows the other's take (the clocks run some seconds apart). At A 90 and B 114 s
+# they fell inside the steps, and a step whose copy's game stood was not judged: Golem_Fort's and Chuchu_Fire's step 4
+# (build/night-moves), the lead, 2026-11-26.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
 @32000 PLUS 150
 @34500 PLUS 150
-@90000 PLUS 150
-@92500 PLUS 150
+@56000 PLUS 150
+@58500 PLUS 150

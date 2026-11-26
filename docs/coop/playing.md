@@ -86,6 +86,12 @@ Double-click `Play co-op (two pads).vbs` in the repo folder (or run `tools\coop\
 
 - **One gamepad** (what the `.vbs` starts): the first gamepad moves both games. Minus with the right stick click, or F9
   in any window, switches to moving only the game whose window has the focus, and back.
+- **One gamepad, kept together**: `tools\coop\play_two.ps1 -Follow`. With one gamepad alone the two Links drift apart
+  within seconds (each camera stands at its own angle, so one push walks each Link its own way). With `-Follow` game 2
+  keeps with game 1: its camera is turned to game 1's yaw every frame, and its Link is put on game 1's when it drifts
+  0.25 m off. Each window hides the other player's stand-in while it stands on its own Link. F9 (the pad to one game)
+  pauses it, so game 2 can be walked alone; pressed again, game 2 is brought back to game 1. How it works and what is
+  measured: [follow-mode.md](follow-mode.md).
 - **Two gamepads**: run `tools\coop\play_two.ps1 -TwoPads`. Window 1 reads the first connected gamepad, window 2 the
   second (the log lists the gamepads it sees: "input: gamepad 0 of 2"). Wake both gamepads before starting.
   `pad_index = <n>` in `totk.ini` picks the n-th gamepad (0 = first) for a game started by hand.

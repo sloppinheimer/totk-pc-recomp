@@ -258,7 +258,7 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
-    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
+    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns, unst_ns;   // (unst_ns: since when a copy's holder child has waited on this entry with its owner's sleep not stated, 0 none: coop_enemy_rt_awake_elsewhere)   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
@@ -422,6 +422,14 @@ enum {
 // live or gone, for the copies' games to make or delete their copy's own under that key (coop_enemy_rel.c "A holder
 // child its owner's graph makes, carried").
 #define ENM_HOLDKID 123
+// ENM_XLREQ (124), latest-only, one key per slot: the action an enemy's owner asked of a request slot of its XLink
+// component (an AI's setter, main+0x1b95a58), for the copies' games to ask the same of their copy's component
+// (coop_enemy_fx.c "A copy's request slots").
+#define ENM_XLREQ 124
+// ENM_TESTSHOT (125), reliable, test only (TOTK_COOP_TEST_STEP_SHOTS, never sent in play): a behaviour tour's attack
+// step started in its owner's game (its number there, that game's player id, the start on the PC clock), for the other
+// game to take its pictures of it at the same PC times (coop_enemy_act.c "A tour step's pictures in both games").
+#define ENM_TESTSHOT 125
 // ENM_MATPH (126), latest-only: an enemy's material animations' ids and frames (the XLink users' Mat slots), from its
 // owner to the copies' games, which move their copy's to its phase (coop_enemy_fx.c "A copy's material animations").
 #define ENM_MATPH 126
@@ -443,7 +451,8 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
-    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID) X(ENM_MATPH)
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID) X(ENM_XLREQ) \
+    X(ENM_TESTSHOT) X(ENM_MATPH)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

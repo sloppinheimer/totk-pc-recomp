@@ -904,7 +904,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     }
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
-    e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
+    e->snap_w = 0, e->tele_seen = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
     // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
     // clip_drive kept no owner's mark; the lead's review of c3f385df4)
     if (owner == me && e->cell >= 0) atomic_store(&en_map[e->cell].own_live_ns, e->owner_ns);
@@ -929,6 +929,9 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     }
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
+    // (its own again: an ease armed when another game took it and not yet run, or still under way, is dropped, or the
+    // next time it turns copy it glides from a stale offset: coop_enemy_copy.c, "The old owner's ease")
+    if (e->cell >= 0 && owner == me) en_map[e->cell].ho_arm = 0, en_map[e->cell].ho_on = 0;
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
@@ -2319,8 +2322,39 @@ int coop_enemy_rt_shown_elsewhere(uint32_t key) {
     return kept;
 }
 
+// For a copy's own holder child (coop_enemy_copy.c holder_kid_follow): 1 to wake it, when another game runs a live entry
+// of the run-time enemy of that key whose owner's latest state, at most AWAKE_FRESH_NS old, says its actor is awake
+// (EnState.slp stated, its asleep bit clear), or that has gone unstated (no state yet, or its sleep not stated) for
+// UNSTATED_WAIT_NS since the first ask that found it so (the lead, 2026-11-26); 0 when none, it sleeps, its latest state
+// is older (a dead or despawned owner's child stays live here, its last state awake, until its life change comes: the
+// lead's review), or the wait runs; 2 when the lock is busy (asked again later). The wait's start is the entry's own
+// (unst_ns, under en_lock: any calc thread asks), cleared once it is stated and at an owner change (en_apply_owner), and
+// gone with the entry. Read off the
+// entry, not the child's cell: a child asleep here runs no calc and has no cell until it wakes (build/wiz-kids2: B's
+// Keese "has no actor here" through the whole summon, so a wake that waited for its cell never came).
+#define AWAKE_FRESH_NS 500000000ull
+#define UNSTATED_WAIT_NS 2000000000ull
+int coop_enemy_rt_awake_elsewhere(uint32_t key) {
+    if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 2;
+    uint64_t me = coop_ctr_me(), now = en_now();
+    int r = 0;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->id.a != key || e->id.b != EN_RT || e->life != EN_LIVE || !e->owner || e->owner == me) continue;
+        uint8_t sl = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].slp : 0;
+        if (sl & 0x80) e->unst_ns = 0, r = !(sl & 1) && e->st_new_ns && now - e->st_new_ns <= AWAKE_FRESH_NS;
+        else {
+            if (!e->unst_ns) e->unst_ns = now;
+            r = now - e->unst_ns >= UNSTATED_WAIT_NS;
+        }
+        break;
+    }
+    plat_mutex_unlock(&en_lock);
+    return r;
+}
+
 // The place another game's run-time enemy of that key is stated at (its entry's pose), for a copy woken from this game's
-// own sleeping child (coop_enemy_copy.c cadaver_follow). 1 when known.
+// own sleeping child (coop_enemy_copy.c holder_kid_follow). 1 when known.
 int coop_enemy_rt_place(uint32_t key, float out[3]) {
     if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 0;
     uint64_t me = coop_ctr_me();

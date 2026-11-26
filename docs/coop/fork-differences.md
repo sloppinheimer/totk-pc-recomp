@@ -48,6 +48,8 @@ Checked against upstream's `main` at the last merge base (6151ac4f, 2026-11-15) 
 | `runtime/restbl.c`, `runtime/restbl.h` | `restbl_hash`, `restbl_each`, `restbl_empty` | the size-table entries `coop_chars.c` adds to the game's copy |
 | `runtime/boot.c` | `rt_mark_shot()` and its save in `rt_frame_presented` | the tester's mark (Home or numpad 0, `coop_ent_log.c`) saves a picture |
 | `runtime/input.h`, `runtime/input_win.c` | `input_mark_key()` | the mark key, read in any window |
+| `runtime/mouse_direct.c` | in `orbit_angles`, after the mouse's part, `coop_follow_orbit_yaw()` added to the free camera's final yaw and its kept yaw (+0x120) | follow mode (`coop_follow.c`, `docs/coop/follow-mode.md`): the follower's camera kept at the leader's yaw |
+| `runtime/input.c` | `input_pad_focus_only()`, which reads `pad_focus_gate`'s mode | follow mode waits while the pad moves only the game in focus |
 | `tools/build_game.py` | `-lws2_32` in both link lists | the in-game relay (`coop_relay.c`) and UPnP (`coop_upnp.c`) use Winsock |
 | `tests/diff/harness.c` | a stub of `coop_fnprof_hit` | the differential tests link `cpu.h`'s `FN_ENTER` |
 | `AGENTS.md` | a "Co-op" section of one line | points agents at `docs/coop/README.md`, where the co-op rules are |
