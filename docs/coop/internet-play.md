@@ -210,6 +210,10 @@ The p99 wait past one way:
 - On the wire: only more repeats of the same messages, which every build drops as repeats. No new message type, no
   version change.
 
+## The send rate (2026-11-25, net-builder; the lead's ask)
+
+No record had a net send rate: the only rate line was the pose wire's estimate. Each game's audit line (logs/audit.jsonl, once a second while the audit writes) now ends with "net": the seconds since the line before ("dt"), bytes and datagrams sent and received ("tx", "rx"), and the six kinds with the most bytes each way ("txk", "rxk": [kind, datagrams, bytes]). A kind is the net layer's packet kind, a CTR packet by its CtrHdr type, which is an enemy sync message's ENM number (runtime/coop_net.c coop_net_rate_audit). Counted in net_send and at the receive check: the UDP payload as the game hands it to the socket or to the test link, so 28 bytes more a datagram on the wire. check.py prints "Survey counts: net: ..." with each game's mean and p95 KB/s each way, datagrams a second, and the four kinds that sent the most (an ENM number by its name from runtime/coop_enemy.h); survey.ps1 puts the mean and p95 on the batch line's load part ("net: ...", or "net: ?" for a record from before). Proof: a planted audit (plant_good, 40 KB/s with about 5 % of seconds at three times that) gives A 46.3 KB/s mean, 117.2 p95; the first line, which counts from the start, is left out. Not yet seen in a game.
+
 ## Open
 
 - **The Talus passed back and forth by the touch claim.**

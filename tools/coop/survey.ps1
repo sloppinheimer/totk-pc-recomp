@@ -730,6 +730,10 @@ foreach ($x in $todo) {
         elseif ($l -match '^  \S') { $ours = $false }
     }
     $load += "lag max $(if ($null -ne $lagMax) { "$lagMax ms" } else { '?' }), stutter max $(if ($null -ne $stMax) { "$($stMax)x" } else { '?' }), phase p95 max $(if ($null -ne $phMax) { "$phMax s" } else { '?' })"
+    # (each game's net send and receive rate, mean and p95, from check.py's "Survey counts: net" line (the audit's "net",
+    # runtime/coop_net.c coop_net_rate_audit); a record from before it has none)
+    $netLine = @($checkTxt | Where-Object { $_ -match '^Survey counts: net: ' }) | Select-Object -First 1
+    $load += if ($netLine) { "net: $(($netLine -replace '^Survey counts: net: ', '') -replace ' \(most sent: [^()]*(\([^()]*\)[^()]*)*\)', '')" } else { 'net: ?' }
     # (a special case: its proof, from both logs: the forced calls, the move's commands by the owner in one game and by the
     # copy in the other, and its log lines; short of the proof the case is NOT JUDGED, never PASS)
     if ($x.special) {

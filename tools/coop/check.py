@@ -589,6 +589,56 @@ def audit_links(d):
     return out
 
 
+def enm_names():
+    """the enemy sync's message numbers by name (runtime/coop_enemy.h, its ENM_ enum), for the net rates' kinds"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'runtime', 'coop_enemy.h')
+    try:
+        txt = open(path, encoding='utf-8', errors='replace').read()
+    except OSError:
+        return {}
+    return {int(n): k for k, n in re.findall(r'\bENM_([A-Z0-9_]+) = (\d+)', txt)}
+
+
+def net_rates(args):
+    """each game's send and receive rate, from its audit's "net" (runtime/coop_net.c coop_net_rate_audit, records from
+    the net rate line on): the run's mean and p95 KB/s each way (the UDP payload; 28 bytes a datagram more on the wire),
+    and the kinds that sent the most bytes over the run. A line under half a second (a mark's extra line) is left out
+    of the mean and p95 and counted in the kinds. Returns [(game, tx mean, tx p95, rx mean, rx p95, datagrams/s sent,
+    [(kind, KB/s)])], empty without "net"."""
+    names = enm_names()
+    out = []
+    for g, d in zip('AB', args[:2]):
+        path = logf(d, 'audit.jsonl')
+        if not os.path.exists(path):
+            continue
+        tx, rx, txn, span, kinds = [], [], 0, 0.0, defaultdict(int)
+        with open(path, encoding='utf-8-sig', errors='replace') as f:
+            for line in f:
+                if '"net":' not in line:
+                    continue
+                try:
+                    r = json.loads(line).get('net') or {}
+                except json.JSONDecodeError:
+                    continue
+                dt = r.get('dt') or 0
+                if dt <= 0:
+                    continue   # (the first line: since the start)
+                for k, n, b in r.get('txk', []):
+                    kinds[k] += b
+                if dt < 0.5:
+                    continue
+                tx.append(r['tx'][0] / dt / 1024), rx.append(r['rx'][0] / dt / 1024)
+                txn += r['tx'][1]
+                span += dt
+        if not tx:
+            continue
+        def nm(k):
+            return f"{k} ({names[int(k[3:])]})" if k.startswith('ctr') and k[3:].isdigit() and int(k[3:]) in names else k
+        top = [(nm(k), b / span / 1024) for k, b in sorted(kinds.items(), key=lambda x: -x[1])[:4]]
+        out.append((g, sum(tx) / len(tx), pct(tx, 0.95), sum(rx) / len(rx), pct(rx, 0.95), txn / span, top))
+    return out
+
+
 def link_near(rows, t, within=REACH_WITHIN_S):
     """of rows [(t, ...)] by time, the one nearest t, if within that long"""
     import bisect
@@ -5228,6 +5278,13 @@ def main():
           ' a copy standing while its owner stood beyond 40 m of every Link (judged from the seconds\' lines only) or'
           ' in a game that did not run it (listed, not counted), a clip standing while its enemy stands too or moves'
           ' under 0.5 m/s, what a player sees on screen (the pictures are for that).')
+    # (each game's send and receive rate: survey.ps1 puts it on the batch line's load part)
+    nr = net_rates(args)
+    if nr:
+        print('Survey counts: net: ' + '; '.join(
+            f"{g} sent {tm:.1f} KB/s mean, {tp:.1f} p95 ({pk:.0f} datagrams/s), received {rm:.1f} mean, {rp:.1f} p95"
+            + (f" (most sent: {', '.join(f'{k} {v:.1f}' for k, v in top)})" if top else '')
+            for g, tm, tp, rm, rp, pk, top in nr))
     # (the reach rule's share per rule, and of the record's subject; NOT JUDGED only where the subject's events were all
     # beyond reach)
     subj = ', '.join(x + '*' for x in REACH['subj']) or 'none named (no move tour or test spawn line): every enemy'
