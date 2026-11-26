@@ -167,22 +167,48 @@ static void say(const char *why) {
 // than 2 m (level) off the place, or more than FAR_SINK_M under it (fallen through), and given up after 10 s; it is
 // done once this Link has stood there for 30 ticks in which the world clock moved (its height settled). It is put
 // FAR_LIFT_M above the leader's place, so it lands rather than starting inside a slope. No other put while it holds.
+// Each put again aims at the leader's place now, not where it stood at the first (it may have walked on since), and
+// waits, as the first does, while the leader falls. A gate (a menu, a load, the long put's own load, a map change)
+// pauses the hold rather than ending it: on the first tick after it, its clocks (the 10 s, the second between puts)
+// move on by the wait's length and its count of standing ticks starts again, so a long load does not end it at once
+// and a gate that comes and goes does not hold it off for ever; its aim is the leader's place then.
 #define FAR_LIFT_M 0.3f
 #define FAR_SINK_M 3.0f
 #define LAND_VY 3.0f        // a long put waits while the leader moves up or down faster than this (still falling)
-#define PUT_TOOK_M 0.2f     // a small put took when this Link stands this near it a tick later
+#define PUT_TOOK_M 0.2f     // a small put took when this Link stands this near it a tick later (plus its own travel since)
 #define PUT_FAILS 3
-static struct { _Alignas(16) float m[12]; uint64_t made_ns, put_ns, cool_until; int64_t last_w; int near, puts, on; } far_hold;
-static struct { int pending, fails, said; uint64_t at, backoff_ns; float to[3]; } small;   // (the last small put)
-static void far_put(Cpu *c, uint64_t me, const float m[12], uint64_t now) {
-    memcpy(far_hold.m, m, sizeof far_hold.m);
-    far_hold.made_ns = far_hold.put_ns = now, far_hold.last_w = frame_step_world_us();
-    far_hold.near = far_hold.puts = 0, far_hold.on = 1;
-    small.pending = 0;
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)far_hold.m, 0, 0);
+static struct { uint64_t made_ns, put_ns, cool_until, gated_ns; int64_t last_w; int near, puts, on; } far_hold;
+static struct { int pending, fails, said; uint64_t at, put_ns; float to[3], speed; uint64_t backoff_ns; } small;   // (the last small put)
+// The leader's place and rotation as a ForceSetMatrix matrix (rows: rotation, then the place), lifted by lift
+static void put_matrix(float m[12], const float rot[9], const float at[3], float lift) {
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++) m[r * 4 + k] = rot[r * 3 + k];
+        m[r * 4 + 3] = at[r];
+    }
+    m[7] += lift;
 }
-static void far_keep(Cpu *c, uint64_t me, const NetState *st, uint64_t now) {
-    float dx = st->pos[0] - far_hold.m[3], dy = st->pos[1] - far_hold.m[7], dz = st->pos[2] - far_hold.m[11];
+static void put_link(Cpu *c, uint64_t me, const float rot[9], const float at[3], float lift) {
+    // (ForceSetMatrix's transform setter copies the matrix into the body's request block at the call,
+    // facts/engine.md 6.3 "Writing a body": a matrix rewritten at the next put changes no earlier one)
+    _Alignas(16) float m[12];
+    put_matrix(m, rot, at, lift);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+}
+static void far_put(Cpu *c, uint64_t me, const float rot[9], const float at[3], uint64_t now) {
+    far_hold.made_ns = far_hold.put_ns = now, far_hold.last_w = frame_step_world_us();
+    far_hold.near = far_hold.puts = 0, far_hold.on = 1, far_hold.gated_ns = 0;
+    small.pending = 0;
+    put_link(c, me, rot, at, FAR_LIFT_M);
+}
+// want: the leader's place now; lead_vy its speed up or down
+static void far_keep(Cpu *c, uint64_t me, const NetState *st, const float rot[9], const float want[3], float lead_vy, uint64_t now) {
+    if (far_hold.gated_ns) {   // (the first tick after a gate: its clocks move on by the wait, its standing count starts again)
+        uint64_t w = now - far_hold.gated_ns;
+        far_hold.made_ns += w, far_hold.put_ns += w, far_hold.gated_ns = 0, far_hold.near = 0, far_hold.last_w = frame_step_world_us();
+        rt_log("coop: follow: the long put's hold goes on after a wait of %.1f s", w / 1e9);
+    }
+    // (dy against the lifted place: from FAR_SINK_M under it to 2 m over it)
+    float dx = st->pos[0] - want[0], dy = st->pos[1] - (want[1] + FAR_LIFT_M), dz = st->pos[2] - want[2];
     if (dx * dx + dz * dz < 4.0f && dy > -FAR_SINK_M && dy < 2.0f) {
         int64_t w = frame_step_world_us();
         if (w == far_hold.last_w) return;   // (the world stood this tick: a load; only ticks it moved count)
@@ -200,9 +226,10 @@ static void far_keep(Cpu *c, uint64_t me, const NetState *st, uint64_t now) {
         return;
     }
     if (now - far_hold.put_ns < 1000000000ull) return;   // (a second for the last put, and the load it starts)
+    if (fabsf(lead_vy) > LAND_VY) return;                // (the leader falls: put again once it lands)
     if (!far_hold.puts++) rt_log("coop: follow: this Link is %.1f m off (%.1f up) a second after the long put: put again", sqrtf(dx * dx + dz * dz), dy);
     far_hold.put_ns = now;
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)far_hold.m, 0, 0);
+    put_link(c, me, rot, want, FAR_LIFT_M);
 }
 
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
@@ -262,13 +289,26 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // The leader's fall speed (its last two states): a far put waits until the leader has landed
             float lead_vy = moving ? (float)((last.pos[1] - prev.pos[1]) / span) : 0;
             int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
-            // A small put that did not take (this Link not within PUT_TOOK_M of where it was put, a tick later): a body
-            // only this game has stands there, or the game undid it. After PUT_FAILS in a row the puts back off
-            // (0.25 s doubling to 2 s), so this Link is not put into it every 20 ms against its own input.
+            // This Link's own speed (level), from its places on the last two ticks when no put came between them
+            static float my_last[3], my_speed;
+            static uint64_t my_last_ns, last_put_ns;
+            if (my_last_ns && my_last_ns > last_put_ns && now - my_last_ns > 5000000ull && now - my_last_ns < 200000000ull) {
+                float vx = st->pos[0] - my_last[0], vz = st->pos[2] - my_last[2];
+                my_speed = sqrtf(vx * vx + vz * vz) / (float)((now - my_last_ns) / 1e9);
+                if (!(my_speed < 40)) my_speed = 40;
+            }
+            memcpy(my_last, st->pos, 12), my_last_ns = now;
+            // A small put that did not take (this Link not within PUT_TOOK_M of where it was put a tick later, plus what
+            // its own speed at the put carried it since: a sprinting or gliding Link is a metre on in a tick): a body
+            // only this game has stands there, or the game undid it. Its own speed, not the leader's: a Link held by a
+            // body has none of its own. After PUT_FAILS in a row the puts back off (0.25 s doubling to 2 s), so this
+            // Link is not put into it every 20 ms against its own input.
             if (small.pending && now >= small.at) {
                 float ex = st->pos[0] - small.to[0], ez = st->pos[2] - small.to[2];
+                double el = (now - small.put_ns) / 1e9;
+                float tol = PUT_TOOK_M + small.speed * (float)(el < 0.05 ? el : 0.05);
                 small.pending = 0;
-                if (ex * ex + ez * ez > PUT_TOOK_M * PUT_TOOK_M) {
+                if (ex * ex + ez * ez > tol * tol) {
                     if (++small.fails >= PUT_FAILS) {
                         small.backoff_ns = small.backoff_ns ? (small.backoff_ns * 2 > 2000000000ull ? 2000000000ull : small.backoff_ns * 2) : 250000000ull;
                         hold_until = now + small.backoff_ns, r_blocked++;
@@ -277,24 +317,20 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     }
                 } else small.fails = 0, small.backoff_ns = 0;
             }
-            if (far_hold.on) far_keep(c, me, st, now);
-            else if (now >= hold_until && now >= far_hold.cool_until && (level > CORR_M || fabsf(dy) > CORR_UP_M) && !(far && fabsf(lead_vy) > LAND_VY)) {
-                // (ForceSetMatrix's transform setter copies the matrix into the body's request block at the call,
-                // facts/engine.md 6.3 "Writing a body": a matrix rewritten at the next put changes no earlier one)
-                _Alignas(16) float m[12];
-                for (int r = 0; r < 3; r++) {
-                    for (int k = 0; k < 3; k++) m[r * 4 + k] = L.rot[r * 3 + k];
-                    m[r * 4 + 3] = want[r];
-                }
+            if (far_hold.on) {
+                int before = far_hold.puts;
+                far_keep(c, me, st, L.rot, want, lead_vy, now);
+                if (far_hold.puts != before) last_put_ns = now;
+            } else if (now >= hold_until && now >= far_hold.cool_until && (level > CORR_M || fabsf(dy) > CORR_UP_M) && !(far && fabsf(lead_vy) > LAND_VY)) {
+                last_put_ns = now;
                 if (far) {
-                    m[7] += FAR_LIFT_M;
-                    far_put(c, me, m, now);
+                    far_put(c, me, L.rot, want, now);
                     n_far++, r_far++;
                     rt_log("coop: follow: %.1f m from the leader's Link (%.1f up): moved onto it, held until it stands (world %.2f s)", level, dy, frame_step_world_us() / 1e6);
                 } else {
-                    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+                    put_link(c, me, L.rot, want, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;   // (the put is taken in this frame's update: a tick later it shows)
-                    small.pending = 1, small.at = now + 10000000ull, memcpy(small.to, want, 12);
+                    small.pending = 1, small.put_ns = now, small.at = now + 10000000ull, small.speed = my_speed, memcpy(small.to, want, 12);
                 }
             }
             // The camera: the yaw between the leader's camera, carried on at its turn rate, and this game's
@@ -314,6 +350,10 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
         } else {
             say(why);
+            // (a put waiting for its check is judged against a target from before the wait: dropped, as are the
+            // misses counted towards the back-off; a long put's hold is paused, started again after: far_keep)
+            small.pending = 0, small.fails = 0;
+            if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
             plat_mutex_lock(&cam_lk);
             cam_pend_ns = 0;
             plat_mutex_unlock(&cam_lk);

@@ -46,6 +46,13 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
   the leader's state is old or in another map.
+- The long put (over 6 m) waits until the leader has landed (under 3 m/s up or down), puts B 0.3 m above the
+  leader's place and holds: once a second it puts again, at the leader's place then, while B stands over 2 m off or
+  3 m under it, done after 30 ticks B stood there with the world moving, given up after 10 s. A wait (a menu, a load,
+  the put's own load, a map change) pauses the hold: its clocks move on by the wait.
+- A small put is checked a tick later: B's Link must be within 0.2 m of it plus what its own speed at the put carried
+  it since (a sprint or a glide is not a miss; a Link held by a body only B has has no speed of its own). Three misses
+  in a row hold the puts off 0.25 s, doubling to 2 s. A wait drops the check and the count.
 - Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
   `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
