@@ -297,6 +297,12 @@ $voided = @(); $voidRc = 0
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
+    # (a place's own wake put, its "wake" field, for its move tour: -WakeA's put, A's Link a few metres from a sleeping
+    # enemy and back on its stand at 34 s. Golem_Little's four Pebblits stayed in brain verb 4, Sleep, the whole move tour
+    # with its Links 22 to 28 m off (the leash puts only past 30 m), so their roll and approach in LandBattle's
+    # Golem_Little_RangeKeepMove never ran and no motion of theirs was judged, build/night-moves/Golem_Little; with Links
+    # about 5 m off, build/survey/Golem_Little's reached LandBattle, brain verb 12)
+    $wkA = if ($WakeA) { $WakeA } elseif ($Moves -and -not $Spawn -and $x.wake) { $x.wake } else { '' }
     "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))$(if ($Pair) { ", pair $Pair" })"
     $out = @(); $rc = -1; $t0 = Get-Date
     try {
@@ -328,7 +334,7 @@ foreach ($x in $todo) {
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
             $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
-                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($wkA) { "W=$wkA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
@@ -447,7 +453,7 @@ foreach ($x in $todo) {
             }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
-        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($WakeA) { $WakeA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
+        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($wkA) { $wkA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
@@ -583,7 +589,7 @@ foreach ($x in $todo) {
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
-        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
+        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($wkA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         # (only when not empty: an empty argument is dropped on its way through powershell -File, and -ExtraB was then taken
         # as -ExtraA's value, so a family run with both strikes off failed to start, build/survey-cling4)
