@@ -2821,6 +2821,31 @@ def riders_judged(args, names, fail):
     return n
 
 
+MOUNT_RIDES = re.compile(r'coop: mount: (\S+) ([0-9a-f]{16}) \(copy\): its owner states rider \d+ at \S+ \S+ \S+; rides ([0-9a-f]{16})')
+
+
+def enemy_mounts(args):
+    """What an enemy rode, from each game's "coop: mount: <name> <id> (copy): ... rides <id>" lines (runtime/coop_mount.c
+    coop_mount_take: a copy logs its owner's statement when its rider or ride changes, so every ride its owner states
+    shows in the copy's game). Printed as "  rides: <rider> <id> on <mount id>" for step6_run.ps1: a horse ridden by a
+    toured enemy is that enemy's own, counted, not another family's (a Stal Bokoblin's horse missing in one game, the
+    lead's review of d9e8e4a71). With the mount sync off in a game ("coop: mount: on" not logged) no ride is known there"""
+    on, seen = [], {}
+    for d in args[:2]:
+        L = log_lines(d)
+        on.append(any('coop: mount: on' in l for l in L))
+        for l in L:
+            m = MOUNT_RIDES.search(l)
+            if m and m.group(3) != '0' * 16:
+                seen.setdefault((m.group(2), m.group(3)), m.group(1))
+    print(f'Enemies on a mount (each game\'s "coop: mount:" lines, what a copy\'s owner states it rides; the mount sync on in A: '
+          f'{"yes" if on[0] else "no"}, in B: {"yes" if len(on) > 1 and on[1] else "no"}):')
+    for (rid, mid), nm in sorted(seen.items()):
+        print(f'  rides: {nm} {rid} on {mid}')
+    if not seen:
+        print('  none stated')
+
+
 def of_actors(xs):
     """' (of: <name> <id>, ...)' for a count line's counted actors, so step6_run.ps1 can tell whose they are: an
     animal's alone go under other families there, as a heron walking in place did in build/night-moves/LikeLike
@@ -5427,6 +5452,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
+    enemy_mounts(args)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
@@ -5750,12 +5776,17 @@ def wakes_judged(SA, SB, fail):
             if not cop:
                 unj += 1
                 print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f} (it left its sleep); not judged: no copy of it in {'AB'[1 - g]} then")
-            elif all(x[4] for x in cop):
-                bad.append(f"wake: {nm} {i} woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} still asleep ({cop[-1][2]}) {cop[-1][0] - t_w:.1f} s on")
+            elif not any(x[2] and not x[4] for x in cop):
+                # (awake only where a row shows it: a clip and not hidden. A row with no clip and not hidden shows
+                # nothing either way, not judged at that row, and a copy never seen awake while its owner woke fails: the
+                # lead's review of d9e8e4a71, where an empty clip read awake)
+                n_as, n_unk = sum(1 for x in cop if x[4]), sum(1 for x in cop if not x[4])
+                bad.append(f"wake: {nm} {i} woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} never seen awake "
+                           f"within {WAKE_S:g} s ({n_as} rows asleep{', the last ' + cop[-1][2] if cop[-1][2] else ''}, {n_unk} with no clip)")
                 print('  ' + bad[-1])
             else:
                 shown += 1
-                c1 = next(x for x in cop if not x[4])
+                c1 = next(x for x in cop if x[2] and not x[4])
                 print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} too ({c1[2]} at {c1[0]:.1f})")
     print(f"Survey counts: wakes: {woke} enemies woke on their owner (left a Sleep clip or their hiding), {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
     fail.extend(bad)

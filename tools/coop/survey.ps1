@@ -843,9 +843,21 @@ foreach ($x in $todo) {
         else { $fightNote += "; wakes: $($wkLine -replace '^Survey counts: wakes: ', '')" }
     }
     # (a move or behaviour tour swings no sword: survey_a_moves.txt and survey_b_moves.txt leave the Y swings out, so it
-    # is judged on its steps and the fight is a note only. Golem's move tour, with its only finding another family's,
+    # is judged on its steps and the Links' own blows are not asked. Golem's move tour, with its only finding another family's,
     # read NOT JUDGED for "A's Link landed 0 blows on the family (2 asked)", build/night-moves/Golem, 2026-11-26)
-    if ($Moves -or $bh) { }
+    # (only the two "Link landed" asks go: the family's blow on a Link stays asked of a move tour of a family that fights
+    # on foot (no "nofight"), a death in both games of a -Kill tour, and a record with no counts is not judged, the lead's
+    # review of d9e8e4a71. A behaviour setup asks its own question, and its fight is a note)
+    if ($Moves -and -not $bh) {
+        if (-not $landedLine) { $nj += 'the fight: no counts from the checker' }
+        else {
+            $short = @()
+            if ($onLink -lt 1 -and -not $x.nofight) { $short += 'no blow of the family on a Link' }
+            if ($Kill -and $deaths -lt 1) { $short += 'no death of the family seen in both games' }
+            if ($short) { $nj += "the fight: $($short -join ', ')" }
+        }
+    }
+    elseif ($bh) { if (-not $landedLine) { $nj += 'the fight: no counts from the checker' } }
     elseif ($landedLine) {
         $short = @()
         if ($hitA -lt 2) { $short += "A's Link landed $hitA blows on the family (2 asked)" }

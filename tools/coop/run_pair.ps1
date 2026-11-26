@@ -332,7 +332,15 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
         }
         foreach ($l in (Read-New $s 'rec')) {
             $r = [regex]::Match($l, '"k":"s".*?"links":\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]')
-            if ($r.Success) { $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value); $s.nrec++ }
+            if ($r.Success) {
+                $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value); $s.nrec++
+                $mm = [regex]::Match($l, '"me":(\d+)'); if ($mm.Success) { $s.me = $mm.Groups[1].Value }
+            }
+            # (a blow on this game's own Link, the record's "h" row: a fall after it is the blow's knock-down, not the put's
+            # landing. night-moves/Treant: B's Link stood 4 s on the recorded floor its put chose, then a run-time
+            # Evermean's BasicAttack knocked it into a ragdoll down the slope and the fall was named the put's)
+            $h = [regex]::Match($l, '"k":"e".*?"w":"h","a":"L(\d+)","by":"([^"]*)"')
+            if ($h.Success -and $s.me -and $h.Groups[1].Value -eq $s.me) { $s.hit = @{ t = $now; by = $h.Groups[2].Value } }
         }
         # (17, path: a game not joined 30 s after its start; the likely cause named: two net versions, or the port)
         $since = ($now - $launched[$(if ($k -eq 'A') { 0 } else { 1 })]).TotalSeconds
@@ -372,7 +380,8 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                     }
                 }
                 if ($null -ne $u.top -and $u.top - $s.here[1] -gt 5) {
-                    return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))" }
+                    $kd = if ($s.hit -and $s.hit.t -ge $u.t) { "; knocked down: a blow of $($s.hit.by) on it $('{0:N0}' -f ($s.hit.t - $u.t).TotalSeconds) s after the put, after it had landed" } else { '' }
+                    return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))$kd" }
                 }
             }
             if ($u.to -and -not $u.placed -and $age -ge 3) {

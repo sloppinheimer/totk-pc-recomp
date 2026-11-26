@@ -463,27 +463,61 @@ $prefixes = $counted -split ','
 # (animals only, check.py an_class's: an Animal_ name, or a GameRomHorse that is not its saddle or reins. A toured enemy's
 # own weapon, arrow, part or held thing missing in one game stays that run's own, counted, the lead's review of d0cf305a6)
 $actorRe = '\b(Animal_[A-Za-z0-9_]+|GameRomHorse(?!Saddle|Reins)[A-Za-z0-9_]*) [pr]?[0-9a-f]{8,16}\b'
+function IsOurs($name) { [bool]@($prefixes | Where-Object { $_ -and $name.StartsWith($_) }).Count }
+# (what an enemy rode, check.py enemy_mounts's "  rides: <rider> <id> on <mount id>": a horse the toured family rides is
+# its own. Known only with the mount sync on in both games; else no animal is known unridden, and its lines count)
+$rideOf = @{}
+$ridesKnown = [bool]@($check | Where-Object { $_ -match '^Enemies on a mount .*the mount sync on in A: yes, in B: yes\):' }).Count
+foreach ($l in $check) { if ($l -match '^  rides: (\S+) ([0-9a-f]{16}) on ([0-9a-f]{16})$') { $rideOf[$Matches[3]] = $Matches[1] } }
+function OtherAnimal($name, $id) {
+    # (a known animal, not ridden by the toured family: another family's. What an enemy holds is not in the record, so an
+    # animal held, a Like Like's or a Moblin's catch, is not told apart: no such line was among the moved ones)
+    if (-not $ridesKnown -or $name -notmatch '^(Animal_[A-Za-z0-9_]+|GameRomHorse(?!Saddle|Reins)[A-Za-z0-9_]*)$') { return $false }
+    $k = ($id -replace '^[pr]', '').PadLeft(16, '0')
+    $r = $rideOf[$k]
+    return -not ($r -and (IsOurs $r))
+}
 function Ours($line) {
     # (a thing its shooter or maker made, by check.py's own attribution, "its shooter <name> ..." or "made by <name> (its
     # parent by the relation ...)": the family's own when that one is, whatever the thing's name. Zombie_Boss's own
     # bullets, Enemy_Zombie_Bullet woken in one game only, "its shooter Enemy_Zombie_Boss_Junior (by the relation, ...)",
     # were listed as another family's, build/night-moves/Zombie_Boss, the lead, 2026-11-26)
-    foreach ($mk in [regex]::Matches($line, '(?:its shooter|made by|its holder) (\S+)')) {
-        $who = $mk.Groups[1].Value
-        if (@($prefixes | Where-Object { $_ -and $who.StartsWith($_) }).Count) { return $true }
+    foreach ($mk in [regex]::Matches($line, '(?:its shooter|made by) (\S+)')) {
+        if (IsOurs $mk.Groups[1].Value) { return $true }
     }
-    # (a count line of check.py with its actors, " (of: <name> <id>, ...)": judged by every one of them: one of the layer's
-    # animals alone, another family's; any enemy's, of whatever family, or anything else's, counted)
+    # (a line goes under other families only when every actor it names is known and is an animal the toured family does
+    # not ride; anything else counts, the lead's review of d9e8e4a71)
+    # (a count line of check.py with its actors, " (of: <name> <id>, ...)": judged by every one of them; one cut short
+    # at 12 by "...", with actors not shown, counts always)
     if ($line -match '\(of: (.*?)(, \.\.\.)?\)\s*$') {
-        $items = @($Matches[1] -split ', ')
-        $kinds = @(foreach ($it in $items) { if ($it -match '^Enemy_') { if (@($prefixes | Where-Object { $_ -and $it.StartsWith($_) }).Count) { 'ours' } else { 'other' } } elseif ($it -match ('^' + $actorRe)) { 'animal' } else { 'else' } })
-        if (@($kinds | Where-Object { $_ -ne 'animal' }).Count) { return $true }   # (any enemy's or anything else's: counted, the lead)
+        if ($Matches[2]) { return $true }
+        foreach ($it in @($Matches[1] -split ', ')) {
+            if ($it -notmatch '^(\S+) (\S+)$' -or -not (OtherAnimal $Matches[1] $Matches[2])) { return $true }
+        }
         return $false
     }
+    # (a census line's "maker not known; the nearest enemy then <name> <id>" is a guess, not an actor of the line: the
+    # thing made decides. night-moves/Chuchu's Item_Fruit_I made in A only went under other families by the Ice Chuchu
+    # nearest it)
+    $line = $line -replace 'the nearest enemy then \S+ [pr]?[0-9a-f]{8,16}', 'the nearest enemy then (a guess)'
     $m = [regex]::Match($line, 'Enemy_\S+')
-    if (-not $m.Success) { if ($line -match $actorRe) { return $false }; return $null }
-    foreach ($p in $prefixes) { if ($m.Value.StartsWith($p)) { return $true } }
-    return $false
+    if ($m.Success) { return (IsOurs $m.Value) }   # (a line naming an enemy: that enemy's family's, as before)
+    # (no enemy named: every actor in it, a name with its id or a thing's own name (Obj_, Weapon_, Item_, an arrow, a
+    # bullet, a bomb), must be an animal of another family's; a line naming none counts, as before)
+    $anim = 0
+    foreach ($mk in [regex]::Matches($line, '\b([A-Za-z][A-Za-z0-9_]*) ([pr]?[0-9a-f]{8,16})\b')) {
+        if (-not (OtherAnimal $mk.Groups[1].Value $mk.Groups[2].Value)) { return $true }
+        $anim++
+    }
+    if ($line -match '\b(Obj_|Weapon_|Item_|Npc_|Dm_|Parts_)\w+|\b\w*(Arrow|Bullet|Bomb)\w*\b') { return $true }
+    # (an animal named without its id, a census line's thing made: an insect is ridden by none; any other, a horse or a
+    # bear that an enemy may ride, is not known unridden and counts)
+    foreach ($mk in [regex]::Matches($line, '\b(Animal_[A-Za-z0-9_]+|GameRomHorse[A-Za-z0-9_]*)\b(?! [pr]?[0-9a-f]{8,16}\b)')) {
+        if (-not $ridesKnown -or $mk.Groups[1].Value -notmatch '^Animal_Insect_') { return $true }
+        $anim++
+    }
+    if ($anim) { return $false }
+    return $null
 }
 $top = $true; $inFail = $false; $named = @()
 foreach ($l in $check) {
