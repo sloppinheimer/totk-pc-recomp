@@ -2362,6 +2362,7 @@ void en_test_death_seen(Cpu *c) {
     rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
            nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
+int coop_test_name_match(const char *nm, const char *pat, size_t n);   // coop_enemy_copy.c
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2379,7 +2380,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     for (const char *p = pfx; *p && !hit; ) {
         const char *e = strchr(p, '|');
         size_t l = e ? (size_t)(e - p) : strlen(p);
-        hit = l && !strncmp(nm, p, l);
+        hit = coop_test_name_match(nm, p, l);   // (a prefix, or an exact name ending in '$': coop_enemy_copy.c)
         p = e ? e + 1 : p + l;
     }
     if (!hit) return;
@@ -2551,7 +2552,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // first proof's create came the frame game A took the Moriblin back from B, and A crashed in main+0x41bb20 on it
         // that frame, build/beh-p1-spear. Either game may give it, the one that runs it then; the slot's fill comes over
         // to the other by the equipment sync)
-        if (eqs[0] && !w[k].given && !strncmp(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
+        if (eqs[0] && !w[k].given && coop_test_name_match(nm, pfx, l0) && now - w[k].own_ns > 3000000000ull && now - w[k].first_ns < 30000000000ull && !w[k].eq[0][0] && !w[k].eq[3][0] && !w[k].eq[4][0] &&
             atomic_compare_exchange_strong(&given, &z, 1)) {
             w[k].given = 1;
             char lst[256];
@@ -2602,7 +2603,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         w[k].rec = cur, w[k].ix = ix, w[k].rec_ns = now;
         {   // (the first prefix's enemy: the one the puts are made by)
             const char *bar = strchr(pfx, '|');
-            if (!strncmp(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
+            if (coop_test_name_match(nm, pfx, bar ? (size_t)(bar - pfx) : strlen(pfx))) atomic_store(&beh_rec_ns, cur ? now : 0);
         }
     }
     {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,

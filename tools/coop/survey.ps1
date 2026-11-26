@@ -375,6 +375,14 @@ foreach ($x in $todo) {
                         ForEach-Object { , @($_ -split '\|' | ForEach-Object { $_.Trim() }) } | Where-Object { $_[0] -eq $x.f -and $_[1] -eq $Setup }) | Select-Object -First 1
                 if (-not $bh -or -not $bh[2]) { throw "SETUP: no runnable setup '$Setup' for $($x.f) in tools\coop\behaviour_setups.txt" }
                 $bhFirst = @($bh[4] -split ',')[0]
+                # (the toured enemy is named exactly, "<name>$", when the setup's first spawn is of that prefix: the puts
+                # and the watch took any name of the prefix, and "Enemy_Golem" watched a placed Enemy_Golem_Fort_A beside
+                # the setup's Talus, build/beh-night-golem-arm-throw; the partners keep their prefixes)
+                $bhSpawn0 = (($bh[2] -split '\+')[0] -split '~')[0]
+                if ($bhSpawn0 -and $bhSpawn0.StartsWith($bhFirst)) {
+                    $bhFirst = "$bhSpawn0`$"
+                    $bh[4] = (@($bhFirst) + @(@($bh[4] -split ',') | Select-Object -Skip 1)) -join ','
+                }
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                 # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
                 $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"

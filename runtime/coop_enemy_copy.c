@@ -4068,8 +4068,17 @@ int coop_enemy_young_near(const float p[3], float m) {
     }
     return 0;
 }
+// (test) Whether the actor name nm matches the n characters at pat, one entry of a '|'-separated list: its prefix, or,
+// with a '$' as its last character, that exact name. The tests' lists took prefixes only, and "Enemy_Golem" took a
+// placed Enemy_Golem_Fort_A as well as the setup's Talus (build/beh-night-golem-arm-throw): survey.ps1 now names the
+// setup's toured enemy exactly
+int coop_test_name_match(const char *nm, const char *pat, size_t n) {
+    if (!n) return 0;
+    if (pat[n - 1] == '$') return strlen(nm) == n - 1 && !strncmp(nm, pat, n - 1);
+    return !strncmp(nm, pat, n);
+}
 // (test, TOTK_COOP_TEST_STRIKE, coop_notices.c) The live enemy this game has an actor of, of a listed kind, its name
-// beginning with one of the '|'-separated prefixes, standing no more than max_up above p, nearest p horizontally within
+// beginning with one of the '|'-separated prefixes (or equal to one ending in '$'), standing no more than max_up above p, nearest p horizontally within
 // max_m, with life left: its actor, and its place in out; 0 none. *above (when given) is set when one nearer stood
 // higher than that, and holds how far above the nearest such one stood.
 uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above) {
@@ -4092,7 +4101,7 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
         for (const char *s = prefixes; *s && !ok;) {
             const char *e = strchr(s, '|');
             size_t n = e ? (size_t)(e - s) : strlen(s);
-            ok = n && !strncmp(nm, s, n);
+            ok = coop_test_name_match(nm, s, n);
             s = e ? e + 1 : s + n;
         }
         if (!ok) continue;

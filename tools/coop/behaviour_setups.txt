@@ -137,8 +137,9 @@ Wizzrobe | not set up | | | | | | | summon verb 119 (IsSummonAttack, fewer than 
 # Talus arm throw (the lead, 2026-11-25): parts' wake fix (e66bcbfd6, a thrown arm woken by the replayed prepare) and its
 # ReactionEffect carry (1707b18c7) need an arm thrown, and the move tour's RangedAttack step (verb 138) was held 0.5 s in
 # build/moves-talus1, not long enough for a throw, and not run in B. Here the Talus picks its own attacks with each Link put
-# 2, 6, 15 and 30 m from it: RangedAttack at the far puts
-Golem | arm-throw | Enemy_Golem_Junior | | Enemy_Golem | 160 | | | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106
+# 5, 9, 15 and 30 m from it (not 2: put 2 m from the Talus B's Link, put at y 135.9 over the Talus, came to rest at
+# 130.1, a fall of 6.2 m that made the run void, build/beh-night-golem-arm-throw): RangedAttack at the far puts
+Golem | arm-throw | Enemy_Golem_Junior | | Enemy_Golem | 160 | | | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | reach:5/9/15/30
 # (build/beh-t1-arm-throw: no throw. With both arms the Talus runs its two-arm battle, which has no RangedAttack; the
 # throw is in the one-arm battles, taken when HasRightArm or HasLeftArm is false (research enemy/behaviours.md "Talus",
 # rows [6] and [7], and the LandBattle scheduler in behaviours-data/Enemy_Golem_Fire.bsa.txt). The game takes an arm
@@ -147,7 +148,7 @@ Golem | arm-throw | Enemy_Golem_Junior | | Enemy_Golem | 160 | | | RangedAttack 
 # nothing (Talus-arms.md 5). So game B sets off a BombFruit 1.5 m above its copy at 70 s (TOTK_COOP_TEST_BOMB, its copy
 # goes off in A where B's did), and the Talus, one arm off, picks the throw at the puts. That the blast reaches an arm
 # and only one: not known before the run; the record's ArmBreak and HasRightArm/HasLeftArm say)
-Golem | arm-bomb | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106
+Golem | arm-bomb | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | reach:5/9/15/30
 # (build/beh-t2-arm-bomb: the bomb took the right arm off in A, ArmBreak_R, and B's copy played it; after its 6.3 s
 # LargeDamage the Talus took its one-arm battle (seq 7) with A's Link 2.2 m off and drew at once, RepairArm_R, so it
 # never threw: the battle's first nodes choose Drawn or the throw by the target's distance. Here both Links stand 12 and
