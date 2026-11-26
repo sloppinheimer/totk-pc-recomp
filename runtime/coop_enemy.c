@@ -2317,12 +2317,15 @@ static void remake_pass(uint64_t now) {
         // as soon as it is made, and the re-make asked it again 10 s later, round and round. An insect's is under
         // REMAKE_M: Insect_H's DisplayRadius 45 + DeleteRadiusOffset 10, so 55 m; Insect_E and _Q 50 (1.4.3's
         // RSDB/ActorInfo). A kind no actor of which has bound here yet goes by REMAKE_M as before.)
-        float fk = far_kind_m(e->name);
-        if (fk > 0 && d > fk) {
+        // (measured across the ground: the far test's metric for these rows, R+0xb0, is not read, and a horizontal test
+        // only errs toward a re-make, one a 10 s. Measured in 3D, Insect_H de388904 owned by B, 53 m from A's Link
+        // across the ground and 55.7 m in 3D, was not made again and missing in A for 12 s, build/review-lynel.)
+        float fk = far_kind_m(e->name), dh = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
+        if (fk > 0 && dh > fk) {
             static unsigned n_far_kind;
             if (n_far_kind++ < 20 || !(n_far_kind % 500))
-                rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: not made again, its owner's place %.1f m from this Link is beyond its kind's far range %.0f m (%u so far)",
-                       e->name, (unsigned long long)e->id.a, e->id.b, id, d, fk, n_far_kind);
+                rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: not made again, its owner's place %.1f m from this Link across the ground is beyond its kind's far range %.0f m (%u so far)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, id, dh, fk, n_far_kind);
             e->remake_ns = now;
             continue;
         }
