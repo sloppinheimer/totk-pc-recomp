@@ -78,7 +78,7 @@ typedef struct {
     uint32_t node_due[EN_SLOT_N];     // until this frame a slot's clip nodes are put at its clock after a play at a written clock (nodes_follow)
     uint32_t node_d8[EN_SLOT_N];      // (a copy) and from the AS update after this count (G+0xd8) for NODE_UPDATES updates: a play's, or the first after a gap (slots_apply)
     uint8_t node_d8_on;               // bit i: slot i's node_d8 is set
-    uint32_t as_d8, as_frame;         // (a copy) G+0xd8 as slots_apply last read it, and the frame it last moved; 0 none yet
+    uint32_t as_d8, as_frame, sa_frame;   // (a copy) G+0xd8 as slots_apply last read it, the frame it last moved, and the frame slots_apply last ran as a copy's; 0 none yet
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)
