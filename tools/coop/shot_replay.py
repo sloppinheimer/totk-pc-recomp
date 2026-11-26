@@ -36,11 +36,14 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check import MISS_NEAR, audit_links, game_pauses, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
+from check import MISS_NEAR, PAUSE_LEAD_S, audit_links, game_pauses, link_near  # noqa: E402  (the checker's one distance and its Links by the audit (the reach rule), not copies of them)
 
 TAIL = r'number (\d+), pc ([\d.]+)'
 SAID = re.compile(r'coop: en: shot: (Enemy_\S+) ([0-9a-f]{16}) (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) \(shooter \d+, ' + TAIL + r', at (-?[\d.]+) (-?[\d.]+)\): stated(?: \(\d+ bytes; answered (\d)\))?')
-STOOD = re.compile(r'coop: en: shot: the copy \S+\'s (prepare|shoot) of ([0-9a-f]+)/(\d+) dropped: due while this game\'s world stood, .*\(enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
+STOOD = re.compile(r'coop: en: shot: the copy \S+\'s (prepare|shoot) of ([0-9a-f]+)/(\d+) dropped: due while this game\'s world stood, (.*)\(enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
+LATE = re.compile(r'coop: en: shot: the copy \S+\'s shoot of ([0-9a-f]+)/(\d+) not made: ([\d.]+) s past due, a miss .*\(enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
+LATE_S = 1.25   # s: a copy's shoot made this long after its owner's stated line is late: the runtime makes none over a second
+                # past its due time, and it comes due 0.06 to 0.15 s after the owner's line (nb-water's copies' lines)
 OWN_ANS = re.compile(r"coop: en: shot: this game's shoot \(shooter (\d+)\) answered ([0-9a-f]+);")
 ANS_LINES = 60   # (build/beh-moblin-two-hand: 8 and 10 lines from the answer to its stated line)
 MADE = re.compile(r'coop: en: shot: the copy \S+ (prepares|shoots) its projectile ([0-9a-f]+)/(\d+) as its owner\'s did: [^(]*\(the call answered ([0-9a-f]+); enemy ([0-9a-f]{16}), ' + TAIL + r'\)')
@@ -88,7 +91,13 @@ def read_log(path):
                 continue
             m = STOOD.search(line)
             if m:
-                made.append(dict(kind=m.group(1) + 's', key=m.group(2), idx=m.group(3), ok=0, stood=True, id=m.group(4), no=m.group(5), t=float(m.group(6))))
+                # (its wait: "X s of its Y s wait" from f01c4375a on, "and Y s old" before)
+                w = re.search(r'of its ([\d.]+) s wait', m.group(4)) or re.search(r'and ([\d.]+) s old', m.group(4))
+                made.append(dict(kind=m.group(1) + 's', key=m.group(2), idx=m.group(3), ok=0, stood=True, wait=float(w.group(1)) if w else None, id=m.group(5), no=m.group(6), t=float(m.group(7))))
+                continue
+            m = LATE.search(line)
+            if m:
+                made.append(dict(kind='shoots', key=m.group(1), idx=m.group(2), ok=0, late=float(m.group(3)), id=m.group(4), no=m.group(5), t=float(m.group(6))))
                 continue
             m = MADE.search(line)
             if m:
@@ -232,17 +241,26 @@ def main():
     samples = {g: shot_samples(p) for g, p in logs.items()}
     taken = {g: set() for g in logs}
     fail, judged, old = False, {'prepares': 0, 'shoots': 0, 'sleeps': 0}, 0
-    asked = {'prepares': 0, 'shoots': 0}   # (within reach and asked of the copy, by kind: NJ_SHARE's base)
-    njn = {'prepares': 0, 'shoots': 0}     # (of those, not judged: the flight's, a stand's, a record's end)
+    asked = {'prepares': 0, 'shoots': 0, 'sleeps': 0}   # (within reach and asked of the copy, by kind: NJ_SHARE's base)
+    njn = {'prepares': 0, 'shoots': 0, 'sleeps': 0}     # (of those, not judged: the flight's, a stand's, a record's end)
     nj_key = {}
     every = '--each' in sys.argv
     pauses = {g: game_pauses(os.path.dirname(p)) for g, p in logs.items()}
 
     def stood_by_record(g, t0, t1):
-        """the share of [t0, t1] its game's own record shows it standing (check.py game_pauses, its frames' "ps")"""
+        """the share of [t0, t1] its game's own record shows it standing: check.py game_pauses, its frame rows' "ps",
+        each span without the PAUSE_LEAD_S game_pauses puts before it (that lead widens a pause for other judges).
+        The frame rows' "t" and the shot lines' "pc" are one clock: both coop_sess_frame_pc_ns, this PC's counter at
+        the frame (coop_check.c coop_check_frame, coop_enemy_shot.c)"""
+        sp = [(a + PAUSE_LEAD_S, b) for a, b in pauses[g]]
         if t1 <= t0:
-            return 1.0 if any(a <= t0 <= b for a, b in pauses[g]) else 0.0
-        return sum(max(0.0, min(b, t1) - max(a, t0)) for a, b in pauses[g]) / (t1 - t0)
+            return 1.0 if any(a <= t0 <= b for a, b in sp) else 0.0
+        return sum(max(0.0, min(b, t1) - max(a, t0)) for a, b in sp) / (t1 - t0)
+
+    def standing_at(g, t):
+        """its game's record shows it standing at t, or ending a stand up to 0.1 s before it (a drop at the frame the world
+        runs again: the stand's last interval)"""
+        return any(a + PAUSE_LEAD_S <= t <= b + 0.1 for a, b in pauses[g])
 
     def each(own, s, verdict, why=''):   # (--each: one line per stated prepare and shoot, in time order)
         if every and s['kind'] != 'sleeps':
@@ -298,17 +316,36 @@ def main():
                     continue
                 used.add(fit[0])
                 c = made[fit[0]]
+                if c.get('late') is not None:
+                    unmade += 1
+                    not_made(s, f"not made on {cp}'s copy, {c['late']:.2f} s past due")
+                    continue
                 if c.get('stood'):
-                    # (dropped by the copy as due while its game's world stood, a menu or a load: coop_enemy_shot.c phase 0.
-                    # Taken only where that game's own record shows it standing for most of the shot's wait, from its
-                    # owner's line to the drop, as the runtime's rule asks: a drop its record shows no such stand for is a
-                    # miss, never excused by the line alone. The lead's review of 631283642)
-                    share = stood_by_record(cp, s['t'], c['t'])
-                    if share > 0.5:
-                        not_judged(s, f"dropped on {cp}'s copy as due while its world stood, its record showing that stand")
-                    else:
+                    # (dropped by the copy as due while its game's world stood, a menu or a load: coop_enemy_shot.c. Taken
+                    # only where that game's own record shows it standing at the drop (or up to 0.1 s before) and for most
+                    # of the shot's wait as the copy's line gives it, on the copy's own clock, and the wait the runtime's
+                    # rule asks (a shoot 1 s, a prepare 3 s): else a miss, never excused by the line alone. The lead's
+                    # reviews of 631283642 and f01c4375a)
+                    wait = c.get('wait')
+                    lo = 1.0 if kind == 'shoots' else 3.0
+                    share = stood_by_record(cp, c['t'] - wait, c['t']) if wait else 0.0
+                    if wait is None or wait + 0.02 < lo:
+                        unmade += 1
+                        not_made(s, f"dropped on {cp}'s copy as due while its world stood, {wait if wait is not None else '?'} s into its wait, under the {lo:.0f} s its drop asks")
+                    elif not standing_at(cp, c['t']):
+                        unmade += 1
+                        not_made(s, f"dropped on {cp}'s copy as due while its world stood, but its record shows no stand at the drop")
+                    elif share <= 0.5:
                         unmade += 1
                         not_made(s, f"dropped on {cp}'s copy as due while its world stood, but its record shows it standing {share:.0%} of the wait")
+                    else:
+                        not_judged(s, f"dropped on {cp}'s copy as due while its world stood, its record showing that stand ({share:.0%} of its {wait:.2f} s wait)")
+                    continue
+                if kind == 'shoots' and c['t'] - s['t'] > LATE_S:
+                    # (made, but late: the runtime makes no shoot over a second past due, f01c4375a on; an older build's
+                    # late one reads so too)
+                    unmade += 1
+                    not_made(s, f"made on {cp}'s copy {c['t'] - s['t']:.2f} s after its owner's, late")
                     continue
                 if c['ok']:
                     each(own, s, 'made', "the copy's call answered 1")

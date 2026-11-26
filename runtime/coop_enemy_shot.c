@@ -64,6 +64,9 @@ typedef struct {
     uint8_t lie_tries;            // copy: frames its prepare waited for its record's lying projectile to sleep (lie_sleep)
     uint64_t taken_ns;            // copy: when it was taken from the owner
     uint64_t stood_ns, seen_ns;   // copy: how long it has waited while this game's world stood, and phase 0's last look (phase 0's alone: "A shot due while the world stands")
+    uint64_t due_ns;              // copy: when it came due (phase 0); a shoot over a second past it is never made (en_shot_precalc)
+    uint8_t seen_st;              // copy: the world stood at phase 0's last look (its interval to the next counts as stood)
+    uint64_t fa_pick;             // copy: a fused fruit's shot: the arrow's fruit its first try took (fruit_of_arrow), kept for its retries
     float va[3], vb[3];
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t bare;                 // a shoot: its owner's record was not prepared before it (state +0xdf not 1), a shot with no prepare
@@ -83,7 +86,7 @@ static _Atomic uint32_t n_res_bound, n_res_late, n_res_made, n_res_refused, n_re
 static _Atomic uint32_t n_grow_bind, n_grow_replay, n_grow_direct, n_grow_bad, n_grow_more, n_cnt_sent, n_cnt_taken, n_cnt_foreign;   // ("A copy's pool in step")
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
-static _Atomic uint32_t n_stood_drop;   // (copies' shots dropped after waiting through a stand: en_shot_precalc)
+static _Atomic uint32_t n_stood_drop, n_late_drop;   // (copies' shots dropped after waiting through a stand: en_shot_precalc)
 static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the sky dragons' shots: en_shot_dragon_hook, en_shot_dragon_replay)
 
 // (sub: 1 for a shot of a projectile's own Shooter, that projectile the one of record pkey/pidx of the Shooter via names:
@@ -579,16 +582,19 @@ uint64_t coop_enemy_fruit_maker(uint64_t a) {
 // woke (fruit_mark) whose Shooter has the record, its shot not yet replayed on it; 0 none. *kk: its row, which the
 // caller marks used (fr_used) once its shoot is made, not before: a shoot not made (a text cell still the owner's,
 // block_here) leaves the fruit for the next.
-static uint64_t fruit_of_arrow(uint64_t actor, uint32_t key, int32_t idx, int *kk) {
+static uint64_t fruit_of_arrow(uint64_t actor, uint32_t key, int32_t idx, int *kk, uint64_t prev) {
     uint64_t now = plat_now_ns(), best = 0, bns = ~0ull;
     int bk = -1;
+    // (prev: the fruit this shot's first try took. A retry keeps it while it still qualifies, not the oldest then: the
+    // lead's review of f01c4375a, a retry re-picking another fruit)
     for (int k = 0; k < 64; k++) {
         uint64_t a = atomic_load(&fr_set[k]), ns = atomic_load(&fr_ns[k]);
         int32_t st = 0;
-        if (a < 0x10000 || atomic_load(&fr_by[k]) != actor || !atomic_load(&fr_fly[k]) || atomic_load(&fr_used[k]) || now - ns > 20000000000ull || ns >= bns) continue;
+        if (a < 0x10000 || atomic_load(&fr_by[k]) != actor || !atomic_load(&fr_fly[k]) || atomic_load(&fr_used[k]) || now - ns > 20000000000ull || (ns >= bns && a != prev)) continue;
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5) continue;
         uint64_t fs = coop_rd_ptr(en_comps(a) + 0x448);
         if (!fs || !rec_at(fs, key, idx)) continue;
+        if (prev && a == prev) { best = a, bk = k; break; }
         best = a, bns = ns, bk = k;
     }
     *kk = bk;
@@ -1553,8 +1559,11 @@ void en_shot_phase0(void) {
             int st = atomic_load(&h->state);
             if ((st == 2 || st == 3) && !h->actor) {
                 uint64_t now = en_now();
-                if (h->seen_ns && coop_runs_for_ms() < 0) h->stood_ns += now - h->seen_ns;
-                h->seen_ns = now;
+                int standing = coop_runs_for_ms() < 0;
+                // (the interval since the last look is stood when the world stood then or stands now: a stand that ends
+                // between two looks counts to its end, the lead's review of f01c4375a)
+                if (h->seen_ns && (standing || h->seen_st)) h->stood_ns += now - h->seen_ns;
+                h->seen_ns = now, h->seen_st = (uint8_t)standing;
             }
         }
         if (atomic_load(&h->state) == 3) {
@@ -1627,7 +1636,7 @@ void en_shot_phase0(void) {
             continue;
         }
         if (id && peer_T[id] && peer_T[id] < h->ns && en_now() - h->taken_ns < SEC) continue;
-        h->cell = e->cell;
+        h->cell = e->cell, h->due_ns = en_now();
         atomic_store(&h->state, 3);
     }
     static uint64_t said, said_res, said_sub, sub_sum_then;
@@ -1681,7 +1690,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->lie_tries = 0, h->stood_ns = 0, h->seen_ns = 0;
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->lie_tries = 0, h->stood_ns = 0, h->seen_ns = 0, h->due_ns = 0, h->seen_st = 0, h->fa_pick = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -1799,6 +1808,26 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // game A ran again; dropping the prepare would have left the fresh shoot nothing to shoot). Its line names
             // it for tools/coop/shot_replay.py, which takes it only where its game's own record shows the stand.
             if (coop_runs_for_ms() < 0) continue;
+            // (and a shoot over a second past due is never made, in a world that ran or one that stood: its owner's shot
+            // long over. Named as a stand's only where the world stood for most of its wait, its last interval included;
+            // else it is a miss, said so. The lead's review of f01c4375a: one that waited 1.5 s in a running world, then
+            // a menu, fired 2.5 s late)
+            if (h->kind == 2 && h->due_ns && en_now() - h->due_ns > SEC) {
+                uint64_t wait = en_now() - h->taken_ns;
+                int by_stand = h->stood_ns * 2 > wait;
+                if (by_stand) atomic_fetch_add(&n_stood_drop, 1);
+                else atomic_fetch_add(&n_late_drop, 1);
+                if (coop_debug() || atomic_load(&n_stood_drop) + atomic_load(&n_late_drop) <= 24) {
+                    if (by_stand)
+                        rt_log("coop: en: shot: the copy %llx's shoot of %08x/%d dropped: due while this game's world stood, %.2f s of its %.2f s wait, the world running again for %.2f s (enemy %016llx, number %u, pc %.3f)",
+                               (unsigned long long)actor, h->key, h->idx, (double)h->stood_ns / 1e9, (double)wait / 1e9, coop_runs_for_ms() / 1e3, (unsigned long long)h->id.a, (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
+                    else
+                        rt_log("coop: en: shot: the copy %llx's shoot of %08x/%d not made: %.2f s past due, a miss (%.2f s of its %.2f s wait in a stand) (enemy %016llx, number %u, pc %.3f)",
+                               (unsigned long long)actor, h->key, h->idx, (double)(en_now() - h->due_ns) / 1e9, (double)h->stood_ns / 1e9, (double)wait / 1e9, (unsigned long long)h->id.a, (unsigned)h->seq, coop_sess_frame_pc_ns() / 1e9);
+                }
+                atomic_store(&h->state, 0);
+                continue;
+            }
             if (h->kind == 2) {   // (a shoot waits for an earlier prepare of its record that is still being tried)
                 int waits = 0;
                 for (int k = 0; k < SHOT_N; k++) waits |= k != i && atomic_load_explicit(&shots[k].state, memory_order_relaxed) == 3 && shots[k].cell == cell && shots[k].kind == 1 && shots[k].key == h->key && shots[k].idx == h->idx &&
@@ -1826,7 +1855,8 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t r = s ? rec_at(s, h->key, h->idx) : 0;
             int fa_k = -1;   // (fruit_of_arrow's row, used up once this shoot is made)
             if ((h->via & 0x80) && !h->sub) {   // (a fused fruit's own shot: on the fruit of the copy's arrow in flight, its prepare and its shoot alike: fruit_of_arrow)
-                uint64_t fa = fruit_of_arrow(actor, h->key, h->idx, &fa_k);
+                uint64_t fa = fruit_of_arrow(actor, h->key, h->idx, &fa_k, h->fa_pick);
+                if (fa) h->fa_pick = fa;
                 if (fa && fa != of) {
                     int had = r != 0;
                     uint64_t was = of;

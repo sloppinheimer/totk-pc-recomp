@@ -2295,7 +2295,7 @@ TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
-TAKE_BACK_MOVING = 0.02   # m a frame: the view's median step over the 10 frames before, under which it stood and has no motion to step back from
+TAKE_FOLLOW_M = 0.5   # m: a jump of the old owner's view its new owner's own frames made too, from and to within this of its ends
 
 
 OWN_CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+ \(run here\): AS_update runs \d+ \(of (\d+) calc entries, (\d+) of the runs ours, '
@@ -2397,22 +2397,32 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
             warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
                        and any(abs(view[k][0] - t) < 0.15 for t in big_new))
+            # (the old owner's view's jumps: a frame's step over TAKE_BACK_M that its new owner's own enemy did not make.
+            # A view that follows its new owner's motion, a copy's lag behind it, passes: the new owner's own frames hold
+            # that move, from within TAKE_FOLLOW_M of where the view stepped from to within it of where it landed, from
+            # 0.5 s before the step to 0.3 s after (a copy's lag either way). Anything else is a jump to a place the
+            # enemy never went that way: to the new owner's stale start, the old owner's own run cut short (night-moves,
+            # a Lynel at 13 m/s: B's view 1.30 m back onto A's start, 5 frames of its own motion behind), or a still
+            # enemy put 1.2 m off. Against the step's heading before it, as this was until c1c53660c, a still view's
+            # nudge made a following step read as back (beh-night-golem-arm-bomb, the arm's flight) and a move begun in
+            # the last frames or a slow walker was never read: the lead's review of c1c53660c)
             back, held = 0.0, 0
-            for k in range(11, len(view)):
-                if any(j in warp for j in range(k - 5, k + 1)):
+            for k in range(1, len(view)):
+                if k in warp:
                     continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
-                mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
-                mn = math.sqrt(sum(x * x for x in mv))
-                med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
-                # (a step is "back" only against a view that was moving: TAKE_BACK_MOVING a frame, the median of its 10
-                # before. build/beh-night-golem-arm-bomb: game A's world stood as it gave B a Golem's arm in its flight,
-                # its view still but for one 0.26 m nudge, and its copy's first frames following B's flight, 3.07 m along
-                # it, read as 1.15 m back against that nudge)
-                if mn > 1e-3 and med > TAKE_BACK_MOVING:
-                    back = max(back, -sum(st[x] * mv[x] for x in range(3)) / mn)
-                if med > 0.05 and math.sqrt(sum(x * x for x in st)) < 0.2 * med:
-                    held += 1
+                sn = math.sqrt(sum(x * x for x in st))
+                if sn > TAKE_BACK_M:
+                    t = view[k][0]
+                    near = [r for r in nw if t - 0.5 <= r[0] <= t + 0.3]
+                    follows = any(math.dist(near[a][1], view[k - 1][1]) <= TAKE_FOLLOW_M and any(math.dist(near[b][1], view[k][1]) <= TAKE_FOLLOW_M for b in range(a + 1, len(near)))
+                                  for a in range(len(near)))
+                    if not follows:
+                        back = max(back, sn)
+                if k >= 11:
+                    med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
+                    if med > 0.05 and sn < 0.2 * med:
+                        held += 1
             before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
             after = [r for r in fr[ng][i] if s0 <= r[0] < end]
             moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
@@ -2422,13 +2432,13 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             stand = (moved_b > 0.2 or played_b) and moved_a < 0.2 and clk_a <= 3 and len(after) > 30 and end - s0 >= TAKE_WIN_S
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
-            rows_out[-1] += f'; the old owner\'s view back {back:.2f} m, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
+            rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
             if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
             if back > TAKE_BACK_M:
                 bad['back'] += 1
-                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner, over {TAKE_BACK_M}')
+                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner (a jump its new owner\'s enemy did not make), over {TAKE_BACK_M}')
             own_lod = None
             if stand:   # (its new owner's own LOD: its owner clip lines in the window, two or more, every one still)
                 ln = [v for t, v in masked[ng].get(i[1:], []) if s0 <= t < end + 1]
