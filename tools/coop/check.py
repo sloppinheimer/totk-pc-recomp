@@ -2875,7 +2875,7 @@ def enemy_mounts(args):
 # rider's copy on its mount's copy by the mount's seat bone, so a copy that plays no clip carries its rider on a seat
 # that does not move: build/night-moves/Bokoblin_D (main 8df4c8518), four Stal horses ridden by Stal Bokoblins, their
 # copies' slot 0 empty in 75 to 99 % of their frames, the riders' copies at error p95 0.33 to 0.70 m and stutter 1.45 to
-# 21x over mounts at 0.04 to 0.13 m (runtime/coop_mount.c driver_hold). Per mount (enemy_mounts' "rides:" pairs: the
+# 21x over mounts at 0.04 to 0.13 m. Per mount (enemy_mounts' "rides:" pairs: the
 # lines a copy of an ENEMY rider logs, so a player's ride is not among them; mount_riders_judged judges those) and copy
 # game, over the ridden frames only: the frames of a second in which its owner's game has the rider within RIDE_NEAR_M
 # of the mount (a "rides:" pair is never ended, so a mount ridden only a while would else be judged on its free time).
