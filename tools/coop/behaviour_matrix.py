@@ -22,9 +22,16 @@ PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after (
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
+ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
+LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
 GIVEN = re.compile(r'coop: test: beh: t [\d.]+ \S+ [0-9a-f]+: given (\S+) by the equipment create, kind (\d+) \(it answered ([0-9a-f]+)\)')
+SYNC_ID = re.compile(r'^sync id [0-9a-f]{16} -> ([0-9a-f]{16})')
+TARGET = re.compile(r'target slot (\d+) \((\w+)\) type (-?\d+) -> (\d+).*\(actor id ([0-9a-f]+), perception id ([0-9a-f]+)\)')
+CAND = re.compile(r'Sub candidate list: (\d+) entries:(.*)$')
+DEATH = re.compile(r'coop: test: beh: t ([\d.]+) death request cause (\d+) \((\w+)\) on (\S+) ([0-9a-f?]+) \(\+0x3f0 ([0-9a-f]+)\), from main\+([0-9a-f]+)')
+STEP_OF = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
 SPAWN = re.compile(r'coop: spawn (\S+) at [-\d.]+ [-\d.]+ [-\d.]+ \(Link.*request (queued|refused)')
 
 
@@ -44,7 +51,9 @@ def rows_of(text):
     for r in [x.strip() for x in text.split(';') if x.strip()]:
         label, _, key = r.rpartition('=')
         unproven = key.endswith('?')
-        out.append({'label': label.strip(), 'key': key.rstrip('?').strip(), 'unproven': unproven})
+        key = key.rstrip('?').strip()
+        key, _, link = key.partition('&')   # ("s12:7&tgt3": the pick row's target slot, to tell "never chosen" from "chosen, never ran")
+        out.append({'label': label.strip(), 'key': key, 'unproven': unproven, 'link': link})
     return out
 
 
@@ -52,15 +61,25 @@ def read_game(path):
     """per actor pointer: {'id', 'name', 'own', 'as': [(t, cmd)], 'picks': [(t0, t1|None, seq, verb, status)],
     'verbs': [(t0, t1|None, verb)], 'eq': [(t, slot, new)]}; and the log's last stamp"""
     acts, last_t, given, spawns = {}, 0.0, [], []
+    extra = {'deaths': [], 'steps': {}}   # (death requests of causes 6 to 8; step number -> the actor it was said for)
     if not os.path.exists(path):
-        return acts, last_t, given, spawns
+        return acts, last_t, given, spawns, extra
     with open(path, encoding='utf-8', errors='replace') as f:
         for l in f:
             if 'coop: spawn ' in l:
                 m = SPAWN.search(l)
                 if m:
                     spawns.append((m.group(1), m.group(2)))
+            if 'test: moves: ' in l and ': step ' in l and ' started' in l:
+                m = STEP_OF.search(l)
+                if m:
+                    extra['steps'][int(m.group(3))] = m.group(2)
+                continue
             if 'test: beh:' not in l:
+                continue
+            m = DEATH.search(l)
+            if m:
+                extra['deaths'].append((float(m.group(1)), int(m.group(2)), m.group(4), m.group(5), m.group(7)))
                 continue
             m = GIVEN.search(l)
             if m:
@@ -68,14 +87,14 @@ def read_game(path):
             m = WATCHED.search(l)
             if m:
                 acts.setdefault(m.group(2), {'id': m.group(3), 'name': m.group(1), 'own': m.group(4) == 'run here',
-                                             'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
+                                             'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': [], 'layer': []})
                 continue
             m = T_LINE.search(l)
             if not m:
                 continue
             t, ptr, rest = float(m.group(1)), m.group(3), m.group(5)
             last_t = max(last_t, t)
-            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': []})
+            a = acts.setdefault(ptr, {'id': None, 'name': m.group(2), 'own': True, 'as': [], 'picks': [], 'verbs': [], 'eq': [], 'lift': [], 'rel': [], 'layer': []})
             if m.group(4):
                 a['own'] = m.group(4) == 'run here'
             x = AS.search(rest)
@@ -104,6 +123,10 @@ def read_game(path):
             if x:
                 a['verbs'].append([t, None, int(x.group(1))])
                 continue
+            x = LAYER.search(rest)
+            if x:   # (research enemy R75: a thrown actor's rigid body layer 0x10; a candidate judge)
+                a['layer'].append((t, int(x.group(2), 16)))
+                continue
             x = RELEASE.search(rest)
             if x:   # (research enemy R75: L+0x174 at the release, 2 throw, 3 ThrowObjectByKey)
                 a['rel'].append((t, int(x.group(1))))
@@ -112,10 +135,47 @@ def read_game(path):
             if x:   # (L+0x98: 3 held)
                 a['lift'].append((t, int(x.group(2))))
                 continue
+            x = SYNC_ID.search(rest)
+            if x:   # (the sync's id, said when it changes: a placed enemy is watched before the sync gives it one)
+                a['id'] = x.group(1)
+                continue
+            x = TARGET.search(rest)
+            if x:   # (the target table's slot 2 Sub, 3 Throw, 11 Chemical; type 2 = an actor taken: research enemy R75)
+                a.setdefault('tgt', []).append((t, int(x.group(1)), int(x.group(4)), x.group(5)))
+                continue
+            x = CAND.search(rest)
+            if x:   # (the Sub search's candidate list, R75 point 5)
+                a.setdefault('cand', []).append((t, int(x.group(1)), x.group(2).strip()))
+                continue
+            x = ROW.search(rest)
+            if x:   # (research enemy R75 point 4: the row valid as the game reads it, and the in-hand byte)
+                a.setdefault('rows', []).append((t, int(x.group(1)), x.group(2) == 'valid', x.group(3) == 'in hand'))
+                continue
             x = EQ.search(rest)
             if x:
                 a['eq'].append((t, int(x.group(1)), x.group(3)))
-    return acts, last_t, given, spawns
+    return acts, last_t, given, spawns, extra
+
+
+JUDGE = re.compile(r'^  step (\d+) \((.*?)\) in ([AB])(?: on [^:]*)?: (?:shown on the copy: (yes|no)(?:, missing (\[[^\]]*\]))?|(not judged|its owner made no effect))')
+
+
+def judge_of(run):
+    """check.py's step judge (moblin's, in main's tools/coop/check.py): [(game, what, 'yes'|'no'|'none', missing)]"""
+    # (check.txt, or check-main.txt where a record made before the merge was judged again by main's check.py)
+    for name in ('check.txt', 'check-main.txt'):
+        out = []
+        p = os.path.join(run, name)
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                m = JUDGE.match(l.rstrip('\n'))
+                if m:
+                    out.append((m.group(3), m.group(2), m.group(4) or 'none', m.group(5) or '', int(m.group(1))))
+        if out:
+            return out
+    return []
 
 
 def main():
@@ -126,14 +186,24 @@ def main():
         return
     first = p[4].split(',')[0] if p[4] else family
     rows = rows_of(p[8])
+    judged = judge_of(run)   # (the step judge's lines, when this run's check.py has it)
+    disagree = []
     games = [read_game(os.path.join(run, g, 'totk.log')) for g in 'AB']
     last_t = max(g[1] for g in games)
-    # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id)
-    owners = [(gi, ptr, a) for gi, g in enumerate(games) for ptr, a in g[0].items() if a['own'] and a['name'].startswith(first)]
+    # (the toured enemy: the first prefix's, in whichever game ran it; its copy is the other game's actor of that id.
+    # With a spawn list only the first spawn's own name counts, and only with a sync id: the arena's camp enemies share
+    # its prefix, and records before the watcher said a changed id show them with id 0 in both games (watched before
+    # the sync gave them one), so they were taken as the toured enemy and paired with no real copy: beh-e1b-one-hand's
+    # Bokoblin rows were all "NO", the lead, 2026-11-25)
+    sp_first = (p[2].split('+')[0].split('~')[0] if p[2] else '')
+    def synced(a):
+        return bool(a['id']) and a['id'].strip('0?') != ''
+    owners = [(gi, ptr, a) for gi, g in enumerate(games) for ptr, a in g[0].items()
+              if a['own'] and synced(a) and (a['name'] == sp_first if sp_first else a['name'].startswith(first))]
     copies = {}
     for gi, g in enumerate(games):
         for ptr, a in g[0].items():
-            if not a['own'] and a['id']:
+            if not a['own'] and synced(a):
                 copies.setdefault((gi, a['id']), a)
     void = []
     # (the setup itself: each equipment taken, each spawn made)
@@ -156,7 +226,7 @@ def main():
     held_names = sorted({e[2] for _, _, a in owners for e in a['eq'] if e[2] != '-'})
     print(f"Behaviour matrix: {family}, setup {setup} (rows from research enemy/behaviours.md, tools/coop/behaviour_setups.txt)")
     print(f"  the toured enemy: {', '.join(sorted({a['name'] + ' ' + (a['id'] or '?') + ' run by ' + 'AB'[gi] for gi, _, a in owners})) or 'none'}; held: {', '.join(held_names) or 'nothing'}")
-    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0}
+    n = {'performed': 0, 'copy': 0, 'missing': 0, 'unproven': 0, 'notset': 0, 'nocopy': 0, 'na': 0}
     for r in rows:
         k = r['key']
         if k.startswith('-'):
@@ -164,8 +234,28 @@ def main():
             print(f"  {r['label']}: not set up ({k[1:]})")
             continue
         wins = []   # (game, t0, t1, actor) of each time the row's move ran long enough
-        for gi, _, a in owners:
-            if k.startswith('s') and ':' in k:
+        tgt_slot = int(k[3:]) if k.startswith('tgt') else -1
+        if k.startswith('@'):   # (a partner's row, "@<prefix>:as<command>": its own AS command played 0.2 s or more)
+            pp, _, cmd = k[1:].partition(':as')
+            for gi, g in enumerate(games):
+                for ptr, a in g[0].items():
+                    if a['own'] and synced(a) and a['name'].startswith(pp):   # (with a sync id only: see the toured enemy above)
+                        for i, (t, c) in enumerate(a['as']):
+                            t1 = a['as'][i + 1][0] if i + 1 < len(a['as']) else last_t
+                            if c == cmd and t1 - t >= 0.2:
+                                wins.append((gi, t, t1, dict(a, ptr=ptr)))
+        if k == 'eat':   # (the food's death request with cause 6, Eaten: research enemy R75 point 2)
+            for gi, g in enumerate(games):
+                wins += [(gi, t, t + 1.0, {'id': None, 'name': nm, 'ptr': ap, 'as': []}) for t, cause, nm, ap, _ in g[4]['deaths'] if cause == 6]
+        if k == 'thrown':
+            for gi, g in enumerate(games):
+                for ptr, a in g[0].items():
+                    if a['own']:
+                        wins += [(gi, t, t + 1.0, a) for t, ly in a['layer'] if ly == 0x10]
+        for gi, _, a in (owners if not k.startswith('@') and k != 'eat' else []):
+            if tgt_slot >= 0:   # (the owner's target table took an actor in that slot: the search chose its target)
+                wins += [(gi, t, t, a) for t, sl, ty, _ in a.get('tgt', []) if sl == tgt_slot and ty == 2]
+            elif k.startswith('s') and ':' in k:
                 v, s = (int(x) for x in k[1:].split(':'))
                 for t0, t1, seq, bv, sts in a['picks']:
                     dur = (t1 if t1 is not None else last_t) - t0
@@ -188,29 +278,68 @@ def main():
                         wins.append((gi, t, t + 1.0, a))
             elif k.startswith('eq'):
                 s = int(k[2:])
-                for t, sl, new in a['eq']:
-                    if sl == s and new != '-':
-                        wins.append((gi, t, t, a))
+                if a.get('rows'):   # (held = the row valid; whether it was ever drawn, said beside it)
+                    wins += [(gi, t, t, a) for t, sl, ok, _ in a['rows'] if sl == s and ok][:1]
+                else:
+                    for t, sl, new in a['eq']:
+                        if sl == s and new != '-':
+                            wins.append((gi, t, t, a))
+        if wins and k.startswith('eq') and wins[0][3].get('rows'):
+            s = int(k[2:])
+            drawn = [t for t, sl, ok, ih in wins[0][3]['rows'] if sl == s and ok and ih]
+            r['label'] += f" (drawn: {'yes, first at %.1f' % drawn[0] if drawn else 'NO, held in its row but never in hand'})"
         if not wins:
+            why = ''
+            if r.get('link', '').startswith('tgt'):   # (the pick row's target slot: never chosen, or chosen and the behaviour never ran)
+                ls = int(r['link'][3:])
+                ch = [t for _, _, a in owners for t, sl, ty, _ in a.get('tgt', []) if sl == ls and ty == 2]
+                logged = any(a.get('tgt') for _, _, a in owners)
+                why = (f"; its target was chosen (slot {ls} taken first at {min(ch):.1f}), the behaviour never ran" if ch
+                       else f"; its target was never chosen (slot {ls} never took an actor)" if logged else '; the target table was not logged')
+            if tgt_slot == 2:   # (the Sub search's candidates: a weapon never flagged is "not a candidate")
+                cl = [c for _, _, a in owners for c in a.get('cand', [])]
+                why += ("; candidate list never logged" if not cl else
+                        "; setup unproven: not a candidate (no entry with flag bit 2; last list: %d entries:%s)" % (cl[-1][1], ' ' + cl[-1][2] if cl[-1][2] else '')
+                        if not any('(candidate)' in c[2] for c in cl) else "; a candidate was listed, the range check never passed")
+            if k.startswith('@'):   # (a partner's command never played 0.2 s: what was done to it never brought it on)
+                n['unproven'] += 1
+                print(f"  {r['label']}: setup unproven (the partner never played it 0.2 s or more){why}")
+                continue
             if r['unproven']:
                 n['unproven'] += 1
-                print(f"  {r['label']}: setup unproven (not picked in {last_t and 'the run' or 'no logged time'}; its partner or object may not be one the enemy's search takes)")
+                print(f"  {r['label']}: setup unproven (not picked in {last_t and 'the run' or 'no logged time'}; its partner or object may not be one the enemy's search takes){why}")
             else:
                 n['missing'] += 1
-                print(f"  {r['label']}: missing (not picked)")
+                print(f"  {r['label']}: missing (not picked){why}")
             continue
         n['performed'] += 1
-        # (shown on the copy: the copy's AS commands, or its slot, in its owner's window)
+        if k == 'thrown':   # (any watched actor run here whose body went to layer 0x10; shown when its copy's did too)
+            pass
         gi, t0, t1, a = wins[0]
+        if tgt_slot >= 0:   # (the owner's own choice: its brain's table, not a thing the copy shows)
+            n['na'] += 1
+            aid = [x for x in a['tgt'] if x[1] == tgt_slot and x[2] == 2][0][3]
+            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, actor id {aid}); on the copy: not applicable (the owner's choice)")
+            continue
+        if k == 'eat':   # (the food's death on the copy: the other game's request of cause 6 on the same name within 3 s)
+            od = [d for d in games[1 - gi][4]['deaths'] if d[1] == 6 and d[2] == a['name'] and abs(d[0] - t0) <= 3.0]
+            if od:
+                n['copy'] += 1
+            print(f"  {r['label']}: performed {len(wins)}x ({a['name']} in {'AB'[gi]} at {t0:.1f}); on the copy: {'yes' if od else 'NO (no cause-6 request on ' + a['name'] + ' in ' + 'AB'[1 - gi] + ' within 3 s)'}")
+            continue
         cp = copies.get((1 - gi, a['id']))
         if not cp:
             n['nocopy'] += 1
             print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: not judged (game {'AB'[1 - gi]} logged no copy of {a['id']})")
             continue
-        if k.startswith('eq'):
+        if k == 'thrown':
+            ok = any(ly == 0x10 and t0 - PRE_S <= t <= t1 + LAG_S for t, ly in cp['layer'])
+            miss = [] if ok else ["its copy's layer 0x10"]
+        elif k.startswith('eq'):
             s = int(k[2:])
-            ok = any(sl == s and new != '-' for _, sl, new in cp['eq'])
-            miss = [] if ok else [f'slot {s} filled']
+            ok = (any(sl == s and v for _, sl, v, _ in cp['rows']) if cp.get('rows')
+                  else any(sl == s and new != '-' for _, sl, new in cp['eq']))
+            miss = [] if ok else [f'row {s} valid']
         else:
             own_cmds = sorted({c for t, c in a['as'] if t0 <= t <= t1 and c != '-'})
             if not own_cmds:   # (the move's own clip began before the window: the owner's command at the window's start)
@@ -221,13 +350,41 @@ def main():
                 before = [c for t, c in cp['as'] if t <= t0 - PRE_S]
                 cp_cmds = set(before[-1:])
             miss = [c for c in own_cmds if c not in cp_cmds]
-        if miss:
-            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: NO, missing {miss}")
-        else:
+        # (a sequence row: the step judge's verdict over its own-pick windows in either game decides; the AS check beside
+        # it as a second opinion, a disagreement listed. Other rows have no window of the judge's: the AS check alone)
+        jv = ''
+        js = []
+        if k.startswith('s') and ':' in k and judged:
+            v, s = (int(x) for x in k[1:].split(':'))
+            # (only the toured enemy's own windows: the judge's step is said for an actor, and the other game's own picks
+            # of that sequence are the arena's camp enemies, not the toured one)
+            ops = {('AB'[gi], ptr) for gi, ptr, _ in owners}
+            js = [j for j in judged if j[1] == f'own pick seq {s} of brain verb {v}' and j[2] in ('yes', 'no')
+                  and (j[0], games['AB'.index(j[0])][4]['steps'].get(j[4])) in ops]
+        elif k.startswith('@') and judged:   # (a partner's AS windows: the judge's steps said for that actor)
+            cmd = k.partition(':as')[2]
+            ptrs = {('AB'[w[0]], w[3].get('ptr')) for w in wins}
+            js = [j for j in judged if j[1] == f'AS {cmd}' and j[2] in ('yes', 'no')
+                  and (j[0], games['AB'.index(j[0])][4]['steps'].get(j[4])) in ptrs]
+        if js:
+            nos = [j for j in js if j[2] == 'no']
+            jv = f"NO, missing {nos[0][3]} ({len(nos)} of {len(js)} windows)" if nos else f"yes ({len(js)} windows)"
+            if bool(nos) != bool(miss):
+                disagree.append(f"{r['label']}: the step judge {'NO' if nos else 'yes'}, the AS check {'NO' if miss else 'yes'}")
+        ok = not miss and not jv.startswith('NO')
+        say = (f"the step judge {jv}; the AS check {'NO, missing ' + str(miss) if miss else 'yes'}" if jv
+               else (f"the AS check NO, missing {miss}" if miss else 'the AS check yes'))
+        if ok:
             n['copy'] += 1
-            print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); shown on the copy")
+        print(f"  {r['label']}: performed {len(wins)}x (first in {'AB'[gi]} at {t0:.1f}, {t1 - t0:.2f} s); on the copy: {'yes' if ok else 'NO'} ({say})")
+    for d in disagree:
+        print(f"  disagreement: {d}")
+    if judged:
+        nj = [j for j in judged if j[2] == 'no']
+        print(f"  the step judge over all windows: {len([j for j in judged if j[2] == 'yes'])} shown, {len(nj)} with keys missing"
+              + ''.join(f"; {j[0]} ({j[1]}) missing {j[3]}" for j in nj[:12]))
     tot = len(rows)
-    print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy']}, not judged {n['nocopy']}),"
+    print(f"BEHAVIOURS: setup {setup}; held: {', '.join(held_names) or 'nothing'}; rows {tot}: performed {n['performed']} (shown on the copy {n['copy']}, not on the copy {n['performed'] - n['copy'] - n['nocopy'] - n['na']}, not judged {n['nocopy']}, the owner's choice only {n['na']}),"
           f" missing (not picked) {n['missing']}, setup unproven {n['unproven']}, not set up {n['notset']}" + (f"; VOID: {'; '.join(void)}" if void else ''))
 
 

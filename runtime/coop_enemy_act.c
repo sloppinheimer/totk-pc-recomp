@@ -2051,6 +2051,24 @@ static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name
     memcpy(c->x, saved_x, sizeof saved_x);
     return r;
 }
+// The eat judge's watch (research enemy R75 point 2): a death request of cause 6 (Eaten) comes from one site only,
+// main+0x222fea8, a node's end on the food; 7 is PickedUp, 8 Exploded. coop_life.c coop_life_hook sends each such request
+// of the death component main+0x1b4b738 (x0 the component, the actor at +0x18, w1 the cause) here; with the behaviour
+// tour on, each is logged in the game it is asked in, with its caller, so the matrix reads "ate it" on the owner and
+// whether the food went the same way on the copy.
+void en_test_death_seen(Cpu *c) {
+    static int on = -1;
+    static _Atomic int said;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_BEHAVE"); on = v && v[0]; }
+    if (!on || atomic_fetch_add(&said, 1) >= 200) return;
+    uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
+    char nm[48] = "";
+    if (a) coop_actor_name(a, nm, sizeof nm);
+    uint32_t cause = (uint32_t)c->x[1], a3f0 = 0;
+    if (a) coop_rd(a + 0x3f0, &a3f0, 4);
+    rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
+           nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+}
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2075,25 +2093,41 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_NEW || st == EM_FREE) return;
     int own = st != EM_COPY;
     static struct {
-        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift;
+        _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
+        int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
+        int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
+        uint64_t cand;   // (the candidate list's last said signature)
     } w[32];
     int k = -1;
     for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
     for (int i = 0; i < 32 && k < 0; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
-            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
+            k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
-            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0;
+            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
+            for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
+            w[i].cand = ~0ull;
             for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
-            rt_log("coop: test: beh: %s %llx id %016llx (%s) watched", nm, (unsigned long long)actor, (unsigned long long)w[i].id, own ? "run here" : "a copy");
+            uint32_t a3f0 = 0;
+            coop_rd(actor + 0x3f0, &a3f0, 4);   // (the id a Lifter keeps of what it threw, L+0x1c8: research enemy R75)
+            rt_log("coop: test: beh: %s %llx id %016llx (%s) watched; +0x3f0 %x", nm, (unsigned long long)actor, (unsigned long long)w[i].id, own ? "run here" : "a copy", a3f0);
         }
     }
     if (k < 0) return;
     uint64_t now = en_now();
     double t = now / 1e9;
     const char *who = own ? "run here" : "a copy";
+    {   // (its sync id, read again each frame: a placed enemy is watched before the sync gives it its id, and the id said
+        // at "watched" stayed 0 while the camp's enemies were synced and handed over, beh-e1b-one-hand, 2026-11-25)
+        uint64_t id = 0;
+        for (int j = 0; j < EN_N && !id; j++) if (en_tab[j].used && en_tab[j].actor == actor) id = en_tab[j].id.a;
+        if (id && id != w[k].id) {
+            rt_log("coop: test: beh: t %.3f %s %llx (%s): sync id %016llx -> %016llx", t, nm, (unsigned long long)actor, who, (unsigned long long)w[k].id, (unsigned long long)id);
+            w[k].id = id;
+        }
+    }
     {   // (slot 0's AS command, in both games)
         char cmd[40] = "";
         uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
@@ -2119,11 +2153,39 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         int8_t shown[EN_EQ_N];
         memset(held, 0, sizeof held);
         en_read_equip(actor, held, es, shown);
+        {   // (each row valid as the game reads it, research enemy R75 points 4: EQ = [comps+0x230], row k = EQ+0x20+k*0x18,
+            // +8 the reference cell, +0x10 the id (written last, -1 empty); valid when the id is not -1, the cell's +0x48 is
+            // that id and its actor +0x40 is not in state 7..11; "in hand" is bit 1 of the byte EQ+0x4620+k, set by the draw
+            // and cleared by the put-away after the row is filled: a weapon held in its row may not be drawn)
+            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            for (int s = 0; eu && s < EN_EQ_N; s++) {
+                uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, cell = coop_rd_ptr(row + 8), ea = 0;
+                int32_t id = -1, cid = 0, est = 0;
+                uint8_t hb2 = 0;
+                coop_rd(row + 0x10, &id, 4), coop_rd(eu + 0x4620 + s, &hb2, 1);
+                int ok = id != -1 && cell && coop_rd(cell + 0x48, &cid, 4) && cid == id && (ea = coop_rd_ptr(cell + 0x40)) && coop_rd(ea + 0x24, &est, 4) && !(est >= 7 && est <= 11);
+                int v = (ok ? 1 : 0) | ((hb2 >> 1 & 1) << 1);
+                if (v != w[k].eqv[s]) {
+                    if (w[k].eqv[s] >= 0 || v) rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d: %s, %s (id %x)", t, nm, (unsigned long long)actor, who, s, ok ? "valid" : "empty or not valid",
+                                                       v & 2 ? "in hand" : "not in hand", (unsigned)id);
+                    w[k].eqv[s] = (int8_t)v;
+                }
+            }
+        }
         for (int s = 0; s < EN_EQ_N; s++)
             if (strcmp(held[s], w[k].eq[s])) {
                 rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment slot %d %s -> %s", t, nm, (unsigned long long)actor, who, s, w[k].eq[s][0] ? w[k].eq[s] : "-", held[s][0] ? held[s] : "-");
                 snprintf(w[k].eq[s], sizeof w[k].eq[s], "%s", held[s]);
             }
+    }
+    {   // (its rigid body's layer, both games: a thrown actor's "Thrown" state sets it to 0x10, research enemy R75 [a
+        // candidate, unproven for a Lifter's throw]; rb = [P+0x60], P = [[[actor+0x228]+0x50]+0x20] + 0x150, layer rb+0x8c)
+        uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
+        uint32_t ly = 0;
+        if (rb && coop_rd(rb + 0x8c, &ly, 4) && (int)ly != w[k].layer) {
+            if (w[k].layer >= 0) rt_log("coop: test: beh: t %.3f %s %llx (%s): rigid body layer %x -> %x%s", t, nm, (unsigned long long)actor, who, w[k].layer, ly, ly == 0x10 ? " (thrown)" : "");
+            w[k].layer = (int)ly;
+        }
     }
     if (!own) { w[k].own_ns = 0; return; }
     if (!w[k].own_ns) w[k].own_ns = now;   // (run here since: a take-over restarts its brain and scheduler)
@@ -2200,12 +2262,62 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (L && coop_rd(L + 0x98, &ls, 4)) {
             ls &= 0xff;
             if (ls != w[k].lift) {
-                coop_rd(L + 0xc8, &hb, 4), coop_rd(L + 0x174, &how, 4), coop_rd(L + 0x168, vel, 12);
-                rt_log("coop: test: beh: t %.3f %s %llx: lifter state %d -> %d (bound handle %x)%s", t, nm, (unsigned long long)actor, w[k].lift, ls, hb, ls == 3 ? "; it holds an actor" : "");
+                uint32_t tid = 0;
+                coop_rd(L + 0xc8, &hb, 4), coop_rd(L + 0x174, &how, 4), coop_rd(L + 0x168, vel, 12), coop_rd(L + 0x1c8, &tid, 4);
+                rt_log("coop: test: beh: t %.3f %s %llx: lifter state %d -> %d (bound handle %x; +0x174 %d, +0x1c8 %x: the thrown actor's +0x3f0 after a throw)%s", t, nm, (unsigned long long)actor, w[k].lift, ls, hb, how, tid,
+                       ls == 3 ? "; it holds an actor" : "");
                 if (w[k].lift == 3 && ls != 3)
                     rt_log("coop: test: beh: t %.3f %s %llx: lifter released: how %d (%s), velocity %.2f %.2f %.2f", t, nm, (unsigned long long)actor, how,
                            how == 1 ? "drop" : how == 2 ? "throw" : how == 3 ? "ThrowObjectByKey" : how == 4 ? "fall" : "?", vel[0], vel[1], vel[2]);
                 w[k].lift = ls;
+            }
+        }
+    }
+    {   // (its target table's slots 2 Sub, 3 Throw, 11 Chemical, research enemy R75 points 3 and 5 and the reader's layout
+        // [accessor 0x1c1e94c]: T = [[actor+0x228]+0x4b0], slot k at T+0x28+k*0xe8; +0xe2 the type byte, 0 empty, 1 a
+        // position, 2 an actor; +0x8c the actor id, +0x84 the target's perception id. Each search module fills its slot only
+        // while it is not 2. Logged at the first read and on each change, so the matrix tells "target never chosen" from
+        // "chosen, the behaviour never ran")
+        static const int ts[3] = {2, 3, 11};
+        static const char *const tn[3] = {"Sub", "Throw", "Chemical"};
+        uint64_t T = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x4b0);
+        for (int s = 0; T && s < 3; s++) {
+            uint64_t el = T + 0x28 + (uint64_t)ts[s] * 0xe8;
+            uint8_t ty = 0;
+            uint32_t aid = 0, pid = 0;
+            if (!coop_rd(el + 0xe2, &ty, 1)) continue;
+            if (ty) coop_rd(el + 0x8c, &aid, 4), coop_rd(el + 0x84, &pid, 4);
+            if ((int)ty != w[k].tt[s] || aid != w[k].tid[s] || pid != w[k].tpid[s]) {
+                rt_log("coop: test: beh: t %.3f %s %llx: target slot %d (%s) type %d -> %d%s (actor id %x, perception id %x)", t, nm, (unsigned long long)actor, ts[s], tn[s], w[k].tt[s], ty,
+                       ty == 2 ? ": an actor taken" : ty == 1 ? ": a position" : ": empty", aid, pid);
+                w[k].tt[s] = ty, w[k].tid[s] = aid, w[k].tpid[s] = pid;
+            }
+        }
+    }
+    {   // (the Sub search's candidate list, research enemy R75 point 5 [the rescan 0x21fec8c read in Ghidra]: C =
+        // [[actor+0x228]+0x330] - 8 (accessor 0x1952a9c), count C+0x28, an array of record pointers at C+0x30; a record's
+        // +0 is its id and its flag byte +0x24 bit 2 makes it a candidate (meaning unread). The rescan runs only while
+        // equipment rows 0 and 3 hold nothing (0x21b150 on EQ). Said when the count or the flagged ids change, at most 8)
+        uint64_t lp = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x330), C = lp ? lp - 8 : 0, arr = 0;
+        int32_t cn = 0;
+        if (C && coop_rd(C + 0x28, &cn, 4) && cn >= 0 && cn < 256 && (arr = coop_rd_ptr(C + 0x30))) {
+            uint32_t ids[8];
+            uint8_t fl[8];
+            int n8 = cn < 8 ? cn : 8;
+            uint64_t sig = (uint64_t)cn * 0x9e3779b97f4a7c15ull;
+            for (int j = 0; j < n8; j++) {
+                uint64_t rec = coop_rd_ptr(arr + (uint64_t)j * 8);
+                ids[j] = 0, fl[j] = 0;
+                if (rec) coop_rd(rec, &ids[j], 4), coop_rd(rec + 0x24, &fl[j], 1);
+                sig = (sig ^ ((uint64_t)ids[j] << 8 | (fl[j] & 4))) * 0x100000001b3ull;
+            }
+            if (sig != w[k].cand) {
+                char ls[200];
+                int o = 0;
+                ls[0] = 0;
+                for (int j = 0; j < n8 && o < (int)sizeof ls - 24; j++) o += snprintf(ls + o, sizeof ls - o, " %x%s", ids[j], fl[j] & 4 ? "(candidate)" : "");
+                rt_log("coop: test: beh: t %.3f %s %llx: Sub candidate list: %d entries:%s", t, nm, (unsigned long long)actor, cn, o ? ls : " -");
+                w[k].cand = sig;
             }
         }
     }

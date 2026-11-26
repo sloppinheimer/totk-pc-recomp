@@ -4,17 +4,38 @@
 # A run its runner's guards stopped is logged by run_pair.ps1 itself; a family the pre-check refused starts no pair and
 # is not logged.
 #   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn] [-Kill]
-#   (-Spawn -Setup spear: the behaviour tour's setup of that name for each family, one Records folder per setup)
+#   (-Spawn -Setup spear: the behaviour tour's setup of that name for each family, one Records folder per setup;
+#    -Setup one-hand,bow -Records build\beh-{setup}: every setup in one call)
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
       [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
+# (one batch per checkout: build\tour-batch.lock holds the running batch's process id, and a batch started while that
+# process is alive and still a tour_batch refuses (exit 2). Two batches of one builder shared the slot unnoticed and
+# halved the run rate, the lead, 2026-11-25. A lock left by a batch that died is stale and taken over.)
+$lock = Join-Path $root 'build\tour-batch.lock'
+if (Test-Path $lock) {
+    $held = (Get-Content $lock -Raw).Trim()
+    if ($held -match '^\d+$' -and [int]$held -ne $PID) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId = $held" -ErrorAction SilentlyContinue
+        if ($p -and $p.CommandLine -match 'tour_batch') { "REFUSED: another tour_batch (process $held) runs in this checkout; stop it with build\tour-stop.flag first"; exit 2 }
+    }
+}
+Set-Content $lock "$PID"
 . (Join-Path $PSScriptRoot 'slot_claim.ps1')
 $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
 $first = $true
-foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
-    $run = "$Records\$f"
+# (-Setup takes a ',' list: one call runs every family's every setup, family by family, under one lock, so no gap is
+# left between two calls for a second batch to start in, the lead, 2026-11-25. "{setup}" in -Records is replaced by
+# each setup's name, and is required when more than one is given.)
+$setups = @($Setup -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($setups.Count -gt 1 -and $Records -notmatch '\{setup\}') { Remove-Item $lock; throw "-Setup lists $($setups.Count) setups: -Records needs ""{setup}"" in it" }
+if (-not $setups.Count) { $setups = @('') }
+$jobs = foreach ($f in @($Families -split ',' | Where-Object { $_ })) { foreach ($su in $setups) { [pscustomobject]@{ F = $f; S = $su; R = $Records.Replace('{setup}', $su) } } }
+foreach ($j in @($jobs)) {
+    $f = $j.F; $su = $j.S; $rec = $j.R
+    $run = "$rec\$f"
     # (between tours: the slot stays free for a while, so a build waiting in build-queue.ps1 (which looks every 5 s, and
     # writes build-wait.txt while it waits) starts in the gap. Claimed again the same second, the slot was held across
     # a whole batch of 16 and every builder's build waited it out, the lead, 2026-11-25)
@@ -26,7 +47,7 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
     $first = $false
     # (build\tour-stop.flag in this checkout stops the batch between two runs, the slot free: the lead's word,
     # 2026-11-25, so the tester can have the slot for a play within minutes)
-    if (Test-Path (Join-Path $root 'build\tour-stop.flag')) { "STOPPED by build\tour-stop.flag before $f"; break }
+    if (Test-Path (Join-Path $root 'build\tour-stop.flag')) { "STOPPED by build\tour-stop.flag before $f$(if ($su) { " ($su)" })"; break }
     # (a place the tour's pre-check refuses (its stands under 12 m from its enemies, or on no recorded floor) is toured
     # on its realm's arena instead, as -Spawn does, unless -NoFallback; the refusal is printed either way. Six of the
     # re-tour's first nine families were refused and passed unnoticed in the batch's lines, the lead, 2026-11-25)
@@ -36,16 +57,16 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         try {
             if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
             $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'survey.ps1'), '-Moves', '-Families', $f,
-                   '-Records', $Records, '-RunId', $run)
+                   '-Records', $rec, '-RunId', $run)
             if ($sp) { $a += '-Spawn' }
             if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
-            if ($Setup) { $a += @('-Setup', $Setup) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
+            if ($su) { $a += @('-Setup', $su) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
             $env:COOP_RUN_BY = $Name
             $ErrorActionPreference = 'Continue'
             $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
             $ErrorActionPreference = 'Stop'
         } finally { Release-Slot -Name $Name }
-        $out | Set-Content (Join-Path $root "$Records\$f$(if ($sp -and -not $Spawn) { '.spawn' }).batch.txt")
+        $out | Set-Content (Join-Path $root "$rec\$f$(if ($sp -and -not $Spawn) { '.spawn' }).batch.txt")
         $v = @($out | Where-Object { $_ -match "^\s*$([regex]::Escape($f)) \| " }) | Select-Object -Last 1
         "$f$(if ($sp -and -not $Spawn) { ' (spawn, its place refused)' }) : $(if ($v) { $v.Substring(0, [Math]::Min(900, $v.Length)) } else { '(no verdict line)' })"
         if ($v -match 'REFUSED by the tour') {
@@ -64,3 +85,4 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result void -Reason $why -Note "move tour$(if ($sp) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
     }
 }
+if ((Test-Path $lock) -and (Get-Content $lock -Raw).Trim() -eq "$PID") { Remove-Item $lock }

@@ -359,7 +359,18 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 # below it, read as falls of 587 and 678 m within 1 s in build/moves-b11-Zonau_Robot_D and
                 # build/moves-b13-Gerudo_Underground, their Links standing where they were put)
                 $atPut = -not $u.to -or [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[2] - $u.to[2], 2)) -lt 50
-                if ($null -eq $u.top -and $s.nrec -gt $u.rec -and $atPut) { $u.top = $s.here[1] }
+                # (a strike put lands the Link 2.5 m over the higher of its and the enemy's heights, the ground there
+                # unknown (coop_notices.c strike_test), so its first record can be in the air: from where it settles,
+                # two records in turn within 0.3 m of height, or the record at 3 s if it never does. A 30 m put on a
+                # camp's slope, ground 2.6 m lower, read as falls of 5.1 and 5.2 m in build/beh-e1-one-hand and
+                # beh-e1-two-hand; a Link falling through the floor never settles and is still judged from 3 s)
+                if ($null -eq $u.top -and $s.nrec -gt $u.rec -and $atPut) {
+                    if ($u.what -notmatch '^test: strike: ') { $u.top = $s.here[1] }
+                    elseif ($s.nrec -ne $u.prevn) {
+                        if ($null -ne $u.prev -and ([math]::Abs($u.prev - $s.here[1]) -lt 0.3 -or $age -ge 3)) { $u.top = $s.here[1] }
+                        else { $u.prev = $s.here[1]; $u.prevn = $s.nrec }
+                    }
+                }
                 if ($null -ne $u.top -and $u.top - $s.here[1] -gt 5) {
                     return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))" }
                 }

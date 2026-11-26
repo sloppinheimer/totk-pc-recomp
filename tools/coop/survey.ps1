@@ -430,6 +430,30 @@ foreach ($x in $todo) {
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
             $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
             $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+            # (a setup's tenth field "<reach m>:fwd|back:<hold s>[:<period s>]": a Link that moves, for a chase, a charge on
+            # approach or MoveAttack. Each Link is put that far from the enemy once each period, and walked forward (toward
+            # it: the stick is camera-relative and the put leaves the Link facing it) or back for the hold, its input
+            # script the game's own with "@<ms> LSTICK" lines added (runtime/input.c). One reach on a long period, so a
+            # repeat put does not undo the walk: research enemy R75 point 6, the lead's 2026-11-25)
+            if ($bh.Count -ge 10 -and $bh[9]) {
+                $wk = $bh[9] -split ':'
+                $wr = [double]$wk[0]; $wy = if ($wk[1] -eq 'back') { -32767 } else { 32767 }; $wh = [double]$wk[2]
+                $wp = if ($wk.Count -ge 4) { [double]$wk[3] } else { 15 }
+                $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
+                $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=$(38 + $wp / 2),$($runSecs - 5),$([int]($wp * 1000)),$wr,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+                foreach ($gw in @(@{ n = 'A'; from = 38.0 }, @{ n = 'B'; from = 38.0 + $wp / 2 })) {
+                    $src = if ($gw.n -eq 'A') { $ScriptA } else { $ScriptB }
+                    $lines = @(Get-Content (Join-Path $root $src))
+                    for ($tw = $gw.from + 1; $tw + $wh -le $runSecs - 5; $tw += $wp) { $lines += "@$([int]($tw * 1000)) LSTICK 0 $wy $([int]($wh * 1000))" }
+                    New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+                    $wf = Join-Path (Join-Path $root $rel) "walk_$($gw.n).txt"
+                    Set-Content -Encoding ascii $wf $lines
+                    if ($gw.n -eq 'A') { $ScriptA = $wf } else { $ScriptB = $wf }
+                }
+                $i6 = [array]::IndexOf($args6, '-ScriptA'); $args6[$i6 + 1] = $ScriptA
+                $i6 = [array]::IndexOf($args6, '-ScriptB'); $args6[$i6 + 1] = $ScriptB
+                "  walk: each Link put $wr m from the $bhFirst every $wp s and walked $($wk[1]) $wh s after each put"
+            }
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
