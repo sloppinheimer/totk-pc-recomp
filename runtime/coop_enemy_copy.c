@@ -7001,7 +7001,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 float dx = p[0] - m->pin[0], dy = p[1] - m->pin[1], dz = p[2] - m->pin[2];
                 if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f) {
                     atomic_fetch_add_explicit(&m->n_off, 1, memory_order_relaxed);
-                    if (body && body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);   // (something made it move again)
+                    // (something made it move again. Not under TOTK_COOP_EN_TEST_SKIP=s, the copy's body never made static:
+                    // made static here, with body_static left clear, the take-over would never give it its type back)
+                    if (body && !en_test_skip('s') && body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);
                 }
             }
         }
