@@ -8322,23 +8322,54 @@ void en_copy_phase0(Cpu *c) {
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];
             m->show_fd = f > 1 ? 1 : f;
         }
+        // A command its owner held only between two of this game's frames: its owner states it every frame within
+        // EN_SEEN_M, and the copy shows each slot from its newest state at or before T, so a command its owner left after
+        // one frame is shown only when a frame of this game falls in that frame. build/moves-r6b's Hinox (survey,
+        // step 8): its owner's slot 0 played 6917315e for one frame (111555.315 to .331, Vo_Run1 its start's voice at
+        // .310) and its copy went from 0d5deda8 straight to 7baf43ae, with no Vo_Run1. Such a command, in a state after the
+        // one this slot was last shown from and before this frame's, of another command than both, is shown for this
+        // frame at its stated clock (the oldest such), so its start runs; the newest command follows a frame later.
+        // Slots 0 to 3, as the commands' ends (below). Counted on the "one-frame commands" line.
+        static struct { Enid id; int64_t ns[4]; } shown_at[EN_N];   // (each slot's state last shown, by its time)
+        const EnState *skip[4] = {0};
+        if (!enid_eq(shown_at[i].id, e->id) || jump || !m->show_on) {
+            shown_at[i].id = e->id;
+            for (int k = 0; k < 4; k++) shown_at[i].ns[k] = sl->s.ns;
+        }
+        for (int k = 0; k < 4 && k < sl->nslot; k++) {
+            for (uint32_t j = cnt; j-- > 0 && !skip[k] && sl->s.ns > shown_at[i].ns[k];) {   // (oldest first)
+                const EnState *s = &e->st[(e->snap_w - 1 - j) % EN_SNAP_N];
+                if (s->s.ns <= shown_at[i].ns[k] || s->s.ns >= sl->s.ns || k >= s->nslot || s->s.teleports != sl->s.teleports) continue;
+                uint32_t cmd = s->sl[k].cmd;
+                if (cmd && cmd != m->show_slot[k].cmd && cmd != sl->sl[k].cmd && s->sl[k].cur < EN_CTRL_N) {
+                    skip[k] = s;
+                    static _Atomic uint32_t n_one;
+                    uint32_t q = atomic_fetch_add(&n_one, 1);
+                    if (q < 10 || !((q + 1) % 200)) rt_log("coop: en: one-frame commands: the copy %s %016llx's slot %d shows its owner's %08x for a frame, which it held only between two frames here (%u so far)", e->name, (unsigned long long)e->id.a, k, cmd, q + 1);
+                }
+            }
+            shown_at[i].ns[k] = skip[k] ? skip[k]->s.ns : sl->s.ns;   // (shown from an older state: the states after it are looked at again)
+        }
         for (int k = 0; k < sl->nslot; k++) {
+            const EnSlot *ss = k < 4 && skip[k] ? &skip[k]->sl[k] : &sl->sl[k];   // (the state this slot is shown from)
             // (a command the shown slot leaves now: its owner's last stated clock under it, from the newest state before
             // this one that still had it. The owner states an enemy near a Link every frame, so that is its clock in its
             // owner's last frame of the command, which the shown clock, the newest state's run on by its rate, can fall
             // short of by a fraction: copy_as_make, "A command's last frames")
-            if (k < 4 && m->show_on && m->show_slot[k].cmd && sl->sl[k].cmd != m->show_slot[k].cmd) {
+            if (k < 4 && m->show_on && m->show_slot[k].cmd && ss->cmd != m->show_slot[k].cmd) {
                 const EnState *pv = NULL;
+                int64_t before = skip[k] ? skip[k]->s.ns : sl->s.ns;
                 for (uint32_t j = 0; j < cnt && !pv; j++) {
                     const EnState *s = &e->st[(e->snap_w - 1 - j) % EN_SNAP_N];
-                    if (s->s.ns < sl->s.ns && k < s->nslot && s->sl[k].cmd == m->show_slot[k].cmd && s->sl[k].cur < EN_CTRL_N) pv = s;
+                    if (s->s.ns < before && k < s->nslot && s->sl[k].cmd == m->show_slot[k].cmd && s->sl[k].cur < EN_CTRL_N) pv = s;
                 }
                 m->show_endcmd[k] = pv ? m->show_slot[k].cmd : 0, m->show_endfr[k] = coop_sess_frame_no();
                 m->show_endc[k] = pv ? pv->sl[k].c[pv->sl[k].cur].clock : -1.f;
                 m->show_endcur[k] = pv ? pv->sl[k].cur : 0xff, m->show_endplay[k] = pv ? pv->sl[k].play_no : 0;
             }
-            m->show_slot[k] = sl->sl[k];
-            m->show_ndc[k] = sl->sl[k].cur < EN_CTRL_N ? sl->sl[k].c[sl->sl[k].cur].clock : 0;   // (the clock its nodes were read with, before it is moved on to T)
+            m->show_slot[k] = *ss;
+            m->show_ndc[k] = ss->cur < EN_CTRL_N ? ss->c[ss->cur].clock : 0;   // (the clock its nodes were read with, before it is moved on to T)
+            if (k < 4 && skip[k]) continue;   // (a one-frame command: shown at its stated clock, not run on)
             // each controller's clock at T: the stated one plus the rate times the time since (30ths of a second)
             // (not for a clip its owner's game held still: see the branch above; run on past the newest state, at the
             // pace its owner's game moved it, slots_pace)
