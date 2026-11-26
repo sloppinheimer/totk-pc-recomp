@@ -42,6 +42,11 @@ import coop_move_list as ml   # noqa: E402
 
 REACH = 40.0
 FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
+# (a put may stand up to FLOOR_BELOW over its floor: the Link drops onto it, as a strike put's 2.5 m does, and the run's fall
+# guard voids only a drop of over 5 m from where it lands (run_pair.ps1). survey_places.ps1's spots were checked so, a stand
+# within 0.5 m level and up to 3.5 m below; held to FLOOR_DY both ways, 44 of the 85 places were refused, most of them puts
+# 1.0 to 1.6 m over their floors, the lead's pre-check count of 2026-11-26)
+FLOOR_BELOW = 2.5
 # The spawn tour (survey.ps1 -Moves -Spawn): the family's enemy made by game A's test spawn (TOTK_COOP_TEST_SPAWN at
 # 30 s, announced and copied in game B as any run-time enemy, coop_spawn_sync.c) on an open floor, both Links on recorded
 # stands 13 to 16 m from it, for a family whose own place gives no stand (no recorded floor 12 m clear of its enemies,
@@ -272,16 +277,23 @@ def rules_of(bad):
     """A refusal's rules, named first on its line ("REFUSE [floor, clear]: ..."): the lead could not tell which rule
     refused the Boss place from its line, 2026-11-26. The rules: place (in survey_places.ps1 with names and spots),
     actor (the spawn tour has one to make), moves (a move or a battle sequence), reach (one of its enemies within REACH
-    of a spot), put (each Link has one), floor (each put or stand on a recorded floor within FLOOR_DY of its height),
+    of a spot), put (each Link has one), floor (each put or stand on a recorded floor, from FLOOR_DY under it to FLOOR_BELOW over it),
     clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), arena (no enemy of its
     name within REACH of the arena), boss (no boss near the arena)"""
     return '[%s]' % ', '.join(dict.fromkeys(r for r, _ in bad))
 
 
+def floor_ok(put, fo):
+    """whether the put stands from FLOOR_DY under its floor fo to FLOOR_BELOW over it"""
+    return -FLOOR_DY <= put[1] - fo[1] <= FLOOR_BELOW
+
+
 def floor_at(fl, put):
-    """The recorded floor under a put: the still place within FLOOR_XZ m across nearest it in height, or None."""
+    """The recorded floor under a put: the still place within FLOOR_XZ m across that floor_ok takes, nearest it in
+    height; else the nearest in height at all (for the refusal's line), or None."""
     c = [f for f in fl if math.hypot(f[0] - put[0], f[2] - put[2]) <= FLOOR_XZ]
-    return min(c, key=lambda f: abs(put[1] - f[1])) if c else None
+    ok = [f for f in c if floor_ok(put, f)]
+    return min(ok or c, key=lambda f: abs(put[1] - f[1])) if c else None
 
 
 def places(ps1):
@@ -403,7 +415,7 @@ def main():
         for k in 'ab':
             pt = ar[k]
             fo = floor_at(fl, pt)
-            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
+            if not fo or not floor_ok(pt, fo):
                 bad.append(('floor', "the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
             if math.dist(pt, ar['s']) < CLEAR:
                 bad.append(('clear', "the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s']))))
@@ -448,7 +460,7 @@ def main():
             fo = floor_at(fl, pt)
             if not fo:
                 bad.append(('floor', '%s put %s: no recorded floor within %.1f m across' % (k, ps, FLOOR_XZ)))
-            elif abs(pt[1] - fo[1]) > FLOOR_DY:
+            elif not floor_ok(pt, fo):
                 bad.append(('floor', '%s put %s: its recorded floor %.2f is %.1f m off its height (%s line %d)' % (k, ps, fo[1], pt[1] - fo[1], fo[4], fo[5])))
             near_en = min((math.dist(pt, q) for q in ens), default=None)
             if near_en is not None and near_en < CLEAR:
@@ -457,7 +469,7 @@ def main():
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
-            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
+            if not fo or not floor_ok(pt, fo):
                 bad.append(('floor', 'wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
         res[f] = ('REFUSE %s: %s; %s' % (rules_of(bad), where, '; '.join(t for _, t in bad)) if bad
                   else 'OK: %s; %d moves and %d sequences for it; both puts on recorded floors, %d m or more from its enemies' % (
