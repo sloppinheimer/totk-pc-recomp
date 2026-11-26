@@ -237,8 +237,8 @@ $leftOut = @(
 # (build\re\enemy\verbs\action_verbs_ids.tsv). The verbs, the commands' names and the spots are from the moves reader's
 # notes (the research repository's enemy\moves) and the eleventh survey's records; where one is a guess it says so.
 $specials = @(
-    @{s = 'newcopy-moving'; of = 'Lynel'; extraB = 'TOTK_COOP_TEST_TRAVEL=60,-1552.6,215.6,-130.5'; logproof = 'new, another game.s: put at its owner.s place';
-      note = 'game B''s Link travels to the place at 60 s, not 26: A''s Link has stood 8 m in front of the Lynel since 26 s, so B''s copy is made while its owner moves (PLAN.md "A new copy''s first frame"; the put, coop_enemy_copy.c new_copy_put). A travel away and back put B back where it stood before its one travel, its start, not the place (build
+    @{s = 'newcopy-moving'; of = 'Lynel'; extraB = 'TOTK_COOP_TEST_TRAVEL=60,-1551.6,214.5,-124.9'; logproof = 'new, another game.s: put at its owner.s place';
+      note = 'game B''s Link travels to the place''s B put at 60 s, not 26 (on a recorded floor; the old put, -1552.6 215.6 -130.5, stood 1.1 m above its floor, build/ease-lynel): A''s Link has stood 13 m in front of the Lynel since 26 s, so B''s copy is made while its owner moves (PLAN.md "A new copy''s first frame"; the put, coop_enemy_copy.c new_copy_put). A travel away and back put B back where it stood before its one travel, its start, not the place (build
 ewcopy-mv, the first try)'}
     @{s = 'lynel-charge'; of = 'Lynel'; extra = 'TOTK_COOP_TEST_VERB=66,84,6000,2000,Enemy_Lynel,0x85,0,both'; proof = 'HornAttackStart|HornAttackLoop|HornAttackEnd'; nostrike = '1';
       a = '-1555.1,214.6,-123.47'; b = '-1552.1,214.6,-123.47';
