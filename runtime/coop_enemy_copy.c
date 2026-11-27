@@ -6053,6 +6053,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
+            if (i < 4 && fnv_str(cmd) == o->cmd) m->as_nplay[i]++;   // (a play that took: copy_as_make's "played again unseen")
             if (fnv_str(cmd) != o->cmd) {
                 m->slot_try[i] = frame;
                 // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
