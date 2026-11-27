@@ -627,18 +627,23 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
     if (!D || !coop_rd(D + 0x20, &dw, 4) || !(dw & 1) || ((dw >> 4) & 0x1f) != 16 || ((dw >> 1) & 7) < 4) return;
     int cell = (int)(m - en_map) & 4095;
     uint64_t node = zs_node_of(actor, cell);
+    int n_for = 0, n_att = 0, n_item = 0, n_link = 0, n_drop = 0, n_done = 0;   // (what it found, said once per dying copy below)
     for (int j = 0; j < ZI_N; j++) {
+        if (zi[j].used && zi[j].gibdo == actor) { n_for++; if (zi[j].dropped || zi[j].let_go) n_done++; }
         if (!zi[j].used || zi[j].gibdo != actor || zi[j].dropped || zi[j].st != ZS_ATT || zi[j].busy) continue;   // (a racy first look: taken under the lock below)
         ZIn w;
         if (!zs_take(j, (Enid){0}, 1, &w)) continue;
         if (w.gibdo == actor && w.st == ZS_ATT && !w.dropped && !w.let_go) {
+            n_att++;
             uint64_t L = node ? node + ZN_L + 0x18ull * w.slot : 0, own = L ? zs_link_actor(L) : 0, mine = zs_link_actor((uint64_t)(uintptr_t)zi[j].link);
             uint64_t item = own ? own : mine, ilink = own ? L : (uint64_t)(uintptr_t)zi[j].link;
             // (still its Gibdo's, its parent link C+0x70 the Gibdo's as zs_hold reads it: one this game's Link took is
             // its Link's, left alone; zs_work, which sees that, does not run on this path)
             uint64_t C = item ? coop_rd_ptr(en_comps(item) + 0x18) : 0;
-            if (item && (!C || zs_link_actor(C + 0x70) != actor)) item = 0, w.let_go = 1;
+            n_item += item != 0;
+            if (item && (!C || zs_link_actor(C + 0x70) != actor)) item = 0, w.let_go = 1, n_link++;
             if (item) {
+                n_drop++;
                 w.it = item, w.it_ref = coop_rd_ptr(ilink + 8), w.it_own = own != 0;
                 coop_rd(ilink + 0x10, &w.it_rid, 4);
                 w.by_death = 1, w.has_pos = 0;   // (where it lies: the place its owner's word may give comes after)
@@ -647,6 +652,19 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         zs_put(j, &w, 0);
+    }
+    {   // (once per dying copy: the entries held for it, those still held, their items found, left as a Link's, dropped)
+        static uint64_t said_for[16];
+        static int said_at, said_n;
+        int seen = 0;
+        plat_mutex_lock(&zs_lk);
+        for (int i = 0; i < 16 && !seen; i++) seen = said_for[i] == actor;
+        if (!seen) said_for[said_at] = actor, said_at = (said_at + 1) & 15;
+        int say = !seen && said_n++ < 40;
+        plat_mutex_unlock(&zs_lk);
+        if (say)
+            rt_log("coop: en: zstuck: the copy Gibdo %llx at its own cause-16 death (death word %x, phase %u): %d entries for it (%d let go of already), %d held: %d items found, %d its Link's (left), %d dropped where they lie",
+                   (unsigned long long)actor, dw, (dw >> 1) & 7, n_for, n_done, n_att, n_item, n_link, n_drop);
     }
 }
 void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m) {   // (coop_enemy_hit.c en_hit_end_hold: a copy ended as its owner did)
@@ -802,6 +820,14 @@ void en_zstuck_sweep(Cpu *c) {
         for (int i = 0; i < EN_N && !known; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, w.id)) known = 1, mine_now = en_tab[i].owner == me;
         int stale = !known || (w.gibdo && !alive_st(w.gibdo)) || (mine_now && f - w.at > 600);
         if (stale && w.st == ZS_REL && !w.let_go && f - w.at < 300) stale = 0;   // (its let-go to be made: en_zstuck_frame)
+        // (held for a copy Gibdo still alive in a cause-16 death, its entry freed at its owner's end: kept for its drop,
+        // zs_death_drop, and its owner's word, which the reader takes only for an entry it still has. Freed here at once,
+        // neither came: build/zstuck-drop3, B's three items deleted by the leave 0.23 s after the copy's end, nothing let go)
+        if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && alive_st(w.gibdo)) {
+            uint64_t GD = coop_rd_ptr(en_comps(w.gibdo) + 0x1c8);
+            uint32_t gw = 0;
+            if (GD && coop_rd(GD + 0x20, &gw, 4) && (gw & 1) && (gw & 0xe) && ((gw >> 4) & 0x1f) == 16) stale = 0;
+        }
         // (let go of by its Gibdo's death here: kept for its owner's word 5 s, en_zstuck_frame; with none it lies as dropped,
         // what the owner's game does at that death, and the entry alone is freed)
         if (stale && w.dropped && !w.settled && f - w.dropped_at < 300) stale = 0;
