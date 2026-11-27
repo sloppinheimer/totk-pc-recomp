@@ -189,6 +189,10 @@ static void say(const char *why) {
 static struct { uint64_t made_ns, put_ns, cool_until, gated_ns; int64_t last_w; int near, puts, on; } far_hold;
 static struct { int pending, fails, said, air; uint64_t put_ns; float to[3], from[3], v[2]; uint64_t backoff_ns; } small;   // (the last small put)
 static uint64_t quiet_ns;   // this Link's speed samples starting before this (plat_now_ns) are not taken: a put may show then
+// No small puts until then (plat_now_ns): 20 ms after a put, or a back-off's length after PUT_FAILS misses. A load or a
+// gate ends it, as it drops the misses that began it (a back-off running when a load began held the puts up to 2 s
+// after it).
+static uint64_t hold_until;
 // The leader's place and rotation as a ForceSetMatrix matrix (rows: rotation, then the place), lifted by lift
 static void put_matrix(float m[12], const float rot[9], const float at[3], float lift) {
     for (int r = 0; r < 3; r++) {
@@ -245,7 +249,7 @@ static void far_keep(Cpu *c, uint64_t me, const NetState *st, const float rot[9]
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
     if (!me) {   // (no Link: a load. A put still pending is judged against nothing after it, as after a gate)
         atomic_store(&own_link, 0);
-        small.pending = 0, small.fails = 0, small.backoff_ns = 0, quiet_ns = plat_now_ns() + PUT_SHOW_NS;
+        small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = plat_now_ns() + PUT_SHOW_NS;
         if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = plat_now_ns();   // (the long put's hold paused, as at a gate)
         return;
     }
@@ -262,7 +266,6 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         static int lead_id;
         static NetState L;
         static struct { uint64_t f; float pos[3], yaw; int yaw_ok; } prev, last;   // the leader's last two states
-        static uint64_t hold_until;   // no puts until then (plat_now_ns): after a put, while it takes
         static uint32_t r_puts, r_far, r_blocked;
         static float worst, cam_err_worst;
         static uint64_t report_ns;
@@ -339,11 +342,13 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 float e2 = ex * ex + ez * ez;
                 // (with the height: a put for the height alone, a stair or a ledge, has its two places level apart by
                 // less than CORR_M; and the plain disc around the put's place, no velocity: a Link that stopped or
-                // turned after the put stands there, while its old place is never within it, CORR_M off level or
-                // CORR_UP_M up or down)
-                float dx0 = st->pos[0] - small.to[0], dz0 = st->pos[2] - small.to[2];
-                int took = (e2 + ey * ey < fx * fx + fz * fz + fy * fy && e2 <= CORR_M * CORR_M && fabsf(ey) < CORR_UP_M) ||
-                           (dx0 * dx0 + dz0 * dz0 <= 0.2f * 0.2f && fabsf(ey) <= 0.5f * CORR_UP_M);
+                // turned after the put stands there. Its old place is never within the disc, CORR_M off level or
+                // CORR_UP_M up or down, but carried on at its speed it may be: a Link the game put back, walking on,
+                // passes through the disc 33 ms after a put 0.3 m ahead of it at 3 m/s. So the disc is a take only
+                // while this Link stands nearer the put's place than its old place carried on, the height counted)
+                float dx0 = st->pos[0] - small.to[0], dz0 = st->pos[2] - small.to[2], f2 = fx * fx + fz * fz + fy * fy;
+                int took = (e2 + ey * ey < f2 && e2 <= CORR_M * CORR_M && fabsf(ey) < CORR_UP_M) ||
+                           (dx0 * dx0 + dz0 * dz0 <= 0.2f * 0.2f && fabsf(ey) <= 0.5f * CORR_UP_M && dx0 * dx0 + dz0 * dz0 + ey * ey < f2);
                 if (took || now - small.put_ns > PUT_SHOW_NS) {
                     small.pending = 0, quiet_ns = now;
                     if (!small.air && took) small.fails = 0, small.backoff_ns = 0;
@@ -391,7 +396,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             say(why);
             // (a put waiting for its check is judged against a target from before the wait: dropped, as are the
             // misses counted towards the back-off; a long put's hold is paused, started again after: far_keep)
-            small.pending = 0, small.fails = 0, small.backoff_ns = 0, quiet_ns = now + PUT_SHOW_NS;
+            small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
             if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
             plat_mutex_lock(&cam_lk);
             cam_pend_ns = 0;
