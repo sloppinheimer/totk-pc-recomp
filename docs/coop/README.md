@@ -25,6 +25,7 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 | [move-tour.md](move-tour.md) | The move tour: each family's enemy performs every attack in a scripted pair, so the census covers every move |
 | [move-tour-findings.md](move-tour-findings.md) | Every finding of the move tour by family, with its owner; builders mark rows fixed or ruled out |
 | [survey-gate.md](survey-gate.md) | The survey gate before a play: every family at its place on the build the tester will play |
+| [survey-coverage.md](survey-coverage.md) | Enemy kinds no survey place covers: every `Enemy_*` pack matched against the survey's families |
 | [one-roll.md](one-roll.md) | Ambient spawns and items rolled once, by one game, and announced |
 | [shot-targets.md](shot-targets.md) | A copy's replayed shot gets its owner's target (the King Gleeok's ice pillars) |
 | [drops-and-handover-effects.md](drops-and-handover-effects.md) | A dropped weapon made once and shown in both games, and effects at a change of owner |

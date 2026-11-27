@@ -30,6 +30,7 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_enemy_fx.c` | Effects started by AI nodes, magic weather, a weapon picked up, the ambient-spawn veto. |
 | `runtime/coop_enemy_arm.c` | Attacks armed by AI nodes. |
 | `runtime/coop_enemy_pose.c` | Ragdoll poses sent as bones. |
+| `runtime/coop_enemy_zstuck.c` | A Gibdo's stuck arrows and weapon, stated by its owner and made or taken over on its copies (ENM_ZSTUCK); each entry knows its Gibdo by address and id (actor +0x10). |
 | `runtime/coop_enemy_loot.c` | Drops and thrown weapons noted for the object mirror; kill counters refused on copies. |
 | `runtime/coop_enemy_act.c`, `coop_enemy_act_deny.inc` | The action layer (off by default): a copy runs its owner's action, with its node classes denied by list and its calls into engine functions refused (`en_act_refuse`). |
 | `runtime/coop_contact.c` | Which contacts of a blow count, and where. |
@@ -723,6 +724,8 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
+| `TOTK_COOP_EN_TEST_KILL_STUCK=1` | the test kill takes only a Gibdo whose node holds a stuck item in this game (coop_enemy_hit.c) |
+| `TOTK_COOP_EN_ZSTUCK=0` | a Gibdo's stuck items are not carried to its copies; each game rolls its own |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
 | `TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) states its Condition touch bits off for d seconds from s seconds after it first stated it (with TOTK_COOP_EN_COND=1) |
