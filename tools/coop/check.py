@@ -4127,6 +4127,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
 
 # ---- The census (docs/coop/census.md): what one game made that the other did not.
 CENSUS_PAIR_M = 4.0    # a creation pairs with the other game's of the same name within this distance
+CENSUS_PLACED_M = 0.5  # a thing no enemy made, at the other game's no-maker make of its name this near at any time: map-placed (census_judged)
 CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clock, each creation stamped when the game marks it
                        # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
@@ -4792,6 +4793,17 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # stand-in 100 m from them; B made none)
             if not other_near(g, r['t'], r['p'], own=not r.get('by')):
                 not_near[g] += 1
+                continue
+            # (a thing no enemy made, which the other game also made with no maker at its very place in the run: a
+            # map-placed actor, which each game loads and unloads by its own Link's distance at its own times, so a make
+            # of one is not the other's within CENSUS_PAIR_S. build/night-moves Moriblin_Bone_D: the Depths'
+            # Weapon_Lsword_001 at -4360.1 -369.2 3332.0, loaded once in A at 170033.2 and kept, and in B at 170067.9,
+            # 170137.3 and 170199.9 as its Link came and went, read "made 3 times in game B with none in game A"; the
+            # same two lying swords in Lizalfos_D, Lizalfos_Dark, Toby_D and the beh-night Zonau_Robot_D setups. Within
+            # CENSUS_PLACED_M of its place as made, the place a placed thing loads at)
+            if not r.get('by') and any(x.get('n') == n and not x.get('by') and dist(pl(x), pl(r)) <= CENSUS_PLACED_M for x in C[o][0]):
+                left_out[(n, "a map-placed thing (no maker), made at its own place in both games: each game loads it by its own Link's "
+                             "distance, at its own times")] += 1
                 continue
             # (and within CENSUS_OWN_M of it: a map-placed actor loads within its own distance of each game's own Link,
             # shorter than 120 m for some. In the Lynel tours (moves-lynel2, moves-net8) A made a hidden Korok, its plant
