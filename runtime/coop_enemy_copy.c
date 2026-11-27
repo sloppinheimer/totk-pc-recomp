@@ -6727,6 +6727,10 @@ static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to
 static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
+    // (whether it runs its owner's action this frame: set again below, after the early returns; a frame that returns
+    // first does not run it, and a value left from an earlier frame let coop_enemy_arm.c en_arm_hook's refusal through,
+    // the lead's review of 3233332ca)
+    m->act_run = 0;
     {
         char hn[24];
         // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
@@ -6919,6 +6923,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
+        { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (its open flight as a copy part judged: coop_enemy_arm.c)
         // A take-over starts from its old owner's last stated clips and clocks, put on its slots before its first own calc
         // as a copy's are each frame (slots_apply), whatever this game's copy last showed. A copy far from this game's
         // Link gets no calc (the fort Talus run, build/talus-on6: A's copy had 0 calc entries a second at 270 m and held

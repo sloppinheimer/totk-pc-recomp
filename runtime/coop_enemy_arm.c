@@ -37,9 +37,47 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 // last made on it, en_arm_precalc)
 #define PART_RUN_GAP 10
 #define PART_RUN_LEAD 30
-static struct { uint32_t first, last; uint8_t got; } part_run[4096];   // (the hook's thread: a copy's calc)
-static _Atomic uint32_t part_arm_made[4096];
-static _Atomic uint32_t n_part_own, n_part_runs, n_part_silent;
+// (per cell, under part_lk, tagged with the actor and generation that made it: a cell given to another actor starts
+// clean, its old flight judged first. last 0: no flight open. made: the frame an owner's arm was last made on that
+// actor here, made_gen its generation)
+static struct { uint64_t actor, made_actor; uint32_t gen, first, last, made, made_gen; uint8_t got; } part_run[4096];
+static PlatMutex part_lk = PLAT_MUTEX_INIT;
+static _Atomic uint32_t n_part_own, n_part_runs, n_part_silent, n_part_open;
+static void part_close_nl(int c4, const char *why) {   // (judge its open flight: under part_lk)
+    if (!part_run[c4].last) return;
+    uint32_t r = atomic_fetch_add(&n_part_runs, 1) + 1, s = atomic_load(&n_part_silent);
+    if (!part_run[c4].got) s = atomic_fetch_add(&n_part_silent, 1) + 1;
+    atomic_fetch_sub(&n_part_open, 1);
+    if (r <= 40 || !(r % 100) || !part_run[c4].got)
+        rt_log("coop: en: arm: the copy part %llx's flight ended (%s) after %u frames, %s (flights ended %u, of them %u with no owner's arm made on the copy; %u open)", (unsigned long long)part_run[c4].actor, why,
+               part_run[c4].last - part_run[c4].first + 1, part_run[c4].got ? "armed by its owner's" : "SILENT: no owner's arm made on it", r, s, atomic_load(&n_part_open));
+    part_run[c4].last = 0, part_run[c4].got = 0;
+}
+// (coop_enemy.c, a cell given to an actor; coop_enemy_copy.c, a copy that thinks again: its open flight judged and the
+// cell's stamps let go)
+void en_arm_cell_reset(int cell) {
+    int c4 = cell & 4095;
+    plat_mutex_lock(&part_lk);
+    part_close_nl(c4, "its cell let go");
+    part_run[c4].actor = part_run[c4].made_actor = 0, part_run[c4].gen = 0, part_run[c4].made = 0, part_run[c4].made_gen = 0;
+    plat_mutex_unlock(&part_lk);
+}
+// (once a frame, from en_arm_precalc: flights with no refusal in PART_RUN_GAP frames judged; and any open at the
+// session's end, coop_enemy_arm_flush)
+static void part_sweep(uint32_t fr, int all) {
+    if (!atomic_load(&n_part_open)) return;
+    plat_mutex_lock(&part_lk);
+    for (int c4 = 0; c4 < 4096; c4++)
+        if (part_run[c4].last && (all || fr - part_run[c4].last > PART_RUN_GAP)) part_close_nl(c4, all ? "the session's end" : "no refusal since");
+    plat_mutex_unlock(&part_lk);
+}
+void coop_enemy_arm_flush(void) { part_sweep(0, 1); }
+// (en_arm_precalc: an owner's arm made on this copy now)
+static void part_made(int c4, uint64_t actor, uint32_t gen, uint32_t fr) {
+    plat_mutex_lock(&part_lk);
+    part_run[c4].made = fr, part_run[c4].made_actor = actor, part_run[c4].made_gen = gen;
+    plat_mutex_unlock(&part_lk);
+}
 #define ARM_SZ 0x24
 #define ARM_FRAMES 4   // a request not told again in this many frames is no longer made (the owner's node stopped)
 #define ARMQ 48
@@ -108,18 +146,23 @@ int en_arm_hook(Cpu *c, uint64_t off) {
         int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
         if (!en_act_replaces(actor, 'a')) {
             int c4 = (int)(m - en_map) & 4095;
-            uint32_t fr = coop_sess_frame_no(), k = atomic_fetch_add(&n_part_own, 1) + 1;
-            if (fr - part_run[c4].last > PART_RUN_GAP) {   // (a new flight: the one before judged)
-                if (part_run[c4].last && !part_run[c4].got) atomic_fetch_add(&n_part_silent, 1);
-                if (part_run[c4].last) atomic_fetch_add(&n_part_runs, 1);
-                part_run[c4].first = fr, part_run[c4].got = 0;
+            uint32_t fr = coop_sess_frame_no(), gen = atomic_load_explicit(&m->gen, memory_order_relaxed), k = atomic_fetch_add(&n_part_own, 1) + 1;
+            plat_mutex_lock(&part_lk);
+            if (part_run[c4].actor != actor || part_run[c4].gen != gen) {   // (another actor on the cell: its flight judged, its stamps not this one's)
+                part_close_nl(c4, "another actor on its cell");
+                if (part_run[c4].made_actor != actor || part_run[c4].made_gen != gen) part_run[c4].made = 0;
+                part_run[c4].actor = actor, part_run[c4].gen = gen;
             }
+            if (part_run[c4].last && fr - part_run[c4].last > PART_RUN_GAP) part_close_nl(c4, "a new flight");
+            if (!part_run[c4].last) part_run[c4].first = fr, part_run[c4].got = 0, atomic_fetch_add(&n_part_open, 1);
             part_run[c4].last = fr;
-            if (!part_run[c4].got && part_arm_made[c4] && fr - part_arm_made[c4] <= fr - part_run[c4].first + PART_RUN_LEAD) part_run[c4].got = 1;
+            // (an owner's arm made on this actor from PART_RUN_LEAD frames before the flight's first refusal)
+            if (!part_run[c4].got && part_run[c4].made && part_run[c4].made_actor == actor && part_run[c4].made_gen == gen && part_run[c4].made + PART_RUN_LEAD >= part_run[c4].first) part_run[c4].got = 1;
+            plat_mutex_unlock(&part_lk);
             if (k <= 5 || !(k % 300)) {
                 char nm[48];
-                rt_log("coop: en: arm: the copy %s %llx: its own flight state's arm refused, its owner's told one stands (%u so far; flights ended %u, of them %u with no owner's arm made on the copy)", coop_actor_name(actor, nm, sizeof nm),
-                       (unsigned long long)actor, k, atomic_load(&n_part_runs), atomic_load(&n_part_silent));
+                rt_log("coop: en: arm: the copy %s %llx: its own flight state's arm refused, its owner's told one stands (%u so far; flights ended %u, of them %u with no owner's arm made on the copy; %u open)", coop_actor_name(actor, nm, sizeof nm),
+                       (unsigned long long)actor, k, atomic_load(&n_part_runs), atomic_load(&n_part_silent), atomic_load(&n_part_open));
             }
             return 1;
         }
@@ -312,6 +355,11 @@ int en_arm_msg(const CoopCtrMsg *m) {
 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     static __thread _Alignas(16) uint8_t p[ARM_SZ + 12];
     if (!arm_on()) return;
+    {   // (once a frame: the copy parts' flights with no refusal in PART_RUN_GAP frames judged, en_arm_hook)
+        static _Atomic uint32_t swept;
+        uint32_t fr = coop_sess_frame_no(), was = atomic_load(&swept);
+        if (was != fr && atomic_compare_exchange_strong(&swept, &was, fr)) part_sweep(fr, 0);
+    }
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
     if (!ac) return;
     if ((m->show_arm[1] & 0x80) && !(m->act_run && en_test_skip('l'))) {
@@ -348,7 +396,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
                 }
                 memcpy(p, arms_copy[c4].p[k], ARM_SZ);
                 coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);
-                atomic_store_explicit(&part_arm_made[c4], frame, memory_order_relaxed);   // (en_arm_hook's silent-flight count)
+                part_made(c4, actor, atomic_load_explicit(&m->gen, memory_order_relaxed), frame);   // (en_arm_hook's silent-flight count)
                 if (atomic_fetch_add(&n_arms_made, 1) % 600 == 0) {
                     uint32_t type = 0;
                     memcpy(&type, p + 4, 4);
@@ -370,7 +418,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
         if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }
         memcpy(p, armq[k].p, ARM_SZ);
         coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);
-        atomic_store_explicit(&part_arm_made[(cell - 1) & 4095], frame, memory_order_relaxed);   // (en_arm_hook's silent-flight count)
+        part_made((cell - 1) & 4095, actor, atomic_load_explicit(&m->gen, memory_order_relaxed), frame);   // (en_arm_hook's silent-flight count)
         if (atomic_fetch_add(&n_made, 1) % 600 == 0) {
             uint32_t type = 0;
             memcpy(&type, p + 4, 4);
