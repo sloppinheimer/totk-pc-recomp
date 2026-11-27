@@ -394,6 +394,13 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   (giantbone-asb2, owner A's ThrowLiftedObject 149.5 to 0.0 at 2727: no step-back word, 0 of 6 keys on the copy). Such a
   play, its owner's clock falling to AS_FROM_START or under, counts in as_nplay too; a fall that ends far from the start
   (a cross-fade's, 146.3 to 126.0 there) does not. Built, not run.
+- **A command of a frame** (giantbone-replay3 8 of 20, asb2 2 of 22, replay1, night-moves step 8): the Stalnox owner's
+  slot 0 passes through 6203d5e4 for one frame between commands, and its copy's slot ran the old command into the new.
+  Lost two ways: the copy's latest-only read of the states (replay3's copy kept 53 of the 61 a second its owner sent,
+  short in all 232 seconds; hold1 on the same exe 60, so the run's, not the exe's), and pass 2's pick of the newest
+  state at or before T (asb2's two misses came in seconds with nothing lost). The owner now carries a slot-0 command of
+  2 frames or less for 6 frames after it (EnState pcmd0 with a change count, net version 55), and a copy that missed it
+  plays it for a frame first. Built, not run.
 - **The Fire Chuchu's Chemical_Fire** (chuchu-fire-fix1, chuchufire-gen1: owner 10, copy 6): made by its fire element's
   state setter (main+0x18d81d0, the state's name from main+0x3626b00: Chemical_FireStart, Chemical_Fire, ...) as the
   element lights, and carried by physfx (PHX_CHEM), where a carried chemical one waits 300 ms for the copy's own. Five of
