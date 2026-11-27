@@ -16,6 +16,7 @@
 #define EN_SNAP_N 16      // states kept per copy
 #define EN_SLOT_N 6       // animation slots stated
 #define EN_PK_N 6         // random picks stated (coop_enemy_copy.c, "A random pick")
+#define AS_FROM_START 8   // (an AS slot's frame, or a controller's clock, at or under this is a play from its start: at 30 a second, a play 12 frames of 60 late; coop_enemy_fx.c copy_as_make, coop_enemy_copy.c slots_apply)
 typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a random selector's pick: its node index in the slot's tree, the slot, the child, its game's pick count then
 #define EN_LK_N 12        // look bones stated (a Like Like's Doubt look turns nine: research R63)
 #define EN_BK_N 8         // actor-blackboard keys stated (coop_enemy_copy.c bk_keys; the Flux Construct uses seven, its four block keys and the three of every family; the Mucktorok six; the Boss Bokoblin, the Gibdo and the captain four: a ninth is dropped without a word, so raise this first, with KC_N in coop_enemy_copy.c; bkm is a byte, so past 8 it must grow too)
@@ -160,6 +161,7 @@ typedef struct {
     uint8_t show_gq[4], show_rgear, show_gon; float show_g30, show_stx;   // its owner's EnState gear (gear_write)
     uint8_t show_qev, qev_asked;   // its owner's Quadruped event, and the last one asked of this copy (gear_write)
     uint32_t qev_frame;            // the frame an event was asked of this copy: its component starts slot 0's command (slots_apply)
+    uint8_t as_nplay[4];               // (a copy) the plays slots_apply made on slots 0 to 3 that took, counted (wrapping): coop_enemy_fx.c copy_as_make "A command played again unseen"
     uint8_t as_stale, as_back; uint32_t as_back_at, as_play_at; uint64_t as_play_d8;   // (a copy) slots 0 to 3 slots_apply played (bit k), the frame of the last play and its animation's update count then; as_back and as_back_at are no longer used (an owner's step backs come by ENM_ASBACK: coop_enemy_fx.c copy_as_make)
     uint8_t gear_wrote, gear_wrote_rg; float gear_wrote_stx;   // (a copy) the RequestGear and StickX gear_write last wrote before its calc, for its log
     uint8_t show_bkm; int8_t show_bkv[EN_BK_N];   // its owner's EnState bound keys (bk_write)

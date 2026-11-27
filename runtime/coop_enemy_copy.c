@@ -5974,6 +5974,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // copy's). TOTK_COOP_EN_TEST_SKIP=p: not asked.
         float owc = o->cur < EN_CTRL_N ? o->c[o->cur].clock : 0, owas = m->was_clk[i];
         int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && owc < owas - 6.f && !en_test_skip('p');
+        int again_start = again && owc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
         // change has no owner's clock before it to see a fall against, so a new owner that started the command again
         // from 0 read as one the copy was ahead of by its lag, and the catch-up bent the copy's rate to 0 until the new
@@ -6053,6 +6054,16 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
+            // (a play that took, for copy_as_make's "played again unseen": on a change of command, or the same command
+            // again after its owner's clock fell to its play's start (again_start, at or under AS_FROM_START). Not the
+            // other plays of the same command again above: a fall that ends far from the start (a cross-fade's: the
+            // Stalnox's ThrowLiftedObject 146.3 to 126.0, build/giantbone-asb2 B at 2761), a hand-over's first state, a
+            // clip that stood; their step back is its owner's word's to give (ENM_ASBACK), or none. A fall to the start
+            // is its owner's AI playing it anew: the Stalnox's ThrowLiftedObject 149.5 to 0.0 there at 2727, its owner
+            // naming its record again with no step back, so no word, and the copy's step back to 0 was held at the old
+            // throw's last frame, none of the new throw's six keys on the copy. The lead's reviews of 59b81278d and of
+            // build/giantbone-asb2)
+            if (i < 4 && (!again || again_start) && fnv_str(cmd) == o->cmd) m->as_nplay[i]++;
             if (fnv_str(cmd) != o->cmd) {
                 m->slot_try[i] = frame;
                 // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
