@@ -83,6 +83,7 @@ static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
 int en_tombed(uint64_t hash);   // coop_enemy.c
 void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     death_signal_due(actor, m, dc_of(actor));
+    { void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_zstuck_end_hold(c, actor, m); }   // (a Gibdo's items let go of at its death past the signal: coop_enemy_zstuck.c)
     // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
     // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
     if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
