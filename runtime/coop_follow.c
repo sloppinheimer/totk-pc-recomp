@@ -245,7 +245,8 @@ static void far_keep(Cpu *c, uint64_t me, const NetState *st, const float rot[9]
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
     if (!me) {   // (no Link: a load. A put still pending is judged against nothing after it, as after a gate)
         atomic_store(&own_link, 0);
-        small.pending = 0, small.fails = 0, quiet_ns = plat_now_ns() + PUT_SHOW_NS;
+        small.pending = 0, small.fails = 0, small.backoff_ns = 0, quiet_ns = plat_now_ns() + PUT_SHOW_NS;
+        if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = plat_now_ns();   // (the long put's hold paused, as at a gate)
         return;
     }
     if (follow_role() == ROLE_OFF) {   // TOTK_COOP_TEST_FOLLOW_RECORD=1: the record alone (tools/coop/follow_test.ps1 -Off)
@@ -320,8 +321,9 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             memcpy(my_last, st->pos, 12), my_last_ns = now;
             // A small put that did not take: by PUT_SHOW_NS after it, this Link not standing at where it was put carried
             // on by its own velocity at the put (a sprinting or gliding Link is a metre on in 0.15 s): taken once it
-            // stands nearer that than its place before the put carried on alike (the two are over CORR_M apart: a put is
-            // made only then) and within CORR_M of it, so its old place never reads as a take. A put does not always show on the next tick: in build/follow-push2 a Link put while it stood
+            // stands nearer that than its place before the put carried on alike, the height counted (the two are over
+            // CORR_M apart level or CORR_UP_M up or down: a put is made only then), and within CORR_M of it, so its old
+            // place never reads as a take; or once it stands within 0.2 m of the put's place itself. A put does not always show on the next tick: in build/follow-push2 a Link put while it stood
             // still stood where it was put 0.1 s later, yet the next tick read it 5 m off, three times, and the puts
             // backed off to 2 s while the gap grew to 8 m. So a put is pending until this Link stands at it (taken) or
             // PUT_SHOW_NS passed (a miss), and no other small put is made meanwhile. A miss: a body only this game has
@@ -332,10 +334,16 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // a leader on a long fall, a climb or a lift leaves a blocked follower's puts judged).
             if (small.pending) {
                 float el = (float)((now - small.put_ns) / 1e9), cx = small.v[0] * el, cz = small.v[1] * el;
-                float ex = st->pos[0] - small.to[0] - cx, ez = st->pos[2] - small.to[2] - cz;
-                float fx = st->pos[0] - small.from[0] - cx, fz = st->pos[2] - small.from[2] - cz;
+                float ex = st->pos[0] - small.to[0] - cx, ez = st->pos[2] - small.to[2] - cz, ey = st->pos[1] - small.to[1];
+                float fx = st->pos[0] - small.from[0] - cx, fz = st->pos[2] - small.from[2] - cz, fy = st->pos[1] - small.from[1];
                 float e2 = ex * ex + ez * ez;
-                int took = e2 < fx * fx + fz * fz && e2 <= CORR_M * CORR_M;
+                // (with the height: a put for the height alone, a stair or a ledge, has its two places level apart by
+                // less than CORR_M; and the plain disc around the put's place, no velocity: a Link that stopped or
+                // turned after the put stands there, while its old place is never within it, CORR_M off level or
+                // CORR_UP_M up or down)
+                float dx0 = st->pos[0] - small.to[0], dz0 = st->pos[2] - small.to[2];
+                int took = (e2 + ey * ey < fx * fx + fz * fz + fy * fy && e2 <= CORR_M * CORR_M && fabsf(ey) < CORR_UP_M) ||
+                           (dx0 * dx0 + dz0 * dz0 <= 0.2f * 0.2f && fabsf(ey) <= 0.5f * CORR_UP_M);
                 if (took || now - small.put_ns > PUT_SHOW_NS) {
                     small.pending = 0, quiet_ns = now;
                     if (!small.air && took) small.fails = 0, small.backoff_ns = 0;
@@ -383,7 +391,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             say(why);
             // (a put waiting for its check is judged against a target from before the wait: dropped, as are the
             // misses counted towards the back-off; a long put's hold is paused, started again after: far_keep)
-            small.pending = 0, small.fails = 0, quiet_ns = now + PUT_SHOW_NS;
+            small.pending = 0, small.fails = 0, small.backoff_ns = 0, quiet_ns = now + PUT_SHOW_NS;
             if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
             plat_mutex_lock(&cam_lk);
             cam_pend_ns = 0;
