@@ -33,8 +33,9 @@ def game(d, wakes=(), throws=(), makes=()):
             line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': 1, 'world': t, 'links': [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
         for w in wakes:
             line(wake(w))
-        for t in throws:
-            line({'k': 'e', 't': t, 'w': 'u', 'a': ENEMY[1:], 'key': N, 'byn': 'Enemy_X', 'p': P})
+        for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known))
+            t, a = (t, ENEMY[1:]) if isinstance(t, float) else t
+            line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': 'Enemy_X', 'p': P})
         for i, (t, gone) in enumerate(makes):   # (a no-maker make of PLACED at Q, and its rm when it went)
             line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 4})
             if gone is not None:
@@ -82,6 +83,13 @@ CASES = [
     # (the two wakes 1.4 s apart: they do not pair with each other)
     ('unpaired evidence: each game picked its rock up before its throw', T(wakes=[1010.6], throws=[1011.0]), T(wakes=[1009.2], throws=[1010.6]), '', 0),
     ('unpaired evidence, and a second wake in B', T(wakes=[1010.6], throws=[1011.0]), T(wakes=[1009.2, 1009.3], throws=[1010.6]), 'B', 0),
+    # (the lead's re-review of 494fa03aa: the evidence in game A, judged before game B's wake claims it in one pass; an excused
+    # wake naming another enemy; throws whose shooter is not known, a labelled wake not excused there; a near: line naming the
+    # throw's own shooter as the evidence)
+    ("evidence in A: B picked its rock up unlabelled, A's wake names the shooter", T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), T(wakes=[(1010.6, '')], throws=[1011.0]), '', 0),
+    ('the excused wake names another enemy (Bokoblin_Bone_D)', T(wakes=[(1010.0, 'near:' + OTHER)], throws=[1010.5]), T(wakes=[1010.9], throws=[1010.6]), 'A', 0),
+    ('throws whose shooter is not known: the labelled wake is judged', T(wakes=[1010.0], throws=[(1010.5, '-')]), T(wakes=[1010.9], throws=[(1010.6, '-')]), 'A', 0),
+    ("the evidence near the throw's own shooter, unabsorbed", T(wakes=[(1010.6, '')], throws=[1011.0]), T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), '', 0),
     # (census: a map-placed thing loaded again and again in one game, one live at a time, is left out; five live at once
     # in one game against one in the other fail)
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),

@@ -4815,7 +4815,8 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # Bounded by count, not by time (the lead's review of f91e85b9f): one is left out only while its game holds no
             # more of its name live at that place than the other game ever held there at once. A load and unload makes it
             # again with the old one gone, one live at a time, and stays left out however often; five live at once in one
-            # game against one in the other leave four standing. tests/coop_check_uses.py, "map-placed")
+            # game against one in the other leave four standing. Live at once, not makes over time, by design: each game streams
+            # its own map, so a map thing can load and unload again and again in one game alone. tests/coop_check_uses.py, "map-placed")
             if not r.get('by') and max(1, placed_live(g, n, pl(r), r['t'])) <= max(
                     (max(1, placed_live(o, n, pl(r), x['t'])) for x in placed[o].get(n, ()) if dist(pl(x), pl(r)) <= CENSUS_PLACED_M), default=0):
                 left_out[(n, "a map-placed thing (no maker), made at its own place in both games: each game loads it by its own Link's "
@@ -5567,19 +5568,22 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     throw_used = [set(), set()]   # (paired throws that excused a wake, by game and index: one each)
     ev_used = [set(), set()]      # (the other game's wakes that stood for a throw, by id(): one each)
 
-    def its_own(y, x):   # (wake y tied to throw x itself: the wake x's shot took, or one whose line names x's shooter, by
-        # the relation or as the nearest enemy at its make. Name and place alone are not enough: another enemy's rock woken
-        # there has them, the lead's review of 55cb6cc62 and c854e8e0b. One whose relation names another shooter is that
-        # one's, whichever shot's window took it. Asked of both games' wakes: the one excused and the other's evidence)
+    def its_own(y, x):   # (the other game's evidence: wake y tied to its throw x itself. A line naming an enemy, by the
+        # relation, a shot's shooter or the nearest enemy at its make, ties it only when that enemy is x's shooter; a line
+        # naming none ties it only when x's own shot took it ("ab"). Name and place alone are not enough: another enemy's
+        # rock woken there has them, the lead's review of 55cb6cc62 and c854e8e0b. A throw whose shooter is not known (an
+        # empty "by") is tied only to an unlabelled wake its shot took: stricter, by the lead's re-review of 494fa03aa)
         sk = x.get('by', '')[-16:] if x.get('by', '').startswith('shooter:') else None
         b = y.get('by', '')
-        if b.startswith(('rel:', 'shooter:')) and (sk is None or b[-16:] != sk):
-            return False
-        return y.get('ab') is x or (sk is not None and b.startswith(('rel:', 'near:', 'shooter:')) and b[-16:] == sk)
+        if b.startswith(('rel:', 'near:', 'shooter:')):
+            return sk is not None and b[-16:] == sk
+        return y.get('ab') is x
 
     def not_another(y, x):   # (the wake excused, y, is not another enemy's by its line: one naming none stays the throw's.
         # build/night-moves Bokoblin_Archer: A's Rock_Moriblin woke 0.60 s before its own throw, its line naming no one, the
-        # pick-up 3da634894 excuses; Bokoblin_Bone_D: A's arrow woke near p98b6827, 0.39 s before p3524ff39's throw: not that one's)
+        # pick-up 3da634894 excuses; Bokoblin_Bone_D: A's arrow woke near p98b6827, 0.39 s before p3524ff39's throw: not that
+        # one's. So an unlabelled wake of another shooter's rock within USE_PAIR_M and the window of a throw can pass as its
+        # pick-up, the evidence still asked of the other game. With the throw's shooter not known, a labelled one is not excused)
         sk = x.get('by', '')[-16:] if x.get('by', '').startswith('shooter:') else None
         b = y.get('by', '')
         return not b.startswith(('rel:', 'near:', 'shooter:')) or (sk is not None and b[-16:] == sk)
@@ -5591,34 +5595,43 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         def nearest_throw(y):   # (the throw of its name in its own game nearest the wake: the one it stands for)
             ts = [i for i, z in enumerate(W[o]) if z.get('shot') and z.get('n') == n and z.get('p') is not None and dist(z['p'], y['p']) <= USE_PAIR_M]
             return min(ts, key=lambda i: abs(W[o][i]['t'] - y['t'])) if ts else None
-        ys = [y for y in absorbed[o] + lone_at[o] if id(y) not in ev_used[o] and y.get('n') == n and y.get('p') is not None and
+        ys = [y for y in absorbed[o] + lone_at[o] if id(y) not in ev_used[o] and id(y) not in claim and y.get('n') == n and y.get('p') is not None and
               abs(y['t'] - x['t']) <= tw and dist(y['p'], x['p']) <= USE_PAIR_M and nearest_throw(y) == j and its_own(y, x)]
         return min(ys, key=lambda y: abs(y['t'] - x['t'])) if ys else None
+    # (two passes, so the games' order does not matter: first every lone wake beside its own game's paired throw claims
+    # that throw's pair's own wake in the other game, then each is judged. In one pass game A's evidence wake was judged,
+    # and failed, before game B's wake claimed it: the lead's re-review of 494fa03aa)
+    claim, near_th = {}, {}
+    for g, k, r in lone:
+        n = r.get('n')
+        if id(r) in ev_used[g] or r.get('shot') or r.get('p') is None or (run_end is not None and r['t'] > run_end):
+            continue
+        tw = USE_THROW_ARM_S if USE_ARM.match(n or '') else USE_THROW_S
+        th = sorted((j for j, x in enumerate(W[g]) if x.get('shot') and j in throw_of[g] and j not in throw_used[g] and x.get('n') == n and
+                     x.get('p') is not None and abs(r['t'] - x['t']) <= tw and dist(x['p'], r['p']) <= USE_PAIR_M and not_another(r, x)),
+                    key=lambda j: abs(W[g][j]['t'] - r['t']))
+        if not th:
+            continue
+        near_th[id(r)] = th[0]
+        y = own_wake(1 - g, throw_of[g][th[0]], n, tw)   # (the nearest paired throw only, and its pair's own nearest wake: docstring)
+        if y is not None:
+            claim[id(r)] = (th[0], y)
+            throw_used[g].add(th[0]), throw_used[1 - g].add(throw_of[g][th[0]]), ev_used[1 - g].add(id(y))
     for g, k, r in lone:
         n = r.get('n')
         e = by[n + (' (shot)' if r.get('shot') else ' (woken)')]
-        if id(r) in ev_used[g]:   # (taken as its paired throw's own wake by the other game's wake's pairing: that throw's use,
-            # one wake of each game, docstring; before the lead's review of 55cb6cc62 it was judged again here and failed)
+        if id(r) in ev_used[g] and id(r) not in claim:   # (taken as its paired throw's own wake by the other game's wake's
+            # pairing: that throw's use, one wake of each game, docstring; before the lead's review of 55cb6cc62 it was judged again here and failed)
             n_throw += 1
             continue
         if run_end is not None and r['t'] > run_end:   # (after both games' last sample: not judged, docstring)
             n_end += 1
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: after both games' last sample ({run_end:.2f}), not judged")
             continue
-        tw = USE_THROW_ARM_S if USE_ARM.match(n or '') else USE_THROW_S
-        th = [] if r.get('shot') or r.get('p') is None else sorted(
-            (j for j, x in enumerate(W[g]) if x.get('shot') and j in throw_of[g] and j not in throw_used[g] and x.get('n') == n and
-             x.get('p') is not None and abs(r['t'] - x['t']) <= tw and dist(x['p'], r['p']) <= USE_PAIR_M and not_another(r, x)),
-            key=lambda j: abs(W[g][j]['t'] - r['t']))
-        hit = None
-        if th:   # (the nearest paired throw only, and its pair's own nearest wake: docstring)
-            y = own_wake(1 - g, throw_of[g][th[0]], n, tw)
-            if y is not None:
-                hit = (th[0], y)
-        if hit:
-            j, y = hit
+        th = [near_th[id(r)]] if id(r) in near_th else []
+        if id(r) in claim:
+            j, y = claim[id(r)]
             n_throw += 1
-            throw_used[g].add(j), throw_used[1 - g].add(throw_of[g][j]), ev_used[1 - g].add(id(y))
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's throw at {W[g][j]['t']:.2f} ({W[g][j]['t'] - r['t']:+.2f} s), "
                         f"paired with game {game_names[1 - g]}'s at {W[1 - g][throw_of[g][j]]['t']:.2f}, whose own wake at {y['t']:.2f}: that throw's use")
             continue
