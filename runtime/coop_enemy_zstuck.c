@@ -823,7 +823,8 @@ void en_zstuck_sweep(Cpu *c) {
         // (held for a copy Gibdo still alive in a cause-16 death, its entry freed at its owner's end: kept for its drop,
         // zs_death_drop, and its owner's word, which the reader takes only for an entry it still has. Freed here at once,
         // neither came: build/zstuck-drop3, B's three items deleted by the leave 0.23 s after the copy's end, nothing let go)
-        if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && alive_st(w.gibdo)) {
+        // (2 s after its owner's last word at most: a death that never reaches its delete keeps nothing for long)
+        if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && alive_st(w.gibdo) && f - w.at < 120) {
             uint64_t GD = coop_rd_ptr(en_comps(w.gibdo) + 0x1c8);
             uint32_t gw = 0;
             if (GD && coop_rd(GD + 0x20, &gw, 4) && (gw & 1) && (gw & 0xe) && ((gw >> 4) & 0x1f) == 16) stale = 0;
