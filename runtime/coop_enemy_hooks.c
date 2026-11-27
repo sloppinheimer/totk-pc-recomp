@@ -30,6 +30,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x260327c) { int en_two_camdir_hook(Cpu *c); return en_two_camdir_hook(c); }   // (QueryCameraGetCameraWorldDirectionVector: the same)
     if (off == 0x1866bf4) { int en_two_adopt_hook(Cpu *c); return en_two_adopt_hook(c); }   // (the battle switch's adopter: a player not the owner's choice refused, coop_enemy_copy.c "One owner, two targets")
     if (off == 0xd3438c) { int coop_sage_follow_hook(Cpu *c); return coop_sage_follow_hook(c); }   // (OneShotAddFollowPlayer's calc: a Sage copy not registered, coop_sage.c)
+    if (off == 0xb00abc) { int en_slot_clear_hook(Cpu *c); return en_slot_clear_hook(c); }   // (a slot's command emptied: who empties a horse copy's slot 0, logged under TOTK_COOP_DEBUG; it runs. coop_enemy_copy.c)
     if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
     if (off == 0x4ed370) { void coop_dragon_precalc(Cpu *c); coop_dragon_precalc(c); return 0; }   // (a sky dragon's component update: its owner's shots first, coop_dragon.c)
     if (off == 0x29ac838 || off == 0x29ad5a4) { int en_track_hook(Cpu *c, uint64_t off); return en_track_hook(c, off); }   // (a shown copy's bodies tracked whether touched or not, coop_enemy_pose.c)

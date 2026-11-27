@@ -5804,6 +5804,11 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
         if (!qp || !coop_rd(qp, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
         for (char *k = n.qn; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
     }
+    {   // (its slot 0, for en_slot_clear_hook below)
+        extern _Atomic uint64_t en_horse_s0[64], en_horse_s0_actor[64];
+        atomic_store_explicit(&en_horse_s0_actor[cell & 63], actor, memory_order_relaxed);
+        atomic_store_explicit(&en_horse_s0[cell & 63], n.s0, memory_order_relaxed);
+    }
     if (rl) for (int k = 0; k < 4; k++) n.lk[k] = coop_rd_ptr(rl + 0x10 + 0x38 * (uint64_t)k);
     if (cf8) coop_rd(cf8 + 0x164, &n.f164, 4), coop_rd(cf8 + 0x168, &n.f168, 4);
     n.have = 1;
@@ -5818,6 +5823,45 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
         }
     }
     *w = n;
+}
+// (record, TOTK_COOP_DEBUG=1: who empties a horse copy's slot 0. main+0xb00abc(S) is the only writer of a slot's
+// command "" (research animals/quadruped-slot-reader.md 00), so its entry, with S a horse copy's slot 0 as
+// slot_empty_say last read it, is logged with the command it empties and its callers: x30, then the saved return
+// addresses up the guest frame chain (x29: [fp] the caller's frame, [fp+8] its return address). Each distinct chain once,
+// 60 at most. It only reads: the function runs.)
+_Atomic uint64_t en_horse_s0[64], en_horse_s0_actor[64];
+int en_slot_clear_hook(Cpu *c) {
+    if (!coop_debug()) return 0;
+    uint64_t s = c->x[0];
+    if (s < 0x10000) return 0;
+    int k = 0;
+    for (; k < 64 && atomic_load_explicit(&en_horse_s0[k], memory_order_relaxed) != s; k++) {}
+    if (k == 64) return 0;
+    uint64_t lr[6] = {c->x[30] - MOD_MAIN_BASE}, fp = c->x[29], h = lr[0];
+    int n = 1;
+    for (; n < 6 && fp > 0x10000; n++) {
+        uint64_t nfp = 0, r = 0;
+        if (!coop_rd(fp, &nfp, 8) || !coop_rd(fp + 8, &r, 8) || r < MOD_MAIN_BASE) break;
+        lr[n] = r - MOD_MAIN_BASE, h = h * 0x9e3779b97f4a7c15ull ^ lr[n];
+        if (nfp <= fp) { n++; break; }
+        fp = nfp;
+    }
+    static _Atomic uint64_t seen[60];
+    static _Atomic int said;
+    for (int j = 0; j < 60; j++) if (atomic_load_explicit(&seen[j], memory_order_relaxed) == h) return 0;
+    int at = atomic_fetch_add(&said, 1);
+    if (at >= 60) return 0;
+    atomic_store(&seen[at], h);
+    uint64_t actor = atomic_load_explicit(&en_horse_s0_actor[k], memory_order_relaxed);
+    EnCell *m = en_cell_of(actor);
+    char cmd[40] = "", nm[48] = "";
+    anim_cmd(s, cmd, sizeof cmd);
+    char ch[160];
+    int o = 0;
+    for (int j = 0; j < n && o < (int)sizeof ch - 24; j++) o += snprintf(ch + o, sizeof ch - o, "%s%#llx", j ? " <- " : "", (unsigned long long)lr[j]);
+    rt_log("coop: en: slot clear: %s %llx (%s) slot 0 \"%s\" emptied at frame %u, from main+%s", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+           m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? "copy" : "run here", cmd, coop_sess_frame_no(), ch);
+    return 0;
 }
 // (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
 // clip in a frame, against its AS_update count there)
