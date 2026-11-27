@@ -1954,7 +1954,7 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
 static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
-static struct { uint64_t actor; uint32_t named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
+static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
 static const char rag_none[] = "no action";
@@ -2262,9 +2262,12 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
-    if (rag_copy[cell].actor != actor) {
+    // (by the actor's generation too, as copy_as_make: build/zstuck-drop4's copy Gibdo in B was made at a freed Heron
+    // copy's address, kept its records, and showed 0 of 3 moves, GillMove_WaitStand 0 of 28)
+    uint32_t agen = atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed);
+    if (rag_copy[cell].actor != actor || rag_copy[cell].gen != agen) {
         memset(&rag_copy[cell], 0, sizeof rag_copy[cell]);
-        rag_copy[cell].actor = actor, rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
+        rag_copy[cell].actor = actor, rag_copy[cell].gen = agen, rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
     } else if (rag_copy[cell].rec < 0 && fno - rag_copy[cell].tried >= RAG_RETRY)   // (its users' slots not there yet when first looked)
         rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
     int r = rag_copy[cell].rec;
