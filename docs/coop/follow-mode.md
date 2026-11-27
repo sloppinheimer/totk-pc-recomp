@@ -141,6 +141,11 @@ follow-ready1 to push3 (2026-11-27), what each found:
   games' travel files), game 2's follow still had game 1's Link at the last stop and long-put game 2 back there: 20 s
   and two loads at the Gloom stop. play_next.ps1 -Follow on main now sends game 1 alone. The follow should not long-put
   to a leader place older than this game's own last travel put.
+- Open (review of 1948b89ac, for the morning): a body that holds the Link only partway, a standing Link held 0.12 m
+  on from its old place and 0.18 m short of a 0.3 m put, is within 0.2 m of both at every put. That ends neither a
+  take nor a miss, so the misses never reach three and the back-off never starts: it is put into the body again at
+  each put (one a pending window, about 0.15 s, apart). To settle with a run where a stand-in's body stands 0.3 m
+  ahead of the follower and the backed-off count should rise, or by counting such an end twice in a row as a miss.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
