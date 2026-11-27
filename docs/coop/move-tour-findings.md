@@ -381,6 +381,14 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; TOTK_COOP_EN_SLOT0_STOP
   awaits its proof. Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
   (SpObj_Beamos_A_01) in the owner's game, a world object's hit the copy is not given.
+- **The Fire Chuchu's Chemical_Fire** (chuchu-fire-fix1, chuchufire-gen1: owner 10, copy 6): made by its fire element's
+  state setter (main+0x18d81d0, the state's name from main+0x3626b00: Chemical_FireStart, Chemical_Fire, ...) as the
+  element lights, and carried by physfx (PHX_CHEM), where a carried chemical one waits 300 ms for the copy's own. Five of
+  the owner's were a wet Chuchu lighting for one frame (coop_elem "normal -> burning (mine)" and back 16 ms later), so
+  their ends came while they waited and they were dropped: the copy game's "5 ended while waiting dropped". Now made after
+  the wait and stopped after the owner's own length, as an effect only: the copy's element is not lit (the lead's word:
+  a one-frame burn must not touch the other game's Link). A first try that latched the burn into coop_elem's rounds
+  was dropped on review. Built, not run.
 - **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
   the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
   night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18
