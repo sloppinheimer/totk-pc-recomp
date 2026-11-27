@@ -5841,8 +5841,13 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
 // frames while the horse moved 0.2 m a frame, and its owner's held 0.22 m; the rider's tilt from upright read 37 to
 // 40 degrees on the two jump frames there and 10 to 21 on the others, its owner's 11 to 20 [seen]; that the tilt is the
 // fit's is [inferred] from the block it skipped.) TOTK_COOP_HORSE_SLOT0=0 turns it off.
-static _Atomic uint32_t n_horse_mp, n_horse_stop;
+static _Atomic uint32_t n_horse_mp, n_horse_stop, n_horse_noread;   // (noread: a horse copy with its owner's command whose generation read failed or was not its cell's, or whose G read failed: its stop ran)
 static __thread uint64_t horse_fit_g;   // (inside a horse copy's fit: the G whose slot-0 stop from 0x2a2318 is refused)
+static int horse_noread(uint64_t actor, const char *what) {   // (counted and said: the old empty slot 0 comes back for that frame)
+    uint32_t k = atomic_fetch_add_explicit(&n_horse_noread, 1, memory_order_relaxed);
+    if (k < 4 || k % 600 == 0) rt_log("coop: en: horse: the copy %llx's fit runs its slot-0 stop: %s did not read as its cell's (%u so far)", (unsigned long long)actor, what, k + 1);
+    return 0;
+}
 int en_horse_model_hook(Cpu *c) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_HORSE_SLOT0"); on = !(v && *v == '0'); }
@@ -5851,16 +5856,16 @@ int en_horse_model_hook(Cpu *c) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     uint32_t gen = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot || !m->show_slot[0].cmd) return 0;
-    if (!coop_rd(actor + 0x10, &gen, 4) || gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return 0;
     uint64_t comps = en_comps(actor);
     if (!comps || !coop_rd_ptr(comps + 0x2d0)) return 0;   // (a horse, by the function's own test)
+    if (!coop_rd(actor + 0x10, &gen, 4) || gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return horse_noread(actor, "its generation");
     uint64_t a1 = coop_rd_ptr(comps + 0x40), a2 = a1 > 0x10000 ? coop_rd_ptr(a1 + 0x18) : 0, g = a2 > 0x10000 ? coop_rd_ptr(a2 + 0x18) : 0;
-    if (g <= 0x10000) return 0;
+    if (g <= 0x10000) return horse_noread(actor, "its animation player G");
     horse_fit_g = g, c->pc = MOD_MAIN_BASE + 0x2a1ba4;
     rt_dispatch(c);
     horse_fit_g = 0;
     uint32_t k = atomic_fetch_add_explicit(&n_horse_mp, 1, memory_order_relaxed);
-    if (k % 3600 == 0) rt_log("coop: en: horse: %u horse copies' model phases run with their slot-0 stop refused, %u stops refused", k + 1, atomic_load(&n_horse_stop));
+    if (k % 3600 == 0) rt_log("coop: en: horse: %u horse copies' model phases run with their slot-0 stop refused, %u stops refused; %u not taken for a failed read", k + 1, atomic_load(&n_horse_stop), atomic_load(&n_horse_noread));
     return 1;
 }
 // main+0xb008e8's entry: inside a horse copy's fit (above), the slot-0 stop of block L_70002a22d0 (its return address
