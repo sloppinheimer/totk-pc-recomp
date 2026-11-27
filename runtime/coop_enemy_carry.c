@@ -63,13 +63,23 @@ int carry_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CARRY"); on = !(e && *e == '0'); }
     return on;
 }
-static uint64_t ridden_by(uint64_t enemy) {   // the actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider)
+// The actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider), and 0 for a mount the enemy sync takes as
+// its own enemy (a horse: coop_enemy.c kind_of, coop_mount.c), as lifted_by leaves out an enemy held. Such a mount's
+// copy is put at its owner's place by its own stream (coop_enemy_copy.c en_copy_precalc), and its copy rider sits on it
+// by its seat; driven here too, as its rider's one-part build, it had two writers. In night-moves' Bokoblin_D the four
+// skeleton horses (GameRomHorseBone_AllDay) under Bokoblin riders were each a "build of 1 parts": the carry tick moved
+// the horse toward the rider's frame by speed (105,087 times in game B) and put it at once 351 times, against its own
+// put each frame, and the copy's rider-to-horse offset held at about 0.5 m off its owner's for seconds at a time, then
+// stepped back in one frame (747 of game B's carried-group jumps over 0.3 m; the owner's offset stayed within 0.2 m
+// of the seat). Every carried group judged in the nine records re-judged with check.py's jump rule was such a horse.
+static uint64_t ridden_by(uint64_t enemy) {
     uint64_t k = en_comps(enemy), rider = k ? coop_rd_ptr(k + 0x410) : 0;
     int32_t on = 0;
     uint32_t id = 0, rid = 0;
     if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
     uint64_t ref = coop_rd_ptr(rider + 0x28), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!a || !coop_rd(rider + 0x30, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    if (en_cell_of(a)) return 0;
     return a;
 }
 // What the enemy's Lifter holds, 0 none (PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
