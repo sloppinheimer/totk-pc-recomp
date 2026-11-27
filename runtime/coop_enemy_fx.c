@@ -926,7 +926,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // state's current controller and play, its rate being 1, and the clip's length; held: a frame held back since)
 static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
                 uint8_t told[4], pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4], lastnplay[4]; uint32_t told_at[4], pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40];
-                int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; } asp[4096];   // (told_*: the last word's frame, the frame before it, its name's CRC)
+                int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; uint32_t renamed_at[4]; } asp[4096];   // (renamed_at: the frame "played again unseen" named the slot again)   // (told_*: the last word's frame, the frame before it, its name's CRC)
 static _Atomic uint32_t n_as_same, n_as_wait, n_as_held, n_as_missed, n_as_missgone, n_as_tail, n_as_tail_at, n_as_tail_no;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 // (the order of a step back and its owner's word, counted: the word first; the copy's step back first and given when
 // the word came; a word that found no step back in ASB_WIN frames; a held step back no word came for)
@@ -1005,7 +1005,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0, asp[cell].lastu[k] = 0, asp[cell].told[k] = asp[cell].pend[k] = asp[cell].tail[k] = 0, asp[cell].missp[k] = 0;
             asp[cell].lastclk[k] = -1.f, asp[cell].lastf[k] = 0, asp[cell].lastlen[k] = 0, asp[cell].lastok[k] = 0, asp[cell].held[k] = 0;
             asp[cell].lastctx[k] = 0, asp[cell].lastp[k] = 0, asp[cell].told_at[k] = asp[cell].pend_at[k] = 0, asp[cell].pend_u[k] = 0;   // (none of the old actor's)
-            asp[cell].lastnplay[k] = m->as_nplay[k];
+            asp[cell].lastnplay[k] = m->as_nplay[k], asp[cell].renamed_at[k] = 0;
         }
     }
     // (slots slots_apply played: their frames are the old clips' until the animation updates, as_stale above)
@@ -1022,7 +1022,12 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         uint8_t told[4] = {0};
         asb_take(m, told);
         for (int k = 0; k < 4; k++) {
-            if (told[k]) {
+            if (told[k] && asp[cell].renamed_at[k] && fno - asp[cell].renamed_at[k] <= ASB_WIN) {
+                // (its owner's word for a fall this game already gave as a new play, "played again unseen": taken in
+                // here, as a word after the copy's own step back, and not given again)
+                atomic_fetch_add_explicit(&n_asb_late, told[k], memory_order_relaxed);
+                asp[cell].renamed_at[k] = 0, asp[cell].pend[k] = 0;
+            } else if (told[k]) {
                 asp[cell].told[k] = (uint8_t)(asp[cell].told[k] + told[k] > 4 ? 4 : asp[cell].told[k] + told[k]), asp[cell].told_at[k] = fno;
                 asp[cell].told_fr[k] = atomic_load(&asb_fr[cell][k]), asp[cell].told_was[k] = atomic_load(&asb_was[cell][k]), asp[cell].told_crc[k] = atomic_load(&asb_crc[cell][k]);
             }
@@ -1162,21 +1167,28 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             // given last (as_nplay), is a new play: the record's action is ended (main+0x2b93fc on each user holding the
             // slot at that record, as main+0x253998 ends an Act record before naming the same action again) and named at
             // 0, then moved to its frame, so its triggers come from its start as its owner's did. Counted.
+            // (only with no word of its owner's for this slot: a step back its owner told (ENM_ASBACK) is given as before,
+            // by the move below, the pass firing its triggers from the frame it falls to, so the play is not named twice;
+            // a word that comes after this is taken in by renamed_at, counted, and not given again. The lead's review of
+            // 59b81278d)
             uint8_t np = m->as_nplay[k];
-            if (guard && back && np != asp[cell].lastnplay[k] && u <= AS_FROM_START) {
+            int renamed = 0;
+            if (guard && back && !owners && np != asp[cell].lastnplay[k] && u <= AS_FROM_START) {
                 char want[8];
                 snprintf(want, sizeof want, "AS[%d]", k);
                 if (eu && xl_slot_rec(eu, want) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
                 if (su && xl_slot_rec(su, want) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, su + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
-                coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, 0, (uint64_t)(uint32_t)r);   // (moved to u by the move below)
+                coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, 0, (uint64_t)(uint32_t)r);
+                uint8_t yield = 0;   // (then moved to its frame while the record still holds the 0 named, as the from0 path)
+                if (u && xl_frame_ok(actor, xl, r, 0, &yield, "AS")) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
                 uint32_t q = atomic_fetch_add_explicit(&n_as_replay, 1, memory_order_relaxed);
                 if (q < 20 || !((q + 1) % 500)) {
                     char an[48];
                     rt_log("coop: en: fx: the copy %s %llx: its slot %d played %s again from its start (frame %u, the last given %d): its users' record ended and named again (%u so far)",
                            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nt, (unsigned)u, (int)asp[cell].lastu[k], q + 1);
                 }
-                asp[cell].pend[k] = 0, asp[cell].told[k] = 0;   // (the fall is this play's: no step back to hold or give)
-                back = 0, owners = 0;
+                asp[cell].renamed_at[k] = fno ? fno : 1;   // (a word for this fall within ASB_WIN is taken in: asb_take's use above)
+                back = 0, renamed = 1;
             }
             int wrap = ctx && ctx == asp[cell].lastctx[k] && clk >= asp[cell].lastclk[k];
             if (back && guard && !wrap && !owners) {   // (held at the last frame given until the clip passes it)
@@ -1204,7 +1216,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 continue;
             }
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
-            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
+            if (!renamed) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
         asp[cell].lastci[k] = ci, asp[cell].lastocur[k] = scur[k], asp[cell].lastplay[k] = splay[k], asp[cell].lastok[k] = sok[k], asp[cell].held[k] = 0;
         asp[cell].lastnplay[k] = m->as_nplay[k];   // (the plays up to this frame given: "A command played again unseen")
@@ -2466,10 +2478,10 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     memcpy(c->v, v, sizeof v);
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0x3fff) == 0)
-        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u; its owner's step backs (ENM_ASBACK) taken %u: the word before the copy's own %u, after it and given then %u, no step back of its own in %d frames %u, a held step back no word came for %u; "
+        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, played again unseen (named again) %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u; its owner's step backs (ENM_ASBACK) taken %u: the word before the copy's own %u, after it and given then %u, no step back of its own in %d frames %u, a held step back no word came for %u; "
                "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u, run unwatched as the records were being given %u, records moved during it (not written) %u; records held by the bridge's watch: skipped %u (on the watch's own thread %u); commands given that had left their slot while it waited %u, dropped as their name no longer read as kept %u; old commands' last frames given up to their owner's %u, already at their owner's %u, not moved (another controller or play, a rate not 1, a hold, no single clip, or past the cap) %u; "
                "commands played again after another held while the slot waited (both given) %u; its owner's step backs under a name the slot left (given before the new name) %u",
-               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held),
+               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_replay), atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held),
                atomic_load(&n_asb_used), atomic_load(&n_asb_first), atomic_load(&n_asb_late), ASB_WIN, atomic_load(&n_asb_unused), atomic_load(&n_asb_nowords),
                atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named), atomic_load(&n_asbr_busy), atomic_load(&n_asbr_moved), atomic_load(&n_as_brheld), atomic_load(&n_as_brself), atomic_load(&n_as_missed), atomic_load(&n_as_missgone), atomic_load(&n_as_tail), atomic_load(&n_as_tail_at), atomic_load(&n_as_tail_no),
                atomic_load(&n_as_again), atomic_load(&n_as_gone_back));

@@ -6053,7 +6053,12 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
-            if (i < 4 && fnv_str(cmd) == o->cmd) m->as_nplay[i]++;   // (a play that took: copy_as_make's "played again unseen")
+            // (a play that took on a change of command: copy_as_make's "played again unseen". Not the plays of the same
+            // command again above (again: a fall of its owner's clock, a hand-over's first state, a clip that stood):
+            // those restart this copy's clip where its owner's AI may not have played anew, a cross-fade, a hand-over or a
+            // parked clip, and their step back is its owner's word's to give (ENM_ASBACK), or none. The lead's review of
+            // 59b81278d)
+            if (i < 4 && !again && fnv_str(cmd) == o->cmd) m->as_nplay[i]++;
             if (fnv_str(cmd) != o->cmd) {
                 m->slot_try[i] = frame;
                 // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
