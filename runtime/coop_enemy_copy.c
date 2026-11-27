@@ -6070,7 +6070,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         m->was_cmd[i] = o->cmd, m->was_clk[i] = owc, m->was_sclk[i] = sc;
         if (again) {
             static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, owc, owas);
+            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f; shown %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, sc, swas, owc, owas);   // (its stated clocks, the fall test's; the shown ones, the hand-over's and the stood clip's)
         }
         if (again || fnv_str(cmd) != o->cmd || !cmd[0]) {
             // A command this actor did not take the last time is asked again 5 times a second at most. Only a play that
