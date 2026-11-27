@@ -683,9 +683,12 @@ int coop_life_v3(Cpu *c, uint64_t off) {
 static struct {
     uint64_t s[VETO_S], p[VETO_P], d[VETO_P], m[VETO_P], sbits[4], pbits[16], dbits[16], so[VETO_S], po[VETO_P], dn[VETO_P];
     uint64_t g[VETO_S], gbits[4], go[VETO_S];   // (g: the records of the actors kept out of reach, every pair of theirs refused: coop_disguise.c; go: the actor of each)
-    int ns, np, nd, nm, ng;
+    uint64_t l[VETO_S], lbits[4];   // (l: follow mode, this game's own Link's records: none of its pairs with a stand-in's record, s, collides)
+    int ns, np, nd, nm, ng, nl, nsl;
 } veto_buf[2];
 static _Atomic uint32_t veto_ghost;   // (pairs refused for a record of g)
+static _Atomic uint32_t veto_follow;  // (pairs of this Link and a stand-in refused, follow mode)
+uint32_t coop_life_veto_follow_count(void) { return atomic_load(&veto_follow); }
 static _Atomic int veto_cur = -1;
 static _Atomic uint32_t veto_count, veto_seen;   // pairs refused; pairs with a stand-in body at all
 static _Atomic uint32_t veto_copies;             // pairs of two driven copies refused
@@ -900,6 +903,17 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
     for (int i = 0; i < ns; i++) { unsigned h = veto_hash(veto_buf[w].s[i]) & 255; veto_buf[w].sbits[h >> 6] |= 1ull << (h & 63); }
     for (int i = 0; i < np; i++) { unsigned h = veto_hash(veto_buf[w].p[i]) & 1023; veto_buf[w].pbits[h >> 6] |= 1ull << (h & 63); }
     veto_buf[w].ns = ns && np ? ns : 0, veto_buf[w].np = np;
+    {   // Follow mode (coop_follow.c): the two Links are one place, and each game's stand-in of the other is held still
+        // (motion type 0) at the other's Link. Its body and this Link's then pushed each other apart: both games' Links
+        // were shoved 0.3 m off every put and stood 0.68 m apart, two capsules' width (build/follow-ready1: game A's
+        // Link, standing with no input, moved 0.3 m at each of B's puts onto it). So in follow mode no body of this
+        // Link collides with any of a stand-in's or its gear's.
+        uint64_t coop_follow_link(void), me = coop_follow_link();
+        int nl = me && ns ? actor_holders(c, me, veto_buf[w].l, 0, VETO_S, NULL, 0) : 0;
+        memset(veto_buf[w].lbits, 0, sizeof veto_buf[w].lbits);
+        for (int i = 0; i < nl; i++) { unsigned h = veto_hash(veto_buf[w].l[i]) & 255; veto_buf[w].lbits[h >> 6] |= 1ull << (h & 63); }
+        veto_buf[w].nl = nl, veto_buf[w].nsl = nl ? ns : 0;
+    }
     {   // (the actors kept out of reach: a disguised Yiga hidden here, coop_disguise.c; every contact pair of theirs refused)
         int coop_disguise_ghosts(uint64_t *out, int max);
         uint64_t ga[16];
@@ -909,7 +923,7 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
         for (int i = 0; i < ng; i++) { unsigned h = veto_hash(veto_buf[w].g[i]) & 255; veto_buf[w].gbits[h >> 6] |= 1ull << (h & 63); }
         veto_buf[w].ng = ng;
     }
-    atomic_store(&veto_cur, (ns && np) || veto_buf[w].nd || veto_buf[w].ng ? w : -1);
+    atomic_store(&veto_cur, (ns && np) || veto_buf[w].nd || veto_buf[w].ng || veto_buf[w].nl ? w : -1);
     static int64_t said;
     if (now - said > 10000000 && ns && np) {
         said = now;
@@ -951,6 +965,17 @@ int coop_life_veto(Cpu *c) {   // main+0x40a240's entry: 1 when the pair is refu
             atomic_fetch_add_explicit(&veto_copies, 1, memory_order_relaxed);
             // (two bodies of one actor are no pair to name)
             if (veto_buf[cur].dn[ia] != veto_buf[cur].dn[ib]) veto_note(1, veto_buf[cur].dn[ia], veto_buf[cur].dn[ib]);
+            c->x[0] = 0;
+            return 1;
+        }
+    }
+    if (veto_buf[cur].nl) {   // follow mode: this Link with a stand-in (above, in coop_life_veto_rebuild)
+        const uint64_t *lb = veto_buf[cur].lbits, *sb = veto_buf[cur].sbits;
+        unsigned la = veto_hash(ha) & 255, lq = veto_hash(hb) & 255;
+        int a_l = (lb[la >> 6] >> (la & 63)) & 1, b_l = (lb[lq >> 6] >> (lq & 63)) & 1;
+        if ((a_l && ((sb[lq >> 6] >> (lq & 63)) & 1) && veto_at(veto_buf[cur].l, veto_buf[cur].nl, ha) >= 0 && veto_at(veto_buf[cur].s, veto_buf[cur].nsl, hb) >= 0) ||
+            (b_l && ((sb[la >> 6] >> (la & 63)) & 1) && veto_at(veto_buf[cur].l, veto_buf[cur].nl, hb) >= 0 && veto_at(veto_buf[cur].s, veto_buf[cur].nsl, ha) >= 0)) {
+            atomic_fetch_add_explicit(&veto_follow, 1, memory_order_relaxed);
             c->x[0] = 0;
             return 1;
         }

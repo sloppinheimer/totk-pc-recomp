@@ -115,6 +115,10 @@ float coop_follow_orbit_yaw(void) {
 // (no lock: my_pos is written by coop_follow_tick and read by standin_eaten_hide, both in coop_players_tick, one thread)
 static float my_pos[3];
 static int my_pos_ok;
+// This game's Link in follow mode (0 otherwise): coop_life.c coop_life_veto keeps its bodies and the stand-ins' from
+// colliding (the two Links stand as one; a stand-in held still there shoved this Link off every put)
+static _Atomic uint64_t own_link;
+uint64_t coop_follow_link(void) { return atomic_load(&own_link); }
 int coop_follow_hides(int net_id, uint64_t standin) {
     (void)net_id;
     if (follow_role() == ROLE_OFF || !my_pos_ok || !standin) return 0;
@@ -125,6 +129,7 @@ int coop_follow_hides(int net_id, uint64_t standin) {
 }
 
 // ---- the record (TOTK_COOP_DEBUG=1): logs/follow.jsonl
+uint32_t coop_life_veto_follow_count(void);   // (coop_life.c: contacts of this Link with a stand-in refused, follow mode)
 static uint32_t n_puts, n_far;
 static void record(uint64_t me, int on) {
     static FILE *f;
@@ -147,9 +152,9 @@ static void record(uint64_t me, int on) {
     float cy = cam_ok ? yaw_of(fwd) : -1000, fy = yaw_of(face);
     float pitch = cam_ok ? asinf(fwd[1] < -1 ? -1 : fwd[1] > 1 ? 1 : fwd[1]) * 180.0f / PI_F : 0;
     fprintf(f, "{\"t\":%llu,\"w\":%lld,\"role\":\"%s\",\"on\":%d,\"pos\":[%.3f,%.3f,%.3f],\"face\":%.2f,\"cam\":%.2f,"
-               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f}\n",
+               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f,\"veto\":%u}\n",
             (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : role == ROLE_FOLLOW ? "follow" : "off", on,
-            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned);
+            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned, coop_life_veto_follow_count());
     fflush(f);
 }
 
@@ -241,6 +246,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         return;
     }
     memcpy(my_pos, st->pos, 12), my_pos_ok = finite3(st->pos);
+    atomic_store(&own_link, me);
     int on = 0;
     if (role == ROLE_FOLLOW) {
         static int lead_id;
@@ -361,7 +367,8 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         if (now - report_ns > 5000000000ull) {   // (every 5 s while anything happened)
             if (report_ns && (r_puts || r_far || worst > 0))
                 rt_log("coop: follow: the last 5 s: %u corrections (%u backed off: it did not stay) and %u long ones of this Link, the largest gap before one %.2f m; "
-                       "the camera's largest yaw error %.1f degrees, turned %.1f degrees in all", r_puts, r_blocked, r_far, worst, cam_err_worst, cam_fixed_sum);
+                       "the camera's largest yaw error %.1f degrees, turned %.1f degrees in all; %u contacts of this Link with a stand-in refused so far",
+                       r_puts, r_blocked, r_far, worst, cam_err_worst, cam_fixed_sum, coop_life_veto_follow_count());
             report_ns = now, r_puts = r_far = r_blocked = 0, worst = cam_err_worst = 0;
             plat_mutex_lock(&cam_lk);
             cam_fixed_sum = 0;

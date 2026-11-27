@@ -53,6 +53,12 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - A small put is checked a tick later: B's Link must be within 0.2 m of it plus what its own speed at the put carried
   it since (a sprint or a glide is not a miss; a Link held by a body only B has has no speed of its own). Three misses
   in a row hold the puts off 0.25 s, doubling to 2 s. A wait drops the check and the count.
+- In follow mode no body of a game's own Link collides with a stand-in's or its gear's (`coop_life.c`
+  `coop_life_veto`, the pair predicate the stand-ins are kept off builds by). Each game's stand-in of the other is held
+  still at the other's Link, which is this Link's place: the two shoved each other apart, 0.3 m at every put, and the
+  Links stood 0.68 m apart, two capsules' width (follow-ready1: game A's Link, standing with no input, moved at each of
+  B's puts onto it; the small puts' check called them misses, rightly, and backed off). The 20 ms puts before the
+  check hid it (follow-on4).
 - Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
   `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
