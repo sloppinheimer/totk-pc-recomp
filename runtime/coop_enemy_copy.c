@@ -5878,6 +5878,40 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
+        // A command of a frame (the lead's item, 2026-11-27): the Stalnox's owner went from one command to the next
+        // through 6203d5e4 for a single frame, and its copy's slot 0 ran the old command straight into the new one, in 8
+        // of owner A's 20 such frames in build/giantbone-replay3 and 2 of 22 in giantbone-asb2 (scratchpad mid_cmd.py).
+        // Two ways lose it: the copy's read of its owner's states is latest-only, a state a pass finds overwritten by the
+        // next never kept (replay3's copy took 53 of the 61 states a second its owner sent, a state lost in every one
+        // of its 232 seconds), and pass 2 shows the newest state at or before T, one of two states between two of T's
+        // steps never shown (asb2's two misses came in seconds with no state lost). So the owner carries a command that
+        // lasted EN_PCMD_FR frames or fewer in its states for EN_PCMD_KEEP frames after it ended (EnState pcmd0, with
+        // its slot-0 changes counted, cseq0), and a copy whose slot 0 last took the change before it plays it for this
+        // frame first, the new command at the next: as its owner did, a frame later. Keyed on the changes this slot took,
+        // not on the state picked, so a carry seen again is never played twice. Not under hold, in a hand-over's window,
+        // at a take-over's start or at a Quadruped event's frame, nor at the first frame of a copy period (its count is
+        // taken then), nor past three changes (another owner's count, after a hand-over). Counted. TOTK_COOP_EN_TEST_SKIP=1: not played.
+        static __thread EnSlot inj;
+        if (i == 0) {
+            static _Atomic uint32_t n_c0_carry, n_c0_play;
+            uint16_t cs = m->show_cseq0;
+            if (frame - m->c0_frame > 1) m->c0_ok = 0;   // (a copy period's first call, or one after a stand: its count taken only)
+            m->c0_frame = frame;
+            if (m->c0_ok && (int16_t)(cs - m->c0_seen) > 1 && m->show_pcmd0 && m->show_pfr0) atomic_fetch_add_explicit(&n_c0_carry, 1, memory_order_relaxed);
+            char now_cmd[40];
+            anim_cmd(s, now_cmd, sizeof now_cmd);
+            if (m->c0_ok && (int16_t)(cs - m->c0_seen) > 1 && (int16_t)(cs - m->c0_seen) <= 3 && m->show_pcmd0 && m->show_pfr0 && o->cmd && m->show_pcmd0 != o->cmd
+                && fnv_str(now_cmd) != m->show_pcmd0 && name_of(m->show_pcmd0) && !hold && !m->give_on && !m->take_slots && m->qev_frame != frame && !en_test_skip('1')) {
+                inj = *o, inj.cmd = m->show_pcmd0;
+                for (int j = 0; j < EN_CTRL_N; j++) inj.c[j].clock = 0;
+                o = &inj;
+                uint32_t q = atomic_fetch_add_explicit(&n_c0_play, 1, memory_order_relaxed) + 1;
+                if (q <= 40 || !(q % 200))
+                    rt_log("coop: en: clip: the copy %llx's slot 0: its owner's %s of %u frame(s), never taken here (its change %u, this slot's last %u), played for a frame before %s (%u played, %u carries seen)",
+                           (unsigned long long)actor, name_of(m->show_pcmd0), m->show_pfr0, (unsigned)(uint16_t)(cs - 1), (unsigned)m->c0_seen, name_of(want[0].cmd) ? name_of(want[0].cmd) : "?", q, atomic_load(&n_c0_carry));
+            }
+            m->c0_seen = cs, m->c0_ok = 1;
+        }
         if (i == 0) {
             // An owner's empty slot 0 (the checks builder's overrun list, build/night-moves; move-tour-findings.md "A copy's
             // clip past its owner's empty slot 0"): an enemy owner's own slot 0 can hold no command for 2 to 3 s between
@@ -8038,6 +8072,18 @@ void en_copy_phase0(Cpu *c) {
             uint32_t cmds[EN_SLOT_N];
             for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd;
             slots_read(e->actor, s, 1);
+            {   // A command of a frame, the owner's part (see slots_apply): slot 0's changes counted, and a command that
+                // lasted EN_PCMD_FR frames or fewer carried in the states of the EN_PCMD_KEEP frames after it. Not for an
+                // animal: one is stated as rarely as 5 times a second (coop_animal.c), so its carry would be 200 ms old.
+                uint32_t now0 = s->nslot ? s->sl[0].cmd : 0;
+                if (en_kind_animal(e->kind)) s->pcmd0 = 0, s->pfr0 = 0;
+                else if (now0 != cmds[0]) {
+                    uint32_t lasted = frame - e->c0_at;
+                    s->pfr0 = (uint8_t)(cmds[0] && e->c0_at && lasted && lasted <= EN_PCMD_FR ? lasted : 0);
+                    s->pcmd0 = s->pfr0 ? cmds[0] : 0;
+                    s->cseq0++, e->c0_at = frame ? frame : 1;
+                } else if (s->pfr0 && frame - e->c0_at > EN_PCMD_KEEP) s->pcmd0 = 0, s->pfr0 = 0;
+            }
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
@@ -8510,6 +8556,7 @@ void en_copy_phase0(Cpu *c) {
         int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
         m->show_nslot = sl->nslot, m->show_sns = sl->s.ns, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
+        m->show_pcmd0 = sl->pcmd0, m->show_cseq0 = sl->cseq0, m->show_pfr0 = sl->pfr0;   // (its slot-0 carry: slots_apply, "A command of a frame")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];
             m->show_fd = f > 1 ? 1 : f;
