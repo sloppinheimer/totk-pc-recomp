@@ -101,6 +101,7 @@ typedef struct {
     _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
+    float was_sclk[EN_SLOT_N];   // (a copy) and its owner's stated clock then (show_ndc, before pass 2's run on): the fall test's, coop_enemy_copy.c slots_apply
     // (a copy; coop_enemy_copy.c slots_apply, "An owner's empty slot 0") the owner's stamp of the shown state the slot-0
     // test last took, how many shown states running have stated slot 0 empty, the frame it last ran, the frame a stop
     // last did not take, and the command hash a taken stop stopped (not asked again while it reads so)
