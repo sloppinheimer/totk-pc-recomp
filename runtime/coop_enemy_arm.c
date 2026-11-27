@@ -33,6 +33,59 @@
 void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 #define FN_ARM 0x1bf20cc
+// (en_arm_hook's refusal of a copy part's own flight arm: per cell, its refusal run and the frame an owner's arm was
+// last made on it, en_arm_precalc)
+#define PART_RUN_GAP 10
+#define PART_RUN_LEAD 30
+// (per cell, under part_lk, tagged with the actor and generation that made it: a cell given to another actor starts
+// clean, its old flight judged first. last 0: no flight open. made: the frame an owner's arm was last made on that
+// actor here, made_gen its generation. closed: the last frame the previous flight on the cell took, its last refusal
+// or the owner's arm it took if later: only an arm made after it counts for the next flight, so one owner's arm stands
+// for one flight (the lead's review of c26b7b66a: a Rib armed to frame 100 and thrown again from 115 with no owner's
+// arm read "armed", 100 + PART_RUN_LEAD being past 115). got_made: the owner's arm the open flight took)
+static struct { uint64_t actor, made_actor; uint32_t gen, first, last, made, made_gen, closed, got_made; uint8_t got, said_act; } part_run[4096];
+static PlatMutex part_lk = PLAT_MUTEX_INIT;
+static _Atomic uint32_t n_part_own, n_part_runs, n_part_silent, n_part_open, n_part_in_act;
+static void part_close_nl(int c4, const char *why) {   // (judge its open flight: under part_lk)
+    if (!part_run[c4].last) return;
+    uint32_t r = atomic_fetch_add(&n_part_runs, 1) + 1, s = atomic_load(&n_part_silent);
+    if (!part_run[c4].got) s = atomic_fetch_add(&n_part_silent, 1) + 1;
+    atomic_fetch_sub(&n_part_open, 1);
+    if (r <= 40 || !(r % 100) || !part_run[c4].got) {
+        char took[64] = "";
+        if (part_run[c4].got)   // (the owner's arm it took, and that arm's frame against the flight's first refusal: negative, before it)
+            snprintf(took, sizeof took, ", its owner's arm at frame %u (%+d frames from its first)", part_run[c4].got_made, (int)(part_run[c4].got_made - part_run[c4].first));
+        rt_log("coop: en: arm: the copy part %llx's flight ended (%s) after %u frames (from frame %u), %s%s (flights ended %u, of them %u with no owner's arm made on the copy; %u open)", (unsigned long long)part_run[c4].actor, why,
+               part_run[c4].last - part_run[c4].first + 1, part_run[c4].first, part_run[c4].got ? "armed by its owner's" : "SILENT: no owner's arm made on it", took, r, s, atomic_load(&n_part_open));
+    }
+    part_run[c4].closed = part_run[c4].got && part_run[c4].got_made > part_run[c4].last ? part_run[c4].got_made : part_run[c4].last;
+    part_run[c4].last = 0, part_run[c4].got = 0, part_run[c4].got_made = 0;
+}
+// (coop_enemy.c, a cell given to an actor; coop_enemy_copy.c, a copy that thinks again: its open flight judged and the
+// cell's stamps let go)
+void en_arm_cell_reset(int cell) {
+    int c4 = cell & 4095;
+    plat_mutex_lock(&part_lk);
+    part_close_nl(c4, "its cell let go");
+    part_run[c4].actor = part_run[c4].made_actor = 0, part_run[c4].gen = 0, part_run[c4].made = 0, part_run[c4].made_gen = 0, part_run[c4].closed = 0, part_run[c4].said_act = 0;
+    plat_mutex_unlock(&part_lk);
+}
+// (once a frame, from en_arm_precalc: flights with no refusal in PART_RUN_GAP frames judged; and any open at the
+// session's end, coop_enemy_arm_flush)
+static void part_sweep(uint32_t fr, int all) {
+    if (!atomic_load(&n_part_open)) return;
+    plat_mutex_lock(&part_lk);
+    for (int c4 = 0; c4 < 4096; c4++)
+        if (part_run[c4].last && (all || fr - part_run[c4].last > PART_RUN_GAP)) part_close_nl(c4, all ? "the session's end" : "no refusal since");
+    plat_mutex_unlock(&part_lk);
+}
+void coop_enemy_arm_flush(void) { part_sweep(0, 1); }
+// (en_arm_precalc: an owner's arm made on this copy now)
+static void part_made(int c4, uint64_t actor, uint32_t gen, uint32_t fr) {
+    plat_mutex_lock(&part_lk);
+    part_run[c4].made = fr, part_run[c4].made_actor = actor, part_run[c4].made_gen = gen;
+    plat_mutex_unlock(&part_lk);
+}
 #define ARM_SZ 0x24
 #define ARM_FRAMES 4   // a request not told again in this many frames is no longer made (the owner's node stopped)
 #define ARMQ 48
@@ -79,6 +132,63 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     if (!arm_on()) return 0;
     uint64_t ac = c->x[0], actor = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    // A thrown part's own flight state arms it: the state update main+0x1d2e0e8 (a vtable entry of seven classes)
+    // calls main+0x1d1e498 each frame while its part's attack-in-flight flag holds, and that ends in this call, which
+    // returns to main+0x1d2e170, where x0 is not read [read: Ghidra]. The state ends at its landing check
+    // (main+0x194f69c, main+0x194fcec). A copy's part, its body following its owner's place, runs the same state, and
+    // its landing check ends it late: in build/night-moves Giant_Bone, the Stalnox's Ribs a8a1a775 and f8cde686, run
+    // by A, flew the same path in both games and landed together, but A's stayed armed 0.90 s and B's copies 2.17 s,
+    // from the same start (156052.94 and 156052.99), so 55 to 58 % of each copy's armed frames had no owner's arming.
+    // The owner's call from here is told to the copy, as any call not from a clip is (below), so the copy's own is
+    // refused, and the copy's part is armed from its owner's flight alone. Counted.
+    // The parts seen arming from here: a Stalnox's Rib, Chin and Arm_L and a Talus's four arms (the saved night-moves
+    // and beh-night logs' "own node arms" lines, sampled). Each is in the enemy table where its owner runs it (its arm
+    // call there goes out as its owner's, below: night-moves Giant_Bone A's "(run here) at its node's arm call" lines
+    // for the Rib and Chin, and B's "the copy ... arms the attack its owner states" for a Rib). Not refused where the
+    // copy takes no owner's arm (en_arm_precalc's queue 0 or -1: the copy runs its owner's action this frame, or its
+    // family's actions replace the queue): its own arm is all it would have there (the lead's review of 515124f88).
+    // Counted too, per flight (a run of refusals with no gap over PART_RUN_GAP frames): one in which no owner's arm was
+    // made on the copy, from PART_RUN_LEAD frames before its first refusal, is "silent", so a run tells a copy armed
+    // by its owner from one never armed.
+    if (m && lr == 0x1d2e170 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->act_run) {
+        int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
+        if (!en_act_replaces(actor, 'a')) {
+            int c4 = (int)(m - en_map) & 4095;
+            uint32_t fr = coop_sess_frame_no(), gen = atomic_load_explicit(&m->gen, memory_order_relaxed), k = atomic_fetch_add(&n_part_own, 1) + 1;
+            plat_mutex_lock(&part_lk);
+            if (part_run[c4].actor != actor || part_run[c4].gen != gen) {   // (another actor on the cell: its flight judged, its stamps not this one's)
+                part_close_nl(c4, "another actor on its cell");
+                if (part_run[c4].made_actor != actor || part_run[c4].made_gen != gen) part_run[c4].made = 0;
+                part_run[c4].actor = actor, part_run[c4].gen = gen, part_run[c4].closed = 0, part_run[c4].said_act = 0;
+            }
+            if (part_run[c4].last && fr - part_run[c4].last > PART_RUN_GAP) part_close_nl(c4, "a new flight");
+            if (!part_run[c4].last) part_run[c4].first = fr, part_run[c4].got = 0, atomic_fetch_add(&n_part_open, 1);
+            part_run[c4].last = fr;
+            // (an owner's arm made on this actor from PART_RUN_LEAD frames before the flight's first refusal, and after
+            // the previous flight on the cell closed: one arm stands for one flight)
+            if (!part_run[c4].got && part_run[c4].made && part_run[c4].made_actor == actor && part_run[c4].made_gen == gen &&
+                part_run[c4].made > part_run[c4].closed && part_run[c4].made + PART_RUN_LEAD >= part_run[c4].first)
+                part_run[c4].got = 1, part_run[c4].got_made = part_run[c4].made;
+            // (a refusal under en_act_precalc's node ticks, where act_run is not yet this frame's: en_copy_precalc clears
+            // it first. No path to this arm from those ticks was found (the lead's review of c26b7b66a); logged once per
+            // cell, so a record with none settles it)
+            extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
+            int in_act = tl_act_actor == actor && !part_run[c4].said_act;
+            if (in_act) part_run[c4].said_act = 1;
+            plat_mutex_unlock(&part_lk);
+            if (in_act) {
+                char nm[48];
+                rt_log("coop: en: arm: the copy %s %llx: its own flight arm refused under its owner's action's node ticks (en_act_precalc), act_run not yet set this frame (%u cells so far)", coop_actor_name(actor, nm, sizeof nm),
+                       (unsigned long long)actor, atomic_fetch_add(&n_part_in_act, 1) + 1);
+            }
+            if (k <= 5 || !(k % 300)) {
+                char nm[48];
+                rt_log("coop: en: arm: the copy %s %llx: its own flight state's arm refused, its owner's told one stands (%u so far; flights ended %u, of them %u with no owner's arm made on the copy; %u open)", coop_actor_name(actor, nm, sizeof nm),
+                       (unsigned long long)actor, k, atomic_load(&n_part_runs), atomic_load(&n_part_silent), atomic_load(&n_part_open));
+            }
+            return 1;
+        }
+    }
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {   // (a copy arming by a node of its own: the action layer's, B.38)
         static _Atomic int said;
         uint32_t type = 0;
@@ -267,6 +377,11 @@ int en_arm_msg(const CoopCtrMsg *m) {
 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     static __thread _Alignas(16) uint8_t p[ARM_SZ + 12];
     if (!arm_on()) return;
+    {   // (once a frame: the copy parts' flights with no refusal in PART_RUN_GAP frames judged, en_arm_hook)
+        static _Atomic uint32_t swept;
+        uint32_t fr = coop_sess_frame_no(), was = atomic_load(&swept);
+        if (was != fr && atomic_compare_exchange_strong(&swept, &was, fr)) part_sweep(fr, 0);
+    }
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
     if (!ac) return;
     if ((m->show_arm[1] & 0x80) && !(m->act_run && en_test_skip('l'))) {
@@ -303,6 +418,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
                 }
                 memcpy(p, arms_copy[c4].p[k], ARM_SZ);
                 coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);
+                part_made(c4, actor, atomic_load_explicit(&m->gen, memory_order_relaxed), frame);   // (en_arm_hook's silent-flight count)
                 if (atomic_fetch_add(&n_arms_made, 1) % 600 == 0) {
                     uint32_t type = 0;
                     memcpy(&type, p + 4, 4);
@@ -324,6 +440,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
         if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }
         memcpy(p, armq[k].p, ARM_SZ);
         coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);
+        part_made((cell - 1) & 4095, actor, atomic_load_explicit(&m->gen, memory_order_relaxed), frame);   // (en_arm_hook's silent-flight count)
         if (atomic_fetch_add(&n_made, 1) % 600 == 0) {
             uint32_t type = 0;
             memcpy(&type, p + 4, 4);
@@ -366,7 +483,7 @@ typedef struct { Enid id; uint32_t hash; uint8_t which, pad[3]; } MSweep;
 #define SW_GRACE_NS 500000000ull   // (a set on in a copy and not on in its owner's for this long is ended here)
 static struct { _Atomic int cell; uint32_t hash, seq; uint8_t which; } swq[SWQ];   // cell + 1; 0 free, -1 being filled
 static _Atomic uint32_t sw_seq;
-static struct { uint64_t actor; uint32_t hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
+static struct { uint64_t actor; uint32_t gen, hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
 static _Atomic int n_sw_told, n_sw_made, n_sw_drop, n_sw_forced, n_sw_unknown;
 static __thread int tl_sw_ours;
 static int sweep_on(void) {
@@ -448,7 +565,8 @@ static void sw_force_end(Cpu *c, uint64_t actor, uint64_t comp, int cell, int k,
 // is no longer a copy here, after SW_HOLD_NS while it is
 void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) & 4095;
-    if (sw_open[cell].actor != actor) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor; return; }
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
+    if (sw_open[cell].actor != actor || sw_open[cell].gen != agen) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor, sw_open[cell].gen = agen; return; }
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), now = plat_now_ns();
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
     for (int k = 0; comp && k < 4; k++) {

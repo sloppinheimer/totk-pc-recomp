@@ -106,7 +106,11 @@ $families = @(
     # (build\survey-depths2\Mogurudo_Baby\B))
     @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4454.1,-348.3,-2299.5'; b = '4460.7,-348.9,-2297.4'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1; moved = '2026-11-26 from 4440.6,-347.8,-2276.6 and 4446.0,-347.5,-2282.7'}
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3176.5,-677.2,-3527.7'; b = '-3171.8,-677.0,-3531.4'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'; moved = '2026-11-26 from -3178.3,-675.1,-3507.1 and -3175.8,-675.1,-3507.1'}
-    @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1093.0,-377.9,-60.4'; b = '-1087.6,-378.4,-64.1'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'; moved = '2026-11-26 from -1092.7,-379.1,-56.5 and -1090.2,-379.1,-56.5'}
+    # (moved 2026-11-27: the Stalnox stands at -1089.5 -379.7 -54.0 in the records (night-moves Giant_Bone, 283 samples
+    # within 0.5 m), 7.5 m from the A put and 10.4 m from the B put before, so the pre-check's clear rule refused build/
+    # rib-arm1. Both puts on recorded floors on its -z side, 18 and 14 m from it: A moves-ribs1's B stand 4 s still, B its
+    # stand 6 s still)
+    @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 14 to 18 m on its -z side, B 3.9 m beside A'; a = '-1085.5,-378.0,-72.0'; b = '-1086.6,-378.0,-68.3'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'; moved = '2026-11-27 from -1093.0,-377.9,-60.4 and -1087.6,-378.4,-64.1; 2026-11-26 from -1092.7,-379.1,-56.5 and -1090.2,-379.1,-56.5'}
     @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-336.4,3508.1'; b = '-2416.8,-336.4,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
     # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
     # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool

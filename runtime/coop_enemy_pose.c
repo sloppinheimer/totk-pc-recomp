@@ -2813,14 +2813,15 @@ static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4
 // (only for the Talus kinds, the bodies the reading covered (Enemy_Golem: their fort and arm units are WarpMode 0,
 // R76, and the fort's deck is the one read): not a behaviour change for enemies it was not read for, nor a cost per
 // frame for them; the kind read once per cell and actor. The lead's review of 77816a86)
-static struct { uint64_t actor; int8_t kind; } bb_cell[4096];   // (kind: 1 a Talus, 2 a fort Talus, -1 neither)
+static struct { uint64_t actor; uint32_t gen; int8_t kind; } bb_cell[4096];   // (kind: 1 a Talus, 2 a fort Talus, -1 neither)
 static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     if (!bone_body_on() || m->show_rag) return;
     int cell = (int)(m - en_map) & 4095;
-    if (bb_cell[cell].actor != actor) {
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
+    if (bb_cell[cell].actor != actor || bb_cell[cell].gen != agen) {
         char kn[48];
         const char *s = coop_actor_name(actor, kn, sizeof kn);
-        bb_cell[cell].actor = actor, bb_cell[cell].kind = !strncmp(s, "Enemy_Golem_Fort", 16) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
+        bb_cell[cell].actor = actor, bb_cell[cell].gen = agen, bb_cell[cell].kind = !strncmp(s, "Enemy_Golem_Fort", 16) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
     }
     if (bb_cell[cell].kind < 0) return;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);

@@ -489,6 +489,8 @@ static EnCell *map_touch(uint64_t actor) {
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
+        m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
+        { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (nor its parts' flight counts: coop_enemy_arm.c)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;
@@ -2707,6 +2709,7 @@ void coop_enemy_net(void) {
     int session = any && !bad, loading = coop_sess_loading();
     static int was_session, was_loading;
     if (!session) {
+        if (was_session) { void coop_enemy_arm_flush(void); coop_enemy_arm_flush(); }   // (its copy parts' open flights judged: coop_enemy_arm.c)
         if (was_session) deactivate(0), rt_log("coop: en: no session: every enemy is this game's own, the table is empty");
         was_session = 0, session_ns = 0;
         atomic_store(&en_active, 0);
