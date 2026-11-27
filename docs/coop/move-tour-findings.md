@@ -384,7 +384,11 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
 - **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
   the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
   night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18
-  from 175592 to 175605.5); the copy followed the commands but made 4. Why it misses those is not read.
+  from 175592 to 175605.5); the copy followed the commands but made 4. The cause [read: the emits and coop_enemy_fx.c]: each cycle's Run is the
+  naming of Act Turn (from main+0x2890c0, where the attack loop's own keys come from the trigger pass on both games),
+  and the AI holds Turn for 1 to 2 frames; ENM_ACTXL is latest-only and the copy looks every 6 frames, so the next
+  action's word had overwritten Turn's in about 4 looks of 6. The word now carries the action before the current one,
+  and a copy that has not named it gives it first (MActXl's pserial, pframe, paction; a new key). Built, not run.
 - **A copy's clip past its owner's empty slot 0** (checks builder's overrun list, build/night-moves): in all five
   records the owner's own slot 0 went to no command (00000000) for 2.0 s (Lizalfos_PopUp 3.0 s) and the copy left the
   old clip 0.09 s after its owner's next command: Bokoblin_Bone cc19f413 (B none 150850.40 to 150852.40, A's copy on
