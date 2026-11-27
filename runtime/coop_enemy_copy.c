@@ -2363,42 +2363,66 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     }
 }
 
-// ---- A Keese swarm's first fallen bodies (the lead, 2026-11-22; PLAN.md "A swarm's member deaths") ---------------------
-// A Keese swarm makes ten Keese_Cadaver children in its holder slot Keese_Cadaver with itself, asleep, in every game, keyed
-// alike by their relation. Its kill nodes wake them as its first fallen bodies: the holder's wake main+0x1b11a5c(holder,
+// ---- A holder child its owner's AI woke: a Keese swarm's first fallen bodies, a Wizzrobe's summons ----------------------
+// (the lead, 2026-11-22, PLAN.md "A swarm's member deaths"; 2026-11-26, a Wizzrobe's summons in one game only)
+// An enemy's ActorHolder makes its children asleep, in every game, keyed alike by their relation: a Keese swarm's ten
+// Keese_Cadaver bodies with itself, a Wizzrobe's Keese and Chuchu at its holder create (OneShotActorHolderTryRequest-
+// CreateActor, facts/enemies.md "The ActorHolder component"), each game's own [seen: build/night-moves/Wizzrobe, the
+// Keese made in state 3 in both games, "mk" rows, rel key 15810009 in both]. The owner's nodes wake them, a swarm's kill
+// nodes its bodies as its first fallen, a Wizzrobe's summon its Keese or Chuchu: the holder's wake main+0x1b11a5c(holder,
 // &slot name, &block) wakes the slot's first sleeping child in index order (main+0x1b1171c tries each entry's +0x10)
-// [read: Ghidra]. A copy's nodes do not run, so its own children slept while its owner's fell ("missing: in A only",
-// build/survey-flock2). So, as a Stal head (stal_head_follow), a copy swarm wakes its own child of a key whose owner's
-// child runs in another game (a live entry of that key), by the same call, at the swarm's place; the copy's child is then
-// bound as the copy of its owner's by its key, and placed by its owner's state. The wake takes the first sleeping child:
-// the owner's woke in the same order, so it is the same index while both games' slots agree; the line says which woke.
-// Later bodies, made new into the slot while the first still lie, carry a key of their own and come by the spawn sync
-// (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
-static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+// [read: Ghidra]. A copy's nodes do not run, so its own children slept while its owner's fell or flew ("missing: in A
+// only", build/survey-flock2; a summoned Keese in A only 72 s, its copy in B in state 3 all that time, and a Chuchu in B
+// only 23 s, build/night-moves/Wizzrobe and beh-night-wizzrobe-summon). So, as a Stal head (stal_head_follow), a copy
+// wakes its own child of a key whose owner's child runs live in another game (a live entry of that key, not a dying
+// one), by the same wake, at its owner's child's place; the copy's child is then bound as the copy of its owner's by
+// its key, and placed by its owner's state, and put back to sleep as its owner's sleeps (part_sleep_follow). Any holder slot but a Stal's
+// BoneHead and a Stalnox's Eye, which stal_head_follow wakes by its body's material, and "WeakPoint", a Talus's or a
+// Molduga's weak point, which is no holder slot. So today a Wizzrobe's Keese and Chuchu, and a Keese swarm's
+// Keese_AllDays members besides its bodies [seen: the "en: rel:" lines of the saved runs; an Evermean's Real is its
+// Dummy's, which the enemy sync does not run]. Only a Keese's or a Chuchu's kind (Enemy_Keese*, Enemy_Chuchu*), the
+// kinds a summoner or a swarm holds, so no other part a holder may hold is woken by this (the lead's review). The wake is
+// asked of that child's own entry, its vtable +0x18 (entry, block, parent), the call the holder's wake makes on the slot's
+// first sleeping entry (main+0x1b11a5c) [read: Ghidra]: the holder's wake itself took index 0 whatever the owner's woke,
+// a false summon where a slot holds several (the lead's review). And only while its owner's latest state says its child
+// is awake, read off the entry (coop_enemy.c coop_enemy_rt_awake_elsewhere): a child asleep here has no cell to carry
+// that state until it wakes; that state no more than 0.5 s old, and an entry its owner has not stated yet waited for
+// 2 s on the entry itself and then woken (coop_enemy_rt_awake_elsewhere). Later children, made new into a slot while the first still live, carry a key of their
+// own and come by the spawn sync (coop_enemy_rel.c rel_put). TOTK_COOP_EN_STAL_HEAD=0 leaves this out too.
+static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
-    if (!on || strncmp(name, "Enemy_Keese_Swarm", 17)) return;
+    if (!on) return;
     static uint32_t tried[4096];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 30) return;
-    int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max);   // coop_enemy_rel.c
-    int coop_enemy_rt_shown_elsewhere(uint32_t key);   // coop_enemy.c
+    int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, char (*kn)[32], int max);   // coop_enemy_rel.c
+    int coop_enemy_rt_awake_elsewhere(uint32_t key);   // coop_enemy.c
+    uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child);   // coop_enemy_rel.c
     uint64_t ch[16];
     uint32_t keys[16], ix[16];
-    int n = coop_enemy_rel_holder_children(body, "Keese_Cadaver", ch, keys, ix, 16);
+    char kn[16][32];
+    int n = coop_enemy_rel_holder_children(body, NULL, ch, keys, ix, kn, 16);
     for (int i = 0; i < n; i++) {
         int32_t st = 0;
-        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3) || coop_enemy_rt_shown_elsewhere(keys[i]) != 1) continue;
-        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        // (stal_head_follow's; and a Talus's or Molduga's weak point, keyed under "WeakPoint" from its WeakPointUser, no holder slot)
+        if (!strcmp(kn[i], "BoneHead") || !strcmp(kn[i], "Eye") || !strcmp(kn[i], "WeakPoint")) continue;
+        char cn[48];
+        coop_actor_name(ch[i], cn, sizeof cn);
+        if (strncmp(cn, "Enemy_Keese", 11) && strncmp(cn, "Enemy_Chuchu", 12)) continue;   // (a summon's or a swarm's kind only: above)
+        // (its owner's child live and stated awake: one stated asleep would be put back to sleep here by part_sleep_follow,
+        // a wake and a sleep each second)
+        if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3)) continue;
+        if (coop_enemy_rt_awake_elsewhere(keys[i]) != 1) continue;
+        uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
+        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
-        if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        if (!wk || !hp || !coop_rd(body + COOP_ACTOR_POS, p, 12)) continue;
         // (woken where its owner's body is stated, not at the swarm: the game's own wake puts it where the block says, and
         // at the copy swarm's place two of three bodies lay 9 and 13 m from their owners', build/survey-swarm5)
         int coop_enemy_rt_place(uint32_t key, float out[3]);   // coop_enemy.c
         int at_owner = coop_enemy_rt_place(keys[i], p);
-        static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
-        kp = "Keese_Cadaver";
         memset(blk, 0, sizeof blk);
         memcpy(blk, p, 12);
         float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -2407,15 +2431,15 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
         *t = fr;
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
+        uint64_t r = coop_guest_call(c, wk, ent, (uint64_t)(uintptr_t)blk, hp, 0) & 1;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         int32_t st2 = 0;
         coop_rd(ch[i] + COOP_ACTOR_STATE, &st2, 4);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40)
-            rt_log("coop: en: swarm: the copy %s %llx's body %08x (index %u) falls in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
-                   name, (unsigned long long)body, keys[i], ix[i], at_owner ? "at its owner's place" : "at the swarm (its owner's place not known)", p[0], p[1], p[2],
-                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep (another index woke)" : "awake", (int)st2);
+            rt_log("coop: en: holder wake: the copy %s %llx's child %08x (slot %s, index %u) runs in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
+                   name, (unsigned long long)body, keys[i], kn[i], ix[i], at_owner ? "at its owner's place" : "at its parent (its owner's place not known)", p[0], p[1], p[2],
+                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep" : "awake", (int)st2);
         return;   // (one a pass: the next in 30 frames)
     }
 }
@@ -2748,6 +2772,14 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+    // (the Zonai constructs' fan laser: their ELink and SLink users' property trigger IsFanLaserOn makes Sensor and
+    // SearchFanLaserStart (and its loop) [read: the users' property tables, Enemy_Zonau_Robot_* and Enemy_Zonau_Golem_*],
+    // and it reads this actor-blackboard bool of the EnemyLaserUser table [read: research enemy/gaps R59-data keys.tsv],
+    // which only their AI sets; a copy runs no AI, so build/night-moves/Zonau_Robot's step 1 had the owner B's Sensor and
+    // SearchFanLaserStart at 160168.19 and none on A's copy, every one from the property pass (the emits' caller
+    // main+0x3921f8 in main+0x390670, its second trigger call, made once per entry into the condition))
+    {"Enemy_Zonau_Golem", "IsFanLaserOn", BBT_BOOL},
+    {"Enemy_Zonau_Robot", "IsFanLaserOn", BBT_BOOL},
     // (the Gleeok's IsFlying, its FlyingUser key: its brain's wait is Drake_Wait_Flying or Drake_Wait_Ground by it, and a
     // copy's AI never sets it, so a take-over in flight restarted its AI with the copy's False and it stood on air in
     // its ground wait, the tester's play of 2026-11-22: survey builder's take-over-mode note, research R59 a T key)
@@ -5809,7 +5841,17 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 // has passed the length of in the stand is not moved: it plays from its start until its owner's next command.
 #define NODE_UPDATES 3
 #define AS_GAP_FRAMES 6
-static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
+#define SLOT0_EMPTY_STATES 2   // (an owner's slot 0 stated empty in this many of its states running is stopped on its copy, slots_apply)
+#define SLOT0_GAP_FRAMES 30    // (0.5 s without the test starts its run afresh: a calc that skips frames (LOD, ev_perf) still counts; the lead's read)
+static _Atomic uint32_t n_s0_stopped, n_s0_refused;   // (copies' slot 0 stopped as their owner's was empty; stops that did not take)
+static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by default until a pair shows it)
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOT0_STOP"); v = e && *e == '1'; }
+    return v;
+}
+static void s0_clear(EnCell *m) { m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0; }   // ("An owner's empty slot 0": a run starts afresh)
+// (sns: the owner's stamp of the shown state the slots are from, 0 none: a take-over's start)
+static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, int64_t sns, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
@@ -5835,6 +5877,49 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
+        if (i == 0) {
+            // An owner's empty slot 0 (the checks builder's overrun list, build/night-moves; move-tour-findings.md "A copy's
+            // clip past its owner's empty slot 0"): an enemy owner's own slot 0 can hold no command for 2 to 3 s between
+            // two AI commands (Lizalfos_PopUp's Run, none 3 s, AttackTail), its body still meanwhile (its bones 0.005 m in
+            // 3 s), while the copy, whose slot 0 was never emptied here, ran its clip on in place until the owner's next
+            // command (bones 0.2 to 1.5 m a second). Who empties the owner's is not read (only main+0xb00abc writes a
+            // slot's command "": research animals/quadruped-slot-reader.md 00). So the copy's slot 0 is stopped by the
+            // stop slots 1 and up use below, once SLOT0_EMPTY_STATES of its owner's states running, as shown (by their
+            // owner's stamps, not this game's frames), stated it empty: a command changing through an empty moment is not
+            // taken. Only on a copy (EM_COPY: a take-over's start runs this on its new owner), only enemies (a horse's slot
+            // 0 is the animal builder's), not under hold. A run starts afresh when slot 0 is stated full, at a hold, when
+            // SLOT0_GAP_FRAMES passed without this test (its calc skipped long, owned, no slots), and at a release. A stop that did not
+            // take is asked again 12 frames on (its own wait: a play's is slot_try); one that took is not asked again
+            // while the slot reads the command it stopped (its fade). Off by default until a pair shows it:
+            // TOTK_COOP_EN_SLOT0_STOP=1. (A review of the first version, the lead's, 2026-11-26.)
+            int cp = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+            if (!cp || !s || o->cmd || hold || !sns || (m->s0_frame && frame - m->s0_frame > SLOT0_GAP_FRAMES)) s0_clear(m);
+            if (cp && s && !o->cmd && !hold && sns && slot0_stop_on()) {
+                m->s0_frame = frame ? frame : 1;
+                if (sns != m->s0_sns) m->s0_sns = sns, m->s0_n = (uint8_t)(m->s0_n < 255 ? m->s0_n + 1 : 255);
+                char cmd[40], an[48] = "";
+                anim_cmd(s, cmd, sizeof cmd);
+                uint32_t ch = cmd[0] ? fnv_str(cmd) : 0;
+                if (ch != m->s0_done) m->s0_done = 0;   // (another command since the stop that took: asked again)
+                int due = ch && !m->s0_done && m->s0_n >= SLOT0_EMPTY_STATES && (!m->s0_try || frame - m->s0_try >= 12);
+                if (due) coop_actor_name(actor, an, sizeof an);
+                if (due && !strncmp(an, "Enemy_", 6)) {
+                    __uint128_t v0 = c->v[0];
+                    float blend = 1.f;
+                    uint32_t bits;
+                    memcpy(&bits, &blend, 4);
+                    c->v[0] = bits;
+                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x2934934, g, 0, 1, 0);
+                    c->v[0] = v0;
+                    if (r & 1) m->s0_done = ch, m->s0_try = 0;
+                    else m->s0_try = frame ? frame : 1;
+                    atomic_fetch_add_explicit(r & 1 ? &n_s0_stopped : &n_s0_refused, 1, memory_order_relaxed);
+                    static _Atomic int said;
+                    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx (%s, state %d)'s slot 0: its owner's empty in %u states, %s stopped here (answered %llu; %u stopped, %u not taken so far)", (unsigned long long)actor, an, (int)atomic_load_explicit(&m->state, memory_order_relaxed), m->s0_n, cmd, (unsigned long long)(r & 1), atomic_load(&n_s0_stopped), atomic_load(&n_s0_refused));
+                }
+                continue;
+            }
+        }
         if (s && !o->cmd && i > 0 && !hold) {
             // A slot its owner emptied is emptied here too (PLAN.md step 6.2, the surveys' Zonau_Golem runs): an AI node
             // removes a partial slot, and a copy runs no AI, so the clip in it played on. The constructs' eye material
@@ -6098,6 +6183,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     memset(m->was_cmd, 0, sizeof m->was_cmd);   // (a copy again later takes its first state's clocks afresh)
     memset(m->was_moved_ns, 0, sizeof m->was_moved_ns);
+    s0_clear(m);   // ("An owner's empty slot 0": a copy's run is not its new owner's)
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
@@ -6810,6 +6896,21 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t x[31], sp = c->sp, pc = c->pc, body = main_body(actor);
     memcpy(x, c->x, sizeof x);
     if (!off) {   // it thinks again (S 4.8): the interrupt graph gets back what the writes took, the body moves again
+        // (a take-over's controller and contact holder before the take's own writes, and again after them below: the
+        // held-copy take-overs that fell through their floor, coop_enemy_fx.c en_fx_cc_dump. Log only, 60 take-overs of a
+        // copy this game showed (take_slots: coop_enemy.c, set at the change of owner), within 2 s of it, each take once:
+        // the take it was said for is kept by cell, so the cap counts take-overs, not passes)
+        static _Atomic int said_cc;
+        static uint64_t cc_said_take[4096];
+        int cc_cell = (int)(m - en_map) & 4095;
+        int cc_say = st == EM_OWNED && m->take_slots && m->take_ns && en_now() - m->take_ns < 2000000000ull && cc_said_take[cc_cell] != m->take_ns;
+        if (cc_say) cc_said_take[cc_cell] = m->take_ns, cc_say = atomic_fetch_add(&said_cc, 1) < 60;
+        if (cc_say) {
+            int en_fx_cc_dump(uint64_t actor, char *out, int n);   // coop_enemy_fx.c
+            char cd[400];
+            en_fx_cc_dump(actor, cd, sizeof cd);
+            rt_log("coop: en: take: %llx's contact before the take's writes: %s", (unsigned long long)actor, cd);
+        }
         uint64_t ctrl, inst = inline_inst(actor, &ctrl);
         if (inst && m->sw_saved) {
             memcpy((void *)(uintptr_t)(inst + 0x90), &m->sw_qcount, 4), memcpy((void *)(uintptr_t)(inst + 0xd8), &m->sw_bits, 2);
@@ -6846,7 +6947,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 ton = 0;
             }
             if (ton && tn > 0) {
-                slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
+                slots_apply(c, actor, m, tslot, tn, 0, 0, coop_sess_frame_no());
                 static _Atomic int said_tc;
                 if (atomic_fetch_add(&said_tc, 1) < 60)
                     rt_log("coop: en: take: %llx starts from its old owner's stated clips (slot 0 %08x at %.2f)", (unsigned long long)actor, (unsigned)tslot[0].cmd, tslot[0].c[tslot[0].cur < EN_CTRL_N ? tslot[0].cur : 0].clock);
@@ -6907,7 +7008,31 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // 17, and the change flag clear [seen]: a record that runs and never moves on, whatever its verb. The
             // container's Leave and Enter run again and the move control plans anew [read there].
             // TOTK_COOP_EN_TEST_SKIP=j: neither.
-            if (bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
+            // (one more restart, never one fewer: this game's BSA+0x26a8 on a copy is left from when this game last ran
+            // the enemy, so a 1 may be stale. A Flux Construct taken back with it at 1 from an InterruptSmash of its own
+            // here, which its owner had long left, was never restarted and stood in that reaction the whole tour,
+            // build/night-moves/Zonau_BlockMaster_D. When its owner's newest Act action, heard within 2.5 s, is no
+            // interrupt (coop_enemy_fx.c en_fx_owner_act_interrupt), it is restarted all the same; a 0 restarts as before,
+            // whatever the owner says, since a copy seldom sets the byte (act_call asks a told request without its
+            // interrupt bit) and a take-over with none restarted brings back the stall above. TOTK_COOP_EN_TEST_SKIP=I:
+            // the byte alone.)
+            char oan[40] = "";
+            int oin = -2;
+            {   // (asked at every take-over, which lets the old owner's word go, so a later take never judges by it)
+                int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n);
+                int o = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+                if (bsa && st6a8 != 0 && !en_test_skip('I')) oin = o;
+                else oan[0] = 0;
+            }
+            int stale = oin == 0;
+            {
+                static _Atomic int said_d;
+                if (bsa && st6a8 != 0 && atomic_fetch_add(&said_d, 1) < 60)
+                    rt_log("coop: en: brain: %llx take-over with this game's BSA+0x26a8 at %u: %s (its owner's newest Act action %s)", (unsigned long long)actor, st6a8,
+                           !m->graph_started ? "not restarted, its graph not started" : stale ? "restarted, the byte stale" : oin == 1 ? "not restarted, its owner in an interrupt" :
+                           oin == -2 ? "not restarted (TOTK_COOP_EN_TEST_SKIP=I)" : "not restarted, its owner's word not heard", oan[0] ? oan : "-");
+            }
+            if (bsa && m->graph_started && (st6a8 == 0 || stale) && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
                 coop_guest_call(c, MOD_MAIN_BASE + 0xafb858, bsa + 0x1a88, 0, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0xa12ba4, bsa + 0x1a88, 0, 0, 0);
                 restarted = 1;
@@ -6925,6 +7050,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
                        (unsigned long long)actor, vb, m->show_verb, restarted ? ", its scheduler stopped and started again" : forced && tl_brain_same_was ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
+        }
+        if (cc_say) {   // (and after them: its body's type, the controller's state and place, and the brain's restart)
+            int en_fx_cc_dump(uint64_t actor, char *out, int n);   // coop_enemy_fx.c
+            char cd[400];
+            en_fx_cc_dump(actor, cd, sizeof cd);
+            rt_log("coop: en: take: %llx's contact after the take's writes: %s", (unsigned long long)actor, cd);
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
             // it unseen, and its own graphs would not know to show it.
@@ -6988,10 +7119,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     float pos[3], quat[4];
     static __thread EnSlot slot[EN_SLOT_N];
     int on = 0, nslot = 0, hold = 0, tele = 0;
+    int64_t sns = 0;
     for (int tries = 0; tries < 4; tries++) {
         uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
         if (s0 & 1) continue;
-        on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport;
+        on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport, sns = m->show_sns;
         memcpy(pos, m->show_pos, 12), memcpy(quat, m->show_quat, 16), memcpy(slot, m->show_slot, sizeof slot);
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
@@ -7003,7 +7135,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 float dx = p[0] - m->pin[0], dy = p[1] - m->pin[1], dz = p[2] - m->pin[2];
                 if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f) {
                     atomic_fetch_add_explicit(&m->n_off, 1, memory_order_relaxed);
-                    if (body && body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);   // (something made it move again)
+                    // (something made it move again. Not under TOTK_COOP_EN_TEST_SKIP=s, the copy's body never made static:
+                    // made static here, with body_static left clear, the take-over would never give it its type back)
+                    if (body && !en_test_skip('s') && body_type(body) != 0) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0);
                 }
             }
         }
@@ -7013,7 +7147,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); cadaver_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
@@ -7023,7 +7157,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
-        slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
+        slots_apply(c, actor, m, slot, nslot, hold, sns, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
             // What the owner's enemy holds and the copy does not (a weapon fetched again, one picked up) the copy is given by
@@ -8352,7 +8486,7 @@ void en_copy_phase0(Cpu *c) {
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
         // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)
         int warp = tele[id] != tele_was[id] || (a && b && b->s.teleports != a->s.teleports);
-        m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
+        m->show_nslot = sl->nslot, m->show_sns = sl->s.ns, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)(jump | warp << 1), m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
             float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];

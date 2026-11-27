@@ -55,3 +55,23 @@ can reach today, for the reasons below. Where an English name is not certain, it
 ## Open: an animal the toured enemy holds
 
 step6_run.ps1 files a finding under other families only when every actor it names is a proved animal that the toured family does not ride (`Ours`, from check.py `enemy_mounts`). What an enemy holds or swallows is not in the record. So an animal the toured family holds, such as a Moblin's catch, is not told apart from a free one, and its finding would go under other families. No night record has one (2026-11-26).
+
+## Open: Assassin_Rider (Yiga rider) has no place the tour can run
+
+No place; the spawn tour can't exercise it. A Yiga rider drives a built Zonai vehicle from its stick (IsRideNoMoveRidable), not a horse. The spawn tour makes a bare rider with no vehicle, and its owner did nothing on any forced verb: night-moves/Assassin_Rider, 0 of 7 visible, about 4.9 s per step in both games. The placed rider p891bc8a30f631ce3 (Depths -2419 -308 3514) stands on a cliff-top platform of a Yiga base. Every recorded floor within 40 m of it has a recorded floor 37 to 57 m below within 20 m, so the pre-check refuses it [drop]. Of the 74 placed riders, none has a recorded floor 13 to 25 m off that passes the pre-check (2026-11-26). It needs its vehicle made with it, or floors recorded near a rider on level ground.
+
+## Open: Golem_Fort (Fort Talus) sequences 2 and 3 and verb 138 show nothing at the cliff place
+
+night-moves/Golem_Fort is VOID at 7 of 11 visible. Three steps ran in game B as asked and its owner started no clip: step 3 (verb 138 on slot 0, 0.65 s), step 7 (seq 2, `Golem_LandBattle_HaphazardAttack`, 15.5 s) and step 8 (seq 3, `Golem_Fort_LandBattle`, 12.9 s). Through steps 7 and 8 it held one looping clip (hash 0bd501c0, B's record 86.3 to 114.9 s), with B's Link 21 to 23 m and A's 28 to 29 m off. That is not a sync miss, and the place can show seq 3. The graphs below are read from the Enemy_Golem_Fort_A pack, node numbers as `ainb.py` reads them.
+
+- **Seq 3 is the Fort Talus's own fight.** The scheduler picks it by itself after every forced sequence ("preempted by ... (seq 3)" in both games' logs), so it runs between the steps of every tour.
+  - Its graph (`Golem_Fort_LandBattle.actionseq.root`) keeps the target in a band, under attack permission on slot 16 (node 58). It walks back when the target is inside the inner bound (nodes 28, 29). Between the bounds it waits facing the target, or turns when it isn't facing it (nodes 43, 45 to 48). Outside the outer bound it walks there with pathfinding (nodes 26, 44). An arm attack comes only when the attack target is within a set distance (nodes 16, 19, 20).
+  - The bounds are blackboard-bound and not read.
+  - In its unforced spell after B's tour it held 0bd501c0 for 11.5 s, then started clip 22ccd730 at B's 190.7 s, with the Links 25 to 30 m off. The copy showed the same clip changes at the same moments (A's record runs 4.65 s ahead).
+  - So step 8's blank comes from where the Links stood during that step.
+- **Seq 2 (forced).** `IsEnemyOutOfTerritory` only decides the brain's own pick, which a forced step skips. Inside the graph:
+  - It turns (node 0) or waits (node 7) under attack permission on slot 0 (node 24) and a 45 degree facing range (node 28).
+  - An arm throw (verb 138, through `Golem.ExecuteBSAInvokeRangedAttackActionVerb`, nodes 17 and 22) or Drawn (verb 57, node 18) is reached only through three blackboard-bound bools (nodes 42, 19, 20), whose keys are not read.
+  - It stood in one clip. Which branch held is not determined.
+- **Verb 138 (forced on slot 0).** In these graphs it appears only inside that arm-throw module, aimed at slot 16. What a bare verb 138 on slot 0 needs is not determined.
+- **Not changed.** A place-wide `near` moves only A's Link, and only for the whole tour. B owned the Talus at steps 7 and 8, and seq 4 (the chase) walked to B's Link from 22.8 m, which a held-near Link would likely take away. What could work is a per-step put that moves the Links out of where they stood for seq 3 only; the unforced spell started a clip with them 25 to 30 m off. It is unverified and needs a run.

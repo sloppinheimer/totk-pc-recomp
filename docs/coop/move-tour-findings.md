@@ -276,6 +276,151 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
     reduced body in 0 seconds, their foot clock moves, and FootStep is found at 95 % or more.
   - Open: spear-move step 66 (p8e74's WaitAtCamp Vo_Dance at 106098.23, from2 0x2890c0, 97 m from B's Link) fits
     neither cause: the copy's AS ran 60 a second. Not read.
+- **Start triggers missing at a command played again after a one-frame command** (the lead's trigger-pass read,
+  2026-11-26). The pass main+0x390670 and the naming main+0x288df0 were read; neither drops a trigger the copy's frames
+  reach. The drops were in copy_as_make (coop_enemy_fx.c).
+  - A, then B for one or two frames, then A again, on both games' slot 0: the Moblin's NoWeaponAttack_B, Run,
+    NoWeaponAttack_B (beh-night-moriblin-spear-hit step 30: Moriblin_Vo_Attack and Moriblin_NoWeaponAttack, AS[0] at
+    20 and 10); the Hinox's 7baf43ae, Move_Normal, 7baf43ae (moves-oneframe Giant, Vo_Run1 at 145676.65, Move_Normal's
+    naming at 0); the Lizalfos' SideStep, Run, SideStep (beh-night-lizalfos-one-hand steps 24, 114 and 116: Vo_Jump at
+    SideStep 2, Vo_PreAttack at Run 0). The copy showed B on its own slot each time, but both plays came while the slot
+    waited for its update. The wait ended on A, the name given last, so B was dropped and A's new play was held as a step
+    back (no word: the owner's name never stepped back). Now B is given at 0 and A named after it.
+  - The Hinox's Vo_Run1 at 145722.21: Move_Normal is a 45-unit loop with Vo_Run1 at 0, made each lap from the pass. Its
+    20th wrap came on its last frame (900.0) before the next command. The owner told the step back (ENM_ASBACK); the
+    copy crossed it (900.36), but the next command was played in the same pre-calc, so the frame was never given
+    ("no step back of its own" 1 in B). Now an unused word for the name the slot leaves (CRC and frame checked) gives
+    that frame for one pre-calc before the new name.
+  - The one-frame show (9d7c480e6) is reverted: the copy showed every one of these commands, and the show never fired.
+    A command held only between two of the copy game's frames is still not shown; none has been seen.
+  - The rerun's measure: those five steps' keys made on the copy; the AS line's "commands played again" and "step backs
+    under a name the slot left" above 0; no new copy-only Vo_Run1, Vo_Jump or Moriblin_Vo_Attack.
+- **The Lynel's copy clip "held or jumped" in 40 to 52 % of its frame steps** (beh-night-lynel-own-gear and
+  -zonai-stone, 2026-11-26): the checker's, not a stutter. The Lynel's 7baf43ae is a standing clip: its owner holds it
+  at clock 0.000 for 50 to 816 frames, and the copy holds it too, entered a frame or two late at 0.5 and run on to 1.0
+  or 1.5 in its first two to six steps. Those few moves lifted the stretch's mean step over clip_uneven's floor, so
+  every standing step after them counted as held, while the owner's stretch, all 0, was left out. Those stretches were
+  the whole of it (584 of 1251 and 947 of 2363 copy steps in own-gear). Its moving clips' holds (6917315e, 0bd501c0)
+  fall with its owner's own game's stands. A stretch that moves only in its first 8 steps and less than 0.05 units after
+  them is now left out (tests/clip_uneven_test.py): both records judge 0.0 % for the copy both ways. Since the lead's
+  review: a clock step under 0.01 (COPY_DRIFT) is a standing one in copy_frozen, so a stuck copy that drifts 0.001 to
+  0.004 now and then against a running owner is still a freeze, the owner's step having to be over twice the copy's;
+  clip_uneven holds a step under 0.01 or a fifth of the clip's own step, whichever is less, so a slow clip is no freeze
+  and not held (planted tests). Not fixed: the
+  copy's standing pose is 0.5 to 1.5 units into the clip against its owner's 0 (its run-on past the newest state); not
+  measured as visible. Whether a Link was mounted is not in the frame rows read.
+- **The Bokoblin copies' extra effects** (beh-night-bokoblin-one-hand-chase and -swap-nearer on main b07cbf071, 6 to 8 %
+  "made the owner had not"): all of them FootStep (the checker's per-key counts: 59 against 70, 77 against 87, 46
+  against 52, 41 against 47). Every Land a copy played, its owner's carried one, was followed 65 to 100 ms later by two
+  FootSteps in one frame; the owners' own Lands never were. The foot component main+0x3291a0 sets +0x98 (its last
+  step's clock) and +0xac to its clock only when its FootStep_Land emit gives back a live handle, and a foot steps only
+  more than 2.0 past +0x98 [read]. A copy's own Land is refused (physfx), so its feet stepped at the touch-down. Fixed:
+  the refusal writes both, as the live handle would (coop_enemy_physfx.c phx_foot_landed; TOTK_COOP_EN_TEST_SKIP=T off).
+  Not run. Junior 5cb495b6's 83 % (run by A) is 5 of 6 keys: its one unpaired pawing, at 149460.69, came as A took
+  it over from B (the hand-over to the nearer player at 149460); every pawing before it paired. Not read further.
+- **Bokoblin_Guard_Junior's 2a396ed0 and 1979ee35 "not on the copy"** (chase step 72, swap-nearer step 238): the
+  checker's. The bowman stood 46 m from the copy game's Link, past the frame line's 40 m (runtime/coop_check.c), and that
+  game's rows of it stopped 21 ms before and 61 ms after its owner began the command, which the copy shows about 0.08 s
+  later. A part its owner made under TOUR_LAG_S before the copy game's rows of that enemy stop is now cut as at the
+  record's end, unless the copy showed it, and only when the copy game's once-a-second line taken after the stop (the
+  first with no frame row of it between) places the copy more than the frame line's 40 m from that game's Links and
+  within 3 m of its owner's place then (the owner's frame row, else its game's lines around that time). The line nearest
+  the part's time cannot serve: one taken before the stop, rows still running, has the copy near by definition. Nor can
+  the owner game's own Links: it writes rows only within 40 m of them, and the two Links are often far apart (a rule
+  asking that read the step-72 case, copy 46 m from A's Link and owner by B's, missing). A copy lost, gone, thrown far
+  from its owner, or back near reads missing (tests/step_cut_test.py, its made-up records holding only rows a real one
+  can).
+- **Vo_Dance and v_Search not on A's copies** (swap-nearer steps 53 and 55, a 41 s pick): the checker's. B's two
+  Bokoblins danced at 149399.3 to 149400.5, 74 m from both Links, with no frame row of them in either game. A key its
+  owner made only while the copy's game had no row of it within 0.5 s, that game's line nearest then (one with no row
+  around it) placing the copy beyond 40 m at its owner's place, is no longer looked for (the same for a command begun or
+  an attack armed), as the effects measure's near() does; one the copy made anyway still counts. A step whose only such
+  keys were far is still judged on a command begun or an attack armed near (it was skipped whole before). Re-judged offline: chase 187 shown, 0 missing (1 before); swap 196
+  shown, 0 missing (3 before); beh-night-lizalfos-one-hand unchanged (98, 3).
+- **The Zonai constructs' laser, power and equip-build effects** (build/night-moves/Zonau_Robot step 1, Zonau_Golem
+  steps 1 and 9). Three causes [read: the users' tables (scratchpad xl_find.py), the records' emits and roles]:
+  Sensor and SearchFanLaserStart are the property trigger IsFanLaserOn, an actor-blackboard bool only the AI sets:
+  now a bound key of both families (coop_enemy_copy.c bk_keys). ScraBuild_WaitEquipment is a held effect the
+  equipment user's main+0x2ff1b0 makes by key while its thing in build waits, 6 of 6 by an owner: now carried
+  (coop_enemy_physfx.c, as a Gloom hand's MiasmaGround). PowerStedy and ZonauPower_Steady are Mat[0]/StringLoop's
+  frame-0 trigger: named in step (0.1 s), but the loop's wraps run on each game's own phase (1.8 s and about 10 s
+  apart), the Mat slot's frame not carried. ENM_MATPH (coop_enemy_fx.c, "A copy's material animations") moves a copy's
+  material-animation frame to its owner's phase at the time its copy is shown, once a loop is seen to close twice at
+  the same length; off by default (TOTK_COOP_EN_MATPH=1) until a pair shows the float it writes steps and wraps as a
+  frame. The record's "mph" carries each entry's id, frame, rate and loop in both games, and check.py mph_judged fails a
+  copy over 0.3 s from its owner's phase (tests/mph_judge_test.py). Built, not run. The equip line's "(2)" and "(0)"
+  are the in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
+  The night tour's Zonau_Robot_D (Senior and Middle_Lookout: SearchFanLaserLoop unshown in every spell, Sensor and
+  SearchFanLaserStart never on the copy) ran main's exe, without the bound key. Senior and Middle_Lookout play
+  Junior's ELink and SLink users (their packs hold only Enemy_Zonau_Robot_Junior's ELinkParam and SLinkParam, their
+  ActorParam chain Senior or Middle_Lookout < Middle < Junior), whose three fan-laser keys (the ELink's Sensor, the SLink's
+  SearchFanLaserStart and SearchFanLaserLoop) come only from property IsFanLaserOn, and bk_keys' "Enemy_Zonau_Robot"
+  prefix takes all three. **Pass rule for the Zonau_Robot_D pair** (MATPH off): the step judge shows SearchFanLaserStart,
+  SearchFanLaserLoop and Sensor on the copy in every step the owner made them, and the copy's log has the bound key
+  line "IsFanLaserOn 0 -> 1, its owner's". Read, not judged: ZonauStringParticle (an ELink property on the distance to
+  the camera, so possibly each game's own view) and ZonauPower_Steady (Mat[0]/StringLoop's phase, ENM_MATPH's ground).
+  **ZonauStringParticle is each game's own** (the lead's item, 2026-11-26 night): the property pass (main+0x3921f8)
+  makes it on entry into the camera-distance condition, and a copy's game makes it from its own camera: the 26 night
+  Construct records had 100 starts by owners and 126 by copies at times of their own, the step judge reading it
+  missing in 24 of 25. check.py now counts it with the common keys (CENSUS_COMMON), so the step judge and the
+  per-enemy census leave it out. Not the MATPH id mismatch: that was ENM_MATPH pairing entries by place, where a
+  copy's list can hold another entry first (beh-night-zonaurobot-shield-flame 193719.0: owner [589824, none], copy
+  [393216, 589824]); copy_matph now pairs by id. Built, not run. The Captain's PowerStedy is a Mat wrap; its copy
+  wrapped 1.85 s after the owner's in beh-night-zonaugolem-sword, with the ids in the same places and no loop known
+  (loop 0 in every line). Why it was not moved is not read.
+- **A copy made at a freed actor's address** (night-moves/Chuchu_Fire, the 22:23 rerun; the lead's item, 2026-11-27):
+  B's copy of the Fire Chuchu was made at 159158aa8, where an insect's copy had been, and none of its owner's AS[0]
+  naming keys came on it (FireAttack 0 of 8, VoNotice 0 of 7, Walk, JumpAttack), while its AppearLand came 33 times from
+  the trigger pass. A's copy, at an address of its own, showed its owner's. A cell is found by the actor's address, and
+  copy_as_make's records and last names (asp) and the Act part's (act_copy) were kept by address alone, so the insect's
+  stood. Both are now kept by the actor's generation too (coop_enemy_fx.c). Built, not run. Other caches kept by address
+  alone, not read for this: coop_enemy_act.c jp, coop_enemy_arm.c sw_open, coop_enemy_copy.c kc, pk_own, pk_took,
+  coop_enemy_fx.c rag_copy, coop_enemy_pose.c bb_cell.
+- **The Depths Electric Chuchu's command share** (6 records): its owner's slot 0 read no command for 11 to 45 s before its
+  Appear while its copy played Wait (Moriblin_Bone_D: B's owner 15 s at view 1; Assassin_Rider: A's owner 18 s drawn, view
+  3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; TOTK_COOP_EN_SLOT0_STOP
+  awaits its proof. Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
+  (SpObj_Beamos_A_01) in the owner's game, a world object's hit the copy is not given.
+- **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
+  the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
+  night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18
+  from 175592 to 175605.5); the copy followed the commands but made 4. The cause [read: the emits and coop_enemy_fx.c]: each cycle's Run is the
+  naming of Act Turn (from main+0x2890c0, where the attack loop's own keys come from the trigger pass on both games),
+  and the AI holds Turn for 1 to 2 frames; ENM_ACTXL is latest-only and the copy looks every 6 frames, so the next
+  action's word had overwritten Turn's in about 4 looks of 6. The word now carries the action before the current one,
+  and a copy that has not named it gives it first (MActXl's pserial, pframe, paction; a new key). Built, not run.
+- **A copy's clip past its owner's empty slot 0** (checks builder's overrun list, build/night-moves): in all five
+  records the owner's own slot 0 went to no command (00000000) for 2.0 s (Lizalfos_PopUp 3.0 s) and the copy left the
+  old clip 0.09 s after its owner's next command: Bokoblin_Bone cc19f413 (B none 150850.40 to 150852.40, A's copy on
+  StalSleep to 416.5 until 150852.49), Moriblin_Bone, Chuchu_Fire, Lizalfos_D (the same command again after the gap)
+  and Lizalfos_PopUp [read: the records' "f" rows, scratchpad cmdtrace.py]. No timeout: slots_apply skips a stated
+  empty command on slot 0 (coop_enemy_copy.c, "slot 0 always plays the body's command"; the partial-slot removal
+  main+0x2934934 was read for slots 1 and up only), so the copy's clock runs on past the clip's end. Not read yet: what
+  empties the owner's slot 0 (main+0xb00abc's three callers, slot_empty_say's comment), whether the copy's pose differs
+  while it runs on (a one-shot past its end may hold its last frame), and Chuchu_Ice's 500 ms late loop restart, a
+  separate path. No fix yet.
+  Player-visible where the clip moves [read: the once-a-second lines' "bn", scratchpad posetrace.py]: the owner's
+  body holds still while its slot 0 is empty (Lizalfos_PopUp's bones moved 0.005 m in 3 s), and a copy runs on.
+  Lizalfos_PopUp's copy ran Run, a loop, in place for 3 s (its bones 0.2 to 1.5 m a second); Lizalfos_D's copy ended
+  0.5 to 1.0 m from its owner's pose; Bokoblin_Bone's StalSleep is a still pose, the same in both games (0.02 m).
+  Who empties an enemy owner's slot 0 is not read. Only main+0xb00abc writes a slot's command "" (the horse copies'
+  reading, research animals/quadruped-slot-reader.md 00 and 7): its slot stop main+0xb008e8, the AS-set switch
+  main+0x2934d00, and the reset main+0x9dcc50. Of b008e8's callers, the AS-play action node at 0xef60ec stops its own
+  slot when it leaves (IsUndoOnLeave), which fits an AI node that plays a command and is left for one that plays none
+  (an attack, 2 s without a command, the attack again) [guess, not read]. A copy could stop its slot 0 where its owner
+  states it empty twice running, through the stop the slots 1 and up already use; untested on slot 0, so behind a
+  default-off switch.
+- **The burrowers' slot freezes** (Molduga, Frox): a copy's carried XLink slot yielded to a user frame its game had
+  named long before and left (main+0x288df0 clears a record's action, +0x30, when no action matches, and keeps its
+  frame), so the slot stood 500 to 1000 times a record. xl_frame_ok now reads only the records that hold an action
+  (coop_enemy_fx.c). A young Frox's JumpTurn AS[0] reads as the same case. Built, not run.
+- **The Lynel's Roar from its AI** (build/night-moves/Lynel, Lynel_D): the node ExecuteGenericEmitEffectInputActorUpdateMtx
+  emits its key on enter (main+0x231eec8), moves the effect's matrix each update (main+0x231ef48) and stops it on leave
+  (main+0x231ef98) [ghidra: the class's four virtuals after the input binding main+0x231efd0], so once per node run,
+  never each frame. Only two graphs hold it [read: every enemy pack's and loose AI graph, scratchpad emit_users.py]:
+  the Lynel's SpecialAttack03 (Roar; its AS[0]/RoarStart trigger makes another Roar, each game's own) and the
+  Aerocuda's (Toby_Junior_Sky) tornado attack (Wind, which no trigger makes). Carried now (coop_enemy_physfx.c
+  PHX_EMIT_NODE), so a copy shows each once: the trigger's its own, the node's its owner's. Built, not run.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,

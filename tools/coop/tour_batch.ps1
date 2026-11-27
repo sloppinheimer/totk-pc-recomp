@@ -7,7 +7,8 @@
 #   (-Spawn -Setup spear: the behaviour tour's setup of that name for each family, one Records folder per setup;
 #    -Setup one-hand,bow -Records build\beh-{setup}: every setup in one call)
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
-      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '')
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '',
+      [int]$TimeoutS = 2400)   # (how long the slot's claim waits in the queue, slot_claim.ps1 Claim-Slot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -48,7 +49,11 @@ foreach ($j in @($jobs)) {
     if (-not $first) {
         Start-Sleep 12
         $bw = 'C:\Dev\totkCoop\build\build-wait.txt'
-        while ((Test-Path $bw) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+        # (build-wait.txt counts only while a build-queue.ps1 runs to remove it: one left by a builder's stopped wait held
+        # a builder's batch, and the GPU slot with it, idle from 16:11 to 16:21 on 2026-11-26, so the lead's claim lapsed)
+        $bq = { @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build-queue\.ps1' }).Count }
+        while (((Test-Path $bw) -and (& $bq)) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+        if ((Test-Path $bw) -and -not (& $bq)) { "build-wait.txt left with no build-queue.ps1 running: not waited on" }
         # (and no pair while the tester plays (build\tester-playing.flag, the lead's launch): gpu-slot.ps1 refuses a claim
         # then, which the claim before each run applied; held across runs, the batch waits here instead)
         $tp = 'C:\Dev\totkCoop\build\tester-playing.flag'
@@ -65,7 +70,7 @@ foreach ($j in @($jobs)) {
     while ($true) {
         if (-not ($held -and (Keep-Slot -Name $Name))) {
             if ($held) { "the slot's lock was lost before $f$(if ($su) { " ($su)" }): claimed again" }
-            $s = Claim-Slot -Name $Name
+            $s = Claim-Slot -Name $Name -TimeoutS $TimeoutS
             $held = $true
             if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
         }
@@ -75,6 +80,7 @@ foreach ($j in @($jobs)) {
         if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
         if ($su) { $a += @('-Setup', $su) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
         $env:COOP_RUN_BY = $Name
+        $env:COOP_SLOT_KEEP = '1'   # (the slot kept across the batch: survey.ps1 and run_pair.ps1 do not give it back after a run)
         $ErrorActionPreference = 'Continue'
         $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
         $ErrorActionPreference = 'Stop'

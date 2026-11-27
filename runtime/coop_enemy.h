@@ -98,6 +98,12 @@ typedef struct {
     _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
+    // (a copy; coop_enemy_copy.c slots_apply, "An owner's empty slot 0") the owner's stamp of the shown state the slot-0
+    // test last took, how many shown states running have stated slot 0 empty, the frame it last ran, the frame a stop
+    // last did not take, and the command hash a taken stop stopped (not asked again while it reads so)
+    int64_t show_sns, s0_sns;
+    uint32_t s0_frame, s0_try, s0_done;
+    uint8_t s0_n;
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint64_t own_d8, own_g, own_ns; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, the animation player it was read from and when, and whether that was read while this game ran it)
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
@@ -258,7 +264,7 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
-    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
+    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns, unst_ns;   // (unst_ns: since when a copy's holder child has waited on this entry with its owner's sleep not stated, 0 none: coop_enemy_rt_awake_elsewhere)   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
@@ -430,6 +436,9 @@ enum {
 // step started in its owner's game (its number there, that game's player id, the start on the PC clock), for the other
 // game to take its pictures of it at the same PC times (coop_enemy_act.c "A tour step's pictures in both games").
 #define ENM_TESTSHOT 125
+// ENM_MATPH (126), latest-only: an enemy's material animations' ids and frames (the XLink users' Mat slots), from its
+// owner to the copies' games, which move their copy's to its phase (coop_enemy_fx.c "A copy's material animations").
+#define ENM_MATPH 126
 // ENM_ZSTUCK (127, the lead's number), reliable: a Gibdo's stuck item per slot (its name, record, bone, local matrix
 // and scale; held, let go of or gone), from its owner to the copies' games, which make, attach, let go of or delete
 // their copy's own, and at a take-over move it into the new owner's node (coop_enemy_zstuck.c).
@@ -453,7 +462,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG) X(ENM_FLUXSHOT) X(ENM_RAGXL) X(ENM_DYNBODY) X(ENM_ASBACK) X(ENM_HOLDKID) X(ENM_XLREQ) \
-    X(ENM_TESTSHOT) X(ENM_ZSTUCK)
+    X(ENM_TESTSHOT) X(ENM_MATPH) X(ENM_ZSTUCK)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

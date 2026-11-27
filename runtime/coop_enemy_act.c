@@ -977,7 +977,16 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // a Lynel's HornAttack branch asks verb 185 each frame and the effective-verb rule reads +0x28 first (facts/enemies.md
 // 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
 // [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
-static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; } tv[16];
+static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; int rise; int64_t rise_us; } tv[16];
+// (rise: a hidden enemy asked to come out first, the lead's choice of 2026-11-26 for the Octorok tour. At a move-tour
+// step's first request, when the enemy's own request is Hide (105) and the step's verb is not Appear, Appear (108) is asked
+// with the force in its place (rise 1); once the slot has held Appear with its action started and then let it go, or held
+// it 1.5 s, the next request asks the step's verb with the force (rise 2) and the hold runs 2 s from there. A player sees
+// an Octorok rise, then attack: build/night-moves/Octarock, where 194 and 148 forced on a hiding Octorok held with no clip.
+// The step's window opens at the step's verb's hold ("started late"), never at the Appear, so Appear's clips are not counted
+// as the step's)
+#define VERB_HIDE 105u
+#define VERB_APPEAR 108u
 static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 // TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
@@ -1080,11 +1089,12 @@ static int moves_target_alive(void) {
     float lp[3];
     if (!me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return 1;   // (no Link to measure from: not judged gone)
     size_t n = strlen(mv_prefix);
-    // (within 40 m of any Link, this one or another player's: the enemy near the other Link is the tour's as much, and
-    // the game that does not run it now may run it next. In moves-r6 Bokoblin_D game B's Link stood over 40 m off, B's
-    // tour ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more. Within 120 m,
-    // not 40: in moves-r6 the Hinox walked past 40 m of both Links and B's tour said it died at step 20 of 25 while B
-    // ran it on at its full 600 life, the run void under 80 %; the keep range is 160 m, so a live one is never that far)
+    // (alive while within 120 m across of any Link, this one or another player's, and not 120 m or more below it: the
+    // enemy near the other Link is the tour's as much, and the game that does not run it now may run it next. An older
+    // rule measured from this game's Link alone, 40 m: in moves-r6 Bokoblin_D game B's Link stood farther off, B's tour
+    // ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more; and the Hinox walked
+    // past 40 m of both Links and B's tour said it died at step 20 of 25 while B ran it on at its full 600 life, the run
+    // void under 80 %. The keep range is 160 m, so a live one is never 120 m across from every Link)
     int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];
@@ -1095,9 +1105,15 @@ static int moves_target_alive(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
+        // (across, and above at any height: a flier over its Links is no farther from them for flying up. night-moves/
+        // Drake_Mix: its third air battle took the King Gleeok 114 m up, 132 m from both Links at its full 12000 life,
+        // and the tour said it died at step 19 of 23. Not 120 m or more below: an enemy that fell through a floor or into
+        // a chasm, as night-moves/Horablin_D's Horriblins from their ceiling, is gone, though its entry may still read
+        // live at its last place: an actor whose delete comes beyond GONE_NEAR_M of the Link is offered, not ended,
+        // coop_enemy.c's "gone here" rule, and a fresh one is made only when this says none is left, the lead's review)
         for (int j = 0; j < np; j++) {
-            float dx = e->pose[0] - ps[j][0], dy = e->pose[1] - ps[j][1], dz = e->pose[2] - ps[j][2];
-            if (dx * dx + dy * dy + dz * dz <= 120.f * 120.f) return 1;
+            float dx = e->pose[0] - ps[j][0], dz = e->pose[2] - ps[j][2];
+            if (dx * dx + dz * dz <= 120.f * 120.f && e->pose[1] - ps[j][1] > -120.f) return 1;
         }
     }
     return 0;
@@ -1278,7 +1294,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
             int64_t g0 = 0;
             if (atomic_compare_exchange_strong(&gone_us, &g0, now)) {
                 atomic_store(&tv_verb, 0u), moves_seq_disarm();   // (nothing forced while it waits)
-                rt_log("coop: test: moves: no living %s* within 40 m before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
+                rt_log("coop: test: moves: no living %s* within 120 m across (and not 120 m below) of a Link before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
                 if (!first && cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
             } else if (g0 && now - g0 > (int64_t)wait * 1000000) {
                 atomic_store(&gone_us, 0);
@@ -1395,11 +1411,11 @@ static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
 // The step's answer, the frame after it is asked: a verb's slot holding the asked verb with its action started (slot
 // +0x4c, the "action started" bit 0 of +0x7c), or the scheduler running the asked record (sched+0xb80). Counted.
 
-static void moves_answer(uint64_t actor, int k) {
+static int moves_answer(uint64_t actor, int k) {
     uint64_t bsa = en_bsa(actor);
     int ok = 0;
     char nm[48];
-    if (!bsa) return;
+    if (!bsa) return 0;
     if (mv_seq[k]) {
         uint32_t n = 0;
         uint64_t rec = seq_record(bsa + 0x1a88, mv_verb[k], mv_slot[k], &n), cur = coop_rd_ptr(bsa + 0x1a88 + 0xb80);
@@ -1412,6 +1428,7 @@ static void moves_answer(uint64_t actor, int k) {
         rt_log("coop: test: moves: %s %llx: step %d %s (slot %u holds verb %u, flags %x)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, ok ? "started" : "not started", mv_slot[k], v, f);
     }
     if (ok) atomic_fetch_add(&mv_started, 1);
+    return ok;
 }
 // This Link's life kept at its value at the tour's first step (the life component's own setter, coop_world.c).
 static void moves_keep_life(void) {
@@ -1501,22 +1518,30 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         // (per enemy: the step it was last asked and answered at, in a small table by actor)
         // (and for the step's outcome: when the verb was first seen held, or the sequence running, in this hold of it;
         // the step it was performed at; the times it was cancelled, said a few times each step)
-        static struct { _Atomic uint64_t actor; int asked, answered, ended, perf, cuts, cut_k; uint32_t at; uint64_t rec; int status; int64_t on_us; } ma[16];
+        static struct { _Atomic uint64_t actor; int asked, answered, started, ended, perf, cuts, cut_k; uint32_t at; uint64_t rec; int status; int64_t on_us; } ma[16];
         int e = -1;
         for (int i = 0; i < 16 && e < 0; i++) if (atomic_load(&ma[i].actor) == actor) e = i;
-        for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = ma[i].perf = ma[i].cut_k = -1; }
+        for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = ma[i].started = ma[i].perf = ma[i].cut_k = -1; }
         if (e >= 0) {
             uint32_t fr = coop_sess_frame_no();
             // (this game runs the tour's enemy while its step waited for it: the step begins now, nothing asked this frame)
             if (atomic_load(&mv_paused) && atomic_exchange(&mv_paused, 0)) { moves_resume(now, k); return; }
             atomic_store(&st_ran, 1);
-            if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, moves_answer(actor, k);
+            if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, ma[e].started = moves_answer(actor, k) ? k : -1;
             if (!mv_seq[k] && ma[e].asked == k && ma[e].perf != k) {   // (a verb: held with its action started, how long)
                 uint64_t bs = en_bsa(actor), sl = bs ? coop_rd_ptr(bs + 0x1f0 + 8ull * mv_slot[k]) : 0;
                 uint32_t v = 0, f = 0, s78 = 0;
                 int held = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && v == mv_verb[k] && (f & 1);
                 char nm2[48];
                 if (held) {
+                    // (a verb held after its answer said "not started": the step starts now. A fresh enemy's slot still held
+                    // verb 0 the frame after the ask and took the verb at its next own request, and with no "started" line
+                    // check.py tour_steps opened no window, so the step went unjudged though it played clips: build/night-moves
+                    // Octarock_D steps 3 and 5, each on an Octorok made again a moment before)
+                    if (!ma[e].on_us && ma[e].started != k) {
+                        ma[e].started = k, atomic_fetch_add(&mv_started, 1);
+                        rt_log("coop: test: moves: %s %llx: step %d started late, at its own next request (slot %u holds verb %u, flags %x)", coop_actor_name(actor, nm2, sizeof nm2), (unsigned long long)actor, k + 1, mv_slot[k], v, f);
+                    }
                     if (!ma[e].on_us) ma[e].on_us = now;
                     int64_t d = now - ma[e].on_us;
                     if (d > atomic_load(&st_held_us)) atomic_store(&st_held_us, d);
@@ -1624,7 +1649,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     if (k < 0) {
         uint64_t zero = 0;
         if (free < 0 || !atomic_compare_exchange_strong(&tv[free].actor, &zero, actor)) return;
-        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2;
+        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2, tv[k].rise = 0, tv[k].rise_us = 0;
     }
     // (the tour: once at each step it begins, its steps not all one period, and again each 3 s while the step's verb is
     // not yet performed, so a step held past its period asks again rather than waiting on the enemy's own choice)
@@ -1640,6 +1665,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         if (moves_on) tv[k].step = atomic_load(&mv_step);
         else while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
         tv[k].hold_us = now + (int64_t)(hold_ms * 1e3);
+        tv[k].rise = 0, tv[k].rise_us = 0;
         atomic_store(&tv[k].first, 1);   // (the next request of the game's own on that slot is rewritten with the force)
     }
 }
@@ -1652,11 +1678,35 @@ void en_test_verb_req(Cpu *c) {
     if (k < 0 || !actor || !req) return;
     int64_t now = frame_step_world_us();
     int first = atomic_load(&tv[k].first);
-    if (!first && now > tv[k].hold_us) return;
+    if (!first && now > tv[k].hold_us && tv[k].rise != 1) return;
     uint32_t s = ~0u, v0 = 0;
     uint16_t fl = 0;
     uint32_t tvv = atomic_load(&tv_verb), tvs = atomic_load(&tv_slot), tvb = atomic_load(&tv_both);   // (the tour steps them)
     if (!coop_rd(req + 0x48, &s, 4) || s != tvs || !coop_rd(req + 0x50, &fl, 2) || (fl & 1) || !coop_rd(req + 0x4c, &v0, 4)) return;   // (another slot, or an interrupt: the game's damage reactions pass)
+    char rnm[48];
+    int reforce = 0;   // (Appear asked again while not yet taken: with the force, as a first ask)
+    if (first && mv_n > 0 && v0 == VERB_HIDE && tvv != VERB_APPEAR) {   // (hiding: Appear first, see tv above)
+        tv[k].rise = 1, tv[k].rise_us = 0, tvv = VERB_APPEAR;
+        rt_log("coop: test: moves: %s %llx: hiding (its own request Hide) at step %d: Appear (108) asked first, the step's verb %u after it rises",
+               coop_actor_name(actor, rnm, sizeof rnm), (unsigned long long)actor, atomic_load(&mv_step) + 1, atomic_load(&tv_verb));
+    } else if (tv[k].rise == 1) {   // (rising: Appear kept until the slot has held it and let it go, or held it 1.5 s)
+        uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
+        uint32_t hv = 0, hf = 0;
+        int holds = sl && coop_rd(sl + 0x4c, &hv, 4) && coop_rd(sl + 0x7c, &hf, 4) && hv == VERB_APPEAR && (hf & 1);
+        if (holds && !tv[k].rise_us) tv[k].rise_us = now;
+        if (!tv[k].rise_us && now > tv[k].hold_us + 2000000) {   // (never rose: left to the step's own end, as before)
+            tv[k].rise = 0;
+            return;
+        }
+        if (!tv[k].rise_us || (holds && now - tv[k].rise_us < 1500000)) {
+            if (holds) return;   // (Appear running: the game's request passes, unforced, as a hold's later requests do)
+            tvv = VERB_APPEAR, reforce = 1;   // (not yet taken: asked again)
+        } else {
+            tv[k].rise = 2, first = 1, tv[k].hold_us = now + 2000000;   // (risen: the step's verb now, with the force, held 2 s)
+            rt_log("coop: test: moves: %s %llx: risen (Appear held %.2f s%s): the step's verb %u asked",
+                   coop_actor_name(actor, rnm, sizeof rnm), (unsigned long long)actor, (now - tv[k].rise_us) / 1e6, holds ? ", still held" : ", then let go", tvv);
+        }
+    }
     static __thread _Alignas(16) uint8_t rq[0x60];
     memcpy(rq, (const void *)(uintptr_t)req, 0x60);
     uint32_t none = tvb ? tvv : VERB_NONE;
@@ -1674,8 +1724,8 @@ void en_test_verb_req(Cpu *c) {
     // in survey-builder's build/moves-b13-Assassin_Rider, which the census then read as the enemy's. Without the force
     // the request still names the verb, so the game's own choice does not take the slot. TOTK_COOP_TEST_MOVES_REFORCE=1:
     // the force on every request of the hold, as before.)
-    int force = first;
-    if (!first && tvb) {
+    int force = first || reforce;
+    if (!first && !reforce && tvb) {
         static int every = -1;
         if (every < 0) { const char *e = cfg_get("TOTK_COOP_TEST_MOVES_REFORCE"); every = e && *e == '1'; }
         uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
@@ -2331,13 +2381,19 @@ static void beh_window_end(int n, const char *what, double ran_s, double min_s) 
 static void beh_window_cut(int n, const char *what, double ran_s, double min_s) {
     if (n > 0) rt_log("coop: test: moves: step %d of open (%s) ends: %s, cut at a change of owner (ran %.2f s)", n, what, ran_s >= min_s ? "performed" : "ended at once", ran_s);
 }
+// (name may be "<actor>+<attachment>": the attachment is the create's attachName, its 7th argument (research enemy G8
+// 3.2), the fused thing a placement names by EquipmentUser_Attachment_Weapon or _Shield, e.g. a Soldier Construct's
+// Weapon_Shield_107+SpObj_FlameThrower_A_01; without one it is "", as before)
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     if (!eu) return 0;
+    const char *plus = strchr(name, '+');
+    int nl = plus ? (int)(plus - name) : (int)strlen(name);
     for (int j = 0; j < 2; j++) {
         memset(st[j], 0, 0x60);
-        snprintf((char *)st[j] + 0x10, 0x40, "%s", j ? "" : name);
+        if (j) snprintf((char *)st[j] + 0x10, 0x40, "%s", plus ? plus + 1 : "");
+        else snprintf((char *)st[j] + 0x10, 0x40, "%.*s", nl, name);
         uint64_t tp = (uint64_t)(uintptr_t)(st[j] + 0x10);
         int32_t cap = 0x40;
         memcpy(st[j], &tp, 8), memcpy(st[j] + 8, &cap, 4);
@@ -2401,7 +2457,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     int own = st != EM_COPY;
     static struct {
         _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, vb1_ns, own_ns; int ix, bv, verb, verb1, rx, rec_n, as_n, vb_n, given, lift, layer;
-        char as[40], eq[EN_EQ_N][40];
+        char as[40], eq[EN_EQ_N][40], att[EN_EQ_N][40];   // (att: each slot's item's fused attachment, by name)
         int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
         int tt[3]; uint32_t tid[3], tpid[3];   // (target table slots 2, 3, 11: type byte, actor id, perception id)
         uint64_t cand;   // (the candidate list's last said signature)
@@ -2415,7 +2471,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
             k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].verb1 = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0, w[i].armd = 0, w[i].pic_step = 0;
-            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
+            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = w[i].att[s][0] = 0, w[i].eqv[s] = -1;
             for (int s = 0; s < 3; s++) w[i].tt[s] = -1, w[i].tid[s] = w[i].tpid[s] = 0;
             w[i].cand = ~0ull;
             w[i].held_a = w[i].fly_a = w[i].fly_ns = w[i].fly_said_ns = 0;
@@ -2497,6 +2553,18 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                     if (w[k].eqv[s] >= 0 || v) rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d: %s, %s (id %x)", t, nm, (unsigned long long)actor, who, s, ok ? "valid" : "empty or not valid",
                                                        v & 2 ? "in hand" : "not in hand", (unsigned)id);
                     w[k].eqv[s] = (int8_t)v;
+                }
+                // (the item's fused attachment, a Construct's Zonai device: the item's component +0x208, its attachment
+                // link at +0xb8, the actor at that cell's +0x40, as coop_enemy_copy.c reads it for the equipment sync; said
+                // in both games, so a setup's "<holder>+<device>" is seen fused on the owner's and on the copy's)
+                char an[40] = "";
+                uint64_t wc = ok ? coop_rd_ptr(en_comps(ea) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+                if (att) coop_actor_name(att, an, sizeof an);
+                if (strcmp(an, w[k].att[s])) {
+                    char hn[40] = "";
+                    if (ok) coop_actor_name(ea, hn, sizeof hn);
+                    rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d's attachment %s -> %s (on %s)", t, nm, (unsigned long long)actor, who, s, w[k].att[s][0] ? w[k].att[s] : "-", an[0] ? an : "-", hn[0] ? hn : "-");
+                    snprintf(w[k].att[s], sizeof w[k].att[s], "%s", an);
                 }
             }
         }

@@ -49,6 +49,7 @@
 // which writes the invalid form before the emit, and stores it in its record (main+0x1c00e48, main+0x1c00e78) and
 // reads nothing else [ghidra]: a refused one leaves that record an invalid handle, as an emit that found nothing does.
 // TOTK_COOP_EN_PHYSFX=0 turns it off (on by default since build/phx-b1 and build/phx-b2 judged it).
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -147,20 +148,45 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // A rider's input drives them on its owner's horse (ReinBridle, SpursWeak, Vo_Breath_ShortWeak, Vo_Angry), which the
 // copy's horse, ridden by a stand-in, never gets: build/survey-horse-mount3, B's horse ridden by B's Link made 45
 // ReinBridle, 42 SpursWeak, 34 Vo_Breath_ShortWeak and 162 FootStep after the mount, A's copy 2, 0, 0 and 0. Carried,
-// and the copy's own refused, only while a player's Link rides it (coop_mount.c coop_mount_has_rider): an enemy's AS
-// triggers and footsteps pair 98 % and more and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
+// and the copy's own refused, while a player's Link rides it (coop_mount.c coop_mount_has_rider), and for a horse at any
+// time (KIND_HORSE: a wild one, a Stal Bokoblin's, one an enemy rides): its copy makes almost none of them unridden
+// either. The move tour records of 2026-11-26 (build/night-moves): Bokoblin_Bone's two wild herd horses run by B (its
+// "herd: a wild horse tag" line; one ridden by a Bokoblin from the tour's forced HorseRide move, Move_Ridden), 87 and
+// 89 ReinBridle and 180 and 178 FootStep by B against A's copies' 0 and 0, and 1 Vo_WaitSnort; Giant_Bone_Night's wild
+// GameRomHorse12 b082939b, never ridden (Move_Normal, Wait), 29 ReinBridle and 64 FootStep while A ran it, B's copy
+// none, and 18 ReinBridle, 8 SpursWeak, 7 Vo_Breath_ShortWeak while B ran it, A's copy none of them; the copies' AS ran
+// every frame near (AS_update 60 a second, ours). [inferred: the horse's triggers follow its own horse control, its
+// gear and speed, which a copy's switched-off AI does not run.] An enemy's AS triggers and footsteps pair 98 % and more
+// and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
 #define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
+// And a Zonai construct's ScraBuild_WaitEquipment, a held effect of its equipment user ([comps+0x230]): main+0x2ff1b0
+// emits it by key while that user's thing in build waits (its +0x3ee4 0 or 8 through the by-key helper main+0x4f4e40 on
+// the enemy's XLink, the call returning to main+0x2ff5bc; 3 through main+0x6d24a4 on the thing's own, returning to
+// main+0x2ff550), only when none is alive (main+0xb9b684 on its pair at +0x4478), and stops it (main+0x6e34e8) when the
+// wait ends [ghidra]. A copy's user never waits so, as its owner's equipment state is not run there: the night tour's
+// build/night-moves/Zonau_Golem had each owner's (4 in B, 2 in A, every one from 0x2ff5bc) and none in the copies'
+// game. No ELink or SLink trigger names the key [read: the users' tables]. Carried by the first path, the enemy's own
+// users: the second emits on the thing's users, which are not the sync's (not seen in the records).
+#define PHX_SCRA_VIA_ENEMY 0x2ff5bc
+// And the AI node ExecuteGenericEmitEffectInputActorUpdateMtx's: main+0x231eec8 (beside the class's name, registered at
+// main+0x231f0ec) emits its ELinkKeyName input on its Actor input's XLink through the by-key helper main+0x6d24a4 (the
+// call returning to main+0x231ef30), its handle pair at +0x20 of the node [ghidra; the class's enter by its vtable at
+// main+0x3770810, whose update main+0x231ef48 only sets the matrix and whose leave main+0x231ef98 stops the effect]. The Lynel's SpecialAttack03 module has one with the key
+// Roar on the Lynel itself [read: AI/Lynel.action.SpecialAttack03.module.ainb node 1], and a copy runs no AI: in
+// build/night-moves/Lynel and Lynel_D the owner B's Roar from this helper (155141.49, 165881.47) came on neither copy,
+// the Roar its slot's trigger makes paired in both.
+#define PHX_EMIT_NODE 0x231ef30
 static int phx_ride_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
     return v;
 }
-static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's ridden mounts: phx_cache_tick)
+static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts: phx_cache_tick)
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
-    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
-    if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590;   // (a Gloom hand's MiasmaGround)
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0 || from3 == PHX_EMIT_NODE;   // (the ChemicalAttack node; the generic emit node)
+    if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590 || from3 == PHX_SCRA_VIA_ENEMY;   // (a Gloom hand's MiasmaGround; ScraBuild_WaitEquipment)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }
@@ -301,7 +327,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
-        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && coop_mount_has_rider(i)), memory_order_relaxed); }
+        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && (coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -351,6 +377,28 @@ static int put(MPhysFx *q, int *n, int cap, _Atomic uint32_t *drops, Enid id, ui
     return 1;
 }
 
+// A copy's refused landing, kept as a landing for its feet (the lead's Bokoblin items, 2026-11-26). The foot component
+// main+0x3291a0 makes FootStep_Land through the wrapper (its call returning to main+0x32b448) and only when that emit
+// gives back a live handle sets +0x98, the clock of its last step, and +0xac to its clock +0xa8; each foot's FootStep
+// then comes only when the clock is more than 2.0 past +0x98, so a landing's touch-down makes no step [read: that
+// function, its land test and its foot loop]. A copy's own landing is refused here, its owner's carried, so its feet
+// stepped at the touch-down: in beh-night-bokoblin-one-hand-chase and -swap-nearer every Land a copy played was
+// followed 65 to 100 ms later by two FootSteps in one frame, the owners' own Lands never, and those were all of the
+// copies' "effects made the owner had not" (FootStep 59 against 70, 77 against 87, 46 against 52, 41 against 47)
+// [seen]. So the refusal writes both as the live handle would. Not done: the rest of that path (BushTrack, carried
+// from the owner anyway, and main+0x1c011e0's call with 2.0, not read). The component is the copy's own
+// ([comps+0x468]), in the update that called this emit on its own thread. TOTK_COOP_EN_TEST_SKIP=T: not written.
+#define PHX_FOOT_LAND 0x32b448
+static _Atomic uint32_t n_foot_land;
+static void phx_foot_landed(uint64_t actor) {
+    if (actor < 0x10000 || en_test_skip('T')) return;
+    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    float clk = 0;
+    if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
+    mem_guest_write(F + 0x98, &clk, 4), mem_guest_write(F + 0xac, &clk, 4);
+    uint32_t q = atomic_fetch_add_explicit(&n_foot_land, 1, memory_order_relaxed);
+    if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a copy's own landing refused, kept for its feet: %llx's foot component's last step set to its clock %.2f (%u so far)", (unsigned long long)actor, clk, q + 1);
+}
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_physfx_emit(Cpu *c) {
     if (!phx_on() || phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
@@ -405,7 +453,7 @@ int coop_physfx_emit(Cpu *c) {
         plat_mutex_unlock(&phx_lk);
         if (ride_from) {
             uint32_t q = atomic_fetch_add_explicit(&n_ride_sent, 1, memory_order_relaxed);
-            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
+            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, a horse or ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
         }
         return 1;
     }
@@ -446,6 +494,7 @@ int coop_physfx_emit(Cpu *c) {
         if (q < 3 || (q & 4095) == 0) rt_log("coop: en: physfx: the copy hand %s %016llx: its own '%s' not made: its owner's are carried (%u asks refused so far)", name, (unsigned long long)id.a, key, q + 1);
         return 1;
     }
+    if (from2 == PHX_FOOT_LAND && !strcmp(key, "FootStep_Land")) phx_foot_landed(g_actor);   // (its foot component's own landing kept)
     uint32_t r = atomic_fetch_add_explicit(&n_refused, 1, memory_order_relaxed);
     if (r < 10 || (r & 4095) == 0) rt_log("coop: en: physfx: the copy of %s %016llx: its own '%s' not made: its owner's are carried (%u refused so far)", name, (unsigned long long)id.a, key, r + 1);
     return 1;

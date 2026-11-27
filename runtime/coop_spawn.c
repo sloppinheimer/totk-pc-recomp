@@ -1262,6 +1262,19 @@ void coop_tick(struct Cpu *c) {
             rt_log("coop: %s claimed: %s; link %016llx %016llx (name at link[0] '%s')", names[k],
                    got & 1 ? "ok" : "failed", (unsigned long long)l[0], (unsigned long long)l[1], text);
             if (k == 1 && (got & 1) && l[1]) foe = rd_ptr(l[1] + 0x40);
+            // A Zonai device a test spawn made (the behaviour tour's "<enemy>+SpObj_X~dx,dz", a Captain Construct's
+            // device to pick up) is given an identity as one this player put out, so the object mirror sends it to the
+            // other games. Made by this code, its create was ours (coop_game.c request_create sets coop_ent_creating), so
+            // the entity sync minted none and it was in this game only: the night's Captain Construct beam and cannon
+            // setups had the device, its shots and its branch in game A only, while B's copy played the pick-up.
+            uint64_t made = (got & 1) && l[1] ? rd_ptr(l[1] + 0x40) : 0;   // (the actor, as coop_game.c coop_claim reads it)
+            char mn[48] = "";
+            if (made) actor_name(made, mn, sizeof mn);
+            if (made && !strncmp(mn, "SpObj_", 6) && !strstr(mn, "Capsule")) {
+                void coop_ent_test_mint(uint64_t actor);   // coop_ent_id.c
+                coop_ent_test_mint(made);
+                rt_log("coop: %s: a device the test spawn made, given an identity here for the other games", names[k]);
+            }
         }
     }
 }

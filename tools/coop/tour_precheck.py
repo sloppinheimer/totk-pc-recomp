@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE))
 from coop_mode_keys import RomFS   # noqa: E402
 import byml   # noqa: E402
 import coop_move_list as ml   # noqa: E402
+from check import PARTS   # noqa: E402  (an enemy's parts made at run time, by name: check.py's own list)
 
 REACH = 40.0
 FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
@@ -222,6 +223,23 @@ def seen_index(main, cache):
     return {fp: v[1] for fp, v in new.items()}
 
 
+def own_tour(fp, n):
+    r"""whether boss n, seen in record file fp (...\<family folder>\A|B\<file>), is not a boss that came to the arena on
+    its own: the arena's boss rule is for those. The King Gleeok's spawn tours of 2026-11-26 made their boss on the
+    surface arena, and their own records then made the arena refuse every later spawn tour (CaveMaster_S, the
+    Lizalfos_PopUp fallback, queue3's setups). So a record whose own toured family is a boss family (its folder's name
+    after a last '-' or space, less a _S/_D/_Dummy suffix, matching BOSS as Enemy_<family>) owns every boss name in it,
+    its parts and bullets too (Rito_Underground: Enemy_DungeonBoss_Rito_SpreadBullet); and a game's working logs folder
+    (build\v143*\logs) is the last run's copy, judged by its record, not a record of its own"""
+    parts = re.split(r'[\\/]', fp)
+    if len(parts) < 3:
+        return False
+    if parts[-2].lower() == 'logs':
+        return True
+    fam = re.sub(r'_(S|D|Dummy)$', '', re.split(r'[- ]', parts[-3])[-1])
+    return bool(fam) and bool(BOSS.match('Enemy_' + fam))
+
+
 def seen_in_records(main, wants):
     """{family: {name: [records, place, record, line]}}: the family's enemies the games ran within REACH of its spots,
     by name, each counted once a record (its first sighting's place, record and line, from seen_index). wants: {family:
@@ -233,6 +251,8 @@ def seen_in_records(main, wants):
         for n, ps in names:
             for f, (is_own, spots, reach) in wants.items():
                 if not is_own(n):
+                    continue
+                if isinstance(f, tuple) and f[0] == 'boss' and own_tour(fp, n):
                     continue
                 q = next((q for q in ps if min(math.dist(q[:3], s) for s in spots) <= reach), None)
                 if q is not None:
@@ -283,12 +303,94 @@ def floors(main, cache):
     return out
 
 
+def burns(main, cache):
+    """[(x, y, z, record, line)]: every place a game's own Link burned on and on in any run record: a "Chemical_Fire"
+    effect on its own Link (the record's "e" lines) followed by its burn voice PV303 for BURN_S or more with no gap over
+    BURN_GAP_S, at the place of its "s" line at the burn's start; cached per record by its size and time.
+    night-moves/Moriblin_D: both Links caught fire at their puts in the Depths 28 to 33 s in and burned to the run's end,
+    537 and 541 s of PV303, "just the links in an empty arena on fire forever" (the tester, 2026-11-26). A blow of fire
+    is not one: PV303 is the Link's damage voice too, and no other night record's own Link has a spell over 51 s. Nor a
+    fire that came with a blow on the Link (an "h" row on it within BURN_HIT_S before): an enemy's fire, not the
+    ground's. build/moves-b1/Bokoblin_Bone's 120 s burn was a Stal Bokoblin's (p611e5d4135541238) fire arrows, a shot
+    on B's Link 0.02 s before each fire and every 3 s, the lead's review of d5727d421. Only that fire is passed over:
+    an earlier fire with no blow before it still starts a spell, so a Link knocked into a floor fire counts. An "h" row
+    on the Link ("a" the Link) is a blow it took; its own blows name it as "by" (check.py cause_at), and they do not
+    count. The cache holds BURN_RULES: a
+    change of the rules reads every record again"""
+    raw = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
+    old = raw.get('recs', {}) if raw.get('rules') == BURN_RULES else {}
+    new, out = {}, []
+    for fp, sig in record_files(main):
+        if fp in old and old[fp][0] == sig:
+            rows = old[fp][1]
+        else:
+            rows, me, here, fire, spell, hit = [], None, None, None, None, None   # (spell: [start t, last t, place, line])
+            try:
+                fh = open(fp, encoding='utf-8', errors='replace')
+            except OSError:
+                continue
+            with fh:
+                for ln, line in enumerate(fh, 1):
+                    if line.startswith('{"k":"s"'):
+                        try:
+                            r = json.loads(line)
+                        except ValueError:
+                            continue
+                        me = r.get('me', me)
+                        if r.get('links'):
+                            here = r['links'][0]
+                        continue
+                    if not line.startswith('{"k":"e"') or me is None or here is None or ('Chemical_Fire' not in line and 'PV303' not in line and '"w":"h"' not in line):
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if r.get('a') != 'L%d' % me:
+                        continue
+                    t = r.get('t', 0)
+                    if r.get('w') == 'h':
+                        hit = t
+                    elif r.get('key') == 'Chemical_Fire':
+                        if hit is None or t - hit > BURN_HIT_S:   # (one after a blow is passed over; an earlier fire stays)
+                            fire = t
+                    elif r.get('key') == 'PV303' and r.get('w') == 't':
+                        if spell and t - spell[1] <= BURN_GAP_S:
+                            spell[1] = t
+                            continue
+                        if spell and spell[1] - spell[0] >= BURN_S:
+                            rows.append([round(spell[2][0], 2), round(spell[2][1], 2), round(spell[2][2], 2), spell[3]])
+                        spell = [t, t, list(here), ln] if fire is not None and 0 <= t - fire <= BURN_GAP_S else None
+            if spell and spell[1] - spell[0] >= BURN_S:
+                rows.append([round(spell[2][0], 2), round(spell[2][1], 2), round(spell[2][2], 2), spell[3]])
+        new[fp] = [sig, rows]
+        out += [(x, y, z, fp, ln) for x, y, z, ln in rows]
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({'rules': BURN_RULES, 'recs': new}), encoding='utf-8')
+    return out
+
+
+BURN_S, BURN_GAP_S, BURN_HIT_S = 120.0, 6.0, 3.0
+BURN_RULES = 'burns 3:spell %g s, gap %g s, no blow %g s before' % (BURN_S, BURN_GAP_S, BURN_HIT_S)
+
+
+# (no put where a Link caught fire: a recorded burn within BURN_XZ across and BURN_DY in height, burns above)
+BURN_XZ, BURN_DY = 10.0, 5.0
+
+
+def burn_near(bu, put):
+    """the recorded burn nearest the put within BURN_XZ and BURN_DY, or None"""
+    c = [b for b in bu if math.hypot(b[0] - put[0], b[2] - put[2]) <= BURN_XZ and abs(b[1] - put[1]) <= BURN_DY]
+    return min(c, key=lambda b: math.hypot(b[0] - put[0], b[2] - put[2])) if c else None
+
+
 def rules_of(bad):
     """A refusal's rules, named first on its line ("REFUSE [floor, clear]: ..."): the lead could not tell which rule
     refused the Boss place from its line, 2026-11-26. The rules: place (in survey_places.ps1 with names and spots),
     actor (the spawn tour has one to make), moves (a move or a battle sequence), reach (one of its enemies within REACH
     of a spot), put (each Link has one), floor (each put or stand on a recorded floor, from FLOOR_DY under it to FLOOR_BELOW over it),
-    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), arena (no enemy of its
+    clear (each put CLEAR or more from its enemies, an arena's stands that far from its spawn), drop (drop_near), fire
+    (no put or stand where a Link burned on and on, burns), arena (no enemy of its
     name within REACH of the arena), boss (no boss near the arena)"""
     return '[%s]' % ', '.join(dict.fromkeys(r for r, _ in bad))
 
@@ -345,6 +447,16 @@ def own(x):
     return lambda n: n in exact or any(n.startswith(p) for p in pres)
 
 
+def run_name(rom, n):
+    """The name a made actor runs under: a *_Dummy actor runs without its "_Dummy" when that actor's pack exists, as
+    the map's Enemy_Treant_Broadleaf_Dummy runs as Enemy_Treant_Broadleaf. night-moves/Treant_D's spawn tour made
+    Enemy_Treant_E_Dummy, which ran as "Enemy_Treant_E 15f5cb590 (run here)"; asked of Enemy_Treant_E_Dummy*, the tour
+    found no living one, 0 of 4 steps (the lead, 2026-11-26). The running actor's pack is also the one its moves are
+    read from: Enemy_Treant_E has 4 moves and 2 battle sequences, its Dummy's pack 4 and none."""
+    r = n[:-len('_Dummy')] if n.endswith('_Dummy') else n
+    return r if 'Pack/Actor/%s.pack.zs' % r in rom.files else n
+
+
 def tour_prefix(names):
     """The tour's prefix: what all the place's own enemies' names found there begin with (the Horablin place has a
     Junior and a Dark, the Lizalfos place several kinds), cut back to a whole word of the name."""
@@ -393,6 +505,7 @@ def main():
             for f in fams:
                 puts.setdefault(f, {})[arg[0]] = arg[2:]
     fl = floors(main_dir, main_dir / 'build' / 'tour_precheck_floors2.json')
+    bu = burns(main_dir, main_dir / 'build' / 'tour_precheck_burns.json')
     res, need_rec, found, mapped = {}, {}, {}, {}
     for f in fams:
         x = pl.get(f)
@@ -438,9 +551,9 @@ def main():
         spots = need_rec[f][1]
         rn = realm(spots)
         ar = ARENAS[rn]
-        nm, ns = move_count(rom, verbs, brain, n)
+        nm, ns = move_count(rom, verbs, brain, run_name(rom, n))
         if nm + ns == 0:
-            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % n
+            res[f] = 'REFUSE [moves]: the move list for %s is empty (no move and no battle sequence)' % run_name(rom, n)
             continue
         bad = []
         for k in 'ab':
@@ -450,6 +563,9 @@ def main():
                 bad.append(('floor', "the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1]))))
             if math.dist(pt, ar['s']) < CLEAR:
                 bad.append(('clear', "the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s']))))
+            bn = burn_near(bu, pt)
+            if bn:
+                bad.append(('fire', "the %s arena's %s stand %s: a Link caught fire %.1f m from it (%s line %d)" % (rn, k.upper(), pt, math.hypot(bn[0] - pt[0], bn[2] - pt[2]), bn[3], bn[4])))
         # (an enemy of the tour's prefix placed within its reach of the arena would be asked the moves too)
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
@@ -483,9 +599,14 @@ def main():
         if nm + ns == 0:
             res[f] = 'REFUSE [moves]: %s; the move list for %s is empty (no move and no battle sequence)' % (where, n)
             continue
-        # (the puts: on a recorded floor, and clear of the place's own enemies)
+        # (the puts: on a recorded floor, and clear of the place's own enemies. Not of their parts: a Talus's arm thrown
+        # at a Link lies where it landed, and the night's move tour's own record of Golem_D saw its Lower_Arm_R first
+        # 6.4 m from the B put, which refused the next tour at the same puts; check.py PARTS names an enemy's parts
+        # made at run time (a Talus's arms, a Stal head, a Stalnox's eye and thrown bones), and a Talus's weak point is
+        # one too)
         x = pl[f]
-        ens = [p for n2, p, h, _ in banc if own(x)(n2)] + [v[1] for v in seen.get(f, {}).values()]
+        part = lambda n2: 'WeakPoint' in n2 or any(pt.match(n2) for _, pt in PARTS)
+        ens = [p for n2, p, h, _ in banc if own(x)(n2) and not part(n2)] + [v[1] for n2, v in seen.get(f, {}).items() if not part(n2)]
         bad = []
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]
@@ -504,6 +625,9 @@ def main():
             dr = drop_near(fl, pt)
             if dr:
                 bad.append(('drop', '%s put %s: a recorded floor %.0f m below it %.0f m across (%s line %d)' % (k, ps, pt[1] - dr[1], math.hypot(dr[0] - pt[0], dr[2] - pt[2]), dr[4], dr[5])))
+            bn = burn_near(bu, pt)
+            if bn:
+                bad.append(('fire', '%s put %s: a Link caught fire %.1f m from it (%s line %d)' % (k, ps, math.hypot(bn[0] - pt[0], bn[2] - pt[2]), bn[3], bn[4])))
         if puts.get(f, {}).get('W'):
             ps = puts[f]['W']
             pt = tuple(float(v) for v in ps.split(','))
@@ -520,10 +644,12 @@ def main():
     for f in fams:
         if res[f].startswith('OK') and f in made:   # (the spawn tour: the made actor alone is asked; where to make it and stand)
             n, rn, ar = made[f]
-            print('PREFIX %s %s %s' % (f, n, n))
+            run = run_name(rom, n)
+            print('PREFIX %s %s %s' % (f, run, run))
             print('SPAWN %s %s %s %s %s' % (f, n, *(','.join('%.1f' % v for v in ar[k]) for k in 'sab')))
         elif res[f].startswith('OK'):
-            print('PREFIX %s %s %s' % (f, tour_prefix(found[f][2]), found[f][0]))
+            # (a place no record has: the map's *_Dummy name, run without its "_Dummy", run_name)
+            print('PREFIX %s %s %s' % (f, tour_prefix([run_name(rom, q) for q in found[f][2]]), run_name(rom, found[f][0])))
     sys.exit(1 if bad else 0)
 
 
