@@ -8,13 +8,15 @@ counter, which two games on one PC share. Each of B's samples is paired with A's
 around it, interpolated), so what is compared is what both windows showed then, not what the follow logged about itself.
 
 The walk is judged: game A's world seconds --from to --to (10 to 22: tools/coop/follow_a.txt walks from 10 s to 21 s),
-or with --from=-1 from A's Link's first step after B began to follow to 1 s after its last (a step: more than 0.5 m/s
+seconds of A's script clock when the scripts ran in step (TOTK_COOP_TEST_SCRIPT_SYNC=1: its zero, from A's totk.log,
+added; a run whose two games' script clocks started apart is void), or with --from=-1 from A's Link's first step after B began to follow to 1 s after its last (a step: more than 0.5 m/s
 between samples). It passes when B's Link stayed within --level metres of A's (level) and the two cameras'
 yaws within --yaw degrees, and B 1.5 m or less above or below A (not fallen through the ground), at every sample of
 it. Exit 0 pass, 1 fail, 2 nothing to judge.
 """
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -31,6 +33,24 @@ def load(arg):
                     pass
             return sorted(out, key=lambda s: s['t'])
     sys.exit(f'follow_check: no follow.jsonl in {arg}')
+
+
+def script_clock(arg):
+    """The script clock's moment and its zero in world seconds (runtime/coop_sess.c, TOTK_COOP_TEST_SCRIPT_SYNC=1),
+    from the game's totk.log beside its follow.jsonl: (None, None) without the test."""
+    p = Path(arg)
+    start = zero = None
+    for f in (p / 'logs' / 'totk.log', p / 'totk.log'):
+        if f.is_file():
+            for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
+                m = re.search(r'script clock: the timed lines start at the counter\'s ([0-9.]+) s', line)
+                if m:
+                    start = m.group(1)
+                m = re.search(r'script clock: zero at world (-?[0-9.]+) s', line)
+                if m:
+                    zero = float(m.group(1))
+            break
+    return start, zero
 
 
 def wrap(a):
@@ -87,6 +107,17 @@ def main():
         return 2
     t0, t1 = steps[0], steps[-1] + 1_000_000_000
     w0, w1 = opts.get('--from', 10.0), opts.get('--to', 22.0)
+    # (with the scripts in step, tools/coop/follow_test.ps1's walk: both games' script clocks must have started at
+    # one moment, and --from and --to are seconds of A's script clock, its zero added)
+    (sa, za), (sb, zb) = script_clock(args[0]), script_clock(args[1])
+    if sa or sb:
+        if sa != sb or za is None or zb is None:
+            print(f'follow_check: the scripts did not start in step: A at the counter\'s {sa} s, B at {sb} s '
+                  f'(their zeros at world {za} and {zb} s): void')
+            return 2
+        print(f'follow_check: both scripts started at the counter\'s {sa} s (A\'s world {za:.3f} s, B\'s {zb:.3f} s)')
+        if w0 >= 0:
+            w0, w1 = w0 + za, w1 + za
     if w0 >= 0:   # (A's world seconds to the performance counter, by A's own samples)
         inside = [a['t'] for a in A if w0 * 1e6 <= a['w'] <= w1 * 1e6]
         if not inside:

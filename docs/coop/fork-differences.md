@@ -50,6 +50,7 @@ Checked against upstream's `main` at the last merge base (6151ac4f, 2026-11-15) 
 | `runtime/input.h`, `runtime/input_win.c` | `input_mark_key()` | the mark key, read in any window |
 | `runtime/mouse_direct.c` | in `orbit_angles`, after the mouse's part, `coop_follow_orbit_yaw()` added to the free camera's final yaw and its kept yaw (+0x120) | follow mode (`coop_follow.c`, `docs/coop/follow-mode.md`): the follower's camera kept at the leader's yaw |
 | `runtime/input.c` | `input_pad_focus_only()`, which reads `pad_focus_gate`'s mode | follow mode waits while the pad moves only the game in focus |
+| `runtime/input.c` | in `script_apply_to`, the world clock through `coop_test_script_us` | a test (`TOTK_COOP_TEST_SCRIPT_SYNC=1`, `coop_sess.c`): both games' timed script lines start at one moment, so a pair's two scripts run in step; without it the world clock as it is |
 | `tools/build_game.py` | `-lws2_32` in both link lists | the in-game relay (`coop_relay.c`) and UPnP (`coop_upnp.c`) use Winsock |
 | `tests/diff/harness.c` | a stub of `coop_fnprof_hit` | the differential tests link `cpu.h`'s `FN_ENTER` |
 | `AGENTS.md` | a "Co-op" section of one line | points agents at `docs/coop/README.md`, where the co-op rules are |

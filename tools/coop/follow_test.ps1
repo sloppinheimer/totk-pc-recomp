@@ -1,5 +1,6 @@
 # Follow mode's scripted test (docs/coop/follow-mode.md): one pair, game A walks and turns (follow_a.txt), game B does the
-# same after input of its own (follow_b.txt), with TOTK_COOP_FOLLOW=A in both; then tools\coop\follow_check.py judges
+# same after input of its own (follow_b.txt), with TOTK_COOP_FOLLOW=A in both and the two scripts in step (TOTK_COOP_TEST_SCRIPT_SYNC=1:
+# their timed lines start at one moment of the PC's counter, not at each game's own load end, which were up to 5 s apart); then tools\coop\follow_check.py judges
 # from both games' logs\follow.jsonl whether B's Link and camera kept with A's for the whole walk.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\follow_test.ps1 [-Tag follow-on] [-Off] [-Travel] [-Seconds 55]
 #   -Off: the control, no follow; both games still write logs\follow.jsonl (TOTK_COOP_TEST_FOLLOW_RECORD=1), and the
@@ -24,8 +25,9 @@ try {
     $set = if ($Off) { 'TOTK_COOP_TEST_FOLLOW_RECORD=1' } else { 'TOTK_COOP_FOLLOW=A' }
     $sa, $sb, $setA = 'tools\coop\follow_a.txt', 'tools\coop\follow_b.txt', $set
     if ($Travel) { $sa = 'tools\coop\idle_3rd.txt'; $sb = $sa; $setA = "$set;TOTK_COOP_TEST_TRAVEL=8,278.7,1565.5,914.9" }
+    else { $set += ';TOTK_COOP_TEST_SCRIPT_SYNC=1'; $setA = $set }   # (the walk: both scripts' timed lines in step, runtime/coop_sess.c)
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pair.ps1'), '-Seconds', "$Seconds",
-           '-ScriptA', $sa, '-ScriptB', $sb, '-ShotsA', 'w2-22:2', '-ShotsB', 'w2-22:2',
+           '-ScriptA', $sa, '-ScriptB', $sb, '-ShotsA', 'w2-30:2', '-ShotsB', 'w2-30:2',
            '-ShotsDir', "build\$Tag", '-ShotsSmall', '-Port', $s.PORT, '-ADir', $s.ADIR, '-BDir', $s.BDIR, '-Row', $s.ROW,
            '-LedgerName', $Name, '-RunId', $Tag, '-EnvA', $setA, '-EnvB', $set)
     if ($s.TAG) { $a += @('-Tag', $s.TAG) }

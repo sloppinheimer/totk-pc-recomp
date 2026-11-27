@@ -55,10 +55,11 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - A small put is pending until it shows: taken once B's Link stands nearer where it was put than its place before
   the put, both carried on by its own velocity at the put (a sprint or a glide is no miss; a Link held by a body only
   B has has no velocity of its own), the height counted (a put for a stair or a ledge alone), and within 0.25 m of it;
-  or within 0.2 m of the put's place itself (a Link that stopped or turned after it); a miss once 0.15 s passed without. No other small put is
+  or within 0.2 m of the put's place itself (a Link that stopped or turned after it) while nearer it than its old place
+  carried on (a Link put back and walking on passes through that disc); a miss once 0.15 s passed without. No other small put is
   made meanwhile, and none on a tick without a fresh sample of B's own velocity. Three misses in a row hold the puts
   off 0.25 s, doubling to 2 s; a put made while B moved up or down over 3 m/s is not judged. A wait or a load drops the
-  check and the count.
+  check, the count and a back-off under way.
 - In follow mode no body of a game's own Link collides with a stand-in's or its gear's (`coop_life.c`
   `coop_life_veto`, the pair predicate the stand-ins are kept off builds by). Each game's stand-in of the other is held
   still at the other's Link, which is this Link's place: the two shoved each other apart, 0.3 m at every put, and the
@@ -74,14 +75,17 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 With `TOTK_COOP_DEBUG=1` each game writes `logs/follow.jsonl` ten times a second: its own Link's place and facing and
 its camera's yaw and pitch as the PlayerCamera actor has it (not the query the follow steers by), stamped with the PC's
 performance counter. `tools/coop/follow_check.py <A> <B>` pairs each of B's samples with A's at the same moment and
-judges the walk (game A's world seconds 10 to 22, where `follow_a.txt` walks): B's Link within 0.5 m (level) and the
+judges the walk (seconds 10 to 22 of game A's script clock, where `follow_a.txt` walks): B's Link within 0.5 m (level) and the
 yaws within 5 degrees at every sample.
 
 The scripted test: `tools\coop\follow_test.ps1 [-Tag <name>]`, a pair through `run_pair.ps1` (game A on
 `tools\coop\follow_a.txt`, game B on `follow_b.txt`, `TOTK_COOP_FOLLOW=A` in both) that claims the GPU slot and runs the
 check. `-Off` is the control: no follow, both games still writing their record (`TOTK_COOP_TEST_FOLLOW_RECORD=1`).
-The two games' world clocks start at their own loads' ends, so B's script runs a little later than A's (0.7 to 1.9 s
-in the runs below): harder than one pad, whose presses reach both games at once. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
+The two games' world clocks start at their own loads' ends, seconds apart, so the walk starts both scripts in step
+(`TOTK_COOP_TEST_SCRIPT_SYNC=1`, `coop_sess.c` `coop_test_script_us`): their timed lines count from one moment of the PC's
+counter, the first whole 2 s at least 0.5 s after both games are in the world, as one pad's presses reach both at
+once. Each game logs the moment; the check voids a run whose two differ. Before follow-push6 B's script ran 0.7 to 5 s
+behind A's. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
 the common walk, so a run without the follow cannot pass by the two games simply doing the same.
 
 ## Results (2026-11-26, 60 fps in both games in every run; the walk at world 20 to 32 s before follow-on4)
@@ -123,11 +127,12 @@ follow-ready1 to push3 (2026-11-27), what each found:
   carried them alone. Cross-correlated, B's camera trailed A's by 40 ms in push2 and push3, about 6 degrees at A's 86
   degrees a second: the ramp lag of a proportional loop with gain 0.5, plus a frame before the hook turns the camera.
   In follow-on4 and push1, where both cameras turned by their own input as with one pad, it trailed by 0 to 10 ms. Not
-  tuned: a feed-forward or a higher gain would make B lead, or ring, in the one-pad case. Open: start both games'
-  scripts in step, so that the walk test judges the one-pad case.
-- Open (review of 22819682f, for the morning): a load or a gate does not clear `hold_until`, so a back-off under way
-  still holds the puts up to 2 s after it; and the take's plain 0.2 m disc has no speed term, so a sprinting Link
-  whose put the game undid can run through it and read as a take.
+  tuned: a feed-forward or a higher gain would make B lead, or ring, in the one-pad case. Since then the walk starts
+  both scripts in step (above), so it judges the one-pad case.
+- From the review of 22819682f: a load or a gate now clears `hold_until` (a back-off under way held the puts up to 2 s
+  after it), and the 0.2 m disc is a take only while B's Link stands nearer the put than its old place carried on by
+  its speed (a Link the game put back, walking on at 3 m/s, would pass through the disc of a put 0.3 m ahead of it 33 ms
+  after it).
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
