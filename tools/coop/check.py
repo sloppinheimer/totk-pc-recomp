@@ -4426,7 +4426,13 @@ def census_lines(d):
 CENSUS_FX = []
 # (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
 # so they neither flood the list nor hide a regression; the lead, 2026-11-24)
-CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
+# (and an effect each game makes by its own camera: the Zonai constructs' ZonauStringParticle is their ELink users'
+# property trigger カメラとの距離 (distance to the camera) [read: the users' property tables, Enemy_Zonau_Robot_* and
+# Enemy_Zonau_Golem_*], made from the property pass (main+0x3921f8) once per entry into its condition. A copy runs it on
+# its own game's camera, so its starts follow that player's view, not its owner's steps: the night's 26 Construct records
+# (build/beh-night-zonau*, night-moves/Zonau_Robot_D) had 100 starts by owners and 126 by copies, each game's own, and
+# the step judge read it missing in 24 of the 25 judged)
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise|ZonauStringParticle$)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
 #  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 FX_PLACES = {}   # (enemy id, owner game, key) -> the first time one game made it with none paired in the other (by time)
