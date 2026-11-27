@@ -100,6 +100,8 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-travel3 (3f172d103) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the 635 m long put held over B's load (0.1 s) and stood after 0.7 s, no second put | 0.00 degrees | PASS |
 | follow-push4 (80eb07150) | on, a take judged by the two places carried on by B's velocity | 0.16 / 0.30 / 0.32 m, 142 corrections, no back-off | 0.01 / 3.0 / 3.65 degrees | PASS |
 | follow-travel4 (80eb07150) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the long put held over B's load and stood after 0.7 s | 0.00 degrees | PASS |
+| follow-push5 (22819682f) | on, the take judged with the height too, or within 0.2 m of the put | 0.15 / 0.28 / 0.31 m, 141 corrections, no back-off | 0.01 / 3.55 / 5.89 degrees (B's script about 4 s behind A's: the yaw accepted above) | level PASS, the yaw over 5 degrees |
+| follow-travel5 (22819682f) | on, `-Travel` | 0.00 / 0.00 / 0.00 m | 0.00 degrees | PASS |
 | follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
 
 follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
