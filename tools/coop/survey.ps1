@@ -263,8 +263,11 @@ if ($LoadCheck) {
     exit 0
 }
 
-# (the sync's defaults: no TOTK_COOP_EN_* reaches the games from this shell)
-Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the survey runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
+# (the sync's defaults: no TOTK_COOP_EN_* reaches the games from this shell, but a test setting the caller set on
+# purpose (TOTK_COOP_EN_TEST_*) is kept: TOTK_COOP_EN_TEST_KILL_STUCK=1 was cleared here before zstuck-drop6 and -drop7's
+# games started, so their kills never waited for a holder. Settings a family or -ExtraEnv gives go on top of it)
+Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_TEST_*' } | ForEach-Object { "  kept $($_.Name)=$($_.Value) from this shell (a test setting the caller set)" }
+Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' -and $_.Name -notlike 'TOTK_COOP_EN_TEST_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the survey runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
 
 $outDir = Join-Path $root $Records
 New-Item -ItemType Directory -Force $outDir | Out-Null
