@@ -1004,6 +1004,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             if (r < 0) r = xl_slot_rec(su, want);
             asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0, asp[cell].lastu[k] = 0, asp[cell].told[k] = asp[cell].pend[k] = asp[cell].tail[k] = 0, asp[cell].missp[k] = 0;
             asp[cell].lastclk[k] = -1.f, asp[cell].lastf[k] = 0, asp[cell].lastlen[k] = 0, asp[cell].lastok[k] = 0, asp[cell].held[k] = 0;
+            asp[cell].lastctx[k] = 0, asp[cell].lastp[k] = 0, asp[cell].told_at[k] = asp[cell].pend_at[k] = 0, asp[cell].pend_u[k] = 0;   // (none of the old actor's)
         }
     }
     // (slots slots_apply played: their frames are the old clips' until the animation updates, as_stale above)
@@ -2451,7 +2452,9 @@ int en_asbridge_hook(Cpu *c) {
     uint64_t xl = coop_rd_ptr(comp + 0x80);
     uint8_t z = 0;
     if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 2)) { atomic_fetch_add_explicit(&n_asbr_busy, 1, memory_order_relaxed); return 0; }   // (copy_as_make gives them now: left to run as before, counted)
-    if (asp[cell].actor != actor || !xl || xl != coop_rd_ptr(en_comps(actor) + 0x68)) { atomic_store(&asp_busy[cell], 0); return 0; }   // (records not taken by copy_as_make yet, or another holder: left)
+    // (and of this actor's generation: a new actor at a freed one's address before copy_as_make took its records holds
+    // the old one's, copy_as_make's own test; the lead's review of 856918cfe)
+    if (asp[cell].actor != actor || asp[cell].gen != atomic_load_explicit(&m->gen, memory_order_relaxed) || !xl || xl != coop_rd_ptr(en_comps(actor) + 0x68)) { atomic_store(&asp_busy[cell], 0); return 0; }   // (records not taken by copy_as_make yet, or another holder: left)
     asbr_hold = cell + 1;
     uint64_t U[2] = {coop_rd_ptr(xl + 0x70), coop_rd_ptr(xl + 0x78)}, rec[4][2] = {{0}}, act[4][2] = {{0}};
     int32_t fr[4][2] = {{0}}, seen[4][2] = {{0}};   // (+0x24 the frame, +0x28 the frame the pass saw last, which a naming sets too)
