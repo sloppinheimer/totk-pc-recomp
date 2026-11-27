@@ -251,16 +251,16 @@ static __thread int phx_inside;
 // one it tells (PHX_F_CHEM in the word's pad, 0 from an older build: made at once as before), and the copy's game
 // makes it only when its copy's own element made none of that key and kind within PHX_CHEM_PAIR_NS of it: a carried one
 // that finds such an own one is not made, else it waits that long for one, and is made when none came (late by that
-// much). Each own one pairs one carried one. One whose end came while it waited is dropped: it was over on its owner
-// before it would start here, and a burn started after its end would run on until PHX_HELD_MAX_NS (the reviewer,
-// 2026-11-25). Counted on the "made on its copy" line.
+// much). Each own one pairs one carried one. One whose end came while it waited was dropped, as a burn started after its
+// end would run on until PHX_HELD_MAX_NS (the reviewer, 2026-11-25); it is now made and stopped after its owner's own
+// length ("A chemical event shorter than its wait", below). Counted on the "made on its copy" line.
 #define PHX_F_CHEM 1
 #define PHX_CHEM_N 64
 #define PHX_CHEM_PAIR_NS 300000000ull
 static struct { Enid id; uint64_t ns; uint8_t kind, used; char key[48]; } chem_own[PHX_CHEM_N];   // (a copy's own chemical emits, under phx_lk)
-static struct { uint64_t from, ns; MPhysFx m; uint8_t used, ended; } chem_wait[PHX_CHEM_N];   // (carried ones waiting for the copy's own; phase 0 only)
+static struct { uint64_t from, ns, end_ns; MPhysFx m; uint8_t used, ended; } chem_wait[PHX_CHEM_N];   // (end_ns: when its end was heard)   // (carried ones waiting for the copy's own; phase 0 only)
 static _Atomic uint32_t n_chem_paired, n_chem_waited, n_chem_late, n_chem_ended, n_chem_full;
-static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now);   // (below: a told one made on its copy)
+static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now);   // (below: a told one made on its copy; its held place, -1 none)
 static int chem_own_take(Enid id, uint8_t kind, const char *key, uint64_t since) {   // (an own one of that key at or after since, taken: 1)
     int hit = 0;
     plat_mutex_lock(&phx_lk);
@@ -514,7 +514,7 @@ int coop_physfx_msg(const CoopCtrMsg *msg) {
 }
 
 // The copies' made ones: a held one is stopped at its end.
-static struct { uint64_t from, actor, ns; Enid id; uint32_t ev; uint8_t kind, loop; _Alignas(16) uint8_t h[16]; } held[PHX_HELD];
+static struct { uint64_t from, actor, ns, stop_at; Enid id; uint32_t ev; uint8_t kind, loop; _Alignas(16) uint8_t h[16]; } held[PHX_HELD];   // (stop_at: a made one to stop then, 0 at its end word: "A chemical event shorter than its wait")
 static void stop(Cpu *c, int j) {
     if (held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
     held[j].ev = 0, held[j].actor = 0;
@@ -691,12 +691,33 @@ told:;
             else if (now - held[j].ns > PHX_LOOP_NS) held[j].loop = 1;
         }
     }
+    for (int j = 0; j < PHX_HELD; j++)   // (made ones with a length of their own: "A chemical event shorter than its wait")
+        if (held[j].actor && held[j].stop_at && now >= held[j].stop_at) {
+            held[j].stop_at = 0;
+            if (held_alive(j)) stop(c, j); else held[j].ev = 0, held[j].actor = 0;
+        }
     for (int q = 0; q < PHX_CHEM_N; q++) {   // (carried chemical ones waiting: "One chemical event")
         if (!chem_wait[q].used) continue;
         if (chem_own_take(chem_wait[q].m.id, chem_wait[q].m.kind, chem_wait[q].m.key, chem_wait[q].ns - PHX_CHEM_PAIR_NS)) { chem_wait[q].used = 0, atomic_fetch_add_explicit(&n_chem_paired, 1, memory_order_relaxed); continue; }
         if (now - chem_wait[q].ns <= PHX_CHEM_PAIR_NS) continue;
         chem_wait[q].used = 0;
-        if (chem_wait[q].ended) { atomic_fetch_add_explicit(&n_chem_ended, 1, memory_order_relaxed); continue; }   // (over on its owner already: not started late)
+        if (chem_wait[q].ended) {
+            // A chemical event shorter than its wait (the lead's Fire Chuchu item, 2026-11-27): a wet Fire Chuchu's element
+            // lit for one frame and went out the next (coop_elem's "normal -> burning (mine)" and back 16 ms later), its
+            // Chemical_Fire's make and end both heard while the make waited here, and dropped: build/chuchufire-gen1's
+            // copy game, "5 ended while waiting dropped", the 5 of its owner's 10 missing. So it is made after its wait
+            // as one that ended late is, and stopped after its owner's own length (its end heard after its make, at least a
+            // frame, at most the wait), as an effect only: the copy's element is not lit, so a burn its owner had for a
+            // frame touches no Link here. Counted apart ("ended while waiting made for their length"). Known: the wait keeps no actor or generation, so an
+            // enemy re-made under its Enid within the wait could show one such short flash (the lead's review of f32d81fec).
+            uint64_t dur = chem_wait[q].end_ns > chem_wait[q].ns ? chem_wait[q].end_ns - chem_wait[q].ns : 0;
+            if (dur < 16666667ull) dur = 16666667ull;
+            if (dur > PHX_CHEM_PAIR_NS) dur = PHX_CHEM_PAIR_NS;
+            atomic_fetch_add_explicit(&n_chem_ended, 1, memory_order_relaxed);   // (counted apart: ended while waiting, made and stopped at its length)
+            int j = phx_make(c, chem_wait[q].from, &chem_wait[q].m, now);
+            if (j >= 0) held[j].stop_at = now + dur;
+            continue;
+        }
         atomic_fetch_add_explicit(&n_chem_late, 1, memory_order_relaxed);
         phx_make(c, chem_wait[q].from, &chem_wait[q].m, now);
     }
@@ -708,7 +729,7 @@ told:;
         if (m.mode == 2) {
             int w = 0;
             for (int q = 0; q < PHX_CHEM_N && !w; q++) if (chem_wait[q].used && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev && enid_eq(chem_wait[q].m.id, m.id)) chem_wait[q].ended = 1, w = 1;
-            if (w) continue;   // (its make still waits: made then, not held)
+            if (w) { for (int q = 0; q < PHX_CHEM_N; q++) if (chem_wait[q].used && chem_wait[q].ended && !chem_wait[q].end_ns && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev && enid_eq(chem_wait[q].m.id, m.id)) chem_wait[q].end_ns = now; continue; }   // (its make still waits: made then, not held)
             for (int j = 0; j < PHX_HELD; j++) if (held[j].actor && held[j].from == from && held[j].ev == m.ev && enid_eq(held[j].id, m.id)) {
                 stop(c, j);
                 atomic_fetch_add_explicit(&n_ended, 1, memory_order_relaxed);
@@ -722,7 +743,7 @@ told:;
             int q = 0;
             while (q < PHX_CHEM_N && chem_wait[q].used) q++;
             if (q < PHX_CHEM_N) {
-                chem_wait[q].used = 1, chem_wait[q].ended = 0, chem_wait[q].from = from, chem_wait[q].ns = now, chem_wait[q].m = m;
+                chem_wait[q].used = 1, chem_wait[q].ended = 0, chem_wait[q].end_ns = 0, chem_wait[q].from = from, chem_wait[q].ns = now, chem_wait[q].m = m;
                 atomic_fetch_add_explicit(&n_chem_waited, 1, memory_order_relaxed);
                 continue;
             }
@@ -732,17 +753,17 @@ told:;
     }
 }
 // A told one made on the copy of its enemy here, held to be stopped at its end.
-static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
+static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
     static _Alignas(16) char key[48];
     MPhysFx m = *mp;
     {
         int i = copy_entry(m.id, from);
         uint64_t eu = 0, su = 0, actor = i >= 0 ? en_tab[i].actor : 0;
-        if (!actor || !users_of(actor, &eu, &su) || !(m.kind == 1 ? eu : su)) { atomic_fetch_add_explicit(&n_no_copy, 1, memory_order_relaxed); return; }
+        if (!actor || !users_of(actor, &eu, &su) || !(m.kind == 1 ? eu : su)) { atomic_fetch_add_explicit(&n_no_copy, 1, memory_order_relaxed); return -1; }
         int j = held_place(c);
         memset(held[j].h, 0, sizeof held[j].h);
         held[j].h[0] = held[j].h[8] = 0xff, held[j].h[2] = held[j].h[3] = held[j].h[10] = held[j].h[11] = 0xff;   // (both halves blank, index -1)
-        held[j].from = from, held[j].id = m.id, held[j].ev = m.ev, held[j].actor = actor, held[j].ns = now, held[j].kind = m.kind;
+        held[j].from = from, held[j].id = m.id, held[j].ev = m.ev, held[j].actor = actor, held[j].ns = now, held[j].kind = m.kind, held[j].stop_at = 0;
         held[j].loop = strstr(m.key, "Loop") != NULL;   // (a loop by its name; others once they outlive PHX_LOOP_NS)
         snprintf(key, sizeof key, "%s", m.key);
         // (the effect's handle at +0 of the pair, the sound's at +8, as the stop reads them; the checker's record of an
@@ -753,13 +774,14 @@ static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
         phx_inside = 0, coop_check_quiet = 0;
         int16_t hix;
         memcpy(&hix, held[j].h + (m.kind == 1 ? 2 : 10), 2);
-        if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; return; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)
+        if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; return -1; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)
         uint32_t k = atomic_fetch_add_explicit(&n_made, 1, memory_order_relaxed);
         if (k < 10 || (k & 4095) == 0)
             rt_log("coop: en: physfx: %s %016llx's '%s' (%s) made on its copy (%u made, %u ended, %u of the copies' own refused; %u left no handle (a one-shot gone at once, or nothing found by its key); dropped heard %u, no copy here %u, held ones stopped to make room %u short and %u loops, stopped by age or hand-over %u; "
-                   "chemical ones: %u not made as the copy's own element made it, %u waited for it, %u made after the wait, %u ended while waiting dropped, %u made at once with no place to wait)",
+                   "chemical ones: %u not made as the copy's own element made it, %u waited for it, %u made after the wait, %u ended while waiting made for their length, %u made at once with no place to wait)",
                    en_tab[i].name, (unsigned long long)m.id.a, key, m.kind == 1 ? "effect" : "sound", k + 1, atomic_load(&n_ended), atomic_load(&n_refused), atomic_load(&n_unmade),
                    atomic_load(&n_drop_in), atomic_load(&n_no_copy), atomic_load(&n_evicted), atomic_load(&n_evicted_loop), atomic_load(&n_aged),
                    atomic_load(&n_chem_paired), atomic_load(&n_chem_waited), atomic_load(&n_chem_late), atomic_load(&n_chem_ended), atomic_load(&n_chem_full));
+        return j;
     }
 }

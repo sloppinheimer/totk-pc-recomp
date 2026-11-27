@@ -381,6 +381,34 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; TOTK_COOP_EN_SLOT0_STOP
   awaits its proof. Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
   (SpObj_Beamos_A_01) in the owner's game, a world object's hit the copy is not given.
+- **A command played again after a frame of another** (the lead's Stalnox item, 2026-11-27; night-moves Giant_Bone step 7,
+  parts' rib-arm2 steps 3, 5, 7, 14): the Stalnox body's second throw in a row (ThrowLiftedObject, 6203d5e4 for one frame,
+  ThrowLiftedObject from 0) made none of its six trigger-pass keys on the copy, though its slot followed both commands.
+  The copy's users never saw the frame between, so the replay read as a step back under one name and was held at the first
+  throw's last frame. Over the night's 127 records such replays kept 68 % of their owners' trigger-pass keys on the copy
+  against 95 % for other plays (horses out): the Stalnox 4 of 50, Golem 1 of 10, Lizalfos_Guard 1 of 10, Armor_Dark
+  Bokoblin 16 of 61, Horablin 34 to 14; the Bone Bokoblins' combo replays were whole (182 of 184). copy_as_make now takes
+  a step back to a play's start after a play slots_apply made on that slot (EnCell as_nplay) as a new play: the record
+  ended and named again at 0. The previous-action Act word (f1784a9d7) gives the copy the frame between, and three pairs
+  with it were whole; what still missed is the same throw played again from its start with nothing between
+  (giantbone-asb2, owner A's ThrowLiftedObject 149.5 to 0.0 at 2727: no step-back word, 0 of 6 keys on the copy). Such a
+  play, its owner's clock falling to AS_FROM_START or under, counts in as_nplay too; a fall that ends far from the start
+  (a cross-fade's, 146.3 to 126.0 there) does not. Built, not run.
+- **A command of a frame** (giantbone-replay3 8 of 20, asb2 2 of 22, replay1, night-moves step 8): the Stalnox owner's
+  slot 0 passes through 6203d5e4 for one frame between commands, and its copy's slot ran the old command into the new.
+  Lost two ways: the copy's latest-only read of the states (replay3's copy kept 53 of the 61 a second its owner sent,
+  short in all 232 seconds; hold1 on the same exe 60, so the run's, not the exe's), and pass 2's pick of the newest
+  state at or before T (asb2's two misses came in seconds with nothing lost). The owner now carries a slot-0 command of
+  2 frames or less for 6 frames after it (EnState pcmd0 with a change count, net version 55), and a copy that missed it
+  plays it for a frame first. Built, not run.
+- **The Fire Chuchu's Chemical_Fire** (chuchu-fire-fix1, chuchufire-gen1: owner 10, copy 6): made by its fire element's
+  state setter (main+0x18d81d0, the state's name from main+0x3626b00: Chemical_FireStart, Chemical_Fire, ...) as the
+  element lights, and carried by physfx (PHX_CHEM), where a carried chemical one waits 300 ms for the copy's own. Five of
+  the owner's were a wet Chuchu lighting for one frame (coop_elem "normal -> burning (mine)" and back 16 ms later), so
+  their ends came while they waited and they were dropped: the copy game's "5 ended while waiting dropped". Now made after
+  the wait and stopped after the owner's own length, as an effect only: the copy's element is not lit (the lead's word:
+  a one-frame burn must not touch the other game's Link). A first try that latched the burn into coop_elem's rounds
+  (7865a88fb) was reverted on review. Built, not run.
 - **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
   the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
   night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18

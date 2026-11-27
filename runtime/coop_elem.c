@@ -465,6 +465,11 @@ typedef struct {
     uint32_t ended[EL_MAX];       // the frame a copy's element last stopped burning or thawed
     uint32_t seen, first, differs_frame, asked[EL_MAX];   // frames: last visit, first visit, last frame an element differed from rest, last request
     uint8_t n, cur[EL_MAX], rest[EL_MAX], wanted[EL_MAX];
+    // (an enemy this game runs, for phase 0's "A burn of a frame": the frame its element last began to burn, 0 not
+    // burning; what the last round sent stated for it, and that round's number; the frame of its last held burn and the
+    // holds in a row)
+    uint32_t burn_at[EL_MAX], said_round, hold_at[EL_MAX];
+    uint8_t said[EL_MAX], holds[EL_MAX];
     uint8_t want_from;            // the player whose statement this game follows for it (0: none)
     uint8_t enemy, skip;
     uint8_t cond, cond_wanted;    // an enemy's condition (burn 1, shock 2, wet 4, frozen 8) as read; as its owner states it
@@ -731,6 +736,12 @@ static int comp_hook(Cpu *c) {
         for (int i = 0; i < n && t->n == n && t->hash; i++) if (t->cur[i] != cur[i]) {
             changed |= 1 << i, before[i] = t->cur[i];
             if ((t->cur[i] & 7) && !(cur[i] & 7)) t->ended[i] = frame ? frame : 1;
+            // (an enemy this game runs: when its element began to burn, for phase 0's "A burn of a frame")
+            if (es != EM_FREE && es != EM_COPY && !t->want_from) {
+                int was_b = !(t->cur[i] & EL_NONE) && (t->cur[i] & 7) == 2, is_b = !(cur[i] & EL_NONE) && (cur[i] & 7) == 2;
+                if (is_b && !was_b) t->burn_at[i] = frame ? frame : 1;
+                else if (!is_b) t->burn_at[i] = 0;
+            } else t->burn_at[i] = 0;
         }
         if (!t->hash || t->enemy != (es != EM_FREE)) t->hash = name_of(actor, es != EM_FREE);
         // (asked at every visit: at an actor's first one the player may not be there yet)
@@ -1519,9 +1530,11 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
 
 void coop_elem_phase0(Cpu *c) {
     if (!elem_on()) return;
-    static uint32_t round, last_any;
+    static uint32_t round, last_any, again_at;   // (again_at: a round sent again at that frame, "A burn of a frame")
     static int said_on;
     uint32_t frame = coop_sess_frame_no();
+    int round_main = frame % 6 == 0 && !coop_sess_paused(), round_again = again_at && frame == again_at && !coop_sess_paused();
+    if (again_at && (int32_t)(frame - again_at) >= 0) again_at = 0;   // (used, or missed in a pause: a burn still on is stated at the next round)
     int me = coop_net_id();
     if (!said_on++) rt_log("coop: elem: the element sync is on");
     if (atomic_exchange(&world_new, 0) || coop_sess_loading() || !me) {
@@ -1645,6 +1658,7 @@ void coop_elem_phase0(Cpu *c) {
         if (st && (t->want_from || !t->enemy || en_cell_state(t->actor) == EM_COPY)) {
             if (!t->want_from) t->differs_frame = 0;   // what a copy is made to be is no claim of this game's
             t->want_from = (uint8_t)from;
+            memset(t->burn_at, 0, sizeof t->burn_at), memset(t->holds, 0, sizeof t->holds), t->said_round = 0;   // (a copy's burns are its owner's)
             memset(t->wanted, EL_NONE, sizeof t->wanted);
             memcpy(t->wanted, st->el, st->n < EL_MAX ? st->n : EL_MAX);
             t->ice_wanted = t->enemy && st->n < EL_MAX ? st->el[EL_MAX - 1] : 0;
@@ -1677,10 +1691,36 @@ void coop_elem_phase0(Cpu *c) {
             continue;
         }
         if (t->want_from) t->want_from = 0, t->differs_frame = 0, memcpy(t->rest, t->cur, sizeof t->rest);   // let go: as it stands is its rest
-        if (t->enemy && en_cell_state(t->actor) == EM_COPY) continue;
+        if (t->enemy && en_cell_state(t->actor) == EM_COPY) {
+            memset(t->burn_at, 0, sizeof t->burn_at), memset(t->holds, 0, sizeof t->holds), t->said_round = 0;
+            continue;
+        }
         if (!mine_claim || tn >= THINGS_PAGE * PAGES) continue;
         out[tn].hash = t->hash, out[tn].n = t->n;
         memset(out[tn].el, EL_NONE, sizeof out[tn].el), memcpy(out[tn].el, t->cur, t->n);
+        // A burn of a frame (the lead's item, 2026-11-27): a wet Fire Chuchu's element lit for one frame (16 to 17 ms) and
+        // went out the next as it lit again, and a round whose frame fell on one stated it burning, so the copy's element
+        // was asked to ignite and lit (build/chuchufire-flash1, B at 214995.660, "asks ... to ignite" then out 17 ms
+        // later), a burn its owner had for a frame able to burn a Link in the copy's game. Its effect is the copy's by
+        // physfx (coop_enemy_physfx.c, "A chemical event shorter than its wait"). So on an enemy this game runs, a burn
+        // begun at most a frame before a 6-frame round is held out of it, and the round is sent once more the next frame,
+        // with no hold in that one: a burn still on then is stated as it is, one gone out is never stated. A real burn
+        // reaches the copy a frame later at most.
+        // - Held, an element is stated as the last round sent stated it (normal when that round had no statement of the
+        //   thing), so a hold changes nothing on the copy: one put out and lit again between two rounds stays lit there,
+        //   never asked out and then kept from lighting by the ask wait (ask_of's 30 frames).
+        // - Two holds in a row at most (a hold more than 12 frames after the last starts the count again), so a fire
+        //   that goes out and lights again every few frames is still stated as burning at the third round.
+        if (t->enemy && round_main)
+            for (int k = 0; k < t->n; k++) {
+                if ((t->cur[k] & EL_NONE) || (t->cur[k] & 7) != 2 || !t->burn_at[k] || frame - t->burn_at[k] > 1) continue;
+                if (frame - t->hold_at[k] > 12) t->holds[k] = 0;
+                if (t->holds[k] >= 2) continue;
+                out[tn].el[k] = t->said_round && t->said_round == round ? t->said[k] : (uint8_t)(t->cur[k] & ~7u);
+                t->holds[k]++, t->hold_at[k] = frame, again_at = frame + 1;
+            }
+        // (what this round states of it, kept for the next hold: a round is sent on this frame whenever it holds a thing)
+        if (t->enemy && (round_main || round_again)) memcpy(t->said, out[tn].el, sizeof t->said), t->said_round = round + 1;
         if (t->enemy && t->n < EL_MAX) out[tn].el[EL_MAX - 1] = t->ice;   // (an enemy's ice look in the last byte, when it has fewer than 7 elements)
         if (t->enemy && t->n < EL_MAX - 1) out[tn].el[EL_MAX - 2] = t->cond;   // (and its condition in the one before, with fewer than 6)
         tn++;
@@ -1699,7 +1739,7 @@ void coop_elem_phase0(Cpu *c) {
     for (int k = 0; k < nj; k++) ask_do(c, job[k].comp, job[k].el, job[k].i, job[k].what);
     // Sending: every 6th frame while there is something, and 2 s after (the empty rounds end what the others follow).
     if (cn || tn) last_any = frame;
-    if (frame % 6 == 0 && !coop_sess_paused() && last_any && frame - last_any < 60) {
+    if ((round_main || round_again) && last_any && frame - last_any < 60) {
         round++;
         send_pages(ELM_CELLS, cells, sizeof *cells, cn, CELLS_PAGE, round);
         send_pages(ELM_THINGS, out, sizeof *out, tn, THINGS_PAGE, round);
