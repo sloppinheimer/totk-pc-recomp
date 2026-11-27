@@ -197,7 +197,8 @@ typedef struct {
     uint8_t take_slots;   // (taken over here) its last stated slots (show_slot, show_nslot) are its old owner's, kept for the take-over's start
     // (a copy: its owner's slot-0 carry at T (EnState pfr0, cseq0, pcmd0) and the last slot-0 change count slots_apply
     // took, with the frame it took it and whether it has one: coop_enemy_copy.c "A command of a frame")
-    uint32_t show_pcmd0, c0_frame; uint16_t show_cseq0, c0_seen; uint8_t show_pfr0, c0_ok;
+    // (show_c0key: its owner and epoch as one number, a change of either starting the count afresh, c0_key the one taken)
+    uint32_t show_pcmd0, c0_frame, show_c0key, c0_key; uint16_t show_cseq0, c0_seen; uint8_t show_pfr0, c0_ok;
     uint64_t take_ns;     // (taken over here) when: its first own calc applies take_slots only within TAKE_SLOTS_NS of it
     uint8_t tw_left, tw_first; uint32_t tw_clip; uint64_t tw_t0_ns, tw_frame0;   // (taken over here) the take-over's warp watch on, its first own frame still to come, slot 0's clip hash last frame, when it began and its frame (2 s) (coop_enemy_copy.c "A take-over throws no one")
     uint32_t lp_frame; uint8_t lp_left, tk_probe;   // tk_probe: (test) frames left of the take-over's first-frames log   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
