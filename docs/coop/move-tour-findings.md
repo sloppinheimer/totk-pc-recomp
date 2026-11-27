@@ -359,6 +359,15 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   SearchFanLaserLoop and Sensor on the copy in every step the owner made them, and the copy's log has the bound key
   line "IsFanLaserOn 0 -> 1, its owner's". Read, not judged: ZonauStringParticle (an ELink property on the distance to
   the camera, so possibly each game's own view) and ZonauPower_Steady (Mat[0]/StringLoop's phase, ENM_MATPH's ground).
+  **ZonauStringParticle is each game's own** (the lead's item, 2026-11-26 night): the property pass (main+0x3921f8)
+  makes it on entry into the camera-distance condition, and a copy's game makes it from its own camera: the 26 night
+  Construct records had 100 starts by owners and 126 by copies at times of their own, the step judge reading it
+  missing in 24 of 25. check.py now counts it with the common keys (CENSUS_COMMON), so the step judge and the
+  per-enemy census leave it out. Not the MATPH id mismatch: that was ENM_MATPH pairing entries by place, where a
+  copy's list can hold another entry first (beh-night-zonaurobot-shield-flame 193719.0: owner [589824, none], copy
+  [393216, 589824]); copy_matph now pairs by id. Built, not run. The Captain's PowerStedy is a Mat wrap; its copy
+  wrapped 1.85 s after the owner's in beh-night-zonaugolem-sword, with the ids in the same places and no loop known
+  (loop 0 in every line). Why it was not moved is not read.
 - **A copy's clip past its owner's empty slot 0** (checks builder's overrun list, build/night-moves): in all five
   records the owner's own slot 0 went to no command (00000000) for 2.0 s (Lizalfos_PopUp 3.0 s) and the copy left the
   old clip 0.09 s after its owner's next command: Bokoblin_Bone cc19f413 (B none 150850.40 to 150852.40, A's copy on

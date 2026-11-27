@@ -1647,13 +1647,23 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
     if (dt < -0.5f || dt > 0.5f) return;
     uint64_t arr = 0, fa;
     int n = mat_entries(actor, &arr);
-    for (int k = 0; k < n && k < q.n; k++) {
+    // (each copy entry takes its owner's entry of the same id, wherever it stands in the owner's list: the two lists can
+    // hold their entries in another order or one more, as build/beh-night-zonaurobot-shield-flame's Flux Construct at
+    // 193719.0, the owner A's [589824, none] against its copy's [393216, 589824] [inferred: the copy still playing a Mat
+    // action its owner had left]. Taken by place, that game counted 11 entries of another id and moved none. 0xffffffff,
+    // no animation, is never matched)
+    uint8_t used = 0;
+    for (int k = 0; k < n; k++) {
         uint32_t id = 0;
-        float cur = 0, rt = q.rate[k], L = q.loop[k];
-        if (!mat_read(arr, k, &id, &cur, &fa)) continue;
-        if (id != q.mid[k]) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
-        if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[k]) || !isfinite(L) || L < 0.0f) continue;
-        float want = q.frame[k] + rt * dt, slack = 0.1f * rt, d;
+        float cur = 0;
+        if (!mat_read(arr, k, &id, &cur, &fa) || id == 0xffffffffu) continue;
+        int j = 0;
+        while (j < q.n && (q.mid[j] != id || (used >> j & 1))) j++;
+        if (j >= q.n) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
+        used |= (uint8_t)(1u << j);
+        float rt = q.rate[j], L = q.loop[j];
+        if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[j]) || !isfinite(L) || L < 0.0f) continue;
+        float want = q.frame[j] + rt * dt, slack = 0.1f * rt, d;
         if (L >= 1.0f) {
             want = fmodf(want, L);
             if (want < 0.0f) want += L;
