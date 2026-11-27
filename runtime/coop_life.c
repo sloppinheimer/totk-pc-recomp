@@ -907,9 +907,14 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
         // (motion type 0) at the other's Link. Its body and this Link's then pushed each other apart: both games' Links
         // were shoved 0.3 m off every put and stood 0.68 m apart, two capsules' width (build/follow-ready1: game A's
         // Link, standing with no input, moved 0.3 m at each of B's puts onto it). So in follow mode no body of this
-        // Link collides with any of a stand-in's or its gear's.
+        // Link or of the gear it holds (its EquipmentUser rows, as the stand-ins' are read above) collides with any
+        // of a stand-in's or its gear's.
         uint64_t coop_follow_link(void), me = coop_follow_link();
         int nl = me && ns ? actor_holders(c, me, veto_buf[w].l, 0, VETO_S, NULL, 0) : 0;
+        for (int row = 0; nl && row < 24; row++) {
+            uint64_t ref = coop_eq_row_ref(me, row), item = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            if (item && item != me) nl = actor_holders(c, item, veto_buf[w].l, nl, VETO_S, NULL, 0);
+        }
         memset(veto_buf[w].lbits, 0, sizeof veto_buf[w].lbits);
         for (int i = 0; i < nl; i++) { unsigned h = veto_hash(veto_buf[w].l[i]) & 255; veto_buf[w].lbits[h >> 6] |= 1ull << (h & 63); }
         veto_buf[w].nl = nl, veto_buf[w].nsl = nl ? ns : 0;
