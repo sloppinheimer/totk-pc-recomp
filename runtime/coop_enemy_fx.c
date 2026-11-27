@@ -980,6 +980,21 @@ static int as_name_reads(uint64_t p, const char *want) {   // (the guest's text 
 static _Atomic uint8_t asp_busy[4096];
 static __thread int asbr_hold;   // (cell + 1 while this thread's bridge hook holds that cell)
 static _Atomic uint32_t n_as_brheld, n_as_brself;   // (gives skipped: the cell held by the bridge's watch, of them on the watch's own thread)
+// (each owner's step-back word a copy gives, said with its fall, the copy's last given and current frame, and the
+// record's frame now, to read which fall it was given to: the lead's item of 2026-11-27, build/giantbone-replay2's copy
+// firing a whole throw's six trigger-pass keys at once at 216124.48, 3.3 s into its owner's throw, its owner none.
+// The first 60, then every 200th. Counted)
+static _Atomic uint32_t n_asb_said, n_asb_wrap_said;   // (the words given; the wraps let through, apart so loops do not fill the first 60)
+static void asb_say(uint64_t actor, int k, const char *how, const char *nm, int32_t fr, int32_t was, int32_t lu, int32_t u, uint64_t eu, uint64_t su, int r) {
+    uint32_t q = atomic_fetch_add_explicit(fr < 0 && was < 0 ? &n_asb_wrap_said : &n_asb_said, 1, memory_order_relaxed);
+    if (q >= 60 && (q + 1) % 200) return;
+    int32_t rf = -1;
+    uint64_t rec = r >= 0 ? xl_rec(eu ? eu : su, r) : 0;
+    if (rec) coop_rd(rec + 0x24, &rf, 4);
+    char an[48];
+    rt_log("coop: en: fx: AS step back given: the copy %s %llx slot %d (%s): its owner's word %d -> %d; the frame last given %d, this one %d, the record's %d; %s (%u so far)",
+           coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nm, (int)was, (int)fr, (int)lu, (int)u, (int)rf, how, q + 1);
+}
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
@@ -1091,6 +1106,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 }
                 uint8_t yield = 0;
                 if (crc_ok && tf >= 0 && tf < lu && abs(lu - tw) <= 2 && xl_frame_ok(actor, xl, r, lu, &yield, "AS")) {
+                    asb_say(actor, k, "under the name the slot left, given its frame alone", asp[cell].last[k], tf, tw, lu, (int32_t)u, eu, su, r);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)tf, (uint64_t)(uint32_t)r, 0);
                     asp[cell].told[k]--, asp[cell].pend[k] = 0;
                     asp[cell].lastu[k] = tf, asp[cell].lastf[k] = (float)tf, asp[cell].tail[k] = 1, asp[cell].held[k] = 1;   // (held: its clock is not the frame's, so no last frames after it)
@@ -1157,9 +1173,11 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 continue;
             }
             if (back && owners) {   // (the word came first, or while the step back was still held)
+                asb_say(actor, k, "the word first: the copy's own step back let through", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k], (int32_t)u, eu, su, r);
                 asp[cell].told[k]--, asp[cell].pend[k] = 0;
                 atomic_fetch_add_explicit(&n_asb_first, 1, memory_order_relaxed);
             } else if (!back && owners && asp[cell].pend[k] && guard) {
+                asb_say(actor, k, "the copy's own first, held, given its held frame", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k], asp[cell].pend_u[k], eu, su, r);
                 // (the copy's step back came first and its hold ended before the word: the users are given it now, the
                 // frame it was held at and nothing more in this pre-calc, so the pass reads it below the frame it last saw
                 // and fires again from there, as its owner's did; the next pre-calc moves on from it. The move writes
@@ -1173,6 +1191,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 made = 1;
                 continue;
             }
+            if (back && !owners && guard) asb_say(actor, k, "no word: let through as its loop's wrap", nt, -1, -1, asp[cell].lastu[k], (int32_t)u, eu, su, r);
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
