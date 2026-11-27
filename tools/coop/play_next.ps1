@@ -11,7 +11,11 @@
 # are not changed here.
 #   -Family: a family of tools\coop\survey_places.ps1.
 #   -List: prints the families and their places, and moves nothing.
-# -Follow: with play_family.ps1 -Follow (game 2 keeps with game 1): both Links go to the family's A place.
+# -Follow: with play_family.ps1 -Follow (game 2 keeps with game 1): only game 1's Link is put, at the family's A place,
+#   and game 2's follows it there by the follow's own long put (runtime/coop_follow.c). A put of game 2 as well raced
+#   that put: game 2 still had game 1's Link at the last stop, so the follow put it back there, a load, and the travel
+#   file's hold put it forward again (each move cost game 2 an extra load, and at the Gloom stop of the stop tour of
+#   2026-11-27 about 20 s and two loads, build/sessions/20261127-151139). With following paused (F9), game 2 stays.
 param([string]$Family = '', [switch]$List, [switch]$Follow)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -32,11 +36,11 @@ foreach ($f in $files) {
 }
 $n++
 $places = @($x.a, $(if ($Follow) { $x.a } else { $x.b }))
-for ($k = 0; $k -lt 2; $k++) {
+for ($k = 0; $k -lt $(if ($Follow) { 1 } else { 2 }); $k++) {
     # (a file the game reads whole: written to a side file and moved over it, so a read never sees half a line)
     $tmp = "$($files[$k]).tmp"
     [System.IO.File]::WriteAllText($tmp, "$n $($x.f) $($places[$k])`n", (New-Object System.Text.ASCIIEncoding))
     Move-Item -Force $tmp $files[$k]
 }
-"asked for $($x.f) (request $n): game 1 to $($x.a), game 2 to $($places[1]); $($x.place)"
+"asked for $($x.f) (request $n): game 1 to $($x.a), game 2 $(if ($Follow) { "follows it" } else { "to $($places[1])" }); $($x.place)"
 if ($x.nostand) { "  game $(if ($x.nostand -eq 'a') { 1 } else { 2 })'s spot has no recorded Link stand: watch that it lands on the ground" }

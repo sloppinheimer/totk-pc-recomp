@@ -2,7 +2,11 @@
 
 `tools\coop\play_two.ps1 -Follow` (`TOTK_COOP_FOLLOW=<game 1's player name>` in both games; `runtime/coop_follow.c`).
 `play_family.ps1` and `play_next.ps1` take `-Follow` too: both Links put at the family's A place, so a hand play of every
-enemy family runs in follow mode, from family to family without a restart.
+enemy family runs in follow mode, from family to family without a restart. `play_next.ps1 -Follow` puts game 1's Link
+only, and game 2's comes by the follow's long put. When it put both, game 2's follow still had game 1's Link at the last
+stop and put it back there. That cost a load at most stops, and at the Gloom stop 20 s and two loads (the stop tour,
+build/sessions/20261127-151139; follow-only: build/sessions/20261127-155634, every move one long put, standing in 0.9 s
+or less). Open: the follow should not long-put to a leader place older than this game's own last travel put.
 
 ## The problem
 
