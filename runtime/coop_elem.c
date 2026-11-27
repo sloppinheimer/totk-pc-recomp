@@ -465,7 +465,9 @@ typedef struct {
     uint32_t ended[EL_MAX];       // the frame a copy's element last stopped burning or thawed
     uint32_t seen, first, differs_frame, asked[EL_MAX];   // frames: last visit, first visit, last frame an element differed from rest, last request
     uint8_t n, cur[EL_MAX], rest[EL_MAX], wanted[EL_MAX];
-    uint8_t want_from;            // the player whose statement this game follows for it (0: none)
+    uint8_t flash[EL_MAX];        // (this game's own) a burning state read since the last round's frame, 0 none: phase 0's "A burn of a frame"
+    uint32_t flash_at;            // (and the frame it was last read at: one older than a round is not stated)
+    uint8_t want_from;           // the player whose statement this game follows for it (0: none)
     uint8_t enemy, skip;
     uint8_t cond, cond_wanted;    // an enemy's condition (burn 1, shock 2, wet 4, frozen 8) as read; as its owner states it
     uint32_t cond_asked, cond_ended;   // the frames its shock was last written, and last ended
@@ -1678,9 +1680,26 @@ void coop_elem_phase0(Cpu *c) {
         }
         if (t->want_from) t->want_from = 0, t->differs_frame = 0, memcpy(t->rest, t->cur, sizeof t->rest);   // let go: as it stands is its rest
         if (t->enemy && en_cell_state(t->actor) == EM_COPY) continue;
+        // A burn of a frame (the lead's Fire Chuchu item, 2026-11-27): the rounds are this game's state at every 6th
+        // frame, and a wet Fire Chuchu's element went normal, burning, normal within one frame (17 ms) as it lit again,
+        // its fire element's state setter (main+0x18d81d0, its state's name from main+0x3626b00: FireStart, Fire, ...)
+        // making Chemical_Fire on the owner each time, so 5 of its 10 in build/chuchufire-gen1 (212712.79 to 212721.63,
+        // each a "normal -> burning (mine)" and "burning -> normal" line 16 ms apart) fell between rounds and never came on
+        // the copy. So a burning state read in any frame is kept until the next round's frame and stated in it once, in
+        // place of the state then; the copy is asked to ignite as for any burn (its own wet puts it out, as its owner's
+        // did), within ask_of's and the 30-frame wait's rules.
+        int flashed = 0;
+        if (t->flash_at && frame - t->flash_at > 6) memset(t->flash, 0, sizeof t->flash), t->flash_at = 0;   // (kept from a stretch as a copy, or a missed round)
+        for (int k = 0; k < t->n; k++) {
+            if (!(t->cur[k] & EL_NONE) && (t->cur[k] & 7) == 2) t->flash[k] = t->cur[k], t->flash_at = frame ? frame : 1;
+            flashed |= t->flash[k] != 0;
+        }
+        if (flashed) mine_claim = 1;
         if (!mine_claim || tn >= THINGS_PAGE * PAGES) continue;
         out[tn].hash = t->hash, out[tn].n = t->n;
         memset(out[tn].el, EL_NONE, sizeof out[tn].el), memcpy(out[tn].el, t->cur, t->n);
+        for (int k = 0; k < t->n; k++) if (t->flash[k] && !(t->cur[k] & EL_NONE) && (t->cur[k] & 7) == 0) out[tn].el[k] = t->flash[k];   // (normal again: an element switched off since is left off)
+        if (frame % 6 == 0) memset(t->flash, 0, sizeof t->flash), t->flash_at = 0;   // (the round's frame: stated once)
         if (t->enemy && t->n < EL_MAX) out[tn].el[EL_MAX - 1] = t->ice;   // (an enemy's ice look in the last byte, when it has fewer than 7 elements)
         if (t->enemy && t->n < EL_MAX - 1) out[tn].el[EL_MAX - 2] = t->cond;   // (and its condition in the one before, with fewer than 6)
         tn++;

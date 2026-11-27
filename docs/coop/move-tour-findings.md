@@ -390,6 +390,12 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   Bokoblin 16 of 61, Horablin 34 to 14; the Bone Bokoblins' combo replays were whole (182 of 184). copy_as_make now takes
   a step back to a play's start after a play slots_apply made on that slot (EnCell as_nplay) as a new play: the record
   ended and named again at 0. Built, not run.
+- **The Fire Chuchu's Chemical_Fire** (chuchu-fire-fix1, chuchufire-gen1: owner 10, copy 6): made by its fire element's
+  state setter (main+0x18d81d0: the state at +0x22, its name from main+0x3626b00, Chemical_FireStart, Chemical_Fire, ...)
+  each time the element lights. Five of the owner's were a wet Chuchu lighting for one frame (coop_elem "normal ->
+  burning (mine)" and back 16 ms later, 212712.79 to 212721.63), and coop_elem states things every 6th frame, so they fell
+  between rounds. The owner now keeps a burn read in any frame until the next round and states it once (Thing flash).
+  Built, not run.
 - **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
   the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
   night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18
