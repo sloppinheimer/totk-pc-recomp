@@ -1229,12 +1229,22 @@ uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of a
 // Flux Construct's JumpAttack_Impact at 45) came at another time on a copy. The owner states the frame it names (as
 // main+0x253998 computes it, at the send) and its AI frame's own step per pre-calc (the last move it read within one
 // action, kept across actions; 0 before any); the copy names its record at that frame and moves it by that step.
-typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float step; char slot[8], action[40]; } MActXl;
+// The action before it, too (pserial, pframe, paction; pserial 0: none): the word is latest-only and the copy looks every
+// 6 frames, so an action its owner's AI held for a frame or two was overwritten by the next before it was read, and its
+// frame-0 triggers never came on the copy. In build/night-moves/Zonau_Robot_Lookout_S the Lookout's attack loop went
+// through Act Turn for 1 to 2 frames every 0.78 s (its AS Turn, 13f2879a, then 5fbc7c88), and Turn's Run at frame 0
+// (the SLink user's Act/Turn) came 18 times by its owner from 175592 to 175605.5 and 4 on its copy, about the share of
+// looks that fall inside 2 frames of 6. The copy names a previous action it has not named first, at its own frame, then
+// the current one, as its owner's users were named both. Two or more missed between looks: only the last before the
+// current is given.
+typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float step; char slot[8], action[40]; uint32_t pserial, pframe; char paction[40]; } MActXl;
 // (the key changed with the step: the word without it has the same size, 88 bytes, so an older build's would be read with
-// its slot's bytes as the step; under another key the two never meet. The commit review of 24afd860b)
-#define ACTXL_KEY 0x4143544d00000000ull
+// its slot's bytes as the step; under another key the two never meet. The commit review of 24afd860b. Changed again with
+// the previous action: an older build's word, shorter, is refused by its size, and under its own key never read)
+#define ACTXL_KEY 0x4143544e00000000ull
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
-static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
+// (cframe: the frame the current action was named at when noted; pserial, pframe, paction: the action before it)
+static struct { uint64_t actor; uint32_t gen, serial, sent_at, cframe, pserial, pframe; float step; char slot[8], action[40], paction[40]; } act_own[4096];   // (the owner's, for its actor and generation)
 static struct { uint64_t actor; uint32_t gen, serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
 // The owner's newest Act action as this game's copy last heard it (any ENM_ACTXL word, the once-a-second repeats too), by
 // cell, actor and generation, with the time the word reached this game (the transport's own age of the stored word, not
@@ -1262,7 +1272,7 @@ int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n) {
     memset(&act_heard[cell0], 0, sizeof act_heard[cell0]);
     return r;
 }
-static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_resync, n_act_held;
+static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_resync, n_act_held, n_act_prev;
 // Whether a copy's carried slot may be moved on: its record's frame is still the one written last. Each user's trigger
 // pass (main+0x390670) keeps the frame it last saw at the record's +0x28 and fires an action's triggers again when the
 // frame at +0x24 goes back below it. A copy's record had a second writer: the copy's own XLink component, whose Act
@@ -1349,7 +1359,10 @@ static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its
     char an[40] = "";
     uint64_t np = act < 0x11c ? coop_rd_ptr(MOD_MAIN_BASE + FN_ACT_NAMES + 8ull * act) : 0;
     if (!np || !coop_rd(np, an, sizeof an - 1) || !an[0]) return;
+    if (act_own[cell].serial && act_own[cell].action[0])   // (the action it leaves: told with the next, MActXl)
+        act_own[cell].pserial = act_own[cell].serial, act_own[cell].pframe = act_own[cell].cframe, memcpy(act_own[cell].paction, act_own[cell].action, sizeof act_own[cell].paction);
     memcpy(act_own[cell].slot, "Act", 4), memcpy(act_own[cell].action, an, sizeof an);
+    {   int fi = (int)f; act_own[cell].cframe = (uint32_t)(fi < 2 ? 0 : fi - 1); }   // (as the send's frame: main+0x253998's)
     act_own[cell].serial++, act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
 }
@@ -1424,6 +1437,7 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
         q.frame = (uint32_t)(fi < 2 ? 0 : fi - 1), q.step = act_own[cell].step;
     }
     memcpy(q.slot, act_own[cell].slot, sizeof q.slot), memcpy(q.action, act_own[cell].action, sizeof q.action);
+    q.pserial = act_own[cell].pserial, q.pframe = act_own[cell].pframe, memcpy(q.paction, act_own[cell].paction, sizeof q.paction);
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][17];
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
@@ -1490,7 +1504,25 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
             q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
             int r = xl_slot_rec(eu, q.slot);
             if (r < 0) r = xl_slot_rec(su, q.slot);
+            uint32_t had = act_copy[cell].serial;
             act_copy[cell].serial = q.serial;
+            q.paction[sizeof q.paction - 1] = 0;
+            // (the action before it, which this game has not named: given first, at its own frame (MActXl). Only once
+            // a word has been heard here (had): a copy's first word names its current action alone, as before)
+            if (r >= 0 && had && q.pserial && (int32_t)(q.pserial - had) > 0 && q.pserial != q.serial && q.paction[0] && q.pframe <= ACTXL_FRAME_MAX) {
+                if (act_copy[cell].rec == r && !strcmp(act_copy[cell].action, q.paction)) {   // (the same action again: ended first, as below)
+                    if (eu && xl_slot_rec(eu, q.slot) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                    if (su && xl_slot_rec(su, q.slot) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, su + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                }
+                memcpy(act_copy[cell].action, q.paction, sizeof act_copy[cell].action);
+                act_copy[cell].rec = (int8_t)r;
+                coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, q.pframe, (uint64_t)(uint32_t)r);
+                uint32_t k = atomic_fetch_add_explicit(&n_act_prev, 1, memory_order_relaxed);
+                char nm[48];
+                if (k < 20 || !((k + 1) % 600))
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s, left before this game heard it, given to its XLink users at frame %u before %s (%u so given)", coop_actor_name(actor, nm, sizeof nm),
+                           (unsigned long long)actor, q.slot, q.paction, q.pframe, q.action, k + 1);
+            }
             if (r >= 0) {
                 // (the same action again, its owner's frame gone back: main+0x253998 first ends the record's action
                 // (main+0x2b93fc on each user's +0xb0: main+0x2b9544 stops its held events and clears the record's
