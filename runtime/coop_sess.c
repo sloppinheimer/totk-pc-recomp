@@ -177,7 +177,9 @@ int coop_sess_loading(void) {   // the game's teardown flag (as coop_ent.c ent_l
 // load's end, and the two loads end seconds apart (build/follow-push5: B's walk 4 s behind A's). Their clock is the world
 // clock less its value at a moment both games pick alike: the first whole 2 s of the PC's counter (plat_now_ns, which
 // two games on one PC share) 0.5 s or more after this game saw itself and every other game in the world (the
-// heartbeats, COOP_SESS_RUNS). Both see that within about a heartbeat (33 ms), so both pick the same moment unless a
+// heartbeats, COOP_SESS_RUNS; their loading and paused flags are set at every poll, in loads too, by coop_ent.c
+// coop_ent_net with the entity sync on, the default, and by coop_sess_net below with it off, from the same two tests:
+// the teardown flag or no Link, and no phase 0 for 300 ms). Both see that within about a heartbeat (33 ms), so both pick the same moment unless a
 // 2 s mark falls in between: each logs its moment, and tools/coop/follow_check.py voids a run whose two differ. Until
 // that moment the timed lines wait. Two PCs' counters are apart: not for a pair on two PCs.
 static int script_sync_on(void) {

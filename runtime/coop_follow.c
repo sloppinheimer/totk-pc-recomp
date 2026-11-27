@@ -344,15 +344,17 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 // less than CORR_M; and the plain disc around the put's place, no velocity: a Link that stopped or
                 // turned after the put stands there. Its old place is never within the disc, CORR_M off level or
                 // CORR_UP_M up or down, but carried on at its speed it may be: a Link the game put back, walking on,
-                // passes through the disc 33 ms after a put 0.3 m ahead of it at 3 m/s. So the disc is a take only
-                // while this Link stands nearer the put's place than its old place carried on, the height counted)
+                // would pass through the disc 33 ms after a put 0.3 m ahead of it at 3 m/s. So the disc is a take only
+                // while this Link stands 0.2 m or more off its old place carried on, the height counted. Within both,
+                // the tick tells a Link that took the put and stopped from one put back and walking on not at all:
+                // it decides nothing, and a put whose 0.15 s end on such a tick is not judged, neither take nor miss)
                 float dx0 = st->pos[0] - small.to[0], dz0 = st->pos[2] - small.to[2], f2 = fx * fx + fz * fz + fy * fy;
-                int took = (e2 + ey * ey < f2 && e2 <= CORR_M * CORR_M && fabsf(ey) < CORR_UP_M) ||
-                           (dx0 * dx0 + dz0 * dz0 <= 0.2f * 0.2f && fabsf(ey) <= 0.5f * CORR_UP_M && dx0 * dx0 + dz0 * dz0 + ey * ey < f2);
+                int disc = dx0 * dx0 + dz0 * dz0 <= 0.2f * 0.2f && fabsf(ey) <= 0.5f * CORR_UP_M, both = disc && f2 < 0.2f * 0.2f;
+                int took = (e2 + ey * ey < f2 && e2 <= CORR_M * CORR_M && fabsf(ey) < CORR_UP_M) || (disc && !both);
                 if (took || now - small.put_ns > PUT_SHOW_NS) {
                     small.pending = 0, quiet_ns = now;
                     if (!small.air && took) small.fails = 0, small.backoff_ns = 0;
-                    else if (!small.air && ++small.fails >= PUT_FAILS) {
+                    else if (!small.air && !both && ++small.fails >= PUT_FAILS) {
                         small.backoff_ns = small.backoff_ns ? (small.backoff_ns * 2 > 2000000000ull ? 2000000000ull : small.backoff_ns * 2) : 250000000ull;
                         hold_until = now + small.backoff_ns, r_blocked++;
                         if (small.backoff_ns >= 2000000000ull && !small.said++)

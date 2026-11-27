@@ -55,8 +55,8 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - A small put is pending until it shows: taken once B's Link stands nearer where it was put than its place before
   the put, both carried on by its own velocity at the put (a sprint or a glide is no miss; a Link held by a body only
   B has has no velocity of its own), the height counted (a put for a stair or a ledge alone), and within 0.25 m of it;
-  or within 0.2 m of the put's place itself (a Link that stopped or turned after it) while nearer it than its old place
-  carried on (a Link put back and walking on passes through that disc); a miss once 0.15 s passed without. No other small put is
+  or within 0.2 m of the put's place itself (a Link that stopped or turned after it) while 0.2 m or more off its old place
+  carried on (a Link put back and walking on passes through that disc; within both the tick decides nothing); a miss once 0.15 s passed without. No other small put is
   made meanwhile, and none on a tick without a fresh sample of B's own velocity. Three misses in a row hold the puts
   off 0.25 s, doubling to 2 s; a put made while B moved up or down over 3 m/s is not judged. A wait or a load drops the
   check, the count and a back-off under way.
@@ -106,6 +106,8 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-travel4 (80eb07150) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the long put held over B's load and stood after 0.7 s | 0.00 degrees | PASS |
 | follow-push5 (22819682f) | on, the take judged with the height too, or within 0.2 m of the put | 0.15 / 0.28 / 0.31 m, 141 corrections, no back-off | 0.01 / 3.55 / 5.89 degrees (B's script about 4 s behind A's: the yaw accepted above) | level PASS, the yaw over 5 degrees |
 | follow-travel5 (22819682f) | on, `-Travel` | 0.00 / 0.00 / 0.00 m | 0.00 degrees | PASS |
+| follow-push6 (f46dcf903) | on, both scripts in step (both at the counter's 20930 s; the two games saw each other in the world 53 ms apart) | 0.02 / 0.05 / 0.07 m, no correction in the walk (24 before it, against B's own input), no back-off | 0.04 / 0.82 / 1.01 degrees; the facing at most 17.6 | PASS |
+| follow-travel6 (f46dcf903) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the long put held over B's load (0.2 s) and stood after 0.7 s | 0.00 degrees | PASS (run_pair's own check failed on the census: an insect made in A alone at the travel's place) |
 | follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
 
 follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
@@ -130,9 +132,14 @@ follow-ready1 to push3 (2026-11-27), what each found:
   tuned: a feed-forward or a higher gain would make B lead, or ring, in the one-pad case. Since then the walk starts
   both scripts in step (above), so it judges the one-pad case.
 - From the review of 22819682f: a load or a gate now clears `hold_until` (a back-off under way held the puts up to 2 s
-  after it), and the 0.2 m disc is a take only while B's Link stands nearer the put than its old place carried on by
+  after it), and the 0.2 m disc is a take only while B's Link stands 0.2 m or more off its old place carried on by
   its speed (a Link the game put back, walking on at 3 m/s, would pass through the disc of a put 0.3 m ahead of it 33 ms
-  after it).
+  after it). A tick where the Link stands within 0.2 m of both decides nothing, and a put whose 0.15 s end on one is
+  not judged.
+- Open (the lead's 71-stop tour, 2026-11-27): when both games were sent on a travel (play_next.ps1 -Follow wrote both
+  games' travel files), game 2's follow still had game 1's Link at the last stop and long-put game 2 back there: 20 s
+  and two loads at the Gloom stop. play_next.ps1 -Follow on main now sends game 1 alone. The follow should not long-put
+  to a leader place older than this game's own last travel put.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
