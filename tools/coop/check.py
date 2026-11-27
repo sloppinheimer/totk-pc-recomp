@@ -1980,6 +1980,8 @@ FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its
 FLOCK_MIN = 60       # paired frames needed to judge
 CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy against owner: median, metres
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
+CARRY_JITTER_M = 0.004   # a carried part's own travel allowed a member a paired frame, over twice its owner's (it shakes past it)
+CARRY_JUMP_M = 0.3       # a carried part's one-frame step this far over its owner part's own step is a jump: it shakes
 
 
 
@@ -2132,7 +2134,7 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
 
 
-def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None, jitter_m=None):
     """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
     game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
     members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
@@ -2184,6 +2186,7 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
             ct = ot = 0.0
             prev = None
             anim_ok = anim_n = 0
+            steps = jumps = 0   # (member steps summed, and those a jump: CARRY_JUMP_M over its owner member's step)
             for t, _, nm, ms, h in cop:
                 j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
                 hs = {own[j][4] for j in range(j0, j1)} - {0}
@@ -2195,19 +2198,33 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
                     prev = None
                     continue
                 if prev is not None:
-                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
-                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
+                    for a, b, oa, ob in zip(ms, prev[0], o, prev[1]):
+                        cs, os_ = dist(a, b), dist(oa, ob)
+                        ct += cs
+                        ot += os_
+                        steps += 1
+                        jumps += cs - os_ >= CARRY_JUMP_M
                 prev = (ms, o)
             share = ct / ot if ot > 0 else 1.0
             judged += 1
             anim = anim_ok / anim_n if anim_n else 1.0
-            shakes = ct > 2 * ot + 5.0   # (the copy's travel far over its owner's: it shakes about the right place)
+            # (the copy's travel far over its owner's: it shakes about the right place. A flat 5 m over twice the owner's
+            # flagged a still carried group's steady jitter once judged long: drop2 to drop6's Bone Bokoblin groups moved
+            # 1.5 to 2.5 mm a member a frame, at 0.05 to 0.09 m median gap, and drop5's and drop6's 1250 frames summed it past
+            # 5 m. With jitter_m, the allowance is jitter_m a member step, and any one member's step CARRY_JUMP_M over its
+            # owner's is a shake whatever the sum)
+            if jitter_m is None:
+                shakes = ct > 2 * ot + 5.0
+            else:
+                shakes = ct > 2 * ot + jitter_m * steps or jumps > 0
             bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM) or shakes
             n += bad
             print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
-                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
+                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames'
+                  + (f'; {1000 * max(0.0, ct - 2 * ot) / steps if steps else 0:.1f} mm a member step past twice its owner\'s (allowed {1000 * jitter_m:.0f}), {jumps} jumps over {CARRY_JUMP_M} m' if jitter_m is not None else ''))
             if bad:
-                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""})')
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""}'
+                            + (f', {jumps} jumps' if jitter_m is not None and jumps else '') + ')')
     if not judged:
         print('  no swarm copy with the owner game members in both records')
     return n
@@ -5889,7 +5906,7 @@ def main():
     rides_judged(enemy_mounts(args), SA, SB, FA, FB, names, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
-    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
     held_judged(SA, SB, fail, stood, logs=[log_lines(d) for d in args[:2]])
