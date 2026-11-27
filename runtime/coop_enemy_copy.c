@@ -6739,6 +6739,10 @@ static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to
 static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
+    // (whether it runs its owner's action this frame: set again below, after the early returns; a frame that returns
+    // first does not run it, and a value left from an earlier frame let coop_enemy_arm.c en_arm_hook's refusal through,
+    // the lead's review of 3233332ca)
+    m->act_run = 0;
     {
         char hn[24];
         // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
@@ -6931,6 +6935,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
+        { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (its open flight as a copy part judged: coop_enemy_arm.c)
         // A take-over starts from its old owner's last stated clips and clocks, put on its slots before its first own calc
         // as a copy's are each frame (slots_apply), whatever this game's copy last showed. A copy far from this game's
         // Link gets no calc (the fort Talus run, build/talus-on6: A's copy had 0 calc entries a second at 270 m and held
@@ -7020,7 +7025,31 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // 17, and the change flag clear [seen]: a record that runs and never moves on, whatever its verb. The
             // container's Leave and Enter run again and the move control plans anew [read there].
             // TOTK_COOP_EN_TEST_SKIP=j: neither.
-            if (bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
+            // (one more restart, never one fewer: this game's BSA+0x26a8 on a copy is left from when this game last ran
+            // the enemy, so a 1 may be stale. A Flux Construct taken back with it at 1 from an InterruptSmash of its own
+            // here, which its owner had long left, was never restarted and stood in that reaction the whole tour,
+            // build/night-moves/Zonau_BlockMaster_D. When its owner's newest Act action, heard within 2.5 s, is no
+            // interrupt (coop_enemy_fx.c en_fx_owner_act_interrupt), it is restarted all the same; a 0 restarts as before,
+            // whatever the owner says, since a copy seldom sets the byte (act_call asks a told request without its
+            // interrupt bit) and a take-over with none restarted brings back the stall above. TOTK_COOP_EN_TEST_SKIP=I:
+            // the byte alone.)
+            char oan[40] = "";
+            int oin = -2;
+            {   // (asked at every take-over, which lets the old owner's word go, so a later take never judges by it)
+                int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n);
+                int o = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+                if (bsa && st6a8 != 0 && !en_test_skip('I')) oin = o;
+                else oan[0] = 0;
+            }
+            int stale = oin == 0;
+            {
+                static _Atomic int said_d;
+                if (bsa && st6a8 != 0 && atomic_fetch_add(&said_d, 1) < 60)
+                    rt_log("coop: en: brain: %llx take-over with this game's BSA+0x26a8 at %u: %s (its owner's newest Act action %s)", (unsigned long long)actor, st6a8,
+                           !m->graph_started ? "not restarted, its graph not started" : stale ? "restarted, the byte stale" : oin == 1 ? "not restarted, its owner in an interrupt" :
+                           oin == -2 ? "not restarted (TOTK_COOP_EN_TEST_SKIP=I)" : "not restarted, its owner's word not heard", oan[0] ? oan : "-");
+            }
+            if (bsa && m->graph_started && (st6a8 == 0 || stale) && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
                 coop_guest_call(c, MOD_MAIN_BASE + 0xafb858, bsa + 0x1a88, 0, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0xa12ba4, bsa + 0x1a88, 0, 0, 0);
                 restarted = 1;

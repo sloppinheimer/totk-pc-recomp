@@ -275,4 +275,17 @@ for name, fmt in bad_fmt:
 fail |= bool(bad_fmt)
 print(f'session table count lines: {sum(len(f) for _, _, f in session_features.FEATURES)} formats of '
       f'{len(session_features.FEATURES)} features checked')
+
+# 7: the net version: the game's COOP_NET_VERSION and the relay script's VERSION are one number (a branch that raised the
+# game's alone left its pair unable to join: build/zstuck-drop/Zombie_D, void, 2026-11-26)
+gv = re.search(r'#define\s+COOP_NET_VERSION\s+(\d+)', (root / 'runtime' / 'coop_net.h').read_text(encoding='utf-8'))
+rv = re.search(r"MAGIC,\s*VERSION\s*=\s*b'TKCO',\s*(\d+)", (root / 'server' / 'coop_relay.py').read_text(encoding='utf-8'))
+if not gv or not rv:
+    print('FAIL net version: COOP_NET_VERSION (runtime/coop_net.h) or the relay\'s VERSION (server/coop_relay.py) not found')
+    fail = True
+elif gv.group(1) != rv.group(1):
+    print(f'FAIL net version: the game\'s COOP_NET_VERSION is {gv.group(1)}, the relay script\'s VERSION {rv.group(1)}: raise both')
+    fail = True
+else:
+    print(f'net version: {gv.group(1)} in the game and the relay script')
 sys.exit(fail)

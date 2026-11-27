@@ -63,19 +63,22 @@ static int dword_ok(uint32_t w) { return (w & 1) && ((w >> 1) & 7) && ((w >> 4) 
 // once the death is past 3 or the frame set at DEATH_END has passed, so a death of the actor's own later is not cut.
 // That a death given the signal without its Die action having run still ends in the delete is read from facts 9.2's
 // phase table (4 to 7 are the tick's), not measured.
-static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
+// 1: the signal given now (a Gibdo's stuck items are let go of in the same pre-calc, before the death tick that runs on
+// to its delete: coop_enemy_zstuck.c zs_death_drop)
+static int death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
     uint32_t until = atomic_load_explicit(&m->death_sig_frame, memory_order_relaxed), w = 0;
-    if (!until) return;
+    if (!until) return 0;
     // (only while the cell is bound to no entry, the copy freed at DEATH_END: bound again, the actor is an enemy of
     // the sync once more, owned here or a copy, and a death of its own is not to be cut; a review, 2026-11-17)
-    if ((int32_t)(until - coop_sess_frame_no()) < 0 || atomic_load(&m->en) >= 0 || !dc || !coop_rd(dc + 0x20, &w, 4)) { atomic_store(&m->death_sig_frame, 0); return; }
-    if (!(w & 1) || ((w >> 1) & 7) < 3) return;   // (not dying yet, or before its third phase: waited for)
-    if ((w & 0xe) != 6) { atomic_store(&m->death_sig_frame, 0); return; }   // (past the third phase already: its own tick ends it)
+    if ((int32_t)(until - coop_sess_frame_no()) < 0 || atomic_load(&m->en) >= 0 || !dc || !coop_rd(dc + 0x20, &w, 4)) { atomic_store(&m->death_sig_frame, 0); return 0; }
+    if (!(w & 1) || ((w >> 1) & 7) < 3) return 0;   // (not dying yet, or before its third phase: waited for)
+    if ((w & 0xe) != 6) { atomic_store(&m->death_sig_frame, 0); return 0; }   // (past the third phase already: its own tick ends it)
     uint32_t to = (w & ~0xeu) | 8;
-    if (!__atomic_compare_exchange_n((uint32_t *)(uintptr_t)(dc + 0x20), &w, to, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;   // (the word changed under it: asked again next frame)
+    if (!__atomic_compare_exchange_n((uint32_t *)(uintptr_t)(dc + 0x20), &w, to, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return 0;   // (the word changed under it: asked again next frame)
     atomic_store(&m->death_sig_frame, 0);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: death: the copy %llx, freed at its owner's end, is given the signal at phase 3", (unsigned long long)actor);
+    return 1;
 }
 
 // (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
@@ -83,6 +86,7 @@ static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
 int en_tombed(uint64_t hash);   // coop_enemy.c
 void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     death_signal_due(actor, m, dc_of(actor));
+    { void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_zstuck_end_hold(c, actor, m); }   // (a Gibdo's items let go of at its death past the signal: coop_enemy_zstuck.c)
     // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
     // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
     if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
@@ -153,7 +157,9 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
 
 void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     uint64_t dc = dc_of(actor);
-    if (!off) death_signal_due(actor, m, dc);   // (a copy freed at its owner's DEATH_END: it thinks again)
+    // (a copy freed at its owner's DEATH_END: it thinks again; a Gibdo's stuck items let go of in this same pre-calc,
+    // before the death tick runs on to its delete, whose leave deleted them: build/zstuck-drop3)
+    if (!off && death_signal_due(actor, m, dc)) { void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_zstuck_end_hold(c, actor, m); }
     if (atomic_load_explicit(&m->flinch, memory_order_relaxed)) {   // a flinch not of this game's making: asked as the damage step asks
         // Not while the enemy lies in a full ragdoll (its ragdoll state [rag+0x20] 3): main+0x1bddcb0 takes a partial
         // request there too and turns the controller's follow back on, and the enemy was launched (10 m up in 0.1 s,
