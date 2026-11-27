@@ -523,9 +523,12 @@ static void zs_let_go(Cpu *c, uint64_t gibdo, ZIn *w, uint64_t item, uint64_t re
     if (!zs_release(c, item, ref, rid, ilink, weapon, w->has_pos ? w->pos : NULL)) return;
     if (weapon) coop_obj_adoptable(item);
     static _Atomic int said;
+    float at[3] = {0};   // (where it is now: its owner's item's place when given, else its own, where it lies)
+    if (w->has_pos) memcpy(at, w->pos, 12);
+    else coop_rd(item + COOP_ACTOR_POS, at, 12);
     if (atomic_fetch_add(&said, 1) < 40)
-        rt_log("coop: en: zstuck: the copy Gibdo %llx's %s in slot %u let go of as its owner's (%s)%s, at %.2f %.2f %.2f", (unsigned long long)gibdo, w->name, w->slot, how,
-               weapon ? ", offered to the object mirror as the copy of its owner's" : "", w->has_pos ? w->pos[0] : 0.f, w->has_pos ? w->pos[1] : 0.f, w->has_pos ? w->pos[2] : 0.f);
+        rt_log("coop: en: zstuck: the copy Gibdo %llx's %s in slot %u let go of as its owner's (%s)%s, at %.2f %.2f %.2f (%s)", (unsigned long long)gibdo, w->name, w->slot, how,
+               weapon ? ", offered to the object mirror as the copy of its owner's" : "", at[0], at[1], at[2], w->has_pos ? "its owner's place" : "where it lies");
 }
 static void zs_drop_bufs(Cpu *c, ZIn *z) {   // (busy: the entry's handle released and its link let go of)
     coop_handle_release(c, z->handle);
