@@ -483,7 +483,7 @@ typedef struct { Enid id; uint32_t hash; uint8_t which, pad[3]; } MSweep;
 #define SW_GRACE_NS 500000000ull   // (a set on in a copy and not on in its owner's for this long is ended here)
 static struct { _Atomic int cell; uint32_t hash, seq; uint8_t which; } swq[SWQ];   // cell + 1; 0 free, -1 being filled
 static _Atomic uint32_t sw_seq;
-static struct { uint64_t actor; uint32_t hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
+static struct { uint64_t actor; uint32_t gen, hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
 static _Atomic int n_sw_told, n_sw_made, n_sw_drop, n_sw_forced, n_sw_unknown;
 static __thread int tl_sw_ours;
 static int sweep_on(void) {
@@ -565,7 +565,8 @@ static void sw_force_end(Cpu *c, uint64_t actor, uint64_t comp, int cell, int k,
 // is no longer a copy here, after SW_HOLD_NS while it is
 void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) & 4095;
-    if (sw_open[cell].actor != actor) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor; return; }
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
+    if (sw_open[cell].actor != actor || sw_open[cell].gen != agen) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor, sw_open[cell].gen = agen; return; }
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), now = plat_now_ns();
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
     for (int k = 0; comp && k < 4; k++) {

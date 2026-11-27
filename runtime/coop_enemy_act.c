@@ -707,13 +707,14 @@ void en_act_cct_phase(uint64_t actor) {
 //   stand-ins' and arrow copies' velocity is (coop_enemy_hit.c, coop_players.c). The tour's owners made GrassTrackLoop
 //   from that call 10 times, their copies none.
 // TOTK_COOP_EN_TEST_SKIP=F: neither (with the move state).
-static struct { uint64_t actor; uint8_t want, land; float pos[3]; uint64_t ns; } jp[4096];
+static struct { uint64_t actor; uint32_t gen; uint8_t want, land; float pos[3]; uint64_t ns; } jp[4096];
 static _Atomic uint32_t n_land, n_vel;
 void en_act_job_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || en_test_skip('F')) return;
     int cell = (int)(m - en_map) & 4095;
-    if (jp[cell].actor != actor) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].want = 0xff;
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
+    if (jp[cell].actor != actor || jp[cell].gen != agen) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].gen = agen, jp[cell].want = 0xff;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t six = 0;   // (the copy's own live machine: its index read and in range before its +0x58 is written)

@@ -2679,7 +2679,7 @@ uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // a key that never differs then has no fault to fix. check.py keys_judged sums them.
 #define KC_N 12   // (at least EN_BK_N + EN_AK_N: the bound keys first, the animation keys after)
 _Static_assert(KC_N >= EN_BK_N + EN_AK_N, "a key count for every stated key");
-static struct { uint64_t actor; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
+static struct { uint64_t actor; uint32_t gen; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
 static int keys_nowrite(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_KEYS_NOWRITE"); v = e && *e == '1'; }
@@ -2688,7 +2688,8 @@ static int keys_nowrite(void) {
 static void kc_flush(EnCell *m, uint64_t actor) {   // (once a second, a copy's counts said)
     int cell = (int)(m - en_map) & 4095;
     uint64_t sec = plat_now_ns() / 1000000000ull;
-    if (kc[cell].actor != actor) { memset(&kc[cell], 0, sizeof kc[cell]); kc[cell].actor = actor, kc[cell].sec = sec; return; }
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
+    if (kc[cell].actor != actor || kc[cell].gen != agen) { memset(&kc[cell], 0, sizeof kc[cell]); kc[cell].actor = actor, kc[cell].gen = agen, kc[cell].sec = sec; return; }
     if (kc[cell].sec == sec) return;
     kc[cell].sec = sec;
     int16_t ei = atomic_load(&m->en);
@@ -6562,8 +6563,8 @@ static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
 static __thread uint64_t tl_pick_actor;
 static __thread EnCell *tl_pick_m;
 static PlatMutex pk_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor; uint8_t n, seq; EnPick p[EN_PK_N]; } pk_own[4096];   // (the owner's: per cell, its actor's)
-static struct { uint64_t actor; uint8_t used[EN_PK_N]; uint16_t node[EN_PK_N]; uint8_t slot[EN_PK_N]; } pk_took[4096];   // (the copy's: the pick counts it took per slot and node)
+static struct { uint64_t actor; uint32_t gen; uint8_t n, seq; EnPick p[EN_PK_N]; } pk_own[4096];   // (the owner's: per cell, its actor's)
+static struct { uint64_t actor; uint32_t gen; uint8_t used[EN_PK_N]; uint16_t node[EN_PK_N]; uint8_t slot[EN_PK_N]; } pk_took[4096];   // (the copy's: the pick counts it took per slot and node)
 static struct { uint64_t S; uint32_t frame; int16_t cell; int8_t slot; } pk_map[512];   // (an owned enemy's animation slot -> its cell)
 static int pk_map_find(uint64_t S, int *slot) {   // (under pk_lk) the cell, -1 none
     uint32_t fr = coop_sess_frame_no();
@@ -6623,7 +6624,9 @@ static int pick_hook(Cpu *c) {
         int child = (int)(uint32_t)c->x[0];
         if (child < 0 || child >= nchild) return 1;
         plat_mutex_lock(&pk_lk);
-        if (pk_own[cell].actor != actor) memset(&pk_own[cell], 0, sizeof pk_own[cell]), pk_own[cell].actor = actor;   // (a new enemy in the cell)
+        // (a new enemy in the cell: by its generation too, as an actor made at a freed one's address takes its cell)
+        uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+        if (pk_own[cell].actor != actor || pk_own[cell].gen != agen) memset(&pk_own[cell], 0, sizeof pk_own[cell]), pk_own[cell].actor = actor, pk_own[cell].gen = agen;
         int k = -1;
         for (int i = 0; i < pk_own[cell].n && k < 0; i++) if (pk_own[cell].p[i].slot == slot && pk_own[cell].p[i].node == node) k = i;
         if (k < 0) {
@@ -6650,7 +6653,8 @@ static int pick_hook(Cpu *c) {
         // is stated draws its own, logged, rather than take the earlier one)
         int k = -1, fr = -1;
         plat_mutex_lock(&pk_lk);
-        if (pk_took[cell].actor != actor) memset(&pk_took[cell], 0, sizeof pk_took[cell]), pk_took[cell].actor = actor;
+        uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (a new enemy at a freed one's address: pk_own above)
+        if (pk_took[cell].actor != actor || pk_took[cell].gen != agen) memset(&pk_took[cell], 0, sizeof pk_took[cell]), pk_took[cell].actor = actor, pk_took[cell].gen = agen;
         for (int i = 0; i < EN_PK_N && k < 0; i++) { if (pk_took[cell].used[i] && pk_took[cell].slot[i] == slot && pk_took[cell].node[i] == node) k = i; else if (fr < 0 && !pk_took[cell].used[i]) fr = i; }
         int stale = k >= 0 && pk_took[cell].used[k] == seq;
         if (!stale) {
@@ -6677,7 +6681,9 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     if (cell < 0 || !pick_on()) return;
     plat_mutex_lock(&pk_lk);
     pk_map_add(actor, cell);
-    if (pk_own[cell & 4095].actor != actor) { plat_mutex_unlock(&pk_lk); return; }   // (none of this enemy's yet)
+    // (none of this enemy's yet: another actor's, or one made at this address before, whose picks pick_hook clears only at
+    // the new one's first; its generation is the cell's, as pick_hook's test. The lead's review of 45cf47095)
+    if (pk_own[cell & 4095].actor != actor || pk_own[cell & 4095].gen != atomic_load_explicit(&en_map[cell & 4095].gen, memory_order_relaxed)) { plat_mutex_unlock(&pk_lk); return; }
     s->pkn = pk_own[cell & 4095].n;
     memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);
