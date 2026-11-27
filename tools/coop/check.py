@@ -3401,13 +3401,23 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             # GuardBreak's end, its stand-in's 1.41 then 0.15 m: those two samples carried 98 % of the stand-in's squared
             # sum and made its stutter 2.68x, 0.5x without them, build/beh-night-zonaurobot-shield-spring; the Link's
             # 1.57 m and its stand-in's 0.10 then 1.48 m, night-moves Bokoblin_D's 1.93x, 2026-11-26)
+            # Only a step that closes on its owner's new place: at least half its length taken off its distance to where
+            # the teleport put its owner. A copy's other large step in that window is still its own motion (the lead's
+            # review of 03337d8c5: any step over 0.375 m in it was left out)
+            def closes(p, q):
+                lo = bisect.bisect_left(own_tel, t1 - 0.6)
+                hi = bisect.bisect_right(own_tel, t1 + 0.1)
+                s = dist(p, q)
+                return any(dist(q, own_tel_p[i]) < dist(p, own_tel_p[i]) - 0.5 * s for i in range(lo, hi))
             if ser is not own and after_tel and (d01 > TELEPORT_CATCH_M or d12 > TELEPORT_CATCH_M):
-                continue
+                if (d01 <= TELEPORT_CATCH_M or closes(ser[k - 2][1], ser[k - 1][1])) and (d12 <= TELEPORT_CATCH_M or closes(ser[k - 1][1], ser[k][1])):
+                    continue
             v1 = [(b - a) / (t1 - t0) for a, b in zip(ser[k - 2][1], ser[k - 1][1])]
             v2 = [(b - a) / (t2 - t1) for a, b in zip(ser[k - 1][1], ser[k][1])]
             acc.append(dist(v1, v2) / ((t2 - t0) / 2))
         return math.sqrt(sum(x * x for x in acc) / len(acc)) if acc else None
     own_tel = [own[k][0] for k in range(1, len(own)) if dist(own[k - 1][1], own[k][1]) > TELEPORT_M]
+    own_tel_p = [own[k][1] for k in range(1, len(own)) if dist(own[k - 1][1], own[k][1]) > TELEPORT_M]   # (where each put it)
     jo, jc = jerk(own), jerk(cop)
     res['stutter'] = jc / jo if jo and jc is not None and moved_s >= 2.0 else None
     # The clip's own steadiness, owner and copy alike (the tester's Boss Bokoblin camp play on 0c71f55f: "stuttering
@@ -6628,7 +6638,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     if not samples[0] and not samples[1]:
         print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
         return
-    pairs = bad = short = held = 0
+    pairs = bad = short = held = stillc = 0
     # (a copy's sample is not judged when either game stood from SHOT_STOOD_S before its shoot to the sample: a world
     # that stands wakes no projectile, so a prepare and shoot its copy replayed then fly once it runs again, from where
     # the prepare put them. build/beh-moblin-two-hand: game A stood from 140718.4 to 140720.3 as it gave its enemies to B,
@@ -6662,13 +6672,19 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
             va, vb = o.get('vel'), x.get('vel')
             sa = math.sqrt(sum(v * v for v in va)) if va else 0.0
             sb = math.sqrt(sum(v * v for v in vb)) if vb else 0.0
+            why = []
             if sa > SHOT_VEL_MIN and sb > SHOT_VEL_MIN:
                 da, db, na, nb = va, vb, max(sa, SHOT_AIM_MIN_M), max(sb, SHOT_AIM_MIN_M)
                 ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(va, vb)) / (sa * sb)))))
             else:
                 ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
+                # (its owner's flies and the copy's does not, both samples carrying a body velocity: a copy shot left
+                # lying or held where its owner's was thrown, which the place test above passes for a thrown shot whose
+                # "aim point" is its launch place; the lead's review of d40c8b1a5)
+                if va is not None and vb is not None and sa > SHOT_VEL_MIN:
+                    stillc += 1
+                    why.append(f'it does not fly ({sb:.1f} m/s, its owner\'s {sa:.1f})')
             off = dist(o['p'], x['p'])
-            why = []
             if o['fr'] == 1 and off > SHOT_START_M:
                 why.append(f'its start {off:.2f} m from its owner\'s')
             if min(na, nb) < SHOT_AIM_MIN_M:
@@ -6683,7 +6699,8 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
                                      f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
     print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
           f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged'
-          + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '') + '.')
+          + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '')
+          + (f'; {stillc} whose owner\'s flew over {SHOT_VEL_MIN:g} m/s and the copy\'s not' if stillc else '') + '.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
     if bad:
