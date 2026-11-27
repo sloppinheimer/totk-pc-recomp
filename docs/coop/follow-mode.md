@@ -108,6 +108,7 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-travel5 (22819682f) | on, `-Travel` | 0.00 / 0.00 / 0.00 m | 0.00 degrees | PASS |
 | follow-push6 (f46dcf903) | on, both scripts in step (both at the counter's 20930 s; the two games saw each other in the world 53 ms apart) | 0.02 / 0.05 / 0.07 m, no correction in the walk (24 before it, against B's own input), no back-off | 0.04 / 0.82 / 1.01 degrees; the facing at most 17.6 | PASS |
 | follow-travel6 (f46dcf903) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the long put held over B's load (0.2 s) and stood after 0.7 s | 0.00 degrees | PASS (run_pair's own check failed on the census: an insect made in A alone at the travel's place) |
+| follow-push7 (1948b89ac) | on, in step; a tick near both the put and the old place carried on decides nothing | 0.06 / 0.14 / 0.16 m, no correction in the walk (24 before it), no back-off | 0.04 / 0.88 / 2.05 degrees; the facing at most 35.3 | PASS |
 | follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
 
 follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
