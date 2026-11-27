@@ -481,6 +481,9 @@ foreach ($x in $todo) {
                 New-Item -ItemType Directory -Force (Split-Path $killBoth) | Out-Null; Remove-Item $killBoth -ErrorAction SilentlyContinue
                 $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx,both=$killBoth"
                 $runSecs += 25
+                # (TOTK_COOP_EN_TEST_KILL_STUCK=1: each game's kill waits up to 20 s for a Gibdo it runs to hold a stuck
+                # item, runtime/coop_enemy_hit.c: the run's time for that wait too)
+                if ($env:TOTK_COOP_EN_TEST_KILL_STUCK -eq '1') { $runSecs += 20 }
                 # (or the tour ended early, its enemy gone: then no kill comes)
                 $stopWhen += '||*:is made to lose all its life|steps \d+ to \d+ untested'; $stopGrace = 25
                 "  kill: the nearest $mvPfx* 2 s after both games' tours are done; the run ends 25 s after the kill, $runSecs s at most"

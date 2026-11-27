@@ -1049,6 +1049,15 @@ void en_hit_phase0(void) {
                 En *o = &en_tab[k];
                 any_held = o->used && o->owner == me && o->life == EN_LIVE && o->cell >= 0 && !(want[0] && strncmp(o->name, want, strlen(want))) && en_zstuck_held(o->cell, o->actor) > 0;
             }
+            // (none held here yet: it waits up to KILL_HOLD_WAIT_S for this game to run one, and the other game's kill, which
+            // waits the same way, takes its own holder meanwhile; build/zstuck-drop6: A's three holders had gone to rest
+            // before its kill, which took the nearest, empty, and the run ended before B's kill on its two)
+            enum { KILL_HOLD_WAIT_S = 20 };
+            if (stuck && !any_held && now - first_ns < ((uint64_t)at + KILL_HOLD_WAIT_S) * SEC) {
+                static int said_wait;
+                if (!said_wait++) rt_log("coop: en: test: the kill waits up to %d s for a %s this game runs to hold a stuck item", (int)KILL_HOLD_WAIT_S, want[0] ? want : "Gibdo");
+                break;
+            }
             if (any_held && en_zstuck_held(e->cell, e->actor) <= 0) continue;
             float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
             // (after a tour, any distance: its enemy is the family's own, named by the prefix, and this game's Link may
@@ -1065,7 +1074,8 @@ void en_hit_phase0(void) {
                 if (near) continue;
             }
             e->pend_dmg += 100000, done = 1;
-            rt_log("coop: en: test: %s %016llx is made to lose all its life", e->name, (unsigned long long)e->id.a);
+            rt_log("coop: en: test: %s %016llx is made to lose all its life%s", e->name, (unsigned long long)e->id.a,
+                   !stuck ? "" : any_held ? " (it holds a stuck item)" : " (no Gibdo here held one in the wait: the nearest)");
         }
     }
     {   // Test (TOTK_COOP_EN_TEST_HIT=<s>,<points>): that long after this game first had a copy, it sends a hit of that
