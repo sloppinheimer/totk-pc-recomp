@@ -708,11 +708,12 @@ told:;
             // copy game, "5 ended while waiting dropped", the 5 of its owner's 10 missing. So it is made after its wait
             // as one that ended late is, and stopped after its owner's own length (its end heard after its make, at least a
             // frame, at most the wait), as an effect only: the copy's element is not lit, so a burn its owner had for a
-            // frame touches no Link here. Counted with the waited ones made ("made after the wait").
+            // frame touches no Link here. Counted apart ("ended while waiting made for their length"). Known: the wait keeps no actor or generation, so an
+            // enemy re-made under its Enid within the wait could show one such short flash (the lead's review of f32d81fec).
             uint64_t dur = chem_wait[q].end_ns > chem_wait[q].ns ? chem_wait[q].end_ns - chem_wait[q].ns : 0;
             if (dur < 16666667ull) dur = 16666667ull;
             if (dur > PHX_CHEM_PAIR_NS) dur = PHX_CHEM_PAIR_NS;
-            atomic_fetch_add_explicit(&n_chem_late, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&n_chem_ended, 1, memory_order_relaxed);   // (counted apart: ended while waiting, made and stopped at its length)
             int j = phx_make(c, chem_wait[q].from, &chem_wait[q].m, now);
             if (j >= 0) held[j].stop_at = now + dur;
             continue;
@@ -728,7 +729,7 @@ told:;
         if (m.mode == 2) {
             int w = 0;
             for (int q = 0; q < PHX_CHEM_N && !w; q++) if (chem_wait[q].used && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev && enid_eq(chem_wait[q].m.id, m.id)) chem_wait[q].ended = 1, w = 1;
-            if (w) { for (int q = 0; q < PHX_CHEM_N; q++) if (chem_wait[q].used && chem_wait[q].ended && !chem_wait[q].end_ns && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev) chem_wait[q].end_ns = now; continue; }   // (its make still waits: made then, not held)
+            if (w) { for (int q = 0; q < PHX_CHEM_N; q++) if (chem_wait[q].used && chem_wait[q].ended && !chem_wait[q].end_ns && chem_wait[q].from == from && chem_wait[q].m.ev == m.ev && enid_eq(chem_wait[q].m.id, m.id)) chem_wait[q].end_ns = now; continue; }   // (its make still waits: made then, not held)
             for (int j = 0; j < PHX_HELD; j++) if (held[j].actor && held[j].from == from && held[j].ev == m.ev && enid_eq(held[j].id, m.id)) {
                 stop(c, j);
                 atomic_fetch_add_explicit(&n_ended, 1, memory_order_relaxed);
@@ -777,7 +778,7 @@ static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
         uint32_t k = atomic_fetch_add_explicit(&n_made, 1, memory_order_relaxed);
         if (k < 10 || (k & 4095) == 0)
             rt_log("coop: en: physfx: %s %016llx's '%s' (%s) made on its copy (%u made, %u ended, %u of the copies' own refused; %u left no handle (a one-shot gone at once, or nothing found by its key); dropped heard %u, no copy here %u, held ones stopped to make room %u short and %u loops, stopped by age or hand-over %u; "
-                   "chemical ones: %u not made as the copy's own element made it, %u waited for it, %u made after the wait, %u ended while waiting dropped, %u made at once with no place to wait)",
+                   "chemical ones: %u not made as the copy's own element made it, %u waited for it, %u made after the wait, %u ended while waiting made for their length, %u made at once with no place to wait)",
                    en_tab[i].name, (unsigned long long)m.id.a, key, m.kind == 1 ? "effect" : "sound", k + 1, atomic_load(&n_ended), atomic_load(&n_refused), atomic_load(&n_unmade),
                    atomic_load(&n_drop_in), atomic_load(&n_no_copy), atomic_load(&n_evicted), atomic_load(&n_evicted_loop), atomic_load(&n_aged),
                    atomic_load(&n_chem_paired), atomic_load(&n_chem_waited), atomic_load(&n_chem_late), atomic_load(&n_chem_ended), atomic_load(&n_chem_full));
