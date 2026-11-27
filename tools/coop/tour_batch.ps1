@@ -8,7 +8,8 @@
 #    -Setup one-hand,bow -Records build\beh-{setup}: every setup in one call)
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
       [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '',
-      [int]$TimeoutS = 2400)   # (how long the slot's claim waits in the queue, slot_claim.ps1 Claim-Slot)
+      [int]$TimeoutS = 2400,   # (how long the slot's claim waits in the queue, slot_claim.ps1 Claim-Slot)
+      [string]$ExtraEnv = '')  # (settings for both games on top of each family's, survey.ps1 -ExtraEnv: TOTK_COOP_EN_HANDOVER=0 keeps one owner)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -78,6 +79,7 @@ foreach ($j in @($jobs)) {
                '-Records', $rec, '-RunId', $run)
         if ($sp) { $a += '-Spawn' }
         if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
+        if ($ExtraEnv) { $a += @('-ExtraEnv', $ExtraEnv) }
         if ($su) { $a += @('-Setup', $su) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
         $env:COOP_RUN_BY = $Name
         $env:COOP_SLOT_KEEP = '1'   # (the slot kept across the batch: survey.ps1 and run_pair.ps1 do not give it back after a run)
