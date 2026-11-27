@@ -125,6 +125,9 @@ follow-ready1 to push3 (2026-11-27), what each found:
   In follow-on4 and push1, where both cameras turned by their own input as with one pad, it trailed by 0 to 10 ms. Not
   tuned: a feed-forward or a higher gain would make B lead, or ring, in the one-pad case. Open: start both games'
   scripts in step, so that the walk test judges the one-pad case.
+- Open (review of 22819682f, for the morning): a load or a gate does not clear `hold_until`, so a back-off under way
+  still holds the puts up to 2 s after it; and the take's plain 0.2 m disc has no speed term, so a sprinting Link
+  whose put the game undid can run through it and read as a take.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
