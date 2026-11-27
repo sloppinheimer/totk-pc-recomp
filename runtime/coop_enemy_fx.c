@@ -924,7 +924,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // (lastf: the frame last given as read, a float; tail: the old name's last frames given this pre-calc, its new name next;
 // lastci, lastocur, lastplay, lastok, lastlen: at the last frame given, the copy's current controller, the shown
 // state's current controller and play, its rate being 1, and the clip's length; held: a frame held back since)
-static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
+static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
                 uint8_t told[4], pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4]; uint32_t told_at[4], pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40];
                 int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; } asp[4096];   // (told_*: the last word's frame, the frame before it, its name's CRC)
 static _Atomic uint32_t n_as_same, n_as_wait, n_as_held, n_as_missed, n_as_missgone, n_as_tail, n_as_tail_at, n_as_tail_no;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
@@ -989,8 +989,14 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (asbr_hold == cell + 1) { atomic_fetch_add_explicit(&n_as_brheld, 1, memory_order_relaxed), atomic_fetch_add_explicit(&n_as_brself, 1, memory_order_relaxed); return; }
     uint8_t z = 0;
     if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 1)) { atomic_fetch_add_explicit(&n_as_brheld, 1, memory_order_relaxed); return; }
-    if (asp[cell].actor != actor) {
-        asp[cell].actor = actor;
+    // (by the actor's generation as well as its address: a cell is found by the actor's address, and an actor made at a
+    // freed one's address takes its cell. build/night-moves/Chuchu_Fire: B's copy of the Fire Chuchu was made at
+    // 159158aa8, where an insect's copy had been, so its records and last names were the insect's, and its users were
+    // given none of its owner's AS[0] commands (Walk, JumpAttack: 0 of its owner's 8 FireAttack, 0 of 7 VoNotice) while its
+    // AppearLand came 33 times from the trigger pass; A's copy, at an address of its own, showed its owner's)
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+    if (asp[cell].actor != actor || asp[cell].gen != agen) {
+        asp[cell].actor = actor, asp[cell].gen = agen;
         for (int k = 0; k < 4; k++) {
             char want[8];
             snprintf(want, sizeof want, "AS[%d]", k);
@@ -1228,7 +1234,7 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float ste
 #define ACTXL_KEY 0x4143544d00000000ull
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
+static struct { uint64_t actor; uint32_t gen, serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_resync, n_act_held;
 // Whether a copy's carried slot may be moved on: its record's frame is still the one written last. Each user's trigger
 // pass (main+0x390670) keeps the frame it last saw at the record's +0x28 and fires an action's triggers again when the
@@ -1405,9 +1411,10 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
 static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc, after its AS slots)
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
-    if (act_copy[cell].actor != actor) {
+    uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (a new actor at a freed one's address: copy_as_make)
+    if (act_copy[cell].actor != actor || act_copy[cell].gen != agen) {
         memset(&act_copy[cell], 0, sizeof act_copy[cell]);
-        act_copy[cell].actor = actor;
+        act_copy[cell].actor = actor, act_copy[cell].gen = agen;
         int first;
         act_copy[cell].nskl = (int8_t)skl_count(eu, su, &first), act_copy[cell].skl_rec = (int8_t)first;
         act_copy[cell].rec = -1, act_copy[cell].wrote = -1;   // (wrote: the frame this game last wrote, -1 none)

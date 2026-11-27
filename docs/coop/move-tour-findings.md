@@ -368,6 +368,23 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   [393216, 589824]); copy_matph now pairs by id. Built, not run. The Captain's PowerStedy is a Mat wrap; its copy
   wrapped 1.85 s after the owner's in beh-night-zonaugolem-sword, with the ids in the same places and no loop known
   (loop 0 in every line). Why it was not moved is not read.
+- **A copy made at a freed actor's address** (night-moves/Chuchu_Fire, the 22:23 rerun; the lead's item, 2026-11-27):
+  B's copy of the Fire Chuchu was made at 159158aa8, where an insect's copy had been, and none of its owner's AS[0]
+  naming keys came on it (FireAttack 0 of 8, VoNotice 0 of 7, Walk, JumpAttack), while its AppearLand came 33 times from
+  the trigger pass. A's copy, at an address of its own, showed its owner's. A cell is found by the actor's address, and
+  copy_as_make's records and last names (asp) and the Act part's (act_copy) were kept by address alone, so the insect's
+  stood. Both are now kept by the actor's generation too (coop_enemy_fx.c). Built, not run. Other caches kept by address
+  alone, not read for this: coop_enemy_act.c jp, coop_enemy_arm.c sw_open, coop_enemy_copy.c kc, pk_own, pk_took,
+  coop_enemy_fx.c rag_copy, coop_enemy_pose.c bb_cell.
+- **The Depths Electric Chuchu's command share** (6 records): its owner's slot 0 read no command for 11 to 45 s before its
+  Appear while its copy played Wait (Moriblin_Bone_D: B's owner 15 s at view 1; Assassin_Rider: A's owner 18 s drawn, view
+  3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; TOTK_COOP_EN_SLOT0_STOP
+  awaits its proof. Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
+  (SpObj_Beamos_A_01) in the owner's game, a world object's hit the copy is not given.
+- **The Soldier Construct's Run** is an SLink action trigger (Act/Run, Walk, Turn, WalkBackwards and Skl[0], frame 0), not
+  the camera: in the four behaviour records 88 to 94 % of its owners' starts pair with its copy's. In
+  night-moves/Zonau_Robot_Lookout_S the owner's AS went 13f2879a then 5fbc7c88 every 0.78 s and made Run each time (18
+  from 175592 to 175605.5); the copy followed the commands but made 4. Why it misses those is not read.
 - **A copy's clip past its owner's empty slot 0** (checks builder's overrun list, build/night-moves): in all five
   records the owner's own slot 0 went to no command (00000000) for 2.0 s (Lizalfos_PopUp 3.0 s) and the copy left the
   old clip 0.09 s after its owner's next command: Bokoblin_Bone cc19f413 (B none 150850.40 to 150852.40, A's copy on
