@@ -183,7 +183,7 @@ static void say(const char *why) {
 #define PUT_TOOK_M 0.2f     // a small put took when this Link stands this near it a tick later (plus its own travel since)
 #define PUT_FAILS 3
 static struct { uint64_t made_ns, put_ns, cool_until, gated_ns; int64_t last_w; int near, puts, on; } far_hold;
-static struct { int pending, fails, said; uint64_t at, put_ns; float to[3], speed; uint64_t backoff_ns; } small;   // (the last small put)
+static struct { int pending, fails, said, air; uint64_t at, put_ns; float to[3], speed; uint64_t backoff_ns; } small;   // (the last small put)
 // The leader's place and rotation as a ForceSetMatrix matrix (rows: rotation, then the place), lifted by lift
 static void put_matrix(float m[12], const float rot[9], const float at[3], float lift) {
     for (int r = 0; r < 3; r++) {
@@ -296,12 +296,14 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             float lead_vy = moving ? (float)((last.pos[1] - prev.pos[1]) / span) : 0;
             int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
             // This Link's own speed (level), from its places on the last two ticks when no put came between them
-            static float my_last[3], my_speed;
+            static float my_last[3], my_speed, my_vy;
             static uint64_t my_last_ns, last_put_ns;
             if (my_last_ns && my_last_ns > last_put_ns && now - my_last_ns > 5000000ull && now - my_last_ns < 200000000ull) {
                 float vx = st->pos[0] - my_last[0], vz = st->pos[2] - my_last[2];
                 my_speed = sqrtf(vx * vx + vz * vz) / (float)((now - my_last_ns) / 1e9);
+                my_vy = (st->pos[1] - my_last[1]) / (float)((now - my_last_ns) / 1e9);
                 if (!(my_speed < 40)) my_speed = 40;
+                if (!(fabsf(my_vy) < 40)) my_vy = 40;
             }
             memcpy(my_last, st->pos, 12), my_last_ns = now;
             // A small put that did not take (this Link not within PUT_TOOK_M of where it was put a tick later, plus what
@@ -314,14 +316,18 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 double el = (now - small.put_ns) / 1e9;
                 float tol = PUT_TOOK_M + small.speed * (float)(el < 0.05 ? el : 0.05);
                 small.pending = 0;
-                if (ex * ex + ez * ez > tol * tol) {
+                // (a put while either Link falls or jumps, faster than LAND_VY up or down, is not judged: a Link in the
+                // air drifts off a put by its fall, not by a body; build/follow-push1: three such misses as the leader
+                // stepped off a 1.5 m ledge held the puts 0.25 s and the gap opened to 1.05 m)
+                int judged = !(small.air || fabsf(my_vy) > LAND_VY || fabsf(lead_vy) > LAND_VY);
+                if (judged && ex * ex + ez * ez > tol * tol) {
                     if (++small.fails >= PUT_FAILS) {
                         small.backoff_ns = small.backoff_ns ? (small.backoff_ns * 2 > 2000000000ull ? 2000000000ull : small.backoff_ns * 2) : 250000000ull;
                         hold_until = now + small.backoff_ns, r_blocked++;
                         if (small.backoff_ns >= 2000000000ull && !small.said++)
                             rt_log("coop: follow: this Link does not stay where it is put (%.2f m off a tick later): the puts wait 2 s between", sqrtf(ex * ex + ez * ez));
                     }
-                } else small.fails = 0, small.backoff_ns = 0;
+                } else if (judged) small.fails = 0, small.backoff_ns = 0;
             }
             if (far_hold.on) {
                 int before = far_hold.puts;
@@ -337,6 +343,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     put_link(c, me, L.rot, want, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;   // (the put is taken in this frame's update: a tick later it shows)
                     small.pending = 1, small.put_ns = now, small.at = now + 10000000ull, small.speed = my_speed, memcpy(small.to, want, 12);
+                    small.air = fabsf(my_vy) > LAND_VY || fabsf(lead_vy) > LAND_VY;
                 }
             }
             // The camera: the yaw between the leader's camera, carried on at its turn rate, and this game's
