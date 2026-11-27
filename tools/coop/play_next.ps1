@@ -11,7 +11,8 @@
 # are not changed here.
 #   -Family: a family of tools\coop\survey_places.ps1.
 #   -List: prints the families and their places, and moves nothing.
-param([string]$Family = '', [switch]$List)
+# -Follow: with play_family.ps1 -Follow (game 2 keeps with game 1): both Links go to the family's A place.
+param([string]$Family = '', [switch]$List, [switch]$Follow)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
@@ -30,12 +31,12 @@ foreach ($f in $files) {
     if (Test-Path $f) { $t = Get-Content $f -Raw; if ($t -match '^(\d+)') { $n = [Math]::Max($n, [int]$Matches[1]) } }
 }
 $n++
-$places = @($x.a, $x.b)
+$places = @($x.a, $(if ($Follow) { $x.a } else { $x.b }))
 for ($k = 0; $k -lt 2; $k++) {
     # (a file the game reads whole: written to a side file and moved over it, so a read never sees half a line)
     $tmp = "$($files[$k]).tmp"
     [System.IO.File]::WriteAllText($tmp, "$n $($x.f) $($places[$k])`n", (New-Object System.Text.ASCIIEncoding))
     Move-Item -Force $tmp $files[$k]
 }
-"asked for $($x.f) (request $n): game 1 to $($x.a), game 2 to $($x.b); $($x.place)"
+"asked for $($x.f) (request $n): game 1 to $($x.a), game 2 to $($places[1]); $($x.place)"
 if ($x.nostand) { "  game $(if ($x.nostand -eq 'a') { 1 } else { 2 })'s spot has no recorded Link stand: watch that it lands on the ground" }

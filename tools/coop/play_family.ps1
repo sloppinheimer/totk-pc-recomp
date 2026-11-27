@@ -27,7 +27,10 @@
 # build\audit_report.txt, tools\coop\check.py into build\check_report.txt) and keeps both games' logs, audit.jsonl,
 # check.jsonl and mark pictures in build\sessions\<start time>\1 and \2. Home or numpad 0 in either window marks a
 # moment for the reports.
-param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan, [string]$Extra = '')
+# -Follow: one gamepad, game 2 keeps with game 1 (play_two.ps1 -Follow, docs/coop/follow-mode.md). Both Links are then
+#   put at the family's A place, since game 2's Link follows game 1's and a B place 4 m off would only be put right by
+#   the follow's own put. Not with -TwoPads.
+param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan, [string]$Extra = '', [switch]$Follow)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -50,10 +53,11 @@ $settings = 'TOTK_COOP_ELEM=1'
 if ($SurveySettings -and $x.env) { $settings += ";$($x.env)" }
 if ($Extra) { $settings += ";$Extra" }   # (-Extra "NAME=value;NAME=value": options under trial, for both games)
 $env1 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$($x.a)"
-$env2 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$($x.b)"
+if ($Follow -and $TwoPads) { throw '-Follow is for one gamepad: leave out -TwoPads' }
+$env2 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$(if ($Follow) { $x.a } else { $x.b })"
 
 "Hand play of $($x.f): $($x.place)"
-"  game 1 (left) is put at $($x.a), game 2 (right) at $($x.b), at world second $PutAt in each game: load the camp save in both windows at once"
+"  game 1 (left) is put at $($x.a), game 2 (right) at $(if ($Follow) { "the same place (follow mode: game 2 keeps with game 1)" } else { $x.b }), at world second $PutAt in each game: load the camp save in both windows at once"
 "  settings: $settings$(if ($x.env -and -not $SurveySettings) { " (the survey's own $($x.env) left off; -SurveySettings adds it)" })"
 "  what to try: $(if ($try[$x.f]) { $try[$x.f] } else { 'no notes for this family; fight it as the survey does' })"
 "  records: build\sessions\<start time>\1 and \2 (logs, audit.jsonl, check.jsonl, marks), build\audit_report.txt, build\check_report.txt"
@@ -62,4 +66,5 @@ if ($Plan) { exit 0 }
 $args2 = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'play_two.ps1'), '-Profile', 'build\profile-v143-camp', '-FrozenSaves',
            '-Env1', $env1, '-Env2', $env2)
 if ($TwoPads) { $args2 += '-TwoPads' }
+if ($Follow) { $args2 += '-Follow' }
 & powershell @args2
