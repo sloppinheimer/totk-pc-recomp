@@ -79,6 +79,24 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     if (!arm_on()) return 0;
     uint64_t ac = c->x[0], actor = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    // A thrown part's own flight state arms it: the state update main+0x1d2e0e8 (a vtable entry of seven classes)
+    // calls main+0x1d1e498 each frame while its part's attack-in-flight flag holds, and that ends in this call, which
+    // returns to main+0x1d2e170, where x0 is not read [read: Ghidra]. The state ends at its landing check
+    // (main+0x194f69c, main+0x194fcec). A copy's part, its body following its owner's place, runs the same state, and
+    // its landing check ends it late: in build/night-moves Giant_Bone, the Stalnox's Ribs a8a1a775 and f8cde686, run
+    // by A, flew the same path in both games and landed together, but A's stayed armed 0.90 s and B's copies 2.17 s,
+    // from the same start (156052.94 and 156052.99), so 55 to 58 % of each copy's armed frames had no owner's arming.
+    // The owner's call from here is told to the copy, as any call not from a clip is (below), so the copy's own is
+    // refused, and the copy's part is armed from its owner's flight alone. Counted.
+    if (m && lr == 0x1d2e170 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {
+        static _Atomic uint32_t n_part_own;
+        uint32_t k = atomic_fetch_add(&n_part_own, 1) + 1;
+        if (k <= 5 || !(k % 300)) {
+            char nm[48];
+            rt_log("coop: en: arm: the copy %s %llx: its own flight state's arm refused, its owner's told one stands (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k);
+        }
+        return 1;
+    }
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {   // (a copy arming by a node of its own: the action layer's, B.38)
         static _Atomic int said;
         uint32_t type = 0;
