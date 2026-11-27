@@ -270,6 +270,15 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     }
 }
 
+// (test: how many slots this game's own Gibdo in that cell stated held last, coop_enemy_hit.c's test kill; 0 none. Read
+// without zs_lk: a test's choice, a stale count costs only the pick, and the kill's caller takes no lock order here)
+int en_zstuck_held(int cell, uint64_t actor) {
+    if (cell < 0 || cell >= 4096 || !actor || zo[cell].actor != actor) return 0;
+    int n = 0;
+    for (int k = 0; k < ZS_SLOTS; k++) n += zo[cell].k[k].st == ZS_ATT;
+    return n;
+}
+
 // ---- The copy's game: the stated slots, and the items it holds for them ----
 // An entry is written by the reader (en_zstuck_msg, the net thread) and by the thread that works it (its Gibdo's update
 // thread, or the sweep's): every field under zs_lk, the item's handle and link buffers only by the thread that holds
