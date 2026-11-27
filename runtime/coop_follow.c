@@ -184,12 +184,11 @@ static void say(const char *why) {
 #define FAR_LIFT_M 0.3f
 #define FAR_SINK_M 3.0f
 #define LAND_VY 3.0f        // a long put waits while the leader moves up or down faster than this (still falling)
-#define PUT_TOOK_M 0.2f     // a small put took when this Link stands this near it (plus its own travel since)
 #define PUT_FAILS 3
 #define PUT_SHOW_NS 150000000ull   // a small put not taken this long after it is a miss (it may show a tick or more later)
 static struct { uint64_t made_ns, put_ns, cool_until, gated_ns; int64_t last_w; int near, puts, on; } far_hold;
-static struct { int pending, fails, said, air; uint64_t put_ns; float to[3], speed; uint64_t backoff_ns; } small;
-static uint64_t quiet_ns;   // this Link's speed samples starting before this (plat_now_ns) are not taken: a put may show then   // (the last small put)
+static struct { int pending, fails, said, air; uint64_t put_ns; float to[3], from[3], v[2]; uint64_t backoff_ns; } small;   // (the last small put)
+static uint64_t quiet_ns;   // this Link's speed samples starting before this (plat_now_ns) are not taken: a put may show then
 // The leader's place and rotation as a ForceSetMatrix matrix (rows: rotation, then the place), lifted by lift
 static void put_matrix(float m[12], const float rot[9], const float at[3], float lift) {
     for (int r = 0; r < 3; r++) {
@@ -244,7 +243,11 @@ static void far_keep(Cpu *c, uint64_t me, const NetState *st, const float rot[9]
 }
 
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
-    if (!me) { atomic_store(&own_link, 0); return; }
+    if (!me) {   // (no Link: a load. A put still pending is judged against nothing after it, as after a gate)
+        atomic_store(&own_link, 0);
+        small.pending = 0, small.fails = 0, quiet_ns = plat_now_ns() + PUT_SHOW_NS;
+        return;
+    }
     if (follow_role() == ROLE_OFF) {   // TOTK_COOP_TEST_FOLLOW_RECORD=1: the record alone (tools/coop/follow_test.ps1 -Off)
         static int rec_on = -1;
         if (rec_on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_FOLLOW_RECORD"); rec_on = e && *e == '1'; }
@@ -304,21 +307,21 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // This Link's own speed (level, and up or down), from its places on the last two ticks (fresh), none (0) on
             // a tick without such a sample: while a put has not shown yet, and on the tick it showed on (its jump is no
             // speed of this Link's). A small put is made only on a tick with one, so it takes this Link's speed then.
-            static float my_last[3], my_speed, my_vy;
+            static float my_last[3], my_v[2], my_vy;
             static uint64_t my_last_ns;
             int fresh = my_last_ns && my_last_ns >= quiet_ns && !small.pending && now - my_last_ns > 5000000ull && now - my_last_ns < 200000000ull;
-            if (!fresh) my_speed = my_vy = 0;
+            if (!fresh) my_v[0] = my_v[1] = my_vy = 0;
             else {
-                float vx = st->pos[0] - my_last[0], vz = st->pos[2] - my_last[2];
-                my_speed = sqrtf(vx * vx + vz * vz) / (float)((now - my_last_ns) / 1e9);
-                my_vy = (st->pos[1] - my_last[1]) / (float)((now - my_last_ns) / 1e9);
-                if (!(my_speed < 40)) my_speed = 40;
+                float it = 1.0f / (float)((now - my_last_ns) / 1e9);
+                my_v[0] = (st->pos[0] - my_last[0]) * it, my_v[1] = (st->pos[2] - my_last[2]) * it, my_vy = (st->pos[1] - my_last[1]) * it;
+                if (!(my_v[0] * my_v[0] + my_v[1] * my_v[1] < 1600)) my_v[0] = my_v[1] = 0;   // (over 40 m/s: no speed of its own)
                 if (!(fabsf(my_vy) < 40)) my_vy = 40;
             }
             memcpy(my_last, st->pos, 12), my_last_ns = now;
-            // A small put that did not take: this Link not within PUT_TOOK_M of where it was put, plus what its own
-            // speed at the put carried it since (a sprinting or gliding Link is a metre on in 0.15 s), by PUT_SHOW_NS
-            // after it. A put does not always show on the next tick: in build/follow-push2 a Link put while it stood
+            // A small put that did not take: by PUT_SHOW_NS after it, this Link not standing at where it was put carried
+            // on by its own velocity at the put (a sprinting or gliding Link is a metre on in 0.15 s): taken once it
+            // stands nearer that than its place before the put carried on alike (the two are over CORR_M apart: a put is
+            // made only then) and within CORR_M of it, so its old place never reads as a take. A put does not always show on the next tick: in build/follow-push2 a Link put while it stood
             // still stood where it was put 0.1 s later, yet the next tick read it 5 m off, three times, and the puts
             // backed off to 2 s while the gap grew to 8 m. So a put is pending until this Link stands at it (taken) or
             // PUT_SHOW_NS passed (a miss), and no other small put is made meanwhile. A miss: a body only this game has
@@ -328,10 +331,11 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // LAND_VY is not judged: a Link in the air drifts off a put by its fall, not by a body (its own speed only:
             // a leader on a long fall, a climb or a lift leaves a blocked follower's puts judged).
             if (small.pending) {
-                float ex = st->pos[0] - small.to[0], ez = st->pos[2] - small.to[2];
-                double el = (now - small.put_ns) / 1e9;
-                float tol = PUT_TOOK_M + small.speed * (float)(el < PUT_SHOW_NS / 1e9 ? el : PUT_SHOW_NS / 1e9);
-                int took = ex * ex + ez * ez <= tol * tol;
+                float el = (float)((now - small.put_ns) / 1e9), cx = small.v[0] * el, cz = small.v[1] * el;
+                float ex = st->pos[0] - small.to[0] - cx, ez = st->pos[2] - small.to[2] - cz;
+                float fx = st->pos[0] - small.from[0] - cx, fz = st->pos[2] - small.from[2] - cz;
+                float e2 = ex * ex + ez * ez;
+                int took = e2 < fx * fx + fz * fz && e2 <= CORR_M * CORR_M;
                 if (took || now - small.put_ns > PUT_SHOW_NS) {
                     small.pending = 0, quiet_ns = now;
                     if (!small.air && took) small.fails = 0, small.backoff_ns = 0;
@@ -356,7 +360,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 } else {
                     put_link(c, me, L.rot, want, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;
-                    small.pending = 1, small.put_ns = now, small.speed = my_speed, memcpy(small.to, want, 12);
+                    small.pending = 1, small.put_ns = now, memcpy(small.v, my_v, 8), memcpy(small.to, want, 12), memcpy(small.from, st->pos, 12);
                     small.air = fabsf(my_vy) > LAND_VY;
                 }
             }
