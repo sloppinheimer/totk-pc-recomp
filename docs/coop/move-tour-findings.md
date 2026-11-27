@@ -401,6 +401,45 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   state at or before T (asb2's two misses came in seconds with nothing lost). The owner now carries a slot-0 command of
   2 frames or less for 6 frames after it (EnState pcmd0 with a change count, net version 55), and a copy that missed it
   plays it for a frame first. Built, not run.
+- **The Stalnox's carried part pops 0.5 m for one frame on the copy** (parts, 2026-11-27; the "stutter over 1.5x" of rib-arm2,
+  giantbone-replay1 and four more): **parked, writer not named**, after six Giant_Bone pairs with the grab test log
+  (TOTK_COOP_TEST_GRABLOG=1, coop_enemy_copy.c grab_sample; claude/rib-arm-fix). The pops, each one frame on a copy part
+  only, the owner's smooth:
+  - grab-pop1: six, 0.49 to 0.64 m up or down and back, 1.25 to 1.4 s after a prepare (A's copy Rib 58756864 at frame 3362).
+  - grab-pop2: A's copy Rib 58756864, frame 3435, +0.63 m.
+  - grab-pop3: A's copy Rib, frame 3421, +0.508 m (B's at 18225 fell outside every window).
+  - grab-pop4: A's copy Rib f8cde686, frame 5018, +0.511 m.
+  - grab-pop5: B's copy Rib a8a1a775, frame 5591, +0.503 m.
+  - grab-pop6: B's copy Rib, frame 5647, +0.513 m, and B's copy Chin, 5951, +0.62 m (A's Chin at 5551, -0.50 m, is
+    another pattern, outside a carry start).
+
+  The signature: the pop is on the carry's first frame, and on the frame the copy Stalnox's turn first changes after
+  standing still (grab-pop2 to 6; grab-pop1 one frame before it). Its quaternion steps about 1°, its place stays. The
+  owner turns in the same single step with no pop. On every carry, owner and copy alike, the Stalnox's slot 0 goes
+  Pickup* > BattleTurn for one frame > ThrowLiftedObject. The copy's BattleTurn clock is often 0.49 to 0.50 against the
+  owner's 0.000, but most copy BattleTurns do not pop (grab-pop6: A 3429, B 4208, B 18578 at 0.5, no pop).
+
+  Each pop is our put of the frame before plus about 0.5 m in y alone, written after our put and before the next
+  pre-calc. Our next put brings it back. Ruled out by the log:
+  - our put: the part's main body stays exactly at our put, static (type 0), every frame, the pop frame too. Only the
+    actor's matrix moves;
+  - the attach's local matrix: C+0x40..+0x6c is the same every frame (translation 0.5, 0.1, -0.1), and C stays linked
+    to the copy Stalnox's Weapon_R, bones 0/37;
+  - the holder's root: its actor's place, the model's world matrix model+0x1f8, bone 0's final and our forced matrix
+    (COOP_FORCE_MATRIX) are equal and do not step (grab-pop6);
+  - our pose stream: the copy Stalnox has no pose-stream put (grab-pop5), so its own animation poses it;
+  - the hand from bone 0 at the part's pre-calc: steady, no 0.5 m step (grab-pop5).
+
+  Left: the hand bone's place at the attach's own time within the frame, after that frame's pose is computed, is not
+  sampled. A [guess]: the copy's one-frame BattleTurn, or its blend in at the turn's frame, poses the hand 0.5 m off for
+  the pass the attach reads.
+
+  Also noted: a copy part's body is made static (type 0, en_copy_precalc's body_static) while its owner's is dynamic (type
+  2), and the owner's actor sits 0.1 to 0.15 m off its body. Not tied to the pop.
+
+  The root frame at each prepare (lying, then the shooter's root, then the hand, one frame) is the engine's own, shown by
+  both games' parts (grab-pop3), not a miss. The held-teleport skip that stopped our put matching it is dropped
+  (363cd21e3).
 - **The Fire Chuchu's Chemical_Fire** (chuchu-fire-fix1, chuchufire-gen1: owner 10, copy 6): made by its fire element's
   state setter (main+0x18d81d0, the state's name from main+0x3626b00: Chemical_FireStart, Chemical_Fire, ...) as the
   element lights, and carried by physfx (PHX_CHEM), where a carried chemical one waits 300 ms for the copy's own. Five of
