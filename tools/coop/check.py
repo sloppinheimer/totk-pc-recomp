@@ -179,6 +179,7 @@ from collections import Counter, defaultdict
 
 TELEPORT_M = 1.5   # a step this long in one frame is a teleport (coop_enemy_copy.c: an owner's jump of 1.5 m in a frame)
 TELEPORT_FIRST_S = 0.5   # a copy's teleport is its first frames' snap to its owner's place only this soon
+TELEPORT_CATCH_M = TELEPORT_M / 4   # a copy's step over this within 0.6 s after its owner's teleport is its catch-up of it (22 m/s at 60 fps)
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
@@ -3153,9 +3154,16 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             f0, f2 = ser[k - 2][6], ser[k][6]
             if f0 is not None and f2 is not None and f2 - f0 != 2:
                 continue
-            if ((dist(ser[k - 2][1], ser[k - 1][1]) > TELEPORT_M or dist(ser[k - 1][1], ser[k][1]) > TELEPORT_M) and
-                    (ser is own or t1 - first <= TELEPORT_FIRST_S or
-                     bisect.bisect_left(own_tel, t1 - 0.6) < bisect.bisect_right(own_tel, t1 + 0.1))):
+            d01, d12 = dist(ser[k - 2][1], ser[k - 1][1]), dist(ser[k - 1][1], ser[k][1])
+            after_tel = bisect.bisect_left(own_tel, t1 - 0.6) < bisect.bisect_right(own_tel, t1 + 0.1)
+            if (d01 > TELEPORT_M or d12 > TELEPORT_M) and (ser is own or t1 - first <= TELEPORT_FIRST_S or after_tel):
+                continue
+            # (nor a copy's step over TELEPORT_CATCH_M after its owner's teleport: its catch-up taken in two frames, each
+            # under TELEPORT_M, where its owner's one step over it was left out. A Link's 1.56 m one-frame move at a
+            # GuardBreak's end, its stand-in's 1.41 then 0.15 m: those two samples carried 98 % of the stand-in's squared
+            # sum and made its stutter 2.68x, 0.5x without them, build/beh-night-zonaurobot-shield-spring; the Link's
+            # 1.57 m and its stand-in's 0.10 then 1.48 m, night-moves Bokoblin_D's 1.93x, 2026-11-26)
+            if ser is not own and after_tel and (d01 > TELEPORT_CATCH_M or d12 > TELEPORT_CATCH_M):
                 continue
             v1 = [(b - a) / (t1 - t0) for a, b in zip(ser[k - 2][1], ser[k - 1][1])]
             v2 = [(b - a) / (t2 - t1) for a, b in zip(ser[k - 1][1], ser[k][1])]
@@ -3984,6 +3992,11 @@ CENSUS_OWN = [
     (r'^Obj_Grass|Grass_?Cut|^Obj_.*Cut$', "grass and the like cut by a game's own Link: not synced"),
     (r'^(Area|.*Tag$|.*Sensor|Camera|SpotBgm)', "an area, a tag, a sensor or a camera: a game's own system actor"),
     (r'^Dm_', "a demo's actor, made by that game's own event"),
+    # (each game's map streaming makes the merged-mesh groups about its own Link as it comes; the other game, its Link
+    # there before, made them before the record: night-moves LikeLike_S, B's two at the frame the tour put its Link
+    # 98 m, A's Link standing 56 m from them all along, and never paired in any record. The object mirror refuses them,
+    # runtime/coop_players.c deny_pre: a copy asked for by name hung the actor manager)
+    (r'^MergedActor', "a merged-mesh group of the map, made by each game's own map streaming about its own Link"),
 ]
 # (an animal where the record does not sync it: before 2026-11-25 the birds, fish and insects were each game's own (the
 # tours' hawks and herons, one a run in A or B alone, made by each game's area spawner), and the land animals before
@@ -4653,14 +4666,15 @@ def pl_kind(k):
 
 def player_lines(d):
     """[pa and pc records] of a game (runtime/coop_check.c players_frame), its "me" (its player id) and [pf records]
-    (a stand-in's starts under 0.05 weight)"""
-    pa, pc, me, pf = [], [], None, []
+    (a stand-in's starts under 0.05 weight) and [ph records] (a slot of the game's own Link no longer showing its clip;
+    records from 2026-11-27 on)"""
+    pa, pc, me, pf, ph = [], [], None, [], []
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return pa, pc, me
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
-            if '"k":"pa"' in line or '"k":"pc"' in line or '"k":"pf"' in line or (me is None and '"k":"s"' in line):
+            if '"k":"pa"' in line or '"k":"pc"' in line or '"k":"pf"' in line or '"k":"ph"' in line or (me is None and '"k":"s"' in line):
                 try:
                     r = json.loads(line)
                 except json.JSONDecodeError:
@@ -4672,9 +4686,11 @@ def player_lines(d):
                     pc.append(r)
                 elif k == 'pf':
                     pf.append(r)
+                elif k == 'ph':
+                    ph.append(r)
                 elif k == 's' and me is None:
                     me = r.get('me')
-    return pa, pc, me, pf
+    return pa, pc, me, pf, ph
 
 
 def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
@@ -4776,10 +4792,26 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         # stand-in takes its owner's slots at the pose rate and steps over it. moves-r7's Bokoblin_D: at each DamageM the
         # Link's slot 1 went 457, 459, 458 one frame apart, and the stand-in 457 then 458, three times "clip 459 started
         # by the Link only")
+        # (a start's hold runs to its slot's next start or, in records with "ph" lines, to when that slot stopped showing
+        # it, whichever comes first: a slot that took back a clip shown in another slot logs no start, and one whose
+        # weight fell away none either, and the LockOnTurn 937 shown one frame in slots 0 and 1 was held 0.5 s by the
+        # next start alone, 9 records of 2026-11-26. A start of the clip its slot let go of under PL_FLASH_S before, its
+        # weight dipping a frame, is a flash too: the stand-in, a frame apart, never saw the dip, the Link's LockOnWait
+        # 965 at each one-frame LockOnTurn in build/beh-night-horablin-unarmed)
+        ends = [r for r in (P[g][4] if len(P[g]) > 4 else []) if r['a'] == a]
+        rows_g = [(r, 0) for r in P[g][0] if r['a'] == a and r.get('own')] + [(r, 1) for r in ends]
         nxt = {}
-        for r in sorted((r for r in P[g][0] if r['a'] == a and r.get('own')), key=lambda r: -r['t']):
-            r['_held'] = nxt.get(r['sl'], 1e18) - r['t']
+        for r, end in sorted(rows_g, key=lambda x: (-x[0]['t'], x[1])):
+            if not end:
+                r['_held'] = nxt.get(r['sl'], 1e18) - r['t']
             nxt[r['sl']] = r['t']
+        let_go = {}
+        for r, end in sorted(rows_g, key=lambda x: (x[0]['t'], -x[1])):
+            if end:
+                let_go[r['sl']] = r
+            else:
+                e = let_go.get(r['sl'])
+                r['_dip'] = bool(e) and e['clip'] == r['clip'] and r['t'] - e['t'] < PL_FLASH_S
         flash = 0
         cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
         # (a clip start is shown when the stand-in started that clip within PL_CLIP_S of it, one to one: each of the
@@ -4801,7 +4833,7 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         usedg, usedc = set(), set()
         cmiss = defaultdict(list)
         def is_flash(gr):
-            return all(r['_held'] < PL_FLASH_S for r in gr)
+            return all(r['_held'] < PL_FLASH_S or r.get('_dip') for r in gr)
         # (a Link's start under PL_FAINT_W with no stand-in start of it: shown when the stand-in's slot took that clip
         # under 0.05 weight within PL_CLIP_S, a "pf" line, one to one. The census logs a start at 0.05 and over; a
         # blend partner such as SlippingDownLand's clip 1136 starts at 0.05 on the Link and its weight moves each
