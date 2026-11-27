@@ -6681,7 +6681,9 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     if (cell < 0 || !pick_on()) return;
     plat_mutex_lock(&pk_lk);
     pk_map_add(actor, cell);
-    if (pk_own[cell & 4095].actor != actor) { plat_mutex_unlock(&pk_lk); return; }   // (none of this enemy's yet)
+    // (none of this enemy's yet: another actor's, or one made at this address before, whose picks pick_hook clears only at
+    // the new one's first; its generation is the cell's, as pick_hook's test. The lead's review of 45cf47095)
+    if (pk_own[cell & 4095].actor != actor || pk_own[cell & 4095].gen != atomic_load_explicit(&en_map[cell & 4095].gen, memory_order_relaxed)) { plat_mutex_unlock(&pk_lk); return; }
     s->pkn = pk_own[cell & 4095].n;
     memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);
