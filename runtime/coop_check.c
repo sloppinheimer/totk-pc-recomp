@@ -1174,6 +1174,16 @@ static void players_frame(uint64_t me) {
             // is the same clip weighted again: the Link's sword-charge hold (clip 451) restarts in slot 2 after a let-go
             // every 0.8 s, and none of its 12 restarts had a "pa" line on the stand-in in build/survey-players1.
             int rise = idx[j] == pl[id].idx[j] && !(pl[id].w[j] >= 0.05f) && w[j] >= 0.05f;
+            // A "ph" line when a slot of this game's own Link stops showing its clip: another clip there (one moved in
+            // from another slot too, which logs no start), or its weight under 0.05. check.py measures how long each
+            // start held from it. Without it a start's hold ran to that slot's next start: the Link's LockOnTurn 937,
+            // shown one frame in slots 0 and 1 between LockOnWait clips before slot 1 took back its 421 from slot 2,
+            // held 0.5 s by that count, and the stand-in, which takes its owner's slots a frame apart, stepped over it
+            // (build/beh-night-horablin-two-hand, "started by the Link, its stand-in 0" in 9 records of 2026-11-26).
+            if (co[i] == me && pl[id].w[j] >= 0.05f && pl[id].idx[j] != 65535 && (idx[j] != pl[id].idx[j] || !(w[j] >= 0.05f))) {
+                int o = snprintf(ln, sizeof ln, "{\"k\":\"ph\",\"t\":%.6f,\"a\":\"L%d\",\"sl\":%d,\"clip\":%u}\n", t, id, j, (unsigned)pl[id].idx[j]);
+                if (o < (int)sizeof ln) fq_put(ln, o);
+            }
             pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
             if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
