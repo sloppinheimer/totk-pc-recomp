@@ -56,7 +56,7 @@ def at(samples, t):
     if a['cam'] > -999 and b['cam'] > -999:
         cam = a['cam'] + wrap(b['cam'] - a['cam']) * f
     return {'pos': [a['pos'][k] + (b['pos'][k] - a['pos'][k]) * f for k in range(3)], 'cam': cam,
-            'face': a['face'] + wrap(b['face'] - a['face']) * f, 'w': a['w']}
+            'face': a['face'] + wrap(b['face'] - a['face']) * f, 'w': a['w'], 'veto': a.get('veto', 0)}
 
 
 def main():
@@ -122,6 +122,9 @@ def main():
     print(f'  the Links\' facing apart (degrees): {stat(fc)}')
     print(f'  game B in the walk: {last["puts"] - first["puts"]} corrections of its Link, {last["far"] - first["far"]} '
           f'long ones, {last["camfix"] - first["camfix"]} frames its camera was turned')
+    if 'veto' in last:   # (coop_life.c: contacts of each game's own Link with a stand-in refused, follow mode)
+        print(f'  contacts of the own Link with a stand-in refused in the walk: B {last["veto"] - first["veto"]}, '
+              f'A {rows[-1][1].get("veto", 0) - rows[0][1].get("veto", 0)}')
     worst = max(rows, key=lambda r: r[2])
     print(f'  the largest gap at B world {worst[0]["w"] / 1e6:.2f} s: B {worst[0]["pos"]}, A {[round(x, 3) for x in worst[1]["pos"]]}')
     # How fast B's camera turned, from its own samples (0.1 s apart): all of it, and the follow's share (camturn)

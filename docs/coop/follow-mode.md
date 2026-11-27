@@ -1,6 +1,8 @@
 # Follow mode: one gamepad, two games, one place
 
 `tools\coop\play_two.ps1 -Follow` (`TOTK_COOP_FOLLOW=<game 1's player name>` in both games; `runtime/coop_follow.c`).
+`play_family.ps1` and `play_next.ps1` take `-Follow` too: both Links put at the family's A place, so a hand play of every
+enemy family runs in follow mode, from family to family without a restart.
 
 ## The problem
 
@@ -50,9 +52,19 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   leader's place and holds: once a second it puts again, at the leader's place then, while B stands over 2 m off or
   3 m under it, done after 30 ticks B stood there with the world moving, given up after 10 s. A wait (a menu, a load,
   the put's own load, a map change) pauses the hold: its clocks move on by the wait.
-- A small put is checked a tick later: B's Link must be within 0.2 m of it plus what its own speed at the put carried
-  it since (a sprint or a glide is not a miss; a Link held by a body only B has has no speed of its own). Three misses
-  in a row hold the puts off 0.25 s, doubling to 2 s. A wait drops the check and the count.
+- A small put is pending until it shows: taken once B's Link stands nearer where it was put than its place before
+  the put, both carried on by its own velocity at the put (a sprint or a glide is no miss; a Link held by a body only
+  B has has no velocity of its own), the height counted (a put for a stair or a ledge alone), and within 0.25 m of it;
+  or within 0.2 m of the put's place itself (a Link that stopped or turned after it); a miss once 0.15 s passed without. No other small put is
+  made meanwhile, and none on a tick without a fresh sample of B's own velocity. Three misses in a row hold the puts
+  off 0.25 s, doubling to 2 s; a put made while B moved up or down over 3 m/s is not judged. A wait or a load drops the
+  check and the count.
+- In follow mode no body of a game's own Link collides with a stand-in's or its gear's (`coop_life.c`
+  `coop_life_veto`, the pair predicate the stand-ins are kept off builds by). Each game's stand-in of the other is held
+  still at the other's Link, which is this Link's place: the two shoved each other apart, 0.3 m at every put, and the
+  Links stood 0.68 m apart, two capsules' width (follow-ready1: game A's Link, standing with no input, moved at each of
+  B's puts onto it; the small puts' check called them misses, rightly, and backed off). The 20 ms puts before the
+  check hid it (follow-on4).
 - Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
   `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
@@ -81,12 +93,38 @@ the common walk, so a run without the follow cannot pass by the two games simply
 | follow-on4 | on, turns capped at 180 degrees a second; the walk at world 10 to 22 s | 0.13 / 0.30 / 0.34 m (40 corrections) | 0.03 / 2.9 / 3.7 degrees; the follow turned the camera at most 96 degrees a second | PASS |
 | follow-travel2 | on; A fast-travels 636 m to a recorded floor by Ukouh Shrine (`-Travel`), judged at A's world 14 to 24 s | 0.01 / 0.20 / 0.28 m; up or down at most 0.74 m; the long put stood after 0.7 s, no second put | 0.01 / 0.04 / 0.07 degrees | PASS |
 | follow-off1 | off (the control) | 32 / 43 / 44 m (B walked off and fell 14 m) | 92 / 160 / 177 degrees | FAIL, as it must |
+| follow-ready1 (2026-11-27, main's f8706fb38) | on, the small put's check one tick after it, back-off on | 0.16 / 1.59 / 3.15 m: the puts backed off to 2 s | max 3.7 degrees | FAIL: the stand-ins shoved the Links apart (below) |
+| follow-push1 | on, no Link-to-stand-in contact (`coop_life_veto`) | 0.10 / 0.27 / 1.02 m; standing, B 0.09 m off with no put | max 3.6 degrees | FAIL: three false misses as A stepped off a 1.5 m ledge |
+| follow-push2 | on, and misses in the air not judged | 0.19 / 7.03 / 7.99 m, one long put | max 4.2 degrees | FAIL: a put does not always show on the next tick (below) |
+| follow-push3 (3f172d103) | on, a put pending until it shows or 0.15 s | 0.12 / 0.29 / 0.35 m, 164 corrections, no back-off | 0.01 / 5.7 / 6.18 degrees | FAIL on the yaw, accepted for the merge (below) |
+| follow-travel3 (3f172d103) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the 635 m long put held over B's load (0.1 s) and stood after 0.7 s, no second put | 0.00 degrees | PASS |
+| follow-push4 (80eb07150) | on, a take judged by the two places carried on by B's velocity | 0.16 / 0.30 / 0.32 m, 142 corrections, no back-off | 0.01 / 3.0 / 3.65 degrees | PASS |
+| follow-travel4 (80eb07150) | on, `-Travel` | 0.00 / 0.00 / 0.00 m; the long put held over B's load and stood after 0.7 s | 0.00 degrees | PASS |
+| follow-push5 (22819682f) | on, the take judged with the height too, or within 0.2 m of the put | 0.15 / 0.28 / 0.31 m, 141 corrections, no back-off | 0.01 / 3.55 / 5.89 degrees (B's script about 4 s behind A's: the yaw accepted above) | level PASS, the yaw over 5 degrees |
+| follow-travel5 (22819682f) | on, `-Travel` | 0.00 / 0.00 / 0.00 m | 0.00 degrees | PASS |
 | follow-travel1 | on; A fast-travels 640 m at world 8 s (`follow_test.ps1 -Travel`) | void: `run_pair.ps1`'s fall guard stopped it 2 s after, as A fell 16.6 m from the test travel's default place (279 1582 915, above the ground) | - | void (the place) |
 
 follow-travel1, read from its records up to the stop: 0.2 s after A's travel B's Link was put 639 m onto it, 0.3 m
 above; it fell with A's 16.6 m and landed 0.03 m from it at the same height (1565.4), and the long put counted as done
 0.8 s after it, with no second put. The judged window (A's world 14 to 24 s) was never reached, so it is no proof; follow-travel2
 (the floor that run recorded) is.
+
+follow-ready1 to push3 (2026-11-27), what each found:
+- Each game's stand-in of the other is held still (motion type 0) at the other's Link, which in follow mode is this
+  Link's own place. The two shoved each other 0.3 m at every put and settled 0.68 m apart, two capsules' width: game A's
+  Link, standing with no input, moved at each of B's puts. The back-off rightly called those puts misses; the 20 ms
+  puts before it (follow-on4) had only hidden the push. Since then no body of a game's own Link, or of its gear,
+  collides with a stand-in's (`coop_life.c` `coop_life_veto`, about 22000 refused contacts per walk).
+- A put does not always show on the next tick. In push2 B stood still where it was put 0.1 s later, yet the one-tick
+  check read it 5 m off three times: the puts backed off to 2 s and the gap grew to 8 m. A put is now pending until the
+  Link stands at it (nearer it than its place before the put, both carried on by its own velocity) or 0.15 s passed.
+- The yaw in push3: the two games' world clocks start at their own loads' ends, and B's script ran 3.7 s (push2) and
+  5 s (push3) behind A's, against 0.7 to 1.9 s before. So B's own script never turned during A's turns, and the follow
+  carried them alone. Cross-correlated, B's camera trailed A's by 40 ms in push2 and push3, about 6 degrees at A's 86
+  degrees a second: the ramp lag of a proportional loop with gain 0.5, plus a frame before the hook turns the camera.
+  In follow-on4 and push1, where both cameras turned by their own input as with one pad, it trailed by 0 to 10 ms. Not
+  tuned: a feed-forward or a higher gain would make B lead, or ring, in the one-pad case. Open: start both games'
+  scripts in step, so that the walk test judges the one-pad case.
 
 The pictures of follow-on2 at the same moment show both windows looking the same way at one Link each.
 From A's world 10 s (B's own 90-degree turn and walk included, `--from=10`): B's Link at most 0.34 m from A's, the
