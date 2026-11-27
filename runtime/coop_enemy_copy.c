@@ -5804,11 +5804,6 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
         if (!qp || !coop_rd(qp, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
         for (char *k = n.qn; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
     }
-    {   // (its slot 0, for en_slot_clear_hook below)
-        extern _Atomic uint64_t en_horse_s0[64], en_horse_s0_actor[64];
-        atomic_store_explicit(&en_horse_s0_actor[cell & 63], actor, memory_order_relaxed);
-        atomic_store_explicit(&en_horse_s0[cell & 63], n.s0, memory_order_relaxed);
-    }
     if (rl) for (int k = 0; k < 4; k++) n.lk[k] = coop_rd_ptr(rl + 0x10 + 0x38 * (uint64_t)k);
     if (cf8) coop_rd(cf8 + 0x164, &n.f164, 4), coop_rd(cf8 + 0x168, &n.f168, 4);
     n.have = 1;
@@ -5824,45 +5819,6 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
     }
     *w = n;
 }
-// (record, TOTK_COOP_DEBUG=1: who empties a horse copy's slot 0. main+0xb00abc(S) is the only writer of a slot's
-// command "" (research animals/quadruped-slot-reader.md 00), so its entry, with S a horse copy's slot 0 as
-// slot_empty_say last read it, is logged with the command it empties and its callers: x30, then the saved return
-// addresses up the guest frame chain (x29: [fp] the caller's frame, [fp+8] its return address). Each distinct chain once,
-// 60 at most. It only reads: the function runs.)
-_Atomic uint64_t en_horse_s0[64], en_horse_s0_actor[64];
-int en_slot_clear_hook(Cpu *c) {
-    if (!coop_debug()) return 0;
-    uint64_t s = c->x[0];
-    if (s < 0x10000) return 0;
-    int k = 0;
-    for (; k < 64 && atomic_load_explicit(&en_horse_s0[k], memory_order_relaxed) != s; k++) {}
-    if (k == 64) return 0;
-    uint64_t lr[6] = {c->x[30] - MOD_MAIN_BASE}, fp = c->x[29], h = lr[0];
-    int n = 1;
-    for (; n < 6 && fp > 0x10000; n++) {
-        uint64_t nfp = 0, r = 0;
-        if (!coop_rd(fp, &nfp, 8) || !coop_rd(fp + 8, &r, 8) || r < MOD_MAIN_BASE) break;
-        lr[n] = r - MOD_MAIN_BASE, h = h * 0x9e3779b97f4a7c15ull ^ lr[n];
-        if (nfp <= fp) { n++; break; }
-        fp = nfp;
-    }
-    static _Atomic uint64_t seen[60];
-    static _Atomic int said;
-    for (int j = 0; j < 60; j++) if (atomic_load_explicit(&seen[j], memory_order_relaxed) == h) return 0;
-    int at = atomic_fetch_add(&said, 1);
-    if (at >= 60) return 0;
-    atomic_store(&seen[at], h);
-    uint64_t actor = atomic_load_explicit(&en_horse_s0_actor[k], memory_order_relaxed);
-    EnCell *m = en_cell_of(actor);
-    char cmd[40] = "", nm[48] = "";
-    anim_cmd(s, cmd, sizeof cmd);
-    char ch[160];
-    int o = 0;
-    for (int j = 0; j < n && o < (int)sizeof ch - 24; j++) o += snprintf(ch + o, sizeof ch - o, "%s%#llx", j ? " <- " : "", (unsigned long long)lr[j]);
-    rt_log("coop: en: slot clear: %s %llx (%s) slot 0 \"%s\" emptied at frame %u, from main+%s", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
-           m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? "copy" : "run here", cmd, coop_sess_frame_no(), ch);
-    return 0;
-}
 // ---- A horse copy's slot 0 through its model phase -------------------------------------------------------------------
 // The actor's model phase (main+0x245030) calls main+0x2a1ba4 at 0x246978 (x0 a component of the actor, the actor at
 // [x0+0x18]). On an actor with a horse component (comps+0x2d0), when its character controller cc = [[comps+0x50]+0x20]
@@ -5870,15 +5826,22 @@ int en_slot_clear_hook(Cpu *c) {
 // words (main+0x1bdb6e0(Q): Q+0x68 = 0x38), L_70002a22d0 in the lifted code [read]. bit 2 is clear on a horse its own
 // game runs and set on a copy [inferred: no owned horse's slot 0 was emptied from this chain in build/horse-slot1; a
 // Moblin's +0x189 was 0x70 standing and 0x24 on its copy, coop_enemy_fx.c en_fx_cc_dump's note; who sets it on a copy
-// is not read], so on every
-// horse copy this stop ran in each model phase, after slots_apply had played its owner's command before the calc: the
-// copy's slot 0 read empty after it (build/horse-slot1, en_slot_clear_hook's record: every horse copy's slot 0 emptied
-// from main+0xb00990 <- 0x2a231c <- 0x24697c, the owner's one other chain; research animals/ridden-horse-slot.md), its
-// clip played in 0 to 25 % of its ridden frames against its owner's 100 %, and the seated rider's copy rode a seat that
-// did not move. So on a horse copy whose owner states a slot-0 command, the function runs with bit 2 clear, as on its
-// owner, and the bit is put back after unless the game changed the byte meanwhile. That is the function's only read of
-// +0x189 [read: f_70002a1ba4]. TOTK_COOP_HORSE_SLOT0=0 turns it off. Counted once a second with the slot-clear record.
+// is not read], so on every horse copy this stop ran in each model phase, after slots_apply had played its owner's
+// command before the calc: the copy's slot 0 read empty after it (build/horse-slot1, a record of the callers of
+// main+0xb00abc, the only writer of a slot's command "", made for that run (68e49f0b0) and taken out again: every horse
+// copy's slot 0 emptied from main+0xb00990 <- 0x2a231c <- 0x24697c; research animals/ridden-horse-slot.md), its clip
+// played in 0 to 25 % of its ridden frames against its owner's 100 %, and the seated rider's copy rode a seat that did
+// not move. So on a horse copy whose owner states a slot-0 command, the function runs with bit 2 clear, as on its
+// owner, and the bit is put back after. The byte [read: f_70002a1ba4 and its 21 direct callees]: the function reads it
+// only there and writes +0x188/+0x189 only on its own stack; no direct callee reads or writes it; its 6 indirect calls
+// are not read. So a write of the same value by one of those would be undone by the put back; any other value the game
+// writes meanwhile is left as it is. The put back reads the controller again by the actor's own cell, generation and
+// component chain, so a controller let go of meanwhile is not written. TOTK_COOP_HORSE_SLOT0=0 turns it off. Counted.
 static _Atomic uint32_t n_horse_mp, n_horse_mp_kept;
+static uint64_t horse_cc(uint64_t actor) {
+    uint64_t comps = en_comps(actor), ph = comps ? coop_rd_ptr(comps + 0x50) : 0;
+    return ph > 0x10000 ? coop_rd_ptr(ph + 0x20) : 0;
+}
 int en_horse_model_hook(Cpu *c) {
     static __thread int deep;
     static int on = -1;
@@ -5886,10 +5849,12 @@ int en_horse_model_hook(Cpu *c) {
     if (deep || !on || !coop_enemy_new()) return 0;
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    uint32_t gen = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot || !m->show_slot[0].cmd) return 0;
+    if (!coop_rd(actor + 0x10, &gen, 4) || gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return 0;
     uint64_t comps = en_comps(actor);
     if (!comps || !coop_rd_ptr(comps + 0x2d0)) return 0;   // (a horse, by the function's own test)
-    uint64_t ph = coop_rd_ptr(comps + 0x50), cc = ph > 0x10000 ? coop_rd_ptr(ph + 0x20) : 0;
+    uint64_t cc = horse_cc(actor);
     uint8_t b = 0;
     if (cc <= 0x10000 || !coop_rd(cc + 0x189, &b, 1) || !(b & 4)) return 0;
     uint8_t put_b = (uint8_t)(b & ~4u);
@@ -5898,11 +5863,14 @@ int en_horse_model_hook(Cpu *c) {
     rt_dispatch(c);
     deep = 0;
     uint8_t now = 0;
-    if (coop_rd(cc + 0x189, &now, 1) && now == put_b) memcpy((void *)(uintptr_t)(cc + 0x189), &b, 1);
-    else atomic_fetch_add_explicit(&n_horse_mp_kept, 1, memory_order_relaxed);   // (the game wrote it meanwhile: its own stands)
+    uint32_t g2 = 0;
+    int same = en_cell_of(actor) == m && atomic_load_explicit(&m->actor, memory_order_relaxed) == actor && coop_rd(actor + 0x10, &g2, 4) && g2 == gen &&
+               atomic_load_explicit(&m->gen, memory_order_relaxed) == gen && horse_cc(actor) == cc;
+    if (same && coop_rd(cc + 0x189, &now, 1) && now == put_b) memcpy((void *)(uintptr_t)(cc + 0x189), &b, 1);
+    else atomic_fetch_add_explicit(&n_horse_mp_kept, 1, memory_order_relaxed);   // (the game wrote it meanwhile, or the controller is no longer the actor's: not written)
     uint32_t k = atomic_fetch_add_explicit(&n_horse_mp, 1, memory_order_relaxed);
     if (k == 0) rt_log("coop: en: horse: the copy %llx's model phase runs its horse step with its controller's +0x189 bit 2 clear (%02x), as on its owner, so its slot 0 keeps its owner's command", (unsigned long long)actor, b);
-    else if (k % 3600 == 0) rt_log("coop: en: horse: %u horse copies' model phases run with +0x189 bit 2 clear, %u of them with the byte changed meanwhile (left as the game wrote it)", k + 1, atomic_load(&n_horse_mp_kept));
+    else if (k % 600 == 0) rt_log("coop: en: horse: %u horse copies' model phases run with +0x189 bit 2 clear, %u of them not put back (the byte changed meanwhile, or the controller let go of)", k + 1, atomic_load(&n_horse_mp_kept));
     return 1;
 }
 // (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
