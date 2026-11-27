@@ -16,6 +16,8 @@
 # -Extra "NAME=value;NAME=value": settings for both games on top of the defaults, for a hand play of options still off
 #   by default (e.g. the pose stream, docs/coop/PLAN.md).
 # -Plan: prints what it would start and where the records go, and starts nothing.
+# -Load <script> [-Seconds N]: both games play that input script beside the gamepad (tools\coop\idle.txt: the camp
+#   save's load, then nothing) and the session ends after N seconds: a scripted check of the hand play's start.
 # The next family without a restart: tools\coop\play_next.ps1 -Family <name> moves both Links to that family's place
 # while the games run (each game logs the move, so the session's records split by family there).
 # Otherwise the defaults: no TOTK_COOP_EN_* reaches the games (any in this shell is removed), and TOTK_COOP_ELEM=1, the
@@ -30,7 +32,7 @@
 # -Follow: one gamepad, game 2 keeps with game 1 (play_two.ps1 -Follow, docs/coop/follow-mode.md). Both Links are then
 #   put at the family's A place, since game 2's Link follows game 1's and a B place 4 m off would only be put right by
 #   the follow's own put. Not with -TwoPads.
-param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan, [string]$Extra = '', [switch]$Follow)
+param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan, [string]$Extra = '', [switch]$Follow, [string]$Load = '', [int]$Seconds = 0)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -67,4 +69,6 @@ $args2 = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'play
            '-Env1', $env1, '-Env2', $env2)
 if ($TwoPads) { $args2 += '-TwoPads' }
 if ($Follow) { $args2 += '-Follow' }
+if ($Load) { $args2 += @('-Script1', $Load, '-Script2', $Load) }
+if ($Seconds -gt 0) { $args2 += @('-Seconds', "$Seconds") }
 & powershell @args2

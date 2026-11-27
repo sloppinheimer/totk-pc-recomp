@@ -33,8 +33,9 @@ param([string]$Name1 = "Player 1", [string]$Name2 = "Player 2", [string]$Size = 
 # 40 when no time is given), for trying one enemy by hand; game 2 gets its copy through the sync.
 # -Expect hand1,hand2,bonds=2: what the scripted run is meant to do (a player takes an entity with Ultrahand; the bonds
 # at the end); the report fails when it did not happen.
-# -Script1 / -Script2 <file>: with -Bench, the input script of game 1 / game 2 in place of the plain load (a script that
-# loads the save and then plays, as tools\coop\hand_a.txt). -Shots w20-60:2: both games save a 480x270 picture at those
+# -Script1 / -Script2 <file>: the input script of game 1 / game 2, played beside the gamepad (a script that loads the
+# save and then plays, as tools\coop\hand_a.txt); with -Bench in place of the plain load. Without -Bench, a game given no
+# script is loaded by hand (tools\coop\play_family.ps1 -Load gives both games a load, for a scripted check). -Shots w20-60:2: both games save a 480x270 picture at those
 # world seconds (TOTK_SHOTS, boot.c) in build\shots\1 and build\shots\2, emptied at each start.
 # Home or numpad 0, in any window: a mark. Both games write it in their logs with a picture each (logs\mark-<n>.png);
 # after the session tools\coop\ent_marks.py shows what both games wrote around each (kept in build\sessions).
@@ -106,10 +107,10 @@ foreach ($g in @(@{dir = $a; n = 1; name = $Name1; pad = '0'}, @{dir = $b; n = 2
     $env:TOTK_MOUSE_SENS = '0'          # no mouse camera, no cursor capture: the mouse moves between the windows
     $env:TOTK_COOP_HIDE_CONSOLE = '1'
     Remove-Item Env:TOTK_INPUT_SCRIPT, Env:TOTK_INPUT, Env:TOTK_COOP_BENCH -ErrorAction SilentlyContinue
-    if ($Bench) {
-        $s = if ($g.n -eq 1) { $Script1 } else { $Script2 }
+    $s = if ($g.n -eq 1) { $Script1 } else { $Script2 }
+    if ($Bench -or $s) {
         $env:TOTK_INPUT_SCRIPT = Join-Path $root $(if ($s) { $s } else { 'tools\coop\idle_3rd.txt' })
-        $env:TOTK_COOP_BENCH = $Bench
+        if ($Bench) { $env:TOTK_COOP_BENCH = $Bench }
         # The mouse pointer chooses in the menus, and a menu's pointer starts in the middle of the picture: on the third
         # row of the save list. The script's two DOWNs then ended on the fifth row, an empty one, in whichever game
         # had the pointer. Off for a scripted load.
