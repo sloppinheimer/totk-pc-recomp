@@ -87,10 +87,10 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - Open: game 2's own lock-on on another target still points its camera there while it lasts (the two games' lock-on
   targets are not shared; 19 sample pairs in follow-hit-new2). A ZL press with nothing to lock on turns game 2's
   camera behind its Link over about 0.4 s, and a snap made in that turn does not stay: it is tried again 0.25 s on. The
-  long put after a reaction is often taken back by the game at once (follow-hit-new2: game B's Link put onto A's
-  jumped back to its own place, put again each second, standing there 0.5 to 3.5 s after); why is not read. In
-  follow-hit-new6 this was 40 of the 44 times B's Link moved over 9 m/s: put onto A's once a second through two holds
-  (from world 26.0 and 31.2 s), then thrown 5 to 9 m back at 40 to 90 m/s on the next sample.
+  long put after a reaction is often taken back by the game at once. In follow-hit-new6 this was 40 of the 44 times
+  B's Link moved over 9 m/s: put onto A's once a second through two holds (from world 26.0 and 31.2 s), then thrown
+  5 to 9 m back at 40 to 90 m/s on the next sample. Both are read in "Two open items read" below; the fixes wait for
+  the tester's hand play.
 - Open: the script clocks in step (`TOTK_COOP_TEST_SCRIPT_SYNC`, `coop_sess.c` `script_sync_tick`) can still start
   apart. Each game picks the first whole 2 s on the counter 0.5 s after it saw every game in the world, and two such
   moments 35 ms apart fell either side of a mark (follow-push10: A saw it at 3587.493 s and took 3588, B at 3587.528 s
@@ -119,6 +119,121 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - Each game hides the other player's stand-in while it stands within 3 m of its own Link (`coop_players.c`
   `standin_eaten_hide`): the two Links are one place, and the stand-in would show a second Link in the first.
 - Every 5 s the follower logs its corrections, the largest gap before one and the camera's largest yaw error.
+
+## Two open items read (2026-11-28; Ghidra and the hit runs' records, no runs)
+
+Each claim says how it is known: [read] from the code, [records] from follow-hit-new2 to new6, [inferred], [open].
+
+### The long put taken back after a hit
+
+- **What the records show.** The put lands: the next sample has B's Link at A's place. Then the Link slides back the
+  way it came, 4 to 6 m in the first 0.1 s, and then on at a decaying 10 to 20 m/s for 0.3 to 0.8 s. It ends past its
+  old place, not on it: 2 m past in new6's first hold (z 527.2 against 529.2) and up to 6 m past in its second. So
+  something pulls the Link, rather than the game putting back a place it kept [records]. Of the 17 long puts by the
+  table's rule (B onto A within 1 m from 2 m or more away), 8 were taken back and 9 held:
+  - new3 1 of 2 back, new4 1 of 5, new5 2 of 2, new6 4 of 6; new2's 2 held.
+  - Neither B's own lock-on (the free camera off in its ZL holds) nor the stand-in contacts the veto refused tell the
+    two apart. Every put taken back came within 10 s after a hit on one of the Links. But so did puts that held, 1.3
+    to 3.4 s after a hit of 46 to 55 [records].
+- **What the put does to a Link.** ForceSetMatrix (main+0x45ce70) [read, Ghidra and research enemy/gaps R57, R70]:
+  - It first calls the vtable +0x30 of `[[[actor+0x228]+0x50]+0x90]` (not read).
+  - It ORs 3 into Ctl+0x188 (Ctl = `[[[actor+0x228]+0x50]+0x20]`). The calc's warp handlers then warp every entity
+    body set and the Ctl+0x160 list (bit 0, main+0x269b88), and the sensor sets (bit 1, main+0x267504).
+  - It sets bit 2 of +0x18 on each entry of `[[Ctl+0x158]+0x118]` (main+0xd1010c), a list not identified.
+  - When the character controller P = `[[Ctl+0x10]+8]` has the main body as its body (P+0x18), it calls P's vtable
+    +0xc0; otherwise it calls SetTransform on the main body.
+  - For the vtable main+0x392b7d8, seen on the camp enemies' controllers, +0xc0 is main+0x27820. That calls
+    SetTransform on the body, then +0x248 (main+0x27860), which tells the controller's two extension lists of the
+    teleport: `[[P+0x50]+0x28]` through each one's +0x40, and `[[P+0x50]+0x38]` through +0x50. That the Player's
+    controller has this vtable is inferred.
+  - Whether the ragdoll's bodies are among what the warp handlers move is not read [open]. It decides the inference
+    below.
+- **The Player's ragdoll is not told by the controller.**
+  - The Player has an external `CharacterExternalPlayerRagdoll`. Its nodes find it by name in a different list, the
+    holder's `[[Ctl+0x10]+0x58]` (count +0x50). main+0x2410290, 0x24105f0, 0x2410918, 0x24109ec and 0x2410bcc look
+    it up there [read].
+  - Its byte +0x138 bit 0 reads as "in the ragdoll" [inferred from its uses]. In main+0x2410bcc (the rolldown node:
+    it reads the actor's speeds +0x320 and +0x32c and plays PlayerRolldown) the roll runs while the bit is set and ends
+    5 calls after it clears [read].
+  - main+0x24105f0 keeps bit 3 of the Player component's +0xadc ([comps+0x3a8], the word after our reaction bit's)
+    set while the bit is clear and clears it while the bit is set [read]. That would be a cheaper sign, if that node
+    runs whenever the ragdoll does [open].
+  - The Player's ragdoll reaction node (parameters bound at main+0x242317c: DownTime, IsCctFollowRagdoll,
+    OnGroundCounter, RagdollReactionParam, IsForceDown, ...) passes IsCctFollowRagdoll into the ragdoll start
+    (main+0x187bfc4, which hands it on to main+0x1bddcb0). A `CharacterUpdateFollowRagdoll` exists by name [read; its
+    code not read].
+- **The leading candidate** [inferred]:
+  - In a reaction that ragdolls the Link, its controller follows the ragdoll's bodies. If the put does not move
+    them, the ragdoll left behind pulls the Link back, and the put holds once the Link has stood up.
+  - The reaction bit 0x20 clears before that, so the 0.3 s settle is short of it. This fits the slide's direction,
+    back the way it came.
+- **What does not fit yet:**
+  - The second hold's first put (new6, 31.15 s) started 3.3 m from A, and the Link ended 9.4 m off. A pull to the
+    old place would have ended near 3.3 m.
+  - new6's first taken-back put (26.01 s) came 1.3 s after a hit of 4 that moved B's Link only 0.8 m. Whether that
+    hit ragdolled it is not known [open].
+- **Other candidates, not ruled out:**
+  - Pushes from what stands at A's place in B's game. A's stand-in is there, and a character's pushes bypass the
+    pair filter the veto uses (facts/engine.md 6.5).
+  - The put's jump becoming a velocity at actor +0x320 (facts/engine.md 6.4), which the rolldown node reads.
+- **One logged line would tell these apart.** At each long put and for 0.5 s after, log:
+  - the ragdoll external's +0x138 byte (found by name as the nodes find it);
+  - the stand-in's distance from the put's place;
+  - B's velocity on the next frame;
+  - whether the put held or was taken back.
+
+  Not run.
+- **Fixes, if that line shows the ragdoll, for after the tester's play.** Both are unbuilt.
+  - (a) Hold the long put while +0x138 bit 0 is set: a read each tick, no write to the game.
+  - (b) Move the ragdoll with the put: the game's own node `OneShotRequestWarpRagdollRigidBody` (its name function
+    main+0x256d754) warps it, but its code is not read.
+
+### Game B's own lock-on
+
+- **What B's camera aims at.**
+  - The lock-on camera's step (`LockOn / Target`, main+0x23d7140; `mouse_direct.c` turns its offset) aims along
+    +0x338 minus +0x344 of its base object, a target point minus a look point. The base object is the step's
+    param_1[4], whose +0x420 is the stick `mouse_direct.c` reads. The stick only adds the offset +0xbc, which the step
+    limits and lets return [read].
+  - Who writes +0x338 is not found. facts/engine.md 12.3 already has the camera's target open [open].
+- **Where a target is offered.** Each lockable actor has an attention sender ([comps+0x130]) with one "not offered for a
+  reason" byte per client type at +0x24 + type. For a Bokoblin the LockOn client is a 180-degree fan, 20 m, with line
+  of sight. The game's setter is main+0x4e603c (sender, reason bit, client type, offered), which also marks the
+  clients' records [read] facts/enemies.md 12.2. `coop_enemy_copy.c` (`attn_owner`) already sends the owner's bytes
+  to the copies.
+- **Where the Link's pick is held.** The Player's [comps+0x128] holds a target list (main+0x1b26edc: state +0xe8 2 or
+  3, entries at +0x60, under a mutex at +0x78), and the Earthwake shoots at its first entry [read]. That it is the
+  attention receiver, and that its entry is the lock-on target, are guesses (facts/player.md 7). How ZL chooses among
+  several offered senders is not read [open].
+- **One logged measurement would settle it.** During the hit test's ZL holds, log [comps+0x128] +0xe8 and its first
+  entry's actor in both games (read only). That says whether this is the pick and whether the two games pick apart.
+- **Options, with what each costs** (none built):
+  1. **B takes A's target.**
+     - How: A sends its target's enemy id (the enemy sync's Enid, one field in NetState). In B, every other sender near
+       B's Link gets a reason bit of ours on its LockOn client (main+0x4e603c), so B's ZL can lock on to that one alone.
+     - Needs: the pick's read above.
+     - The enemy sync carries these bytes, so the bit must be kept out of it [read: `coop_enemy_copy.c`].
+       - On an enemy B's game owns, `attn_owner` sends all 0x40 bytes whenever they change, so a bit of ours would
+         also end A's lock-on on it. It must be masked out of what is sent.
+       - On a copy, `attn_copy` sets every bit that differs from the owner's back to the owner's value, for types 1
+         and up. So ours would be undone unless that compare leaves it out. Type 0 is not carried at all; its log line
+         calls it lock-on.
+     - When A has no target, every sender is masked: as option 2 for that press.
+     - Gains: B's ZL then picks the same enemy if it passes B's own fan, range and sight. B stands at A's place with
+       A's camera yaw, so it usually does [inferred]. Both Links then strafe, hop and face around one target, and
+       the cameras agree.
+     - Not covered: a target the enemy table does not hold (an animal, an object) falls to option 2 for that press.
+  2. **B's lock-on off while following** (the reason bit on every sender in B's game).
+     - Cost: the cheapest, with no target to read. The same masking from the enemy sync as option 1 is needed.
+     - But B's ZL then becomes "ZL with nothing": the camera turns behind its Link (about 0.4 s, the snap's retry
+       above). On one pad the same stick then strafes A's Link (LockOnMove) and runs B's, and a jump is a side hop
+       or a backflip in A but a plain jump in B. The small puts would correct B through every lock-on of a fight.
+  3. **Camera only.** While B's camera is in its own lock-on, turn the step's offset toward A's yaw at
+     `mouse_direct.c`'s LockOn sites (main+0x23d75b4, 0x23d75c4).
+     - Cost: the sites are known.
+     - But the game limits that offset and lets it return, so it cannot hold a large difference. The Links still
+       move around two targets.
+  4. **As now.** The snap puts the camera right once B's lock-on ends; the Links part while it lasts.
 
 ## How it is measured
 
