@@ -481,7 +481,7 @@ void coop_sky_create(Cpu *c) {
 // 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
 //    (COOP_CTR_HB_STAR) stands within STAR_SHARE_M (xz) and its game runs: that is the chooser's own way of making no
 //    star this time (it returns with nothing made when the Link is outside the map's bounds). The guard: after
-//    STAR_STARVE held rolls with no other game's star come by the mirror, this game rolls its own again until one comes.
+//    STAR_STARVE_US of held game time with no other game's star come by the mirror, this game rolls its own again.
 // 2. The announce: at the create the star is noted by its name and place (coop_enemy_loot_note_drop), so the object mirror
 //    sends it (within SKY_SEND_M, coop_players.c) and the other game makes and drives its copy.
 // 3. The fragment: the owner's star's death drop is noted as any drop (coop_enemy_loot.c, main+0x1c78060) and sent; a
@@ -490,15 +490,22 @@ void coop_sky_create(Cpu *c) {
 // object is given the place chooser at once (the game's own place, tests and create; the roll itself skipped), again
 // every 3 s until a star is made (at most 20 tries).
 #define STAR_SHARE_M 600.0f   // (the chooser's random place reaches some hundreds of metres from the Link: my margin)
-#define STAR_STARVE 3u
+// The guard, in held game time (the save's world clock, frame_step_world_us, which stands in a menu or a load, so those
+// never count; the lead's review): 900 s held with no other game's star come. Counted in held rolls before, the test's
+// forced tries opened it 9 s after the copy came (build/star-sync2).
+#define STAR_STARVE_US 900000000ll
 static int star_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = !(e && *e == '0'); }
     return on && coop_enemy_new();
 }
 int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
-static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced, star_held_since;
-void coop_star_copy_came(void) { atomic_store(&star_held_since, 0); }   // (coop_players.c, at the mirror's copy of one)
+static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
+static _Atomic int64_t star_held_since = -1;   // (world us the hold began or the mirror last made another game's star here; -1 not held)
+void coop_star_copy_came(void) {   // (coop_players.c, at the mirror's copy of one)
+    int64_t w = frame_step_world_us();
+    if (w >= 0) atomic_store(&star_held_since, w);
+}
 static int star_lower(float *d_out) {
     uint64_t me_a = coop_player_actor();
     float me[3], them[COOP_MAX_PLAYERS][3];
@@ -543,10 +550,11 @@ int coop_star_choose_hook(Cpu *c) {
     if (!star_on()) return 0;
     float d = 0;
     int to = star_lower(&d);
-    if (!to) { atomic_store(&star_held_since, 0); return 0; }
-    uint32_t since = atomic_fetch_add(&star_held_since, 1);
-    if (since >= STAR_STARVE) {
-        rt_log("coop: star: no other game's star came here in %u held rolls for player %d: this game rolls its own until one comes", since, to);
+    if (!to) { atomic_store(&star_held_since, -1); return 0; }
+    int64_t now = frame_step_world_us(), since = atomic_load(&star_held_since);
+    if (since < 0 && now >= 0) atomic_store(&star_held_since, since = now);
+    if (since >= 0 && now - since > STAR_STARVE_US) {
+        rt_log("coop: star: no other game's star came here in %.0f s of held game time for player %d: this game rolls its own until one comes", (now - since) / 1e6, to);
         return 0;
     }
     uint32_t h = atomic_fetch_add(&n_star_held, 1);

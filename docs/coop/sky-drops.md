@@ -241,3 +241,17 @@ running in the slot ("GUARD: clash ... no pair started", exit 15). Nothing of th
 **The clash of build/star-sync1:** the survey's storm-sync1 released its slot at about 13:08:24, its record copied, and
 its two games were still closing when this run's run_pair started at 13:08:30. Both runs held the slot as the rules say;
 run_pair's clash guard now gives other games up to 30 s to go before it counts a clash.
+**The star's second sync run (build/star-sync3, 2026-11-28; 180 s; the guard in held game time, the census at 1000 m
+for the star and Item_Ore_J, the fragment sent within 800 m): not judged, stopped there.**
+- The flight, read in the node's enter (main+0x2454ad4): a speed of 400 to 500 km/h (111 to 139 m/s) from one draw, a
+  direction from a lookup (main+0x62b650, not read) turned by a random angle. The path's length is not read.
+- A's own roll made the star at -657.9 633.4 823.8; B showed its copy and was held at every roll (9), making none.
+- The star flew about 720 m west and ended near -1389 142 946, about 950 m from the Links ("went off or broke there" in
+  B's log for A's star). B's copy was deleted on the way by the mirror's far rule ("1001 m from every player").
+- A's census never noted its own star: its create has no handle (main+0x21c2754), so the actor likely has no pool
+  record, which the census's created hook needs (inferred). B's copy (the mirror's, with a handle) was noted.
+- No Item_Ore_J was made in either game's census. Whether the star's end makes it, and where, is not shown.
+- So the stars sync as far as the star's make, its copy, and the hold; its landing and fragment are not shown, and a
+  star landing over 800 m from both Links is not sent (B never sees where it ends).
+- Open, for the lead: the test cannot place the Links where the star lands (its direction is not read); the mirror's and
+  the census's reaches would have to cover about 1000 to 1500 m for this, or the test follow the star.

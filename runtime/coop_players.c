@@ -3931,7 +3931,8 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0, props[e].gone_tick = prop_tick; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
-            float reach = props[e].loot ? (strncmp(props[e].name, "Obj_SkyFallenBox", 16) && strcmp(props[e].name, "FldObj_ShootingStar") ? LOOT_SEND_M : SKY_SEND_M) : 20.0f;
+            // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
+            float reach = props[e].loot ? (strncmp(props[e].name, "Obj_SkyFallenBox", 16) && strcmp(props[e].name, "FldObj_ShootingStar") && strcmp(props[e].name, "Item_Ore_J") ? LOOT_SEND_M : SKY_SEND_M) : 20.0f;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > reach * reach;
             if (far && !props[e].made) props[e].touched = 0;
             if (far && props[e].loot && !(props[e].said_why & 1)) {

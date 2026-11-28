@@ -862,6 +862,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_N 4096
 #define CENSUS_M 150.f
 #define CENSUS_SKY_M 260.f
+#define CENSUS_STAR_M 1000.f   // (a shooting star and its Star Fragment: the star is made hundreds of metres off, build/star-sync2 277 m)
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
@@ -946,7 +947,20 @@ static void sky_track(uint32_t fr) {
         float p[3];
         if (!a) continue;
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != sky_t[i].gen || st < 2 || st > 6 ||
-            !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) { sky_t[i].actor = 0; continue; }
+            !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) {
+            // (a shooting star dies at its landing, docs/coop/sky-drops.md "Shooting stars": its last place, once it has
+            // fallen, is its landing, written as a rest with "gone")
+            if (!sky_t[i].rest && !strcmp(sky_t[i].name, "FldObj_ShootingStar") && isfinite(sky_t[i].last[1]) && isfinite(sky_t[i].y0) &&
+                sky_t[i].last[1] <= sky_t[i].y0 - SKY_FALL_M) {
+                int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+                put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
+                o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":1,\"gone\":1}\n", (unsigned long long)a,
+                              sky_t[i].gen, sky_t[i].last[0], sky_t[i].last[1], sky_t[i].last[2]);
+                if (o < (int)sizeof ln) fq_put(ln, o);
+            }
+            sky_t[i].actor = 0;
+            continue;
+        }
         float dx = p[0] - sky_t[i].last[0], dy = p[1] - sky_t[i].last[1], dz = p[2] - sky_t[i].last[2];
         int moved = !isfinite(sky_t[i].last[0]) || dx * dx + dy * dy + dz * dz >= 0.05f * 0.05f;
         if (!isfinite(sky_t[i].y0)) sky_t[i].y0 = p[1];
@@ -1007,8 +1021,8 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         // (a sky drop's block, coop_enemy_fx.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
         // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
-        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16) || !strcmp(nm, "FldObj_ShootingStar");
-        if (near_link(p, lp, nl) > (sky ? CENSUS_SKY_M : CENSUS_M)) continue;
+        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16), star = !strcmp(nm, "FldObj_ShootingStar") || !strcmp(nm, "Item_Ore_J");
+        if (near_link(p, lp, nl) > (star ? CENSUS_STAR_M : sky ? CENSUS_SKY_M : CENSUS_M)) continue;
         { int coop_sage_is_copy(uint64_t actor); if (coop_sage_is_copy(a)) continue; }   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and
             // 141 of game A's 196 actors had two or more lines in build/survey-census2)
