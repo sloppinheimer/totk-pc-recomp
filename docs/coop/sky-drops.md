@@ -224,3 +224,20 @@ running in the slot ("GUARD: clash ... no pair started", exit 15). Nothing of th
   mirror sends a block from its make, within 800 m), so the 20 m rule had room. check.py now lets the other game's block
   match on its first rest even without a 20 m fall of its own (a copy made late, as a Link came within reach); the block
   judged still needs its fall. Re-judged: sky-sync4 and sky-sync5 still pass, sky-ctl1 still fails.
+**The star's sync run (build/star-sync2, 2026-11-28; camp save, 23:00): not judged, stopped there.**
+- A's own roll made FldObj_ShootingStar at -484.7 633.4 882.9 (0 forced tries: its night roll), noted it, and the mirror
+  made B's copy ("a copy of object 1 (FldObj_ShootingStar)"). B made no star of its own: its forced tries were held, and
+  once the guard let them through the chooser itself made nothing.
+- Not judged: the star's landing and the fragment. The star was made 277 m (xz) from the Links, outside the census's
+  260 m reach for sky things, so it got no "sk" lines; no Item_Ore_J was made in either game in the run's 120 s (the
+  star not landed yet, or landed outside the census's reach). The fragment's pick-up was not tested: it lands at a
+  random place, which a scripted Link cannot walk to cheaply.
+- The guard counted the test's forced tries as held rolls and let B roll again 9 s after the copy came: a guard in rolls
+  depends on the roll rate, which is not read.
+- Next (not done): the census reach for the star and its fragment (1000 m or more), a longer run or the record kept until
+  the star lands, the guard counted in time held (as the sky blocks' held updates) and not on forced tries; then the one
+  sync run and the one control.
+
+**The clash of build/star-sync1:** the survey's storm-sync1 released its slot at about 13:08:24, its record copied, and
+its two games were still closing when this run's run_pair started at 13:08:30. Both runs held the slot as the rules say;
+run_pair's clash guard now gives other games up to 30 s to go before it counts a clash.
