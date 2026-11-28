@@ -135,18 +135,23 @@ Each claim says how it is known: [read] from the code, [records] from follow-hit
   - Neither B's own lock-on (the free camera off in its ZL holds) nor the stand-in contacts the veto refused tell the
     two apart. Every put taken back came within 10 s after a hit on one of the Links. But so did puts that held, 1.3
     to 3.4 s after a hit of 46 to 55 [records].
-- **What the put does to a Link.** ForceSetMatrix (main+0x45ce70) on a Link takes the controller's path:
-  - Ctl = `[[[actor+0x228]+0x50]+0x20]`, and P = `[[Ctl+0x10]+8]` is the character controller. Its body P+0x18 is
-    the main body.
-  - So the put calls the controller's vtable +0xc0 (main+0x27820 for the vtable main+0x392b7d8). That calls
-    SetTransform on the body, then its own +0x248 (main+0x27860), which tells each of the controller's two extension
-    lists of the teleport: `[[P+0x50]+0x28]` through each one's +0x40, and `[[P+0x50]+0x38]` through +0x50.
-  - It also sets bit 2 of +0x18 on each entry of `[[Ctl+0x158]+0x118]` (main+0xd1010c), a list not identified
-    [read].
-- **The Player's ragdoll is not among those told.**
+- **What the put does to a Link.** ForceSetMatrix (main+0x45ce70) [read, Ghidra and research enemy/gaps R57, R70]:
+  - It first calls the vtable +0x30 of `[[[actor+0x228]+0x50]+0x90]` (not read).
+  - It ORs 3 into Ctl+0x188 (Ctl = `[[[actor+0x228]+0x50]+0x20]`). The calc's warp handlers then warp every entity
+    body set and the Ctl+0x160 list (bit 0, main+0x269b88), and the sensor sets (bit 1, main+0x267504).
+  - It sets bit 2 of +0x18 on each entry of `[[Ctl+0x158]+0x118]` (main+0xd1010c), a list not identified.
+  - When the character controller P = `[[Ctl+0x10]+8]` has the main body as its body (P+0x18), it calls P's vtable
+    +0xc0; otherwise it calls SetTransform on the main body.
+  - For the vtable main+0x392b7d8, seen on the camp enemies' controllers, +0xc0 is main+0x27820. That calls
+    SetTransform on the body, then +0x248 (main+0x27860), which tells the controller's two extension lists of the
+    teleport: `[[P+0x50]+0x28]` through each one's +0x40, and `[[P+0x50]+0x38]` through +0x50. That the Player's
+    controller has this vtable is inferred.
+  - Whether the ragdoll's bodies are among what the warp handlers move is not read [open]. It decides the inference
+    below.
+- **The Player's ragdoll is not told by the controller.**
   - The Player has an external `CharacterExternalPlayerRagdoll`. Its nodes find it by name in a different list, the
-    holder's `[[Ctl+0x10]+0x58]` (count +0x50); main+0x2410290, 0x24105f0, 0x2410918, 0x24109ec and 0x2410bcc
-    look it up there.
+    holder's `[[Ctl+0x10]+0x58]` (count +0x50). main+0x2410290, 0x24105f0, 0x2410918, 0x24109ec and 0x2410bcc look
+    it up there [read].
   - Its byte +0x138 bit 0 reads as "in the ragdoll" [inferred from its uses]. In main+0x2410bcc (the rolldown node:
     it reads the actor's speeds +0x320 and +0x32c and plays PlayerRolldown) the roll runs while the bit is set and ends
     5 calls after it clears [read].
@@ -157,14 +162,28 @@ Each claim says how it is known: [read] from the code, [records] from follow-hit
     OnGroundCounter, RagdollReactionParam, IsForceDown, ...) passes IsCctFollowRagdoll into the ragdoll start
     (main+0x187bfc4, which hands it on to main+0x1bddcb0). A `CharacterUpdateFollowRagdoll` exists by name [read; its
     code not read].
-  - Inferred: in a reaction that ragdolls the Link, its controller follows the ragdoll's bodies, which the put does
-    not move. The ragdoll left at the old place pulls the Link back, and the put holds once the Link has stood up. The
-    reaction bit 0x20 clears before that, so the 0.3 s settle is short of it. This fits the slide and its overshoot.
-  - What does not fit yet: new6's first taken-back put (26.01 s) came 1.3 s after a hit of 4 that moved B's Link only
-    0.8 m. Whether that hit ragdolled it is not known [inferred, open].
-- **One logged measurement would settle it.** At each long put, log the ragdoll external's +0x138 byte (found by
-  name as the nodes find it), with the put held or taken back. Not run.
-- **Fixes, for after the tester's play.** Both are unbuilt.
+- **The leading candidate** [inferred]:
+  - In a reaction that ragdolls the Link, its controller follows the ragdoll's bodies. If the put does not move
+    them, the ragdoll left behind pulls the Link back, and the put holds once the Link has stood up.
+  - The reaction bit 0x20 clears before that, so the 0.3 s settle is short of it. This fits the slide's direction,
+    back the way it came.
+- **What does not fit yet:**
+  - The second hold's first put (new6, 31.15 s) started 3.3 m from A, and the Link ended 9.4 m off. A pull to the
+    old place would have ended near 3.3 m.
+  - new6's first taken-back put (26.01 s) came 1.3 s after a hit of 4 that moved B's Link only 0.8 m. Whether that
+    hit ragdolled it is not known [open].
+- **Other candidates, not ruled out:**
+  - Pushes from what stands at A's place in B's game. A's stand-in is there, and a character's pushes bypass the
+    pair filter the veto uses (facts/engine.md 6.5).
+  - The put's jump becoming a velocity at actor +0x320 (facts/engine.md 6.4), which the rolldown node reads.
+- **One logged line would tell these apart.** At each long put and for 0.5 s after, log:
+  - the ragdoll external's +0x138 byte (found by name as the nodes find it);
+  - the stand-in's distance from the put's place;
+  - B's velocity on the next frame;
+  - whether the put held or was taken back.
+
+  Not run.
+- **Fixes, if that line shows the ragdoll, for after the tester's play.** Both are unbuilt.
   - (a) Hold the long put while +0x138 bit 0 is set: a read each tick, no write to the game.
   - (b) Move the ragdoll with the put: the game's own node `OneShotRequestWarpRagdollRigidBody` (its name function
     main+0x256d754) warps it, but its code is not read.
@@ -192,14 +211,20 @@ Each claim says how it is known: [read] from the code, [records] from follow-hit
   1. **B takes A's target.**
      - How: A sends its target's enemy id (the enemy sync's Enid, one field in NetState). In B, every other sender near
        B's Link gets a reason bit of ours on its LockOn client (main+0x4e603c), so B's ZL can lock on to that one alone.
-     - Needs: the pick's read above. The bit has to go on after `attn_owner`'s copy of the owner's bytes, or that copy
-       wipes it.
+     - Needs: the pick's read above.
+     - The enemy sync carries these bytes, so the bit must be kept out of it [read: `coop_enemy_copy.c`].
+       - On an enemy B's game owns, `attn_owner` sends all 0x40 bytes whenever they change, so a bit of ours would
+         also end A's lock-on on it. It must be masked out of what is sent.
+       - On a copy, `attn_copy` sets every bit that differs from the owner's back to the owner's value, for types 1
+         and up. So ours would be undone unless that compare leaves it out. Type 0 is not carried at all; its log line
+         calls it lock-on.
+     - When A has no target, every sender is masked: as option 2 for that press.
      - Gains: B's ZL then picks the same enemy if it passes B's own fan, range and sight. B stands at A's place with
        A's camera yaw, so it usually does [inferred]. Both Links then strafe, hop and face around one target, and
        the cameras agree.
      - Not covered: a target the enemy table does not hold (an animal, an object) falls to option 2 for that press.
   2. **B's lock-on off while following** (the reason bit on every sender in B's game).
-     - Cost: the cheapest, with no target to read.
+     - Cost: the cheapest, with no target to read. The same masking from the enemy sync as option 1 is needed.
      - But B's ZL then becomes "ZL with nothing": the camera turns behind its Link (about 0.4 s, the snap's retry
        above). On one pad the same stick then strafes A's Link (LockOnMove) and runs B's, and a jump is a side hop
        or a backflip in A but a plain jump in B. The small puts would correct B through every lock-on of a fight.
