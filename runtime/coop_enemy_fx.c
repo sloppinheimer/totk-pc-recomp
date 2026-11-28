@@ -323,7 +323,10 @@ static int sky_on(void) {
     return on && coop_enemy_new();
 }
 int coop_sky_on(void) { return sky_on(); }   // (its heartbeat's COOP_CTR_HB_SKY: coop_sess.c coop_sess_caps)
-static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced;
+static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced, n_sky_starved;
+#define SKY_STARVE_S 600   // (the hold's guard: 2.5 times Rarely's 240 s, the longest fall mode with drops)
+static _Atomic uint64_t sky_came_ns;   // (when the mirror last made another game's block here; 0 before the first hold)
+void coop_sky_copy_came(void) { atomic_store(&sky_came_ns, plat_now_ns()); }   // (coop_players.c, at the mirror's copy of one)
 // The lower-id player whose game drops for this one: its Link within SKY_SHARE_M (xz) and ROLL_DY (y) of this Link,
 // its game running, and its heartbeat saying it drops for the others. 0 none.
 static int sky_lower(const float me[3], float *d_out) {
@@ -393,7 +396,18 @@ int coop_sky_mgr_hook(Cpu *c) {
     float me[3], d = 0;
     if (!me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
     int to = sky_lower(me, &d);
-    if (!to) return 0;
+    if (!to) { atomic_store(&sky_came_ns, 0); return 0; }   // (not held: the guard's clock starts again at the next hold)
+    // The guard (the lead's ask, 2026-11-28): a hold may never leave this game with no blocks. If no other game's block
+    // came here by the mirror in SKY_STARVE_S of held updates (its announce or the copy failing, or the other game's
+    // own manager held by something of its own), this game drops its own again until one comes.
+    uint64_t now_ns = plat_now_ns(), came = atomic_load(&sky_came_ns);
+    if (!came) atomic_compare_exchange_strong(&sky_came_ns, &came, now_ns), came = now_ns;
+    if (now_ns - came > (uint64_t)SKY_STARVE_S * 1000000000ull) {
+        uint32_t s = atomic_fetch_add(&n_sky_starved, 1);
+        if (s < 5 || !((s + 1) % 1000))
+            rt_log("coop: sky: no other game's block came here in %d s of holding for player %d: this game drops its own until one comes (%u updates)", SKY_STARVE_S, to, s + 1);
+        return 0;
+    }
     atomic_fetch_add(&n_sky_held_upd, 1);
     if (t >= 1.0f) return 0;
     uint32_t h = atomic_fetch_add(&n_sky_hold, 1);

@@ -2446,6 +2446,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 static int said;
                 if (s->mir[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", (int)(s - slots), s->mir[k].id, s->mir[k].name);
                 { void coop_census_maker(uint64_t actor, int tag); coop_census_maker(s->mir[k].actor, 1); }   // (the census: the mirror's copy, coop_check.c)
+                if (s->mir[k].actor && !strncmp(s->mir[k].name, "Obj_SkyFallenBox", 16)) { void coop_sky_copy_came(void); coop_sky_copy_came(); }   // (coop_enemy_fx.c: the hold's guard)
                 if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {

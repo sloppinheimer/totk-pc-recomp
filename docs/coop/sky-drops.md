@@ -48,7 +48,9 @@ This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the 
    game's Link, this game's timer is kept at 1 s or more. Three conditions apply: that Link's game runs
    (`coop_sess_peer` RUNS), its heartbeat says it drops for the others (`COOP_CTR_HB_SKY`), and its drops land within
    about 180 m of its Link. The timer is the manager's own gate, and nothing of its slots is touched. Out of that reach,
-   each game drops its own.
+   each game drops its own. **The guard:** if no other game's block has come here by the mirror in 600 s of holding
+   (2.5 times the Rarely mode's 240 s), this game drops its own again until one comes, so a failed announce or copy
+   never leaves it with no blocks (`coop: sky: no other game's block came here ...`).
 2. **The announce.** At the create, the block's name and place are noted the way an auto-placed item is
    (`coop_enemy_loot_note_auto`, with the slot's handle cell). The note is bound to the actor by its pool record when
    the game marks the actor created. The object mirror then sends the block as this game's made object, within 800 m
@@ -104,5 +106,26 @@ their timer from world second 30, 18 s after the travel.
     (build/sky-drop6). At the save's start place, with the wait forced, the machine reached state 2 and every place
     test round failed (build/sky-drop7). The test hook now forces the wait and clears +0x45f in the forcing game; its
     run at the tester's place (sky-drop8) was stopped before it ended.
-  - Open: what +0x45f's player bit is and why the clock stands after a test travel; then one run with the fix and one
-    control.
+  - **Every check that can refuse a drop** (read in the lifted f_7000d58560 and main+0x1fafedc..0x1fb0378), in order:
+    1. The update's entry: mgr+0x50 and its +0x150 non-null; a layer-bit test against hash 0x786f777e (main+0xd585a4 to
+       0xd585fc) that returns when the bit is set; mgr+0x45d must be non-zero (0 returns; it was 1 in every run).
+    2. The main timer mgr+0x40, stepped by main+0x21ad30 in game time (it froze with the clock): the drop is armed only
+       when it is at most 1.2e-7 (L_d588e0, which resets it to 30, picks the name and sets mgr+0x18 = 0).
+    3. The area loop: an entry of mgr+0x120 (count +0x118) passing main+0x1b0614, and the place mgr+0x464 not NaN.
+    4. State 0: mgr+0x34 (game time) must reach 1.2e-7, then +0x45c = 1 and state 1.
+    5. State 1 (from main+0xd59024): +0x45c and +0x460 non-zero, main+0x1fafe7c false, **mgr+0x45f zero** (1 sends it back
+       to a pick); +0x45f is written every frame from a player component by main+0x7216f0.
+    6. State 2, up to +0x20 (10) tries: main+0x1fafedc (an area query on mgr+0x28: answers 1 and 3 refuse), main+0x1faff80
+       (the place: NaN refuses), main+0x1fb01d4 (a cast 500 m up: a hit refuses), main+0x1fb02dc (a ground query at the
+       place: false refuses), main+0x1fb0378 (the bank test: a slope over the parameter refuses).
+  - **Why the forced drops failed:** in every test with a travel (sky-drop1 to 6, sky-sync1) the game's world stood about a
+    second after the Link landed and stayed so: "this Link is paused (... clock still ...)" and "this game's world
+    stands" in the log, the audit's tod constant, both timers frozen. The tester's play had the same travel and stood only
+    for its load. With both timers forced to 0 and +0x45f cleared (sky-sync1), mgr+0x40 was never reset to 30 and the
+    state never left 0: the update does not reach its timer section while the world stands (check 1 or the update not
+    called; which is not read). What makes a scripted Link's world stand there is not read (a modal screen after the
+    landing is a guess). Without a travel (sky-drop7, the save's start place, a mountain) the forced drop reached state 2
+    and all 10 tries failed check 6 (which test, not known).
+  - Not shown, so: a block made, its copy, the landing judge. Next (not done): find what stands the world after a test
+    travel (a screenshot at the landing would show a screen), or a flat place near the save's start reachable without a
+    travel; then the one sync run and the one control.
