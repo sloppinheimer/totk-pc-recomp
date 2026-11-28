@@ -2402,8 +2402,9 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // from where it is made and lands about 950 m from its Links, and its copy was deleted at 1001 m on the way,
         // build/star-sync3)
 #define STAR_SEND_M 1500.0f
+int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync (off by default): these reaches only while it is on
         if (s->mir[k].state == 3 && !s->mir[k].blowing && copy_alive(s, k) && coop_far_from_players(s->mir[k].pos) &&
-            (strcmp(s->mir[k].name, "FldObj_ShootingStar") || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
+            (strcmp(s->mir[k].name, "FldObj_ShootingStar") || !coop_star_on() || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", (int)(s - slots), s->mir[k].name,
                    s->mir[k].id, coop_far_nearest(s->mir[k].pos));
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
@@ -3937,8 +3938,11 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0, props[e].gone_tick = prop_tick; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
             // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
-            float reach = !props[e].loot ? 20.0f : !strcmp(props[e].name, "FldObj_ShootingStar") ? STAR_SEND_M
-                          : strncmp(props[e].name, "Obj_SkyFallenBox", 16) && strcmp(props[e].name, "Item_Ore_J") ? LOOT_SEND_M : SKY_SEND_M;
+            // (the star's and the fragment's only while the stars' sync is on: off, a fragment is a drop as any, 100 m)
+            int coop_star_on(void);   // coop_enemy_fx.c
+            int starish = coop_star_on() && (!strcmp(props[e].name, "FldObj_ShootingStar") || !strcmp(props[e].name, "Item_Ore_J"));
+            float reach = !props[e].loot ? 20.0f : starish && props[e].name[0] == 'F' ? STAR_SEND_M
+                          : starish || !strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? SKY_SEND_M : LOOT_SEND_M;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > reach * reach;
             if (far && !props[e].made) props[e].touched = 0;
             if (far && props[e].loot && !(props[e].said_why & 1)) {
