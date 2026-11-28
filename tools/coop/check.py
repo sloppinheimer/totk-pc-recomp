@@ -1980,6 +1980,8 @@ FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its
 FLOCK_MIN = 60       # paired frames needed to judge
 CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy against owner: median, metres
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
+CARRY_JITTER_M = 0.004   # a carried part's own travel allowed a member a paired frame, over twice its owner's (it shakes past it)
+CARRY_JUMP_M = 0.3       # a carried part's one-frame step this far over its owner part's own step is a jump: it shakes
 
 
 
@@ -2132,7 +2134,7 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
 
 
-def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None, jitter_m=None):
     """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
     game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
     members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
@@ -2184,6 +2186,7 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
             ct = ot = 0.0
             prev = None
             anim_ok = anim_n = 0
+            steps = jumps = 0   # (member steps summed, and those a jump: CARRY_JUMP_M over its owner member's step)
             for t, _, nm, ms, h in cop:
                 j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
                 hs = {own[j][4] for j in range(j0, j1)} - {0}
@@ -2195,19 +2198,33 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
                     prev = None
                     continue
                 if prev is not None:
-                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
-                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
+                    for a, b, oa, ob in zip(ms, prev[0], o, prev[1]):
+                        cs, os_ = dist(a, b), dist(oa, ob)
+                        ct += cs
+                        ot += os_
+                        steps += 1
+                        jumps += cs - os_ >= CARRY_JUMP_M
                 prev = (ms, o)
             share = ct / ot if ot > 0 else 1.0
             judged += 1
             anim = anim_ok / anim_n if anim_n else 1.0
-            shakes = ct > 2 * ot + 5.0   # (the copy's travel far over its owner's: it shakes about the right place)
+            # (the copy's travel far over its owner's: it shakes about the right place. A flat 5 m over twice the owner's
+            # flagged a still carried group's steady jitter once judged long: drop2 to drop6's Bone Bokoblin groups moved
+            # 1.5 to 2.5 mm a member a frame, at 0.05 to 0.09 m median gap, and drop5's and drop6's 1250 frames summed it past
+            # 5 m. With jitter_m, the allowance is jitter_m a member step, and any one member's step CARRY_JUMP_M over its
+            # owner's is a shake whatever the sum)
+            if jitter_m is None:
+                shakes = ct > 2 * ot + 5.0
+            else:
+                shakes = ct > 2 * ot + jitter_m * steps or jumps > 0
             bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM) or shakes
             n += bad
             print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
-                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
+                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames'
+                  + (f'; {1000 * max(0.0, ct - 2 * ot) / steps if steps else 0:.1f} mm a member step past twice its owner\'s (allowed {1000 * jitter_m:.0f}), {jumps} jumps over {CARRY_JUMP_M} m' if jitter_m is not None else ''))
             if bad:
-                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""})')
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""}'
+                            + (f', {jumps} jumps' if jitter_m is not None and jumps else '') + ')')
     if not judged:
         print('  no swarm copy with the owner game members in both records')
     return n
@@ -5405,6 +5422,102 @@ USE_TAKE_S = 2.0     # a wake this near a hand-over of the enemy it names pairs 
 USE_TAKE_PAIR_S = 1.5
 
 
+SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
+SKY_TIME_S = 2.0    # (and its landing time: the mirror's copy follows its owner's at the pose stream's delay)
+SKY_FALL_M = 20.0   # (a rest counts as a landing only this far below its first line: one still a moment after its make, up
+# in the sky, is not one; runtime/coop_check.c sky_track the same, the lead's review of 557ecb0cc)
+
+
+def sky_falls(d):
+    """{(id, g): {name, t0, p0, t, p, rest}} of a game's sky blocks by their "sk" lines (runtime/coop_check.c sky_track): the
+    first line, and the first line at rest SKY_FALL_M or more below the first (else the last). Keyed by address and the
+    actor's +0x10 ("g"; None in records before it), so a block made again at a freed address is another block"""
+    out = {}
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"sk"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            key = (r['id'], r.get('g'))
+            b = out.get(key)
+            if b is None or (b['n'] != r['n']):
+                b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+            if not b['rest']:
+                fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
+                b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
+    return out
+
+
+def sky_judged(args, fail, game_names=('A', 'B')):
+    """Each sky drop's block (Obj_SkyFallenBox*, made by the scene's JunkBoxMgr; docs/coop/sky-drops.md) is to land in both
+    games at one place and time: one game drops it and the object mirror makes and drives the other game's. Each block that
+    came to rest in one game is paired one to one with a block of its name in the other whose rest place is within
+    SKY_PLACE_M and rest time within SKY_TIME_S; one with none is a FAIL, judged only while the other game's record ran
+    (its first to last line). A record with no "sk" lines says so and judges nothing."""
+    F = [sky_falls(d) for d in args[:2]]
+    if not any(F):
+        print('sky drops: none recorded (no "sk" lines: an older build, or no block fell near a Link)')
+        return
+    span = []
+    for d in args[:2]:
+        t0 = t1 = None
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if line.startswith('{"k":"f"'):
+                        i = line.find('"t":')
+                        try:
+                            t = float(line[i + 4:line.index(',', i)])
+                        except ValueError:
+                            continue
+                        t0 = t if t0 is None else t0
+                        t1 = t
+        span.append((t0, t1))
+    used = [set(), set()]
+    rows, n_pair, n_unj = [], 0, 0
+    for g in (0, 1):
+        o = 1 - g
+        for bid, b in sorted(F[g].items(), key=lambda kv: kv[1]['t']):
+            if bid in used[g]:   # (paired from the other game's side)
+                continue
+            if not b['rest']:
+                rows.append(f'  {game_names[g]} {b["n"]} {bid[0]}: still falling at the record\'s end (last {b["p"]} at {b["t"]:.2f}): not judged')
+                n_unj += 1
+                continue
+            best, bd = None, None
+            for cid, cb in F[o].items():
+                if cid in used[o] or cb['n'] != b['n'] or not cb['rest']:
+                    continue
+                dp = math.dist(cb['p'], b['p'])
+                dt = abs(cb['t'] - b['t'])
+                if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
+                    best, bd = cid, dp
+            if best is not None:
+                used[o].add(best), used[g].add(bid)
+                n_pair += 1
+                cb = F[o][best]
+                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cb["p"]]} in {game_names[o]} at {cb["t"]:.2f} ({bd:.2f} m, {cb["t"] - b["t"]:+.2f} s)')
+                continue
+            t0, t1 = span[o]
+            if t0 is None or not (t0 <= b['t'] <= t1):
+                rows.append(f'  {game_names[g]} {b["n"]} {bid[0]}: landed at {b["t"]:.2f}, outside the other game\'s record: not judged')
+                n_unj += 1
+                continue
+            near = sorted(((math.dist(cb['p'], b['p']), cb['t'] - b['t'], cb['n']) for cb in F[o].values()), key=lambda x: x[0])[:1]
+            fail.append(f'sky drop: {b["n"]} landed at {[round(x, 1) for x in b["p"]]} in game {game_names[g]} at {b["t"]:.2f} (made at {[round(x, 1) for x in b["p0"]]} at {b["t0"]:.2f}), and game {game_names[o]} had none within {SKY_PLACE_M:.0f} m and {SKY_TIME_S:.0f} s'
+                        + (f' (its nearest: {near[0][2]} {near[0][0]:.1f} m off, {near[0][1]:+.1f} s)' if near else ' (it had no block)'))
+    print(f'sky drops: {len(F[0])} block(s) in {game_names[0]}, {len(F[1])} in {game_names[1]}; {n_pair} landed in both at one place and time, {n_unj} not judged')
+    for r in rows:
+        print(r)
+
+
 def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
     a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise. Two
@@ -6043,6 +6156,7 @@ def main():
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     uses_judged(args, fail, stood=stood)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
+    sky_judged(args, fail)   # (each sky drop's block landed in both games at one place and time: docs/coop/sky-drops.md)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -6063,7 +6177,7 @@ def main():
     rides_judged(enemy_mounts(args), SA, SB, FA, FB, names, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
-    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
     held_judged(SA, SB, fail, stood, logs=[log_lines(d) for d in args[:2]])

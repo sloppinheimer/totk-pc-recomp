@@ -66,6 +66,7 @@ real bugs before merge, several of them crashes or security holes).
   (only while the owner's element is on) and shots (a copy's own Shooter calls are refused and the owner's replayed in
   its order). A take-over resumes each AI sequence at the old owner's step. Ambient spawns and items are rolled once,
   by one game ([one-roll.md](one-roll.md)); an enemy the game places on its own is announced as soon as it is made.
+  The blocks that fall from the sky (JunkBoxMgr's Obj_SkyFallenBox) are dropped by one game too ([sky-drops.md](sky-drops.md)).
   Parts (Talus arms, Stal heads, Stalnox bones, Gleeok heads) are relation-keyed. The move tour has covered most
   overworld, sky and Depths families; the ones it can't reach go to hand play.
   - Off: the slot-7 item table (an Octorok's hiding grass: two runs never met the case; hand play with

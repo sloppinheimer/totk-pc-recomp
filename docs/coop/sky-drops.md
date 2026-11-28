@@ -1,0 +1,165 @@
+# Sky drops: the blocks that fall from the sky
+
+Started 2026-11-28 (net-builder), from the tester's hand play build/sessions/20261128-025952. PLAN.md points here.
+
+## The miss
+
+On the surface near the Links, in the rain, game 2 showed a big mossy block coming down beside the ruins while game 1
+showed nothing there (mark 1, session time about 62623.5, 11:55 in-game). Five seconds later game 1 showed only the dust
+of its own block's landing, while game 2's block was still in the air (mark 2, about 62628.5). Neither game's census had
+a make for it.
+
+## What the block is, and what drops it [read]
+
+- The block is `Obj_SkyFallenBox_A_01`, `_A_02` or `_A_03`: mossy Zonai cubes, with the texture
+  `Rock_SkyFallenBoxCorner_A`, the sounds `Obj_SkyFallenBox_FallingWind` and `_FallEnd`, and a `JunkBoxParam`
+  (DistanceToGround 30). Their 101 map placements are all high up, at y 479 to 729; none is on the ground at the play
+  spot.
+- A scene manager drops them: `JunkBoxMgr`, made by main+0xcd9a34 in the scene manager table (main+0xc1d9b0). Its
+  object is 0x470 bytes and its vtable is at main+0x36d74c8.
+- `Game/JunkBoxMgrParam/Base` sets where a drop goes:
+  - which block: A_01 40 %, A_02 30 %, A_03 30 %;
+  - SpawnDistance 150 from the Link, DistanceRandomRange 30, SpawnDirAngleRange 45;
+  - SpawnHeight 600;
+  - a ground test (BankCheck*).
+- `Game/JunkBoxMgrFallModeParam` sets how often: Often 45 s and at most 4 blocks, Sometimes 80 s and 3, Rarely 240 s
+  and 1, or None.
+- Its update, main+0xd58560, counts a timer at mgr+0x40 down:
+  - The helper main+0x21ad30 steps it. That it counts down is inferred; its body is not read through.
+  - Once the timer is at most 1.2e-7, the branch L_7000d588e0 runs. It resets the timer to 30, and it is the only way
+    to the pick and the create.
+  - The pick, main+0xd595b4, makes one draw of the game's random number (main+0xc8b920) against the table and writes
+    the name into the holder at mgr+0x3b8.
+  - The create is the request main+0x599670, called from main+0xd59350:
+    - x1 is the holder (its name pointer at +0);
+    - x2 is the create argument (the place at +0; flags +0x90 = 1, place only);
+    - x3 is the slot's handle cell.
+  - The manager polls that handle with main+0x2ae4ca0, where status 3 means made and a null handle reads 0.
+- So each game dropped its own blocks, on its own clock, around its own Link. That is the miss.
+
+The Black Moblin that caught and threw at the same moment (its Moriblin_Catch and Moriblin_Throw events, 62618.8 to
+62626.5) threw a Bokoblin_Junior, which the lift sync logged. It is not the block.
+
+## What changes (coop_enemy_fx.c, "The sky drops"; `TOTK_COOP_SKY_SYNC`, on by default, `0` off)
+
+This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the others get its block.
+
+1. **The hold.** At the update's entry, while a lower-id player's Link stands within 400 m (xz) and 150 m (y) of this
+   game's Link, this game's timer is kept at 1 s or more. Three conditions apply: that Link's game runs
+   (`coop_sess_peer` RUNS), its heartbeat says it drops for the others (`COOP_CTR_HB_SKY`), and its drops land within
+   about 180 m of its Link. The timer is the manager's own gate, and nothing of its slots is touched. A drop armed before
+   the hold began is held too: in state 0 its wait (mgr+0x34) is kept at 1 s or more; in state 1 or 2 it is sent back
+   through the update's own fall-back, the pick again and state 0 (state 1 by clearing +0x45c, state 2 by setting its
+   tries +0x1c to their count +0x20), and nothing is made. The lower game is waited for only while its heartbeat is under a
+   second old and says neither loading nor paused. Out of that reach,
+   each game drops its own. **The guard:** if no other game's block has come here by the mirror in 36000 held manager
+   updates (600 s at 60 a second; the manager updates about once a frame, and a menu or load stops it, so they never
+   count), this game drops its own again until one comes, so a failed announce or copy, or the other game's fall mode
+   None (which the hold cannot see), never leaves it with no blocks (`coop: sky: no other game's block came here ...`).
+2. **The announce.** At the create, the block's name and place are noted the way an auto-placed item is
+   (`coop_enemy_loot_note_auto`, with the slot's handle cell). The note is bound to the actor by its pool record when
+   the game marks the actor created. The object mirror then sends the block as this game's made object, within 800 m
+   (3D) of a Link (`coop_players.c` SKY_SEND_M; drops use 100 m). The other game makes it there and drives it to its
+   owner's pose as it falls and lands.
+3. **The census.** A sky block is noted within 260 m (xz) of a Link (CENSUS_SKY_M). The usual 150 m missed the tester's
+   block, which is made 120 to 180 m out. Each noted block gets an "sk" line while it moves (every 6 frames, when it has
+   moved 0.05 m or more since its last line) and one when it comes to rest, with its +0x10 ("g") (`coop_check.c
+   sky_track`). A rest counts only once the block has fallen 20 m below its first line: one still for a moment after its
+   make, up in the sky, is not a landing.
+4. **The judge.** `check.py sky_judged` pairs each block that came to rest in one game with a block of its name in the
+   other game. The pairing is one to one, with the rest places within 4 m and the rest times within 2 s. A block with
+   none is a FAIL, judged only while the other game's record ran. Blocks are told apart by address and +0x10, so one made
+   again at a freed address is another block.
+
+Count lines: `coop: sky: this game drops ...` (drops, noted, forced tries, updates held, holds), and
+`coop: sky: this game's sky drop is held ...`.
+
+**Test hook.** `TOTK_COOP_TEST_SKYDROP=<s>`: from the save's world second s on (the clock `TOTK_COOP_TEST_TRAVEL` reads),
+the timer is set to 0, again every 3 s, until the manager makes a block (at most 20 tries). A forced try is held like the game's own
+expiry.
+
+## Not covered
+
+- What each game dropped before the Links came within 400 m of each other stays in both games, with both announced.
+- A block whose owner's Link walks away leaves the copy where the object mirror last drove it.
+- A block that a Recall or Ultrahand of the other player moves goes by the object mirror's own rules (a moved object of
+  another game's), not read here.
+- With three or more players, the highest id can be held for one lower game while another lower one drops, and then
+  wait out the guard (36000 held updates) with no blocks of its own; play is two players (the lead's review, case C).
+- Beyond 400 m apart, each game rolls its own drops, so the two players together see up to twice the single-player
+  rate of blocks. The 400 m is my margin, not a game value.
+
+## Test
+
+Written question: with both Links at the tester's place, does one sky block fall in both games, at one place and time?
+
+The run: tools are in the branch's notes. Both Links are put at -598 128.6 476 and 2.5 m beside it. Both games force
+their timer from world second 30, 18 s after the travel.
+
+- Passes when check.py prints "sky drops" with every block landed in both games, no "sky drop:" FAIL line, B's held
+  lines above 0, and A's "drops ... noted".
+- The control (`TOTK_COOP_SKY_SYNC=0`, the old behaviour) must fail: each game drops its own, so a "sky drop:" FAIL
+  line.
+- Results so far (2026-11-28, build/sky-drop1 to sky-drop5 in the branch's worktree, one pair each, silent):
+  - **The hold works.** In every run game B (player 2) held its drop at every update ("this game's sky drop is held:
+    player 1's Link is 0 m off", over 200 holds a run), and B made no block.
+  - **No block was dropped**, so the announce, the mirror's copy and the landing judge are not shown yet. Game A's
+    forced tries set the timer to 0 (from 15 to 18 s left) and it stayed 0 at every later try, never reset to 30. So
+    the expiry ran each update and something between it and the create refused. The gate bytes were +0x45d 1, +0x45e
+    0, +0x461 0, so the update passed its first gate and took the timer path. Not the cause, by these runs: the Link
+    standing (sky-drop4 walked A's Link), and clear weather (sky-drop5 rained, weather 3). The game's clock stood
+    still in the test save (`tod` constant in audit.jsonl); whether that matters is not read.
+  - **Read since** (the lifted f_7000d58560 and main+0x1fafedc..0x1fb0378): the expiry only arms a drop. State 0 waits
+    mgr+0x34 (game time), state 1 needs mgr+0x45f clear (written from the player by main+0x7216f0), and state 2 makes the
+    block once five place tests agree (an area query, the place, a cast 500 m up, the ground there, the bank test).
+    After a test travel the game clock stood (state 0's wait held at 2086 s) and +0x45f was 1, which refuses
+    (build/sky-drop6). At the save's start place, with the wait forced, the machine reached state 2 and every place
+    test round failed (build/sky-drop7). The test hook now forces the wait and clears +0x45f in the forcing game; its
+    run at the tester's place (sky-drop8) was stopped before it ended.
+  - **Every check that can refuse a drop** (read in the lifted f_7000d58560 and main+0x1fafedc..0x1fb0378), in order:
+    1. The update's entry: mgr+0x50 and its +0x150 non-null; a layer-bit test against hash 0x786f777e (main+0xd585a4 to
+       0xd585fc) that returns when the bit is set; mgr+0x45d must be non-zero (0 returns; it was 1 in every run).
+    2. The main timer mgr+0x40, stepped by main+0x21ad30 in game time (it froze with the clock): the drop is armed only
+       when it is at most 1.2e-7 (L_d588e0, which resets it to 30, picks the name and sets mgr+0x18 = 0).
+    3. The area loop: an entry of mgr+0x120 (count +0x118) passing main+0x1b0614, and the place mgr+0x464 not NaN.
+    4. State 0: mgr+0x34 (game time) must reach 1.2e-7, then +0x45c = 1 and state 1.
+    5. State 1 (from main+0xd59024): +0x45c and +0x460 non-zero, main+0x1fafe7c false, **mgr+0x45f zero** (1 sends it back
+       to a pick); +0x45f is written every frame from a player component by main+0x7216f0.
+    6. State 2, up to +0x20 (10) tries: main+0x1fafedc (an area query on mgr+0x28: answers 1 and 3 refuse), main+0x1faff80
+       (the place: NaN refuses), main+0x1fb01d4 (a cast 500 m up: a hit refuses), main+0x1fb02dc (a ground query at the
+       place: false refuses), main+0x1fb0378 (the bank test: a slope over the parameter refuses).
+  - **Why the forced drops failed:** in every test with a travel (sky-drop1 to 6, sky-sync1) the game's world stood about a
+    second after the Link landed and stayed so: "this Link is paused (... clock still ...)" and "this game's world
+    stands" in the log, the audit's tod constant, both timers frozen. The tester's play had the same travel and stood only
+    for its load. With both timers forced to 0 and +0x45f cleared (sky-sync1), mgr+0x40 was never reset to 30 and the
+    state never left 0: the update does not reach its timer section while the world stands (check 1 or the update not
+    called; which is not read). What makes a scripted Link's world stand there is not read (a modal screen after the
+    landing is a guess). Without a travel (sky-drop7, the save's start place, a mountain) the forced drop reached state 2
+    and all 10 tries failed check 6 (which test, not known).
+  - Not shown, so: a block made, its copy, the landing judge. Next (not done): find what stands the world after a test
+    travel (a screenshot at the landing would show a screen), or a flat place near the save's start reachable without a
+    travel; then the one sync run and the one control.
+  - **What stands the world (read from build/sky-sync1's logs, 2026-11-28):** both games played the cutscene Dm_SY_0035 a
+    second after the travel's landing at -598 128.6 476 ("story: this Link's event: a cutscene 'Dm_SY_0035'", then "this
+    Link is paused" to the end); a scripted game never skips it, so the clock and the drop's timers stood. On a copy of
+    the tester's prof-play-1 (build/sky-sync2) it played too. The tester's play travelled to -443 132.5 609 and walked
+    on, with no cutscene. What starts Dm_SY_0035 is not read.
+  - **At the camp spot too (build/sky-sync3):** a travel to -443.0 132.5 609.2, where the tester's session and the
+    71-stop tour played no cutscene, played Dm_SY_0035 in both test games. So it is not the spot; what in the test's
+    start triggers it is not read.
+- **The pass (2026-11-28, on the camp save build\profile-v143-camp, the tester's play's; both Links at -443.0 132.5 609.2):**
+  - build/sky-sync4, sync on: A dropped Obj_SkyFallenBox_A_02, noted, bound and sent; B showed the mirror's copy. B,
+    held 1268 updates, still dropped A_03 (armed before its hold, then let on by the test's forcing of mgr+0x34), and A
+    showed its copy. check.py: "2 landed in both at one place and time": 0.01 m and -0.04 s, 0.00 m and -0.04 s. PASS.
+  - build/sky-ctl1, TOTK_COOP_SKY_SYNC=0: each game dropped its own Obj_SkyFallenBox_A_01, 13.3 m and 5 s apart; two
+    "sky drop: ... had none within 4 m and 2 s" FAIL lines. The control fails as it must.
+  - Since sky-sync4: the hold keeps state 0's wait (mgr+0x34) at 1 s too, so an armed drop in a held game waits. Built,
+    not run (the run budget was spent): that B makes no block of its own while held is not shown.
+  - Not covered: the 600 s guard (no run holds that long); a block moved by a player's Recall or Ultrahand; two games
+    whose Links are more than 400 m apart.
+- **After the lead's review of 557ecb0cc (2026-11-28):** the landing counts only after a 20 m fall, blocks are told by
+  address and +0x10, the hold waits only for a running peer, the guard counts held updates, and states 1 and 2 are sent
+  back to state 0. Re-judged offline, sky-sync4 still passes on landings (both blocks at rest at y 127.6 to 128.1, after
+  falls from y 733) and sky-ctl1 still fails. build/sky-sync5 (sync on, camp save): A dropped Obj_SkyFallenBox_A_01, B
+  showed its copy, landed 0.00 m and +0.01 s apart; B, held (30 hold lines), made no block of its own. PASS. Not run:
+  the states 1 and 2 send-back (no drop was in those states at a hold's start), and the 36000-update guard.

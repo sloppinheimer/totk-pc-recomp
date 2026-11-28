@@ -63,13 +63,33 @@ int carry_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CARRY"); on = !(e && *e == '0'); }
     return on;
 }
-static uint64_t ridden_by(uint64_t enemy) {   // the actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider)
+// The actor is bound now to a cell of the enemy sync, as its own enemy or a copy: its cell's actor, not freed (EM_FREE),
+// and of the actor's own generation (+0x10). A freed actor's cell keeps its address until the next phase 0 lets it go
+// (coop_enemy.c, "an actor going away or gone gives it up") and until a new actor at that address is taken (map_touch
+// starts the cell again only for an actor of a listed kind), so the address alone could take a vehicle part made in a
+// freed horse's memory for that horse.
+static int synced_enemy(uint64_t a) {
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    uint32_t g = 0;
+    return m && atomic_load_explicit(&m->state, memory_order_relaxed) != EM_FREE && coop_rd(a + 0x10, &g, 4) && g == atomic_load_explicit(&m->gen, memory_order_relaxed);
+}
+// The actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider), and 0 for a mount the enemy sync takes as
+// its own enemy (a horse: coop_enemy.c kind_of, coop_mount.c), as lifted_by leaves out an enemy held. Such a mount's
+// copy is put at its owner's place by its own stream (coop_enemy_copy.c en_copy_precalc), and its copy rider sits on it
+// by its seat; driven here too, as its rider's one-part build, it had two writers. In night-moves' Bokoblin_D the four
+// skeleton horses (GameRomHorseBone_AllDay) under Bokoblin riders were each a "build of 1 parts": the carry tick moved
+// the horse toward the rider's frame by speed (105,087 times in game B) and put it at once 351 times, against its own
+// put each frame, and the copy's rider-to-horse offset held at about 0.5 m off its owner's for seconds at a time, then
+// stepped back in one frame (747 of game B's carried-group jumps over 0.3 m; the owner's offset stayed within 0.2 m
+// of the seat). Every carried group judged in the nine records re-judged with check.py's jump rule was such a horse.
+static uint64_t ridden_by(uint64_t enemy) {
     uint64_t k = en_comps(enemy), rider = k ? coop_rd_ptr(k + 0x410) : 0;
     int32_t on = 0;
     uint32_t id = 0, rid = 0;
     if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
     uint64_t ref = coop_rd_ptr(rider + 0x28), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!a || !coop_rd(rider + 0x30, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    if (synced_enemy(a)) return 0;
     return a;
 }
 // What the enemy's Lifter holds, 0 none (PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
@@ -87,7 +107,7 @@ static uint64_t lifted_by(uint64_t enemy) {
     if (!h || !coop_rd(lf + 0xe0, &lid, 4) || lid == -1 || !coop_rd(h + 0x48, &hid, 4) || hid != lid) return 0;
     uint64_t a = coop_rd_ptr(h + 0x40);
     if (!a || a == enemy || !coop_rd(a + 0x24, &st, 4) || (uint32_t)(st - 7) < 5) return 0;
-    if (!coop_rd(lf + 0xc8, &aid, 4) || !coop_rd(a + 0x3f0, &own, 4) || own != aid || en_cell_of(a)) return 0;
+    if (!coop_rd(lf + 0xc8, &aid, 4) || !coop_rd(a + 0x3f0, &own, 4) || own != aid || synced_enemy(a)) return 0;
     return a;
 }
 static int island_of(Cpu *c, uint64_t first, uint64_t out[CARRY_HOLD]) {   // the ridable, then the parts glued to it
@@ -166,7 +186,7 @@ static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, 
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
 static int part_live(uint64_t a, uint32_t key) {
     int32_t st = 0;
-    return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key;
+    return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key && !synced_enemy(a);   // (nor an enemy of the sync's own now: ridden_by)
 }
 int coop_check_recording(void);   // coop_check.c
 int coop_life_of(uint64_t a);     // coop_world.c: -1 when it has no life component
@@ -266,6 +286,11 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     int on = carry_on();
     if ((!on && !coop_check_recording()) || cell < 0 || cell >= EN_MAP_N) return;
     uint64_t v = ridden_by(enemy);
+    if (!v) {   // (nothing it drives here, or a mount the enemy sync runs (ridden_by): a build held before is let go of, so
+                // neither the match from its own build nor a message of its owner's moves it again)
+        int sl = slot_of(cell, 0);
+        if (sl >= 0 && cs[sl].nl) cs[sl].nl = 0, memset(cs[sl].local, 0, sizeof cs[sl].local), memset(cs[sl].part, 0, sizeof cs[sl].part);
+    }
     if (v) {
         int sl = slot_of(cell, 1);
         uint32_t fr = coop_sess_frame_no();
@@ -320,7 +345,7 @@ static void key_scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
     uint32_t pk = 0;
     for (int i = 0; i < ks->m->n; i++)
-        if (!ks->part[i] && ks->m->part[i].okey == (pk ? pk : (pk = part_key(a))) && coop_rd(a + COOP_ACTOR_POS, p, 12)) {
+        if (!ks->part[i] && ks->m->part[i].okey == (pk ? pk : (pk = part_key(a))) && coop_rd(a + COOP_ACTOR_POS, p, 12) && !synced_enemy(a)) {
             float dx = p[0] - ks->at[0], dy = p[1] - ks->at[1], dz = p[2] - ks->at[2];
             if (dx * dx + dy * dy + dz * dz < 80.f * 80.f) ks->part[i] = a;   // (this game's part of that key near its copy)
         }

@@ -1,0 +1,23 @@
+# The sky drops' test (tools/coop/sky_test.ps1): title screen to the first save slot as walk.txt, then from world second 28
+# walk a slow square around the put place: 5 s on each side, to 108 s. A standing
+# Link got no block in build/sky-drop3 (a guess: the drop is aimed by the Link's move, JunkBoxMgrParam SpawnDirAngleRange).
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@28000 LSTICK 0 16000 5000
+@33000 LSTICK 16000 0 5000
+@38000 LSTICK 0 -16000 5000
+@43000 LSTICK -16000 0 5000
+@48000 LSTICK 0 16000 5000
+@53000 LSTICK 16000 0 5000
+@58000 LSTICK 0 -16000 5000
+@63000 LSTICK -16000 0 5000
+@68000 LSTICK 0 16000 5000
+@73000 LSTICK 16000 0 5000
+@78000 LSTICK 0 -16000 5000
+@83000 LSTICK -16000 0 5000
+@88000 LSTICK 0 16000 5000
+@93000 LSTICK 16000 0 5000
+@98000 LSTICK 0 -16000 5000
+@103000 LSTICK -16000 0 5000
