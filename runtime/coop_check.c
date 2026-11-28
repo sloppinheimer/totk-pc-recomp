@@ -930,7 +930,7 @@ static void star_go(const float p[3]) {
     if (went || !go || *go != '1' || !tf || !*tf) return;
     FILE *f = fopen(tf, "w");
     if (!f) return;
-    fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0] + 3.0f, p[1] + 3.0f, p[2]);
+    fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0] + 3.0f, p[1] + 0.5f, p[2]);   // (0.5 m up: put 3 m up, B's Link fell and run_pair's place guard ended build/star-sync4)
     fclose(f);
     went = 1;
     rt_log("coop: star: test: this Link sent to where the star ended, %.1f %.1f %.1f", p[0], p[1], p[2]);

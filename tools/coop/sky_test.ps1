@@ -23,9 +23,11 @@ $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\bu
 if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
 $t0 = Get-Date
 try {
-    $common = if ($Kind -eq 'star') { "TOTK_COOP_TEST_STAR=30;TOTK_COOP_STAR_SYNC=$Sync" } else { "TOTK_COOP_TEST_SKYDROP=26;TOTK_COOP_SKY_SYNC=$Sync" }
+    $common = if ($Kind -eq 'star') { "TOTK_COOP_STAR_SYNC=$Sync" } else { "TOTK_COOP_TEST_SKYDROP=26;TOTK_COOP_SKY_SYNC=$Sync" }
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-443.0,132.5,609.2;$common"
-    if ($Kind -eq 'star') { $envA += ';TOTK_COOP_TEST_TIME=8,82800' }   # (the host's night, 23:00; the guest follows its clock)
+    # (the host's night, 23:00, the guest following its clock; the star forced in A only: forced in B too, B's try made a
+    # star of its own once the put took B 800 m from A, build/star-sync4)
+    if ($Kind -eq 'star') { $envA += ';TOTK_COOP_TEST_TIME=8,82800;TOTK_COOP_TEST_STAR=30' }
     $envB = "TOTK_COOP_TEST_TRAVEL=12,-440.5,132.5,609.2;$common"
     if ($Kind -eq 'star') {   # (B's Link is put where the star ended, as a player walks to its fragment: TOTK_COOP_TEST_STAR_GO)
         $tf = Join-Path (Get-Location) 'build\star-travel-b.txt'

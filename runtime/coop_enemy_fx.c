@@ -486,7 +486,7 @@ void coop_sky_create(Cpu *c) {
 //    sends it (within SKY_SEND_M, coop_players.c) and the other game makes and drives its copy.
 // 3. The fragment: the owner's star's death drop is noted as any drop (coop_enemy_loot.c, main+0x1c78060) and sent; a
 //    copy's death drop is refused there, so the other game has the owner's fragment only (en_loot_hook).
-// TOTK_COOP_STAR_SYNC=0: none of these. Test hook TOTK_COOP_TEST_STAR=<s>: from the save's world second s on, the roll's
+// Off by default (TOTK_COOP_STAR_SYNC=1 on) until the fragment is shown in both games. Test hook TOTK_COOP_TEST_STAR=<s>: from the save's world second s on, the roll's
 // object is given the place chooser at once (the game's own place, tests and create; the roll itself skipped), again
 // every 3 s until a star is made (at most 20 tries).
 #define STAR_SHARE_M 600.0f   // (the chooser's random place reaches some hundreds of metres from the Link: my margin)
@@ -496,7 +496,9 @@ void coop_sky_create(Cpu *c) {
 #define STAR_STARVE_US 900000000ll
 static int star_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = !(e && *e == '0'); }
+    // (off by default until the Star Fragment is shown in both games: held, the other game would never get one of its
+    // own, the lead's ruling of 2026-11-28; TOTK_COOP_STAR_SYNC=1 on)
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = e && *e == '1'; }
     return on && coop_enemy_new();
 }
 int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)

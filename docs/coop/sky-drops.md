@@ -189,7 +189,7 @@ their timer from world second 30, 18 s after the travel.
 
 So each game rolled its own star around its own Link.
 
-**What changes** (coop_enemy_fx.c, "The shooting stars"; `TOTK_COOP_STAR_SYNC`, on by default):
+**What changes** (coop_enemy_fx.c, "The shooting stars"; `TOTK_COOP_STAR_SYNC`, **off by default**, `1` on, until the fragment is shown in both games: held without it, the other game would never get a fragment of its own):
 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
    (`COOP_CTR_HB_STAR`) stands within 600 m (xz) and its game runs (fresh heartbeat, not loading or paused). That is the
    chooser's own "no star this time". The guard: after 3 held rolls with no other game's star come by the mirror, the
