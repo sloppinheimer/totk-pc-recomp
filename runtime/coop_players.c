@@ -297,6 +297,7 @@ static float day_seconds(void) {
 #define WX_FORCE 0x21d0798
 #define WX_RELEASE 0x21d0814
 static int32_t weather_now = -1;   // the weather at this PC's Link, read once a second
+int coop_weather_now(void) { return weather_now; }   // (coop_elem.c: whether this game's storm rolls, for its heartbeat's COOP_CTR_HB_STORM)
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
 static double weather_forced_at = -1;   // the world second weather_forced last changed (a force or a let-go), -1 never
 static int weather_unsure = 1;         // weather_now is not to be sent: no read since this Link last jumped (weather_to_send)
@@ -3427,7 +3428,11 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
         int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
-                          : !strncmp(nm, "LightningStrike", 15) && coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync"
+                          // (any strike's blast, this game's own too: the element sync makes every strike in each game,
+                          // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
+                          // strike's blast, made beside a Bokoblin, was sent as "I made LightningStrike" and game B had
+                          // its shown blast and the mirror's copy: three makes for two strikes)
+                          : !strncmp(nm, "LightningStrike", 15) ? (coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync" : "a lightning strike's blast, made in each game by the element sync")
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
                           : coop_ent_is(a) ? "the device sync's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }

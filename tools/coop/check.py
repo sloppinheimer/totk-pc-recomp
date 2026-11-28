@@ -5543,6 +5543,70 @@ def strikes_of(d):
     return out
 
 
+def strike_makes_of(d):
+    """[{t, p, by}] of the strike blasts a game made by the census's own "mk" lines (LightningStrike*, the strike's pooled
+    actor), whatever made them: by "mirror" when a "mkby" line names the object mirror as its maker"""
+    out, by = [], {}
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if 'LightningStrike' not in line or ('"k":"mk"' not in line and '"k":"mkby"' not in line):
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not str(r.get('n', '')).startswith('LightningStrike'):
+                continue
+            if r['k'] == 'mkby':
+                by[r['id']] = r.get('by', '')
+            elif 'p' in r:
+                out.append({'t': r['t'], 'p': r['p'], 'id': r['id']})
+    for m in out:
+        m['by'] = by.get(m['id'], '')
+    return out
+
+
+def strike_makes_judged(args, fail, game_names=('A', 'B')):
+    """The strikes again, from what each game made rather than from the sync's own lines: every LightningStrike blast the
+    census saw made in one game is paired one to one with one in the other within STRIKE_PLACE_M and STRIKE_TIME_S, and
+    two made in one game at one place (STRIKE_PLACE_M, 2 s) are a FAIL: a second blast, such as an object mirror's copy
+    beside the strike sync's (build/storm-sync1, B), which the "ls" lines, written at the strike's hook, do not see"""
+    M = [strike_makes_of(d) for d in args[:2]]
+    if not any(M):
+        print('lightning strike blasts: none made near a Link in the census')
+        return
+    for g in (0, 1):   # (two blasts at one place in one game)
+        ms = sorted(M[g], key=lambda m: m['t'])
+        for a, b in zip(ms, ms[1:]):
+            if math.dist(a['p'], b['p']) <= STRIKE_PLACE_M and b['t'] - a['t'] <= 2.0:
+                fail.append(f'lightning strike: game {game_names[g]} made two blasts at {[round(x, 1) for x in a["p"]]} within {b["t"] - a["t"]:.2f} s'
+                            + (f' (one by the {b["by"] or a["by"]})' if (a['by'] or b['by']) else ''))
+    used1, n_pair = set(), 0   # (one to one, nearest first, from game A's side; what is left in either game had no pair)
+    left0 = []
+    for m in sorted(M[0], key=lambda m: m['t']):
+        best, bd = None, None
+        for j, cm in enumerate(M[1]):
+            if j in used1:
+                continue
+            dp, dt = math.dist(cm['p'], m['p']), abs(cm['t'] - m['t'])
+            if dp <= STRIKE_PLACE_M and dt <= STRIKE_TIME_S and (bd is None or dp < bd):
+                best, bd = j, dp
+        if best is None:
+            left0.append(m)
+        else:
+            used1.add(best)
+            n_pair += 1
+    left1 = [cm for j, cm in enumerate(M[1]) if j not in used1]
+    for g, left in ((0, left0), (1, left1)):
+        for m in left:
+            fail.append(f'lightning strike: a blast made in game {game_names[g]} at {[round(x, 1) for x in m["p"]]} at {m["t"]:.2f}{" by the " + m["by"] if m["by"] else ""}, '
+                        f'and game {game_names[1 - g]} made none to pair with it within {STRIKE_PLACE_M:.0f} m and {STRIKE_TIME_S:.0f} s')
+    print(f'lightning strike blasts (the census\'s makes): {len(M[0])} in {game_names[0]}, {len(M[1])} in {game_names[1]}; {n_pair} paired')
+
+
 def strikes_judged(args, fail, game_names=('A', 'B')):
     """Each lightning strike is to be made in both games once, at one place and time (docs/coop/world-spawners.md "Storm
     lightning strikes twice"): the game whose strike it is makes it and sends it, the other shows it. Every strike in one
@@ -5599,6 +5663,7 @@ def strikes_judged(args, fail, game_names=('A', 'B')):
             near = sorted(((math.dist(cs['p'], s['p']), cs['t'] - s['t']) for cs in S[o]), key=lambda x: x[0])[:1]
             fail.append(f'lightning strike: {kind} in game {game_names[g]} at {[round(x, 1) for x in s["p"]]} at {s["t"]:.2f}, and game {game_names[o]} had none within {STRIKE_PLACE_M:.0f} m and {STRIKE_TIME_S:.0f} s'
                         + (f' (its nearest {near[0][0]:.1f} m off, {near[0][1]:+.1f} s)' if near else ' (it had none)'))
+    strike_makes_judged(args, fail, game_names)
     own_storm = [sum(1 for s in S[g] if s['own'] and s['st']) for g in (0, 1)]
     # (both storms rolling: pairing alone passes a doubled storm, as each game's own strike is paired with its copy in the
     # other. A storm strike falls within about 45 m of its roller's Link, so two games' own storm strikes within

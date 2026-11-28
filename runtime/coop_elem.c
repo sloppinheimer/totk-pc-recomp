@@ -447,7 +447,7 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 //    strike is let through when its place is within STORM_OWN_M of this game's Link: the metal branch's place is an
 //    actor's, and this game's Link's metal is on its Link; a ground strike lands there by chance only (about 1 in 300
 //    within the +-45 m it falls in [inferred]). Another player's metal near this Link is that player's storm's.
-// 3. The echo: a strike of this game's own within STRIKE_ECHO_M (xz) and STRIKE_ECHO_FR frames of one shown here is made
+// 3. The echo: a storm strike of this game's own (the two callers above) within STRIKE_ECHO_M (xz) and STRIKE_ECHO_FR frames of one shown here is made
 //    but not sent: in the play above game 2 struck at the very place of game 1's shown strike 1.2 s after it and sent it
 //    back, so both games had two bolts there. What asked for that second strike is not read.
 // 4. The guard: if STORM_STARVE held storm strikes pass with no strike of another game shown here since the hold began
@@ -465,7 +465,19 @@ static int storm_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_STORM_SYNC"); on = !(e && *e == '0'); }
     return on && elem_on();
 }
-int coop_storm_on(void) { return storm_on(); }   // (its heartbeat's COOP_CTR_HB_STORM: coop_sess.c coop_sess_caps)
+// The heartbeat's COOP_CTR_HB_STORM (coop_sess.c coop_sess_caps): this game rolls the storm for the others only while the
+// weather at its own Link is a thunderstorm, so a roller in another weather area, or anywhere its sky is not a storm's,
+// never holds a game whose own storm strikes (the lead's review of 92ab4b608). The types: the weather enum's names at
+// main+0x364a37c read Invalid, Bluesky, Cloudy, Rain, HeavyRain, Snow, HeavySnow, ThunderStorm, ThunderRain, BlueskyRain,
+// CaveRain, SuperHeavySnow [read]; the tester's storm of 2026-11-22 struck under weather 7 (build/sessions/20261122-204837,
+// "weather here is now 7") [read], and a clear day reads 0, so Invalid is -1, ThunderStorm 6 and ThunderRain 7 [inferred
+// from those two readings]. Whether the thunder manager's own state machine (main+0x62aac4, its state at TM+0x34) is in a
+// striking state is not read: its states are not decoded, so the weather is the test.
+int coop_storm_on(void) {
+    int coop_weather_now(void);   // coop_players.c
+    int w = coop_weather_now();
+    return storm_on() && (w == 6 || w == 7);
+}
 static _Atomic uint32_t n_storm_held, n_storm_own_metal, n_storm_starved, n_strike_echo, storm_held_since;
 static int storm_lower(const float me[3], float *d_out) {   // the lower-id player whose game rolls the storm for this one, 0 none
     float them[COOP_MAX_PLAYERS][3];
@@ -1087,7 +1099,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
             return 1;
         }
         coop_census_strike(p, 1, storm);
-        if (strike_echo(p)) {   // (made here, not sent: rule 3 of "The storm rolled once")
+        if (storm && strike_echo(p)) {   // (a storm strike made here, not sent: rule 3 of "The storm rolled once"; an arrow's or a node's is sent as ever)
             uint32_t k = atomic_fetch_add(&n_strike_echo, 1);
             if (k < 20) rt_log("coop: elem: lightning at %.1f %.1f %.1f falls where another game's strike was shown here in the last 2 s: made, not sent (%u so far)", p[0], p[1], p[2], k + 1);
             atomic_store_explicit(&tm_seen, c->x[0], memory_order_relaxed);
