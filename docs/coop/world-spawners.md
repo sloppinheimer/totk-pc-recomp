@@ -22,7 +22,7 @@ claude/net-sim-6c0199). Each fact is marked [read] or [inferred]. "Not read" mea
 | --- | --- | --- | --- | --- |
 | JunkBoxMgr, update main+0xd58560 | Obj_SkyFallenBox_A_01 to _03, mossy blocks from 600 m up | Its own timer (Often 45 s to Rarely 240 s), about 150 m from the Link | Yes [read] | **Being fixed**: sky-drops.md, `TOTK_COOP_SKY_SYNC`, on claude/net-sim-6c0199, not on main yet |
 | World manager (params main+0xeed194), the node `ExecuteShootingStar` (registered at main+0x245572c) | FldObj_ShootingStar, the falling star that leaves a Star Fragment (Item_Ore_J) | Night, clear sky [inferred]; the game-data flag `IsDisableShootingStar` (read by main+0x21a91c8) turns it off [read] | Yes [inferred]: the world manager runs in each game | **Not found.** No mention of ShootingStar or Item_Ore_J in runtime/ or docs/coop |
-| World manager's thunder manager ([[[main+0x395dc20]]+0xd0]+0x228), strike main+0x21c43b4 | LightningStrike, the bolt in a thunderstorm and at metal gear | The weather (storm) and the Link's gear | Yes [read: coop_elem.c] | **Covered**: coop_elem.c "lightning" tells each strike to the others, and a shown strike's blast is inert. The weather and time of day are the host's (coop_players.c "Weather"). Open: each game's thunder manager still rolls its own storm strikes, so two players together may see twice the strikes [inferred, not read] |
+| World manager's thunder manager ([[[main+0x395dc20]]+0xd0]+0x228), strike main+0x21c43b4 | LightningStrike, the bolt in a thunderstorm and at metal gear | The weather (storm) and the Link's gear | Yes [read: coop_elem.c] | **Covered**: coop_elem.c "lightning" tells each strike to the others, and a shown strike's blast is inert. The weather and time of day are the host's (coop_players.c "Weather"). **Doubled**: each game's thunder manager still rolls its own storm, and each game shows both rolls ("Storm lightning strikes twice" below) [read] |
 | AutoPlacementMgr, the sequence auto-placement (push main+0xa80f28, executor main+0x5399d0) | The ambient enemies, animals and items of the ecosystem tables: wolves, night Stalkoblins, materials, weapons | The area's records, around the manager's tracked place (the Link), by time of day and the ecosystem tables | Yes [read: coop_enemy_fx.c "One roll"] | **Covered for enemies and items**: one roll (coop_enemy_fx.c, docs/coop/one-roll.md). The lower-id player's game rolls; enemies go by the spawn sync (coop_spawn_sync.c), items by the object mirror (coop_enemy_loot.c). **Not covered: birds, fish and insects.** The one roll says they "have no channel and stay each game's own" (coop_enemy_fx.c roll_kind) |
 | SkyGull (Scene/Component/SkyGullMgrParam, MainField) | Animal_SkyGull_A and Animal_SkyGull_Swarm, the sky island gulls | The sky area [inferred] | Yes [inferred] | **Not found**: no SkyGull in runtime/. A bird, so not in the one roll either |
 | Fairies (Animal_Insect_Fairy) | Fairies at springs and in the field | The ecosystem tables (an insect class) [inferred] | Yes [inferred] | **Not covered** as an insect (above). coop_players.c and coop_enemy_rel.c name fairies only for other uses |
@@ -67,13 +67,86 @@ By how often two players would see the mismatch, and how much it matters to them
    the other doesn't have. The lights matter in the Depths' darkness.
 
 Next after those: the Sky Gulls (seen on every sky island, harmless), and a storm's lightning, which is covered but
-maybe doubled (open question 1).
+doubled (below).
+
+## Storm lightning strikes twice (2026-11-28, read only)
+
+**Where a storm strike comes from** [read: research elements/E3-lightning-weather-areas.md 1c]:
+- The thunder manager TM = [[[main+0x395dc20]]+0xd0]+0x228 runs a thunderstorm state machine, main+0x62aac4. In its
+  striking states, each check draws the game's random number against a chance.
+- On a hit, main+0x21c4c74 picks the point: the local player's place plus its motion over 3 s, then ±30 m on x and on
+  z. A 3 s warning follows, then main+0x21c3a6c strikes.
+- main+0x21c3a6c sometimes moves the strike onto a struck-by-thunder actor near that point (the metal case). Otherwise it
+  jitters the point ±15 m and casts down for the ground. Then it calls the strike, main+0x21c43b4, at level 2.
+- So every game rolls its own storm, at random times and places around its own Link.
+
+**What coop_elem.c does** [read: coop_elem.c "lightning", coop_elem_hook's FN_STRIKE case, strikes_phase0]:
+- **Sending.** The hook on main+0x21c43b4 sees every strike of this game's own: the storm's, an arrow's, a node's.
+  - A strike within 12 m of another player's reported place, and nearer it than this game's Link, is "aimed at" that
+    player. It is neither made here nor sent.
+  - Any other strike is made here and sent (ELM_STRIKE, five times over a second).
+- **Receiving.** The receiving game calls main+0x21c43b4 itself, at the sent place and level, with `strike_showing`
+  set, so its own hook does not send it back.
+- **Its blast.** The strike's LightningStrike actor within 3 m and 5 s of a shown strike is "shown only". Its reactions
+  reach this game's own Link and nothing else.
+
+**The three answers:**
+1. **Does game B show A's strike as well as its own? Yes** [read]. Nothing holds a game's own storm. Each game shows
+   its own rolls and the other's, so two players together in one storm see about twice the single-player rate.
+   - The record shows it [read: build/sessions/20261122-204837, the tester's play of 2026-11-22]. In 43 s (session
+     clock 45378 to 45421 s, in ms in the log lines), game 1 rolled 5 strikes and game 2 rolled 4.
+   - Each game showed all 9: its own 5 or 4 ("lightning strikes here ... told to the others") and the other's
+     ("player N's lightning strike K shown at"). It took 0.01 to 0.03 s from one game's line to the other's.
+   - A single game's storm would have shown 4 or 5.
+2. **Does a received strike burn or shock things? Only this game's own Link** [read]. The shown strike's blast is
+   shown only (`strike_blast` -> `shown_only`). Its reactions are dropped except on this game's own Link (coop_elem_hook
+   FN_REACT: "each game decides the hits on its own player"). The strike's game states what it lit to the others. Its
+   effect, the water or dry bolt, is picked from the receiving game's own terrain [read: E3 1d.1].
+3. **Can a strike be counted twice? Yes, in one way seen** [read: the same record].
+   - The plain path is not doubled [read]: a received strike is made under `strike_showing` and never sent back.
+   - But the record has an echo. Game 1's strike 5 at -1547.7 125.7 -524.0 was shown in game 2 at 45420171 ms. At
+     45421354 ms, 1.2 s later, game 2's own hook logged a strike of its own at exactly the same place. It sent that as
+     its strike 4, and game 1 showed it at 45421379 ms. So both games show two bolts at one spot 1.2 s apart.
+   - What made the second strike is not read. A guess: the shown strike charged something there with an electric
+     element, a struck-by-thunder actor or an element of this game's own, whose component then asked for a strike at its
+     own place (E3 1b: the comp+0xac request path through main+0x21c43b4). Coordinates equal to 0.1 m point to a
+     strike at an actor's or the last strike's place, not to a new storm roll.
+
+**The fix's shape (not built)**, after the sky blocks ([sky-drops.md](sky-drops.md)): one game rolls the storm, the
+others hold their own roll.
+1. **The hold.** Hook the storm's two strike callers, main+0x21c3a6c (the autonomous strike near the chosen point) and
+   main+0x21c4074 (the strike on request), not main+0x21c43b4 itself. Each returns without striking while:
+   - a lower-id player's Link is within about 150 m (xz) of this game's Link;
+   - that player's game runs (`coop_sess_peer` RUNS);
+   - and its heartbeat says it rolls storms for the others (a new `COOP_CTR_HB_*` bit, as the sky drop's
+     `COOP_CTR_HB_SKY`).
+
+   The range is a margin, not a game value: the strike lands within about 30 + 15 m of its roller's Link, plus the 3 s
+   lead. Arrows and nodes go through the chemical component's request (E3 1b), not these two callers, so they stay each
+   game's own and are still sent, as now.
+2. **The other player's metal.** While held, the roller's storm only aims at things near the roller's Link, so a held
+   player in metal gear is never struck. Two shapes:
+   - (a) The held game lets through main+0x21c3a6c's metal branch when the struck-by-thunder actor it found is this
+     game's own Link or something it carries. The point and the chance are then this game's own roll, so the rate
+     near metal is per player, as in single play.
+   - (b) The roller's game picks a point near each player's reported place in turn.
+
+   (a) is the smaller change. That the metal branch can be told apart at main+0x21c3a6c's entry is not read: it is
+   decided inside, after the first random draws.
+3. **The echo.** In the receiving game, an own strike within 3 m and 2 s of a shown strike is not sent, because the
+   shown strike's game already made it there. Whether that second strike should be made here at all waits on what made
+   it (answer 3, not read).
+4. **The guard, as the sky drop's.** If no shown strike has come in a long held storm (some minutes while this game's own
+   weather is a thunderstorm), this game rolls its own again until one comes, so a lost roller never leaves a storm
+   without bolts.
+
+Test (when built): two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
+game none of its own, except metal ones under (a)), and the census pairs every LightningStrike in both games at one
+place and time. The control (the hold off) must show both games' rolls, as in 20261122-204837.
 
 ## Open questions (each needs a run or a deeper read)
 
-1. Does each game's thunder manager still roll its own storm strikes while both show the host's weather, so that each
-   game shows both games' strikes? coop_elem.c tells every strike of a game's own, the weather's too, and holds none
-   that I found.
+1. Settled below ("Storm lightning strikes twice"): yes, it is doubled.
 2. What makes FldObj_ShootingStar: which AINB holds `ExecuteShootingStar`, at what time and rate, and does the fragment
    come from the star actor or from a separate create? The node's calc is not read; it is registered at main+0x245572c.
 3. Is a rupee rabbit made by the auto placement, so that the one roll already holds it? Is a Brightbloom bud a world
