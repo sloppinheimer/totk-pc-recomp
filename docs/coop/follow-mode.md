@@ -354,3 +354,19 @@ A's by the clock, not by the script). A put gives it A's facing; between puts it
 at once, which the scripts cannot show: the tester's hand play judges it. Also not covered: aiming, the scope, the
 abilities, climbing, gliding, riding (it waits) and fast travel (a put after it), and the other player's name tag,
 which still shows over the hidden stand-in.
+
+## The follower's Link takes no hit (2026-11-28)
+
+This replaces the hit pauses, the 10 s net and the long put after a reaction described above: they are out of the code.
+While it follows, the follower's Link takes no contact and no blast (`coop_follow_shields`; `coop_contact.c`
+`contacts_filter`, `blasts_filter`) and its pad has no ZL (`input.c`), so no lock-on and no raised shield. The leader's
+Link is the one hit. Nothing of this acts while it waits (a menu, a load, an event, F9) or with follow mode off.
+
+`follow_test.ps1 -Hit` is judged by `tools/coop/follow_together.py`: how far apart the Links and cameras were. The old
+`follow_check.py --hit` judged the pauses and passed follow-hit-new6, where the Links stood over 1 m apart for 48 % of
+the fight. One run, build/follow-nohit1 (a Bokoblin camp, 38 s, 5 hits on the leader's Link): 0.0 % over 1 m, 0.5 m at
+most at the record's 10 Hz, no long put. The tick's own report has gaps of up to 1.7 m before a put while the leader's
+Link is thrown.
+
+Not tested: blasts (whether the list's bit 4 is honoured on a Player is not read), elements, grabs, other enemies.
+Whether a Link's contact list also carries entries that are no attack is not read.
