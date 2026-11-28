@@ -48,10 +48,14 @@ This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the 
    game's Link, this game's timer is kept at 1 s or more. Three conditions apply: that Link's game runs
    (`coop_sess_peer` RUNS), its heartbeat says it drops for the others (`COOP_CTR_HB_SKY`), and its drops land within
    about 180 m of its Link. The timer is the manager's own gate, and nothing of its slots is touched. A drop armed before
-   the hold began, waiting in state 0, is held too: that state's wait (mgr+0x34) is kept at 1 s or more. Out of that reach,
-   each game drops its own. **The guard:** if no other game's block has come here by the mirror in 600 s of holding
-   (2.5 times the Rarely mode's 240 s), this game drops its own again until one comes, so a failed announce or copy
-   never leaves it with no blocks (`coop: sky: no other game's block came here ...`).
+   the hold began is held too: in state 0 its wait (mgr+0x34) is kept at 1 s or more; in state 1 or 2 it is sent back
+   through the update's own fall-back, the pick again and state 0 (state 1 by clearing +0x45c, state 2 by setting its
+   tries +0x1c to their count +0x20), and nothing is made. The lower game is waited for only while its heartbeat is under a
+   second old and says neither loading nor paused. Out of that reach,
+   each game drops its own. **The guard:** if no other game's block has come here by the mirror in 36000 held manager
+   updates (600 s at 60 a second; the manager updates about once a frame, and a menu or load stops it, so they never
+   count), this game drops its own again until one comes, so a failed announce or copy, or the other game's fall mode
+   None (which the hold cannot see), never leaves it with no blocks (`coop: sky: no other game's block came here ...`).
 2. **The announce.** At the create, the block's name and place are noted the way an auto-placed item is
    (`coop_enemy_loot_note_auto`, with the slot's handle cell). The note is bound to the actor by its pool record when
    the game marks the actor created. The object mirror then sends the block as this game's made object, within 800 m
@@ -59,10 +63,13 @@ This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the 
    owner's pose as it falls and lands.
 3. **The census.** A sky block is noted within 260 m (xz) of a Link (CENSUS_SKY_M). The usual 150 m missed the tester's
    block, which is made 120 to 180 m out. Each noted block gets an "sk" line while it moves (every 6 frames, when it has
-   moved 0.05 m or more since its last line) and one when it comes to rest (`coop_check.c sky_track`).
+   moved 0.05 m or more since its last line) and one when it comes to rest, with its +0x10 ("g") (`coop_check.c
+   sky_track`). A rest counts only once the block has fallen 20 m below its first line: one still for a moment after its
+   make, up in the sky, is not a landing.
 4. **The judge.** `check.py sky_judged` pairs each block that came to rest in one game with a block of its name in the
    other game. The pairing is one to one, with the rest places within 4 m and the rest times within 2 s. A block with
-   none is a FAIL, judged only while the other game's record ran.
+   none is a FAIL, judged only while the other game's record ran. Blocks are told apart by address and +0x10, so one made
+   again at a freed address is another block.
 
 Count lines: `coop: sky: this game drops ...` (drops, noted, forced tries, updates held, holds), and
 `coop: sky: this game's sky drop is held ...`.
@@ -77,6 +84,8 @@ expiry.
 - A block whose owner's Link walks away leaves the copy where the object mirror last drove it.
 - A block that a Recall or Ultrahand of the other player moves goes by the object mirror's own rules (a moved object of
   another game's), not read here.
+- With three or more players, the highest id can be held for one lower game while another lower one drops, and then
+  wait out the guard (36000 held updates) with no blocks of its own; play is two players (the lead's review, case C).
 - Beyond 400 m apart, each game rolls its own drops, so the two players together see up to twice the single-player
   rate of blocks. The 400 m is my margin, not a game value.
 
@@ -148,3 +157,9 @@ their timer from world second 30, 18 s after the travel.
     not run (the run budget was spent): that B makes no block of its own while held is not shown.
   - Not covered: the 600 s guard (no run holds that long); a block moved by a player's Recall or Ultrahand; two games
     whose Links are more than 400 m apart.
+- **After the lead's review of 557ecb0cc (2026-11-28):** the landing counts only after a 20 m fall, blocks are told by
+  address and +0x10, the hold waits only for a running peer, the guard counts held updates, and states 1 and 2 are sent
+  back to state 0. Re-judged offline, sky-sync4 still passes on landings (both blocks at rest at y 127.6 to 128.1, after
+  falls from y 733) and sky-ctl1 still fails. build/sky-sync5 (sync on, camp save): A dropped Obj_SkyFallenBox_A_01, B
+  showed its copy, landed 0.00 m and +0.01 s apart; B, held (30 hold lines), made no block of its own. PASS. Not run:
+  the states 1 and 2 send-back (no drop was in those states at a hold's start), and the 36000-update guard.

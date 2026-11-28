@@ -323,10 +323,13 @@ static int sky_on(void) {
     return on && coop_enemy_new();
 }
 int coop_sky_on(void) { return sky_on(); }   // (its heartbeat's COOP_CTR_HB_SKY: coop_sess.c coop_sess_caps)
-static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced, n_sky_starved;
-#define SKY_STARVE_S 600   // (the hold's guard: 2.5 times Rarely's 240 s, the longest fall mode with drops)
-static _Atomic uint64_t sky_came_ns;   // (when the mirror last made another game's block here; 0 before the first hold)
-void coop_sky_copy_came(void) { atomic_store(&sky_came_ns, plat_now_ns()); }   // (coop_players.c, at the mirror's copy of one)
+static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced, n_sky_starved, n_sky_sent_back;
+// The hold's guard, in held manager updates, not wall time (a menu or a load stops the updates, so it never counts toward
+// it; the lead's review of 557ecb0cc): 600 s at 60 updates a second, 2.5 times Rarely's 240 s, the longest fall mode with
+// drops. The manager updates about once a frame (build/sky-sync4 B: 1268 held updates in 25 world seconds).
+#define SKY_STARVE_UPD 36000u
+static _Atomic uint32_t sky_held_since;   // (held updates since the mirror last made another game's block here, or the hold began)
+void coop_sky_copy_came(void) { atomic_store(&sky_held_since, 0); }   // (coop_players.c, at the mirror's copy of one)
 // The lower-id player whose game drops for this one: its Link within SKY_SHARE_M (xz) and ROLL_DY (y) of this Link,
 // its game running, and its heartbeat saying it drops for the others. 0 none.
 static int sky_lower(const float me[3], float *d_out) {
@@ -339,7 +342,10 @@ static int sky_lower(const float me[3], float *d_out) {
         CoopCtrHb hb;
         uint64_t age = 0;
         if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < SKY_SHARE_M * SKY_SHARE_M && fabsf(them[i][1] - me[1]) < ROLL_DY &&
-            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && (hb.flags & COOP_CTR_HB_SKY)) {
+            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull &&
+            !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) && (hb.flags & COOP_CTR_HB_SKY)) {
+            // (RUNS already means a heartbeat under a second old, not loading and not paused, coop_sess.c coop_sess_peer;
+            // the same tests are made here in so many words, the lead's review of 557ecb0cc)
             *d_out = sqrtf(dx * dx + dz * dz);
             return ids[i];
         }
@@ -396,27 +402,37 @@ int coop_sky_mgr_hook(Cpu *c) {
     float me[3], d = 0;
     if (!me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
     int to = sky_lower(me, &d);
-    if (!to) { atomic_store(&sky_came_ns, 0); return 0; }   // (not held: the guard's clock starts again at the next hold)
+    if (!to) { atomic_store(&sky_held_since, 0); return 0; }   // (not held: the guard's count starts again at the next hold)
     // The guard (the lead's ask, 2026-11-28): a hold may never leave this game with no blocks. If no other game's block
-    // came here by the mirror in SKY_STARVE_S of held updates (its announce or the copy failing, or the other game's
-    // own manager held by something of its own), this game drops its own again until one comes.
-    uint64_t now_ns = plat_now_ns(), came = atomic_load(&sky_came_ns);
-    if (!came) atomic_compare_exchange_strong(&sky_came_ns, &came, now_ns), came = now_ns;
-    if (now_ns - came > (uint64_t)SKY_STARVE_S * 1000000000ull) {
+    // came here by the mirror in SKY_STARVE_UPD held updates (its announce or the copy failing, the other game's fall
+    // mode None, or its manager held by something of its own), this game drops its own again until one comes.
+    if (atomic_fetch_add(&sky_held_since, 1) >= SKY_STARVE_UPD) {
         uint32_t s = atomic_fetch_add(&n_sky_starved, 1);
         if (s < 5 || !((s + 1) % 1000))
-            rt_log("coop: sky: no other game's block came here in %d s of holding for player %d: this game drops its own until one comes (%u updates)", SKY_STARVE_S, to, s + 1);
+            rt_log("coop: sky: no other game's block came here in %u updates of holding for player %d: this game drops its own until one comes (%u updates)", SKY_STARVE_UPD, to, s + 1);
         return 0;
     }
     atomic_fetch_add(&n_sky_held_upd, 1);
     // (and a drop armed before the hold began, waiting in state 0 on mgr+0x34: kept from going on too. In build/sky-sync4
     // game B, held 1268 updates, still dropped its own block, armed earlier, once the test's forcing ended that wait)
     float t34 = 0, one1 = 1.0f;
-    uint32_t st0 = 1;
+    uint32_t st0 = 0;
     if (coop_rd(mgr + 0x18, &st0, 4) && st0 == 0 && coop_rd(mgr + 0x34, &t34, 4) && isfinite(t34) && t34 < 1.0f) {
         uint32_t w1;
         memcpy(&w1, &one1, 4);
         ST32(mgr + 0x34, w1);
+    }
+    // (a drop already in state 1 or 2 when the hold begins: sent back by the update's own fall-back, the pick again and
+    // state 0 (L_7000d590d4), which state 0's hold above then keeps. State 1 takes it when +0x45c is clear (0xd59024);
+    // state 2 when its tries +0x1c have reached their count +0x20 (0xd590c0) [read: the lifted f_7000d58560]. Nothing is
+    // made, and the manager's own re-pick sets the rest; the lead's review of 557ecb0cc)
+    if (st0 == 1) {
+        ST8(mgr + 0x45c, 0);
+        atomic_fetch_add(&n_sky_sent_back, 1);
+    } else if (st0 == 2) {
+        uint32_t cnt = 0;
+        if (coop_rd(mgr + 0x20, &cnt, 4)) ST32(mgr + 0x1c, cnt);
+        atomic_fetch_add(&n_sky_sent_back, 1);
     }
     if (t >= 1.0f) return 0;
     uint32_t h = atomic_fetch_add(&n_sky_hold, 1);
@@ -446,9 +462,9 @@ void coop_sky_create(Cpu *c) {
         coop_enemy_loot_note_auto(nm, p, c->x[3]);
         atomic_fetch_add(&n_sky_noted, 1);
     }
-    rt_log("coop: sky: this game drops %s at %.1f %.1f %.1f: %s (%u drops, %u noted, %u forced tries, %u updates held, %u holds)", nm, p[0], p[1], p[2],
+    rt_log("coop: sky: this game drops %s at %.1f %.1f %.1f: %s (%u drops, %u noted, %u forced tries, %u updates held, %u holds, %u armed drops sent back)", nm, p[0], p[1], p[2],
            sent ? "noted, sent to the others by the object mirror" : !sky_on() ? "not sent (TOTK_COOP_SKY_SYNC=0)" : "not sent (not a sky block's name)",
-           k + 1, atomic_load(&n_sky_noted), atomic_load(&n_sky_forced), atomic_load(&n_sky_held_upd), atomic_load(&n_sky_hold));
+           k + 1, atomic_load(&n_sky_noted), atomic_load(&n_sky_forced), atomic_load(&n_sky_held_upd), atomic_load(&n_sky_hold), atomic_load(&n_sky_sent_back));
 }
 
 // From en_copy_hook, at the function's entry. Always 0: the function runs.

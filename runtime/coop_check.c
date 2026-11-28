@@ -911,11 +911,14 @@ static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a 
     *o += snprintf(b + *o, (size_t)(n - *o), "\"");
 }
 // A sky drop's fall (docs/coop/sky-drops.md): each noted Obj_SkyFallenBox* gets an "sk" line every SKY_EVERY frames while
-// it moves (0.05 m or more since its last line), and one when it comes to rest, with its place, so check.py can pair the
-// two games' blocks by where and when each landed. At most SKY_N blocks at once; the rest are counted.
+// it moves (0.05 m or more since its last line), and one when it comes to rest, with its place and its +0x10 ("g"), so
+// check.py can pair the two games' blocks by where and when each landed. A rest counts only once the block has fallen
+// SKY_FALL_M below its first line: one still for a moment after its make, up in the sky, is not a landing (the lead's
+// review of 557ecb0cc). At most SKY_N blocks at once; the rest are counted.
 #define SKY_N 16
 #define SKY_EVERY 6
-static struct { uint64_t actor; uint32_t gen; float last[3]; uint8_t rest; char name[40]; } sky_t[SKY_N];
+#define SKY_FALL_M 20.0f
+static struct { uint64_t actor; uint32_t gen; float last[3], y0; uint8_t rest; char name[40]; } sky_t[SKY_N];   // (y0: its height at its first line)
 static uint32_t sky_full;
 static void sky_track(uint32_t fr) {
     static uint32_t at;
@@ -932,7 +935,7 @@ static void sky_track(uint32_t fr) {
         if (have) continue;
         if (free < 0) { sky_full++; continue; }
         sky_t[free].actor = a, sky_t[free].gen = cen_track[k].gen, sky_t[free].rest = 0;
-        sky_t[free].last[0] = sky_t[free].last[1] = sky_t[free].last[2] = NAN;
+        sky_t[free].last[0] = sky_t[free].last[1] = sky_t[free].last[2] = sky_t[free].y0 = NAN;
         snprintf(sky_t[free].name, sizeof sky_t[free].name, "%s", cen_track[k].name);
     }
     char ln[256];
@@ -946,10 +949,12 @@ static void sky_track(uint32_t fr) {
             !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) { sky_t[i].actor = 0; continue; }
         float dx = p[0] - sky_t[i].last[0], dy = p[1] - sky_t[i].last[1], dz = p[2] - sky_t[i].last[2];
         int moved = !isfinite(sky_t[i].last[0]) || dx * dx + dy * dy + dz * dz >= 0.05f * 0.05f;
-        if (!moved && sky_t[i].rest) continue;
+        if (!isfinite(sky_t[i].y0)) sky_t[i].y0 = p[1];
+        int fell = p[1] <= sky_t[i].y0 - SKY_FALL_M;
+        if (!moved && (sky_t[i].rest || !fell)) continue;   // (still before its fall: no line, and no rest)
         int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
         put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
-        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, p[0], p[1], p[2], !moved, (int)st);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, g, p[0], p[1], p[2], !moved, (int)st);
         if (o < (int)sizeof ln) fq_put(ln, o);
         sky_t[i].rest = (uint8_t)!moved;
         memcpy(sky_t[i].last, p, 12);

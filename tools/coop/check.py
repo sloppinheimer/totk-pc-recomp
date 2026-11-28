@@ -5390,11 +5390,14 @@ USE_MIN = 2          # unpaired with no maker known (or only the nearest enemy) 
 
 SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
 SKY_TIME_S = 2.0    # (and its landing time: the mirror's copy follows its owner's at the pose stream's delay)
+SKY_FALL_M = 20.0   # (a rest counts as a landing only this far below its first line: one still a moment after its make, up
+# in the sky, is not one; runtime/coop_check.c sky_track the same, the lead's review of 557ecb0cc)
 
 
 def sky_falls(d):
-    """{id: {name, t0, p0, t, p, rest}} of a game's sky blocks by their "sk" lines (runtime/coop_check.c sky_track): the
-    first line, and the first line at rest (else the last)"""
+    """{(id, g): {name, t0, p0, t, p, rest}} of a game's sky blocks by their "sk" lines (runtime/coop_check.c sky_track): the
+    first line, and the first line at rest SKY_FALL_M or more below the first (else the last). Keyed by address and the
+    actor's +0x10 ("g"; None in records before it), so a block made again at a freed address is another block"""
     out = {}
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
@@ -5407,11 +5410,13 @@ def sky_falls(d):
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            b = out.get(r['id'])
+            key = (r['id'], r.get('g'))
+            b = out.get(key)
             if b is None or (b['n'] != r['n']):
-                b = out[r['id']] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+                b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
             if not b['rest']:
-                b['t'], b['p'], b['rest'] = r['t'], r['p'], r.get('rest', 0)
+                fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
+                b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
     return out
 
 
@@ -5449,7 +5454,7 @@ def sky_judged(args, fail, game_names=('A', 'B')):
             if bid in used[g]:   # (paired from the other game's side)
                 continue
             if not b['rest']:
-                rows.append(f'  {game_names[g]} {b["n"]} {bid}: still falling at the record\'s end (last {b["p"]} at {b["t"]:.2f}): not judged')
+                rows.append(f'  {game_names[g]} {b["n"]} {bid[0]}: still falling at the record\'s end (last {b["p"]} at {b["t"]:.2f}): not judged')
                 n_unj += 1
                 continue
             best, bd = None, None
@@ -5468,7 +5473,7 @@ def sky_judged(args, fail, game_names=('A', 'B')):
                 continue
             t0, t1 = span[o]
             if t0 is None or not (t0 <= b['t'] <= t1):
-                rows.append(f'  {game_names[g]} {b["n"]} {bid}: landed at {b["t"]:.2f}, outside the other game\'s record: not judged')
+                rows.append(f'  {game_names[g]} {b["n"]} {bid[0]}: landed at {b["t"]:.2f}, outside the other game\'s record: not judged')
                 n_unj += 1
                 continue
             near = sorted(((math.dist(cb['p'], b['p']), cb['t'] - b['t'], cb['n']) for cb in F[o].values()), key=lambda x: x[0])[:1]
