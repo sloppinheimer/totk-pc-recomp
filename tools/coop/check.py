@@ -5575,13 +5575,36 @@ def strike_makes_judged(args, fail, game_names=('A', 'B')):
     two made in one game at one place (STRIKE_PLACE_M, 2 s) are a FAIL: a second blast, such as an object mirror's copy
     beside the strike sync's (build/storm-sync1, B), which the "ls" lines, written at the strike's hook, do not see"""
     M = [strike_makes_of(d) for d in args[:2]]
+    L = [strikes_of(d) for d in args[:2]]
     if not any(M):
-        print('lightning strike blasts: none made near a Link in the census')
+        print('lightning strike blasts: none made near a Link in the census' + (' (but the strikes\' own lines name some: not judged)' if any(L) else ''))
         return
-    for g in (0, 1):   # (two blasts at one place in one game)
+    # (judged only where each game's census saw a blast for every strike its own lines name: a game whose "mk" lines fall
+    # short (a blast taken from the pool unseen, the census's actor list full) would fail a good run or pass an unjudged
+    # one, so the blasts are then not judged at all; the lead's review of dea171818)
+    short = [game_names[g] for g in (0, 1) if sum(1 for m in M[g] if m['by'] != 'mirror') < len(L[g])]
+    if short:
+        print(f'lightning strike blasts (the census\'s makes): NOT JUDGED: game {", ".join(short)} has fewer LightningStrike makes than strikes '
+              f'({", ".join(f"{len(M[g])} makes, {len(L[g])} strikes in {game_names[g]}" for g in (0, 1))})')
+        return
+
+    def nearest(lines, p, t, dt_max):
+        c = [s for s in lines if math.dist(s['p'], p) <= STRIKE_PLACE_M and abs(s['t'] - t) <= dt_max]
+        return min(c, key=lambda s: (math.dist(s['p'], p), abs(s['t'] - t))) if c else None
+
+    def cause(g, m):   # ('other' for an arrow's or a node's strike, 'storm' for the storm's, 'none' for a blast no strike made)
+        s = nearest(L[g], m['p'], m['t'], 0.5)
+        if s is None:
+            return 'none'   # (no strike line: not made by the strike, as the mirror's copy)
+        if not s['own']:   # (a strike shown here: its cause is in its own game's line)
+            s = nearest([x for x in L[1 - g] if x['own']], s['p'], s['t'], STRIKE_TIME_S)
+            if s is None:
+                return 'storm'
+        return 'storm' if s['st'] else 'other'
+    for g in (0, 1):   # (two blasts at one place in one game, unless one is the game's own arrow's or node's strike)
         ms = sorted(M[g], key=lambda m: m['t'])
         for a, b in zip(ms, ms[1:]):
-            if math.dist(a['p'], b['p']) <= STRIKE_PLACE_M and b['t'] - a['t'] <= 2.0:
+            if math.dist(a['p'], b['p']) <= STRIKE_PLACE_M and b['t'] - a['t'] <= 2.0 and 'other' not in (cause(g, a), cause(g, b)):
                 fail.append(f'lightning strike: game {game_names[g]} made two blasts at {[round(x, 1) for x in a["p"]]} within {b["t"] - a["t"]:.2f} s'
                             + (f' (one by the {b["by"] or a["by"]})' if (a['by'] or b['by']) else ''))
     used1, n_pair = set(), 0   # (one to one, nearest first, from game A's side; what is left in either game had no pair)

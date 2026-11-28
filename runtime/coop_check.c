@@ -880,8 +880,10 @@ int coop_census_on(void) {
 // for one of this game's own (its storm's, an arrow's, a node's) and 0 for another game's shown here, and "st" 1 when it
 // came from the storm's two callers. check.py strikes_judged pairs the two games' strikes by place and time, so a storm
 // strike is in both games once and no game shows one of its own beside the roller's (docs/coop/world-spawners.md "Storm
-// lightning strikes twice"). The strike's pooled LightningStrike actor is taken from a pool, not made, so the "mk" lines
-// do not see it. Any thread.
+// lightning strikes twice"). The strike's LightningStrike actor, which main+0x21c43b4 takes from the thunder manager's
+// pool, gets its "mk" line too: in build/storm-sync2 and storm-ctl1 each game had one LightningStrike "mk" per "ls" line
+// (6 and 6, 13 and 13), and storm-sync1's one more in game B was the object mirror's copy; check.py judges the blasts
+// from those "mk" lines only where their count reaches the "ls" lines' (strike_makes_judged). Any thread.
 void coop_census_strike(const float p[3], int own, int storm) {
     if (!coop_census_on() || !p || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return;
     char ln[160];
