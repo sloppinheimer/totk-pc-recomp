@@ -862,7 +862,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_N 4096
 #define CENSUS_M 150.f
 #define CENSUS_SKY_M 260.f
-#define CENSUS_STAR_M 1000.f   // (a shooting star and its Star Fragment: the star is made hundreds of metres off, build/star-sync2 277 m)
+#define CENSUS_STAR_M 1500.f   // (a shooting star and its Star Fragment: made hundreds of metres off, build/star-sync2 277 m, and landed about 950 m off, star-sync3)
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
@@ -921,6 +921,20 @@ static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a 
 #define SKY_FALL_M 20.0f
 static struct { uint64_t actor; uint32_t gen; float last[3], y0; uint8_t rest; char name[40]; } sky_t[SKY_N];   // (y0: its height at its first line)
 static uint32_t sky_full;
+// Test hook TOTK_COOP_TEST_STAR_GO=1 (tools/coop/sky_test.ps1 -Kind star, game B only): this game's Link is sent to
+// where a shooting star ended (it rested or went, after its fall), through its own TOTK_COOP_TRAVEL_FILE, once: a player
+// walks to the fragment the same way (docs/coop/sky-drops.md).
+static void star_go(const float p[3]) {
+    static int went;
+    const char *go = cfg_get("TOTK_COOP_TEST_STAR_GO"), *tf = cfg_get("TOTK_COOP_TRAVEL_FILE");
+    if (went || !go || *go != '1' || !tf || !*tf) return;
+    FILE *f = fopen(tf, "w");
+    if (!f) return;
+    fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0] + 3.0f, p[1] + 3.0f, p[2]);
+    fclose(f);
+    went = 1;
+    rt_log("coop: star: test: this Link sent to where the star ended, %.1f %.1f %.1f", p[0], p[1], p[2]);
+}
 static void sky_track(uint32_t fr) {
     static uint32_t at;
     if (fr - at < SKY_EVERY) return;
@@ -952,6 +966,7 @@ static void sky_track(uint32_t fr) {
             // fallen, is its landing, written as a rest with "gone")
             if (!sky_t[i].rest && !strcmp(sky_t[i].name, "FldObj_ShootingStar") && isfinite(sky_t[i].last[1]) && isfinite(sky_t[i].y0) &&
                 sky_t[i].last[1] <= sky_t[i].y0 - SKY_FALL_M) {
+                star_go(sky_t[i].last);
                 int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
                 put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
                 o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":1,\"gone\":1}\n", (unsigned long long)a,
@@ -970,6 +985,7 @@ static void sky_track(uint32_t fr) {
         put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, g, p[0], p[1], p[2], !moved, (int)st);
         if (o < (int)sizeof ln) fq_put(ln, o);
+        if (!moved && !sky_t[i].rest && fell && !strcmp(sky_t[i].name, "FldObj_ShootingStar")) star_go(p);
         sky_t[i].rest = (uint8_t)!moved;
         memcpy(sky_t[i].last, p, 12);
     }

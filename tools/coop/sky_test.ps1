@@ -27,6 +27,11 @@ try {
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-443.0,132.5,609.2;$common"
     if ($Kind -eq 'star') { $envA += ';TOTK_COOP_TEST_TIME=8,82800' }   # (the host's night, 23:00; the guest follows its clock)
     $envB = "TOTK_COOP_TEST_TRAVEL=12,-440.5,132.5,609.2;$common"
+    if ($Kind -eq 'star') {   # (B's Link is put where the star ended, as a player walks to its fragment: TOTK_COOP_TEST_STAR_GO)
+        $tf = Join-Path (Get-Location) 'build\star-travel-b.txt'
+        Remove-Item $tf -ErrorAction SilentlyContinue
+        $envB += ";TOTK_COOP_TEST_STAR_GO=1;TOTK_COOP_TRAVEL_FILE=$tf"
+    }
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     "pair exit: $LASTEXITCODE"
     New-Item -ItemType Directory -Force $Records | Out-Null

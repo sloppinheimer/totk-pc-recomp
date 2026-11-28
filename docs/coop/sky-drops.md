@@ -255,3 +255,26 @@ for the star and Item_Ore_J, the fragment sent within 800 m): not judged, stoppe
   star landing over 800 m from both Links is not sent (B never sees where it ends).
 - Open, for the lead: the test cannot place the Links where the star lands (its direction is not read); the mirror's and
   the census's reaches would have to cover about 1000 to 1500 m for this, or the test follow the star.
+**A Star Fragment far from both Links (read, 2026-11-28; a known gap).** The object mirror keeps a noted drop only while
+the owner game's actor lives: a loot entry beyond its send reach is skipped, not dropped, and sent once another Link
+comes within reach (coop_players.c report_props). The one roll's item note lives while its own game's Link is within
+300 m, at most 4 min (coop_enemy_loot.c AUTO_KEEP_M). one-roll.md: an item unloads under the other player when its
+owner's Link walks away. Item_Ore_J has no life condition of its own, so how far the owner's game keeps it is not
+readable. So a fragment the owner's game lets go of is not there for the other player who comes to it later. The fix
+(after the merge, the lead's go): a session-kept fragment record (name, place, owner, id), ENM_STARFRAG (128, reserved),
+made in the other game when its Link comes within item reach, gone in both on pick-up.
+
+Since build/star-sync3: a star's copy is kept, and the star sent, within 1500 m (coop_players.c STAR_SEND_M, the far
+rule too); the census notes it within 1500 m, and a game's own star is given to the census when the mirror takes it
+(coop_enemy_loot_made), its create having no pool record. Test hook TOTK_COOP_TEST_STAR_GO=1 (game B in sky_test.ps1
+-Kind star): its Link is sent to where its star copy ended, through its TOTK_COOP_TRAVEL_FILE.
+**The star's third sync run (build/star-sync4, 2026-11-28): void by the test's own put, stopped there.**
+- Shown: A's own roll made FldObj_ShootingStar at -543.9 634.0 688.4; B showed its copy, held its own (3 holds), and the
+  star landed in both games at -1217.2 147.1 386.4, 0.00 m and -0.01 s apart (check.py: "landed in both at one place and
+  time"). The 1500 m reach kept B's copy to the end.
+- The void: B's Link was put 3 m above the landing (TOTK_COOP_TEST_STAR_GO), fell, and run_pair's place guard stopped
+  the pair (exit 12). The put also took B about 800 m from A's Link, so B's hold rightly let go, and B's forced try made
+  a second star of its own there, which A showed as a copy. Both are the test's: force in A only, and put B 0.5 m up.
+- Not shown: the Star Fragment. Neither game's census had an Item_Ore_J, here or in star-sync3, though this landing
+  (about 805 m from A's Link) was inside the census's 1500 m. Whether the star's end makes the fragment under that name,
+  or the census misses it as it missed A's star (a make with no pool record), is not read.

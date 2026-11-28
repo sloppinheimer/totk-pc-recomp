@@ -362,6 +362,12 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
 // The object mirror made a (taken) object its own under number id: the note is done.
 void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     atomic_store(&made_ring[atomic_fetch_add(&made_n, 1) % MADE_N], a);
+    {   // (a shooting star this game made: the census's created hook never saw it, its create having no handle and so,
+        // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
+        char sn[24];
+        void coop_census_created(uint64_t actor);   // coop_check.c
+        if (!strcmp(coop_actor_name(a, sn, sizeof sn), "FldObj_ShootingStar")) coop_census_created(a);
+    }
     plock();
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
         if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) != a || !let_go[i].taken) continue;
