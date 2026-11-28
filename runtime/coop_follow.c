@@ -14,7 +14,9 @@
 // last two states (on one PC both games' frame stamps are the one performance counter, coop_sess_frame_ns).
 // Nothing runs while the follower is in a menu or a load, while the pad moves only the game in focus (input.c,
 // pad_focus_gate: the player moves one game on purpose), while either Link is in an event or rides, or while the
-// leader's state is old or in another map. The leader only records and hides its follower's stand-in.
+// leader's state is old or in another map; no put is made while either Link is in a hit reaction (coop_follow_pack), and
+// a camera far off the leader's is turned there in one step (SNAP_DEG). The leader only records and hides its
+// follower's stand-in.
 // Each game hides the other's stand-in while it stands within HIDE_M of its own Link: the two Links are one place.
 // With TOTK_COOP_DEBUG=1 each game writes logs/follow.jsonl ten times a second (its Link, its camera as the
 // PlayerCamera actor has it, the counts), which tools/coop/follow_check.py pairs between the two games.
@@ -40,6 +42,13 @@
 #define CAM_RATE_DEG_S 180.0f   // and at most this fast: a wrong sign or a bad state then turns it slowly, never spins it
                                 // (the first run, turned 20 degrees a frame the wrong way, spun it 1200 degrees a second)
 #define STATE_MAX_NS 500000000ull   // a leader's state older than this is not followed
+#define SNAP_DEG 45.0f      // a camera this far off the leader's is turned there in one step (coop_follow_orbit_yaw)
+#define REACT_SETTLE_NS 300000000ull   // puts wait this long after a hit reaction's bit clears (its last frames, a stand-up)
+#define REACT_FAR_M 1.0f    // a gap this large when a hit reaction ends is closed by a long put
+// NetState flags in follow mode (coop_follow_pack): bit 19 this Link in a hit reaction, bits 20..23 this game's camera
+// mode (input.h INPUT_CAM_*; 1 the free camera)
+#define FL_REACT (1u << 19)
+#define FL_CAM_SHIFT 20
 #define PI_F 3.14159265f
 
 enum { ROLE_UNSET = -1, ROLE_OFF, ROLE_LEAD, ROLE_FOLLOW };
@@ -85,7 +94,29 @@ static uint64_t cam_pend_ns;  // when (plat_now_ns), 0 none
 static _Atomic uint32_t n_cam_fix;
 static float cam_fixed_sum;   // under cam_lk: degrees turned (absolute), since the last report
 static double cam_turned;     // under cam_lk: degrees turned (absolute) in all, for the record
+// Under cam_lk: the next step may turn the whole error at once (set by the tick: SNAP_DEG or more off on two ticks in a
+// row), and the last such snap's moment and size, which the tick checks took (cam_snap_check)
+static int cam_snap;
+static uint64_t snap_ns;
+static float snap_deg;
+static uint32_t n_snaps;
+static int cam_big;   // (the tick's thread only) ticks in a row the camera was SNAP_DEG or more off; 0 after a wait
+// (the tick's thread only) a hit reaction: puts wait until then (plat_now_ns, 0 none); its start; a gap after it to be
+// closed by a long put; the log lines said
+static uint64_t react_until, react_from;
+static int after_react, n_react;
 
+// The camera's yaw error is put right by CAM_GAIN of it each step, at most CAM_RATE_DEG_S. An error of SNAP_DEG or more
+// is turned in one step instead, and never swept. Such errors come from the game turning one camera by itself, not from
+// the stick, which both games get alike. In the tester's camp fight (build/sessions/20261128-025952) game 1's camera
+// turned 58 degrees in 0.2 s while game 2's went 105 degrees the other way with its pitch set to 0, ending 175 degrees
+// apart; later game 2's camera stood 100 to 178 degrees off for 2 s with this hook not called (not the free camera).
+// Each was swept back at the rate cap, a second across the view: the whip. That ZL did it (game 1 locking on to a
+// Bokoblin, game 2 with no target setting its camera behind its Link, then locking on to another) is inferred: the
+// session records no buttons; in the scripted hit test (build/follow-hit-old2) game 2's camera went its own way in the
+// three of the script's ZL holds that fell after the camp noticed the Link, and at no hit outside them. A turn in one
+// step is a cut, as the game's own camera reset is. The cap stays for errors below SNAP_DEG. While a snap is not allowed
+// (the error not yet seen twice, or one that did not take: the tick's check) an error of SNAP_DEG or more is not turned.
 float coop_follow_orbit_yaw(void) {
     if (role != ROLE_FOLLOW) return 0;
     float d = 0;
@@ -101,8 +132,13 @@ float coop_follow_orbit_yaw(void) {
     float cap = (float)(CAM_RATE_DEG_S * dt);
     if (cam_pend_ns && now - cam_pend_ns < 150000000ull) {
         d = -cam_pend * CAM_GAIN;   // (the free camera's yaw grows as it turns right: measured, follow-dry1)
-        if (d > cap) d = cap;
-        if (d < -cap) d = -cap;
+        if (fabsf(cam_pend) >= SNAP_DEG) {
+            if (cam_snap) d = -cam_pend, cam_snap = 0, snap_ns = now, snap_deg = fabsf(cam_pend), n_snaps++;
+            else d = 0;
+        } else {
+            if (d > cap) d = cap;
+            if (d < -cap) d = -cap;
+        }
         cam_pend += d;
         cam_fixed_sum += fabsf(d), cam_turned += fabsf(d);
     }
@@ -132,6 +168,45 @@ int coop_follow_hides(int net_id, uint64_t standin) {
     return dx * dx + dy * dy + dz * dz < HIDE_M * HIDE_M;
 }
 
+// ---- this Link's hit reaction and this game's camera mode, sent to the other game (coop_players.c, before the state
+// is published). A hit reaction: Player component ([comps+0x3a8]) word +0xad8 bit 0x20. The Player's reaction selector
+// (SelectorPlayerSchedulerReaction, AI/Player.scheduler.module.ainb node 14) keeps the reaction it picked while the bit
+// is set and picks None once it is clear (its slots 40 and 41, main+0x278562c / 0x27856e0: research
+// enemy/gaps/R75-gloom-held-link.md, section 1), and the bit is set by twelve node enters (main+0x23fdd58, the eaten
+// node's, 0x23fe2c8, 0x23fe7d8, 0x23feca0, 0x23fefd4, 0x23ff400, 0x23ffdb4, 0x2400064, 0x24003cc, 0x240097c, 0x2400b88,
+// 0x2401344: the only stores of +0xad8 that set 0x20 in the lifted code; the selector has twelve reactions besides None,
+// small, medium and huge hits, a guard, a guard break, a hard landing among them) [read; that each enter is one
+// reaction's is inferred from the count and from the eaten node's]. Sent in follow mode only.
+int input_camera_context(void);   // (input.h: the camera mode the hooks saw last, mouse_direct.c)
+// The bit alone missed throws: in build/follow-hit-new1 game B's Link, hit twice with the bit clear, flew 12 m at up to
+// 25 m/s. So a life lost counts too, for a second after it (the record's react: 1 the selector's bit, 8 a life lost),
+// when it is 4 or more (a heart; a Bokoblin's club took 5 to 61, while burning and arrows took 1 or 2 a second without a
+// throw, and in build/follow-hit-new2 a burn's losses kept the puts off 8 s). The Link's ragdoll state and its
+// animation player's ragdoll flag (facts/enemies.md sections 8 and 5.5, read for enemies) were tried and never set at
+// the Link in that run's throws, so they are not used.
+int coop_life_of(uint64_t a);   // (coop_world.c: -1 with no life component)
+static int link_reacts(uint64_t me) {
+    uint64_t k = me ? coop_rd_ptr(me + 0x228) : 0, pc = k ? coop_rd_ptr(k + 0x3a8) : 0;
+    uint32_t w = 0;
+    int m = 0;
+    if (pc && coop_rd(pc + 0xad8, &w, 4) && (w & 0x20)) m |= 1;
+    // (the life: read once a frame, by the pack; the record takes the mask the pack left)
+    static int life_was = -1;
+    static uint64_t lost_ns;
+    int l = coop_life_of(me);
+    uint64_t now = plat_now_ns();
+    if (l >= 0 && life_was >= 0 && l <= life_was - 4) lost_ns = now;
+    if (l >= 0) life_was = l;
+    if (lost_ns && now - lost_ns < 1000000000ull) m |= 8;
+    return m;
+}
+static int my_react;   // (the players tick's thread) link_reacts at this frame's pack, for the record
+void coop_follow_pack(uint64_t me, NetState *st) {
+    if (follow_role() == ROLE_OFF) return;
+    if ((my_react = link_reacts(me))) st->flags |= FL_REACT;
+    st->flags |= (uint32_t)(input_camera_context() & 15) << FL_CAM_SHIFT;
+}
+
 // ---- the record (TOTK_COOP_DEBUG=1): logs/follow.jsonl
 uint32_t coop_life_veto_follow_count(void);   // (coop_life.c: contacts of this Link with a stand-in refused, follow mode)
 static uint32_t n_puts, n_far;
@@ -147,6 +222,7 @@ static void record(uint64_t me, int on) {
     float p[3], r[9], cp[3] = {0}, cr[9] = {0};
     plat_mutex_lock(&cam_lk);
     double turned = cam_turned;
+    uint32_t snaps = n_snaps;
     plat_mutex_unlock(&cam_lk);
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
     uint64_t cam = coop_resident_named("PlayerCamera", NULL);
@@ -156,9 +232,11 @@ static void record(uint64_t me, int on) {
     float cy = cam_ok ? yaw_of(fwd) : -1000, fy = yaw_of(face);
     float pitch = cam_ok ? asinf(fwd[1] < -1 ? -1 : fwd[1] > 1 ? 1 : fwd[1]) * 180.0f / PI_F : 0;
     fprintf(f, "{\"t\":%llu,\"w\":%lld,\"role\":\"%s\",\"on\":%d,\"pos\":[%.3f,%.3f,%.3f],\"face\":%.2f,\"cam\":%.2f,"
-               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f,\"veto\":%u}\n",
+               "\"pitch\":%.2f,\"campos\":[%.3f,%.3f,%.3f],\"puts\":%u,\"far\":%u,\"camfix\":%u,\"camturn\":%.2f,\"veto\":%u,"
+               "\"react\":%d,\"ctx\":%d,\"snaps\":%u}\n",
             (unsigned long long)now, (long long)frame_step_world_us(), role == ROLE_LEAD ? "lead" : role == ROLE_FOLLOW ? "follow" : "off", on,
-            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned, coop_life_veto_follow_count());
+            p[0], p[1], p[2], fy, cy, pitch, cp[0], cp[1], cp[2], n_puts, n_far, atomic_load(&n_cam_fix), turned, coop_life_veto_follow_count(),
+            my_react, input_camera_context(), snaps);
     fflush(f);
 }
 
@@ -307,7 +385,26 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             if (level > worst) worst = level;
             // The leader's fall speed (its last two states): a far put waits until the leader has landed
             float lead_vy = moving ? (float)((last.pos[1] - prev.pos[1]) / span) : 0;
-            int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M;
+            // A hit reaction (either Link's: coop_follow_pack): no put while it runs and REACT_SETTLE_NS after. In the
+            // tester's camp fight (build/sessions/20261128-025952) the small puts copied a Link the hit threw about
+            // onto the other every tick, 63 in 5 s, and long puts of 9.3 and 6.2 m followed: the snap. A put waiting
+            // for its check is dropped and a long put's hold paused, as at a gate. Once it ends, a gap of REACT_FAR_M
+            // or more (one Link thrown, the other not hit) is closed by a long put, held until this Link stands there.
+            if ((L.flags | st->flags) & FL_REACT) {
+                if (!react_until) {
+                    react_from = now;
+                    if (n_react++ < 200) rt_log("coop: follow: %s in a hit reaction: no puts until it ends (%.2f m apart, world %.2f s)",
+                                                (st->flags & FL_REACT) ? ((L.flags & FL_REACT) ? "both Links" : "this Link") : "the leader's Link", level, frame_step_world_us() / 1e6);
+                }
+                react_until = now + REACT_SETTLE_NS;
+            } else if (react_until && now >= react_until) {
+                react_until = 0, after_react = 1;
+                if (n_react <= 200) rt_log("coop: follow: the hit reaction ended after %.2f s: this Link %.2f m off (%.1f up)%s", (now - react_from) / 1e9 - REACT_SETTLE_NS / 1e9,
+                                           level, dy, level > REACT_FAR_M || fabsf(dy) > CORR_UP_M ? ": a long put" : "");
+            }
+            int in_react = react_until != 0;
+            if (after_react && level <= REACT_FAR_M && fabsf(dy) <= CORR_UP_M) after_react = 0;
+            int far = level > FAR_M || fabsf(dy) > 4 * CORR_UP_M || (after_react && !in_react);
             // This Link's own speed (level, and up or down), from its places on the last two ticks (fresh), none (0) on
             // a tick without such a sample: while a put has not shown yet, and on the tick it showed on (its jump is no
             // speed of this Link's). A small put is made only on a tick with one, so it takes this Link's speed then.
@@ -335,6 +432,10 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             // into it every 20 ms against its own input. A put made while this Link moved up or down faster than
             // LAND_VY is not judged: a Link in the air drifts off a put by its fall, not by a body (its own speed only:
             // a leader on a long fall, a climb or a lift leaves a blocked follower's puts judged).
+            if (in_react) {
+                small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
+                if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
+            }
             if (small.pending) {
                 float el = (float)((now - small.put_ns) / 1e9), cx = small.v[0] * el, cz = small.v[1] * el;
                 float ex = st->pos[0] - small.to[0] - cx, ez = st->pos[2] - small.to[2] - cz, ey = st->pos[1] - small.to[1];
@@ -362,7 +463,8 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     }
                 }
             }
-            if (far_hold.on) {
+            if (in_react) {
+            } else if (far_hold.on) {
                 int before = far_hold.puts;
                 far_keep(c, me, st, L.rot, want, lead_vy, now);
                 if (far_hold.puts != before) quiet_ns = now + PUT_SHOW_NS;
@@ -371,7 +473,9 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                     far_put(c, me, L.rot, want, now);
                     quiet_ns = now + PUT_SHOW_NS;
                     n_far++, r_far++;
-                    rt_log("coop: follow: %.1f m from the leader's Link (%.1f up): moved onto it, held until it stands (world %.2f s)", level, dy, frame_step_world_us() / 1e6);
+                    rt_log("coop: follow: %.1f m from the leader's Link (%.1f up): moved onto it, held until it stands (world %.2f s)%s", level, dy, frame_step_world_us() / 1e6,
+                           after_react ? " (after a hit reaction)" : "");
+                    after_react = 0;
                 } else {
                     put_link(c, me, L.rot, want, 0);
                     n_puts++, r_puts++, hold_until = now + 20000000ull;
@@ -390,9 +494,28 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 }
                 float err = wrap_deg(lyaw - my);
                 if (fabsf(err) > cam_err_worst) cam_err_worst = fabsf(err);
+                // The snap (coop_follow_orbit_yaw): allowed once the error was SNAP_DEG or more on two ticks in a row
+                // (one bad read never turns the view). One that did not take (60 ms on, still over half of what it
+                // turned: the game still moving that camera itself, as in its reset's blend) is tried again 0.25 s on;
+                // after four in a row that did not take (a wrong sign would double the error each time) not for 5 s.
+                // Meanwhile the error is not turned at all (coop_follow_orbit_yaw), never swept.
+                static int n_snap_said, snap_misses;
+                static uint64_t no_snap_until;
+                cam_big = fabsf(err) >= SNAP_DEG ? cam_big + 1 : 0;
+                float took_deg = 0;
+                int judged = 0;
                 plat_mutex_lock(&cam_lk);
+                if (snap_ns && now - snap_ns >= 60000000ull) {
+                    judged = fabsf(err) > 0.5f * snap_deg ? -1 : 1, took_deg = snap_deg, snap_ns = 0;
+                    if (judged > 0) snap_misses = 0;
+                    else no_snap_until = now + (++snap_misses >= 4 ? (snap_misses = 0, 5000000000ull) : 250000000ull);
+                }
+                cam_snap = cam_big >= 2 && now >= no_snap_until && !snap_ns;
                 cam_pend = err, cam_pend_ns = now;
                 plat_mutex_unlock(&cam_lk);
+                if (judged && n_snap_said++ < 100)
+                    rt_log("coop: follow: the camera, %.0f degrees off the leader's, turned there in one step: %s (now %.1f off; this camera's mode %u, the leader's %u)",
+                           took_deg, judged > 0 ? "it stays" : "it did not stay, tried again later", err, (st->flags >> FL_CAM_SHIFT) & 15, (L.flags >> FL_CAM_SHIFT) & 15);
             } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
         } else {
             say(why);
@@ -401,8 +524,9 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
             if (far_hold.on && !far_hold.gated_ns) far_hold.gated_ns = now;
             plat_mutex_lock(&cam_lk);
-            cam_pend_ns = 0;
+            cam_pend_ns = 0, cam_snap = 0, cam_big = 0;
             plat_mutex_unlock(&cam_lk);
+            react_until = 0, after_react = 0;   // (a death, a load or a menu: the reaction is over by its end)
         }
         if (now - report_ns > 5000000000ull) {   // (every 5 s while anything happened)
             if (report_ns && (r_puts || r_far || worst > 0))

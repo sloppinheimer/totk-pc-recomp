@@ -1,6 +1,7 @@
 """Follow mode's check (docs/coop/follow-mode.md): how close game B's Link and camera kept to game A's.
 
     python tools/coop/follow_check.py <game A's folder or logs folder> <game B's> [--level=0.5] [--yaw=5] [--from=10 --to=22]
+    python tools/coop/follow_check.py <A> <B> --hit   (the hit test, follow_hit.txt: see hit_check)
 
 Each game writes logs/follow.jsonl with TOTK_COOP_DEBUG=1 (runtime/coop_follow.c, record): ten times a second its own
 Link's place and facing and its camera's yaw as the PlayerCamera actor has it, stamped with the PC's performance
@@ -79,6 +80,146 @@ def at(samples, t):
             'face': a['face'] + wrap(b['face'] - a['face']) * f, 'w': a['w'], 'veto': a.get('veto', 0)}
 
 
+def life_losses(arg, samples):
+    """The moments (counter ns) this game's Link lost life, from its totk.log's "coop: <world> s: my life a -> b" lines
+    (coop_players.c, TOTK_COOP_DEBUG=1), its world seconds turned to the counter by its own samples."""
+    p = Path(arg)
+    out = []
+    for f in (p / 'logs' / 'totk.log', p / 'totk.log'):
+        if f.is_file():
+            ws = [s['w'] for s in samples]
+            for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
+                m = re.search(r'coop: ([0-9.]+) s: my life (-?\d+) -> (-?\d+)', line)
+                if m and int(m.group(3)) < int(m.group(2)) and int(m.group(2)) >= 0:
+                    w = float(m.group(1)) * 1e6
+                    k = next((i for i, x in enumerate(ws) if x >= w), None)
+                    if k is not None:
+                        out.append(samples[k]['t'])
+            break
+    return out
+
+
+def hit_check(A, B, args):
+    """--hit (tools/coop/follow_test.ps1 -Hit, follow_hit.txt): the camp fights both Links. Judged, one rule for any
+    game's records:
+    - while either Link is in a hit reaction, game B's Link is put nowhere (no small put copying a Link the hit throws
+      about, no long put), counted from B's first sample inside the reaction to its last;
+    - (reported) within 2.5 s after it B stands within 0.5 m of A again;
+    - no whip: B's camera 45 degrees or more off A's on two samples in a row (0.1 s apart) while the follow turned it
+      between them by its capped turn (camturn rose by 0.5 to 30 degrees; a snap turns 45 or more): a large error swept back at the follow's rate cap, as in the tester's camp fight
+      (build/sessions/20261128-025952, B world 28.0 to 28.7 and 37.05 to 37.36 s). Samples that far off with camturn
+      flat (B's camera in a mode the follow does not turn: its own lock-on, aiming) are counted apart, not judged.
+    - (reported) throws the signs missed: either Link moving over 9 m/s level between two samples outside every reaction.
+    The reactions are the records' react (the signs of runtime/coop_follow.c link_reacts, a mask) where they have it.
+    An older game's records have none; there each life lost opens a 0.5 s window (a reaction lasts longer). Exit 0
+    pass, 1 fail, 2 no hit."""
+    losses = sorted(life_losses(args[0], A) + life_losses(args[1], B))
+    win = []
+    have_bit = any('react' in s for s in A + B)
+    if have_bit:
+        for g in (A, B):
+            start = None
+            for s in g:
+                if s.get('react') and start is None:
+                    start = s['t']
+                elif not s.get('react') and start is not None:
+                    win.append((start, s['t']))
+                    start = None
+            if start is not None:
+                win.append((start, g[-1]['t']))
+        how = 'the reaction bit'
+    else:
+        win = [(t, t + 500_000_000) for t in losses]
+        how = 'life lost (0.5 s after each; these records have no reaction bit)'
+    win.sort()
+    merged = []
+    for w in win:
+        if merged and w[0] <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], w[1]))
+        else:
+            merged.append(w)
+    on = next((s['t'] for s in B if s.get('on')), None)
+    merged = [w for w in merged if on is not None and w[1] > on]
+    if not merged:
+        print('follow_check: --hit: neither Link was hit while game B followed: nothing to judge')
+        return 2
+    t_first = B[0]['t']
+    bad_puts = bad_close = 0
+    print(f'follow_check: --hit: {len(merged)} hit reactions ({how}), the longest {max(w[1] - w[0] for w in merged) / 1e9:.2f} s')
+    near = lambda t, w: w[0] - 150_000_000 <= t <= w[1] + 150_000_000
+    if have_bit:   # (for the record: which lives lost the game's own signs, not the life itself, covered)
+        lost = [t for t in losses if t > on]
+        own = []
+        for g in (A, B):
+            start = None
+            for s in g:
+                r = s.get('react', 0) if isinstance(s.get('react'), int) else 0
+                if r & 1 and start is None:
+                    start = s['t']
+                elif not r & 1 and start is not None:
+                    own.append((start, s['t']))
+                    start = None
+        cov = sum(1 for t in lost if any(near(t, w) for w in own))
+        print(f'  lives lost within the reaction bit (not the life sign): {cov} of {len(lost)}')
+    # Throws the signs missed (reported, not judged: a long put the game takes back right after a reaction jumps B back
+    # as fast, build/follow-hit-new2): a Link moving over 9 m/s level between two samples outside every window (no
+    # input of follow_hit.txt runs that fast; B's samples across one of its own puts not counted)
+    uncovered = []
+    for name, g in (('A', A), ('B', B)):
+        for s0, s1 in zip(g, g[1:]):
+            dt = (s1['t'] - s0['t']) / 1e9
+            if s1['t'] < on or not 0.05 < dt < 0.3 or (name == 'B' and (s1['puts'] != s0['puts'] or s1['far'] != s0['far'])):
+                continue
+            if math.hypot(s1['pos'][0] - s0['pos'][0], s1['pos'][2] - s0['pos'][2]) / dt > 9 and not any(near(s1['t'], w) for w in merged):
+                uncovered.append((name, s1['t']))
+    if uncovered:
+        print(f'  Links thrown (over 9 m/s) outside every reaction: ' + ', '.join(f'{n} at {(t - t_first) / 1e9:.2f} s' for n, t in uncovered[:12]))
+    for t0, t1 in merged:
+        inside = [s for s in B if t0 <= s['t'] <= t1]
+        puts = (inside[-1]['puts'] - inside[0]['puts'] + inside[-1]['far'] - inside[0]['far']) if inside else 0
+        after = []
+        for s in B:
+            if t1 <= s['t'] <= t1 + 2_500_000_000:
+                a = at(A, s['t'])
+                if a:
+                    after.append(math.hypot(s['pos'][0] - a['pos'][0], s['pos'][2] - a['pos'][2]))
+        closed = bool(after) and min(after) <= 0.5
+        bad_puts += puts > 0
+        bad_close += not closed
+        gap = ('closed to %.2f m' % min(after)) if closed else (('still %.2f m' % min(after)) if after else 'not measured')
+        signs = 0
+        for s in A + B:
+            if t0 <= s['t'] <= t1 and isinstance(s.get('react'), int):
+                signs |= s['react']
+        sign = f" (signs {signs}: 1 the reaction bit, 8 a life of 4 or more lost)" if have_bit else ''
+        print(f"  at {(t0 - t_first) / 1e9:6.2f} s for {(t1 - t0) / 1e9:.2f} s: {puts} puts of B's Link in it; after it the gap {gap} within 2.5 s{sign}")
+    rows = []
+    for s in B:
+        a = at(A, s['t'])
+        if s['t'] < on or not a or a['cam'] is None or s['cam'] <= -999:
+            continue
+        rows.append((s, abs(wrap(s['cam'] - a['cam']))))
+    whips, held = [], 0
+    for (s0, e0), (s1, e1) in zip(rows, rows[1:]):
+        if e0 >= 45 and e1 >= 45 and s1['t'] - s0['t'] < 300_000_000:
+            turned = s1.get('camturn', 0) - s0.get('camturn', 0)
+            if 0.5 < turned < 30:   # (the capped turn: at most 18 degrees in 0.1 s; a snap turns 45 or more at once)
+                whips.append((s1, max(e0, e1)))
+            else:
+                held += 1
+    worst = max(whips, key=lambda w: w[1]) if whips else None
+    snaps = B[-1].get('snaps')
+    print(f"  whips (B's camera 45 degrees or more off A's on two samples, the follow turning it between): {len(whips)}"
+          + (f', the worst {worst[1]:.0f} degrees at {(worst[0]["t"] - t_first) / 1e9:.2f} s' if worst else '')
+          + f"; sample pairs that far off with the follow not turning B's camera (its own mode; not judged): {held}"
+          + (f'; snaps {snaps}' if snaps is not None else ''))
+    ok = not bad_puts and not whips   # (the gap after a reaction and the throws: reported)
+    print(f"follow_check: --hit {'PASS' if ok else 'FAIL'} (no put of B's Link in a hit reaction: {len(merged) - bad_puts} of "
+          f"{len(merged)}; whips {len(whips)}; not judged: the gap closed within 2.5 s after {len(merged) - bad_close} of {len(merged)}, "
+          f"throws outside a reaction {len(uncovered)})")
+    return 0 if ok else 1
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     opts = {a.split('=')[0]: float(a.split('=')[1]) for a in sys.argv[1:] if a.startswith('--') and '=' in a}
@@ -89,6 +230,8 @@ def main():
     if not A or not B:
         print('follow_check: a game wrote no samples')
         return 2
+    if '--hit' in sys.argv[1:]:
+        return hit_check(A, B, args)
     roles = (A[0].get('role'), B[0].get('role'))
     if roles == ('off', 'off'):
         print('follow_check: the control, no follow in either game')

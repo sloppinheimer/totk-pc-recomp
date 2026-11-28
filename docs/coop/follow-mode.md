@@ -44,7 +44,30 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   turns the free camera by half of it a frame (at most 180 degrees a second, so a wrong sign or a bad state turns it slowly and cannot spin it). The yaw here grows as the camera turns left; the
   free camera's own yaw grows as it turns right, so the hook turns it by minus the error (measured: the first run,
   turned by plus the error, spun the camera 20 degrees a frame). Only the free camera is turned: aiming, the scope, abilities and
-  scripted cameras are left to the game, and the error is taken up when the free camera is back.
+  scripted cameras are left to the game, and the error is taken up when the free camera is back. An error of 45 degrees
+  or more on two ticks in a row is turned in one step instead (a cut, as the game's own camera reset is), and never
+  swept: until then, and for 0.25 s after one that did not take (60 ms on still over half of it; 5 s after four in a
+  row), such an error is not turned.
+- Hits (the tester's camp fight, build/sessions/20261128-025952, on main 718a2080f). Game 1's camera turned 58 degrees
+  in 0.2 s while game 2's went 105 the other way with its pitch set to 0, 175 degrees apart; later game 2's camera
+  stood 100 to 178 degrees off for 2 s with the free camera's hook not called. Each was swept back at the 180 degrees
+  a second cap: the whip. That ZL did it (game 1 locking on to a Bokoblin, game 2 with no target setting its camera
+  behind its Link, then locking on to another) is inferred: the session records no buttons; in the scripted hit test
+  game 2's camera went its own way in the script's ZL holds and at no hit outside them. And while game 1's Link was
+  thrown about, the small puts copied it onto game 2's every tick (63 in 5 s, long puts of 9.3 and 6.2 m): the snap.
+  Now each game sends, in follow mode, whether its Link is in a hit reaction (Player component +0xad8 bit 0x20, which
+  the Player's reaction selector keeps its pick by; twelve node enters in the lifted code set it, as many as the
+  selector has reactions besides None, so one per reaction is inferred, and the hit test checks that every life lost
+  falls within one; NetState flags bit 19) and its camera's mode (bits 20 to 23, `input_camera_context`). The bit
+  missed throws (follow-hit-new1: game B's Link, hit with it clear, flew 12 m), so a life of 4 or more lost counts for
+  a second after it too (burning and arrows take 1 or 2 without a throw); the Link's ragdoll state and its animation's
+  ragdoll flag, read for enemies, never set at the Link's throws and are not used. While either Link reacts and 0.3 s
+  after, nothing is put; a gap of 1 m or more then is closed by a long put.
+- Open: game 2's own lock-on on another target still points its camera there while it lasts (the two games' lock-on
+  targets are not shared; 19 sample pairs in follow-hit-new2). A ZL press with nothing to lock on turns game 2's
+  camera behind its Link over about 0.4 s, and a snap made in that turn does not stay: it is tried again 0.25 s on. The
+  long put after a reaction is often taken back by the game at once (follow-hit-new2: game B's Link put onto A's
+  jumped back to its own place, put again each second, standing there 0.5 to 3.5 s after); why is not read.
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
   the leader's state is old or in another map.
@@ -87,6 +110,18 @@ counter, the first whole 2 s at least 0.5 s after both games are in the world, a
 once. Each game logs the moment; the check voids a run whose two differ. Before follow-push6 B's script ran 0.7 to 5 s
 behind A's. Game B's script turns its camera about 90 degrees and walks 1.5 s on its own before
 the common walk, so a run without the follow cannot pass by the two games simply doing the same.
+
+The hit test: `follow_test.ps1 -Hit` (both games on `tools\coop\follow_hit.txt` in step: the camp save, a run into the
+Bokoblin camp, standing there while it fights, ZL held 2 s of every 5 with a swing) and `follow_check.py --hit`: no put
+of B's Link while either Link is in a hit reaction (the records' `react`; in an older game's records, 0.5 s after each
+life lost), and no whip: B's camera 45 degrees or more off A's on two samples in a row while the follow turned it
+between them by its capped turn (samples that far off with B's camera in a mode of its own are counted apart). It
+reports, not judges, the gap after each reaction and throws outside every reaction (a Link over 9 m/s). On the
+tester's records it fails (puts in 38 of 48 hits, 10 whips), and on 1948b89ac in follow-hit-old2 (puts in 10 of 11
+hits, 2 whips; game B's camera off in a mode of its own for 30 sample pairs, in the ZL holds). With the fix, follow-hit-new3 passes: no put in
+any of 7 reactions, no whip, 4 snaps (all stayed), 18 sample pairs off in B's own camera mode; the long put after the
+reaction at 26.6 s was taken back four times and stood 4.5 s after it. The walk with the snap, follow-push8: PASS, level
+within 0.13 m, yaw within 1.13 degrees, one snap (131 degrees, at the opening, before the walk).
 
 ## Results (2026-11-26, 60 fps in both games in every run; the walk at world 20 to 32 s before follow-on4)
 
