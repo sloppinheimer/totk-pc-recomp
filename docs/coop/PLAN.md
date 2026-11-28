@@ -197,8 +197,10 @@ Owned by a builder unless marked.
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
 - World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; the fix is
-  on claude/net-sim-6c0199 ([sky-drops.md](sky-drops.md) there). A read-only survey of every spawner that makes things
-  on its own around a Link (Star Fragments first) is under way (survey-builder, docs/coop/world-spawners.md).
+  on claude/net-sim-6c0199 ([sky-drops.md](sky-drops.md) there). Every other spawner that makes things on its own is
+  listed in [world-spawners.md](world-spawners.md) (read only); not covered, most visible first: shooting stars, birds,
+  fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds. Open: storm lightning may be
+  doubled (each game's thunder rolls, and coop_elem.c tells every strike).
 
 ## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
 
