@@ -910,7 +910,7 @@ static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a 
     for (; *s && *o < n - 2; s++) if ((unsigned char)*s >= 0x20 && *s != '"' && *s != '\\') b[(*o)++] = *s;
     *o += snprintf(b + *o, (size_t)(n - *o), "\"");
 }
-// A sky drop's fall (docs/coop/sky-drops.md): each noted Obj_SkyFallenBox* gets an "sk" line every SKY_EVERY frames while
+// A sky drop's fall (docs/coop/sky-drops.md): each noted Obj_SkyFallenBox* and FldObj_ShootingStar gets an "sk" line every SKY_EVERY frames while
 // it moves (0.05 m or more since its last line), and one when it comes to rest, with its place and its +0x10 ("g"), so
 // check.py can pair the two games' blocks by where and when each landed. A rest counts only once the block has fallen
 // SKY_FALL_M below its first line: one still for a moment after its make, up in the sky, is not a landing (the lead's
@@ -926,7 +926,7 @@ static void sky_track(uint32_t fr) {
     at = fr;
     for (int k = 0; k < CENSUS_TRACK; k++) {   // (new blocks among the noted actors)
         uint64_t a = cen_track[k].actor;
-        if (a <= 1 || strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16)) continue;
+        if (a <= 1 || (strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16) && strcmp(cen_track[k].name, "FldObj_ShootingStar"))) continue;
         int have = 0, free = -1;
         for (int i = 0; i < SKY_N; i++) {
             if (sky_t[i].actor == a && sky_t[i].gen == cen_track[k].gen) have = 1;
@@ -1007,7 +1007,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         // (a sky drop's block, coop_enemy_fx.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
         // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
-        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16);
+        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16) || !strcmp(nm, "FldObj_ShootingStar");
         if (near_link(p, lp, nl) > (sky ? CENSUS_SKY_M : CENSUS_M)) continue;
         { int coop_sage_is_copy(uint64_t actor); if (coop_sage_is_copy(a)) continue; }   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and

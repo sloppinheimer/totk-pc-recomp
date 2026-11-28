@@ -163,3 +163,64 @@ their timer from world second 30, 18 s after the travel.
   falls from y 733) and sky-ctl1 still fails. build/sky-sync5 (sync on, camp save): A dropped Obj_SkyFallenBox_A_01, B
   showed its copy, landed 0.00 m and +0.01 s apart; B, held (30 hold lines), made no block of its own. PASS. Not run:
   the states 1 and 2 send-back (no drop was in those states at a hold's start), and the 36000-update guard.
+
+## Shooting stars (2026-11-28, net-builder)
+
+**What makes a star** (read: Ghidra and the lifted code of 1.4.3, the romfs):
+- The world's star object ([world]+0x230) runs its roll, main+0x62a574: one draw of the game's random (main+0xc8b920)
+  against a window of the day's time (main+0x21c28ac, the time from main+0x21c0b20 on the global main+0x3a21740). The
+  window's bounds and the draw's threshold are not read.
+- On a hit it calls the place chooser main+0x21c29c8(star object): a game-state test (bit 1 of a byte at +0x463d of a
+  global), the Link's place inside the map's bounds (x and z within 4000), a random place around the Link from two more
+  draws (the figures 1000, 500 and 3200 m are in it; the exact spread is not read), then the create
+  main+0x21c2754(star object, place).
+- The create asks requestCreateActor for the world parameters' `ShootingStarActor` (the field +0xb8, filled by the
+  parameter parser main+0x745584: FldObj_ShootingStar) at that place, with no handle; its call returns to main+0x21c2850.
+- The star's own AI (FldObj_ShootingStar.root.ainb) runs `ExecuteShootingStar` (main+0x2454f04): it flies the star along
+  its velocity, casts to the ground, refuses ground within 700 m of a fixed point (x 312), and on landing keeps the place
+  in game data (main+0x21c2cf0, hashes 0x337ce96 and 0x6ac2686b; main+0xc193ac makes a pending star again from there
+  after a load), sets the star object's state, and asks its death.
+- Its death drops Item_Ore_J, the Star Fragment (DropParam FldObj_ShootingStar, drop table FldObj_ShootingStar_Normal,
+  100 %, IsNeedExplodedDrop).
+- `IsDisableShootingStar` is an area climate parameter (read by main+0x21a91c8 beside TemperatureType, FogType and
+  WindPower), not a game-data flag as world-spawners.md says: an area switches the stars off.
+- The `Set_ShootingStar*` map logic modules are another thing: sky-island prefabs (area, DestinationAnchor,
+  Item_CatchInAir) with their own once-a-day flags (ShootingStar_TodayArised, ShootingStar_LastArisedNo). Not covered.
+
+So each game rolled its own star around its own Link.
+
+**What changes** (coop_enemy_fx.c, "The shooting stars"; `TOTK_COOP_STAR_SYNC`, on by default):
+1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
+   (`COOP_CTR_HB_STAR`) stands within 600 m (xz) and its game runs (fresh heartbeat, not loading or paused). That is the
+   chooser's own "no star this time". The guard: after 3 held rolls with no other game's star come by the mirror, the
+   game rolls its own again until one comes.
+2. The announce: at the create (x30 main+0x21c2850) the star is noted by name and place (coop_enemy_loot_note_drop), and
+   the object mirror sends it within 800 m (coop_players.c SKY_SEND_M); the other game makes and drives its copy.
+3. The fragment: the owner's star's death drop goes through main+0x1c78060, where every drop is noted and sent
+   (coop_enemy_loot.c). A copy star's death drop is refused there, so the other game has the owner's fragment only.
+   That picking it up in one game removes it in both is expected from the object mirror's destroy notice for a made
+   object (entity-sync.md: every other game deletes the copy of a made object); not read for this item, not run.
+4. The census notes FldObj_ShootingStar within 260 m and tracks its fall ("sk" lines); check.py's sky judge pairs the
+   landings.
+
+Test hook `TOTK_COOP_TEST_STAR=<s>`: from world second s, the roll's entry hands the star object to the place chooser
+(the game's own place, tests and create; the roll's draw and window skipped), every 3 s until a star is made, at most
+20 tries. `tools/coop/sky_test.ps1 -Kind star` runs it on the camp save at the camp spot, with the host's clock set to
+23:00 (`TOTK_COOP_TEST_TIME=8,82800`).
+
+**Not covered:** the roll's window and rate (not read); a pending star made again from game data after a load (each
+game's own landing place); the copy star's own game-data write in the other game; the sky-island catch-in-air stars;
+three or more players (as the sky blocks).
+**The star's first run (build/star-sync1, 2026-11-28 13:08): void.** run_pair's guard found two games of another worktree
+running in the slot ("GUARD: clash ... no pair started", exit 15). Nothing of the stars is shown yet.
+
+**The lead's review of eb324a502, read (no runs):**
+- The state-2 cancel cannot leave a create in flight: the update that reaches the create (0xd5934c) goes on to the pick
+  and state 0 in the same update, and the request is tracked by its slot's handle cell, not by the state. So a manager in
+  state 2 at the hook's entry has made no request for that drop. Forcing +0x1c to +0x20 takes the path the game's own
+  exhaustion of its 10 tries takes (0xd590c0 to the pick); the +0x24, +0x28, +0x30 that the state-1 step clears
+  (0xd59024) are cleared there again before state 2 reads them.
+- A copy noted low in its fall: in sky-sync4 and sky-sync5 every copy was first logged 604 to 606 m above its landing (the
+  mirror sends a block from its make, within 800 m), so the 20 m rule had room. check.py now lets the other game's block
+  match on its first rest even without a 20 m fall of its own (a copy made late, as a Link came within reach); the block
+  judged still needs its fall. Re-judged: sky-sync4 and sky-sync5 still pass, sky-ctl1 still fails.

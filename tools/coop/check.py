@@ -5414,6 +5414,8 @@ def sky_falls(d):
             b = out.get(key)
             if b is None or (b['n'] != r['n']):
                 b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+            if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
+                b['rt'], b['rp'] = r['t'], r['p']
             if not b['rest']:
                 fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
                 b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
@@ -5459,17 +5461,22 @@ def sky_judged(args, fail, game_names=('A', 'B')):
                 continue
             best, bd = None, None
             for cid, cb in F[o].items():
-                if cid in used[o] or cb['n'] != b['n'] or not cb['rest']:
+                # (the counterpart may match on its first rest even without a 20 m fall of its own: a copy the mirror
+                # made late in its owner's fall, a Link come within reach then, is first logged low; the lead's review of
+                # eb324a502. The block judged here has fallen its 20 m.)
+                cp, ct = (cb['p'], cb['t']) if cb['rest'] else (cb.get('rp'), cb.get('rt'))
+                if cid in used[o] or cb['n'] != b['n'] or cp is None:
                     continue
-                dp = math.dist(cb['p'], b['p'])
-                dt = abs(cb['t'] - b['t'])
+                dp = math.dist(cp, b['p'])
+                dt = abs(ct - b['t'])
                 if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
                     best, bd = cid, dp
             if best is not None:
                 used[o].add(best), used[g].add(bid)
                 n_pair += 1
                 cb = F[o][best]
-                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cb["p"]]} in {game_names[o]} at {cb["t"]:.2f} ({bd:.2f} m, {cb["t"] - b["t"]:+.2f} s)')
+                cp, ct = (cb['p'], cb['t']) if cb['rest'] else (cb['rp'], cb['rt'])
+                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cp]} in {game_names[o]} at {ct:.2f} ({bd:.2f} m, {ct - b["t"]:+.2f} s)')
                 continue
             t0, t1 = span[o]
             if t0 is None or not (t0 <= b['t'] <= t1):

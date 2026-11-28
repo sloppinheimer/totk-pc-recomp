@@ -459,6 +459,23 @@ int en_loot_hook(Cpu *c, uint64_t off) {
     case 0x1c78060: {   // a drop's items are made (only ever for an enemy that is no copy)
         static __thread int deep;
         if (deep) return 0;
+        {   // A shooting star the object mirror made here as another game's copy dies at its landing as its owner's does,
+            // and its death drops a Star Fragment (its drop table, 100 %): not made here, so this game has the owner's
+            // fragment only, sent as its drop (coop_enemy_fx.c "The shooting stars"). TOTK_COOP_STAR_SYNC=0: made.
+            int coop_star_on(void), coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
+            uint64_t d = c->x[1];
+            char dn[40];
+            int own = 0;
+            uint32_t oid = 0;
+            if (d > 0x10000 && coop_star_on() && !strcmp(coop_actor_name(d, dn, sizeof dn), "FldObj_ShootingStar") &&
+                coop_obj_ident(d, &own, &oid) && own != coop_net_id()) {
+                static _Atomic uint32_t n_star_copy_drop;
+                uint32_t k = atomic_fetch_add(&n_star_copy_drop, 1);
+                if (k < 20) rt_log("coop: star: the copy %llx of player %d's star dies here: its drop is not made (%u so far)", (unsigned long long)d, own, k + 1);
+                c->x[0] = 0;   // (nothing made; its answer is not read by the death: an assumption, not read)
+                return 1;
+            }
+        }
         uint64_t was = tl_dropper;
         deep = 1, tl_in_drop = 1, tl_dropper = c->x[1] > 0x10000 ? c->x[1] : 0, c->pc = MOD_MAIN_BASE + off;   // (x1: the dropper)
         rt_dispatch(c);

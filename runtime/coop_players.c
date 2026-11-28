@@ -2447,6 +2447,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 if (s->mir[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", (int)(s - slots), s->mir[k].id, s->mir[k].name);
                 { void coop_census_maker(uint64_t actor, int tag); coop_census_maker(s->mir[k].actor, 1); }   // (the census: the mirror's copy, coop_check.c)
                 if (s->mir[k].actor && !strncmp(s->mir[k].name, "Obj_SkyFallenBox", 16)) { void coop_sky_copy_came(void); coop_sky_copy_came(); }   // (coop_enemy_fx.c: the hold's guard)
+                if (s->mir[k].actor && !strcmp(s->mir[k].name, "FldObj_ShootingStar")) { void coop_star_copy_came(void); coop_star_copy_came(); }   // (the same, for the stars)
                 if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
@@ -2817,7 +2818,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 // "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
 // build\net-stop). said_why: the reason it was not sent, said once.
 #define LOOT_SEND_M 100.0f
-// A sky drop's block (coop_enemy_fx.c "The sky drops"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
+// A sky drop's block (coop_enemy_fx.c "The sky drops"), and a shooting star ("The shooting stars"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
 // SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
 // mid-fall near the ground.
 #define SKY_SEND_M 800.0f
@@ -3930,7 +3931,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0, props[e].gone_tick = prop_tick; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
-            float reach = props[e].loot ? (strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? LOOT_SEND_M : SKY_SEND_M) : 20.0f;
+            float reach = props[e].loot ? (strncmp(props[e].name, "Obj_SkyFallenBox", 16) && strcmp(props[e].name, "FldObj_ShootingStar") ? LOOT_SEND_M : SKY_SEND_M) : 20.0f;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > reach * reach;
             if (far && !props[e].made) props[e].touched = 0;
             if (far && props[e].loot && !(props[e].said_why & 1)) {
