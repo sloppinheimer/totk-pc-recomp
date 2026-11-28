@@ -2,10 +2,13 @@
 # the camp save (slot 1: 30 m before a Bokoblin camp in Hyrule Field, as camp_melee.txt), then from 6 s a 9 s run into
 # the camp, and standing there while it fights this Link: ZL (lock-on, or with nothing to lock on the camera set behind
 # Link) held 2 s of every 5 from 16 s, with one swing in each. The same script in both games, as one gamepad would give.
+# First, ZL held from 2 to 5 s at the save's place, before the camp notices: a raised shield with no hit (does the
+# reaction bit stay clear?).
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
+@2000 ZL 3000
 @6000 LSTICK 0 32767 9000
 @16000 ZL 2000
 @16800 Y 150
