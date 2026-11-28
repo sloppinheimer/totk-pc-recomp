@@ -59,7 +59,7 @@
 #   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
 #    -LedgerName (else $env:COOP_RUN_BY, else 'run_pair') and -RunId (else the shots folder, else the tag and time).
 #    A run that ends well is not logged here: its builder logs it judged or void after judging.
-#   - 15, clash: at the start, any other totk.exe running (another pair, the tester's game), unless the lead's
+#   - 15, clash: at the start, any other totk.exe still running after 30 s (another pair, the tester's game), unless the lead's
 #     build\gpu-two-pairs.flag exists: no pair is started, logged void (clash).
 #   - 18, slot: at the start, no GPU slot held (build\gpu-slot.ps1), or none held by the runner's own name
 #     (-LedgerName or $env:COOP_RUN_BY) when it gives one: no pair is started, logged void (slot).
@@ -90,6 +90,9 @@ Start-Sleep 2
 # 1's folders while it held slot 2's lock (the lead, 2026-11-23). Exit 15, logged void (clash); the runner that claimed
 # the slot releases it on its way out. -NoGuards skips it.
 if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.flag')) {
+    # (a pair that has just ended and released the slot is still closing its games: up to 30 s for them to go first. The
+    # survey's storm-sync1 released at 13:08:2x on 2026-11-28 and its two games were still there at 13:08:30, a void)
+    $w0 = Get-Date; while (@(Get-Process totk -ErrorAction SilentlyContinue).Count -and ((Get-Date) - $w0).TotalSeconds -lt 30) { Start-Sleep -Seconds 1 }
     $others = @(Get-Process totk -ErrorAction SilentlyContinue)
     if ($others.Count) {
         $note = "$($others.Count) totk.exe already running: $(($others | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"

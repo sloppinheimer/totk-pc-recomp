@@ -5448,6 +5448,8 @@ def sky_falls(d):
             b = out.get(key)
             if b is None or (b['n'] != r['n']):
                 b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+            if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
+                b['rt'], b['rp'] = r['t'], r['p']
             if not b['rest']:
                 fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
                 b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
@@ -5493,17 +5495,22 @@ def sky_judged(args, fail, game_names=('A', 'B')):
                 continue
             best, bd = None, None
             for cid, cb in F[o].items():
-                if cid in used[o] or cb['n'] != b['n'] or not cb['rest']:
+                # (the counterpart may match on its first rest even without a 20 m fall of its own: a copy the mirror
+                # made late in its owner's fall, a Link come within reach then, is first logged low; the lead's review of
+                # eb324a502. The block judged here has fallen its 20 m.)
+                cp, ct = (cb['p'], cb['t']) if cb['rest'] else (cb.get('rp'), cb.get('rt'))
+                if cid in used[o] or cb['n'] != b['n'] or cp is None:
                     continue
-                dp = math.dist(cb['p'], b['p'])
-                dt = abs(cb['t'] - b['t'])
+                dp = math.dist(cp, b['p'])
+                dt = abs(ct - b['t'])
                 if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
                     best, bd = cid, dp
             if best is not None:
                 used[o].add(best), used[g].add(bid)
                 n_pair += 1
                 cb = F[o][best]
-                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cb["p"]]} in {game_names[o]} at {cb["t"]:.2f} ({bd:.2f} m, {cb["t"] - b["t"]:+.2f} s)')
+                cp, ct = (cb['p'], cb['t']) if cb['rest'] else (cb['rp'], cb['rt'])
+                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cp]} in {game_names[o]} at {ct:.2f} ({bd:.2f} m, {ct - b["t"]:+.2f} s)')
                 continue
             t0, t1 = span[o]
             if t0 is None or not (t0 <= b['t'] <= t1):
@@ -5516,6 +5523,38 @@ def sky_judged(args, fail, game_names=('A', 'B')):
     print(f'sky drops: {len(F[0])} block(s) in {game_names[0]}, {len(F[1])} in {game_names[1]}; {n_pair} landed in both at one place and time, {n_unj} not judged')
     for r in rows:
         print(r)
+    # A shooting star's Star Fragment (Item_Ore_J, its death drop): one in each game, at one place (docs/coop/sky-drops.md
+    # 'Shooting stars'). Each game's census makes of it (within 1000 m of a Link) are paired by place within SKY_PLACE_M;
+    # one unpaired is a FAIL, and two in one game at one place (a copy's own drop besides its owner's) too.
+    if any(b['n'] == 'FldObj_ShootingStar' for Fg in F for b in Fg.values()):
+        frag = [[], []]
+        for g, d in enumerate(args[:2]):
+            path = logf(d, 'check.jsonl')
+            if os.path.exists(path):
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    for line in f:
+                        if line.startswith('{"k":"mk"') and '"Item_Ore_J"' in line:
+                            try:
+                                frag[g].append(json.loads(line))
+                            except json.JSONDecodeError:
+                                pass
+        print(f'star fragments: {len(frag[0])} in {game_names[0]}, {len(frag[1])} in {game_names[1]}')
+        for g in (0, 1):
+            for i, a in enumerate(frag[g]):
+                if any(math.dist(a['p'], b['p']) <= SKY_PLACE_M for b in frag[g][i + 1:]):
+                    fail.append(f'star fragment: two made in game {game_names[g]} at {[round(x, 1) for x in a["p"]]}')
+        used = set()
+        for a in frag[0]:
+            m = [j for j, b in enumerate(frag[1]) if j not in used and math.dist(a['p'], b['p']) <= SKY_PLACE_M]
+            if m:
+                used.add(m[0])
+                b = frag[1][m[0]]
+                print(f'  Item_Ore_J at {[round(x, 1) for x in a["p"]]} in {game_names[0]} at {a["t"]:.2f} and in {game_names[1]} at {b["t"]:.2f} ({math.dist(a["p"], b["p"]):.2f} m)')
+            else:
+                fail.append(f'star fragment: made in game {game_names[0]} at {[round(x, 1) for x in a["p"]]} at {a["t"]:.2f}, none in game {game_names[1]} within {SKY_PLACE_M:.0f} m')
+        for j, b in enumerate(frag[1]):
+            if j not in used:
+                fail.append(f'star fragment: made in game {game_names[1]} at {[round(x, 1) for x in b["p"]]} at {b["t"]:.2f}, none in game {game_names[0]} within {SKY_PLACE_M:.0f} m')
 
 
 STRIKE_PLACE_M = 2.0   # (a lightning strike in the two games: the receiving game makes it at the sent place, xz and y alike)

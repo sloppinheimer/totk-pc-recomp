@@ -2405,7 +2405,13 @@ static void arrow_copies(Cpu *c, Slot *s) {
         }
         // Far from every player (coop_far.c): a live copy is deleted and goes back to wanted; a wanted one is not made
         // until it is nearer (TotK Online's server disposes of an actor 1000 m from every player).
-        if (s->mir[k].state == 3 && !s->mir[k].blowing && copy_alive(s, k) && coop_far_from_players(s->mir[k].pos)) {
+        // (a shooting star's copy is kept to STAR_SEND_M, which is its send reach too (report_props): it flies some 700 m
+        // from where it is made and lands about 950 m from its Links, and its copy was deleted at 1001 m on the way,
+        // build/star-sync3)
+#define STAR_SEND_M 1500.0f
+int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync (off by default): these reaches only while it is on
+        if (s->mir[k].state == 3 && !s->mir[k].blowing && copy_alive(s, k) && coop_far_from_players(s->mir[k].pos) &&
+            (strcmp(s->mir[k].name, "FldObj_ShootingStar") || !coop_star_on() || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", (int)(s - slots), s->mir[k].name,
                    s->mir[k].id, coop_far_nearest(s->mir[k].pos));
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
@@ -2454,6 +2460,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 if (s->mir[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", (int)(s - slots), s->mir[k].id, s->mir[k].name);
                 { void coop_census_maker(uint64_t actor, int tag); coop_census_maker(s->mir[k].actor, 1); }   // (the census: the mirror's copy, coop_check.c)
                 if (s->mir[k].actor && !strncmp(s->mir[k].name, "Obj_SkyFallenBox", 16)) { void coop_sky_copy_came(void); coop_sky_copy_came(); }   // (coop_enemy_fx.c: the hold's guard)
+                if (s->mir[k].actor && !strcmp(s->mir[k].name, "FldObj_ShootingStar")) { void coop_star_copy_came(void); coop_star_copy_came(); }   // (the same, for the stars)
                 if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
@@ -2824,10 +2831,10 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 // "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
 // build\net-stop). said_why: the reason it was not sent, said once.
 #define LOOT_SEND_M 100.0f
-// A sky drop's block (coop_enemy_fx.c "The sky drops"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
+// A sky drop's block (coop_enemy_fx.c "The sky drops"), and a shooting star ("The shooting stars"): made about 150 m from its Link and 600 m up, and seen falling from far, so sent within
 // SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
 // mid-fall near the ground.
-#define SKY_SEND_M 800.0f
+#define SKY_SEND_M 800.0f   // (STAR_SEND_M, a shooting star's alone, is defined above, at the far rule)
 static struct { uint64_t actor; uint32_t key, id; int seen, moved, born, made, touched, near_me, said, loot, said_why, gone_tick; float last[3]; char name[48]; } props[PROPS_N];
 // (gone_tick: the prop_tick report_props let go of the entry's actor at, gone (state 7..11) or another actor in its
 // memory; fuse_tick's test of a made object the Fuse took away)
@@ -3941,7 +3948,12 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0, props[e].gone_tick = prop_tick; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
-            float reach = props[e].loot ? (strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? LOOT_SEND_M : SKY_SEND_M) : 20.0f;
+            // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
+            // (the star's and the fragment's only while the stars' sync is on: off, a fragment is a drop as any, 100 m)
+            int coop_star_on(void);   // coop_enemy_fx.c
+            int starish = coop_star_on() && (!strcmp(props[e].name, "FldObj_ShootingStar") || !strcmp(props[e].name, "Item_Ore_J"));
+            float reach = !props[e].loot ? 20.0f : starish && props[e].name[0] == 'F' ? STAR_SEND_M
+                          : starish || !strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? SKY_SEND_M : LOOT_SEND_M;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > reach * reach;
             if (far && !props[e].made) props[e].touched = 0;
             if (far && props[e].loot && !(props[e].said_why & 1)) {

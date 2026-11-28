@@ -163,3 +163,170 @@ their timer from world second 30, 18 s after the travel.
   falls from y 733) and sky-ctl1 still fails. build/sky-sync5 (sync on, camp save): A dropped Obj_SkyFallenBox_A_01, B
   showed its copy, landed 0.00 m and +0.01 s apart; B, held (30 hold lines), made no block of its own. PASS. Not run:
   the states 1 and 2 send-back (no drop was in those states at a hold's start), and the 36000-update guard.
+
+## Shooting stars (2026-11-28, net-builder)
+
+**What makes a star** (read: Ghidra and the lifted code of 1.4.3, the romfs):
+- The world's star object ([world]+0x230) runs its roll, main+0x62a574: one draw of the game's random (main+0xc8b920)
+  against a window of the day's time (main+0x21c28ac, the time from main+0x21c0b20 on the global main+0x3a21740). The
+  window's bounds and the draw's threshold are not read.
+- On a hit it calls the place chooser main+0x21c29c8(star object): a game-state test (bit 1 of a byte at +0x463d of a
+  global), the Link's place inside the map's bounds (x and z within 4000), a random place around the Link from two more
+  draws (the figures 1000, 500 and 3200 m are in it; the exact spread is not read), then the create
+  main+0x21c2754(star object, place).
+- The create asks requestCreateActor for the world parameters' `ShootingStarActor` (the field +0xb8, filled by the
+  parameter parser main+0x745584: FldObj_ShootingStar) at that place, with no handle; its call returns to main+0x21c2850.
+- The star's own AI (FldObj_ShootingStar.root.ainb) runs `ExecuteShootingStar` (main+0x2454f04): it flies the star along
+  its velocity, casts to the ground, refuses ground within 700 m of a fixed point (x 312), and on landing keeps the place
+  in game data (main+0x21c2cf0, hashes 0x337ce96 and 0x6ac2686b; main+0xc193ac makes a pending star again from there
+  after a load), sets the star object's state, and asks its death.
+- Its death drops Item_Ore_J, the Star Fragment (DropParam FldObj_ShootingStar, drop table FldObj_ShootingStar_Normal,
+  100 %, IsNeedExplodedDrop).
+- `IsDisableShootingStar` is an area climate parameter (read by main+0x21a91c8 beside TemperatureType, FogType and
+  WindPower), not a game-data flag as world-spawners.md says: an area switches the stars off.
+- The `Set_ShootingStar*` map logic modules are another thing: sky-island prefabs (area, DestinationAnchor,
+  Item_CatchInAir) with their own once-a-day flags (ShootingStar_TodayArised, ShootingStar_LastArisedNo). Not covered.
+
+So each game rolled its own star around its own Link.
+
+**What changes** (coop_enemy_fx.c, "The shooting stars"; `TOTK_COOP_STAR_SYNC`, **off by default**, `1` on, until the fragment is shown in both games: held without it, the other game would never get a fragment of its own):
+1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
+   (`COOP_CTR_HB_STAR`) stands within 600 m (xz) and its game runs (fresh heartbeat, not loading or paused). That is the
+   chooser's own "no star this time". The guard: after 3 held rolls with no other game's star come by the mirror, the
+   game rolls its own again until one comes.
+2. The announce: at the create (x30 main+0x21c2850) the star is noted by name and place (coop_enemy_loot_note_drop), and
+   the object mirror sends it within 800 m (coop_players.c SKY_SEND_M); the other game makes and drives its copy.
+3. The fragment: the owner's star's death drop goes through main+0x1c78060, where every drop is noted and sent
+   (coop_enemy_loot.c). A copy star's death drop is refused there, so the other game has the owner's fragment only.
+   That picking it up in one game removes it in both is expected from the object mirror's destroy notice for a made
+   object (entity-sync.md: every other game deletes the copy of a made object); not read for this item, not run.
+4. The census notes FldObj_ShootingStar within 260 m and tracks its fall ("sk" lines); check.py's sky judge pairs the
+   landings.
+
+Test hook `TOTK_COOP_TEST_STAR=<s>`: from world second s, the roll's entry hands the star object to the place chooser
+(the game's own place, tests and create; the roll's draw and window skipped), every 3 s until a star is made, at most
+20 tries. `tools/coop/sky_test.ps1 -Kind star` runs it on the camp save at the camp spot, with the host's clock set to
+23:00 (`TOTK_COOP_TEST_TIME=8,82800`).
+
+**Not covered:** the roll's window and rate (not read); a pending star made again from game data after a load (each
+game's own landing place); the copy star's own game-data write in the other game; the sky-island catch-in-air stars;
+three or more players (as the sky blocks).
+**The star's first run (build/star-sync1, 2026-11-28 13:08): void.** run_pair's guard found two games of another worktree
+running in the slot ("GUARD: clash ... no pair started", exit 15). Nothing of the stars is shown yet.
+
+**The lead's review of eb324a502, read (no runs):**
+- The state-2 cancel cannot leave a create in flight: the update that reaches the create (0xd5934c) goes on to the pick
+  and state 0 in the same update, and the request is tracked by its slot's handle cell, not by the state. So a manager in
+  state 2 at the hook's entry has made no request for that drop. Forcing +0x1c to +0x20 takes the path the game's own
+  exhaustion of its 10 tries takes (0xd590c0 to the pick); the +0x24, +0x28, +0x30 that the state-1 step clears
+  (0xd59024) are cleared there again before state 2 reads them.
+- A copy noted low in its fall: in sky-sync4 and sky-sync5 every copy was first logged 604 to 606 m above its landing (the
+  mirror sends a block from its make, within 800 m), so the 20 m rule had room. check.py now lets the other game's block
+  match on its first rest even without a 20 m fall of its own (a copy made late, as a Link came within reach); the block
+  judged still needs its fall. Re-judged: sky-sync4 and sky-sync5 still pass, sky-ctl1 still fails.
+**The star's sync run (build/star-sync2, 2026-11-28; camp save, 23:00): not judged, stopped there.**
+- A's own roll made FldObj_ShootingStar at -484.7 633.4 882.9 (0 forced tries: its night roll), noted it, and the mirror
+  made B's copy ("a copy of object 1 (FldObj_ShootingStar)"). B made no star of its own: its forced tries were held, and
+  once the guard let them through the chooser itself made nothing.
+- Not judged: the star's landing and the fragment. The star was made 277 m (xz) from the Links, outside the census's
+  260 m reach for sky things, so it got no "sk" lines; no Item_Ore_J was made in either game in the run's 120 s (the
+  star not landed yet, or landed outside the census's reach). The fragment's pick-up was not tested: it lands at a
+  random place, which a scripted Link cannot walk to cheaply.
+- The guard counted the test's forced tries as held rolls and let B roll again 9 s after the copy came: a guard in rolls
+  depends on the roll rate, which is not read.
+- Next (not done): the census reach for the star and its fragment (1000 m or more), a longer run or the record kept until
+  the star lands, the guard counted in time held (as the sky blocks' held updates) and not on forced tries; then the one
+  sync run and the one control.
+
+**The clash of build/star-sync1:** the survey's storm-sync1 released its slot at about 13:08:24, its record copied, and
+its two games were still closing when this run's run_pair started at 13:08:30. Both runs held the slot as the rules say;
+run_pair's clash guard now gives other games up to 30 s to go before it counts a clash.
+**The star's second sync run (build/star-sync3, 2026-11-28; 180 s; the guard in held game time, the census at 1000 m
+for the star and Item_Ore_J, the fragment sent within 800 m): not judged, stopped there.**
+- The flight, read in the node's enter (main+0x2454ad4): a speed of 400 to 500 km/h (111 to 139 m/s) from one draw, a
+  direction from a lookup (main+0x62b650, not read) turned by a random angle. The path's length is not read.
+- A's own roll made the star at -657.9 633.4 823.8; B showed its copy and was held at every roll (9), making none.
+- The star flew about 720 m west and ended near -1389 142 946, about 950 m from the Links ("went off or broke there" in
+  B's log for A's star). B's copy was deleted on the way by the mirror's far rule ("1001 m from every player").
+- A's census never noted its own star: its create has no handle (main+0x21c2754), so the actor likely has no pool
+  record, which the census's created hook needs (inferred). B's copy (the mirror's, with a handle) was noted.
+- No Item_Ore_J was made in either game's census. Whether the star's end makes it, and where, is not shown.
+- So the stars sync as far as the star's make, its copy, and the hold; its landing and fragment are not shown, and a
+  star landing over 800 m from both Links is not sent (B never sees where it ends).
+- Open, for the lead: the test cannot place the Links where the star lands (its direction is not read); the mirror's and
+  the census's reaches would have to cover about 1000 to 1500 m for this, or the test follow the star.
+**A Star Fragment far from both Links (read, 2026-11-28; a known gap).** The object mirror keeps a noted drop only while
+the owner game's actor lives: a loot entry beyond its send reach is skipped, not dropped, and sent once another Link
+comes within reach (coop_players.c report_props). The one roll's item note lives while its own game's Link is within
+300 m, at most 4 min (coop_enemy_loot.c AUTO_KEEP_M). one-roll.md: an item unloads under the other player when its
+owner's Link walks away. Item_Ore_J has no life condition of its own, so how far the owner's game keeps it is not
+readable. So a fragment the owner's game lets go of is not there for the other player who comes to it later. The fix
+(after the merge, the lead's go): a session-kept fragment record (name, place, owner, id), ENM_STARFRAG (128, reserved),
+made in the other game when its Link comes within item reach, gone in both on pick-up.
+
+Since build/star-sync3: a star's copy is kept, and the star sent, within 1500 m (coop_players.c STAR_SEND_M, the far
+rule too); the census notes it within 1500 m, and a game's own star is given to the census when the mirror takes it
+(coop_enemy_loot_made), its create having no pool record. Test hook TOTK_COOP_TEST_STAR_GO=1 (game B in sky_test.ps1
+-Kind star): its Link is sent to where its star copy ended, through its TOTK_COOP_TRAVEL_FILE.
+**The star's third sync run (build/star-sync4, 2026-11-28): void by the test's own put, stopped there.**
+- Shown: A's own roll made FldObj_ShootingStar at -543.9 634.0 688.4; B showed its copy, held its own (3 holds), and the
+  star landed in both games at -1217.2 147.1 386.4, 0.00 m and -0.01 s apart (check.py: "landed in both at one place and
+  time"). The 1500 m reach kept B's copy to the end.
+- The void: B's Link was put 3 m above the landing (TOTK_COOP_TEST_STAR_GO), fell, and run_pair's place guard stopped
+  the pair (exit 12). The put also took B about 800 m from A's Link, so B's hold rightly let go, and B's forced try made
+  a second star of its own there, which A showed as a copy. Both are the test's: force in A only, and put B 0.5 m up.
+- Not shown: the Star Fragment. Neither game's census had an Item_Ore_J, here or in star-sync3, though this landing
+  (about 805 m from A's Link) was inside the census's 1500 m. Whether the star's end makes the fragment under that name,
+  or the census misses it as it missed A's star (a make with no pool record), is not read.
+**Where the fragment comes from (2026-11-28).** In build/star-sync3 and -sync4 game A's star went away at its landing
+("went off or broke here") with no death drop through main+0x1c78060 and no Item_Ore_J anywhere [read: the logs]. The
+star node's enter (main+0x2454ad4) compares the star's place with the landing place kept in game data and, within 1 m,
+marks itself done at once, with no flight [read]. main+0xc193ac makes a FldObj_ShootingStar from that kept place through
+the create the hook announces (main+0x21c2754) [read]. So the fragment on the ground is most likely a second
+FldObj_ShootingStar made at the landing, its Item_Ore_J drop the pick-up [inferred]. main+0xc193ac is reached only from
+main+0xc192f8, which has no direct reference (a table's) [read, the lead]: it clears +0x390, bit 1 of +0x88, sets
++0x26c to two NaNs, resets the sub-objects at +0x388 (main+0xc19374), +0x228 (main+0xc1936c) and +0x230 (main+0xc193ac),
+then sets bit 4 at [main+0x3a6c360]+0x2c0 [read, the lead]. That it runs at a stage or area load, the landing's area
+loading, is [inferred]. The test therefore sends both Links to the landing (TOTK_COOP_TEST_STAR_GO in A too).
+**The star's fourth sync run (build/star-sync5, 13:36): void (fps).** run_pair's fps guard ended it: game B at 1.1 fps
+over 10 s, its longest frame 915 ms, 162 s into the run (the ledger). No star was made before it, and A's log holds none
+of the star test's lines (not even the hook's first): not read further. The fragment's second make stays not shown.
+**The star's fifth sync run (build/star-sync6, 14:20, the fixed test): the fragment shown; void by run_pair's place
+guard.**
+- The star: A's forced try made FldObj_ShootingStar at -691.9 634.0 34.5; it landed in both games at -1146.5 147.1
+  -546.5, 0.00 m and +0.01 s apart; B held its own roll.
+- The fragment: with A's Link sent to the landing, A's star's death drop asked for Item_Ore_J ("FldObj_ShootingStar's
+  drop asks for Item_Ore_J (noted drop 19)"), A made it ("I made Item_Ore_J (number 00000012)"), and B showed the
+  mirror's copy ("a copy of object 18 (Item_Ore_J)"), its census at -1146.50 147.12 -546.55, the landing place. So the
+  fragment is the star's death drop after all, not a second star (the reading above was wrong); in star-sync3 and -sync4
+  A's Link stood 800 to 950 m off and the drop never ran (that the drop needs its area loaded is inferred).
+- check.py's one "star fragment" FAIL ("made in B, none in A") is A's census missing its own fragment, as it missed its
+  own star: the census is now given the fragment at the mirror's take too (coop_enemy_loot_made). Not run since.
+- The void: A's Link slid 5.2 m from its put (0.5 m above a slope) within 3 s, run_pair's place guard (exit 12).
+**What acts with the stars' sync off (TOTK_COOP_STAR_SYNC unset or not 1, the default; 2026-11-28, for the merge).**
+- Inert: the hold (coop_star_choose_hook returns at once), the announce (coop_star_create notes nothing, one log line a
+  star), a copy's death drop refused (coop_enemy_loot.c), COOP_CTR_HB_STAR, the mirror's 1500 m reach and far-delete for
+  FldObj_ShootingStar and its 800 m reach for Item_Ore_J (coop_players.c: all gated on coop_star_on(); off, a fragment is
+  a drop as any other, sent within 100 m as before).
+- Acting, record only: the census's 1500 m for FldObj_ShootingStar and Item_Ore_J and their "sk" fall lines, the census
+  given a game's own star and fragment at the mirror's take (coop_enemy_loot_made: only noted things, so only drops when
+  off), check.py's star judge; the test hooks TOTK_COOP_TEST_STAR and TOTK_COOP_TEST_STAR_GO when set.
+- It goes on with ENM_STARFRAG (128), the session-kept fragment, the lead's ruling: with the sync on and no such record,
+  a player who goes to the star alone gets no fragment, as the far-later case above.
+**The lead's review of eb324a502..d0b018f00 (no runs).**
+- The roll's and the chooser's hooks (main+0x62a574, main+0x21c29c8) are registered at build time, as every optional hook
+  is (COOP_HOOKED_EN in runtime/coop_hooks.h; FN_ENTER tests the address when the lifted C is compiled). Their cost when
+  off is the dispatch and the hook's first test, a cached flag: the roll hook's test setting read once
+  (star_test_ms), the chooser's coop_star_on(), the same as the other optional hooks.
+- The census is given a game's own star and fragment only while it is on (coop_census_on(), as coop_ent_id.c's hook),
+  and with the far reach only through that take (coop_census_created_far): an ordinary Item_Ore_J lying 150 to 1500 m
+  off is no longer noted, so it cannot stand unpaired in the star judge. Left: any Item_Ore_J this game's mirror takes
+  as its made object (a noted drop of that name) is noted out to 1500 m.
+- "This game's star is held" is said once a hold, its end once with its count, and the guard's opening once.
+- After the early returns: main+0x21c29c8 writes no x0 on its return and its caller (main+0x62a574) reads only its own
+  fields after it; main+0x1c78060 returns nothing (its one return path writes no x0), and of its callers main+0x1c77d0c
+  sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code]. So nothing is set there.
+
+**Known limits:** the world clock going back (a load of an earlier save) leaves the guard's start after "now", so it
+waits until a call that is not held starts it again; a star first seen by the other game between 1000 and 1500 m from
+every player is never made there as a copy (the mirror's far rule keeps a copy to 1500 m but makes none past 1000 m).
