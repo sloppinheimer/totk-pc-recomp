@@ -307,8 +307,14 @@ void coop_enemy_roll_create(Cpu *c) {
 //    (coop_enemy_loot_note_auto, with the slot's handle cell: bound to its actor by its pool record when the game marks
 //    it created), and the object mirror sends it, within SKY_SEND_M of a Link (coop_players.c), as this game's made
 //    object; the other games make it there and drive it to its owner's pose as it falls and lands.
+// The drop itself is a state machine past that expiry [read: the lifted f_7000d58560 and main+0x1fafedc..0x1fb0378]: the
+// expiry picks the name and sets the state mgr+0x18 to 0; state 0 waits mgr+0x34 (a timer in game time) and then sets
+// mgr+0x45c and the state 1; state 1 goes on only with +0x45c and +0x460 set, +0x45f clear (both written from the player
+// by main+0x7216f0, with the place at +0x464) and main+0x1fafe7c false, to state 2; state 2 makes the block once
+// main+0x1fafedc (an area query), main+0x1faff80 (the place), main+0x1fb01d4 (a cast 500 m up), main+0x1fb02dc (the ground
+// there) and main+0x1fb0378 (the bank test: the ground's slope) agree. Else it picks again.
 // TOTK_COOP_SKY_SYNC=0: neither. Test hook TOTK_COOP_TEST_SKYDROP=<s>: from the save's world second s on (the clock
-// TOTK_COOP_TEST_TRAVEL reads), the timer is set to 0, again every 3 s until the manager makes a block (at most 20 tries), so a test need not wait minutes for the fall mode's own timer. A forced try is held like
+// TOTK_COOP_TEST_TRAVEL reads), the timer and the wait of state 0 are set to 0, again every 3 s until the manager makes a block (at most 20 tries), so a test need not wait minutes for the fall mode's own timer. A forced try is held like
 // the game's own expiry, so a test that forces both games shows the hold too.
 #define SKY_SHARE_M 400.0f
 static int sky_on(void) {
@@ -353,6 +359,24 @@ int coop_sky_mgr_hook(Cpu *c) {
         if (sky_test_ms > 0) rt_log("coop: sky: test: the manager's timer is set to 0 from world second %.0f on, until it drops a block", sky_test_ms / 1000.0);
     }
     int64_t wus = frame_step_world_us(), run = wus < 0 ? -1 : wus / 1000;   // (the save's world time, as TOTK_COOP_TEST_TRAVEL's)
+    static int64_t said_st;
+    if (sky_test_ms > 0 && run >= 0 && run - said_st >= 3000) {   // (the test's look at the drop's state machine: docs/coop/sky-drops.md)
+        said_st = run;
+        uint32_t s3[3] = {0};
+        float t34 = 0, at[3] = {0};
+        uint8_t g8[8] = {0};
+        coop_rd(mgr + 0x18, s3, 12), coop_rd(mgr + 0x34, &t34, 4), coop_rd(mgr + 0x45c, g8, 8), coop_rd(mgr + 0x464, at, 12);
+        rt_log("coop: sky: test: state %u, tries %u of %u, timers %.2f %.2f, bytes +0x45c..0x463 %02x %02x %02x %02x %02x %02x %02x %02x, place %.1f %.1f %.1f",
+               s3[0], s3[1], s3[2], t, t34, g8[0], g8[1], g8[2], g8[3], g8[4], g8[5], g8[6], g8[7], at[0], at[1], at[2]);
+    }
+    if (sky_test_ms > 0 && !atomic_load(&sky_test_done) && run >= 0 && run >= sky_test_ms && LD8(mgr + 0x45f)) {
+        // (a test travel leaves +0x45f set, from the player by main+0x7216f0, and state 1 then never goes on: build/sky-drop6;
+        // what the player's bit is, is not read. Cleared at each update until the test's block is made, in the forcing
+        // game only: the drop still takes the game's own state 1, place tests and create)
+        static int said45f;
+        if (!said45f++) rt_log("coop: sky: test: the manager's +0x45f (set from the player) cleared until the test's block is made");
+        ST8(mgr + 0x45f, 0);
+    }
     if (sky_test_ms > 0 && !atomic_load(&sky_test_done) && run >= 0 && run >= sky_test_ms && sky_test_tries < 20 && (uint32_t)run - sky_test_last_ms >= 3000) {
         sky_test_tries++, sky_test_last_ms = (uint32_t)run;
         atomic_fetch_add(&n_sky_forced, 1);
@@ -361,6 +385,7 @@ int coop_sky_mgr_hook(Cpu *c) {
         rt_log("coop: sky: test: try %u: the manager %llx's timer %.2f set to 0 (its bytes +0x45c..0x463: %02x %02x %02x %02x %02x %02x %02x %02x)", sky_test_tries,
                (unsigned long long)mgr, t, g8[0], g8[1], g8[2], g8[3], g8[4], g8[5], g8[6], g8[7]);
         ST32(mgr + 0x40, 0u);
+        ST32(mgr + 0x34, 0u);   // (and the wait of state 0, which counts in game time and stood still after a test's travel: build/sky-drop6)
         t = 0;   // (then held as any expiry is: in a game the hold covers, the try makes nothing, which is what the test asks)
     }
     if (!sky_on()) return 0;

@@ -97,7 +97,12 @@ their timer from world second 30, 18 s after the travel.
     0, +0x461 0, so the update passed its first gate and took the timer path. Not the cause, by these runs: the Link
     standing (sky-drop4 walked A's Link), and clear weather (sky-drop5 rained, weather 3). The game's clock stood
     still in the test save (`tod` constant in audit.jsonl); whether that matters is not read.
-  - Open: read the expiry branch (main+0xd588e0 to the create at 0xd5934c) for the test it fails: the place at
-    mgr+0x464, the player actor's vtable +0x298 call at 0xd58940, the ground test (BankCheck*), the strings
-    `IgnoreSkyFallenBox` and `ForbiddenGeneratingSkyFallenBox`. Then force the drop past that test or meet it, and run
-    the pass and the control.
+  - **Read since** (the lifted f_7000d58560 and main+0x1fafedc..0x1fb0378): the expiry only arms a drop. State 0 waits
+    mgr+0x34 (game time), state 1 needs mgr+0x45f clear (written from the player by main+0x7216f0), and state 2 makes the
+    block once five place tests agree (an area query, the place, a cast 500 m up, the ground there, the bank test).
+    After a test travel the game clock stood (state 0's wait held at 2086 s) and +0x45f was 1, which refuses
+    (build/sky-drop6). At the save's start place, with the wait forced, the machine reached state 2 and every place
+    test round failed (build/sky-drop7). The test hook now forces the wait and clears +0x45f in the forcing game; its
+    run at the tester's place (sky-drop8) was stopped before it ended.
+  - Open: what +0x45f's player bit is and why the clock stands after a test travel; then one run with the fix and one
+    control.

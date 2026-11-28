@@ -1,5 +1,5 @@
 # The sky drops' test (tools/coop/sky_test.ps1): title screen to the first save slot as walk.txt, then from world second 28
-# (after the test's travel at 12 s) walk a slow square around the put place: 5 s on each side, to 108 s. A standing
+# walk a slow square around the put place: 5 s on each side, to 108 s. A standing
 # Link got no block in build/sky-drop3 (a guess: the drop is aimed by the Link's move, JunkBoxMgrParam SpawnDirAngleRange).
 480 A 4
 700 A 4
