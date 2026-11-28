@@ -840,6 +840,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     }
     script_apply(&b, sl, sr);
     { int coop_test_zl(void); if (coop_test_zl()) b |= 1ull << B_ZL; }   // (a behaviour tour's step pictures: ZL held so the camera locks on, coop_enemy_act.c)
+    { int coop_follow_shields(void); if (coop_follow_shields()) b &= ~(1ull << B_ZL); }   // (co-op follow mode: the follower's camera has no lock-on of its own, coop_follow.c)
     wheel_route(&b, sl, sr);
     gameplay_tweaks_apply(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), input_gameplay_active(), &b, &sl[0], &sl[1], &sr[0], &sr[1]);
     rec_apply(b, sl, sr);

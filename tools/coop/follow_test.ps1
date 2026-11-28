@@ -47,5 +47,9 @@ foreach ($g in @(@{n = 'A'; d = $s.ADIR}, @{n = 'B'; d = $s.BDIR})) {
     New-Item -ItemType Directory -Force $to | Out-Null
     foreach ($f in 'totk.log', 'follow.jsonl', 'check.jsonl') { Copy-Item -Force (Join-Path $root "$($g.d)\logs\$f") $to -ErrorAction SilentlyContinue }
 }
+if ($Hit) {   # (judged as a play: did game B's Link and camera stay with game A's through the fight)
+    & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'follow_together.py') (Join-Path $root "build\$Tag")
+    exit $LASTEXITCODE
+}
 $window = @(if ($Travel) { '--from=14', '--to=24' } elseif ($Hit) { '--hit' })
 & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'follow_check.py') (Join-Path $root "build\$Tag\A-logs") (Join-Path $root "build\$Tag\B-logs") @window
