@@ -291,3 +291,15 @@ loading, is [inferred]. The test therefore sends both Links to the landing (TOTK
 **The star's fourth sync run (build/star-sync5, 13:36): void (fps).** run_pair's fps guard ended it: game B at 1.1 fps
 over 10 s, its longest frame 915 ms, 162 s into the run (the ledger). No star was made before it, and A's log holds none
 of the star test's lines (not even the hook's first): not read further. The fragment's second make stays not shown.
+**The star's fifth sync run (build/star-sync6, 14:20, the fixed test): the fragment shown; void by run_pair's place
+guard.**
+- The star: A's forced try made FldObj_ShootingStar at -691.9 634.0 34.5; it landed in both games at -1146.5 147.1
+  -546.5, 0.00 m and +0.01 s apart; B held its own roll.
+- The fragment: with A's Link sent to the landing, A's star's death drop asked for Item_Ore_J ("FldObj_ShootingStar's
+  drop asks for Item_Ore_J (noted drop 19)"), A made it ("I made Item_Ore_J (number 00000012)"), and B showed the
+  mirror's copy ("a copy of object 18 (Item_Ore_J)"), its census at -1146.50 147.12 -546.55, the landing place. So the
+  fragment is the star's death drop after all, not a second star (the reading above was wrong); in star-sync3 and -sync4
+  A's Link stood 800 to 950 m off and the drop never ran (that the drop needs its area loaded is inferred).
+- check.py's one "star fragment" FAIL ("made in B, none in A") is A's census missing its own fragment, as it missed its
+  own star: the census is now given the fragment at the mirror's take too (coop_enemy_loot_made). Not run since.
+- The void: A's Link slid 5.2 m from its put (0.5 m above a slope) within 3 s, run_pair's place guard (exit 12).

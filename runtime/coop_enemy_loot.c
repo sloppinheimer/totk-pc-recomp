@@ -366,7 +366,10 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
         // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
         char sn[24];
         void coop_census_created(uint64_t actor);   // coop_check.c
-        if (!strcmp(coop_actor_name(a, sn, sizeof sn), "FldObj_ShootingStar")) coop_census_created(a);
+        // (and its Star Fragment, Item_Ore_J, which the census of the owner's game also missed: build/star-sync6, where B
+        // noted the mirror's copy at the landing and A, which made it, nothing)
+        coop_actor_name(a, sn, sizeof sn);
+        if (!strcmp(sn, "FldObj_ShootingStar") || !strcmp(sn, "Item_Ore_J")) coop_census_created(a);
     }
     plock();
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
