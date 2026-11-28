@@ -424,6 +424,102 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
     }
     return 0;
 }
+// ---- The storm rolled once (docs/coop/world-spawners.md "Storm lightning strikes twice") -------------------------------
+// Each game's thunderstorm rolls its own strikes at random near its own Link: the thunder manager's state machine
+// main+0x62aac4 picks a point (main+0x21c4c74: the Link's place and its motion over 3 s, +-30 m) and strikes there through
+// main+0x21c3a6c (+-15 m and the ground, or a struck-by-thunder actor near it), or through main+0x21c4074 (a request
+// without a target actor); both call the strike main+0x21c43b4, from main+0x21c3fd8 and main+0x21c40cc [read: research
+// elements/E3-lightning-weather-areas.md 1a, 1c]. Each game sent its own and showed the other's, so two players in one
+// storm saw both rolls (the tester's play of 2026-11-22, build/sessions/20261122-204837: 5 and 4 strikes in 43 s, all 9
+// in both games). Now, as the sky drops are rolled once (coop_enemy_fx.c "The sky drops"):
+// 1. The hold: a strike whose caller is one of the storm's two (the strike's return address main+0x21c3fdc or
+//    main+0x21c40d0; arrows and nodes come by the chemical component's request through main+0x21c4358, which tail-calls
+//    the strike with its own caller's return address, so they stay each game's own) is not made here while a lower-id
+//    player's Link stands within STORM_SHARE_M (xz) and STORM_DY (y) of this game's Link, its game runs, and its heartbeat
+//    says it rolls storms for the others (COOP_CTR_HB_STORM). That game's storm strikes within about 45 m of its Link and
+//    sends them; this one shows them. The hook is the strike's own, already one of the element sync's: a hook on the two
+//    callers would be two more entries in the generated code's hook test (coop_hooks.h), for the same choice.
+// 2. This game's metal: the roller's storm seeks things near the roller's Link only, so while held this game's Link in
+//    metal gear would never be struck. Which branch of main+0x21c3a6c chose the point is not told at the strike's entry:
+//    both its metal branch (the struck-by-thunder actor's place, main+0x297e77c at 0x21c3e14, kept at x29-0x24) and its
+//    ground branch end at the one call 0x21c3fd8, whose place is x29-0x24 [read: 0x21c3e00 to 0x21c3fd8], with no flag
+//    of the branch left in an argument [read: x2 2, x3 0, x4 0 set at 0x21c3fcc..0x21c3fd4]. So a held storm
+//    strike is let through when its place is within STORM_OWN_M of this game's Link: the metal branch's place is an
+//    actor's, and this game's Link's metal is on its Link; a ground strike lands there by chance only (about 1 in 300
+//    within the +-45 m it falls in [inferred]). Another player's metal near this Link is that player's storm's.
+// 3. The echo: a strike of this game's own within STRIKE_ECHO_M (xz) and STRIKE_ECHO_FR frames of one shown here is made
+//    but not sent: in the play above game 2 struck at the very place of game 1's shown strike 1.2 s after it and sent it
+//    back, so both games had two bolts there. What asked for that second strike is not read.
+// 4. The guard: if STORM_STARVE held storm strikes pass with no strike of another game shown here since the hold began
+//    (the roller's announce lost, its storm ended where this one goes on), this game makes and sends its own again until
+//    one comes. Counted in held strikes, which only a storm here makes, not in time.
+// TOTK_COOP_STORM_SYNC=0: neither the hold nor the echo rule.
+#define STORM_SHARE_M 150.0f   // (my margin, not a game value: the roller's strikes fall within about 30 + 15 m of its Link, 3 s ahead)
+#define STORM_DY 150.0f
+#define STORM_OWN_M 2.0f
+#define STRIKE_ECHO_M 3.0f
+#define STRIKE_ECHO_FR 120u    // (2 s at 60 frames)
+#define STORM_STARVE 8u
+static int storm_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STORM_SYNC"); on = !(e && *e == '0'); }
+    return on && elem_on();
+}
+int coop_storm_on(void) { return storm_on(); }   // (its heartbeat's COOP_CTR_HB_STORM: coop_sess.c coop_sess_caps)
+static _Atomic uint32_t n_storm_held, n_storm_own_metal, n_storm_starved, n_strike_echo, storm_held_since;
+static int storm_lower(const float me[3], float *d_out) {   // the lower-id player whose game rolls the storm for this one, 0 none
+    float them[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], my = coop_net_id();
+    if (my <= 0) return 0;
+    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
+    for (int i = 0; i < n; i++) {
+        float dx = them[i][0] - me[0], dz = them[i][2] - me[2];
+        CoopCtrHb hb;
+        uint64_t age = 0;
+        if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < STORM_SHARE_M * STORM_SHARE_M && fabsf(them[i][1] - me[1]) < STORM_DY &&
+            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull &&
+            !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) && (hb.flags & COOP_CTR_HB_STORM)) {
+            *d_out = sqrtf(dx * dx + dz * dz);
+            return ids[i];
+        }
+    }
+    return 0;
+}
+// Whether a strike of this game's own at p is held for the roller (1), with its log; 0 made here as before.
+static int storm_hold(uint64_t lr, const float p[3]) {
+    if (!storm_on() || (lr != MOD_MAIN_BASE + 0x21c3fdc && lr != MOD_MAIN_BASE + 0x21c40d0)) return 0;
+    uint64_t link = atomic_load_explicit(&my_link, memory_order_relaxed);
+    float me[3], d = 0;
+    if (!link || !coop_rd(link + COOP_ACTOR_POS, me, 12)) return 0;
+    int to = storm_lower(me, &d);
+    if (!to) { atomic_store(&storm_held_since, 0); return 0; }
+    float dx = p[0] - me[0], dy = p[1] - me[1], dz = p[2] - me[2];
+    if (dx * dx + dy * dy + dz * dz < STORM_OWN_M * STORM_OWN_M) {   // (on this game's Link: its metal, made and sent as before)
+        uint32_t k = atomic_fetch_add(&n_storm_own_metal, 1);
+        if (k < 20) rt_log("coop: elem: storm: a strike of this game's storm on this Link itself (%.1f m, its metal), made though player %d rolls the storm (%u so far)",
+                           sqrtf(dx * dx + dy * dy + dz * dz), to, k + 1);
+        return 0;
+    }
+    if (atomic_fetch_add(&storm_held_since, 1) >= STORM_STARVE) {
+        uint32_t s = atomic_fetch_add(&n_storm_starved, 1);
+        if (s < 5 || !((s + 1) % 100))
+            rt_log("coop: elem: storm: %u of this game's storm strikes held with no strike of player %d's shown here: this game strikes its own until one comes (%u)", STORM_STARVE, to, s + 1);
+        return 0;
+    }
+    uint32_t h = atomic_fetch_add(&n_storm_held, 1);
+    if (h < 20 || !((h + 1) % 100))
+        rt_log("coop: elem: storm: this game's storm strike at %.1f %.1f %.1f is held: player %d's Link is %.0f m off, within %.0f m, and its game rolls the storm for both (%u held, %u on this Link let through)",
+               p[0], p[1], p[2], to, d, STORM_SHARE_M, h + 1, atomic_load(&n_storm_own_metal));
+    return 1;
+}
+// Whether a strike of this game's own at p is the echo of one shown here (rule 3)
+static int strike_echo(const float p[3]) {
+    uint32_t frame = coop_sess_frame_no(), last = atomic_load_explicit(&strike_shown_frame, memory_order_relaxed);
+    if (!storm_on() || !last || frame - last > STRIKE_ECHO_FR) return 0;
+    for (int i = 0; i < STRIKES; i++)
+        if (strike_shown[i].frame && frame - strike_shown[i].frame <= STRIKE_ECHO_FR && hypotf(p[0] - strike_shown[i].pos[0], p[2] - strike_shown[i].pos[2]) < STRIKE_ECHO_M) return 1;
+    return 0;
+}
 static int shown_only(uint64_t actor) {
     int coop_enemy_shot_mirror(uint64_t proj), coop_standin_item(uint64_t actor);
     // (what a stand-in holds too: burning as its owner's does (links_phase0), its flame would light this world's things
@@ -974,7 +1070,12 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
     }
     if (off == FN_STRIKE) {   // a strike of this game's own (the weather's, an arrow's, a node's): told to the others
         float p[3], d = 0;
-        if (strike_showing || !coop_rd(c->x[1], p, 12)) return 0;
+        uint64_t lr = c->x[30];
+        int storm = lr == MOD_MAIN_BASE + 0x21c3fdc || lr == MOD_MAIN_BASE + 0x21c40d0;
+        if (!coop_rd(c->x[1], p, 12)) return 0;
+        void coop_census_strike(const float p[3], int own, int storm);   // coop_check.c: the census's "ls" line
+        if (strike_showing) { coop_census_strike(p, 0, 0); return 0; }   // (another game's, shown here)
+        if (storm_hold(lr, p)) return 1;   // (the roller's storm strikes here: "The storm rolled once")
         int who = strike_theirs(c->x[4], p, &d);
         if (who) {   // aimed at another player: that player's game decides it (S 5.6); not made here, not sent
             static _Atomic int said;
@@ -984,6 +1085,13 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
                        d < 0 ? "its stand-in or what it holds asked for it," : "nearer its player's reported place than this Link, at", d < 0 ? 0.0f : d,
                        (unsigned long long)(plat_now_ns() / 1000000));
             return 1;
+        }
+        coop_census_strike(p, 1, storm);
+        if (strike_echo(p)) {   // (made here, not sent: rule 3 of "The storm rolled once")
+            uint32_t k = atomic_fetch_add(&n_strike_echo, 1);
+            if (k < 20) rt_log("coop: elem: lightning at %.1f %.1f %.1f falls where another game's strike was shown here in the last 2 s: made, not sent (%u so far)", p[0], p[1], p[2], k + 1);
+            atomic_store_explicit(&tm_seen, c->x[0], memory_order_relaxed);
+            return 0;
         }
         plat_mutex_lock(&lk);
         if (strike_out_n < STRIKES) memcpy(strike_out[strike_out_n].pos, p, 12), strike_out[strike_out_n].level = (uint8_t)c->x[2], strike_out[strike_out_n++].sage = (uint8_t)(c->x[3] & 1);
@@ -1267,6 +1375,7 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
             }
             strike_showing = 0;
+            atomic_store(&storm_held_since, 0);   // (the guard's count starts again: a roller's strike came)
             rt_log("coop: elem: player %d's lightning strike %u shown at %.1f %.1f %.1f (level %d), at %llu ms", id, best.serial, best.pos[0], best.pos[1], best.pos[2],
                    best.level, (unsigned long long)(plat_now_ns() / 1000000));
         }

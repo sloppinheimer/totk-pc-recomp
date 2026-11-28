@@ -140,7 +140,27 @@ others hold their own roll.
    weather is a thunderstorm), this game rolls its own again until one comes, so a lost roller never leaves a storm
    without bolts.
 
-Test (when built): two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
+**Built (2026-11-28, coop_elem.c "The storm rolled once", `TOTK_COOP_STORM_SYNC`, on by default, `0` off).** It
+differs from the shape above in one way: the hold is at the strike's own hook, main+0x21c43b4, already one of the element
+sync's, by its caller's return address (main+0x21c3fdc for main+0x21c3a6c, main+0x21c40d0 for main+0x21c4074). Two new
+hook addresses would have meant a new test in the generated code (coop_hooks.h) for the same choice. Arrows and nodes
+reach the strike by main+0x21c4358's tail call, with their own caller's return address, so they are not held.
+- **The metal (item 2):** which branch of main+0x21c3a6c chose the point can't be told at the strike's entry. Both
+  branches end at the one call 0x21c3fd8 with the place at x29-0x24, and no argument says which [read: 0x21c3e00 to
+  0x21c3fd8]. So (a) is done by place: a held storm strike within 2 m of this game's Link is let through and sent. A
+  ground strike lands there by chance only [inferred].
+- **The echo (item 3):** an own strike within 3 m and 2 s of a shown one is made but not sent.
+- **The guard (item 4):** after 8 held storm strikes with no other game's strike shown here, this game strikes its own
+  until one comes. It is counted in held strikes, not in time.
+- **The heartbeat:** `COOP_CTR_HB_STORM` (32).
+- **The census:** each strike made in a game gets an "ls" line (place, own or shown, storm or not;
+  coop_check.c coop_census_strike), since the pooled LightningStrike actor has no "mk".
+- **The judge:** check.py `strikes_judged` pairs strikes one to one within 2 m and 1 s; one with none is a FAIL. Both
+  games' own storm strikes within 100 m and 30 s of each other are a FAIL too, because pairing alone would pass a doubled
+  storm.
+- **The test:** tools/coop/storm_test.ps1, with game A asking for weather 7 at world second 20 (TOTK_COOP_TEST_WEATHER).
+
+Test: two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
 game none of its own, except metal ones under (a)), and the census pairs every LightningStrike in both games at one
 place and time. The control (the hold off) must show both games' rolls, as in 20261122-204837.
 
