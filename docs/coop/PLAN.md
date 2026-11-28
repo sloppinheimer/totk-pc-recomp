@@ -196,6 +196,25 @@ Owned by a builder unless marked.
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
+- World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; the fix is
+  on claude/net-sim-6c0199 ([sky-drops.md](sky-drops.md) there). A read-only survey of every spawner that makes things
+  on its own around a Link (Star Fragments first) is under way (survey-builder, docs/coop/world-spawners.md).
+
+## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
+
+The areas below are the open items above in the order the lead proposes once the enemy families are done. Each one
+starts only with the tester's go (rule 1).
+
+1. **World spawners.** Fix what the survey finds unsynced, most visible first (shooting stars, sky blocks, night
+   spawns, storm strikes).
+2. **Contraptions re-proven.** The census extended to contraption parts and device states, then a scripted contraption
+   tour as the enemies have; beam emitters, batteries, hydrants, Recall and Fuse on placed objects read first.
+3. **Shrines and puzzles.** The shrine exit with one player inside, floor plates under a stand-in, rail platforms.
+4. **The Sages on.** A test summon so they can be run without the tester's save, then on by default after one pass.
+5. **Copies' deaths.** The death ragdoll on copies (Constructs, Hinoxes and likely others).
+6. **Internet play at real lag.** The Talus owner churn over the link, the census at 150 ms.
+7. **Boss leftovers.** The Seized Construct's devices, the Queen Gibdo's fall, the boss chest opened by two at once.
+8. **More than two players.**
 
 ## Enemy message numbers
 
