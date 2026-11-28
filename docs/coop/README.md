@@ -27,6 +27,7 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 | [survey-gate.md](survey-gate.md) | The survey gate before a play: every family at its place on the build the tester will play |
 | [survey-coverage.md](survey-coverage.md) | Enemy kinds no survey place covers: every `Enemy_*` pack matched against the survey's families |
 | [one-roll.md](one-roll.md) | Ambient spawns and items rolled once, by one game, and announced |
+| [world-spawners.md](world-spawners.md) | Every system that makes things in the world on its own (scene managers, the world manager), and which ones the sync doesn't cover, ranked |
 | [shot-targets.md](shot-targets.md) | A copy's replayed shot gets its owner's target (the King Gleeok's ice pillars) |
 | [drops-and-handover-effects.md](drops-and-handover-effects.md) | A dropped weapon made once and shown in both games, and effects at a change of owner |
 | [dragons.md](dragons.md) | The sky dragons shared between games |
