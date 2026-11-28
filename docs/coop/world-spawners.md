@@ -207,6 +207,15 @@ world second 20, 120 s each):**
      ([-440.8, 132.7, 613.5]): A's strike 3 and B's own strike 3. That is the echo of the 2026-11-22 play again, a game's
      own strike at the place of a shown one.
 
+**build/storm-sync2 (dea171818, the review fixes, the same setup): PASS.**
+- Game A rolled 6 storm strikes, and B showed each at its place ("6 made in both at one place and time").
+- The census's makes: 6 LightningStrike blasts in each game, all paired, none by the mirror.
+- B held 4 strikes of its own storm and made none.
+- B's held strike 2, at -441.8 132.3 613.4, fell where A's strike 3 landed 8 s later (-441.8 132.7 613.4). The same
+  place to 0.4 m in two games' independent rolls points to a struck-by-thunder object there that both storms' metal
+  branches chose [inferred]. That would also explain the 2026-11-22 play's "echo" and storm-ctl1's pair 0.9 m apart:
+  both storms aimed at one metal thing, not one strike calling another.
+
 **Known limits (not fixed; play is two players):**
 - **A chain of three:** player 3 holds for player 2, which holds for player 1 out of player 3's reach. Player 3's storm
   then gets no strikes near it. The sky drops have the same limit.
