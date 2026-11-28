@@ -140,7 +140,88 @@ others hold their own roll.
    weather is a thunderstorm), this game rolls its own again until one comes, so a lost roller never leaves a storm
    without bolts.
 
-Test (when built): two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
+**Built (2026-11-28, coop_elem.c "The storm rolled once", `TOTK_COOP_STORM_SYNC`, on by default, `0` off).** It
+differs from the shape above in one way: the hold is at the strike's own hook, main+0x21c43b4, already one of the element
+sync's, by its caller's return address (main+0x21c3fdc for main+0x21c3a6c, main+0x21c40d0 for main+0x21c4074). Two new
+hook addresses would have meant a new test in the generated code (coop_hooks.h) for the same choice. Arrows and nodes
+reach the strike by main+0x21c4358's tail call, with their own caller's return address, so they are not held.
+- **The metal (item 2):** which branch of main+0x21c3a6c chose the point can't be told at the strike's entry. Both
+  branches end at the one call 0x21c3fd8 with the place at x29-0x24, and no argument says which [read: 0x21c3e00 to
+  0x21c3fd8]. So (a) is done by place: a held storm strike within 2 m of this game's Link is let through and sent. A
+  ground strike lands there by chance only [inferred].
+- **The echo (item 3):** an own strike within 3 m and 2 s of a shown one is made but not sent.
+- **The guard (item 4):** after 8 held storm strikes with no other game's strike shown here, this game strikes its own
+  until one comes. It is counted in held strikes, not in time.
+- **The heartbeat:** `COOP_CTR_HB_STORM` (32).
+- **The census:** each strike made in a game gets an "ls" line (place, own or shown, storm or not;
+  coop_check.c coop_census_strike), since the pooled LightningStrike actor has no "mk".
+- **The judge:** check.py `strikes_judged` pairs strikes one to one within 2 m and 1 s; one with none is a FAIL. Both
+  games' own storm strikes within 100 m and 30 s of each other are a FAIL too, because pairing alone would pass a doubled
+  storm.
+- **The test:** tools/coop/storm_test.ps1, with game A asking for weather 7 at world second 20 (TOTK_COOP_TEST_WEATHER).
+
+**The runs (2026-11-28, claude/storm-hold 92ab4b608, the camp save, both Links at the camp's travel spot, weather 7 from
+world second 20, 120 s each):**
+- **build/storm-sync1, the sync on: PASS.** Game A rolled 2 storm strikes, and B showed each at its place, 0.00 m and
+  +0.01 s and +0.03 s. B held 3 strikes of its own storm ("this game's storm strike ... is held: player 1's Link is 28 to
+  37 m off") and made none. check.py: "lightning strikes: 2 in A (2 of its own storm), 2 in B (0 of its own storm); 2 made
+  in both", with no "lightning strike:" FAIL line. The run's other FAIL lines are the camp's Bokoblins fighting the
+  Links, not the storm.
+- **build/storm-ctl1, TOTK_COOP_STORM_SYNC=0: FAILs, as the control must.** There were 13 strikes in each game: 7 of
+  A's storm and 6 of B's, each also shown in the other. The FAIL line: "both games' storms rolled strikes near each
+  other, 28 pair(s)".
+- Not shown by these runs:
+  - a held game's own metal strike, since neither Link was struck;
+  - the echo rule, since no echo came;
+  - the guard, since B held only 3 of its 8.
+
+  A's storm made 2 strikes in the sync run against 7 in the control, in the same 120 s. The storm's own random timing
+  (E3 1c) can account for that, but it is not settled by two runs.
+
+**The review of 92ab4b608, settled (2026-11-28):**
+1. **Who sets the request flag TM+0x58?** Only main+0x21c34d0, the one function in the lifted code that stores the flag
+   with the request record (its actor at TM+0x60, set 0; its place; its level at TM+0x7c; TM+0x80) [read: a scan of
+   every lifted function for those stores together; the seven others that matched are other objects' fields, outside the
+   weather code]. It draws the game's random number before it does so (main+0xc8b920) [read], and its only caller is
+   the storm machine main+0x62aac4, at 0x62b440 [read: the only direct call in the lifted code; Ghidra shows no data
+   reference to it]. main+0x21c4074 likewise has the storm machine's call at 0x62b164 as its only caller [read]. So
+   every strike that comes through 0x21c40d0 is the storm's own roll, and the hold stays as it is. That a vtable or other
+   indirect path reaches either function was searched in Ghidra's references only.
+2. **The roller's weather.** COOP_CTR_HB_STORM is now set only while the weather at the game's own Link is a
+   thunderstorm, 6 or 7. The weather enum's names at main+0x364a37c are Invalid, Bluesky, Cloudy, Rain, HeavyRain,
+   Snow, HeavySnow, ThunderStorm, ThunderRain, and so on [read]. The tester's storm struck under 7, and a clear day reads
+   0, so the base is -1 [inferred]. The storm machine's own striking state (TM+0x34) is not decoded, so it is not tested.
+3. **The echo rule** now covers storm strikes only, by the same two return addresses as the hold. An arrow's or a
+   node's strike is sent as ever.
+4. **The judge from what the games made.** check.py's `strike_makes_judged` pairs the census's own LightningStrike
+   "mk" lines one to one, within 2 m and 1 s. Two blasts at one place in one game, within 2 m and 2 s, are a FAIL, and
+   so is a blast with no pair.
+
+   Offline re-judge of the two records:
+   - **build/storm-sync1 now FAILs**: "game B made two blasts at [-456.0, 133.7, 598.2] within 0.09 s (one by the
+     mirror)". Game A's object mirror sent A's own second strike's blast ("I made LightningStrike"), and B made a copy
+     beside the strike it showed. That makes three blasts for two strikes, which the hook's "ls" lines don't see.
+   - **Fixed**: coop_players.c prop_fn never sends a LightningStrike actor now, a game's own or a shown one, since the
+     element sync makes every strike in each game.
+   - **build/storm-ctl1 still FAILs**, on both storms rolling. It also has two blasts 0.9 m and 1.9 s apart in each game
+     ([-440.8, 132.7, 613.5]): A's strike 3 and B's own strike 3. That is the echo of the 2026-11-22 play again, a game's
+     own strike at the place of a shown one.
+
+**build/storm-sync2 (dea171818, the review fixes, the same setup): PASS.**
+- Game A rolled 6 storm strikes, and B showed each at its place ("6 made in both at one place and time").
+- The census's makes: 6 LightningStrike blasts in each game, all paired, none by the mirror.
+- B held 4 strikes of its own storm and made none.
+- B's held strike 2, at -441.8 132.3 613.4, fell where A's strike 3 landed 8 s later (-441.8 132.7 613.4). The same
+  place to 0.4 m in two games' independent rolls points to a struck-by-thunder object there that both storms' metal
+  branches chose [inferred]. That would also explain the 2026-11-22 play's "echo" and storm-ctl1's pair 0.9 m apart:
+  both storms aimed at one metal thing, not one strike calling another.
+
+**Known limits (not fixed; play is two players):**
+- **A chain of three:** player 3 holds for player 2, which holds for player 1 out of player 3's reach. Player 3's storm
+  then gets no strikes near it. The sky drops have the same limit.
+- **The guard:** a shown strike from any distance resets its count, even one from a roller far off.
+
+Test: two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
 game none of its own, except metal ones under (a)), and the census pairs every LightningStrike in both games at one
 place and time. The control (the hold off) must show both games' rolls, as in 20261122-204837.
 

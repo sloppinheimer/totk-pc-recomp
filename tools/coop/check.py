@@ -5518,6 +5518,169 @@ def sky_judged(args, fail, game_names=('A', 'B')):
         print(r)
 
 
+STRIKE_PLACE_M = 2.0   # (a lightning strike in the two games: the receiving game makes it at the sent place, xz and y alike)
+STRIKE_TIME_S = 1.0    # (and within this of it: sent five times over a second, made at the first that comes)
+STRIKE_BOTH_M = 100.0  # (two games' own storm strikes this near (xz) and soon after each other: both storms rolled, near Links)
+STRIKE_BOTH_S = 30.0
+
+
+def strikes_of(d):
+    """[{t, p, own, st}] of a game's lightning strikes by their "ls" lines (runtime/coop_check.c coop_census_strike):
+    own 1 one of the game's own, 0 another game's shown there; st 1 from the storm's two callers"""
+    out = []
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"ls"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            out.append({'t': r['t'], 'p': r['p'], 'own': r.get('own', 1), 'st': r.get('st', 0)})
+    return out
+
+
+def strike_makes_of(d):
+    """[{t, p, by}] of the strike blasts a game made by the census's own "mk" lines (LightningStrike*, the strike's pooled
+    actor), whatever made them: by "mirror" when a "mkby" line names the object mirror as its maker"""
+    out, by = [], {}
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if 'LightningStrike' not in line or ('"k":"mk"' not in line and '"k":"mkby"' not in line):
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not str(r.get('n', '')).startswith('LightningStrike'):
+                continue
+            if r['k'] == 'mkby':
+                by[r['id']] = r.get('by', '')
+            elif 'p' in r:
+                out.append({'t': r['t'], 'p': r['p'], 'id': r['id']})
+    for m in out:
+        m['by'] = by.get(m['id'], '')
+    return out
+
+
+def strike_makes_judged(args, fail, game_names=('A', 'B')):
+    """The strikes again, from what each game made rather than from the sync's own lines: every LightningStrike blast the
+    census saw made in one game is paired one to one with one in the other within STRIKE_PLACE_M and STRIKE_TIME_S, and
+    two made in one game at one place (STRIKE_PLACE_M, 2 s) are a FAIL: a second blast, such as an object mirror's copy
+    beside the strike sync's (build/storm-sync1, B), which the "ls" lines, written at the strike's hook, do not see"""
+    M = [strike_makes_of(d) for d in args[:2]]
+    if not any(M):
+        print('lightning strike blasts: none made near a Link in the census')
+        return
+    for g in (0, 1):   # (two blasts at one place in one game)
+        ms = sorted(M[g], key=lambda m: m['t'])
+        for a, b in zip(ms, ms[1:]):
+            if math.dist(a['p'], b['p']) <= STRIKE_PLACE_M and b['t'] - a['t'] <= 2.0:
+                fail.append(f'lightning strike: game {game_names[g]} made two blasts at {[round(x, 1) for x in a["p"]]} within {b["t"] - a["t"]:.2f} s'
+                            + (f' (one by the {b["by"] or a["by"]})' if (a['by'] or b['by']) else ''))
+    used1, n_pair = set(), 0   # (one to one, nearest first, from game A's side; what is left in either game had no pair)
+    left0 = []
+    for m in sorted(M[0], key=lambda m: m['t']):
+        best, bd = None, None
+        for j, cm in enumerate(M[1]):
+            if j in used1:
+                continue
+            dp, dt = math.dist(cm['p'], m['p']), abs(cm['t'] - m['t'])
+            if dp <= STRIKE_PLACE_M and dt <= STRIKE_TIME_S and (bd is None or dp < bd):
+                best, bd = j, dp
+        if best is None:
+            left0.append(m)
+        else:
+            used1.add(best)
+            n_pair += 1
+    left1 = [cm for j, cm in enumerate(M[1]) if j not in used1]
+    for g, left in ((0, left0), (1, left1)):
+        for m in left:
+            fail.append(f'lightning strike: a blast made in game {game_names[g]} at {[round(x, 1) for x in m["p"]]} at {m["t"]:.2f}{" by the " + m["by"] if m["by"] else ""}, '
+                        f'and game {game_names[1 - g]} made none to pair with it within {STRIKE_PLACE_M:.0f} m and {STRIKE_TIME_S:.0f} s')
+    print(f'lightning strike blasts (the census\'s makes): {len(M[0])} in {game_names[0]}, {len(M[1])} in {game_names[1]}; {n_pair} paired')
+
+
+def strikes_judged(args, fail, game_names=('A', 'B')):
+    """Each lightning strike is to be made in both games once, at one place and time (docs/coop/world-spawners.md "Storm
+    lightning strikes twice"): the game whose strike it is makes it and sends it, the other shows it. Every strike in one
+    game is paired one to one with one in the other within STRIKE_PLACE_M and STRIKE_TIME_S; one with none, while the
+    other game's record ran, is a FAIL: a strike shown in one game only, or a storm strike of a game's own beside the
+    roller's (the doubled storm). Each game's own storm strikes are counted, so a run shows which game rolled. A record
+    with no "ls" lines says so and judges nothing."""
+    S = [strikes_of(d) for d in args[:2]]
+    if not any(S):
+        print('lightning strikes: none recorded (no "ls" lines: an older build, or no strike near a Link)')
+        return
+    span = []
+    for d in args[:2]:
+        t0 = t1 = None
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if line.startswith('{"k":"f"'):
+                        i = line.find('"t":')
+                        try:
+                            t = float(line[i + 4:line.index(',', i)])
+                        except ValueError:
+                            continue
+                        t0 = t if t0 is None else t0
+                        t1 = t
+        span.append((t0, t1))
+    used = [set(), set()]
+    rows, n_pair, n_unj = [], 0, 0
+    for g in (0, 1):
+        o = 1 - g
+        for k, s in sorted(enumerate(S[g]), key=lambda kv: kv[1]['t']):
+            if k in used[g]:
+                continue
+            best, bd = None, None
+            for j, cs in enumerate(S[o]):
+                if j in used[o]:
+                    continue
+                dp, dt = math.dist(cs['p'], s['p']), abs(cs['t'] - s['t'])
+                if dp <= STRIKE_PLACE_M and dt <= STRIKE_TIME_S and (bd is None or dp < bd):
+                    best, bd = j, dp
+            kind = ('a storm strike of its own' if s['st'] else 'a strike of its own') if s['own'] else "another game's strike shown"
+            if best is not None:
+                used[o].add(best), used[g].add(k)
+                n_pair += 1
+                cs = S[o][best]
+                rows.append(f'  {game_names[g]} {kind} at {[round(x, 1) for x in s["p"]]} at {s["t"]:.2f}, {game_names[o]} {"its own" if cs["own"] else "shown"} ({bd:.2f} m, {cs["t"] - s["t"]:+.2f} s)')
+                continue
+            t0, t1 = span[o]
+            if t0 is None or not (t0 <= s['t'] <= t1):
+                rows.append(f'  {game_names[g]} {kind} at {[round(x, 1) for x in s["p"]]} at {s["t"]:.2f}, outside the other game\'s record: not judged')
+                n_unj += 1
+                continue
+            near = sorted(((math.dist(cs['p'], s['p']), cs['t'] - s['t']) for cs in S[o]), key=lambda x: x[0])[:1]
+            fail.append(f'lightning strike: {kind} in game {game_names[g]} at {[round(x, 1) for x in s["p"]]} at {s["t"]:.2f}, and game {game_names[o]} had none within {STRIKE_PLACE_M:.0f} m and {STRIKE_TIME_S:.0f} s'
+                        + (f' (its nearest {near[0][0]:.1f} m off, {near[0][1]:+.1f} s)' if near else ' (it had none)'))
+    strike_makes_judged(args, fail, game_names)
+    own_storm = [sum(1 for s in S[g] if s['own'] and s['st']) for g in (0, 1)]
+    # (both storms rolling: pairing alone passes a doubled storm, as each game's own strike is paired with its copy in the
+    # other. A storm strike falls within about 45 m of its roller's Link, so two games' own storm strikes within
+    # STRIKE_BOTH_M and STRIKE_BOTH_S of each other were rolled by two storms around Links near each other, which the
+    # hold makes one: a FAIL, said once with the count)
+    both = [(s, cs) for s in S[0] if s['own'] and s['st'] for cs in S[1] if cs['own'] and cs['st']
+            and math.dist(s['p'][::2], cs['p'][::2]) <= STRIKE_BOTH_M and abs(cs['t'] - s['t']) <= STRIKE_BOTH_S]
+    if both:
+        s, cs = both[0]
+        fail.append(f'lightning strike: both games\' storms rolled strikes near each other, {len(both)} pair(s) within {STRIKE_BOTH_M:.0f} m and {STRIKE_BOTH_S:.0f} s '
+                    f'(first {game_names[0]} at {[round(x, 1) for x in s["p"]]} at {s["t"]:.2f}, {game_names[1]} at {[round(x, 1) for x in cs["p"]]} at {cs["t"]:.2f}): the storm is to be rolled once')
+    print(f'lightning strikes: {len(S[0])} in {game_names[0]} ({own_storm[0]} of its own storm), {len(S[1])} in {game_names[1]} ({own_storm[1]} of its own storm); '
+          f'{n_pair} made in both at one place and time, {n_unj} not judged')
+    for r in rows[:40]:
+        print(r)
+
+
 def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
     a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise. Two
@@ -6157,6 +6320,7 @@ def main():
     uses_judged(args, fail, stood=stood)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     sky_judged(args, fail)   # (each sky drop's block landed in both games at one place and time: docs/coop/sky-drops.md)
+    strikes_judged(args, fail)   # (each lightning strike made in both games once: docs/coop/world-spawners.md)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
