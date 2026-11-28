@@ -4,10 +4,14 @@
 # Bokoblin camp: flat open ground, where the game's own drops came; around the save's start place every one of the
 # manager's place tests refused, build/sky-drop7). Both games force their JunkBoxMgr's timers from world second 26, 14 s
 # after the travel (TOTK_COOP_TEST_SKYDROP; see coop_enemy_fx.c for what the hook forces); game A's Link walks a square
-# (sky_walk.txt);
+# (sky_walk.txt). The games play copies of -Profile, by default build\prof-sky: a copy of the main checkout's
+# build\prof-play-1, the tester's play save (robocopy it into this checkout's build\ first). The 1.4.3 test profile
+# (run_pair's default) plays the cutscene Dm_SY_0035 a second after the Link lands there, and a scripted game never skips
+# it: the clock and the Link then stand for the rest of the run and the manager never drops (build/sky-sync1's logs:
+# "story: this Link's event: a cutscene 'Dm_SY_0035'" in both games, then "this Link is paused" to the end).
 # -Sync 0 is the control (TOTK_COOP_SKY_SYNC=0: each game drops its own, as before). The pair's slot is claimed and
 # released here; both games' check.jsonl, totk.log and audit.jsonl are kept in -Records\A and \B.
-param([string]$Records = 'build\sky-drop1', [string]$Sync = '1', [int]$Seconds = 110, [string]$Name = 'sky-test', [string]$ScriptA = 'tools\coop\sky_walk.txt')
+param([string]$Records = 'build\sky-drop1', [string]$Sync = '1', [int]$Seconds = 110, [string]$Name = 'sky-test', [string]$ScriptA = 'tools\coop\sky_walk.txt', [string]$Profile = 'build\prof-sky')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 1800
@@ -17,7 +21,7 @@ try {
     $common = "TOTK_COOP_TEST_SKYDROP=26;TOTK_COOP_SKY_SYNC=$Sync"
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-598.0,128.6,476.0;$common"
     $envB = "TOTK_COOP_TEST_TRAVEL=12,-595.5,128.6,478.0;$common"
-    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -FpsFloor 45 -LedgerName $Name
+    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     "pair exit: $LASTEXITCODE"
     New-Item -ItemType Directory -Force $Records | Out-Null
     foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {

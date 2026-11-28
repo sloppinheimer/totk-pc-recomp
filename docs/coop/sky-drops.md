@@ -129,3 +129,8 @@ their timer from world second 30, 18 s after the travel.
   - Not shown, so: a block made, its copy, the landing judge. Next (not done): find what stands the world after a test
     travel (a screenshot at the landing would show a screen), or a flat place near the save's start reachable without a
     travel; then the one sync run and the one control.
+  - **What stands the world (read from build/sky-sync1's logs, 2026-11-28):** both games played the cutscene Dm_SY_0035 a
+    second after the travel's landing at -598 128.6 476 ("story: this Link's event: a cutscene 'Dm_SY_0035'", then "this
+    Link is paused" to the end); a scripted game never skips it, so the clock and the drop's timers stood. On a copy of
+    the tester's prof-play-1 (build/sky-sync2) it played too. The tester's play travelled to -443 132.5 609 and walked
+    on, with no cutscene. What starts Dm_SY_0035 is not read.
