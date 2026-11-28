@@ -300,6 +300,13 @@ static int32_t weather_now = -1;   // the weather at this PC's Link, read once a
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
 static double weather_forced_at = -1;   // the world second weather_forced last changed (a force or a let-go), -1 never
 static int weather_unsure = 1;         // weather_now is not to be sent: no read since this Link last jumped (weather_to_send)
+static uint64_t weather_read_ns;   // when weather_now was last read (read_weather, from the player state's send while this game has a Link)
+// (coop_elem.c: whether this game's storm rolls, for its heartbeat's COOP_CTR_HB_STORM) The weather at this Link, or -1
+// while it is not known: from a jump of this Link until a read made after it (weather_unsure, as weather_to_send), and
+// once the last read is over 3 s old, as read_weather runs only from the player state's send, every 30 ticks while this
+// game has a Link, and keeps its last value through a load or any stretch it does not run (the lead's review of
+// dea171818).
+int coop_weather_now(void) { return weather_unsure || !weather_read_ns || plat_now_ns() - weather_read_ns > 3000000000ull ? -1 : weather_now; }
 // ---- The weather's state (the tester's Talus play, 2026-11-20: the rocks gray in the guest's full rain, brown in the
 // host's sun). The host's world was still fading into rain, its forecast climate object [W+0x248] 0>2 at 0.625 with
 // no rain falling, while the guest showed full rain: it was forced to the host's type 2 with a fade (flag 0), and its
@@ -509,7 +516,7 @@ static void read_weather(Cpu *c, uint64_t me) {
     uint64_t ctx = coop_guest_call(c, MOD_MAIN_BASE + WX_CONTEXT, me, 0, 0, 0);
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
-    weather_now = w;
+    weather_now = w, weather_read_ns = plat_now_ns();
     weather_state_read(c, wx);   // (the weather's state, above)
     weather_unsure = t - jumped_at <= 30;   // (a read within 30 ticks of a jump may still give the place left: below)
     if (coop_debug()) weather_probe(c, wx, ctx, w);
@@ -3434,7 +3441,11 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
         int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
-                          : !strncmp(nm, "LightningStrike", 15) && coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync"
+                          // (any strike's blast, this game's own too: the element sync makes every strike in each game,
+                          // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
+                          // strike's blast, made beside a Bokoblin, was sent as "I made LightningStrike" and game B had
+                          // its shown blast and the mirror's copy: three makes for two strikes)
+                          : !strncmp(nm, "LightningStrike", 15) ? (coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync" : "a lightning strike's blast, made in each game by the element sync")
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
                           : coop_ent_is(a) ? "the device sync's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
@@ -8337,6 +8348,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         { void coop_cam_pack(Cpu *c, NetState *st); coop_cam_pack(c, &st); }   // (this game's camera, for an enemy run elsewhere that fights this Link: coop_enemy_copy.c)
+        { void coop_follow_pack(uint64_t me, NetState *st); coop_follow_pack(me, &st); }   // (follow mode: this Link's hit reaction and this camera's mode, coop_follow.c)
         coop_net_publish(&st);
         { void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st); coop_follow_tick(c, me, &st); }   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed

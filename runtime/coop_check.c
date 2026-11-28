@@ -877,6 +877,20 @@ int coop_census_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
     return on && atomic_load_explicit(&ev_on, memory_order_relaxed);
 }
+// A lightning strike made in this game (coop_elem.c, at the strike main+0x21c43b4): an "ls" line with its place, "own" 1
+// for one of this game's own (its storm's, an arrow's, a node's) and 0 for another game's shown here, and "st" 1 when it
+// came from the storm's two callers. check.py strikes_judged pairs the two games' strikes by place and time, so a storm
+// strike is in both games once and no game shows one of its own beside the roller's (docs/coop/world-spawners.md "Storm
+// lightning strikes twice"). The strike's LightningStrike actor, which main+0x21c43b4 takes from the thunder manager's
+// pool, gets its "mk" line too: in build/storm-sync2 and storm-ctl1 each game had one LightningStrike "mk" per "ls" line
+// (6 and 6, 13 and 13), and storm-sync1's one more in game B was the object mirror's copy; check.py judges the blasts
+// from those "mk" lines only where their count reaches the "ls" lines' (strike_makes_judged). Any thread.
+void coop_census_strike(const float p[3], int own, int storm) {
+    if (!coop_census_on() || !p || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return;
+    char ln[160];
+    int o = snprintf(ln, sizeof ln, "{\"k\":\"ls\",\"t\":%.6f,\"p\":[%.2f,%.2f,%.2f],\"own\":%d,\"st\":%d}\n", plat_now_ns() / 1e9, p[0], p[1], p[2], own ? 1 : 0, storm ? 1 : 0);
+    if (o > 0 && o < (int)sizeof ln) fq_put(ln, o);
+}
 static void census_post(uint64_t actor, int far);
 void coop_census_created(uint64_t actor) { census_post(actor, 0); }   // (coop_ent_id.c, after the game marked it created; any thread)
 // A shooting star or its Star Fragment this game made, given by the object mirror's take (coop_enemy_loot.c

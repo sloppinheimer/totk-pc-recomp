@@ -197,6 +197,27 @@ Owned by a builder unless marked.
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
+- World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; the fix is
+  on claude/net-sim-6c0199 ([sky-drops.md](sky-drops.md) there). Every other spawner that makes things on its own is
+  listed in [world-spawners.md](world-spawners.md) (read only); not covered, most visible first: shooting stars, birds,
+  fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds. Open: storm lightning may be
+  doubled (each game's thunder rolls, and coop_elem.c tells every strike).
+
+## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
+
+The areas below are the open items above in the order the lead proposes once the enemy families are done. Each one
+starts only with the tester's go (rule 1).
+
+1. **World spawners.** Fix what the survey finds unsynced, most visible first (shooting stars, sky blocks, night
+   spawns, storm strikes).
+2. **Contraptions re-proven.** The census extended to contraption parts and device states, then a scripted contraption
+   tour as the enemies have; beam emitters, batteries, hydrants, Recall and Fuse on placed objects read first.
+3. **Shrines and puzzles.** The shrine exit with one player inside, floor plates under a stand-in, rail platforms.
+4. **The Sages on.** A test summon so they can be run without the tester's save, then on by default after one pass.
+5. **Copies' deaths.** The death ragdoll on copies (Constructs, Hinoxes and likely others).
+6. **Internet play at real lag.** The Talus owner churn over the link, the census at 150 ms.
+7. **Boss leftovers.** The Seized Construct's devices, the Queen Gibdo's fall, the boss chest opened by two at once.
+8. **More than two players.**
 
 ## Enemy message numbers
 
@@ -205,8 +226,10 @@ Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 
 114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
 117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; merged), 121 (ENM_DYNBODY, the owner's Construct death-piece event, OneShotRRCRqeustAddEntityDynamicBody; merged),
 122 (ENM_ASBACK, the owner's AS slot frame stepping back under the same name; merged),
-123 (ENM_HOLDKID, reliable: an owner's holder child its graph made, such as the camp meal meat, live or gone; moblin-builder, on its branch).
-The next free number is 124. Every number is in `ENM_ALL`
+123 (ENM_HOLDKID, reliable: an owner's holder child its graph made, such as the camp meal meat, live or gone),
+124 (ENM_XLREQ), 125 (ENM_TESTSHOT, test only), 126 (ENM_MATPH), 127 (ENM_ZSTUCK).
+128 is reserved for ENM_STARFRAG (net-builder, 2026-11-28: a Star Fragment kept for the session until the other
+player comes to it; not started). The next free number is 129. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.

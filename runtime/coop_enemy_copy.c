@@ -5909,7 +5909,7 @@ static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by defa
 }
 static void s0_clear(EnCell *m) { m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0; }   // ("An owner's empty slot 0": a run starts afresh)
 // (sns: the owner's stamp of the shown state the slots are from, 0 none: a take-over's start)
-typedef struct { uint32_t pcmd, key; uint16_t cseq; uint8_t pfr; } C0Carry;   // (slot 0's carry as the shown slots were taken: "A command of a frame")
+typedef struct { uint32_t pcmd, key; uint16_t cseq; uint8_t pfr; float sclk[EN_SLOT_N]; } C0Carry;   // (slot 0's carry as the shown slots were taken: "A command of a frame"; and each slot's stated clock, show_ndc, for the fall test)
 static _Atomic uint32_t n_c0_carry, n_c0_play, n_c0_fail;   // (carries seen, played, plays that did not take)
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, int64_t sns, uint32_t frame, const C0Carry *c0) {
     uint64_t g = anim_g(actor);
@@ -6069,8 +6069,18 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // did not; not seen.] Not under hold, nor at the first state a copy takes (was_cmd 0: a take-over's or a new
         // copy's). TOTK_COOP_EN_TEST_SKIP=p: not asked.
         float owc = o->cur < EN_CTRL_N ? o->c[o->cur].clock : 0, owas = m->was_clk[i];
-        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && owc < owas - 6.f && !en_test_skip('p');
-        int again_start = again && owc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
+        // A stall run on (the lead's item, 2026-11-27): the fall is its owner's stated clock against the one it stated
+        // before (show_ndc, the state's own clock before pass 2 runs it on to T), not the shown clock, which pass 2 runs on
+        // at the rate past the newest state when none comes after T. In build/giantbone-c0carry1 owner A's states for
+        // ThrowLiftedObject went 24.35 and, 355 ms later, 26.85; B's copy ran its shown clock on to 37.0 meanwhile, and the
+        // next state's 29.3 read as a fall of 7.7: a new play, and the trigger pass fired Throw_front,
+        // Giant_Bone_BoneUniversal_Medium and Vo_PreSmall (their start at or under 29) a second time (B at 6143.64); the
+        // same in giantbone-replay2 at 216124.48, all six keys. A play its owner's AI made again falls in what it states
+        // (149.5 to 0.0, 89 to 0, 172 to 0). Not the stamp: pass 2's "played it again between two states" shows the later
+        // state's clock under the earlier's stamp. A take-over's start (c0 NULL) has no stated clocks: the shown ones.
+        float sc = c0 ? c0->sclk[i] : owc, swas = c0 ? m->was_sclk[i] : owas;
+        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && sc < swas - 6.f && !en_test_skip('p');
+        int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
         // change has no owner's clock before it to see a fall against, so a new owner that started the command again
         // from 0 read as one the copy was ahead of by its lag, and the catch-up bent the copy's rate to 0 until the new
@@ -6114,10 +6124,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         if (m->was_cmd[i] != o->cmd || fabsf(owc - m->was_clk[i]) > 1e-3 || !m->was_moved_ns[i]) m->was_moved_ns[i] = wns;
         if (m->give_on && frame - m->give_frame >= GIVE_FRAMES) m->give_on = 0;
-        m->was_cmd[i] = o->cmd, m->was_clk[i] = owc;
+        m->was_cmd[i] = o->cmd, m->was_clk[i] = owc, m->was_sclk[i] = sc;
         if (again) {
             static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, owc, owas);
+            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f; shown %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, sc, swas, owc, owas);   // (its stated clocks, the fall test's; the shown ones, the hand-over's and the stood clip's)
         }
         if (again || fnv_str(cmd) != o->cmd || !cmd[0]) {
             // A command this actor did not take the last time is asked again 5 times a second at most. Only a play that
@@ -7246,6 +7256,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         on = m->show_on, nslot = m->show_nslot, hold = m->show_hold, tele = m->show_teleport, sns = m->show_sns;
         memcpy(pos, m->show_pos, 12), memcpy(quat, m->show_quat, 16), memcpy(slot, m->show_slot, sizeof slot);
         c0.pcmd = m->show_pcmd0, c0.key = m->show_c0key, c0.cseq = m->show_cseq0, c0.pfr = m->show_pfr0;   // (with the slots: slots_apply's carry)
+        memcpy(c0.sclk, m->show_ndc, sizeof c0.sclk);   // (and their stated clocks: slots_apply's fall test)
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
     }
