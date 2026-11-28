@@ -172,9 +172,60 @@ int coop_sess_loading(void) {   // the game's teardown flag (as coop_ent.c ent_l
     return !coop_player_actor();
 }
 
+// Test (TOTK_COOP_TEST_SCRIPT_SYNC=1, tools/coop/follow_test.ps1's walk): the input script's timed lines ("@<ms>",
+// input.c script_apply_to) start in step in both games of a pair on one PC. Each game's world clock starts at its own
+// load's end, and the two loads end seconds apart (build/follow-push5: B's walk 4 s behind A's). Their clock is the world
+// clock less its value at a moment both games pick alike: the first whole 2 s of the PC's counter (plat_now_ns, which
+// two games on one PC share) 0.5 s or more after this game saw itself and every other game in the world (the
+// heartbeats, COOP_SESS_RUNS; their loading and paused flags are set at every poll, in loads too, by coop_ent.c
+// coop_ent_net with the entity sync on, the default, and by coop_sess_net below with it off, from the same two tests:
+// the teardown flag or no Link, and no phase 0 for 300 ms). Both see that within about a heartbeat (33 ms), so both pick the same moment unless a
+// 2 s mark falls in between: each logs its moment, and tools/coop/follow_check.py voids a run whose two differ. Until
+// that moment the timed lines wait. Two PCs' counters are apart: not for a pair on two PCs.
+static int script_sync_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SCRIPT_SYNC"); on = e && *e == '1'; }
+    return on;
+}
+static _Atomic uint64_t script_zero_pc;   // that moment (plat_now_ns), 0 not yet picked
+static void script_sync_tick(void) {   // (the net tick)
+    static int said;
+    uint64_t now = plat_now_ns();
+    int64_t w = frame_step_world_us();
+    int peers = 0, all = w >= 0 && !coop_sess_loading() && !coop_sess_paused();
+    for (int id = 1; id <= COOP_MAX_PLAYERS && all; id++) {
+        if (!coop_ctr_incarnation(id) || coop_ctr_incarnation(id) == coop_ctr_me()) continue;
+        peers++;
+        if (coop_sess_peer(id) != COOP_SESS_RUNS) all = 0;
+    }
+    if (all && peers) {
+        uint64_t z = (now + 500000000ull + 1999999999ull) / 2000000000ull * 2000000000ull;
+        atomic_store(&script_zero_pc, z);
+        rt_log("coop: test: script clock: the timed lines start at the counter's %.3f s (every game in the world at %.3f s)", z / 1e9, now / 1e9);
+    } else if (w > 30000000 && !said++)
+        rt_log("coop: test: script clock: %s after 30 s of world time: the timed lines have not started", peers ? "another game is not in the world" : "no other game");
+}
+// (input.c script_apply_to, on the input's own thread) the timed lines' clock, given the world clock w: w itself
+// without the test, -1 (waiting) before the moment, and from it w less the world clock at the moment.
+int64_t coop_test_script_us(int64_t w) {
+    if (!script_sync_on()) return w;
+    static _Atomic int64_t w_zero = INT64_MIN;
+    uint64_t z = atomic_load(&script_zero_pc), now = plat_now_ns();
+    if (!z || now < z || w < 0) return -1;
+    int64_t b = atomic_load(&w_zero);
+    if (b == INT64_MIN) {   // (the first poll at or after it: the world clock then less the time since the moment)
+        b = w - (int64_t)((now - z) / 1000);
+        atomic_store(&w_zero, b);
+        rt_log("coop: test: script clock: zero at world %.3f s (the counter's %.3f s)", b / 1e6, z / 1e9);
+    }
+    return w - b;
+}
+
 // The net tick: with the entity sync off nothing else states this game's paused and loading flags.
 void coop_sess_net(void) {
-    if (coop_ctn_core() || !coop_ctr_me()) return;
+    if (!coop_ctr_me()) return;
+    if (script_sync_on() && !atomic_load(&script_zero_pc)) script_sync_tick();
+    if (coop_ctn_core()) return;
     CoopCtrHb hb = {0};
     if (coop_sess_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
     if (coop_sess_loading()) hb.flags |= COOP_CTR_HB_LOADING;

@@ -138,7 +138,7 @@ static void script_apply_to(uint64_t *b, int32_t sl[2], int32_t sr[2], int menu)
     if (!script_state) script_load();
     if (!script_n) return;
     uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), tick = frame_step_ticks();
-    int64_t w = frame_step_world_us();
+    int64_t coop_test_script_us(int64_t); int64_t w = coop_test_script_us(frame_step_world_us());   // (co-op tests: the timed lines in step in both games, coop_sess.c)
     for (int i = 0; i < script_n; i++) {
         ScriptEv *e = &script_ev[i];
         if (e->timed ? w < 0 : script_mixed && w >= 0) continue;
