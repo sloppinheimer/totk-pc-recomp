@@ -84,7 +84,13 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   targets are not shared; 19 sample pairs in follow-hit-new2). A ZL press with nothing to lock on turns game 2's
   camera behind its Link over about 0.4 s, and a snap made in that turn does not stay: it is tried again 0.25 s on. The
   long put after a reaction is often taken back by the game at once (follow-hit-new2: game B's Link put onto A's
-  jumped back to its own place, put again each second, standing there 0.5 to 3.5 s after); why is not read.
+  jumped back to its own place, put again each second, standing there 0.5 to 3.5 s after); why is not read. In
+  follow-hit-new6 this was 40 of the 44 times B's Link moved over 9 m/s: put onto A's once a second through two holds
+  (from world 26.0 and 31.2 s), then thrown 5 to 9 m back at 40 to 90 m/s on the next sample.
+- Open: the script clocks in step (`TOTK_COOP_TEST_SCRIPT_SYNC`, `coop_sess.c` `script_sync_tick`) can still start
+  apart. Each game picks the first whole 2 s on the counter 0.5 s after it saw every game in the world, and two such
+  moments 35 ms apart fell either side of a mark (follow-push10: A saw it at 3587.493 s and took 3588, B at 3587.528 s
+  and took 3590; the check voided the run). The fix is for the leader to pick the mark and send it; a follow-up.
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
   the leader's state is old or in another map.
@@ -154,7 +160,9 @@ within 0.13 m, yaw within 1.13 degrees, one snap (131 degrees, at the opening, b
 follow-hit-new4 passes, no put in 9 reactions or their settles, no whip or hold (no snap was needed: the camera was not
 exercised there); in its guard hold game A's shield was in hand and the reaction bit clear at all 24 samples, so a
 raised shield without a hit does not set it. follow-push9: PASS, level within 0.23 m, yaw within 1.03 degrees, one snap
-(131 degrees, at the opening; it stayed).
+(131 degrees, at the opening; it stayed). On 911cea075 follow-hit-new6 passes (no put in 5 reactions, no whip or hold, one snap of 153
+degrees that stayed); its walk follow-push10 was void (the scripts' start race, open items), and the walk again,
+follow-push11, passes: level within 0.26 m, yaw within 1.60 degrees, one snap (131 degrees, at the opening; it stayed).
 
 ## Results (2026-11-26, 60 fps in both games in every run; the walk at world 20 to 32 s before follow-on4)
 

@@ -556,9 +556,13 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 plat_mutex_lock(&cam_lk);
                 if (snap_ns && now - snap_ns >= 60000000ull) {
                     // (stayed: within SNAP_OK_DEG, plus the leader's turn rate over the time since the snap's aim, the
-                    // tick before it: a leader flicking its camera at 300 degrees a second moves 20 in that time, which
-                    // the carried-on yaw takes only in part)
-                    float tol = SNAP_OK_DEG + fabsf(lrate) * (float)((now - snap_ns) / 1e9 + 0.02);
+                    // tick before it. err already carries the leader's yaw on at that rate, but the rate is the last two
+                    // states' and lags a flick: the camera aimed at where the leader was going then, and a turn
+                    // speeding up or stopping since leaves it off by up to that rate times the time. So the term is
+                    // counted, capped at 200 degrees a second: a leader's cut of 100 degrees in 0.15 s reads as 667,
+                    // which would allow 65 to 80 degrees and pass a snap still 40 to 60 off, so the back-off never
+                    // came)
+                    float tol = SNAP_OK_DEG + fminf(fabsf(lrate), 200.0f) * (float)((now - snap_ns) / 1e9 + 0.02);
                     judged = fabsf(err) > tol ? -1 : 1, took_deg = snap_deg, snap_ns = 0;
                     if (judged > 0) n_snap_ok++;
                     else n_snap_bad++;

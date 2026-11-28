@@ -118,8 +118,10 @@ def main():
         d = write(name, src, a, b)
         r = subprocess.run([sys.executable, str(HERE / 'follow_check.py'), str(d / 'A-logs'), str(d / 'B-logs'), '--hit'],
                            capture_output=True, text=True)
-        verdict = next((l for l in r.stdout.splitlines() if l.startswith('follow_check: --hit ')), r.stdout.strip()[-200:])
-        ok = r.returncode == want
+        # (the exit code and the verdict line both: a crash of the check also exits 1, and must not count as its FAIL)
+        line = next((l for l in r.stdout.splitlines() if l.startswith(('follow_check: --hit PASS', 'follow_check: --hit FAIL'))), None)
+        verdict = line or ('no verdict line: ' + (r.stdout + r.stderr).strip()[-200:])
+        ok = r.returncode == want and line is not None and line.startswith('follow_check: --hit ' + ('PASS' if want == 0 else 'FAIL'))
         bad += not ok
         print(f"follow_doctor: {name}: exit {r.returncode}, {'as expected' if ok else 'expected %d' % want}: {verdict[:160]}")
     print(f"follow_doctor: {'all' if not bad else len(cases) - bad} of {len(cases)} cases as expected")
