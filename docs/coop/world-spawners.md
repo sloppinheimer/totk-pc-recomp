@@ -160,6 +160,24 @@ reach the strike by main+0x21c4358's tail call, with their own caller's return a
   storm.
 - **The test:** tools/coop/storm_test.ps1, with game A asking for weather 7 at world second 20 (TOTK_COOP_TEST_WEATHER).
 
+**The runs (2026-11-28, claude/storm-hold 92ab4b608, the camp save, both Links at the camp's travel spot, weather 7 from
+world second 20, 120 s each):**
+- **build/storm-sync1, the sync on: PASS.** Game A rolled 2 storm strikes, and B showed each at its place, 0.00 m and
+  +0.01 s and +0.03 s. B held 3 strikes of its own storm ("this game's storm strike ... is held: player 1's Link is 28 to
+  37 m off") and made none. check.py: "lightning strikes: 2 in A (2 of its own storm), 2 in B (0 of its own storm); 2 made
+  in both", with no "lightning strike:" FAIL line. The run's other FAIL lines are the camp's Bokoblins fighting the
+  Links, not the storm.
+- **build/storm-ctl1, TOTK_COOP_STORM_SYNC=0: FAILs, as the control must.** There were 13 strikes in each game: 7 of
+  A's storm and 6 of B's, each also shown in the other. The FAIL line: "both games' storms rolled strikes near each
+  other, 28 pair(s)".
+- Not shown by these runs:
+  - a held game's own metal strike, since neither Link was struck;
+  - the echo rule, since no echo came;
+  - the guard, since B held only 3 of its 8.
+
+  A's storm made 2 strikes in the sync run against 7 in the control, in the same 120 s. The storm's own random timing
+  (E3 1c) can account for that, but it is not settled by two runs.
+
 Test: two Links together in a storm. Pass when each game logs only the roller's storm strikes (the held
 game none of its own, except metal ones under (a)), and the census pairs every LightningStrike in both games at one
 place and time. The control (the hold off) must show both games' rolls, as in 20261122-204837.
