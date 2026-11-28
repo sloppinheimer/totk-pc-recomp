@@ -109,8 +109,8 @@ def hit_check(A, B, args):
       between them by its capped turn (camturn rose by 0.5 to 30 degrees; a snap turns 45 or more): a large error swept back at the follow's rate cap, as in the tester's camp fight
       (build/sessions/20261128-025952, B world 28.0 to 28.7 and 37.05 to 37.36 s). Samples that far off with camturn
       flat (B's camera in a mode the follow does not turn: its own lock-on, aiming) are counted apart, not judged.
-    - no hold: B's camera 45 degrees or more off for over 0.35 s while the follow's hook ran (the record's hook count
-      rose: its calls that may turn the camera, the follow on and no snap held back on purpose), no snap the wrong way
+    - no hold: B's camera 45 degrees or more off for over 0.6 s while B followed and its camera was the free one (the
+      record's free count of the free camera's hook calls rose; see the rule below for older records), no snap the wrong way
       (B's camera turned against the 45 to 150 degree turn that would have put it on A's), and no snap the follow judged
       not to stay (snapbad) with B still 45 degrees or more off 0.6 s later; with the hook flat (B's camera in a mode of
       its own) reported, not judged;
@@ -238,19 +238,24 @@ def hit_check(A, B, args):
                 need, did = wrap(a1['cam'] - s0['cam']), wrap(s1['cam'] - s0['cam'])
                 if 45 <= abs(need) <= 150 and abs(did) >= 30 and (need > 0) != (did > 0):
                     worse.append((s1, need, did))
-    # Held off: B's camera 45 degrees or more off for over 0.35 s (the snap waits two of the leader's states and 0.25 s
-    # after one that did not stay) while the follow's hook ran (its call count, hook, rose: the free camera, which the
-    # follow turns): the snap never fired, or did not hold. With hook flat B's camera was in a mode of its own (its own
-    # lock-on): reported, not judged. Records without hook (before b5c2b682b's review) are not judged by this.
+    # Held off: B's camera 45 degrees or more off for over 0.6 s while B followed (its samples' on; a wait splits the
+    # span) and B's camera was the free one: judged, whatever the follow did (a follow that never turns it, a snap that
+    # never fires or never holds). Which camera B had is the record's free, the count of every call of the free camera's
+    # hook (runtime/coop_follow.c coop_follow_orbit_yaw): rising, the free camera ran. Not the record's ctx: it says the
+    # free camera (1) while B's own lock-on holds the free camera's update off (follow-hit-new3: 1.8 s, 130 to 163
+    # degrees off, ctx 1, the hook not called). With free flat, B's camera was in a mode of its own: reported, not judged.
+    # Records from before free (to a5c65650e) are judged by their hook count instead (its calls that may turn the camera
+    # from 523a6dd21's review, every call before), and records with neither are not judged by this.
     stuck, own = [], []
     run = []
+    key = 'free' if any('free' in x for x in B) else 'hook' if any('hook' in x for x in B) else None
     for s1, e1 in rows + [(None, 0)]:
-        if s1 is not None and e1 >= 45 and (not run or s1['t'] - run[-1][0]['t'] < 300_000_000):
+        if s1 is not None and e1 >= 45 and s1.get('on') and (not run or s1['t'] - run[-1][0]['t'] < 300_000_000):
             run.append((s1, e1))
             continue
-        if len(run) >= 2 and run[-1][0]['t'] - run[0][0]['t'] > 350_000_000 and 'hook' in run[0][0]:
-            (stuck if run[-1][0]['hook'] > run[0][0]['hook'] else own).append((run[0][0], run[-1][0], max(e for _, e in run)))
-        run = [(s1, e1)] if s1 is not None and e1 >= 45 else []
+        if key and len(run) >= 2 and run[-1][0]['t'] - run[0][0]['t'] > 600_000_000 and key in run[0][0]:
+            (stuck if run[-1][0][key] > run[0][0][key] else own).append((run[0][0], run[-1][0], max(e for _, e in run)))
+        run = [(s1, e1)] if s1 is not None and e1 >= 45 and s1.get('on') else []
     worst = max(whips, key=lambda w: w[1]) if whips else None
     snaps = B[-1].get('snaps')
     print(f"  whips (B's camera 45 degrees or more off A's on two samples, the follow turning it between): {len(whips)}"
@@ -258,9 +263,9 @@ def hit_check(A, B, args):
           + f"; sample pairs that far off with the follow not turning B's camera: {held}"
           + (f'; snaps {snaps}' if snaps is not None else ''))
     for a0, a1, e in stuck:
-        print(f"  B's camera held {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s with the follow's hook running")
+        print(f"  B's camera held {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s, the free camera ({key} rising)")
     for a0, a1, e in own:
-        print(f"  (not judged) B's camera {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s in a mode of its own (the hook not called)")
+        print(f"  (not judged) B's camera {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s in a mode of its own ({key} flat)")
     for s1, need, did in worse:
         print(f"  a snap turned B's camera the wrong way at {(s1['t'] - t_first) / 1e9:.2f} s: {did:+.0f} degrees where {need:+.0f} were needed")
     # A snap the follow judged not to stay (the record's snapbad, 60 ms after it, over 12 degrees off A's yaw then),
@@ -288,7 +293,7 @@ def hit_check(A, B, args):
                   f"the reaction bit set at {bit} of {len(g)} samples")
     ok = not bad_puts and not whips and not stuck and not worse and not unheld and not bad_settle   # (the gap after a reaction and the throws: reported)
     print(f"follow_check: --hit {'PASS' if ok else 'FAIL'} (no put of B's Link in a hit reaction: {len(merged) - bad_puts} of "
-          f"{len(merged)}; small puts in the settle {bad_settle}; whips {len(whips)}; held off with the hook running {len(stuck)}; "
+          f"{len(merged)}; small puts in the settle {bad_settle}; whips {len(whips)}; held off in the free camera {len(stuck)}; "
           f"snaps the wrong way {len(worse)}; snaps not held {len(unheld)}; not judged: the gap closed within 2.5 s after {len(merged) - bad_close} of {len(merged)}, "
           f"throws outside a reaction {len(uncovered)}, B's own camera mode {len(own)})")
     return 0 if ok else 1
