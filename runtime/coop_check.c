@@ -866,7 +866,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
-static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
+static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; uint8_t far; } cen[CENSUS_N];   // (p0: its place as the game marked it created; far: noted within CENSUS_STAR_M, coop_census_created_far)
 static _Atomic uint32_t cen_w, cen_lost;
 static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
 static uint32_t cen_reused;  // ("rm" lines of an actor whose address was made again before the gone look saw it go)
@@ -877,11 +877,17 @@ int coop_census_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
     return on && atomic_load_explicit(&ev_on, memory_order_relaxed);
 }
-void coop_census_created(uint64_t actor) {   // (coop_ent_id.c, after the game marked it created; any thread)
+static void census_post(uint64_t actor, int far);
+void coop_census_created(uint64_t actor) { census_post(actor, 0); }   // (coop_ent_id.c, after the game marked it created; any thread)
+// A shooting star or its Star Fragment this game made, given by the object mirror's take (coop_enemy_loot.c
+// coop_enemy_loot_made): noted within CENSUS_STAR_M, as only this one is told apart from an ordinary Item_Ore_J
+// (docs/coop/sky-drops.md).
+void coop_census_created_far(uint64_t actor) { census_post(actor, 1); }
+static void census_post(uint64_t actor, int far) {
     if (!actor) return;
     uint32_t i = atomic_fetch_add(&cen_w, 1) % CENSUS_N;
     if (atomic_load_explicit(&cen[i].actor, memory_order_acquire)) { atomic_fetch_add(&cen_lost, 1); return; }   // (the drain is behind)
-    cen[i].ns = plat_now_ns(), cen[i].frame = coop_sess_frame_no();
+    cen[i].ns = plat_now_ns(), cen[i].frame = coop_sess_frame_no(), cen[i].far = (uint8_t)far;
     // (its place now, before it moves: a thrown rock has flown by the line's frame, and the two games' rocks are 50 to
     // 100 ms apart in flight, the lead's read of survey-builder's build/moves-bokoblin1)
     if (!coop_rd(actor + COOP_ACTOR_POS, cen[i].p0, 12)) cen[i].p0[0] = cen[i].p0[1] = cen[i].p0[2] = NAN;
@@ -1030,6 +1036,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (fr - cen[i].frame < CENSUS_WAIT) break;
         uint64_t ns = cen[i].ns;
         float p0[3] = {cen[i].p0[0], cen[i].p0[1], cen[i].p0[2]};
+        int far = cen[i].far;
         atomic_store_explicit(&cen[i].actor, 0, memory_order_release), r++;
         char nm[40] = "";
         float p[3];
@@ -1037,7 +1044,9 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         // (a sky drop's block, coop_enemy_fx.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
         // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
-        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16), star = !strcmp(nm, "FldObj_ShootingStar") || !strcmp(nm, "Item_Ore_J");
+        // (a shooting star, which only a star makes, by its name; a Star Fragment only when the mirror's take gave it, so
+        // an ordinary Item_Ore_J lying 150 to 1500 m off is not noted: the lead's review of d0b018f00)
+        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16), star = !strcmp(nm, "FldObj_ShootingStar") || far;
         if (near_link(p, lp, nl) > (star ? CENSUS_STAR_M : sky ? CENSUS_SKY_M : CENSUS_M)) continue;
         { int coop_sage_is_copy(uint64_t actor); if (coop_sage_is_copy(a)) continue; }   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and

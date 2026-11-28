@@ -313,3 +313,20 @@ guard.**
   off), check.py's star judge; the test hooks TOTK_COOP_TEST_STAR and TOTK_COOP_TEST_STAR_GO when set.
 - It goes on with ENM_STARFRAG (128), the session-kept fragment, the lead's ruling: with the sync on and no such record,
   a player who goes to the star alone gets no fragment, as the far-later case above.
+**The lead's review of eb324a502..d0b018f00 (no runs).**
+- The roll's and the chooser's hooks (main+0x62a574, main+0x21c29c8) are registered at build time, as every optional hook
+  is (COOP_HOOKED_EN in runtime/coop_hooks.h; FN_ENTER tests the address when the lifted C is compiled). Their cost when
+  off is the dispatch and the hook's first test, a cached flag: the roll hook's test setting read once
+  (star_test_ms), the chooser's coop_star_on(), the same as the other optional hooks.
+- The census is given a game's own star and fragment only while it is on (coop_census_on(), as coop_ent_id.c's hook),
+  and with the far reach only through that take (coop_census_created_far): an ordinary Item_Ore_J lying 150 to 1500 m
+  off is no longer noted, so it cannot stand unpaired in the star judge. Left: any Item_Ore_J this game's mirror takes
+  as its made object (a noted drop of that name) is noted out to 1500 m.
+- "This game's star is held" is said once a hold, its end once with its count, and the guard's opening once.
+- After the early returns: main+0x21c29c8 writes no x0 on its return and its caller (main+0x62a574) reads only its own
+  fields after it; main+0x1c78060 returns nothing (its one return path writes no x0), and of its callers main+0x1c77d0c
+  sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code]. So nothing is set there.
+
+**Known limits:** the world clock going back (a load of an earlier save) leaves the guard's start after "now", so it
+waits until a call that is not held starts it again; a star first seen by the other game between 1000 and 1500 m from
+every player is never made there as a copy (the mirror's far rule keeps a copy to 1500 m but makes none past 1000 m).

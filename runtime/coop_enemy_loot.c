@@ -365,11 +365,15 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     {   // (a shooting star this game made: the census's created hook never saw it, its create having no handle and so,
         // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
         char sn[24];
-        void coop_census_created(uint64_t actor);   // coop_check.c
+        int coop_census_on(void);   // coop_check.c
+        void coop_census_created_far(uint64_t actor);
         // (and its Star Fragment, Item_Ore_J, which the census of the owner's game also missed: build/star-sync6, where B
-        // noted the mirror's copy at the landing and A, which made it, nothing)
-        coop_actor_name(a, sn, sizeof sn);
-        if (!strcmp(sn, "FldObj_ShootingStar") || !strcmp(sn, "Item_Ore_J")) coop_census_created(a);
+        // noted the mirror's copy at the landing and A, which made it, nothing. Given with the far reach: only these, told
+        // apart here as this game's made objects, are noted within CENSUS_STAR_M)
+        if (coop_census_on()) {
+            coop_actor_name(a, sn, sizeof sn);
+            if (!strcmp(sn, "FldObj_ShootingStar") || !strcmp(sn, "Item_Ore_J")) coop_census_created_far(a);
+        }
     }
     plock();
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
@@ -481,8 +485,8 @@ int en_loot_hook(Cpu *c, uint64_t off) {
                 static _Atomic uint32_t n_star_copy_drop;
                 uint32_t k = atomic_fetch_add(&n_star_copy_drop, 1);
                 if (k < 20) rt_log("coop: star: the copy %llx of player %d's star dies here: its drop is not made (%u so far)", (unsigned long long)d, own, k + 1);
-                c->x[0] = 0;   // (nothing made; its answer is not read by the death: an assumption, not read)
-                return 1;
+                return 1;   // (x0 left: the drop returns nothing, its one return path writes no x0, and of its two callers
+                            // main+0x1c77d0c sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code])
             }
         }
         uint64_t was = tl_dropper;

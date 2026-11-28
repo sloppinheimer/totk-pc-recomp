@@ -552,15 +552,25 @@ int coop_star_choose_hook(Cpu *c) {
     if (!star_on()) return 0;
     float d = 0;
     int to = star_lower(&d);
-    if (!to) { atomic_store(&star_held_since, -1); return 0; }
+    // (one line a hold, at its start, and one at its end with its count: the lead's review of d0b018f00)
+    static _Atomic uint32_t holding, in_hold;
+    if (!to) {
+        atomic_store(&star_held_since, -1);
+        if (atomic_exchange(&holding, 0)) rt_log("coop: star: this game's hold ended after %u held rolls", atomic_exchange(&in_hold, 0));
+        return 0;
+    }
     int64_t now = frame_step_world_us(), since = atomic_load(&star_held_since);
     if (since < 0 && now >= 0) atomic_store(&star_held_since, since = now);
     if (since >= 0 && now - since > STAR_STARVE_US) {
-        rt_log("coop: star: no other game's star came here in %.0f s of held game time for player %d: this game rolls its own until one comes", (now - since) / 1e6, to);
+        if (atomic_exchange(&holding, 2) != 2)   // (said once, until the hold ends or another game's star comes)
+            rt_log("coop: star: no other game's star came here in %.0f s of held game time for player %d: this game rolls its own until one comes", (now - since) / 1e6, to);
         return 0;
     }
+    if (atomic_load(&holding) == 2) atomic_store(&holding, 1);   // (a star came since: holding again)
     uint32_t h = atomic_fetch_add(&n_star_held, 1);
-    rt_log("coop: star: this game's star is held: player %d's Link is %.0f m off, within %.0f m, and its game drops stars for both (%u held)", to, d, STAR_SHARE_M, h + 1);
+    atomic_fetch_add(&in_hold, 1);
+    if (!atomic_exchange(&holding, 1))
+        rt_log("coop: star: this game's star is held: player %d's Link is %.0f m off, within %.0f m, and its game drops stars for both (%u held in all)", to, d, STAR_SHARE_M, h + 1);
     return 1;
 }
 // The create request's outer entry (coop_spawn.c) from the star's create (x30 main+0x21c2850): the star noted for the mirror.
