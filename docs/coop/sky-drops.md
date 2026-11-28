@@ -278,3 +278,16 @@ rule too); the census notes it within 1500 m, and a game's own star is given to 
 - Not shown: the Star Fragment. Neither game's census had an Item_Ore_J, here or in star-sync3, though this landing
   (about 805 m from A's Link) was inside the census's 1500 m. Whether the star's end makes the fragment under that name,
   or the census misses it as it missed A's star (a make with no pool record), is not read.
+**Where the fragment comes from (2026-11-28).** In build/star-sync3 and -sync4 game A's star went away at its landing
+("went off or broke here") with no death drop through main+0x1c78060 and no Item_Ore_J anywhere [read: the logs]. The
+star node's enter (main+0x2454ad4) compares the star's place with the landing place kept in game data and, within 1 m,
+marks itself done at once, with no flight [read]. main+0xc193ac makes a FldObj_ShootingStar from that kept place through
+the create the hook announces (main+0x21c2754) [read]. So the fragment on the ground is most likely a second
+FldObj_ShootingStar made at the landing, its Item_Ore_J drop the pick-up [inferred]. main+0xc193ac is reached only from
+main+0xc192f8, which has no direct reference (a table's) [read, the lead]: it clears +0x390, bit 1 of +0x88, sets
++0x26c to two NaNs, resets the sub-objects at +0x388 (main+0xc19374), +0x228 (main+0xc1936c) and +0x230 (main+0xc193ac),
+then sets bit 4 at [main+0x3a6c360]+0x2c0 [read, the lead]. That it runs at a stage or area load, the landing's area
+loading, is [inferred]. The test therefore sends both Links to the landing (TOTK_COOP_TEST_STAR_GO in A too).
+**The star's fourth sync run (build/star-sync5, 13:36): void (fps).** run_pair's fps guard ended it: game B at 1.1 fps
+over 10 s, its longest frame 915 ms, 162 s into the run (the ledger). No star was made before it, and A's log holds none
+of the star test's lines (not even the hook's first): not read further. The fragment's second make stays not shown.

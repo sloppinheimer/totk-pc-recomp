@@ -33,6 +33,11 @@ try {
         $tf = Join-Path (Get-Location) 'build\star-travel-b.txt'
         Remove-Item $tf -ErrorAction SilentlyContinue
         $envB += ";TOTK_COOP_TEST_STAR_GO=1;TOTK_COOP_TRAVEL_FILE=$tf"
+        # (and A's too: the fragment is likely a second star made at the kept landing place when that area loads, which A's
+        # Link far off never did in build/star-sync3 and -sync4; the lead's read of main+0xc192f8, inferred)
+        $tfa = Join-Path (Get-Location) 'build\star-travel-a.txt'
+        Remove-Item $tfa -ErrorAction SilentlyContinue
+        $envA += ";TOTK_COOP_TEST_STAR_GO=1;TOTK_COOP_TRAVEL_FILE=$tfa"
     }
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     "pair exit: $LASTEXITCODE"
