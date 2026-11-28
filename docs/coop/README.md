@@ -8,8 +8,8 @@ now, one folder holds what is known about the game.
 | Document | What it is | Who keeps it current |
 |---|---|---|
 | [PLAN.md](PLAN.md) | The plan: why, how the work runs, where each area stands, the tester's decisions, the open items and risks. Short on purpose. If something is not on it, it is not the plan. | The lead, at every batch |
-| [plan-steps.md](plan-steps.md) | The plan's steps 0 to 6, each with its gate and pass | Every change that starts, finishes or changes a step |
-| [work-log.md](work-log.md) | The builders' dated write-ups of 2026-11-20 to 2026-11-24 (the suppressions to convert, the hand-play fixes), moved out of PLAN.md. History | Nobody: new write-ups go to a topic page |
+| [plan-steps.md](plan-steps.md) | The sections of the plan's steps 0 to 6; the steps themselves are in history/ | The lead |
+| [history/](history/) | Finished write-ups: the steps 0 to 6, the work log of 2026-11-20 to 2026-11-24. Read a section only when a page points at it | Nobody |
 | [enemy-sync.md](enemy-sync.md) | How the enemy sync works now, from the code | Every change to `runtime/coop_enemy*.c` and what it calls |
 | [entity-sync.md](entity-sync.md) | How the contraption (entity) sync works now, from the code | Every change to `runtime/coop_ent*.c`, `coop_ctn.c` |
 | [facts/](facts/README.md) | What is known about the game itself: addresses, structures, measured behaviour | Every new reading or measurement of the game |

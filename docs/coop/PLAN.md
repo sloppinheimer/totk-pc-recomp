@@ -128,6 +128,8 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-28: in follow mode the follower's Link takes no hit ([follow-mode.md](follow-mode.md)), so the tester can play the
+  enemy run-through alone. Until that plays well nothing else is worked on.
 - 2026-11-25 (the lead, overnight): the two-player fight goes in on by default after two camp runs; the Sages get
   one more run from a save with them out, then wait for the tester's play.
 - 2026-11-25 (the lead, overnight): an enemy fighting the far player is let drop to the near game at its next gap
@@ -197,11 +199,11 @@ Owned by a builder unless marked.
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
-- World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; the fix is
-  on claude/net-sim-6c0199 ([sky-drops.md](sky-drops.md) there). Every other spawner that makes things on its own is
+- World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; one game
+  drops them since a3376479e ([sky-drops.md](sky-drops.md)), and one game rolls a storm's lightning since 8b895cfcb. The
+  shooting stars' sync is built and off. Every other spawner that makes things on its own is
   listed in [world-spawners.md](world-spawners.md) (read only); not covered, most visible first: shooting stars, birds,
-  fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds. Open: storm lightning may be
-  doubled (each game's thunder rolls, and coop_elem.c tells every strike).
+  fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds.
 
 ## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
 
