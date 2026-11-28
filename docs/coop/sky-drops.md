@@ -134,3 +134,6 @@ their timer from world second 30, 18 s after the travel.
     Link is paused" to the end); a scripted game never skips it, so the clock and the drop's timers stood. On a copy of
     the tester's prof-play-1 (build/sky-sync2) it played too. The tester's play travelled to -443 132.5 609 and walked
     on, with no cutscene. What starts Dm_SY_0035 is not read.
+  - **At the camp spot too (build/sky-sync3):** a travel to -443.0 132.5 609.2, where the tester's session and the
+    71-stop tour played no cutscene, played Dm_SY_0035 in both test games. So it is not the spot; what in the test's
+    start triggers it is not read.
