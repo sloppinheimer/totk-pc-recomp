@@ -235,8 +235,9 @@ uint32_t coop_sess_caps(void) {
     int coop_enemy_new(void);   // coop_enemy.c
     int coop_enemy_world_stands(void);   // (a menu in which phase 0 still runs: seen by the enemies not thinking)
     int coop_enemy_roll_on(void);   // coop_enemy_fx.c: the one roll (another game holds its members for this one only when this is set)
+    int coop_sky_on(void);   // coop_enemy_fx.c: the sky drops (another game holds its own for this one only when this is set)
     uint16_t coop_map_here(void);   // coop_notices.c: the map this Link is in, in bits 16 to 31 (COOP_CTR_HB_MAP_SHIFT)
-    return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) |
+    return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) | (coop_sky_on() ? COOP_CTR_HB_SKY : 0) |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
 }
 

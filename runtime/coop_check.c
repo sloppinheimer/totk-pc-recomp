@@ -861,6 +861,7 @@ static unsigned liftable_of(uint64_t a) {
 // TOTK_COOP_CENSUS=0: none.
 #define CENSUS_N 4096
 #define CENSUS_M 150.f
+#define CENSUS_SKY_M 260.f
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
@@ -909,6 +910,51 @@ static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a 
     for (; *s && *o < n - 2; s++) if ((unsigned char)*s >= 0x20 && *s != '"' && *s != '\\') b[(*o)++] = *s;
     *o += snprintf(b + *o, (size_t)(n - *o), "\"");
 }
+// A sky drop's fall (docs/coop/sky-drops.md): each noted Obj_SkyFallenBox* gets an "sk" line every SKY_EVERY frames while
+// it moves (0.05 m or more since its last line), and one when it comes to rest, with its place, so check.py can pair the
+// two games' blocks by where and when each landed. At most SKY_N blocks at once; the rest are counted.
+#define SKY_N 16
+#define SKY_EVERY 6
+static struct { uint64_t actor; uint32_t gen; float last[3]; uint8_t rest; char name[40]; } sky_t[SKY_N];
+static uint32_t sky_full;
+static void sky_track(uint32_t fr) {
+    static uint32_t at;
+    if (fr - at < SKY_EVERY) return;
+    at = fr;
+    for (int k = 0; k < CENSUS_TRACK; k++) {   // (new blocks among the noted actors)
+        uint64_t a = cen_track[k].actor;
+        if (a <= 1 || strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16)) continue;
+        int have = 0, free = -1;
+        for (int i = 0; i < SKY_N; i++) {
+            if (sky_t[i].actor == a && sky_t[i].gen == cen_track[k].gen) have = 1;
+            else if (free < 0 && !sky_t[i].actor) free = i;
+        }
+        if (have) continue;
+        if (free < 0) { sky_full++; continue; }
+        sky_t[free].actor = a, sky_t[free].gen = cen_track[k].gen, sky_t[free].rest = 0;
+        sky_t[free].last[0] = sky_t[free].last[1] = sky_t[free].last[2] = NAN;
+        snprintf(sky_t[free].name, sizeof sky_t[free].name, "%s", cen_track[k].name);
+    }
+    char ln[256];
+    for (int i = 0; i < SKY_N; i++) {
+        uint64_t a = sky_t[i].actor;
+        int32_t st = 0;
+        uint32_t g = 0;
+        float p[3];
+        if (!a) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != sky_t[i].gen || st < 2 || st > 6 ||
+            !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) { sky_t[i].actor = 0; continue; }
+        float dx = p[0] - sky_t[i].last[0], dy = p[1] - sky_t[i].last[1], dz = p[2] - sky_t[i].last[2];
+        int moved = !isfinite(sky_t[i].last[0]) || dx * dx + dy * dy + dz * dz >= 0.05f * 0.05f;
+        if (!moved && sky_t[i].rest) continue;
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+        put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, p[0], p[1], p[2], !moved, (int)st);
+        if (o < (int)sizeof ln) fq_put(ln, o);
+        sky_t[i].rest = (uint8_t)!moved;
+        memcpy(sky_t[i].last, p, 12);
+    }
+}
 static void census_frame(uint64_t me, float lp[][3], int nl) {
     static uint32_t r;
     uint32_t fr = coop_sess_frame_no(), w = atomic_load(&cen_w);
@@ -954,7 +1000,10 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         float p[3];
         int32_t st = 0;
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
-        if (near_link(p, lp, nl) > CENSUS_M) continue;
+        // (a sky drop's block, coop_enemy_fx.c "The sky drops", is made 120 to 180 m (xz) from its Link and 600 m up: within
+        // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
+        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16);
+        if (near_link(p, lp, nl) > (sky ? CENSUS_SKY_M : CENSUS_M)) continue;
         { int coop_sage_is_copy(uint64_t actor); if (coop_sage_is_copy(a)) continue; }   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and
             // 141 of game A's 196 actors had two or more lines in build/survey-census2)
@@ -1089,6 +1138,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             if (o < (int)sizeof ln) fq_put(ln, o);
         }
     }
+    sky_track(fr);
     static uint32_t gone_at;
     if (fr - gone_at < CENSUS_GONE_EVERY) return;
     gone_at = fr;

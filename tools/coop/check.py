@@ -5388,6 +5388,97 @@ USE_MAKER_M = 40.0   # or, with the same maker, this distance (a beam that wakes
 USE_MIN = 2          # unpaired with no maker known (or only the nearest enemy) this many times is a finding; one is with its maker known
 
 
+SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
+SKY_TIME_S = 2.0    # (and its landing time: the mirror's copy follows its owner's at the pose stream's delay)
+
+
+def sky_falls(d):
+    """{id: {name, t0, p0, t, p, rest}} of a game's sky blocks by their "sk" lines (runtime/coop_check.c sky_track): the
+    first line, and the first line at rest (else the last)"""
+    out = {}
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"sk"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            b = out.get(r['id'])
+            if b is None or (b['n'] != r['n']):
+                b = out[r['id']] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+            if not b['rest']:
+                b['t'], b['p'], b['rest'] = r['t'], r['p'], r.get('rest', 0)
+    return out
+
+
+def sky_judged(args, fail, game_names=('A', 'B')):
+    """Each sky drop's block (Obj_SkyFallenBox*, made by the scene's JunkBoxMgr; docs/coop/sky-drops.md) is to land in both
+    games at one place and time: one game drops it and the object mirror makes and drives the other game's. Each block that
+    came to rest in one game is paired one to one with a block of its name in the other whose rest place is within
+    SKY_PLACE_M and rest time within SKY_TIME_S; one with none is a FAIL, judged only while the other game's record ran
+    (its first to last line). A record with no "sk" lines says so and judges nothing."""
+    F = [sky_falls(d) for d in args[:2]]
+    if not any(F):
+        print('sky drops: none recorded (no "sk" lines: an older build, or no block fell near a Link)')
+        return
+    span = []
+    for d in args[:2]:
+        t0 = t1 = None
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if line.startswith('{"k":"f"'):
+                        i = line.find('"t":')
+                        try:
+                            t = float(line[i + 4:line.index(',', i)])
+                        except ValueError:
+                            continue
+                        t0 = t if t0 is None else t0
+                        t1 = t
+        span.append((t0, t1))
+    used = [set(), set()]
+    rows, n_pair, n_unj = [], 0, 0
+    for g in (0, 1):
+        o = 1 - g
+        for bid, b in sorted(F[g].items(), key=lambda kv: kv[1]['t']):
+            if bid in used[g]:   # (paired from the other game's side)
+                continue
+            if not b['rest']:
+                rows.append(f'  {game_names[g]} {b["n"]} {bid}: still falling at the record\'s end (last {b["p"]} at {b["t"]:.2f}): not judged')
+                n_unj += 1
+                continue
+            best, bd = None, None
+            for cid, cb in F[o].items():
+                if cid in used[o] or cb['n'] != b['n'] or not cb['rest']:
+                    continue
+                dp = math.dist(cb['p'], b['p'])
+                dt = abs(cb['t'] - b['t'])
+                if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
+                    best, bd = cid, dp
+            if best is not None:
+                used[o].add(best), used[g].add(bid)
+                n_pair += 1
+                cb = F[o][best]
+                rows.append(f'  {b["n"]}: landed at {[round(x, 1) for x in b["p"]]} in {game_names[g]} at {b["t"]:.2f} and {[round(x, 1) for x in cb["p"]]} in {game_names[o]} at {cb["t"]:.2f} ({bd:.2f} m, {cb["t"] - b["t"]:+.2f} s)')
+                continue
+            t0, t1 = span[o]
+            if t0 is None or not (t0 <= b['t'] <= t1):
+                rows.append(f'  {game_names[g]} {b["n"]} {bid}: landed at {b["t"]:.2f}, outside the other game\'s record: not judged')
+                n_unj += 1
+                continue
+            near = sorted(((math.dist(cb['p'], b['p']), cb['t'] - b['t'], cb['n']) for cb in F[o].values()), key=lambda x: x[0])[:1]
+            fail.append(f'sky drop: {b["n"]} landed at {[round(x, 1) for x in b["p"]]} in game {game_names[g]} at {b["t"]:.2f} (made at {[round(x, 1) for x in b["p0"]]} at {b["t0"]:.2f}), and game {game_names[o]} had none within {SKY_PLACE_M:.0f} m and {SKY_TIME_S:.0f} s'
+                        + (f' (its nearest: {near[0][2]} {near[0][0]:.1f} m off, {near[0][1]:+.1f} s)' if near else ' (it had no block)'))
+    print(f'sky drops: {len(F[0])} block(s) in {game_names[0]}, {len(F[1])} in {game_names[1]}; {n_pair} landed in both at one place and time, {n_unj} not judged')
+    for r in rows:
+        print(r)
+
+
 def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
     """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
     a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise. Two
@@ -5886,6 +5977,7 @@ def main():
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     uses_judged(args, fail, stood=stood)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
+    sky_judged(args, fail)   # (each sky drop's block landed in both games at one place and time: docs/coop/sky-drops.md)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
