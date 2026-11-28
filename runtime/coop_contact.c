@@ -115,6 +115,15 @@ static void contacts_filter(uint64_t dc) {
     // owns): its owner's game has the attack on the real Link from its copy of the enemy. Hit here, it played its own
     // reaction, ended in a T pose and put its sword on its back (pair test, attack_enemy_3rd.txt, 2026-11-07).
 
+    int coop_follow_shields(void);   // coop_follow.c: one gamepad, two games: the follower's Link takes no hit (no outcome told)
+    if (ct_is_link(a) == 1 && coop_follow_shields()) {
+        int32_t zero = 0;
+        memcpy((void *)(uintptr_t)(l + 0x18), &zero, 4);
+        static _Atomic uint32_t n_f;
+        uint32_t k = atomic_fetch_add(&n_f, 1);
+        if (k < 20 || k % 200 == 0) rt_log("coop: follow: %d contacts on this Link taken out (%u times so far): the leader's Link is the one hit", cnt, k + 1);
+        return;
+    }
     if (ct_is_link(a) == 1 && coop_enemy_new()) {
         // This game's Link is the one struck: how each blow of an enemy's copy ended is told to the copy's owner (the
         // entry's class byte +0x0b, set by the game when it builds the entry: 0 a hit, 1 guarded, 3 guarded at the
@@ -400,7 +409,9 @@ static void blasts_filter(uint64_t dc) {
     a = coop_rd_ptr(dc + 0x198);
     uint64_t holder = a ? coop_enemy_holder(a) : 0;
     int copy = a && (coop_enemy_role(a) == 2 || (holder && coop_enemy_role(holder) == 2));   // (a copy, or a part a copy holds)
-    if (!copy) return;
+    int coop_follow_shields(void);   // coop_follow.c: the follower's Link, as in contacts_filter
+    int mine = a && ct_is_link(a) == 1 && coop_follow_shields();
+    if (!copy && !mine) return;
     uint64_t head = o + 0x110, node = first - (uint64_t)off;
     int dropped = 0;
     for (int k = 0; k < 32 && first && first != head; k++) {
@@ -414,7 +425,7 @@ static void blasts_filter(uint64_t dc) {
             if (atomic_fetch_add(&said, 1) < 40) {
                 uint64_t src = blast_source(node);
                 char an[48], sn[48], hn[48];
-                rt_log("coop: contact: a blast on the copy %s%s%s: taken out (its owner's game has the same blast); its source %s",
+                rt_log("coop: contact: a blast on %s %s%s%s: taken out (the other game has the same blast); its source %s", mine ? "the follower's Link" : "the copy",
                        coop_actor_name(a, an, sizeof an), holder ? ", a part of " : "", holder ? coop_actor_name(holder, hn, sizeof hn) : "",
                        src ? coop_actor_name(src, sn, sizeof sn) : "not read");
             }
