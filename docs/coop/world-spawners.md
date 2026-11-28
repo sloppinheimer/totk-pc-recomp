@@ -216,6 +216,19 @@ world second 20, 120 s each):**
   branches chose [inferred]. That would also explain the 2026-11-22 play's "echo" and storm-ctl1's pair 0.9 m apart:
   both storms aimed at one metal thing, not one strike calling another.
 
+**The review of dea171818's follow-ups (2026-11-28, no runs):**
+- **The census's makes are complete in these records.** Each game had one LightningStrike "mk" line per "ls" line:
+  storm-sync2 6 and 6, storm-ctl1 13 and 13, storm-sync1 A 2. storm-sync1 B had one more, the mirror's copy [read: the
+  records]. So the strike's pooled actor is seen made, and the census comment that said otherwise is corrected. The
+  blasts are still judged only where a game's makes (the mirror's aside) reach its strike lines; else they are "NOT
+  JUDGED", not a pass or a fail.
+- **Two blasts at one place** are a FAIL only when neither is a game's own arrow's or node's strike. A shown strike takes
+  its cause from its own game's line.
+- **The storm bit's weather:** coop_weather_now is -1, so there is no COOP_CTR_HB_STORM, while the weather is unsure (a
+  jump of the Link until a read after it) or the last read is over 3 s old. read_weather runs only from the player
+  state's send, every 30 ticks, while the game has a Link [read: coop_players.c].
+- **Offline re-judge:** storm-sync1 FAILs (the mirror's blast), storm-sync2 passes, and storm-ctl1 FAILs, as before.
+
 **Known limits (not fixed; play is two players):**
 - **A chain of three:** player 3 holds for player 2, which holds for player 1 out of player 3's reach. Player 3's storm
   then gets no strikes near it. The sky drops have the same limit.
