@@ -46,8 +46,9 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   turned by plus the error, spun the camera 20 degrees a frame). Only the free camera is turned: aiming, the scope, abilities and
   scripted cameras are left to the game, and the error is taken up when the free camera is back. An error of 45 degrees
   or more on two of the leader's states in a row (a state read on two ticks counts once) is turned in one step instead
-  (a cut, as the game's own camera reset is), and never swept: until then, and for 0.25 s after one that did not take (60 ms on still over half of it; 5 s after four in a
-  row), such an error is not turned.
+  (a cut, as the game's own camera reset is), and never swept: until then, and for 0.25 s after one that did not take
+  (60 ms on still over 12 degrees off the leader's yaw then: the game moving that camera itself, or the wrong way; 5 s
+  after four in a row), such an error is not turned.
 - Hits (the tester's camp fight, build/sessions/20261128-025952, on main 718a2080f). Game 1's camera turned 58 degrees
   in 0.2 s while game 2's went 105 the other way with its pitch set to 0, 175 degrees apart; later game 2's camera
   stood 100 to 178 degrees off for 2 s with the free camera's hook not called. Each was swept back at the 180 degrees
@@ -63,9 +64,14 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
   (follow-hit-new1: game B's Link, hit with it clear, flew 12 m), so a life of 4 or more lost counts for a second after
   it too (bit 24; burning and arrows take 1 or 2 without a throw; forgotten in a load, so a save with less life is no
   hit); the Link's ragdoll state and its animation's ragdoll flag, read for enemies, never set at the Link's throws and
-  are not used. No store that clears the bit was found in the lifted code (the two R75 named clear other bits), so the
-  bit counts for 3 s after the later of its start and the last life lost, then not until it clears. While either Link
-  reacts and 0.3 s after, nothing is put; a gap of 1 m or more then is closed by a long put.
+  are not used. The bit cleared after every reaction measured (16 in follow-hit-new3 and new4, 0.1 to 1.5 s), and a
+  shield raised with no hit left it clear (new4's guard hold). The store that clears it was not found: no masked store
+  of +0xad8 in the lifted code drops 0x20 (its writers in main+0x23e0000..0x2402000 and the selector's code set or drop
+  other bits; the two R75 named clear other bits), so it may go through a pointer or a whole-word reset not read. So a
+  safety net only, for each Link apart: its bit counts until 10 s after the later of its last rise and that Link's last
+  life lost, any amount (bit 25), then not until it clears; a hand's hold or a knock-down with its stand-up is well
+  under that. (A 3 s cap, b5c2b682b's review, would have brought the puts back on a Link still held or lying down.)
+  While either Link reacts and 0.3 s after, nothing is put; a gap of 1 m or more then is closed by a long put.
 - Open: game 2's own lock-on on another target still points its camera there while it lasts (the two games' lock-on
   targets are not shared; 19 sample pairs in follow-hit-new2). A ZL press with nothing to lock on turns game 2's
   camera behind its Link over about 0.4 s, and a snap made in that turn does not stay: it is tried again 0.25 s on. The
@@ -119,11 +125,16 @@ Bokoblin camp, standing there while it fights, ZL held 2 s of every 5 with a swi
 of B's Link while either Link is in a hit reaction (the records' `react`; in an older game's records, 0.5 s after each
 life lost) and no small put in the 0.3 s after one; no whip: B's camera 45 degrees or more off A's on two samples in a
 row while the follow turned it between them by its capped turn; no hold: B's camera 45 degrees or more off for over
-0.35 s while the free camera's hook ran (the record's `hook` count rose; flat, B's camera was in a mode of its own, its
-own lock-on, reported apart); and no snap that left the error 45 or more and larger. It reports, not judges, the gap
+0.35 s while the free camera's hook ran (the record's `hook` count of the calls that may turn it, the follow on and no
+snap held back on purpose, rose; flat, B's camera was in a mode of its own, its own lock-on, or the follow waited:
+reported apart); no snap the wrong way (B's camera turned against the 45 to 150 degree turn that would have put it on
+A's at the next sample); and no snap the follow judged not to stay (`snapbad`) with B still 45 degrees or more off
+0.6 s later. It reports, not judges, the gap
 after each reaction, throws outside every reaction (a Link over 9 m/s) and the reaction bit in the guard hold (ZL from
-2 to 5 s of the script, before the camp notices; the record's `hands` shows the shield). A record doctored from
-follow-hit-new3's with B held 100 degrees off for 1.5 s, the hook running and camturn flat, fails (exit 1). On the
+2 to 5 s of the script, before the camp notices; the record's `hands` shows the shield). `tools/coop/follow_doctor.py`
+makes, with no game, doctored records of the judged cases from new3's and new4's: B held 100 degrees off for 1.5 s
+with the hook running (fails), a reaction bit held 6 s with no put (passes) and with one put 4 s in (fails), a snap
+the wrong way (fails). On the
 tester's records it fails (puts in 38 of 48 hits, 10 whips), and on 1948b89ac in follow-hit-old2 (puts in 10 of 11
 hits, 2 whips; game B's camera off in a mode of its own for 30 sample pairs, in the ZL holds). With the fix, follow-hit-new3 passes: no put in
 any of 7 reactions, no whip, 4 snaps (all stayed), 18 sample pairs off in B's own camera mode; the long put after the

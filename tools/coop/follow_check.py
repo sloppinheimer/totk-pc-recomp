@@ -110,8 +110,10 @@ def hit_check(A, B, args):
       (build/sessions/20261128-025952, B world 28.0 to 28.7 and 37.05 to 37.36 s). Samples that far off with camturn
       flat (B's camera in a mode the follow does not turn: its own lock-on, aiming) are counted apart, not judged.
     - no hold: B's camera 45 degrees or more off for over 0.35 s while the follow's hook ran (the record's hook count
-      rose), and no snap that left the error 45 or more and larger; with the hook flat (B's camera in a mode of its own)
-      reported, not judged;
+      rose: its calls that may turn the camera, the follow on and no snap held back on purpose), no snap the wrong way
+      (B's camera turned against the 45 to 150 degree turn that would have put it on A's), and no snap the follow judged
+      not to stay (snapbad) with B still 45 degrees or more off 0.6 s later; with the hook flat (B's camera in a mode of
+      its own) reported, not judged;
     - no small put in the 0.3 s after a reaction (records with the reaction signs);
     - (reported) throws the signs missed: either Link moving over 9 m/s level between two samples outside every reaction;
       the reaction bit in the guard hold (ZL at script 2 to 5 s, before the camp notices).
@@ -125,9 +127,11 @@ def hit_check(A, B, args):
         for g in (A, B):
             start = None
             for s in g:
-                if s.get('react') and start is None:
+                r = s.get('react', 0) if isinstance(s.get('react'), int) else 0
+                if r & 9 and start is None:   # (1 the reaction bit, 8 a life of 4 or more: what the follow waits on; 16, any
+                                              # life lost, only renews the bit's cap)
                     start = s['t']
-                elif not s.get('react') and start is not None:
+                elif not r & 9 and start is not None:
                     win.append((start, s['t']))
                     start = None
             if start is not None:
@@ -225,9 +229,15 @@ def hit_check(A, B, args):
                 whips.append((s1, max(e0, e1)))
             else:
                 held += 1
-        # (a snap between two samples that left the error 45 or more and larger than before it: the wrong way)
-        if s1.get('snaps', 0) > s0.get('snaps', 0) and e1 >= 45 and e1 > e0:
-            worse.append((s1, e0, e1))
+        # (a snap between two samples the wrong way: B's camera turned against the turn that would have put it on A's
+        # at the second sample, where that turn is 45 to 150 degrees, so its sense is plain; e1 against e0 alone would
+        # pass a wrong-way snap on 170 degrees, which wraps to 20, and fail a right one while A turned)
+        if s1.get('snaps', 0) > s0.get('snaps', 0):
+            a1 = at(A, s1['t'])
+            if a1 and a1['cam'] is not None:
+                need, did = wrap(a1['cam'] - s0['cam']), wrap(s1['cam'] - s0['cam'])
+                if 45 <= abs(need) <= 150 and abs(did) >= 30 and (need > 0) != (did > 0):
+                    worse.append((s1, need, did))
     # Held off: B's camera 45 degrees or more off for over 0.35 s (the snap waits two of the leader's states and 0.25 s
     # after one that did not stay) while the follow's hook ran (its call count, hook, rose: the free camera, which the
     # follow turns): the snap never fired, or did not hold. With hook flat B's camera was in a mode of its own (its own
@@ -251,8 +261,19 @@ def hit_check(A, B, args):
         print(f"  B's camera held {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s with the follow's hook running")
     for a0, a1, e in own:
         print(f"  (not judged) B's camera {e:.0f} degrees off from {(a0['t'] - t_first) / 1e9:.2f} to {(a1['t'] - t_first) / 1e9:.2f} s in a mode of its own (the hook not called)")
-    for s1, e0, e1 in worse:
-        print(f"  a snap left B's camera worse at {(s1['t'] - t_first) / 1e9:.2f} s: {e0:.0f} to {e1:.0f} degrees off")
+    for s1, need, did in worse:
+        print(f"  a snap turned B's camera the wrong way at {(s1['t'] - t_first) / 1e9:.2f} s: {did:+.0f} degrees where {need:+.0f} were needed")
+    # A snap the follow judged not to stay (the record's snapbad, 60 ms after it, over 12 degrees off A's yaw then),
+    # with B's camera still 45 degrees or more off 0.6 s later (the retry 0.25 s on did not hold either): judged
+    unheld = []
+    for i, (s1, e1) in enumerate(rows[1:], 1):
+        s0 = rows[i - 1][0]
+        if s1.get('snapbad', 0) > s0.get('snapbad', 0):
+            later = [e for s, e in rows if s1['t'] + 500_000_000 <= s['t'] <= s1['t'] + 700_000_000]
+            if later and min(later) >= 45:
+                unheld.append((s1, min(later)))
+    for s1, e in unheld:
+        print(f"  a snap that did not stay at {(s1['t'] - t_first) / 1e9:.2f} s, B's camera still {e:.0f} degrees off 0.6 s later")
     if edge:
         print(f"  (not judged) {edge} reactions with a put of B's Link between the sample before them and the first in them")
     # The guard hold (follow_hit.txt, ZL from 2 to 5 s of the script clock, before the camp notices): the reaction bit
@@ -265,10 +286,10 @@ def hit_check(A, B, args):
             bit = sum(1 for x in g if isinstance(x.get('react'), int) and x['react'] & 1)
             print(f"  the guard hold (script 2 to 5 s): game A's shield {'in hand' if shield else 'not in hand (not exercised)' if 'hands' in g[0] else 'not recorded'}, "
                   f"the reaction bit set at {bit} of {len(g)} samples")
-    ok = not bad_puts and not whips and not stuck and not worse and not bad_settle   # (the gap after a reaction and the throws: reported)
+    ok = not bad_puts and not whips and not stuck and not worse and not unheld and not bad_settle   # (the gap after a reaction and the throws: reported)
     print(f"follow_check: --hit {'PASS' if ok else 'FAIL'} (no put of B's Link in a hit reaction: {len(merged) - bad_puts} of "
           f"{len(merged)}; small puts in the settle {bad_settle}; whips {len(whips)}; held off with the hook running {len(stuck)}; "
-          f"snaps the wrong way {len(worse)}; not judged: the gap closed within 2.5 s after {len(merged) - bad_close} of {len(merged)}, "
+          f"snaps the wrong way {len(worse)}; snaps not held {len(unheld)}; not judged: the gap closed within 2.5 s after {len(merged) - bad_close} of {len(merged)}, "
           f"throws outside a reaction {len(uncovered)}, B's own camera mode {len(own)})")
     return 0 if ok else 1
 
