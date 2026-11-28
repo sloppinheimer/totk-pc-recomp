@@ -47,7 +47,8 @@ This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the 
 1. **The hold.** At the update's entry, while a lower-id player's Link stands within 400 m (xz) and 150 m (y) of this
    game's Link, this game's timer is kept at 1 s or more. Three conditions apply: that Link's game runs
    (`coop_sess_peer` RUNS), its heartbeat says it drops for the others (`COOP_CTR_HB_SKY`), and its drops land within
-   about 180 m of its Link. The timer is the manager's own gate, and nothing of its slots is touched. Out of that reach,
+   about 180 m of its Link. The timer is the manager's own gate, and nothing of its slots is touched. A drop armed before
+   the hold began, waiting in state 0, is held too: that state's wait (mgr+0x34) is kept at 1 s or more. Out of that reach,
    each game drops its own. **The guard:** if no other game's block has come here by the mirror in 600 s of holding
    (2.5 times the Rarely mode's 240 s), this game drops its own again until one comes, so a failed announce or copy
    never leaves it with no blocks (`coop: sky: no other game's block came here ...`).
@@ -137,3 +138,13 @@ their timer from world second 30, 18 s after the travel.
   - **At the camp spot too (build/sky-sync3):** a travel to -443.0 132.5 609.2, where the tester's session and the
     71-stop tour played no cutscene, played Dm_SY_0035 in both test games. So it is not the spot; what in the test's
     start triggers it is not read.
+- **The pass (2026-11-28, on the camp save build\profile-v143-camp, the tester's play's; both Links at -443.0 132.5 609.2):**
+  - build/sky-sync4, sync on: A dropped Obj_SkyFallenBox_A_02, noted, bound and sent; B showed the mirror's copy. B,
+    held 1268 updates, still dropped A_03 (armed before its hold, then let on by the test's forcing of mgr+0x34), and A
+    showed its copy. check.py: "2 landed in both at one place and time": 0.01 m and -0.04 s, 0.00 m and -0.04 s. PASS.
+  - build/sky-ctl1, TOTK_COOP_SKY_SYNC=0: each game dropped its own Obj_SkyFallenBox_A_01, 13.3 m and 5 s apart; two
+    "sky drop: ... had none within 4 m and 2 s" FAIL lines. The control fails as it must.
+  - Since sky-sync4: the hold keeps state 0's wait (mgr+0x34) at 1 s too, so an armed drop in a held game waits. Built,
+    not run (the run budget was spent): that B makes no block of its own while held is not shown.
+  - Not covered: the 600 s guard (no run holds that long); a block moved by a player's Recall or Ultrahand; two games
+    whose Links are more than 400 m apart.

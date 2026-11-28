@@ -409,6 +409,15 @@ int coop_sky_mgr_hook(Cpu *c) {
         return 0;
     }
     atomic_fetch_add(&n_sky_held_upd, 1);
+    // (and a drop armed before the hold began, waiting in state 0 on mgr+0x34: kept from going on too. In build/sky-sync4
+    // game B, held 1268 updates, still dropped its own block, armed earlier, once the test's forcing ended that wait)
+    float t34 = 0, one1 = 1.0f;
+    uint32_t st0 = 1;
+    if (coop_rd(mgr + 0x18, &st0, 4) && st0 == 0 && coop_rd(mgr + 0x34, &t34, 4) && isfinite(t34) && t34 < 1.0f) {
+        uint32_t w1;
+        memcpy(&w1, &one1, 4);
+        ST32(mgr + 0x34, w1);
+    }
     if (t >= 1.0f) return 0;
     uint32_t h = atomic_fetch_add(&n_sky_hold, 1);
     if (h < 3 || !((h + 1) % 200))
