@@ -672,6 +672,9 @@ static struct {
 } peer[COOP_MAX_PLAYERS + 1];
 static uint64_t load_end_ns;
 static uint32_t n_out_full;
+// The queues' own lock, held for a few lines and over no other lock. en_send is called under en_lock (phase 0, the net
+// tick) and without it (an actor's update: a let-go weapon, en_equip_event), so en_lock can't guard the queue's ends.
+static PlatMutex out_lk = PLAT_MUTEX_INIT;
 
 // The player id of the game that runs the enemy this actor is a copy of, 0 when it is no copy here (coop_elem.c: a
 // reaction of this world into a copy is told to that game).
@@ -689,11 +692,16 @@ static _Atomic uint32_t n_type_sent[256];   // (TOTK_COOP_DEBUG: reliable messag
 void en_send(int id, int type, const void *d, int len) {
     if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready || len < 0 || len > (int)sizeof peer[id].out->d) return;
     atomic_fetch_add_explicit(&n_type_sent[type & 255], 1, memory_order_relaxed);
+    plat_mutex_lock(&out_lk);
     if (!peer[id].out) peer[id].out = calloc(OUT_N, sizeof *peer[id].out);
-    if (!peer[id].out || peer[id].out_w - peer[id].out_r >= OUT_N) { n_out_full++; return; }
-    OutMsg *o = &peer[id].out[peer[id].out_w++ % OUT_N];
-    o->type = (uint8_t)type, o->len = (uint16_t)len;
-    memcpy(o->d, d, (size_t)len);
+    if (!peer[id].ready) ;   // (it left meanwhile: nothing queued for the next player on its id)
+    else if (!peer[id].out || peer[id].out_w - peer[id].out_r >= OUT_N) n_out_full++;
+    else {
+        OutMsg *o = &peer[id].out[peer[id].out_w++ % OUT_N];
+        o->type = (uint8_t)type, o->len = (uint16_t)len;
+        memcpy(o->d, d, (size_t)len);
+    }
+    plat_mutex_unlock(&out_lk);
 }
 void en_send_all(int type, const void *d, int len) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peer[id].ready) en_send(id, type, d, len);
@@ -707,10 +715,16 @@ int en_out_room_of(int id) {
 static void out_flush(void) {
     static uint32_t deepest;   // (the most messages waiting for one player at a pass, for the 5 s line)
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
-        while (peer[id].out && peer[id].out_r != peer[id].out_w) {
-            OutMsg *o = &peer[id].out[peer[id].out_r % OUT_N];
-            if (!coop_ctr_send(id, o->type, COOP_CTR_RELIABLE, o->d, o->len)) break;   // (kept, in order, for the next pass)
+        for (;;) {
+            // (the message is read without out_lk: only this, under en_lock, moves out_r, and nothing writes over a place
+            // not yet sent)
+            plat_mutex_lock(&out_lk);
+            OutMsg *o = peer[id].out && peer[id].out_r != peer[id].out_w ? &peer[id].out[peer[id].out_r % OUT_N] : NULL;
+            plat_mutex_unlock(&out_lk);
+            if (!o || !coop_ctr_send(id, o->type, COOP_CTR_RELIABLE, o->d, o->len)) break;   // (kept, in order, for the next pass)
+            plat_mutex_lock(&out_lk);
             peer[id].out_r++;
+            plat_mutex_unlock(&out_lk);
         }
         if (peer[id].out && peer[id].out_w - peer[id].out_r > deepest) deepest = peer[id].out_w - peer[id].out_r;
     }
@@ -2672,10 +2686,12 @@ void coop_enemy_net(void) {
         uint64_t inc = id != my_id && me && coop_net_live(id) ? coop_ctr_incarnation(id) : 0;
         if (peer[id].inc && peer[id].inc != inc) {   // it left (or came back as another incarnation)
             uint64_t was = peer[id].inc;
-            OutMsg *out = peer[id].out;
             if (peer[id].ready) rt_log("coop: en: player %d left", id);
+            plat_mutex_lock(&out_lk);
+            OutMsg *out = peer[id].out;
             memset(&peer[id], 0, sizeof peer[id]);
             peer[id].out = out;
+            plat_mutex_unlock(&out_lk);
             peer_left(was);
         }
         if (!inc) continue;
