@@ -51,7 +51,7 @@ static struct {
     int32_t ix;                   // the index of "Active" in bb, -1 not looked up yet
     _Atomic int8_t last;          // the value last written here or seen written, -1 none yet (the set hook's thread and phase 0)
 } sw[SW_N];
-static _Atomic int sw_n;          // (the slots ever used: free ones among them have actor 0)
+static _Atomic int sw_n;          // (the slots up to the last one in use: free ones among them have actor 0)
 static PlatMutex tl = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved, n_nowrite;
 
@@ -88,7 +88,7 @@ static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     }
     plat_mutex_unlock(&tl);
 }
-static void sw_prune(void) {   // (gone or reused actors free their slot: nothing moves)
+static void sw_prune(void) {   // (gone or reused actors free their slot: nothing moves; free slots at the end leave the count)
     int n = atomic_load(&sw_n);
     for (int i = 0; i < n; i++) {
         uint64_t a = atomic_load(&sw[i].actor);
@@ -100,6 +100,11 @@ static void sw_prune(void) {   // (gone or reused actors free their slot: nothin
         sw[i].hash = 0, sw[i].ix = -1;
         plat_mutex_unlock(&tl);
     }
+    // (with none left, coop_switch_node, called for every AI node, returns at its first test again)
+    plat_mutex_lock(&tl);
+    for (n = atomic_load(&sw_n); n > 0 && !atomic_load(&sw[n - 1].actor); n--) ;
+    atomic_store(&sw_n, n);
+    plat_mutex_unlock(&tl);
 }
 
 // ---- the node tick's entry (coop_enemy_hooks.c, every AI node): a switch's own blackboard, from its root's nodes ----

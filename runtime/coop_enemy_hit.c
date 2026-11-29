@@ -398,7 +398,7 @@ static PlatMutex blow_lk = PLAT_MUTEX_INIT;
 static MBlow blow_q[8];
 static uint64_t blow_q_dc[8];   // (the copy's Life whose hit update kept the blow: its weak-point verdict is made there, en_blow_verdict)
 static int blow_q_wd[8];        // (made)
-static int blow_qn;
+static _Atomic int blow_qn;   // (written under blow_lk)
 static uint32_t blow_serial;
 static int blow_on(void) {
     static int on = -1;
@@ -716,7 +716,9 @@ static void wp_none_why(Cpu *c, uint64_t L, const MBlow *b, const float p[3], co
            b->serial, nm, p2 ? "there" : "none", (int)cnt, mask, best, best >= 0 ? bc : -1.f, best >= 0 ? bh : -1.f, len);
 }
 void en_blow_verdict(Cpu *c, uint64_t dc) {
-    if (!blow_on()) return;
+    // (every actor's hit update comes here, nearly always with no blow kept. The blow it asks for was put in by this
+    // same hit update, coop_blow_out, so its own thread never misses it)
+    if (!atomic_load_explicit(&blow_qn, memory_order_relaxed) || !blow_on()) return;
     for (int k = 0; k < 8; k++) {
         MBlow b;
         plat_mutex_lock(&blow_lk);
