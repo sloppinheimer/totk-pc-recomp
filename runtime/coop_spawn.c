@@ -761,16 +761,32 @@ int coop_hook(Cpu *c, uint64_t addr) {
             char hn[16] = "";
             if (holder && coop_char_is_standin(coop_actor_name(holder, hn, sizeof hn))) {
                 uint64_t eq = coop_rd_ptr(coop_rd_ptr(holder + 0x228) + 0x230);
-                uint64_t saved = eq ? coop_rd_ptr(eq + 0x1620) : 0;
-                static __thread _Alignas(16) uint8_t copy[0x800];
-                if (saved && coop_rd(saved, copy, sizeof copy)) {
-                    copy[0x2f4] |= 1, copy[0x2cc] = 0;
-                    ST64(eq + 0x1620, (uint64_t)(uintptr_t)copy);
+                // (one copy a stand-in, put in by the first of its items' calls and taken out by the last: with one a
+                // thread, two of its items placed at once could save and put back each other's copy for good)
+                static struct { uint64_t eq, saved; int n; _Alignas(16) uint8_t copy[0x800]; } held_c[16];
+                static PlatMutex held_lk = PLAT_MUTEX_INIT;
+                int at = -1;
+                plat_mutex_lock(&held_lk);
+                for (int i = 0; i < 16 && at < 0; i++) if (held_c[i].n && held_c[i].eq == eq) at = i;
+                if (at >= 0) held_c[at].n++;
+                else {
+                    for (int i = 0; i < 16 && at < 0; i++) if (!held_c[i].n) at = i;
+                    uint64_t saved = eq ? coop_rd_ptr(eq + 0x1620) : 0;
+                    if (at >= 0 && saved && coop_rd(saved, held_c[at].copy, sizeof held_c[at].copy)) {
+                        held_c[at].copy[0x2f4] |= 1, held_c[at].copy[0x2cc] = 0;
+                        held_c[at].eq = eq, held_c[at].saved = saved, held_c[at].n = 1;
+                        ST64(eq + 0x1620, (uint64_t)(uintptr_t)held_c[at].copy);
+                    } else at = -1;
+                }
+                plat_mutex_unlock(&held_lk);
+                if (at >= 0) {
                     inside_held = 1;
                     c->pc = addr;
                     rt_dispatch(c);
                     inside_held = 0;
-                    ST64(eq + 0x1620, saved);
+                    plat_mutex_lock(&held_lk);
+                    if (!--held_c[at].n) ST64(eq + 0x1620, held_c[at].saved);
+                    plat_mutex_unlock(&held_lk);
                     return 1;
                 }
             }
