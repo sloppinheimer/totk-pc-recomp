@@ -72,7 +72,7 @@ void coop_plates_tick(Cpu *c) {
     int who_id[COOP_MAX_PLAYERS + 1];
     uint64_t me = coop_player_actor();
     if (me && coop_rd(me + COOP_ACTOR_POS, s.who[s.nw], 12)) who_id[s.nw++] = -1;
-    for (int id = 0; id < COOP_MAX_PLAYERS && s.nw <= COOP_MAX_PLAYERS; id++) {
+    for (int id = 0; id <= COOP_MAX_PLAYERS && s.nw <= COOP_MAX_PLAYERS; id++) {
         uint64_t a = coop_player_standin(id);
         if (a && coop_rd(a + COOP_ACTOR_POS, s.who[s.nw], 12)) who_id[s.nw++] = id;
     }

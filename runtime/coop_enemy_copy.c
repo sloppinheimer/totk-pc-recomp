@@ -3675,7 +3675,7 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         }
     }
     float bd = 1e30f, cd = 1e30f;
-    for (int id = 0; id < COOP_MAX_PLAYERS && id < 32; id++) {
+    for (int id = 0; id <= COOP_MAX_PLAYERS && id < 32; id++) {   // (net ids are 1 to COOP_MAX_PLAYERS)
         uint64_t a = two_actor((uint8_t)(1 + id));
         float p[3];
         if (!a || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;

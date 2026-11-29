@@ -184,7 +184,7 @@ void coop_disguise_tick(Cpu *c) {
     int nw = 0;
     uint64_t me = coop_player_actor();
     if (me && coop_rd(me + COOP_ACTOR_POS, who[nw], 12)) nw++;
-    for (int id = 0; id < COOP_MAX_PLAYERS && nw <= COOP_MAX_PLAYERS; id++) { uint64_t sa = coop_player_standin(id); if (sa && coop_rd(sa + COOP_ACTOR_POS, who[nw], 12)) nw++; }
+    for (int id = 0; id <= COOP_MAX_PLAYERS && nw <= COOP_MAX_PLAYERS; id++) { uint64_t sa = coop_player_standin(id); if (sa && coop_rd(sa + COOP_ACTOR_POS, who[nw], 12)) nw++; }
     for (int i = 0; i < HID_N; i++) {   // shown again once no such Yiga is near and no Link sees it
         uint64_t a = atomic_load(&hid[i].actor);
         if (!a || !alive(a, hid[i].gen)) continue;   // (gone: let go by the every-tick check above, next tick)
