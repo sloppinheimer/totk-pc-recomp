@@ -91,7 +91,7 @@ def main():
             continue
         except OSError as e:
             if getattr(e, 'winerror', 0) != 10040: raise   # WSAEMSGSIZE: a datagram over 8192 bytes, which no game sends
-            continue
+            data, addr = None, None   # (the time-outs below still run)
         now = time.monotonic()
         for other in [k for k, p in players.items() if now - p['seen'] > TIMEOUT]:
             leave(other, 'timed out')
