@@ -3047,7 +3047,7 @@ static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
     int f = -1;
     uint32_t oid = 0;
     coop_rd(old + OLD_ITEM_ID, &oid, 4);
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < OLD_N; i++) {
         if (old_items[i].actor == old && old_items[i].id == oid) {   // (since stays: the first time)
             // (the latest asking says what it is: an item made again after its slot went to none (the owner's sword
             // back within a tick or two) is deleted only once another item holds the slot, else the emptied one's
