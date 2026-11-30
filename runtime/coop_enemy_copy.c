@@ -3681,24 +3681,21 @@ void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s
     for (int i = 0; i < 16 && cct_none[i].nm[0] && j < (int)sizeof nb - 60; i++) j += snprintf(nb + j, sizeof nb - j, "%s%s %u", j ? ", " : "", cct_none[i].nm, atomic_load(&cct_none[i].n));
     if (k || j) rt_log("coop: en: cct: controllers' vtables: %s; taken over with no character controller (no move state or place given): %s", k ? b : "none seen", j ? nb : "none");
 }
-// ---- The controller's place at a take-over ---------------------------------------------------------------------------
+// ---- The controller's state at a take-over ---------------------------------------------------------------------------
 // A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
 // (its body made static, its state the air's). Taken over, the new owner's first calc started from that: a Talus that
 // stood still dipped 1.01 m in its first own frame and its controller pushed it back up at 60 m/s the next, 0.17 m
-// aside; its old owner's copy showed both (the survey's gate batch 4). So before the first calc the controller is given
-// the actor's place and turn, the one it is drawn at, by its own setter: K's vtable +0xc0 with a Mat34F (rows, the
-// place in the fourth column), as the node OneShotPhysicsCctChangePositionAndRotation calls it (main+0x25540bc, by
-// main+0x298cddc; its input bound as "Mat34F" by main+0xf6fda8) [read]. Only a character controller's shape
-// (en_act_cct_read). TOTK_COOP_EN_TAKE_PLACE=1, off by default; TOTK_COOP_EN_TEST_FLIP=place,<s>.
-// Before the place, the controller is given its owner's move state and velocity (TOTK_COOP_EN_TAKE_STATE, on by
-// default; TOTK_COOP_EN_TEST_FLIP=takestate,<s>). They came only after it, in resume_arm and only with
-// TOTK_COOP_EN_TAKE_RESUME: placed while still in the copy's air state, an enemy taken over mid-move stepped about 1 m
+// aside; its old owner's copy showed both (the survey's gate batch 4). Its place is not what it lacks: every put of a
+// copy gives it, ForceSetMatrix (main+0x45ce70) calling K's vtable +0xc0 with the put's matrix where the controller's
+// body is the main body [read 2026-11-30], and giving it once more before the first calc (TOTK_COOP_EN_TAKE_PLACE,
+// until then) did that again and cleared its ground contact once more. What it lacks is its owner's state. So the
+// controller is given its owner's move state and velocity (TOTK_COOP_EN_TAKE_STATE, on by
+// default; TOTK_COOP_EN_TEST_FLIP=takestate,<s>). They came only in resume_arm: placed while still in the copy's air state, an enemy taken over mid-move stepped about 1 m
 // in its first own calc (survey build/gate6: a Chuchu_Electric in its Jump 0.97 m, its controller at vy -6.62; a
 // Zonau_Golem_Dark in AttackBeamSwingB 0.99 m, (-0.8, -17, -57) m/s, its controller then vy -16.12, the speed that closes
 // a 1 m gap in a frame), while every take-over placed in the ground's or the hover's state stood (PLAN.md, "The
 // take-over pops"). The controller's block around both writes is logged for the first take-overs from the air's
 // state (its data D = [K+0x18]: the matrix at D+0xa0, rows of four, and the vectors at D+0xf8 and D+0x104; R73).
-int coop_enemy_place_on(void);   // coop_enemy_pose.c
 int coop_enemy_takestate_on(void);   // coop_enemy_pose.c
 static uint64_t cct_k(uint64_t actor);
 // (No take-over writes the owner's controller gravity: no enemy family's graphs hold OneShotPhysicsCctSetGravity, the
@@ -3759,19 +3756,6 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
                        (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
         }
     }
-    if (!coop_enemy_place_on()) return;
-    if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt && cct_vt_ok(vt, "place") ? coop_rd_ptr(vt + 0xc0) : 0;
-    if (!set) return;
-    _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
-    uint64_t x[31], sp = c->sp, pc = c->pc;
-    memcpy(x, c->x, sizeof x);
-    coop_guest_call(c, set, k, (uint64_t)(uintptr_t)m12, 0, 0);
-    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40)
-        rt_log("coop: en: place: %llx taken over: its controller (move state %u) given its drawn place %.2f %.2f %.2f", (unsigned long long)actor, ci & 3, pos[0], pos[1], pos[2]);
-    if (say) cct_say("given its drawn place", actor);
 }
 // (asked each time, not kept: it is called from phase 0 under the enemy lock, for the owner's state, and from an
 // actor's own calc thread, leap_write, without it; and a controller freed and another made at its address kept the
