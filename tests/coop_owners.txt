@@ -17,7 +17,7 @@ W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
 W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
-W18 | lead | run: carry_test.ps1 -Records build/carry1, then gaps-world reads it; any Korok in a play
+W18 | lead | run: carry_test.ps1 -Records build/carry1, with gaps-world's next tip (one build with W16's); a FAIL goes back to gaps-world
 W19 | gaps-enemies | do: the copy's first look acts at once
 F1 | tester | play: any: a flame emitter on a sword
 F2 | tester | play: any: a material with a field on a weapon
@@ -49,16 +49,16 @@ E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Reco
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
-E22 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1
-E23 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Octarock
+E22 | lead | run: Bokoblin of survey.ps1 with TOTK_COOP_EN_TEST_POSE=1 again (VOID for fps in pose58b), on the next build
+E23 | gaps-enemies | do: was a game in its menu across a change of owner in pose58b/Octarock? else the run again with that pause
 E24 | tester | play: Lynel: a bow or a sword in one window alone
-E25 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Lynel
+E25 | tester | play: an insect's wings in both windows
 E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
 E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
 E28 | lead | do: the held check changes (E30)
 E29 | lead | do: the held check changes (E30)
-E30 | lead | do: the held check changes (build/status/held: 954866c2d's; gaps-world 203de6d90, 502a29ff1) go in or stay out after the report checker's word; the cold reads
-E31 | lead | ask: the hash chain in the HELLO, then gaps-world writes it
+E30 | lead | do: the held check changes (build/status/held) in or out after the report checker's word; not read by any reviewer: en_pose_push and coop_enemy_pose.c 2335 to 2800, most of coop_enemy_copy.c, the rest of coop_spawn_sync.c
+E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
 O3 | lead | do: read the findings against today's code
@@ -82,8 +82,8 @@ O20 | lead | do: review and merge 9f90f0920 once gaps-enemies says pass 2 is fre
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
-O24 | lead | run: one pair with many animals; spawnkey_check.py, and that the other game gets the animal
-O25 | tester | play: a living horse by the other player
+O24 | animal2-builder | do: the compare-and-swap on claude/spawn-key-id2; then the lead's review, merge and run
+O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
 O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
 O27 | animal2-builder | do: what sets bit 10 on a copy
 O28 | tester | play: a heron taking off, both windows
@@ -221,10 +221,18 @@ D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
-D153 | animal2-builder | do: the 10 rows not known; what the roll at 90 m and the 60 m edge show a player
-E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
+D153 | animal2-builder | do: whose re-make the two near ones were, and what stops it
+E32 | tester | play: Giant: a swing in both windows
 E33 | tester | play: any: the stand-in's body
 O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
 E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
 E35 | gaps-enemies | do: clamp the scale on the receiver, say what is cut off, a line when it is
 W21 | tester | play: any: throw a rock 100 m from the other, who then comes
+D155 | tester | play: any: ZL in a fight in follow mode
+D156 | gaps-enemies | do: read night-moves Zombie, Zombie_D and Toby
+D157 | tester | play: any: a falling sky block
+E36 | gaps-enemies | do: read pose58b/Octarock
+E37 | gaps-enemies | do: read pose58b/Lynel
+E38 | animal2-builder | do: read pose58b/Lynel, 904
+E39 | animal2-builder | do: read pose58b/Animals_Horse_Mount
+E40 | gaps-enemies | do: read pose58b/Bokoblin; the lead runs it again
