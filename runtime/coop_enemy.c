@@ -427,7 +427,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
-        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
         m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
         for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
@@ -2161,6 +2161,12 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 continue;
             }
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
+        }
+        if (e->life == EN_DYING && e->cell >= 0 && e->actor && coop_sess_peer(en_peer_id(e->owner)) == COOP_SESS_GONE) {   // (its owner's game left as it lay dying: coop_enemy_hit.c)
+            void en_orphan_take(En *e);
+            en_orphan_take(e);
+            take(e, "its owner left as it lay dying", now);
+            continue;
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
