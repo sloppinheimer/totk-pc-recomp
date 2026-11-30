@@ -2042,6 +2042,35 @@ static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explic
 static uint8_t ai_shown(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x81; }
 int coop_enemy_ai_hidden(EnCell *m) { return atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED ? ai_hidden(m) : atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && m->ai_bit; }   // (coop_check.c: its AI's hide, the owner's or as its copy shows it)
 
+// ---- A hidden life gauge (the tester's play of 2026-11-29, marks 7 to 9) ---------------------------------------------
+// An AI takes an enemy's life gauge off the screen by ExecuteLifeSetPreventGaugeRequest, which sets bit 0 of the
+// battle-info component's word ([comps+0x140]+0x40) at its Enter and each Update and clears it at its Leave (main+0x235835c,
+// 0x23583ac, 0x2358420); the component's update main+0x4f8328 makes flag 0x4000 of +0x38 of it, and its refresh
+// main+0x1b28bf0 hands that flag to the gauge's listener (main+0x4f9404) [read]. The only other writer found is another AI
+// module (the prepare-appearance one, main+0xcab540), so a written bit holds, unlike the flags of +0x38. A copy runs no such node: a buried Lizalfos's copy had 0x1080 there against its
+// owner's 0x1081 and showed its gauge over nothing. The word is stated already (EnState.binfo2); a copy's bit 0 is set
+// while its owner's is, and cleared only where this code set it or this game's own AI had when it gave the enemy away.
+// Other graphs with the node (asleep Pebblits, Taluses and Evermeans, most families' death) follow the same way.
+// TOTK_COOP_EN_GAUGE=0 turns it off.
+static int gauge_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_GAUGE"); on = !(e && *e == '0'); }
+    return on;
+}
+static void gauge_apply(uint64_t actor, EnCell *m, int leave) {   // (the copy, its pre-calc; leave: a copy no longer)
+    uint64_t bi = gauge_on() ? coop_rd_ptr(en_comps(actor) + 0x140) : 0;
+    uint16_t w = 0, *pw = (uint16_t *)(uintptr_t)(bi + 0x40);
+    if (!bi || !coop_rd(bi + 0x40, &w, 2)) return;
+    if (m->gauge_seed) m->gauge_seed = 0, m->gauge_set = w & 1;   // (this game's own AI ran it until now)
+    if (!leave && !m->show_bhave) return;
+    int want = !leave && m->show_gauge;
+    if (want && !(w & 1)) __atomic_fetch_or(pw, 1, __ATOMIC_SEQ_CST), m->gauge_set = 1;
+    else if (!want && m->gauge_set) __atomic_fetch_and(pw, (uint16_t)~1, __ATOMIC_SEQ_CST), m->gauge_set = 0;
+    else return;
+    static _Atomic int said;
+    char an[48];
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: gauge: the copy %s %llx's life gauge %s%s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, want ? "held off the screen, as its owner's" : "let be shown again", leave ? " (a copy no longer)" : "");
+}
 // ---- The Aerocuda's hit bodies (research enemy/gaps R62, R64 2) ----------------------------------------------------------
 // Its graph adds and removes the bodies TgtArm, TgtTail and TgtArmWait of its sensor controller Tgt by whether it stands
 // on the ground (main+0x255c3e8 -> main+0x4ed2c4, main+0xf7285c -> main+0x1cb230) [read]; a copy runs no node and keeps
@@ -7007,7 +7036,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: brain: %s %llx is switched off before its graph started (30 frames): its brain is asked nothing until it has", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor);
             }
             atomic_store(&m->warm, 1);
-            m->bur_seed = 1;   // (it thought until now, as a copy's actor too: "A buried enemy")
+            m->bur_seed = m->gauge_seed = 1;   // (it thought until now, as a copy's actor too: "A buried enemy", "A hidden life gauge")
         } else off = 0;
     }
     tl_off_actor = off ? actor : 0;
@@ -7259,6 +7288,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->ai_bit = 0;
         }
         bur_release(c, actor, m);   // ("A buried enemy")
+        gauge_apply(actor, m, 1);   // ("A hidden life gauge")
         m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
@@ -7331,6 +7361,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
+        gauge_apply(actor, m, 0);  // ("A hidden life gauge")
         shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
         seen_tick(c, actor, m);    // (this game's camera seeing it, to its owner: "Any player's camera")
         slow_tick(actor, m);       // (this game's slow motion on it, to its owner: "A slow asked of the owner")
@@ -8673,6 +8704,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
+        m->show_gauge = sl->binfo2 & 1;
         m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
