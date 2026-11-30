@@ -29,7 +29,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x2603630) { int en_two_campos_hook(Cpu *c); return en_two_campos_hook(c); }   // (QueryCameraGetGameCameraWorldPosition: an enemy fighting the other player gets that player's camera, coop_enemy_copy.c)
     if (off == 0x260327c) { int en_two_camdir_hook(Cpu *c); return en_two_camdir_hook(c); }   // (QueryCameraGetCameraWorldDirectionVector: the same)
     if (off == 0x1866bf4) { int en_two_adopt_hook(Cpu *c); return en_two_adopt_hook(c); }   // (the battle switch's adopter: a player not the owner's choice refused, coop_enemy_copy.c "One owner, two targets")
-    if (off == 0xd3438c) return 0;   // (registered for the Sages, branch claude/sages; its address goes from coop_hooks.h with the next rebuild of the lifted code)
+    if (off == 0xd3438c) { int coop_sage_follow_hook(Cpu *c); return coop_sage_follow_hook(c); }   // (OneShotAddFollowPlayer's calc: a Sage copy not registered, coop_sage.c)
     if (off == 0x62a574) { int coop_star_roll_hook(Cpu *c); return coop_star_roll_hook(c); }   // (the world star object's roll: the test hook's star only, coop_enemy_fx.c "The shooting stars")
     if (off == 0x21c29c8) { int coop_star_choose_hook(Cpu *c); return coop_star_choose_hook(c); }   // (the star's place chooser: held while a lower-id game drops stars for both)
     if (off == 0xd58560) { int coop_sky_mgr_hook(Cpu *c); return coop_sky_mgr_hook(c); }   // (JunkBoxMgr's update: its sky drop held while a lower-id game drops for both, coop_enemy_fx.c "The sky drops")

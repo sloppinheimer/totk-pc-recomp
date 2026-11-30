@@ -841,6 +841,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_physfx_msg(const CoopCtrMsg *m); if (coop_physfx_msg(m)) return 1; }
     { int coop_korok_msg(const CoopCtrMsg *m); if (coop_korok_msg(m)) return 1; }
     { int coop_gone_msg(const CoopCtrMsg *m); if (coop_gone_msg(m)) return 1; }   // coop_players.c: the session's destroys, in a burst
+    { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
     { int en_zstuck_msg(const CoopCtrMsg *m); if (en_zstuck_msg(m)) return 1; }   // coop_enemy_zstuck.c: a Gibdo's stuck item, for its copy

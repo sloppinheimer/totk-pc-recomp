@@ -95,7 +95,8 @@ real bugs before merge, several of them crashes or security holes).
   ([map-markers.md](map-markers.md)). Temple boss stages and the castle count as maps of their own too. Each link
   carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
   ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
-  a cutscene, and a stand-in rides a placed lift. A player's Sages are not shown in the other game (W16).
+  a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
+  off by default (TOTK_COOP_SAGES=1) until whether the other player can interact with a copy is read.
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
   their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
   ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
@@ -176,7 +177,7 @@ Owned by a builder unless marked.
 
 - Internet play at real lag (80 and 150 ms, jitter, loss): measured, then the worst fixed (net-builder, from
   2026-11-25).
-- The Sages (branch claude/sages) made testable without the tester's save (a test summon), and merged once a run passes.
+- The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
 - A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
   battle switch's one adopter (TOTK_COOP_EN_TWO_FIGHT, on; [two-player-fight.md](two-player-fight.md)); two camp runs
   had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
@@ -238,7 +239,6 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | W13 | A felled tree's trunk as a made object; the stump made by name | The stump is seen right in the play of 2026-11-30. Seen there too, and written: the trunk the Hinox holds (_Trunk_Aligned) was taken as made by the Link 6 m off and shown beside the one the copy was given (object 3). A trunk felled by a player: never seen | written |
 | W14 | A camera sent as an arrow's fused material; one arrow told with two or three BombFruits | Seen 2026-11-30 (Talus, both games; the Pebblit plays and older records too, so not one of the nine fixes: the capture's rule is older, only the camera's place did it). Written, not compiled, not run: the capture refuses what the receiver refuses (deny_name), and what a stand-in's item has fused, also after it was taken. No real material was lost by it: a material's entry carries the mark, never its arrow's; only a full table (32) could. The BombFruits [seen]: one is the arrow's; one, made with the second arrow of game 2's bow (Weapon_Bow_040, two arrows a shot) at the shot, is real and went off; one, taken just after the other player's bow was told as fused, is the stand-in's [by the time; its link was not read], and never went off | written |
 | W15 | A drop vanishes for the player beside it when the player whose game runs it travels away | Decided 2026-11-30 ("It stays") and written, not compiled, not run: told by the unload's reason (3 to 6), the owner lists it on until the player it names has it ([drops-and-handover-effects.md](drops-and-handover-effects.md) "A drop whose owner goes away"; check: away_check.py, which fails on play-20261129-hinox with `--look 4`). Items and weapons a player put there stay too. Also written: a game's own unload of a copy is no pick-up or destroy of the owner's. Needs net version 57: listing flags 32 and 128, OBJS kind 9's word 4, state flag bit 25. Not covered: a bomb flower, a carried box, a device, an autobuilt part, arrows (named in the document); delete reasons 7 and 10, which are not read | written |
-| W16 | The other player's Sages are not there: one sees only their own, and not what the other's do, but the lightning of Riju, which strikes in both | Taken out of the build 2026-11-30: never shown to work. The code, whole, is on branch claude/sages (cut from main before this); to bring it back: the revert of the commit that took it out. [sages.md](sages.md) | open |
 
 ### Fuse (coop_ent*, coop_elem.c, coop_contact.c)
 
@@ -286,7 +286,7 @@ JOIN, HOST_CODE, HIDE_CONSOLE, FOLLOW, CHARTOOL, CHARFETCH_FILE, CHAR_LINK, PYTH
 CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
-  every equipment slot, the two of a take-over, the devices of a save, the shooting stars (their branch), the Sages (their branch).
+  every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
 - **Taken out:** the rows under "Tried" and "Not fixes", shared story.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
@@ -307,6 +307,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 | TOTK_COOP_EN_SLOT0_STOP | A copy no longer runs or waits in place for 2 to 45 s while its owner plays no clip | Off 2026-11-26 "until a pair shows it"; no pair was run |
 | TOTK_COOP_EN_EQ_SLOTS | An Octorok's hiding grass (and anything else in those slots) on the copy | Both runs void 2026-11-25: no Octorok drew a second grass. The Octorok stop of the run-through shows it |
 | TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
+| TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
 | TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
 | TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
 | TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
@@ -347,7 +348,7 @@ starts only with the tester's go (rule 1).
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
-114 (ENM_AN_CATCH), 115 (left unused: the Sages, branch claude/sages), 116 (ENM_SLOW, an asked slow-motion),
+114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
 117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; merged), 121 (ENM_DYNBODY, the owner's Construct death-piece event, OneShotRRCRqeustAddEntityDynamicBody; merged),
 122 (ENM_ASBACK, the owner's AS slot frame stepping back under the same name; merged),
 123 (ENM_HOLDKID, reliable: an owner's holder child its graph made, such as the camp meal meat, live or gone),
