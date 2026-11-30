@@ -25,19 +25,20 @@ def wake(w):   # (a wake: its time, or (time, its line's "by", its place))
     return {'k': 'wk', 't': t, 'n': N, 'p': p, 'id': '1', 'by': by, 'byn': 'Enemy_X'}
 
 
-def game(d, wakes=(), throws=(), makes=()):
+def game(d, wakes=(), throws=(), makes=(), away=None):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'check.jsonl'), 'w', encoding='utf-8') as f:
         line = lambda r: f.write(json.dumps(r, separators=(',', ':')) + '\n')
         for t in range(0, 41):
-            line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': 1, 'world': t, 'links': [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
+            line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': 1, 'world': t, 'links': [[15.0 + (900.0 if away and 1000.0 + t > away else 0.0), 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
         for w in wakes:
             line(wake(w))
         for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known[, its place]))
             t, a, p = (t, ENEMY[1:], P) if isinstance(t, float) else (t + (P,))[:3]
             line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': 'Enemy_X', 'p': p})
-        for i, (t, gone) in enumerate(makes):   # (a no-maker make of PLACED at Q, and its rm when it went)
-            line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 4})
+        for i, (t, gone) in enumerate(makes):   # (a no-maker make of PLACED at Q, and its rm when it went; gone 'left': first seen going away)
+            line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 11 if gone == 'left' else 4})
+            gone = None if gone == 'left' else gone
             if gone is not None:
                 line({'k': 'rm', 't': gone, 'n': PLACED, 'id': f'a{i}'})
     open(os.path.join(d, 'totk.log'), 'w').close()
@@ -96,6 +97,8 @@ CASES = [
     ("a Link's shot its stand-in does not shoot", T(throws=[(1010.0, 'L1', [0.0, 0.0, 0.0])]), T(), 'A', 0),
     ("a stand-in's pool actor woken twice, 3 and 6 s after the shot", T(throws=[(1010.0, 'L1', [0.0, 0.0, 0.0])]), T(wakes=[(1013.0, ''), (1016.0, '')], throws=[(1010.03, 'L1', [0.0, 0.0, 0.0])]), 'B', 0),
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),
+    ('first seen going away as its game travels (root-both)', T(makes=[(1010.5, 'left'), (1010.5, 'left')], away=1010.4), T(), '', 1),
+    ('first seen going away, its Link still there', T(makes=[(1010.5, 'left'), (1010.5, 'left')]), T(), 'A', 1),
     ('map-placed count mismatch: five at once in A, one in B', T(makes=[(1001.0 + i / 10, None) for i in range(5)]), T(makes=[(1030.0, None)]), 'A', 1),
 ]
 bad = 0

@@ -4683,6 +4683,15 @@ def census_lines(d):
         if ts:
             m['gone'] = min(ts)
         m['end'] = end
+    # (first seen at its last state, 11, as this game's own Link was put or travelled 100 m or more: a thing of the place left,
+    # at rest there and in no look before, seen only as it went. No make. build/root-both: A's travel at 67925.0 had eight of the
+    # stable's and its people's, a spear, bows, a sword, Npc_Shiekah_Cane, a saddle, "made in game A only", every one st 11; B's
+    # travel from the same place, 4 s later, had none of them in its looks)
+    def left_at(t):
+        before = [l for s, l in links if t - 1.6 <= s <= t and l]
+        after = [l for s, l in links if t < s <= t + 1.6 and l]
+        return bool(before and after) and max(dist(before[0][0], x[0]) for x in (before[-1], after[0], after[-1])) >= 100.0
+    mk = [m for m in mk if m.get('st') != 11 or not left_at(m['t'])]
     return mk, rm, links, lost, listed
 
 
