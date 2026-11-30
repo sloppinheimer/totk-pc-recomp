@@ -114,7 +114,7 @@ Each frame the owner reads its enemy (`coop_enemy_copy.c en_copy_phase0`, pass 1
 the latest per enemy): place, rotation, velocity, life, death word, the animation slots (command hash, rate, the
 blend clocks), what each equipment slot holds, what is fused to it, whether it is drawn or put away and shown, the
 ragdoll state, the model's hidden mask and looks, the brain verb and target player, the battle-info words, the swift
-attack bit, the character controller's move state and velocity, its AI's draws and put-aways (`dp`: a 16-bit word,
+attack bit, the character controller's move state and velocity (and whether its main body is static), its AI's draws and put-aways (`dp`: a 16-bit word,
 two bits per equipment slot k: bit 2k turned at each one, bit 2k + 1 set when the last was a draw), the Liftable's state (`lift`, 0x80 | [comps+0x300]
 +0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; PLAN.md step 6.2), the attack layer bytes, the
 magic weather type, two AI memory bools. A Liftable state change is logged (`coop: en: lift: <name> <id> (run here)`),

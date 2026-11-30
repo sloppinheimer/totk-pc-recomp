@@ -6590,6 +6590,7 @@ def main():
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     steps_judged(args, EA, EB, ser, names, fail, (SA, SB))   # (a move tour's each performed step: its effects and voices on its copy)
     wakes_judged(SA, SB, fail)   # (an enemy that wakes on its owner wakes on its copy: a Pebblit's sleep)
+    sleeps_judged(SA, SB, fail)   # (and wakes on its owner at all)
     mph_judged(SA, SB, fail)   # (a copy's looping material animations at its owner's phase: the Zonai glow)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     sm_judged, sm_posed, sm_why, sm_unj = standins_motion(args, stood, hitch, fail)   # (and its stand-in's place, lag, stutter and pose, frame by frame)
@@ -7044,6 +7045,56 @@ def wakes_judged(SA, SB, fail):
                 c1 = next(x for x in cop if x[2] and not x[4])
                 print(f"  {nm} {i}: woke on its owner in {'AB'[g]} at {t_w:.1f}, its copy in {'AB'[1 - g]} too ({c1[2]} at {c1[0]:.1f})")
     print(f"Survey counts: wakes: {woke} enemies woke on their owner (left a Sleep clip or their hiding), {shown} on their copy within {WAKE_S:g} s, {len(bad)} not, {unj} not judged")
+    fail.extend(bad)
+
+
+# What a sleeper's own graph looks for while it sleeps, by name: the range of its intuition (the receiver's IntuitionParam,
+# no sight, no noise, no stealth asked of it by name) and how much of it counts here (its bone against the Link's feet).
+# Pebblits alone: a Talus's and an Evermean's sleep sequences look by the same sense with conditions that are not read.
+SLEEP_SENSE = [(re.compile(r'^Enemy_Golem_Little'), 10.0)]
+SLEEP_NEAR = 0.8    # of the range, in space
+SLEEP_S = 3         # seconds of moving world on end
+
+
+def sleeps_judged(SA, SB, fail):
+    """A sleeper wakes when its game's Link comes near it: an enemy run in a game, in a Sleep... clip, that game's own Link
+    within SLEEP_NEAR of its waking range for SLEEP_S seconds on end while its world moves, is a FAIL (the tester's Pebblits,
+    build/play-20261130-pebblit: "aren't waking up", the Link 1.1 m from one). The record's "grs" (its controller's move state
+    and contact, while its body is static; since 2026-11-30) is given where the record has it: not 0 and 1, it cannot wake"""
+    bad, near_n = [], 0
+    for g, S in enumerate((SA, SB)):
+        run = defaultdict(list)   # id -> [(t, distance)]
+        told, prev = set(), None
+        for s in S:
+            moved = prev is None or s.get('world', -1) < 0 or s['world'] > prev.get('world', -1) + 0.2
+            gap = prev is not None and s['t'] - prev['t'] > 1.5
+            prev = s
+            links = s.get('links') or []
+            here = set()
+            for a in s.get('a', []) if links and moved else []:
+                r = next((m for rx, m in SLEEP_SENSE if rx.match(a.get('n', ''))), None)
+                an = a.get('anim') or []
+                if r is None or a.get('r') != 'o' or not alive(a.get('st', 0)) or a.get('ds') or not (an and an[0] and str(an[0][0]).startswith('Sleep')):
+                    continue
+                d = math.dist(a['p'], links[0])
+                if d > r * SLEEP_NEAR:
+                    continue
+                i = a['id']
+                here.add(i)
+                if gap:
+                    run[i].clear()
+                run[i].append((s['t'], d))
+                if len(run[i]) == SLEEP_S:
+                    near_n += 1
+                if len(run[i]) >= SLEEP_S and i not in told:
+                    told.add(i)
+                    grs = a.get('grs')
+                    bad.append(f"asleep: {a['n']} {i}, run by {'AB'[g]}, sleeps on at {s['t']:.1f} with that game's Link {min(x[1] for x in run[i]):.1f} m from it for {SLEEP_S} s (it looks for one within {r:g} m)"
+                               + ('' if not grs else f"; its body static, its controller's state {grs[0]} (0 the ground's) and contact {grs[1]} (1 the ground's)" + ('' if grs == [0, 1] else ': it cannot wake')))
+                    print('  ' + bad[-1])
+            for i in [i for i in run if i not in here and moved]:
+                run[i].clear()
+    print(f"Survey counts: sleepers: {len(bad)} slept on with their own game's Link within their waking range for {SLEEP_S} s ({near_n} stays that long)")
     fail.extend(bad)
 
 

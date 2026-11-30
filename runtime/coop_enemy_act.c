@@ -629,9 +629,32 @@ static void cct_state_set(Cpu *c, uint64_t sm, uint32_t want) {
 // The copy's controller given its owner's move state and velocity, before its action is asked for.
 static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
 // (the same at a take-over, before the new owner's first step: coop_enemy_copy.c, "The take-over resumes the owner's step")
-void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) { cct_write(c, actor, m); }
+// (an owner's on the ground with a static body, 0x90 of EnState.cct: in the air here, so that it lands by itself:
+// coop_enemy_copy.c, "A static body at a take-over")
+void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) {
+    cct_write(c, actor, m);
+    if ((m->show_cct & 0x93) != 0x90) return;
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    if (!sm) return;
+    cct_state_set(c, sm, 1);
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: act: %s %llx taken over on the ground with its owner's body static: in the air's state here until it lands by itself", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor);
+}
+// What a controller's ground is made of, for the record (coop_check.c): the move state, the contact D+0x20 and the main
+// body's type (0 static). 0: no character controller read.
+int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
+    int coop_enemy_body_type(uint64_t body);   // coop_enemy_copy.c
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, d = k ? coop_rd_ptr(k + 0x20) : 0, body = cc ? coop_rd_ptr(cc + 0x150) : 0;
+    if (!sm || !d || !body || !coop_rd(sm + 0x50, &out[0], 4) || !coop_rd(d + 0x20, &out[1], 4)) return 0;
+    out[2] = (uint32_t)coop_enemy_body_type(body);
+    return 1;
+}
 // The owner's state is EnState.cct: bits 0 and 1 the move state, 0x80 stated, and its rotate type in bits 2 and 3 with
-// 0x40 stated, and 0x20 when its gravity (EnState.cgrav) was read (coop_enemy_copy.c, where the owner fills its state).
+// 0x40 stated, 0x20 when its gravity (EnState.cgrav) was read and 0x10 when its main body is static (coop_enemy_copy.c,
+// where the owner fills its state).
 // A controller in Free (state 2: no gravity, the flyers' and the clingers' state) held to a wall or a ceiling with a
 // rotate type other than the upright one is its enemy's cling (the tester's Like Like play, 2026-11-22: a wall Like Like
 // hangs tilted in Free). Given Free alone, as a bare index, the take-over's first step turned the Like Like upright

@@ -5436,12 +5436,32 @@ static uint64_t main_body(uint64_t actor) {
     uint64_t phys = coop_rd_ptr(en_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
     return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
 }
+// A static body at a take-over (the tester's play of 2026-11-30: four Pebblits never woke, the Link 1.1 m from one; they
+// woke on 2026-11-20) [read in Ghidra, and the four controllers read live: state 1, the state before it 0, no contact,
+// body static]. A sleeping Pebblit's graphs (GolemLittle.action.Sleep, .brain.sleep) make its main body static while its
+// controller is on the ground (QueryPhysicsCctIsOnGround: move state 0), and look for a target only while it is. The
+// state follows the controller's own contact, D+0x20 (D = [K+0x20]), in the result pass main+0x240440: 1 is the
+// ground's, 0 the air's. A settled body's contacts are not looked for again (main+0x2415f4 returns at once while bit 15
+// of body+0x68 is clear), so a static body keeps the contact it had, and a lost one never comes back: in the air for
+// good, never awake. Each put loses it (the controller's +0xc0 calls +0x248, which runs main+0x298e584: D+0x20 = 0), and
+// the warp of "A take-over throws no one" ends in that call (main+0x269b88). So:
+// - the warp is not made while the main body is static, or about to be: en_take_warp_hook. (A static body is moved by
+//   nothing, so the throw the warp prevents cannot come of the main body; a keyframed part of a static one is not warped.)
+// - the copy of one its owner's game has static (EnState.cct bit 0x10) is taken over in the air's state, whatever its
+//   owner's: en_act_cct_put. Its own contact was lost with every put, so the ground's state stated alone let its graph
+//   make it static that frame, without a contact. In the air and dynamic it lands by itself first.
+// - a body that was static when it was made a copy goes back dynamic, body_own: its own graph makes it static again when
+//   it sleeps on, and nothing gives it its type back when it has woken in the other game meanwhile (the node that does
+//   is the Sleep action's Leave, which this game then never runs).
+// Pebblits alone wait for the ground in their sleep; an Evermean's WasteTime and an Octorok's utility make a body static
+// too (the graphs), and their waking asks for no ground.
 static int body_type(uint64_t body) {   // 0 static, 1 keyframed, 2 dynamic, as main+0xae4300 reads it
     uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
     uint32_t rq = 0, rt = 0;
     if (req && coop_rd(req + 0xd4, &rq, 4) && (rq & 4) && coop_rd(req + 0x80, &rt, 4)) return rt > 2 ? 2 : (int)rt;
     return flags & 0x40 ? 0 : flags & 0x80 ? 1 : 2;
 }
+static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 - 1 : 2; }   // (its own type from before it was made static here; a static one dynamic: above)
 // ---- A rider on a moving enemy (the tester's fort Talus play on 0c71f55f: the lookout Bokoblins looked perched or
 // floating on the copy) [read: research enemy/gaps/R48-rider-support-body.md unless marked] ----------------------------
 // The deck an enemy stands on is a body of the enemy under it: a fort Talus's RigidBody_Fort, a kinematic body that
@@ -6025,8 +6045,14 @@ void en_take_warp_hook(Cpu *c) {
             return;
         }
     }
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20);
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), mb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!ctl) return;
+    if (mb && body_type(mb) == 0) {   // ("A static body at a take-over")
+        static _Atomic int said_s;
+        char nm[48];
+        if (atomic_fetch_add(&said_s, 1) < 60) rt_log("coop: en: take: %s %llx's warp skipped: its main body is static (%s, frame %u after its take-over, slot 0 %s)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since, ns ? cmd[0] : "-");
+        return;
+    }
     uint64_t x[31], sp = c->sp, pc = c->pc;
     memcpy(x, c->x, sizeof x);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2962ee0, ctl, 0, 0, 0);
@@ -7584,7 +7610,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         // body may hold its own type on the wall or ceiling, and the Horriblins and the wall Like Like dropped 1.7 to
         // 4 m at their release from the load hold, nothing else written, PLAN.md "A clinging enemy at its first claim")
         if (body && m->body_static) {
-            int to = m->body_type0 ? m->body_type0 - 1 : 2;
+            int to = body_own(m);
             coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)to, 0, 0);
             static _Atomic int said_bt;
             char bn[48];
@@ -7733,7 +7759,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (perf_now && m->ev_perf != 2) {   // its game's event drives it: not its owner's place, clips or brain ("A copy in a story event")
         if (!m->ev_perf) {
             m->ev_perf = 1, m->ev_since = coop_sess_frame_no();
-            if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)(m->body_type0 ? m->body_type0 - 1 : 2), 0, 0), m->body_static = 0;
+            if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)body_own(m), 0, 0), m->body_static = 0;
             ev_counts_say("plays its part in this game's event: its owner's state waits", actor);
         }
         atomic_fetch_add(&n_ev_frames, 1);
@@ -8783,6 +8809,8 @@ void en_copy_phase0(Cpu *c) {
                         int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
                         int rt = ci ? en_act_cct_rot(e->actor) : -1;
                         if (rt >= 0) ci |= (uint8_t)(0x40 | rt << 2);
+                        uint64_t mb = ci ? main_body(e->actor) : 0;
+                        if (mb && body_type(mb) == 0) ci |= 0x10;   // (made static by its own graph, a Pebblit asleep: "A static body at a take-over")
                         if ((ci & 3) == 2 && rt > 0 && ci != s->cct) {   // (an owner's cling as its own game holds it, for the take-over's line in cct_place)
                             uint64_t k = cct_k(e->actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
                             float up[3] = {0, 0, 0}, rm[9] = {0};

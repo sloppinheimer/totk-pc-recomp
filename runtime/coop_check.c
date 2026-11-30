@@ -203,6 +203,9 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         int tn[3], nt = coop_enemy_tex_shown(m, tp, tn);
         for (int k = 0; k < nt; k++) fprintf(f, "%s[%d,%.1f]", k ? "," : ",\"tx\":[", tn[k], isfinite(tp[k]) ? tp[k] : -1.f);
         if (nt) fputc(']', f);   // (per material: the texture's number in this game's table, -1 none, and the value the model shows)
+        int en_act_ground_read(uint64_t actor, uint32_t out[3]);   // coop_enemy_act.c
+        uint32_t gr[3];
+        if (en_act_ground_read(a, gr) && gr[2] == 0 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) fprintf(f, ",\"grs\":[%u,%u]", gr[0], gr[1]);   // (run here with a static main body, a Pebblit asleep: its controller's move state and its contact, both 0 and 1 while its sleep graph can wake it: check.py sleeps_judged)
         if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
     {   // (its material animations' ids, frames, rates (frames a second) and loop lengths (0 not known), the Mat slots'

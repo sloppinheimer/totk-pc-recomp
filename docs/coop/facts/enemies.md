@@ -1431,6 +1431,17 @@ which no graph runner was entered.
   becomes velocity is **open**. **read** (research enemy/gaps/G4; corrects verify/08)
 - Move states: 0 ground, 1 air, 2 free (flyers). ChangeMoveState main+0x298f7a8. The move-state index is at [K+0x40]+0x50
   and the controller body's velocity at [K+0x18]+0xf8, with K = [controller+8]. **read**
+- The ground is the contact word D+0x20 (D = [K+0x20], 1 the ground): the result pass takes state 0 to 1 when it is 0, and
+  the contact search main+0x2415f4 that fills it returns at once while bit 15 of body+0x68 is clear (a settled or a static
+  body), leaving it as it was. The controller's +0xc0 (main+0x27820, place and turn, also the warp main+0x269b88's) calls
+  +0x248 (main+0x27860), which runs main+0x298e584: D+0x20 = 0 and the ground's fields empty. So a static body put or
+  warped is in the air's state until it is dynamic again. **read**; **measured** 2026-11-30 (four sleeping Pebblits:
+  static, state 1, the state before it 0, D+0x20 0)
+- A sleeping Pebblit (all three kinds): GolemLittle.action.Sleep makes the main body static (motion type 0) each frame its
+  controller is on the ground and dynamic again at its Leave; GolemLittle.brain.sleep looks for a target (sense 4, the
+  intuition, 10 m; or by ReturnFromExternalDamage the affiliation list) only while QueryPhysicsCctIsOnGround, the move
+  state's type 0. No other sleep graph asks for the ground. Static bodies by graph: a Pebblit's Sleep and InterruptFall, an
+  Evermean's WasteTime, an Octorok's utility. **read** (the graphs)
 - Knock-back and launches are an additive per-frame accumulator (main+0x2992618 on a controller sub-item). Jumps:
   OneShotPhysicsCctJump main+0x2554204 -> the jump module [body+0x208]. **read**
 - After the AI, slot 50 calls main+0x257310, which copies the physics body into actor+0x2b4 (position), +0x2c0
