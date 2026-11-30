@@ -135,14 +135,18 @@ static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "re
 // (build/sessions/20261122-083744) the copy in A's streamed frames over 0.15 m were 41.6 % of the 413 put by that branch,
 // in the Lynel's flinches (a partial ragdoll, state 2), against 2.0 % of its 1,972 blended at T. A copy not streamed
 // keeps the ragdoll's branch.
-// The bones' scale streamed too (coop_enemy_bones_pack, _put), for the Gloom Hands' swarm and hands alone: a hand
-// animates its bones' scale up to 0.67 off 1 (build/gate-a-scale). For every streamed enemy it was worse in its one run.
-static int scale_for(uint64_t a) {
-    // (the name's first 6 bytes alone: a read of 47 from a short name at a page's end would fail, the lead's review)
-    uint64_t np = a ? coop_rd_ptr(a + COOP_ACTOR_NAME) : 0;
-    char nm[6];
-    return np && coop_rd(np, nm, sizeof nm) && !memcmp(nm, "Miasma", 6);
-}
+// A bone's record is more than its floats: word 0 says which of them the build of the finals leaves out [read: the build of
+// kind 2, main+0x28408a0]. With both bits of BONE_STILL set it copies the parent's final, the rotation and the place unread;
+// with both bits of BONE_ONE set it leaves the scale out, and the bone's children, which take their parent's scale out again
+// (bit 23, the skeleton's own: the same for each skeleton in both games' memory, build/play-20261130-pebblit3/mem), do not
+// look at it. The game sets the four as it puts a clip's pose in (main+0x283c750) and clears them as it sets a record by hand
+// (main+0x289620: & 0xf0ffffff), so a record written over must have them cleared, or the build goes on leaving out what the
+// copy's own clip had at rest. The scale goes with the rest for that reason, for every enemy: a clip squashes a bone and so
+// moves and turns its child's place, and a copy's own clip is not always where its owner's is. A copy of an Octorok whose
+// game stood in its menu kept the scale its clip had stopped at, 0.23 off 1, and drew a bone 0.41 m off for as long
+// (build/pose1130/Octarock). Streamed without the bits it was worse in its one run (build/survey-scale, 2026-11-21).
+#define BONE_STILL 0x0c000000u
+#define BONE_ONE 0x03000000u
 // (a pose's scaled bones, read: each bone's scale, 1 where it is not listed; 0 when the list does not fit the pose)
 static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
     for (int b = 0; b < n; b++) sc[b][0] = sc[b][1] = sc[b][2] = 1;
@@ -201,18 +205,21 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         v[3] = q16(f[20], POSE_TSCALE), v[4] = q16(f[21], POSE_TSCALE), v[5] = q16(f[22], POSE_TSCALE);
         memcpy(out + POSE_ROOT + b * POSE_BONE, v, POSE_BONE);
     }
-    // (then the bones whose scale is not 1, scale_for's: u16 count, then u16 bone and the three scale floats
-    // 4..6 of its record at 1/4096 in int16; a count of 0 with it off. The Bokoblin and Moblin skeletons animate scale up
+    // (then the bones whose scale is not 1: u16 count, then u16 bone and the three scale floats
+    // 4..6 of its record at 1/4096 in int16. The Bokoblin and Moblin skeletons animate scale up
     // to 0.30 off 1 in both games' records, which the copy's own clips gave it [seen: the skeleton lines,
     // build/survey-prepush, 2026-11-21]; most bones stay at 1, so only those are sent)
     int at = POSE_ROOT + n * POSE_BONE, cnt = 0, cap = (max - at - 2) / POSE_SCALE_E;
     if (at + 2 > max) return 0;   // (no room for the count: integer division would not show it)
-    int scl = scale_for(a);   // (once a pose: its name read, not once a bone)
-    for (int b = 0; b < n && scl && cnt < cap; b++) {
+    for (int b = 0; b < n && cnt < cap; b++) {
         const float *f = rec[b];
+        uint32_t w;
+        memcpy(&w, f, 4);
+        if ((w & BONE_ONE) == BONE_ONE) continue;   // (its scale is not looked at)
         if (fabsf(f[4] - 1) <= 0.002f && fabsf(f[5] - 1) <= 0.002f && fabsf(f[6] - 1) <= 0.002f) continue;
         uint16_t bi = (uint16_t)b;
         int16_t v[3] = {q16(f[4], 4096.0f), q16(f[5], 4096.0f), q16(f[6], 4096.0f)};
+        for (int k = 0; k < 3; k++) if (!v[k] && f[4 + k] != 0) v[k] = f[4 + k] < 0 ? -1 : 1;   // (a child's build divides by it)
         memcpy(out + at + 2 + cnt * POSE_SCALE_E, &bi, 2), memcpy(out + at + 2 + cnt * POSE_SCALE_E + 2, v, 6);
         cnt++;
     }
@@ -250,7 +257,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
     // (a pose holds at most (POSE_MAX - 30) / 12 bones: a count above it, from another game, read past the buffers)
     if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) return 0;
     static __thread float sca[PUP_BONES][3], scb[PUP_BONES][3];
-    int scl = scale_for(a) && na <= PUP_BONES && scale_read(pa, na, sca) && scale_read(pb, na, scb);
+    int scl = na <= PUP_BONES && scale_read(pa, na, sca) && scale_read(pb, na, scb);
     for (int b = 0; b < na; b++) {
         float qa[4], qb[4], q[4], ta[3], tb[3], R[9];
         bone_unpack(pa + POSE_ROOT + b * POSE_BONE, qa, ta), bone_unpack(pb + POSE_ROOT + b * POSE_BONE, qb, tb);
@@ -262,6 +269,8 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         for (int k = 0; k < 3; k++) rec[20 + k] = tt[k];
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
         if (scl) for (int k = 0; k < 3; k++) rec[4 + k] = sca[b][k] + (scb[b][k] - sca[b][k]) * f;   // (the owner's scale; 1 where it sent none)
+        uint64_t w0 = recs + (uint64_t)b * 0x60;
+        ST32(w0, LD32(w0) & ~(scl ? BONE_STILL | BONE_ONE : BONE_STILL));   // (what was written is looked at)
     }
     {   // the actor and its model stand where the owner's stood at the pose's instant
         float pA[3], pB[3], qA[4], qB[4], pos[3], q[4], rot[9];
@@ -810,7 +819,7 @@ static int pose_decode(const uint8_t *in, int len, uint8_t *out, int max, const 
 // ns: the owner's frame stamp of the pose (coop_sess_frame_ns, the clock its states' s.ns are on), so the copy shows the
 // pose of its owner's instant T, as it shows the states (en_pose_T).
 typedef struct { uint64_t key; int64_t ns; Enid id; uint32_t seq; uint16_t len, off, plen; uint8_t part, nparts; uint8_t d[POSE_PART]; } MPose;
-#define POSE_RING 6   // poses a copy keeps: a state's delay (50 to 80 ms) is three to five poses at 30 a second
+#define POSE_RING 12   // poses a copy keeps: a state's delay (50 to 80 ms) and as much again, at a pose a frame (0.2 s; at 30 a second 0.4 s)
 _Static_assert(sizeof(MPose) <= COOP_CTR_PAYLOAD, "a pose's part fits one transport payload");
 static uint64_t part_key(Enid id, int k) { return (en_state_key(id) ^ POSE_KEY) ^ ((uint64_t)k << 56); }
 typedef struct {
@@ -908,6 +917,12 @@ static _Atomic uint64_t n_runon;    // (streamed puts run on past the newest pos
 // by blend weight, 2026-11-22]. Every enemy's poses go out in the same frames, so this is decided once
 // a frame. At 60 frames a second the dive read p95 0.017 m on a pose's frames and 0.16 m between two [seen:
 // build/mold-res, the owner's frames at the instant the copy shows].
+// Every frame for the enemies in pose_full. A pose every second frame is not enough for what moves fast: a Hinox's bone 5
+// crosses 2 to 3 m a frame in a swing and not at a steady speed, and the frames of its copy that fell between two poses were
+// up to 0.80 m off, those on one 0.01 m (build/pose1130/Giant, 68548.7); an insect's wing that beats every 4 frames
+// stands still on its copy or beats, by the frame its poses fall on (build/pose1130/Lynel, 68325.0). So what is left of the
+// bytes goes to the nearest, at a pose a frame (pose_all_pick).
+static _Atomic uint8_t pose_full[4096];   // (owner) per cell: sent every frame this half second
 static int pose_send_frame(void) {
     const double span = 36.0;
     static atomic_flag lk = ATOMIC_FLAG_INIT;
@@ -1054,16 +1069,21 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         static float rate[4096];
         for (int i = 0; i < 4096; i++) {
             rate[i] = secs > 0.2 && pose_sent_b[i] ? (float)(pose_sent_b[i] / secs) : 0;
+            if (atomic_load_explicit(&pose_full[i], memory_order_relaxed) && atomic_load_explicit(&pose_pick[i], memory_order_relaxed)) rate[i] *= 0.5f;   // (as it would be at 30 a second)
             pose_sent_b[i] = 0;
         }
         for (int i = 0; i < 4096; i++) if (rate[i] > 0 && !atomic_load_explicit(&pose_pick[i], memory_order_relaxed)) spent += rate[i];   // (sent though not picked: ragdolls)
         int keep = 0;
+        float bps_k[33];
         for (int k = 0; k < nb; k++) {
             int c = best[k].cell & 4095;
             float e = pose_est_b[c], est = (e > 0 ? e : 500.f) * 30.f, bps = rate[c] > est ? rate[c] : est;
             if (keep && spent + bps > budget) break;   // (the nearest one always goes)
-            spent += bps, keep++;
+            bps_k[keep] = bps, spent += bps, keep++;
         }
+        // (then, nearest first, a pose a frame, twice its bytes: while those fit too)
+        for (int i = 0; i < 4096; i++) atomic_store_explicit(&pose_full[i], 0, memory_order_relaxed);
+        for (int k = 0; k < keep && spent + bps_k[k] <= budget; k++) spent += bps_k[k], atomic_store_explicit(&pose_full[best[k].cell & 4095], 1, memory_order_relaxed);
         // (those past the budget were counted within 40 m above, and are not chosen)
         nb = keep;
     }
@@ -1233,10 +1253,12 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);
-    // (a pose each 33 ms or so, pose_send_frame: sent every frame at 60 frames a second, the Molduga's copy still stood
-    // one frame off its root in a dive, its pose best matched 63 ms back against its root's 80 ms [seen: the Sandworm
-    // repro's put record, 2026-11-21, before the model root and the pre-push], so the doubled stream is not kept there)
-    if (ei < 0 || !pose_send_frame() || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
+    // (a pose each 33 ms or so, pose_send_frame, and each frame for those in pose_full. Sent every frame the Molduga's copy
+    // stood one frame off its root in a dive [seen: the Sandworm repro's put record, 2026-11-21]: that was before a pose
+    // carried the stamp of the phase 0 after its calc and was put at its owner's instant)
+    int half = pose_send_frame(), full = ei >= 0 && atomic_load_explicit(&pose_full[(m - en_map) & 4095], memory_order_relaxed);
+    const int key_every = full ? 2 * POSE_KEY_EVERY : POSE_KEY_EVERY;   // (a key each 0.2 s either way, so the kept ones span as long)
+    if (ei < 0 || !(half || full) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
     {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock)
         static double drop = -1;
         if (drop < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_DROP"); drop = e ? atof(e) : 0; }
@@ -1264,7 +1286,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
                 if (s->tx_on && tnow - s->tx_last_ns > POSE_RESUME_NS) s->tx_on = 0;
                 s->tx_last_ns = tnow;
                 PoseKey *ref = &s->tx_key[s->tx_new % KEY_HELD];
-                key = !s->tx_on || !ref->used || ref->n != nb || s->tx_since >= POSE_KEY_EVERY;
+                key = !s->tx_on || !ref->used || ref->n != nb || s->tx_since >= key_every;
                 if (!key) {   // (told against the newest key its copies say they hold; none answering, the newest)
                     uint16_t ids[KEY_HELD];
                     uint8_t ok[KEY_HELD];
@@ -1300,7 +1322,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
                     // refused poses only in streams the pick had taken again, build/kack-camp-refuse. Keys go on until one
                     // is named, POSE_KEY_ANSWER_NS at most; one in POSE_KEY_EVERY of them kept)
                     if (r < 0 && plat_now_ns() - s->tx_on_ns < POSE_KEY_ANSWER_NS) {
-                        key = 1, unkept = s->tx_kept_since < POSE_KEY_EVERY;
+                        key = 1, unkept = s->tx_kept_since < key_every;
                         atomic_fetch_add(&n_tx_waited, 1);
                     }
                 }
@@ -1383,11 +1405,11 @@ static int pose_gather(int id, Enid eid, int kb, uint8_t *out, uint32_t *seq, in
 // (a copy) the bones a pose says it holds are in it, and its root is a place and a turn
 static int pose_whole(const uint8_t *p, uint16_t total) {
     uint16_t nbones = 0;
-    float root[7];
+    float root[14];   // (the actor's place and turn, the model's against it: both are drawn with)
     if (total < POSE_ROOT) return 0;
     memcpy(&nbones, p, 2), memcpy(root, p + 2, sizeof root);
     int ok = total >= POSE_ROOT + nbones * POSE_BONE;
-    for (int k = 0; k < 7; k++) ok &= isfinite(root[k]) && fabsf(root[k]) < 1e5f;
+    for (int k = 0; k < 14; k++) ok &= isfinite(root[k]) && fabsf(root[k]) < 1e5f;
     return ok;
 }
 // Phase 0: this game's ragdolls' poses go out; the newest pose of each copy whose owner states a ragdoll is taken.
@@ -1882,6 +1904,8 @@ static int look_write(uint64_t a, EnCell *m) {
         quat_mat(u, R);
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b[j] * 0x60);
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
+        uint64_t w0 = recs + (uint64_t)b[j] * 0x60;
+        ST32(w0, LD32(w0) & ~BONE_STILL);   // (the turn written is looked at)
     }
     atomic_fetch_add(&n_lk_put, 1);
     return 1;
@@ -2842,7 +2866,8 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         float f_max = 1;
         if (T && ia >= 0 && ib < 0) {   // (a ragdoll's too: a thrown body goes on as it went)
             int i2 = -1;
-            for (int k = 0; k < n; k++) if (k != inw && s->in_t[k] < s->in_t[inw] && (i2 < 0 || s->in_t[k] > s->in_t[i2])) i2 = k;
+            // (over 25 ms or more, as at 30 a second: over one frame its motion's noise would run on four times as far)
+            for (int k = 0; k < n; k++) if (k != inw && s->in_t[k] <= s->in_t[inw] - 25000000 && (i2 < 0 || s->in_t[k] > s->in_t[i2])) i2 = k;
             int64_t sp = i2 >= 0 ? s->in_t[inw] - s->in_t[i2] : 0;
             if (sp > 0 && sp <= 80000000) ia = i2, ib = inw, f_max = 1.f + (float)((double)POSE_RUNON_NS / (double)sp), atomic_fetch_add(&n_runon, 1);
             else ia = ib = inw;

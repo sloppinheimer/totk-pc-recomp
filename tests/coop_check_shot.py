@@ -97,35 +97,6 @@ CASES += [
     ('the same, undone, but no change of owner about it', bow(True, None), 0),
 ]
 
-
-def taken(off_until, stood):
-    """an Octorok's copy 0.41 m off at one bone after a change of owner at 1005, till off_until; stood: its game's stands. The FAILs"""
-    E = 'p1'
-    S = [[{'t': float(t), 'a': [{'id': E, 'n': 'Enemy_Octarock_Forest', 'r': 'oc'[(t >= 1005) ^ g]}]} for t in range(1000, 1010)] for g in (0, 1)]
-    F = [[], []]
-    for g in (0, 1):
-        for f in range(600):
-            t = 1000 + f / 60.0
-            off = 0.41 if g == 0 and 1005 <= t < off_until else 0.0
-            p = [0.0, 2.87 - off, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 3, 0.0, 33.0, 0.0, 1]
-            F[g].append({'t': t, 'a': [[E, 0.0, 0.0, 0.0, 0, 0, 0, 1, 'cmd', f * 0.5, 0, 0, p]]})
-    check.own_masked_of, was = (lambda d: {}), check.own_masked_of
-    check.stood_of, was_s = (lambda d: stood if d == 'A' else []), check.stood_of
-    check.log_lines, was_l = (lambda d: []), check.log_lines
-    fail = []
-    try:
-        check.takeovers_judged(['A', 'B'], S[0], S[1], F[0], F[1], fail)
-    finally:
-        check.own_masked_of, check.stood_of, check.log_lines = was, was_s, was_l
-    return sum('drawn pose p95' in x for x in fail)
-
-
-CASES += [
-    ('a copy off in the menu of its own game alone', taken(1006.8, [(1004.0, 1007.0)]), 0),
-    ('the same, off after the menu too', taken(1010.0, [(1004.0, 1007.0)]), 1),
-    ('the same, no stand about it', taken(1006.8, []), 1),
-    ('the same, all of it in a stand: too little left to excuse it', taken(1006.8, [(1004.0, 1009.9)]), 1),
-]
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')

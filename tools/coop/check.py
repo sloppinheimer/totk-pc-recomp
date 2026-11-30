@@ -286,6 +286,7 @@ NET_LINE = re.compile(r'coop net: test link: every datagram sent ([\d.]+) ms lat
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
 SHAPE_GAP = 0.01         # a streamed copy's shapes' bone targets against its drawn bones, p95, metres (R69: the same finals, so 0 but float noise)
+STEP_OVER, STEP_OVER_M = 1.1, 0.05   # a streamed copy's bones' step p99 over its owner's between the same moments (times, and metres)
 POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
 POSE_CLOCK_APART = 1.0   # clip clock units (a frame is about 0.5 at 30 a second): the tail's frames are split by it
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
@@ -2557,8 +2558,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
     the owner's step", cause D; judged in every run, cause E):
     - the copy, now in the game that ran the enemy: its drawn pose (the frame rows' probe, TOTK_COOP_EN_TEST_POSE=1)
       against its owner's frames at the instant it shows (the frame line's "x", coop_enemy_pose_shown_at) or, without
-      one, at NOMINAL_LAG, p95 over TAKE_POSE_P95 a FAIL, unless
-      it is under it over the frames its game did not stand (30 or more of them);
+      one, at NOMINAL_LAG, p95 over TAKE_POSE_P95 a FAIL;
     - that game's view: its root's largest step against the motion of its 5 frames before, from 1.2 s before the second
       the role changed to 1 s after (the old owner's ease), over TAKE_BACK_M a FAIL; and the
       frames it held (under a fifth of its median step while it had been moving), shown;
@@ -2588,7 +2588,6 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 fr[g][a[0]].append((r['t'], a[1:4], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
     rows_out, n_ch, bad, n_own_lod = [], 0, defaultdict(int), 0
     masked = [own_masked_of(d) for d in args]
-    stood = [stood_of(d) for d in args]
     for i in sorted(role[0]):
         secs = sorted(role[0][i])
         chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
@@ -2601,7 +2600,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             end = min(s0 + TAKE_WIN_S, chg[n + 1] if n + 1 < len(chg) else 1e18)
             own = [r for r in fr[ng][i] if s0 - 1 <= r[0] < end]
             ts = [r[0] for r in own]
-            dp, ran = [], []
+            dp = []
             for r in fr[og][i]:
                 if not (s0 <= r[0] < end) or role[og][i].get(int(r[0])) != 'c' or not r[4] or r[4][9] != 3:
                     continue
@@ -2618,13 +2617,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                         continue
                     ob = own[q][4]
                 dp.append(max(math.dist(r[4][j:j + 3], ob[j:j + 3]) for j in (0, 3, 6)))
-                # (while the copy's game stood, in a menu or a load, its own clips did not run, so a bone's scale, which is not
-                # streamed, stayed as it was. build/pose1130/Octarock: A in its scripted menu from 68660.3, its copy of an Octorok
-                # drawn 0.41 m off at one bone with a scale 0.231 off 1, until A ran again at 68662.8 and a tenth of a second ended it)
-                if not any(t0 <= r[0] <= t1 for t0, t1 in stood[og]):
-                    ran.append(dp[-1])
-            dp.sort(), ran.sort()
-            p95_ran = pct(ran, 0.95) if len(ran) >= 30 else None
+            dp.sort()
             p95 = pct(dp, 0.95) if len(dp) >= 30 else None
             view = [r for r in fr[og][i] if s0 - 1.2 <= r[0] < s0 + 1.0]
             # (a warp's frames left out: a step of WARP_STEP_M or more in one frame in both games, the old owner's view
@@ -2672,9 +2665,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
             rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
             rows_out[-1] += f'; the old owner\'s view jumped {back:.2f} m off its new owner\'s motion, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
-            if p95 is not None and p95 > TAKE_POSE_P95 and p95_ran is not None and p95_ran <= TAKE_POSE_P95:
-                rows_out[-1] += f'; NOT COUNTED: p95 {p95_ran:.3f} m over the {len(ran)} frames its game did not stand'
-            elif p95 is not None and p95 > TAKE_POSE_P95:
+            if p95 is not None and p95 > TAKE_POSE_P95:
                 bad['pose'] += 1
                 fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
             if back > TAKE_BACK_M:
@@ -8088,7 +8079,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # claimed, A put the bow away at 68332.579, heard it at 68332.591 and drew the bow again at 68332.612)
                 if g == ow and given_up(E[g], e, COPY_AT[g].get(i[1:], []))                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     at_give[0] += 1
-                    e['used'] = 1
+                    e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
                     continue
                 # (an owner's effect or sound from before the copy's first frame in the other game: no copy there yet to
                 # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
@@ -8737,6 +8728,8 @@ def report_motion(i, who, r, names, fail):
             if r.get('pose_steps_own'):
                 n, pm, po, mm, mo = r['pose_steps_own']
                 print(f"        the streamed of them with their owner's steps between the same two moments: {n}, the copy's p99 {pm:.3f} m (max {mm:.2f}), its owner's {po:.3f} m (max {mo:.2f})")
+                if n >= 300 and pm > STEP_OVER * po and pm - po > STEP_OVER_M:
+                    fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's largest step from one frame to the next, p99 {pm:.2f} m, over {STEP_OVER:g} times its owner's {po:.2f} between the same moments")
         if r.get('pose_flip'):
             print('        the flip test, streamed frames: ' + '; '.join(
                 f"option {w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
