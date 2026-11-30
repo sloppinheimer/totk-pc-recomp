@@ -250,7 +250,7 @@ typedef struct {
     uint8_t slow_role;                 // 1 + (owner) the role the slow fields above were last used in: reset at a change of role
     uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
-    uint8_t show_bur, bur_set, bur_seed; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; 1: this game ran it until now, what its AI left off is to be put back; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
+    uint8_t show_bur, bur_set, bur_seed; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; 1: this game's own AI ran it until now, what it left off is to be put back; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many

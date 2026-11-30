@@ -2106,8 +2106,8 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
 // buried Lizalfos stood touchable in B's own Link (2026-11-22), and the other player's blows on a buried copy made its
 // owner play its flinch for a second each, seen as a Lizalfos coming and going (2026-11-29). The owner states the three
 // (EnState.bur); the copy's game switches off what its owner's has off, as those nodes do, and puts back only what this
-// code switched off, or what this game's own AI had switched off when it gave the enemy away (bur_seed), one change in 3
-// frames at most. At a take-over all of it is put back at once (bur_release): the new owner's AI takes it again if it
+// code switched off, or what this game's own AI had switched off when it gave the enemy away or before its actor's
+// warm-up ended (bur_seed), one change in 3 frames at most. At a take-over all of it is put back at once (bur_release): the new owner's AI takes it again if it
 // hides. Which enemies: of every enemy's graphs, three remove the Tgt sensor [read: all 1.4.3 packs],
 // Lizalfos.action.appear and the Hide and Disappear of the two Gerudo Canyon pop-ups' action graphs, and all of them make
 // the lock-on invalid in the same Enter. So the Lizalfos are stated and no other, the Tgt sensor as out only with the
@@ -7007,6 +7007,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: brain: %s %llx is switched off before its graph started (30 frames): its brain is asked nothing until it has", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor);
             }
             atomic_store(&m->warm, 1);
+            m->bur_seed = 1;   // (it thought until now, as a copy's actor too: "A buried enemy")
         } else off = 0;
     }
     tl_off_actor = off ? actor : 0;
