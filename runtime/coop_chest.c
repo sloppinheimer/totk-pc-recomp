@@ -41,6 +41,7 @@ typedef struct {
     int owner;          // the owner's player number (this game's own: coop_net_id())
     uint32_t id;        // the owner's object number for it (CoopObj.id)
     uint64_t actor;     // this game's chest (the owner's own, or the copy), 0 none yet
+    uint32_t gen;       // its +0x10: another value there is another chest in its memory
     char name[48];      // its actor name
     char table[32], drop[48];   // its instance strings, as the owner's chest has them
     uint8_t opened, by; // opened, and by which player
@@ -120,11 +121,12 @@ static void set_opened(Cpu *c, uint64_t a) {
     static uint8_t one = 1;
     if (ix >= 0) coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
 }
-// Still that chest: the same name, not going away.
+static uint32_t gen_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
+// Still that chest: the same name and id, not going away.
 static int alive(const Chest *e) {
     char nm[48];
     int32_t st = 0;
-    return e->actor && coop_actor_name(e->actor, nm, sizeof nm) && !strcmp(nm, e->name) &&
+    return e->actor && e->gen && gen_of(e->actor) == e->gen && coop_actor_name(e->actor, nm, sizeof nm) && !strcmp(nm, e->name) &&
            coop_rd(e->actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
 }
 
@@ -151,7 +153,7 @@ void coop_chest_own(uint64_t a, uint32_t id) {
     int me = coop_net_id();
     Chest *e = me ? slot_for(me, id) : NULL;
     if (!e) return;
-    e->actor = a;
+    e->actor = a, e->gen = gen_of(a);
     coop_actor_name(a, e->name, sizeof e->name);
     bb_string(a, "Drop__DropTable", e->table, sizeof e->table);
     bb_string(a, "Drop__DropActor", e->drop, sizeof e->drop);
@@ -205,7 +207,7 @@ int coop_chest_create(Cpu *c, int owner, uint32_t id, const char *name, const fl
 void coop_chest_copy_made(int owner, uint32_t id, uint64_t a) {
     Chest *e = find(owner, id);
     if (!e) return;
-    e->actor = a;
+    e->actor = a, e->gen = gen_of(a);
     char t[32], d[48];
     bb_string(a, "Drop__DropTable", t, sizeof t);
     bb_string(a, "Drop__DropActor", d, sizeof d);
