@@ -48,7 +48,7 @@ try {
 }
 foreach ($g in 'A', 'B') { "=== $g"; Select-String -Path (Join-Path $Records "$g\totk.log") -Pattern 'coop: ent: saved|test: travel|coop: story: this Link|FATAL' | Select-Object -ExpandProperty Line }
 if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }
-if ($Case -eq 'again' -and -not (Select-String -Quiet -Path (Join-Path $Records 'B	otk.log') -Pattern 'coop: test: join')) { 'VOID: game B did not join again'; exit 11 }
+if ($Case -eq 'again' -and -not (Select-String -Quiet -Path (Join-Path $Records 'B\totk.log') -Pattern 'coop: test: join')) { 'VOID: game B did not join again'; exit 11 }
 if ($Case -eq 'two' -and -not (Select-String -Quiet -Path (Join-Path $Records 'B\totk.log') -Pattern 'test: travel: this Link is there')) { 'VOID: game B did not travel'; exit 11 }
 & $Python tools\coop\saved_check.py (Join-Path $Records 'A') (Join-Path $Records 'B') --want $(if ($Case -eq 'again') { 2 } else { 3 })
 $k = $LASTEXITCODE
