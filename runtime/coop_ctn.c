@@ -1,5 +1,5 @@
 // Co-op: contraptions, what was kept of the v3 code (docs/coop/entity-sync.md sections 9, 11 and 12; the v3
-// plan is docs/coop/entity-sync.md, an archive). TOTK_COOP_CONTRAPTION=0 turns it off. TotK 1.4.3 main offsets.
+// plan is docs/coop/entity-sync.md, an archive). TotK 1.4.3 main offsets.
 //
 // The table of entities, who owns what and what is said between the games are in coop_ent*.c. This file holds the
 // code that touches the game for them and that the v3 runs showed to work: the rigid-field drive of a copy, the
@@ -45,15 +45,6 @@ void coop_ent_death_seen(uint64_t actor, uint32_t kind);
 void coop_ent_structure_event(void);
 static void springs_phase0(Cpu *c);
 static int gauge_blocked(void);
-
-static int ctn_on(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *set = cfg_get("TOTK_COOP_CONTRAPTION");   // on unless set to 0
-        on = !(set && *set == '0');
-    }
-    return on;
-}
 
 typedef struct FollowState {
     float v_written[21][3]; // the velocity written to each part's main body last frame
@@ -222,14 +213,9 @@ int coop_held_here(uint64_t a) {
 // main+0x1b0ef0c, which reads it after a sead RTTI cast that answers the same object]. Only this game's Link rewinds here
 // (a co-op Link's abilities do not run in this game: coop_game.c), so an object rewound here is this player's to move:
 // every place that hands an object over to the game whose Link holds it takes a rewound one the same way
-// (coop_hand_has), and the old owner's game shows its flight back. TOTK_COOP_RECALL=0: not.
-static int recall_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_RECALL"); v = !(e && *e == '0'); }
-    return v;
-}
+// (coop_hand_has), and the old owner's game shows its flight back.
 int coop_rewound_here(uint64_t a) {
-    uint64_t spr = a && recall_on() ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
+    uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
     uint32_t f = 0;
     return spr && coop_rd(spr + 0x150, &f, 4) && (f & 8);
 }
@@ -630,13 +616,11 @@ int coop_contraption_made(uint64_t a) { return ent_set_has(ENT_SET_COPY, a) || m
 // (sync_writing), the spring's two launches (from main+0x221a9bc and 0x221aa10: the Link on a follower's spring is
 // launched natively, plan G1), and a part this game's player holds with Ultrahand (SPR +0x20 bit 16; until P3's touch
 // words, so a grab on another player's contraption moves it here while the hand-over is under way).
-// TOTK_COOP_G1=0: off. Counted per function for the clean line and X5.
+// Counted per function for the clean line and X5.
 static _Atomic uint32_t g1_dropped[10];
 static const uint64_t g1_fns[10] = {0x567750, 0x25a1f0, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
 int coop_g1(Cpu *c, uint64_t off) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_G1"); on = ctn_on() && !(e && *e == '0'); }
-    if (!on || sync_writing) return 0;
+    if (sync_writing) return 0;
     uint64_t body = c->x[0];
     int k = -1;
     for (int i = 0; i < 9 && k < 0; i++) if (g1_fns[i] == off) k = i;
@@ -1312,7 +1296,7 @@ int coop_ctn_emitter_of_followed(uint64_t a) {
     for (int i = 0; a && i < n; i++) if (shot_of(sh[i], a)) return 1;
     return 0;
 }
-int coop_ctn_core(void) { return ctn_on(); }
+int coop_ctn_core(void) { return 1; }   // (asked by coop_players.c, coop_sess.c and coop_spawn.c)
 void coop_ctn_structure_event(void) { coop_ent_structure_event(); }
 
 // ---- What coop_ent*.c asks of this file (coop_ent.h) -------------------------------------------------------------------

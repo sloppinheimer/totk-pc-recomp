@@ -70,7 +70,7 @@ static void stood_fn(uint64_t a, void *arg) {
 void coop_ent_saved_tick(Cpu *c) {   // (runs only with another player there)
     (void)c;
     static int took;
-    if (!ent_on() || ent_loading() || coop_runs_for_ms() < 1000) return;
+    if (ent_loading() || coop_runs_for_ms() < 1000) return;
     if (took && !atomic_exchange(&stood_again, 0)) return;
     took = 1;
     plat_mutex_lock(&stood_lock);

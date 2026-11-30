@@ -71,7 +71,6 @@ static void pend_set(uint64_t r, uint32_t info) {
 int coop_ent_create_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
-    if (!ent_on()) return 0;
     char nm[64] = "";
     uint64_t np = coop_rd_ptr(c->x[1]), x3 = c->x[3], x5 = c->x[5], lr = c->x[30] - MOD_MAIN_BASE;
     int ours = creating;
@@ -109,15 +108,14 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     void coop_enemy_loot_bind(uint64_t a, const char *nm);
     int coop_spawn_at_mark_on(void);       // coop_spawn_sync.c: an enemy marked created goes to the spawn sync
     void coop_actor_marked(uint64_t a);
-    int ent = ent_on(), cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
-    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen && !bind && !spm)) return 0;
+    int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
+    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8)) return 0;
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
     if (spm) coop_actor_marked(actor);
     if (cen) coop_census_created(actor);
     if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
-    if (!ent) return 1;
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;
     for (int i = 0; i < PEND_N; i++) {
@@ -143,7 +141,7 @@ int coop_ent_create_sync_hook(Cpu *c) {
     char nm[64] = "";
     uint64_t np = coop_rd_ptr(c->x[1]);
     static _Atomic int said;
-    if (!ent_on() || c->x[3] || !np || !coop_rd(np, nm, sizeof nm - 1) || strncmp(nm, "SpObj_", 6)) return 0;
+    if (c->x[3] || !np || !coop_rd(np, nm, sizeof nm - 1) || strncmp(nm, "SpObj_", 6)) return 0;
     if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: ent: a device (%s) made by the synchronous create from main+%#llx: not given an identity there", nm, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
     return 0;
 }
@@ -223,7 +221,7 @@ int coop_ent_hook(Cpu *c, uint64_t addr) {
     if (off == 0x599670) return coop_ent_create_hook(c, addr);
     if (off == 0xa1bc30) return coop_ent_create_sync_hook(c);
     if (off == 0x502e60) { int coop_mount_ride_hook(Cpu *c); return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
-    if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return ent_on() && coop_ent_strand_hook(c, off);
+    if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return coop_ent_strand_hook(c, off);
     return 0;
 }
 
@@ -253,7 +251,6 @@ void ent_enter_glued(Cpu *c, uint64_t actor) {
 }
 // On the co-op tick, where the mirror's tables live.
 void coop_ent_mirror_tick(void) {
-    if (!ent_on()) return;
     coop_lock_wait(&ent_lock);
     for (int i = 0; i < ENTER_N; i++) {
         if (!enter[i].actor || enter[i].answered) continue;

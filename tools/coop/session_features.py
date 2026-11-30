@@ -105,10 +105,10 @@ FEATURES = [
          'hidden NPCs refused)', ['-', '-', '-', '-', '-', 'act:hidden', 'act:shown', '-', 'ref:contacts']),
         ('coop: story: the disguised %s %llx hidden here is gone (deleted, or another actor at its address): let go with '
          'nothing written (%u gone so far; %u contact pairs of hidden NPCs refused)', ['-', '-', '-', 'ref:contacts'])]),
-    ('Recall (objects)', 'TOTK_COOP_RECALL', [
+    ('Recall (objects)', '', [
         ("coop: recall: %s %s rewound by this Link: this game's to move now, as a grab makes it (%u such here; all: %u, "
          "%u, %u, %u)", ['-', '-', 'act:rewound', '-', '-', '-', '-'])]),
-    ("Recall (an enemy's projectile)", 'TOTK_COOP_RECALL', [
+    ("Recall (an enemy's projectile)", '', [
         ("coop: en: recall: this Link rewinds %s %llx, %s's projectile %08x/%d: stated to the others (%u recalls)",
          ['-', '-', '-', '-', '-', 'act:stated']),
         ("coop: en: recall: player %d rewinds %08x/%d of enemy %016llx: this game's %llx follows it (phase %u; %u "

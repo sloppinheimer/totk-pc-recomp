@@ -61,7 +61,6 @@ static void loose_fn(uint64_t a, void *arg) {
     fprintf(s->f, "%s{\"name\":\"%s\",\"p\":[%.3f,%.3f,%.3f]}", s->n++ ? "," : "", nm, p[0], p[1], p[2]);
 }
 void coop_ent_audit(FILE *f) {
-    if (!ent_on()) return;
     uint64_t me = coop_ctr_me();
     fputs(",\"ents\":[", f);
     int first = 1;
@@ -233,7 +232,7 @@ static void set_vel(Cpu *c, uint64_t body, const float v[3], const float w[3]) {
 }
 void coop_ent_bench_tick(Cpu *c, uint64_t me) {
     bench_read();
-    if (!bench_scene || !ent_on() || !me) return;
+    if (!bench_scene || !me) return;
     static int64_t last_us;
     int64_t us = frame_step_world_us();
     if (us == last_us) return;   // (the co-op tick comes twice a frame)

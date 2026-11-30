@@ -36,8 +36,8 @@ void coop_ent_tick(Cpu *c, uint64_t me) {
     coop_autobuild_tick(c, me);
 }
 
-// The contraption copies' gates (coop_phase0_hook, run from coop_spawn.c coop_hook and coop_life.c): while the
-// contraption sync is on (coop_ctn_core), a part of another player's contraption made here is moved only by the game
+// The contraption copies' gates (coop_phase0_hook, run from coop_spawn.c coop_hook and coop_life.c):
+// a part of another player's contraption made here is moved only by the game
 // that owns it. Its fan pushes nothing, its device nodes do not write its bodies, its wheel and cart motors are skipped,
 // a hit's toggle on it goes to its owner, and its on/off node charges no gauge here when another player pays for it.
 #define APPLY_IMPULSE_FN 0x2487104
@@ -127,10 +127,10 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
     // (a device fused to what a stand-in holds: noted as held before its other nodes run, and it moves no body here)
     if (off == ONOFF_CALC) coop_fuse_onoff_seen(c->x[0], node_actor(c->x[0]));
     if (coop_fuse_in_node && in_list(body_setters, 6, off)) return 1;
-    // A part of another player's contraption made here (TOTK_COOP_CONTRAPTION): its fan pushes nothing (the owner's game
+    // A part of another player's contraption made here: its fan pushes nothing (the owner's game
     // moves the contraption; the wind capsule and the look still run), and its on/off node charges no gauge
-    if (off == APPLY_IMPULSE_FN && coop_ctn_core() && coop_ctn_driven(node_actor(c->x[0]))) return 1;
-    if (coop_ctn_core()) {
+    if (off == APPLY_IMPULSE_FN && coop_ctn_driven(node_actor(c->x[0]))) return 1;
+    {
         if (off == ONOFF_CALC) {   // (the node of each device, and a switch event put on a followed one here: coop_ctn.c)
             uint64_t actor = node_actor(c->x[0]);
             coop_ctn_note_onoff(c->x[0], actor);
@@ -191,11 +191,11 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
         }
     }
     // (another player pays: for its build's device, and for one fused to what its stand-in holds here)
-    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_ctn_core() && (coop_ctn_no_charge(node_actor(c->x[0])) || coop_fuse_standin_dev(node_actor(c->x[0])))) {
+    if ((off == ONOFF_CALC || off == ONOFF_SET) && (coop_ctn_no_charge(node_actor(c->x[0])) || coop_fuse_standin_dev(node_actor(c->x[0])))) {
         inner = 1;
         return wrap_call(c, addr, &in_copy_node, 1);
     }
-    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_ctn_core() && coop_contraption_made(node_actor(c->x[0])) && coop_ab_log_on()) {
+    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_contraption_made(node_actor(c->x[0])) && coop_ab_log_on()) {
         inner = 1;   // (TOTK_COOP_TEST_ABLOG: a copy's device whose activator is this player: its charges logged)
         return wrap_call(c, addr, &in_paid_node, 1);
     }

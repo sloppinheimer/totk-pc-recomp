@@ -1,5 +1,5 @@
 // Co-op: entities (docs/coop/entity-sync.md, cited as S; the design is entity-sync.md).
-// TOTK_COOP_CONTRAPTION=0 turns it off. TotK 1.4.3 main offsets.
+// TotK 1.4.3 main offsets.
 //
 // An entity is a Zonai device, an Autobuild part, or an actor that became an end of a glue; it has one id for life
 // (Eid) and one owner, the game that simulates it. Entities connected by glue are an island. The owner reads its
@@ -46,7 +46,6 @@ Grp grps[GRP_N];
 Peer peers[ENT_PEERS];
 
 int64_t ent_ms(void) { return (int64_t)plat_now_ms(); }
-int ent_on(void) { return coop_ctn_core(); }
 
 // ---- Full tables (S 2): the action is not done, counted, one line per 10 s ----------------------------------------------
 void ent_full(const char *table) {
@@ -591,7 +590,7 @@ static void publish(Cpu *c) {
 // placed on it): a hash of its Eid, never 0. Read without the lock, on the co-op tick: a look-up that races a change
 // of the table misses for one tick.
 int coop_ent_ride_name(uint64_t actor, uint32_t *id) {
-    Ent *e = ent_on() ? ent_by_actor(actor) : NULL;
+    Ent *e = ent_by_actor(actor);
     if (!e) return 0;
     *id = (uint32_t)eid_hash(e->id) | 1;
     return 1;
@@ -618,7 +617,6 @@ void ent_status_line(void);
 
 static void ent_reader_open(void);
 void coop_ent_phase0(Cpu *c) {
-    if (!ent_on()) return;
     ent_reader_open();
     coop_lock_wait(&ent_lock);
     atomic_store(&phase0_ms, ent_ms());
@@ -649,7 +647,7 @@ void coop_ent_phase0(Cpu *c) {
     plat_mutex_unlock(&ent_lock);
 }
 void coop_ent_drive(Cpu *c) {
-    if (!ent_on() || ent_loading() || ent_paused()) return;
+    if (ent_loading() || ent_paused()) return;
     ctn_drive(c);
 }
 // The entity sync's reader of the transport's inbox (coop_msg.c). Opened before the first session, from the first poll:
@@ -661,7 +659,6 @@ static void ent_reader_open(void) {
 }
 
 void coop_ent_net(void) {
-    if (!ent_on()) return;
     ent_reader_open();
     CoopCtrHb hb = {0};
     if (ent_paused()) hb.flags |= COOP_CTR_HB_PAUSED;

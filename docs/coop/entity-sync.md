@@ -63,8 +63,6 @@ REFUSE), or by a claim when the owner is gone, loading, paused and silent, or of
 | `runtime/coop_ent_bench.c` | The per-second audit's entity part, and the test bench (`TOTK_COOP_BENCH`). |
 | `runtime/coop_autobuild.c` | Autobuild research tests (`TOTK_COOP_TEST_ABLOG`); not part of the sync. |
 
-The whole sync is on unless `TOTK_COOP_CONTRAPTION=0` (`coop_ctn.c ctn_on`, `coop_ent.c ent_on`).
-
 ## Threads
 
 - **Phase 0**: `coop_ent_hooks.c coop_ent_seq_calc` -> `coop_ent.c coop_ent_phase0`, at GameDataMgr::calc
@@ -217,7 +215,7 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
 - **G1** (`coop_ctn.c coop_g1`): a write to the main body of a driven copy is dropped, except the drive's own: the
   velocity setters main+0x567750, 0x25a1f0, 0x40e490, the impulses 0x44be18, 0x29ae114, 0x29ae7a8, the forces
   0x29ae7fc, 0x29a4afc, and SetTransform 0x25a450. A spring's two launches (returning to main+0x221a9c0 and 0x221aa14)
-  and a part this game's Link holds pass. `TOTK_COOP_G1=0` turns it off.
+  and a part this game's Link holds pass.
 - **Device nodes** (`coop_ent_hooks.c coop_phase0_hook`): on a driven copy a fan's push (main+0x2487104) does nothing;
   the device nodes that push their own part (rocket, sled, balloon, wing, hover stone, stabilizer, spring, stake,
   homing cart, steering stick) run with their body writes skipped; wheel and cart motors are skipped; a wheel's motion
@@ -676,8 +674,7 @@ Read 2026-11-25, without new runs.
 
 | Setting | Default | What |
 |---|---|---|
-| `TOTK_COOP_CONTRAPTION` | on (`0` off) | the whole entity sync and every gate |
-| `TOTK_COOP_G1`, `TOTK_COOP_G4`, `TOTK_COOP_I16` | on (`0` off) | single gates, for finding a fault |
+| `TOTK_COOP_G4`, `TOTK_COOP_I16` | on (`0` off) | single gates, for finding a fault |
 | `TOTK_COOP_DEBUG` | off | the session record (`coop_ent_log.c`) and the copies' follow line |
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
 | `TOTK_COOP_FOLLOW_TRACE` | off (`1` on) | one `coop: ftrace:` line per written copy per frame (the reports read it) |

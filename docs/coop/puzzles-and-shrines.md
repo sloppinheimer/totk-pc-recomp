@@ -586,7 +586,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Before:** a copy of another game's object was put at its owner's place every tick (the object mirror's
   place_copy), or held at the other game's last report for 5 s (keyed placed objects, props_hold), or kept by its
   island's owner (a build's part). A Recall on it was pulled back each tick.
-- **Built** (coop_ctn.c coop_rewound_here, coop_hand_has; TOTK_COOP_RECALL=0 off):
+- **Built** (coop_ctn.c coop_rewound_here, coop_hand_has):
   - "Rewound here" counts as "held here" wherever a hold hands an object over:
     - the object mirror's take-over of a copy (obj_take_over);
     - a placed object becoming this game's to send (prop_fn);

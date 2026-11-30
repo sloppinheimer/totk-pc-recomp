@@ -168,7 +168,6 @@ extern Recipe recipes[REC_N];
 extern Grp grps[GRP_N]; extern PlatMutex grp_lock;
 extern Peer peers[ENT_PEERS];
 int64_t ent_ms(void);                      // wall clock, ms
-int ent_on(void);                          // on unless TOTK_COOP_CONTRAPTION=0
 Ent *ent_by_id(Eid id);
 int ent_saved_hold(uint64_t actor, uint32_t gen), ent_saved_waits(void), ent_saved_told(void); void ent_saved_pass(Cpu *c);   // coop_ent_saved.c
 int ent_is_loose(uint64_t a, char nm[48], float p[3]);   // a Zonai device that is no entity, its name and place
