@@ -70,8 +70,7 @@ real bugs before merge, several of them crashes or security holes).
   The blocks that fall from the sky (JunkBoxMgr's Obj_SkyFallenBox) are dropped by one game too ([sky-drops.md](sky-drops.md)).
   Parts (Talus arms, Stal heads, Stalnox bones, Gleeok heads) are relation-keyed. The move tour has covered most
   overworld, sky and Depths families; the ones it can't reach go to hand play.
-  - Off: the slot-7 item table (an Octorok's hiding grass: two runs never met the case; hand play with
-    TOTK_COOP_EN_EQ_SLOTS=1).
+  - An Octorok's hiding grass (slot 7) is given to its copy since 2026-11-30; no run has met the case yet.
   - Since net 48: a projectile's own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) are the
     owner's only (TOTK_COOP_EN_SUB_SHOT); a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
     a copy's own Shooter sleep-all is refused (TOTK_COOP_EN_COPY_SHS); a copy's ride is cleared at every change of owner.
@@ -310,7 +309,6 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 | TOTK_COOP_EN_POSE_MODELROOT | With POSE_ALL: a body that turns off its actor (a Lynel 0.1 to 0.6 m) | As POSE_ALL |
 | TOTK_COOP_EN_POSE_PREPUSH | With POSE_ALL: blows, bodies and held weapons follow the drawn body | As POSE_ALL |
 | TOTK_COOP_EN_SLOT0_STOP | A copy no longer runs or waits in place for 2 to 45 s while its owner plays no clip | Off 2026-11-26 "until a pair shows it"; no pair was run |
-| TOTK_COOP_EN_EQ_SLOTS | An Octorok's hiding grass (and anything else in those slots) on the copy | Both runs void 2026-11-25: no Octorok drew a second grass. The Octorok stop of the run-through shows it |
 | TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
 | TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
 | TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |

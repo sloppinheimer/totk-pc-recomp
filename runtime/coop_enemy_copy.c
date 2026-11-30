@@ -945,15 +945,15 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
 // kind from its slot parameter 1 to 7 by the table at main+0x2d09558 (main+0x1c93c60), the same kinds. So an Octorok's
 // hiding grass (OctObj_Grass_05, _07, _08), its AI's slot 7, is kind 14: the copy had -1 there and never made it, though
 // it saw its owner's (13 "this game's copy nothing" lines on slot 7, and none on slots 1, 2, 5, 6, in the 222 logs of
-// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). Off by default until a
-// run shows a copy given its owner's slot-7 grass (build/survey-grass1 and -grass2 were void: no Octorok drew a second
-// grass): TOTK_COOP_EN_EQ_SLOTS=1 turns it on; without it the old table holds (weapon, bow and shield only).
-static const int8_t eq_kind_all[EN_EQ_N] = {0, 1, 2, 7, 8, 12, 13, 14}, eq_kind_old[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};
-static int eq_kind_of(int k) {
-    static int all = -1;
-    if (all < 0) { const char *e = cfg_get("TOTK_COOP_EN_EQ_SLOTS"); all = e && *e == '1'; }
-    return k < 0 || k >= EN_EQ_N ? -1 : all ? eq_kind_all[k] : eq_kind_old[k];
-}
+// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). So slot 7 is given, and
+// only an Octorok's thing (eq_slot_takes). The slots 1, 2, 5 and 6 are not: no log ever showed a copy without one. They
+// hold a Gloom swarm's own weapons (1, 2), a Guard's pipe (5) and a Hinox's greaves (5, 6), all made by each game's own
+// enemy; a greave a Link broke here would be made again before its owner's broke, and slot 5's name is now and then
+// another actor's, as the slot still names a gone one's memory (NormalArrow, Weapon_Bow_004, Weapon_Shield_004 and an
+// insect on Guards in the kept logs), which a copy would be given [seen: every "slot N holds" line of the kept runs].
+static const int8_t eq_kind[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, 14};
+static int eq_kind_of(int k) { return k < 0 || k >= EN_EQ_N ? -1 : eq_kind[k]; }
+static int eq_slot_takes(int k, const char *name) { return k != 7 || !strncmp(name, "OctObj_", 7); }
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
 static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
     memset(s, 0, sizeof *s), s->hst = -1;
@@ -7750,6 +7750,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (what an enemy can hold: never a player, a character, another enemy or a chest, whatever name the owner states)
             static const char *const no_eq[] = {"Player", "Npc", "Enemy_", "Animal_", "Horse_", "TBox_", "Dgn", "Miasma", "Armor_"};
             for (size_t j = 0; wn && j < sizeof no_eq / sizeof *no_eq; j++) if (!strncmp(wn, no_eq[j], strlen(no_eq[j]))) wn = NULL;
+            if (wn && !eq_slot_takes(k, wn)) wn = NULL;   // (slot 7: an Octorok's thing)
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
             uint32_t fr = coop_sess_frame_no();
             // The create's second argument is an equipment kind, not the holder's slot: the game's own node
