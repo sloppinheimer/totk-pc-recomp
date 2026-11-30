@@ -23,6 +23,9 @@
 //    option "nofans": the Links are placed and no fan is made (a script that makes its own parts, as an Autobuild).
 //    option "join1=@<s>" / "join2=@<s>": from that second what that Link holds is brought next to the nearest part of
 //    another island (bench_join_tick), for a script whose next A attaches it.
+// 3. Test (TOTK_COOP_TEST_PARTHIT=<s>,<device>,<enemy prefix>; PLAN.md F8, tools/coop/part_hit_check.py): from that world
+//    second, every 10 s, five times: four of that device, switched on, 2.5 m around the nearest copy of such an enemy within
+//    25 m of this Link, each with its front (its z axis) at it; the four before are left.
 // The scenario moves the owner's object; what the other game shows of it is the thing under test. "drive" writes
 // velocities, which no player does: it tests the following and the resting, not a grab, a hold or a hand-over.
 #include <math.h>
@@ -230,7 +233,55 @@ static void set_vel(Cpu *c, uint64_t body, const float v[3], const float w[3]) {
     coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)W, 0, 0);   // SetAngularVelocity
 }
+static void part_hit_tick(Cpu *c, uint64_t me) {
+    enum { N = 20 };
+    static struct { int st; uint64_t a; _Alignas(16) uint8_t handle[0x40], link[0x40]; double on; } d[N];
+    static int parsed, round;
+    static double at = -1, next;
+    static char name[48], pfx[48];
+    int coop_enemy_list_named(const char *prefix, uint64_t *out, int max), coop_enemy_is_copy(uint64_t actor);
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_PARTHIT");
+        if (v && sscanf(v, "%lf,%47[^,],%47s", &at, name, pfx) != 3) at = -1;
+    }
+    double now = frame_step_world_us() / 1e6;
+    if (at < 0 || now < at) return;
+    for (int i = 0; i < N; i++) {
+        uint64_t ref;
+        if (d[i].st == 1 && coop_handle_status(d[i].handle) == 3) {
+            d[i].a = coop_claim(c, d[i].handle, d[i].link, &ref), d[i].st = d[i].a ? 2 : 9, d[i].on = now + 1;
+            if (d[i].a) coop_ent_test_mint(d[i].a);
+        }
+        if (d[i].st == 2 && now > d[i].on && ctn_alive(d[i].a)) {   // (its entity is there a frame after it is minted; asked again till it is on)
+            d[i].on = now + 1;
+            if (!ctn_part_on(d[i].a)) ctn_toggle_put(c, d[i].a, 1);
+        }
+    }
+    float mp[3], q[3], best = 25.f * 25.f, ep[3];
+    uint64_t list[64];
+    int n, found = 0;
+    if (round >= 5 || now < next || !coop_rd(me + COOP_ACTOR_POS, mp, 12)) return;
+    n = coop_enemy_list_named(pfx, list, 64);
+    for (int i = 0; i < n; i++) {
+        if (!coop_enemy_is_copy(list[i]) || !coop_rd(list[i] + COOP_ACTOR_POS, q, 12)) continue;
+        float x = q[0] - mp[0], z = q[2] - mp[2];
+        if (x * x + z * z < best) best = x * x + z * z, memcpy(ep, q, 12), found = 1;
+    }
+    if (!found) return;
+    next = now + 10;
+    for (int k = 0; k < 4; k++) {
+        static const float dir[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        float fx = -dir[k][0], fz = -dir[k][1], p[3] = {ep[0] + 2.5f * dir[k][0], ep[1] + 0.5f, ep[2] + 2.5f * dir[k][1]};
+        float rot[9] = {fz, 0, fx, 0, 1, 0, -fx, 0, fz};
+        int i = round * 4 + k;
+        d[i].st = coop_request_create(c, name, p, rot, d[i].handle) ? 1 : 9;
+    }
+    round++;
+    rt_log("coop: test: part hit: round %d: four %s asked around the nearest copy of a %s at %.2f %.2f %.2f", round, name, pfx, ep[0], ep[1], ep[2]);
+}
 void coop_ent_bench_tick(Cpu *c, uint64_t me) {
+    if (me) part_hit_tick(c, me);
     bench_read();
     if (!bench_scene || !me) return;
     static int64_t last_us;

@@ -1066,9 +1066,9 @@ static uint64_t chem_comp(uint64_t a) {
 // m = 10 m_part / (10 + m_part), at most 10 kg. Another player's stand-in here is a static body kept out of contact with
 // builds (I16): it weighs nothing. So the game that runs the build adds that weight as a force at the stand-in's feet on
 // the ridden part's main body, main+0x29ae7a8 (body, &F, &P), which applies F times the physics step once per call: once
-// per frame here, as the game's own forces are. The step's time is one number a frame, its base times the frame's factor
-// times the world's speed ([[main+0x3ad27c8]+0xc8]+0x24, written at main+0x3e5b28 and main+0x3e71c0 alone), so once a frame
-// is the whole weight at any frame rate. Not done:
+// per frame here, as the game's own forces are. The step's time is its base times the frame's factor times the world's speed
+// ([[main+0x3ad27c8]+0xc8]+0x24, set at main+0x3e5b28 and main+0x3e71c0 [read]), so it grows with the frame: one step a frame,
+// and once a frame the whole weight [inferred: the loop that runs the steps is not read]. Not done:
 // a stand-in made a Dynamic body that touches the build (the mass reading found a null read in the game's foot-band test
 // for a character body without a controller holder, which a stand-in may lack), and the push of a walking rider.
 static void rider_weight(Cpu *c) {
@@ -1295,20 +1295,6 @@ int coop_ctn_emitter_of_followed(uint64_t a) {
     }
     int n = ent_set_list(ENT_SET_SHOOTER, sh, 64);
     for (int i = 0; a && i < n; i++) if (shot_of(sh[i], a)) return 1;
-    return 0;
-}
-// 1: actor a is a part this game runs, or a shot of one, and the game of player id has the same part as stated
-// (APPLIED): what it strikes here, that game's copy of the part strikes there too. Not a cannon's ball: a followed
-// cannon shoots none (coop_life.c), so the ball is this game's alone.
-int coop_ctn_emitter_at(uint64_t a, int id) {
-    uint64_t x = a, sh;
-    char nm[48];
-    for (int hop = 0; x && hop < 3; hop++) {
-        if (ent_set_has(ENT_SET_OWNED_AT, ent_at_key(x, id))) return !hop || strncmp(coop_actor_name(x, nm, sizeof nm), "SpObj_Cannon", 12) != 0;
-        uint64_t t = coop_rd_ptr(x + 0x228);
-        sh = t ? coop_rd_ptr(t + 0x440) : 0;
-        x = sh ? handle_actor(sh + 0x70) : 0;
-    }
     return 0;
 }
 void coop_ctn_structure_event(void) { coop_ent_structure_event(); }
@@ -1782,6 +1768,7 @@ void ctn_owner_state(Cpu *c, Grp *g) {
 }
 // A toggle another player asked of a device this game owns: every switched device of its island set to the state
 // wanted (the game keeps a build's devices in one state), and that player pays.
+int ctn_part_on(uint64_t a) { return part_switch(a) && part_on(a); }
 void ctn_toggle_put(Cpu *c, uint64_t actor, int want) {
     (void)c;
     coop_lock_wait(&grp_lock);

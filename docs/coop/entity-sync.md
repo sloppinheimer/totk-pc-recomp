@@ -32,8 +32,8 @@ A joiner misses what is sent once and not kept. Each sync, read:
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
   (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
   kept). Once the mover's game has unloaded it or left, the other game's stays where it was put until it is
-  unloaded there, while the mover's own is made again at its place in the map as it loads (main+0x5993d0's callers take
-  the placement): PLAN.md F10.
+  unloaded there, while the mover's own is made again as it loads, at its place in the map [inferred: main+0x5993d0's callers
+  all take the placement]: PLAN.md F10.
 - **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
   with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
   (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
@@ -233,10 +233,10 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
   check (main+0x190f034), the glue manager's list add (main+0x191642c) and the cap's kill (main+0x190d924) are skipped
   (`coop_ent_rec.c coop_ent_strand_hook`).
 - A copy's device striking an enemy that is a copy here is left to the game that runs that enemy
-  (`coop_contact.c contacts_filter`, via `coop_ctn_emitter_of_followed`). Striking an enemy this game runs, it counts
-  here, and the game that runs the part takes its own blow on its copy out, once this game has said (APPLIED, AGREE, the
-  same digest, under 3 s old) that it has the part (`coop_ctn_emitter_at`). Where it has not, that blow is the only one
-  and is sent. Not a cannon's ball, which no copy shoots. Built, not run.
+  (`coop_contact.c contacts_filter`, via `coop_ctn_emitter_of_followed`). So is one striking an enemy this game runs,
+  while another player's Link is within 60 m of it: the game that runs the part counts the blow on its copy and sends the
+  loss. With no Link that near, that game may have no copy, and the blow here stays. Built, not run
+  (`survey.ps1 -Setup part-hit`, `part_hit_check.py`).
 
 ## Devices
 
@@ -253,8 +253,8 @@ At a copy whose statement agrees, `dev_follow` (on the co-op tick) and the phase
 - **Time bombs**: the fuse.
 - **Springs**: the joint's limit and enables by the game's own setters, and the head placed at the owner's extension
   (`springs_phase0`).
-- **Burning**: a copy that differs is ignited or put out with the game's own requests (`burning_phase0`). Not shown by
-  reading that this alone brings the copy to the same state (the file says so).
+- **Burning**: a copy that differs is ignited or put out with the game's own requests (`burning_phase0`). It is compared again
+  each 0.2 s.
 - A toggle asked of the owner sets every switched device of the island to the state wanted, and the asking player pays
   (`ctn_toggle_put`). Off for 2 s, whoever switches it on next pays.
 
@@ -399,7 +399,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
-| A shop's or a stand's item | one an NPC owns (a map link "Owned": 87 of Npc_HatenoVillage023's things, the fruit and ore by the stables, the caravan's wheels): the game refuses and tells its owner (main+0x1b23ed0, main+0x1a470b0, message 0x3dc60002). Any other: told as a placed or keyed object, the other game's own of it goes | read |
+| A shop's or a stand's item | one an NPC owns (a map link "Owned", in the RomFS: 900 things, among them Item_Fruit_H, Item_Ore_L and the *_OwnedByNpc kinds; their owners Npc_HatenoVillage023 and others) is asked of the owner instead of fused (main+0x1b23ed0, main+0x1a470b0, message 0x3dc60002; that kind 2 is the Fuse: inferred from the caller). Any other: told as a placed or keyed object, the other game's own of it goes | read |
 
 | Target or moment | Both games | Mark |
 |---|---|---|

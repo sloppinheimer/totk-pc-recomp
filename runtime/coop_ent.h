@@ -271,15 +271,14 @@ void ctn_owner_state(Cpu *c, Grp *g);      // at the owner: sw, on, fw, fk, fb, 
 void ctn_death_put(uint64_t actor, uint32_t gen, uint32_t kind);                         // replayed at phase 0
 void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits);
 void ctn_toggle_put(Cpu *c, uint64_t actor, int want);
+int ctn_part_on(uint64_t a);
 void ctn_teleport(Cpu *c, Grp *g);         // one SetTransform of a foreign island to its newest pose (S 12.1)
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]);   // one SetTransform of a main body, exempt from G1
 void ctn_follow_reset(struct FollowState *fs);              // a group view's drive state, for a row that is another island's now
 
 // ---- The published sets (S 11): rebuilt by phase 0 each frame, read lock-free from any thread ---------------------------------
 enum { ENT_SET_ENT, ENT_SET_OWNED, ENT_SET_FOLLOWER, ENT_SET_DRIVEN, ENT_SET_DRIVEN_BODY, ENT_SET_FOLLOWER_BODY, ENT_SET_COPY,
-       ENT_SET_NOCHARGE, ENT_SET_PART, ENT_SET_REFUSE_STICK, ENT_SET_SHOOTER, ENT_SET_FOLLOW_GROUP,
-       ENT_SET_OWNED_AT, ENT_SET_COUNT };   // OWNED_AT: ent_at_key(an owned entity's actor, a player's id): that player's game has it as stated
-#define ent_at_key(actor, id) ((actor) << 4 | (uint64_t)(id))
+       ENT_SET_NOCHARGE, ENT_SET_PART, ENT_SET_REFUSE_STICK, ENT_SET_SHOOTER, ENT_SET_FOLLOW_GROUP, ENT_SET_COUNT };
 int ent_set_has(int which, uint64_t key);
 int ent_set_list(int which, uint64_t *out, int max);
 void ent_enter_glued(Cpu *c, uint64_t actor);   // S 4.4: an end of a glue that is no entity yet

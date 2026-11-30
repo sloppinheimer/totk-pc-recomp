@@ -166,6 +166,10 @@ Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TE
 # so A opens its inventory at its 101 s for 3 s besides its script's 32 and 90 s pauses)
 Golem | arm-bomb-stand | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10 | | astand:101:3
 #
+# PLAN F8: game B's own devices, on, around its copy of a Bokoblin game A runs. The question: does the Bokoblin lose what B's
+# copy lost once, and does A take its copies' blows out? part_hit_check.py A B; NOT JUDGED when no device struck a thing in a game.
+Bokoblin | part-hit | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_PARTHIT=45,SpObj_Beamos_A_01,Enemy_Bokoblin | BasicAttack (under 4.2 m)=v129 | reach:6/9/15
+#
 # PLAN E18: a bomb 0.8 m above a Talus's ore, set off 0.2 s later: game B's at its copy (45 s), game A's own at the Talus it runs
 # (100 s). The question: does the other player's bomb take life from the ore's Talus in its owner's game, and how much does
 # the owner's own? Judged by hand from both logs: "coop: contact: e17:" (which list had the blast, in which game) and hp in "en: pos".
