@@ -25,7 +25,7 @@
 // every other frame. The copy's game keeps the two newest,
 // takes the pair about the owner's instant it shows (the same T the copy's state is shown at), and before the copy's
 // calc writes each member as the member's update would leave it, then does the update's last step: one writer, the
-// copy's own update never runs. On by default since the play build of 2026-11-23 (TOTK_COOP_EN_FLOCK=0 turns it off).
+// copy's own update never runs. On by default since the play build of 2026-11-23.
 // Run: passed the flock test at the tester's Keese place (build/survey-kpsw3 on the flock branch, 58.9 / 58.4 fps) and
 // at the Aerocuda place (flock3); bee-flock's numbers passed; the review fixes since then were merged without a run.
 #include <math.h>
@@ -52,17 +52,6 @@
 typedef struct { int16_t p[3]; int16_t q[4]; uint8_t alpha, flags; uint16_t scale; } FMember;   // p in cm; q x y z w over 32767; scale over 4096
 typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, part, pad[2]; int32_t live; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none; part: its members from part * FLOCK_N
 
-int flock_on(void) {   // (said once, so check.py judges the flocks only in a run with the carry on)
-    static _Atomic int on = -1;
-    int v = atomic_load(&on);
-    if (v < 0) {
-        const char *e = cfg_get("TOTK_COOP_EN_FLOCK");
-        int want = !(e && *e == '0'), was = -1;
-        if (atomic_compare_exchange_strong(&on, &was, want)) rt_log("coop: en: flock: the members' carry is %s (TOTK_COOP_EN_FLOCK)", want ? "on" : "off");
-        v = atomic_load(&on);
-    }
-    return v;
-}
 // The swarm component's members: its count (0 none) and the address of its pointer table.
 static int members_of(uint64_t actor, uint64_t *tab) {
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498);
@@ -132,7 +121,6 @@ static void rot_back(uint64_t actor, int cell) {   // (the owner's pass: its own
 }   // (an animal's swarm: the frame its members were last stated, by cell)
 int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due) {
     uint32_t fr = coop_sess_frame_no();
-    if (!flock_on()) return 0;
     rot_back(actor, cell);
     if (!animal && (fr & 1)) return 0;
     if (animal && (!due || cell < 0 || cell >= EN_MAP_N || fr - last_frame[cell] < 2)) return 0;
@@ -213,7 +201,7 @@ static int slot_read(int cell, FSlot *out) {
 }
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, with its owner's T it shows this frame).
 void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T) {
-    if (!flock_on() || cell < 0 || cell >= EN_MAP_N) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     for (int part = 0; part < FLOCK_PARTS; part++) {
         static _Thread_local MFlock f;
         uint64_t age = 0;
@@ -263,7 +251,7 @@ static int cmd_ok(const char *n) {
 // serves another swarm (another cell, or another life of it).
 static struct { int cell; uint32_t gen; char played[32], bad[32]; uint32_t at; } fw[FLOCK_SLOTS];
 void en_flock_write(Cpu *c, uint64_t actor, int cell) {
-    if (!flock_on() || cell < 0 || cell >= EN_MAP_N) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     static _Thread_local FSlot sl;   // (4 KB: kept off the stack)
     int s = slot_read(cell, &sl);
     if (s < 0 || coop_sess_frame_no() - sl.t_frame > 30) return;
@@ -377,7 +365,6 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
 // The checker's record (coop_check.c): the first four members' places in the swarm root's frame, as this game draws
 // them now, and their animation command's hash; the count, 0 none.
 int coop_enemy_flock_probe(Cpu *c, uint64_t actor, float out[12], uint32_t *cmd_hash) {
-    if (!flock_on()) return 0;   // (the carry off: no record, and no guest call per swarm per frame)
     uint64_t tab;
     int n = members_of(actor, &tab);
     if (!n) return 0;
