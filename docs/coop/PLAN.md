@@ -190,10 +190,8 @@ Owned by a builder unless marked.
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
-- Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
-  fused world object"). Its notice's rate cap (30 a second a sender, coop_players.c fuse_apply) and this game's own
-  made object fused (no longer listed, so the copies go; fuse_tick, 7ad40b64e) are built, not yet seen in play.
-  Not covered: a fused arrow's material; a source's death a frame before its weapon's create.
+- Fuse on world objects: entity-sync.md "A fused world object" (TOTK_COOP_FUSE_TAKE; rebuilt at net 56, first played
+  2026-11-30). What is left is in Known gaps, F1 to F6.
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
   thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
@@ -204,6 +202,64 @@ Owned by a builder unless marked.
   shooting stars' sync is built and off. Every other spawner that makes things on its own is
   listed in [world-spawners.md](world-spawners.md) (read only); not covered, most visible first: shooting stars, birds,
   fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds.
+
+## Known gaps
+
+Every gap a fix left open, so none is found twice. The lead keeps this list: a fix's hand-over may leave nothing open
+that is not a row here, and a row goes only when the tester has seen it right in play, or has decided to leave it
+(Decided, below). 
+State: **open** (nobody has read it through), **read** (its cause is known), **written** (fixed, not played), **blocked**
+(what is missing is named in the row).
+
+### World objects (coop_players.c, coop_enemy_loot.c)
+
+| # | What a player sees | What is known | State |
+|---|---|---|---|
+| W1 | A tree a Hinox pulls up stands on its stump in the other game | The other game deletes its tree with reason 3 (COOP_DELETE_REASON), the far unload: its placement record loses bit 9, and the map makes the tree again at once. Measured 2026-11-30 at the Hinox, twice: the owner's record has +0x98 1008b2d1 (bits 7 and 9 set, no actor); the other's 5008b050, with a new tree whose id follows its stump's. Facts: engine.md 4.1. once_check.py passed this play: it looks for the stump, never for the tree | read |
+| W2 | Any placed thing one player destroys, fuses or takes may come back in the other game | The same reason 3 at every other delete of a placed thing: coop_players.c (destroy_apply, glog_tick, placed_set_off, lowfell_tick, fuse_apply, worn, props), coop_enemy_carry.c | open |
+| W3 | A tree killed by lightning, a bomb or fire stands in the other game | No record has one; a tree that dies uncut (Lumbered state 1) is not told | open |
+| W4 | A tree whose life is written to 0 stays whole | Why its component does not act is not read | open |
+| W5 | Two players cut one tree in the same moment: two trunks | Each game sends its own | open |
+| W6 | A thing both games break by themselves drops twice (crates, a thing that burns in both) | No owner decides | open |
+| W7 | A drop lost: refused in one game and never sent by the other | When the owner's table is full or its player leaves | open |
+| W8 | A thing that never comes to rest is never sent | "At rest" needs 20 frames unmoved | open |
+| W9 | A copy's trunk breaks in its hand at the throw | Not read | open |
+| W10 | A stranger's object driven, frozen, deleted or never sent | Tables keyed by a bare address, worst first: props, mir[].actor, adopt, cut_made, dkilled, fused_own, old_items, key_found, driven, my_arrows, dwatch and twatch, ehold | read |
+| W11 | A second weapon of the name a Link already has in hand is never sent | prop_skip_base, the my_gear rule | read |
+| W12 | A weapon an enemy picks up and drops again: its drop "given up" in the record | Answered from made_ring; the object itself is sent | read |
+| W13 | A felled tree's trunk as a made object; the stump made by name | Never seen in play | written |
+
+### Fuse (coop_ent*, coop_elem.c, coop_contact.c)
+
+| # | What a player sees | What is known | State |
+|---|---|---|---|
+| F1 | A flame, frost, shock, beam, cannon, fan, hydrant, rocket, spring, stake, wheel, homing cart or construct head fused to a weapon shows off on the stand-in | Each one's unread call is in entity-sync.md "A fused device on the stand-in" | open |
+| F2 | What a stand-in's fused material makes by another way than its Shooter may act in the other game | Expand* actors; chemical emissions of other classes | open |
+| F3 | A blow whose attacker is the stand-in | Keeps the stand-in's own rules | open |
+| F4 | A fused arrow's material; a fuse source that dies a frame before its weapon is made | Not covered | open |
+| F5 | A rock fused in a place the other player has loaded 60 m away stays there | Over 40 m it is refused | read |
+| F6 | Tarrey Town, the pouch menu, a build part's glue as it is fused | Guessed | open |
+
+### Enemies (coop_enemy*.c)
+
+| # | What a player sees | What is known | State |
+|---|---|---|---|
+| E1 | A Hinox in a fight sits down and gets up as if woken | Seen 2026-11-30: one game took it over (its Link stood on it), and 0.1 s later its graph asked verb 36 (ReturnFromDamage) with force, from main+0x1861268; the hold let it through and the Hinox played SleepEnd, Notice. Before 2510138d3 that ask was turned away | read |
+| E2 | Brains whose root is no SplitTiming | 18 of 23 not read; the hold turns nothing away from them | open |
+| E3 | A start's own forced verb 43 or unforced 15 is turned away when the owner states another | Read | open |
+| E4 | The game parks a candidate again after each refused target switch and ends its sequence | coop_enemy_copy.c two_*; code, step and handler are now in the log | open |
+| E5 | Grabs and aimed shots of an enemy that fights the other game's stand-in at the same place | Not read | open |
+| E6 | A Link put off a mount: its pose after it | main+0xc448c8 with 1, 1 has never acted | open |
+| E7 | A mount the follower's game runs: the leader rides, the follower stands by | Not proved | open |
+| E8 | A rider follows its mount's bounce one frame late; a stand-in held by a Gloom Hand reads its bone at the old moment | coop_mount_bind_matrix | read |
+| E9 | Donkey, seals, the wagon's seat | Which claim seats a Link is unknown | open |
+| E10 | A copy with a charged bow bends and plays its draw; three Bokoblin kinds may draw twice | Not read | open |
+| E11 | Settings the survey has on and a play has off | HANDOVER=0 (Lynels, Constructs, molduga-bomb), POSE_ALL, PREPUSH, MODELROOT, EASE, SCALE (Gloom) | open |
+| E12 | A copy does not ragdoll as it dies (Construct, Hinox, likely others) | PLAN.md | open |
+
+### Decided: left as it is
+
+- Two players fuse the same thing in the same moment: both keep one (the tester, 2026-11-29).
 
 ## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
 
