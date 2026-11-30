@@ -379,7 +379,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | A placed one another player moved | works: no longer pulled back (force_to) | read |
 | An enemy's dropped weapon, the enemy run here, or a copy enemy's own drop | works | read |
 | A monster part, ore or fruit on the ground | works (`Item_`) | read |
-| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break. A placed one is seen only by the watch's scan each 10 ticks: freed between two, nobody is told (PLAN F4) | read |
+| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break. A placed one's death is noted as it is asked (kind 7), since the watch's scan each 10 ticks may miss it | read |
 | A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again from the game's own graph, whenever it cuts the part's glue (no step of the Fuse that was read does) | read; what cuts it not found |
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
