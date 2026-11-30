@@ -244,8 +244,8 @@ uint64_t coop_claim(Cpu *c, uint8_t *handle, uint8_t *link, uint64_t *ref) {
 }
 
 // An actor's update links: +0x1c0 u16 ring of indices into [[main+0x395da68]] +0x2f8 (16-byte {parent, child}),
-// +0x1c8 capacity, +0x1cc start, +0x1d0 count. Only links to resident actors are copied (TOTK_COOP_EDGES=all: every
-// link): a new Player makes and links its own gear; the resident helpers are one per game, and without the link to
+// +0x1c8 capacity, +0x1cc start, +0x1d0 count. Only links to resident actors are copied:
+// a new Player makes and links its own gear; the resident helpers are one per game, and without the link to
 // ThrowBox its first frame crashes (main+0x4b46a4).
 void coop_copy_dependencies(Cpu *c, uint64_t model, uint64_t copy, int verbose) {
     uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_SYSTEM_SLOT), tbl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_EDGE_TABLE_SLOT));
@@ -255,8 +255,6 @@ void coop_copy_dependencies(Cpu *c, uint64_t model, uint64_t copy, int verbose) 
     coop_rd(model + 0x1c8, &cap, 4), coop_rd(model + 0x1cc, &start, 4), coop_rd(model + 0x1d0, &count, 4);
     if (tbl) coop_rd(tbl + 0x2f0, &n_edges, 4);
     if (!sys || !ring || !edges || cap <= 0 || count < 0 || count > cap) return;
-    static int all = -1;
-    if (all < 0) { const char *v = cfg_get("TOTK_COOP_EDGES"); all = v && !strcmp(v, "all"); }
     int copied = 0;
     for (int i = 0; i < count; i++) {
         int slot = start + i >= cap ? start + i - cap : start + i;
@@ -266,7 +264,7 @@ void coop_copy_dependencies(Cpu *c, uint64_t model, uint64_t copy, int verbose) 
         coop_rd(edges + (uint64_t)(idx < n_edges ? idx : 0) * 16, e, 16);
         if (e[0] != model && e[1] != model) continue;
         uint64_t other = e[0] == model ? e[1] : e[0];
-        if (!all && !coop_is_resident(other)) continue;
+        if (!coop_is_resident(other)) continue;
         uint64_t parent = e[0] == model ? copy : e[0], child = e[1] == model ? copy : e[1];
         uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_DEPENDENCY, sys, parent, child, 0);
         char b[40];
