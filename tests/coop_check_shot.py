@@ -55,19 +55,23 @@ CASES += [
 ]
 
 
-def bounce(copy60, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
-    """a thrown rock, its owner's struck the ground after frame 30; the copy's velocity at frames 30 and 60"""
-    fly = (-9.35, 5.5, -4.54)
-    rows = lambda c, vs, t: [{'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 3, 'c': c, 'fr': f, 'p': [v[0] * f / 60, 0.0, v[2] * f / 60],
-                              'aim': [0.0, 0.0, 0.0], 'vel': list(v)} for f, v in vs]
+def bounce(copy60, end, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
+    """a thrown rock, its owner's struck the ground after frame 30; the copy's velocity at frames 30 and 60 and how far from its owner's it lies at 90"""
+    fly, rest = (-9.35, 5.5, -4.54), (0.0, 0.0, 0.0)
+    rows = lambda c, vs, t, e: [{'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 3, 'c': c, 'fr': f,
+                                 'p': [e, 0.0, 0.0] if f == 90 else [v[0] * f / 60, 0.0, v[2] * f / 60],
+                                 'aim': [0.0, 0.0, 0.0], 'vel': list(v)} for f, v in vs]
     fail = []
-    check.shots_aim(rows(0, [(1, fly), (10, fly), (30, copy30), (60, own60)], 1000.0), rows(1, [(1, fly), (10, fly), (30, copy30), (60, copy60)], 1000.08), {}, {'p1': 'Enemy_Bokoblin_Dark'}, fail)
+    check.shots_aim(rows(0, [(1, fly), (10, fly), (30, copy30), (60, own60), (90, rest)], 1000.0, 0.0),
+                    rows(1, [(1, fly), (10, fly), (30, copy30), (60, copy60), (90, rest)], 1000.08, end), {}, {'p1': 'Enemy_Bokoblin_Dark'}, fail)
     return len(fail)
 
 
 CASES += [
-    ('a rock judged after its owner\'s struck the ground: each world\'s own bounce', bounce((-0.9, 0.2, -1.4)), 0),
-    ('the same, its copy off while its owner\'s still flew', bounce((-0.9, 0.2, -1.4), own60=(-9.35, -13.0, -4.54)), 1),
+    ("a rock judged after both games' struck the ground, the two at one place at the end", bounce((-0.9, 0.2, -1.4), 0.4), 0),
+    ('the same, five metres apart at the end', bounce((-0.9, 0.2, -1.4), 5.0), 1),
+    ("the same, its copy's flying on", bounce((-9.35, -13.0, -4.54), 0.4), 1),
+    ("the same, its owner's still flying and the copy's struck", bounce((-0.9, 0.2, -1.4), 0.4, own60=(-9.35, -13.0, -4.54)), 1),
 ]
 
 

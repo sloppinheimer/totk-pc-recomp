@@ -131,8 +131,8 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
               Links). For a thrown or fired shot the "aim point" is its launch place, not a target (a Drake's at its
               first sample is that sample's place, a rock's 0.3 m behind it), so early samples are short vectors whose
-              angle is the start's lag: those are left to the start test. Nor a sample after its owner's shot struck
-              something (shot_struck)
+              angle is the start's lag: those are left to the start test. Nor the angle of a sample after both games'
+              shots struck something, where at frame 90 the two lie SHOT_END_M or less apart (shot_rests)
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -6872,6 +6872,7 @@ SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, r
 SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
 SHOT_VEL_MIN = 1.0    # m/s: a sample's body velocity this fast in both games judges the shot by its flight's direction
 SHOT_STRUCK_SHARE = 0.7   # of its first sample's level speed: a thrown shot slower than this has struck something
+SHOT_END_M = 1.5      # m: two struck shots this near at frame 90 ended in one place (the first sample's own limit)
 SHOT_FLY_SHARE = 0.5  # of its owner's way between the same two samples: a copy with no body velocity that went this far flies
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
@@ -7541,20 +7542,26 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
-def shot_struck(S, o):
-    """whether the owner's thrown shot had struck something by its sample o: its level speed under SHOT_STRUCK_SHARE of its
-    first sample's (a thrown body's level speed does not change in the air; where the two games' rocks bounce to after
-    their landing is each world's own). build/bomb1130: five Bokoblins' rocks, the owners' and the copies' level velocity
-    the very same to the last digit at frames 1 to 30, and 21 to 144 degrees apart at 60 and 90, bounced"""
-    if not o.get('vel'):
-        return False
-    first = [y for y in S if not y.get('c') and y['a'] == o['a'] and y['rec'] == o['rec'] and y['fr'] == 1 and y.get('vel')
-             and abs((y['t'] - y['fr'] / 60.0) - (o['t'] - o['fr'] / 60.0)) <= SHOT_PAIR_S]
-    if not first or o['fr'] == 1:
-        return False
-    f = min(first, key=lambda y: abs((y['t'] - y['fr'] / 60.0) - (o['t'] - o['fr'] / 60.0)))
-    v0, v1 = math.hypot(f['vel'][0], f['vel'][2]), math.hypot(o['vel'][0], o['vel'][2])
-    return v0 > SHOT_VEL_MIN and v1 < SHOT_STRUCK_SHARE * v0
+def shot_rests(S, C, o, x):
+    """whether the owner's thrown shot (its samples S) had struck something by its sample o, the copy's (C) by its x, and the
+    two lay SHOT_END_M or less apart at frame 90: each world's own small bounce, whose direction is not judged. Struck: the
+    level speed under SHOT_STRUCK_SHARE of the first sample's (a thrown body's does not change in the air). Both, and the
+    end: an owner's that struck and a copy's that flew on, or the two that came to rest apart, stay findings (the report
+    checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, PLAN.md E27)"""
+    def at(L, e, fr):
+        n = [y for y in L if bool(y.get('c')) == bool(e.get('c')) and y['a'] == e['a'] and y['rec'] == e['rec'] and y['fr'] == fr
+             and (y.get('no') == e.get('no') if e.get('no') is not None else True)
+             and abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0)) <= SHOT_PAIR_S]
+        return min(n, key=lambda y: abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0))) if n else None
+
+    def struck(L, e):
+        f = at(L, e, 1)
+        if e['fr'] == 1 or not e.get('vel') or not f or not f.get('vel'):
+            return False
+        v0 = math.hypot(f['vel'][0], f['vel'][2])
+        return v0 > SHOT_VEL_MIN and math.hypot(e['vel'][0], e['vel'][2]) < SHOT_STRUCK_SHARE * v0
+    eo, ec = at(S, o, 90), at(C, x, 90)
+    return bool(eo and ec and struck(S, o) and struck(C, x) and dist(eo['p'], ec['p']) <= SHOT_END_M)
 
 
 def flies_by_place(copies, owners, x, o):
@@ -7597,7 +7604,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
             if not near:
                 continue
             x = min(near, key=lambda y: abs(y['t'] - o['t']))
-            if shot_struck(samples[g], o):
+            if shot_rests(samples[g], samples[1 - g], o, x):
                 after += 1
                 continue
             t_shot = x['t'] - x['fr'] / 60.0
@@ -7648,7 +7655,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
           f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged'
           + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '')
-          + (f'; {after} not judged as their owner\'s had struck something by then (under {SHOT_STRUCK_SHARE:g} of the level speed it flew at)' if after else '')
+          + (f'; {after} not judged as both games\' had struck something by then (under {SHOT_STRUCK_SHARE:g} of the level speed they flew at) and lie within {SHOT_END_M:g} m at frame 90' if after else '')
           + (f'; {stillc} whose owner\'s flew over {SHOT_VEL_MIN:g} m/s and the copy\'s not' if stillc else '') + '.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
