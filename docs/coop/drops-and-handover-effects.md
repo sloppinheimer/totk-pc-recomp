@@ -96,6 +96,48 @@ tree, the firewood and a tree sent as made. Since 2026-11-30 it also wants, of e
 away, the "pg" rows that say it is gone a second and five seconds later in each game (coop_players.c "A thing taken away
 here on another game's word"; facts/engine.md 4.6): a record without them does not pass.
 
+## What a leaving player's enemies dropped
+
+The tester, 2026-11-30: "They stay". Written, not compiled, not run. The design is in coop_players.c, the section of this
+name; what follows is what it holds to and where it stops.
+
+**What stays:** a drop, marked in its listing (COOP_OBJ_DROP): what an enemy, a broken thing, a dragon or the sky left, a
+weapon an enemy let go of, a felled tree's trunk, a chest an enemy dropped.
+
+| Of the leaving player's | What happens |
+|---|---|
+| drops, lying loose | taken over by the lowest-numbered player still here, at once; the others wait 2 s for that claim |
+| drops in a hand here (an Ultrahand, a Link, an enemy) | left to that hand's own rule, as before |
+| what they threw down or dropped from the pouch, their arrows and bombs | go, as before: made objects, not drops |
+| devices and builds | the entity sync's own rule, as before |
+| stand-in and its gear | go, as before: no objects |
+| what their game's auto placement made | goes: the games that go on place their own |
+| a drop another player lifted (Ultrahand) | was that player's own from then on, and goes with them |
+
+**How each end is seen** [read]: a clean leave sends BYE and the relay tells LEAVE at once; a crash or a lost link is 6 s
+without a state (the relay's 5 s); a session this game ends or loses itself ends with every other player gone. All come to
+mir_release_all. Before, an unheard object's listing ended after 1.25 s, so a crash had deleted every copy before it was
+known. A drop of a silent player is now kept listed until it is heard or gone. A travel is no leave: PLAN.md W14.
+
+**What it is:** every copy of a weapon is now made with its durability and its modifier, as it already was with its fused
+material ([facts/player.md](facts/player.md) 9.1): this also mends a pick-up of a copy, which gave a plain weapon. A chest is
+made with its table and drop actor, and its opened state and who opened it go with it.
+
+**Once, also when they return:** a drop is named by its owner's world (a random number a process draws) and its number, not
+by a player number or incarnation, which change at every join. A returning owner that lists its own again has the taker's
+turned into a copy of it, where it lies; what was picked up on one side is told to the other, whose own goes. If both were
+picked up while apart, each keeps its own: nothing can undo that.
+
+**A refused drop** ("A drop once", above) is remembered with its items, place and owner for 10 s. If that player leaves
+before it is listed, it is made here, named by the thing that was set off, so two games that refused it do not both keep one.
+
+**A note past its 10 s** is kept while the object it took lives, and with none yet looks 40 m around for a minute more; a full
+table gives up the oldest of those first, and says so.
+
+**The check:** `python tools/coop/left_check.py <game 1> <game 2>`: judged by what the games sent and showed. `--selftest` runs
+it on made records: the old behaviour, a doubled drop, a changed weapon and both having one after a return must fail. No
+record kept so far has a leave with drops near: all are "not judged", exit 2.
+
 ## An effect at a change of owner
 
 **Seen** (`build/moves-gleeok2`, Drake_Mix): the King Gleeok's ice beam start, its pre-burst and its voice were "made in

@@ -76,6 +76,8 @@ typedef struct {
     char fuse_want[3][COOP_FUSE_NAME], fuse_have[3][COOP_FUSE_NAME];   // weapon, bow, shield: the owner's fused material; as last made here
     CoopObj objs_want[COOP_OBJS];      // the owner's objects, as its OBJS packets last said (objs_receive)
     int objs_heard[COOP_OBJS];         // when each was last heard of
+    int objs_first[COOP_OBJS];         // ... and first (taken_tick)
+    uint64_t world;                    // its game's world (OBJS kind 9), 0 not stated yet: "What a leaving player's enemies dropped"
     struct {                           // their copies here (arrow_copies)
         uint32_t id;
         int state;                     // 0 free, 1 wanted, 2 requested, 3 live
@@ -98,6 +100,7 @@ typedef struct {
         uint32_t gen;                  // its actor's own id (act_id) when it became the copy (0 not read: fuse_take_copy)
         char att_name[COOP_FUSE_NAME]; // what its owner's has fused to it, as this one was made ("A fused object lying in the world")
         int32_t life, att_life;        // ... and its owner's lives, 0 not known
+        int32_t ex;                    // ... and its weapon's modifier (CoopObj.ex)
         int att_off;                   // (taken_tick) since when its owner's has something else fused to it, 0 not
         uint8_t life_set;              // bit 0: the weapon's put, bit 1: the material's
         uint8_t att;                   // its attachment state as last logged (fuse_take_copy)
@@ -1928,6 +1931,7 @@ void coop_chest_own(uint64_t a, uint32_t id);
 int coop_chest_known(int owner, uint32_t id);
 int coop_chest_create(Cpu *c, int owner, uint32_t id, const char *name, const float pos[3], const float rot[9], uint8_t *handle);
 void coop_chest_copy_made(int owner, uint32_t id, uint64_t a);
+void coop_chest_move(int owner, uint32_t id, int to_owner, uint32_t to_id);
 void coop_chest_receive(Cpu *c, const CoopObj *o, int from);
 void coop_chest_tick(Cpu *c);
 static int fix_kind(const char *nm);    // ("Objects fixed to an enemy", below)
@@ -2019,20 +2023,46 @@ typedef struct {   // (an instance parameter list, as coop_chest.c's: main+0x1c7
     uint8_t rest[200 - 0xa0];
 } FuseParam;
 _Static_assert(sizeof(FuseParam) == 200, "an instance parameter is 200 bytes");
-static int fused_create(Cpu *c, const char *name, const char *att, const float pos[3], const float rot[9], uint8_t *handle) {
+// A weapon's modifier, as a create is given it and its equipment component keeps it: K = [comps+0x208], K+0x4f8 the type
+// and K+0x4fc the value, put there by its create step main+0xaaa240 from the instance parameters Equipment_ExEffectType
+// and _ExEffectValue (by their murmur3), and read there by the pick-up (main+0x209ce1c) [read]. In a listing: the type in
+// the top byte, the value in the rest; 0 none.
+static int32_t weapon_ex(uint64_t a) {
+    uint64_t k = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x208);
+    int32_t t = 0, v = 0;
+    if (!k || !coop_rd(k + 0x4f8, &t, 4) || !coop_rd(k + 0x4fc, &v, 4) || t < 1 || t > 127 || v < 0 || v > 0xffffff) return 0;
+    return t << 24 | v;
+}
+// A weapon of another player's made here: with its fused material, its durability and its modifier, as the pouch makes
+// one (main+0x20af624: Life_InitLife; the two above; Life_AddMaxLife when the type is 3 or 4 and the value over 0) [read].
+static int weapon_create(Cpu *c, const char *name, const char *att, const float pos[3], const float rot[9], uint8_t *handle, int32_t life, int32_t ex) {
     static _Alignas(16) struct { uint32_t cap, pad0; uint64_t entries; uint32_t count, pad1; FuseParam e[32]; } l;
     static char val[COOP_FUSE_NAME];
     memset(&l, 0, sizeof l);
     for (int i = 0; i < 32; i++) l.e[i].cap = (int32_t)sizeof l.e[i].name, l.e[i].name_p = (uint64_t)(uintptr_t)l.e[i].name;
     snprintf(val, sizeof val, "%s", att);
-    l.cap = 32, l.entries = (uint64_t)(uintptr_t)l.e, l.count = 1;
-    l.e[0].type = 1, l.e[0].value = (uint64_t)(uintptr_t)val;
-    snprintf(l.e[0].name, sizeof l.e[0].name, "Equipment_Attachment");
-    return coop_request_create_params(c, name, pos, rot, handle, (uint64_t)(uintptr_t)&l);
+    l.cap = 32, l.entries = (uint64_t)(uintptr_t)l.e;
+    if (att[0]) {
+        l.e[0].type = 1, l.e[0].value = (uint64_t)(uintptr_t)val, l.count = 1;
+        snprintf(l.e[0].name, sizeof l.e[0].name, "Equipment_Attachment");
+    }
+    int32_t ty = ex >> 24 & 0x7f, v = ex & 0xffffff;
+    const struct { const char *name; int32_t v; int on; } p[4] = {
+        {"Life_InitLife", life, life > 0}, {"Equipment_ExEffectType", ty, ty > 0}, {"Equipment_ExEffectValue", v, ty > 0}, {"Life_AddMaxLife", v, (ty == 3 || ty == 4) && v > 0}};
+    for (int i = 0; i < 4; i++) {
+        if (!p[i].on) continue;
+        FuseParam *e = &l.e[l.count++];
+        e->type = 2, e->value = (uint32_t)p[i].v;   // (2: an int, its value at +0x98: main+0x186f0e8, main+0xaf2b90)
+        snprintf(e->name, sizeof e->name, "%s", p[i].name);
+    }
+    return coop_request_create_params(c, name, pos, rot, handle, l.count ? (uint64_t)(uintptr_t)&l : 0);
 }
 static uint64_t gear_attachment(uint64_t w);   // ("A fused object", below)
+static void drop_gone_put(uint32_t n);          // ("What a leaving player's enemies dropped", below)
 static int gone_delete(Cpu *c, uint64_t a, const char *why);   // ("A thing taken away here on another game's word", below)
 #define ORPHAN_N 16
+static int left_take(Cpu *c, Slot *s, int k);   // ("What a leaving player's enemies dropped", below)
+static int left_hold(const Slot *s, const CoopObj *o);
 static struct { uint64_t actor; uint32_t gen; int until; } orphans[ORPHAN_N];   // materials whose item this code deleted
 static void orphan_note(uint64_t a) {
     if (!a) return;
@@ -2048,7 +2078,8 @@ static void copy_delete(Cpu *c, Slot *s, int k) {   // a live copy, and what is 
 static void copy_lives(Slot *s, int k) {   // (a copy just made: its owner's lives, as soon as they are there to put)
     int coop_life_of(uint64_t a);
     void coop_set_life(uint64_t a, int v);
-    if (!s->mir[k].att_name[0] || s->mir[k].life_set == 3 || s->mir[k].ticks > 300) return;
+    if (strncmp(s->mir[k].name, "Weapon_", 7) || s->mir[k].life_set == 3 || s->mir[k].ticks > 300) return;
+    if (!s->mir[k].att_name[0]) s->mir[k].life_set |= 2;
     if (!(s->mir[k].life_set & 1)) {
         int have = coop_life_of(s->mir[k].actor);
         if (!s->mir[k].life || have >= 0) s->mir[k].life_set |= 1;
@@ -2162,10 +2193,11 @@ static void adopt_sweep(Cpu *c) {   // (once a frame) drops never paired, 10 s o
 static void mir_release_all(Cpu *c, Slot *s) {
     for (int k = 0; k < COOP_OBJS; k++) {
         if (fuse_take_copy(s, k)) continue;   // (this Link's, on its weapon: not deleted with its owner's copies)
+        if (left_take(c, s, k)) continue;     // (a drop: it stays)
         if (s->mir[k].state == 3 && copy_alive(s, k)) copy_delete(c, s, k);
         else if (s->mir[k].state == 2) coop_handle_release(c, s->mir[k].handle);
     }
-    memset(s->mir, 0, sizeof s->mir), copies_live[s - slots] = 0;
+    memset(s->mir, 0, sizeof s->mir), copies_live[s - slots] = 0, s->world = 0;
 }
 static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -2531,6 +2563,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
     }
     for (int j = 0; j < COOP_OBJS; j++) {   // new arrows, and where each one is now
         const CoopObj *o = &s->objs_want[j];
+        if (left_hold(s, o)) continue;
         if (!o->id || (o->flags & COOP_OBJ_ONENEMY) || ((o->id & COOP_OBJ_KEYED) && !key_missing(o->id))) continue;   // keyed: this game's own is moved (fixed to an enemy: fix_receive)
         if (was_taken(s->net_id, o->id)) {   // picked up here: the owner deletes its own
             // (a hand-over's old number: kept from being made again while its old owner still sends it, up to its cap;
@@ -2573,6 +2606,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
             }
             if (s->mir[k].state == 1) memcpy(s->mir[k].att_name, o->att, sizeof s->mir[k].att_name), s->mir[k].life_set = 0, s->mir[k].att_off = 0;
         } else s->mir[k].att_off = 0;
+        s->mir[k].ex = o->ex;
         if (s->mir[k].state == 1) s->mir[k].life = o->life, s->mir[k].att_life = o->att_life;
         if (o->flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK)) {   // in the owner's bow's or Link's frame: put on the proxy (place_copy)
             memcpy(s->mir[k].lpos, o->pos, 12);
@@ -2636,7 +2670,7 @@ int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync (off by default): 
         // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
                                          ? coop_chest_create(c, s->net_id, s->mir[k].id, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
-                                         : s->mir[k].att_name[0] ? fused_create(c, s->mir[k].name, s->mir[k].att_name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
+                                         : !strncmp(s->mir[k].name, "Weapon_", 7) ? weapon_create(c, s->mir[k].name, s->mir[k].att_name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle, s->mir[k].life, s->mir[k].ex)
                                          : (s->mir[k].flags & COOP_OBJ_AUTOBUILT) && autobuilt_on()
                                          ? coop_request_create_autobuilt(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
                                          : coop_request_create(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)))
@@ -3034,9 +3068,10 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 // SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
 // mid-fall near the ground.
 #define SKY_SEND_M 800.0f   // (STAR_SEND_M, a shooting star's alone, is defined above, at the far rule)
-static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, near_me, said, loot, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];   // (gen: its actor's id, act_id)
+static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];   // (gen: its actor's id, act_id)
 static int prop_is(int e, uint64_t a) { return a && props[e].actor == a && props[e].gen == act_id(a); }   // (that very actor, not another in its memory)
 static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) && props[e].gen == act_id(props[e].actor); }
+// (drop: loot that is no auto placement's: what stays when its owner's player leaves, COOP_OBJ_DROP)
 // (fuse_wait: since when a new object of a name that is fused to a Link's gear waits to be called made here, 0 not: a new
 // attachment is on its item within a second, and is then nobody's loose object; report_props)
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // actors this game forces to another's report
@@ -4176,10 +4211,10 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     for (int i = 0; i < ps.n_cand; i++) {
         int e = ps.cand[i];
         // (a noted drop as well, a load or a warp or not: it is known to be this game's, coop_enemy_loot.c)
-        void coop_enemy_loot_made(uint64_t a, uint32_t id);   // coop_enemy_loot.c
+        int coop_enemy_loot_made(uint64_t a, uint32_t id);   // coop_enemy_loot.c
         if (props[e].made) {   // (made already, as this Link's: a drop all the same, its record told)
             if (ps.cand_loot[i] && !props[e].loot) {
-                props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+                props[e].loot = 1, props[e].drop = coop_enemy_loot_made(props[e].actor, props[e].id);
                 if (coop_chest_name(props[e].name)) coop_chest_own(props[e].actor, props[e].id);
             }
             continue;
@@ -4189,7 +4224,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         if (take_all && !ps.cand_loot[i] && fuse_take_on() && fused_name(props[e].name)) { props[e].fuse_wait = prop_tick; continue; }
         if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
         if (ps.cand_loot[i] && props[e].made) {
-            props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+            props[e].loot = 1, props[e].drop = coop_enemy_loot_made(props[e].actor, props[e].id);
             if (coop_chest_name(props[e].name)) coop_chest_own(props[e].actor, props[e].id);
         }
     }
@@ -4253,6 +4288,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) ||
                 (prop_skip_send(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)) && !gear_loose(props[e].actor, props[e].name))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }
+            if (props[e].drop && in_my_gear(props[e].actor)) drop_gone_put(props[e].id);   // (picked up into a hand: no delete says so)
             id = props[e].id;
         } else if (props[e].touched)
             id = COOP_OBJ_KEYED | (props[e].key & ~COOP_OBJ_KEYED);
@@ -4316,6 +4352,12 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         }
         o->id = id;
         coop_actor_name(props[e].actor, o->name, sizeof o->name);
+        o->ex = 0, o->att[0] = 0, o->life = o->att_life = 0;
+        if (!strncmp(o->name, "Weapon_", 7)) {   // (its durability and its modifier: a pick-up of the copy is of the same weapon)
+            int coop_life_of(uint64_t a);
+            int lw = coop_life_of(props[e].actor);
+            o->life = lw > 0 ? lw : 0, o->ex = weapon_ex(props[e].actor);
+        }
         if (!strncmp(o->name, "Weapon_", 7) && fuse_take_on()) {   // ("A fused object lying in the world")
             int coop_life_of(uint64_t a);
             uint64_t at = gear_attachment(props[e].actor);
@@ -4325,6 +4367,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             } else o->att[0] = 0;
         }
         o->flags = is_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (autobuilt_on)
+        if (props[e].made && props[e].drop) o->flags |= COOP_OBJ_DROP;
         // The paraglider: sent in its Link's frame, so the other games hold it over the proxy as they show it (sent as
         // a world place it would trail the proxy, as a nocked arrow did).
         float lp[3], lr[9];
@@ -4679,17 +4722,28 @@ static int tree_stands(uint64_t a) {   // a tree that is cut to a stump: standin
 }
 // What went here by another game's word (a placed thing, a made object's copy), its actor and id: the other game's drop
 // is the one that stays (coop_enemy_loot.c), and a low tree that dies of it is not told back.
-static struct { _Atomic uint64_t a; _Atomic uint32_t no; } setoff[64];
+static struct { _Atomic uint64_t a; _Atomic uint32_t no; int from; uint64_t tag; } setoff[64];
 static _Atomic unsigned setoff_n;
+static int so_from;         // (game thread) the player whose word is being applied, 0 not known
+static uint64_t so_tag;     // ... and what it names, the same in every game that applies it
 static void setoff_put(uint64_t a) {
     unsigned k = atomic_fetch_add(&setoff_n, 1) % 64;
     atomic_store(&setoff[k].a, 0);
+    setoff[k].from = so_from, setoff[k].tag = so_tag;
     atomic_store(&setoff[k].no, act_no(a)), atomic_store_explicit(&setoff[k].a, a, memory_order_release);
 }
 int coop_players_set_off_here(uint64_t a) {   // (any thread)
     uint32_t no = act_no(a);
     for (int i = 0; no && i < 64; i++)
         if (atomic_load_explicit(&setoff[i].a, memory_order_acquire) == a && atomic_load_explicit(&setoff[i].no, memory_order_relaxed) == no) return 1;
+    return 0;
+}
+// (coop_enemy_loot.c) on whose word it was set off, and its name in every game it was (0 neither known).
+int coop_players_set_off_by(uint64_t a, uint64_t *tag) {
+    uint32_t no = act_no(a);
+    *tag = 0;
+    for (int i = 0; no && i < 64; i++)
+        if (atomic_load_explicit(&setoff[i].a, memory_order_acquire) == a && atomic_load_explicit(&setoff[i].no, memory_order_relaxed) == no) { *tag = setoff[i].tag; return setoff[i].from; }
     return 0;
 }
 // ---- A thing taken away here on another game's word --------------------------------------------------------------------
@@ -6907,6 +6961,406 @@ static void objs_send(const CoopObj *cur, int n) {
     }
 #undef OBJS_PUT
 }
+// ---- What a leaving player's enemies dropped (the tester, 2026-11-30: "They stay") --------------------------------------
+// A drop is its owner's game's made object, shown elsewhere as copies, and every copy went with its owner. Now a drop
+// (COOP_OBJ_DROP in its listing: what an enemy, a broken thing or a dragon left, coop_enemy_loot.c) stays with the players
+// who go on:
+// - The leave. A clean leave (LEAVE), a crash or a lost link (6 s without a state) and this game's own end of session all
+//   come to mir_release_all. A silent owner's drops are kept listed until then (objs_receive: unheard for 1.25 s they went
+//   before the leave was known). One game takes each over: of the players still here the one with the lowest number; the
+//   others keep their copy as it is until that game's claim comes, or take it themselves 2 s on. The copy itself, where it
+//   stands, becomes the taker's made object (its number, listing and pick-up are as any made object's), and another's copy
+//   becomes the copy of that, so nothing is made anew. A drop this game had not made its copy of yet is made by the taker.
+// - What it is: a copy is made with its weapon's durability, its modifier and its fused material (weapon_create), a chest
+//   with its drop table and drop actor (coop_chest.c), each item is one actor. A drop of a copy enemy's own hand that was
+//   paired with its owner's (adopted) has another modifier than the owner's: it is made anew when they differ.
+// - Coming back. Each game states its world, a random number drawn once a process (a player's number and its incarnation
+//   change with every join), and names a drop by its owner's world and number. A player who was only cut off lists its own
+//   still lying: the taker's becomes a copy of that again, in place. One this game's player picked up meanwhile: the owner
+//   is told, as of any pick-up (take_note), and its own goes. One the owner picked up or broke meanwhile: it says so
+//   (drop_gone), and the taker's goes. Both picked it up: each keeps its own, which nothing can undo. A process begun anew
+//   has another world: nothing of the old one lies in it.
+// - Two takers (each saw the other's leave as well, or neither the lowest): the claims meet, the lower number's stays.
+// - Not these: what the leaving player threw, dropped or held, its arrows, bombs and devices (made, not drops), its
+//   stand-in's gear (no objects), what its auto placement made (this game's own makes those now), what an enemy holds (the
+//   enemy sync's). They go as before.
+// What travels: OBJS kind 9, entries of a CoopObj (flags: what it says; pos[0]: the number; q: the world; id: the
+// sender's number). Checked: a world is its sender's word about itself alone and no other player here may have it, a
+// claim on a player's drop counts only while that player is not heard, one pick-up's word only of the sender's own.
+#define KIND_LEFT 9
+enum { LEFT_HELLO = 1, LEFT_CLAIM, LEFT_GONE };
+enum { L_FREE, L_MINE, L_DONE, L_OTHER, L_WAIT, L_MAKE };   // taken over here; picked up or broken here since; another's; the claim waited for; being made
+#define LEFT_N 128
+static struct {
+    uint64_t w, by_w, actor;           // its owner's world; who has it now (L_OTHER); its actor here
+    uint32_t n, by_n, my_n, gen;       // its owner's number; the number it has there; this game's
+    int st, owner, at, tries;          // owner: its owner's player number then; at: left_now of its state
+    char name[48], att[COOP_FUSE_NAME];
+    float pos[3], rot[9];
+    int32_t life, att_life, ex;
+} left_[LEFT_N];
+static int left_now, left_say;   // ticks; until when the claims are said again
+static _Atomic uint32_t n_left_took, n_left_made, n_left_back, n_left_yield, n_left_lost;
+static uint64_t left_world(void) {
+    static uint64_t w;
+    while (!w) {
+        w = plat_unix_time_ns() ^ ((uint64_t)plat_process_id() << 40) ^ plat_now_ns() * 0x9e3779b97f4a7c15ull;
+        w = (w ^ (w >> 30)) * 0xbf58476d1ce4e5b9ull, w = (w ^ (w >> 27)) * 0x94d049bb133111ebull, w ^= w >> 31;
+    }
+    return w;
+}
+static int left_find(uint64_t w, uint32_t n) { for (int i = 0; i < LEFT_N; i++) if (left_[i].st && w && left_[i].w == w && left_[i].n == n) return i; return -1; }
+static int left_new(uint64_t w, uint32_t n) {
+    int f = -1;
+    for (int i = 0; i < LEFT_N && f < 0; i++) if (!left_[i].st) f = i;
+    for (int i = 0; i < LEFT_N && f < 0; i++) if (left_[i].st == L_OTHER) f = i;
+    for (int i = 0; i < LEFT_N && f < 0; i++) if (left_[i].st == L_DONE) f = i;
+    if (f < 0) return -1;
+    memset(&left_[f], 0, sizeof left_[f]);
+    left_[f].w = w, left_[f].n = n, left_[f].at = left_now;
+    return f;
+}
+static Slot *left_slot(uint64_t w) {   // the player here whose world that is
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (w && slots[i].world == w && slots[i].source == SRC_NET && slots[i].state != FREE && slots[i].state != LET_GO) return &slots[i];
+    return NULL;
+}
+static int left_first(void) {   // the lowest player number here (this game's own when it is in no session)
+    int me = coop_net_on() ? coop_net_id() : 0;
+    for (int id = 1; me && id < me; id++) {
+        NetState st;
+        uint64_t age = 0;
+        if (coop_net_remote(id, &st, &age) && age < 2000000000ull) return id;
+    }
+    return me;
+}
+static int left_alive(int i) {
+    int32_t st = 0;
+    return left_[i].actor && act_id(left_[i].actor) == left_[i].gen && coop_rd(left_[i].actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+}
+// This game's own drops that were picked up or broken here, by their numbers (coop_life.c's delete hook, any thread; a
+// weapon taken into this Link's gear is no delete). Said to a player who comes, which may have taken one over.
+#define DROP_GONE_N 128
+static uint32_t drop_gone[DROP_GONE_N];
+static unsigned drop_gone_n;
+static PlatMutex drop_gone_lk = PLAT_MUTEX_INIT;
+static int drop_gone_has(uint32_t n) {
+    int had = 0;
+    plat_mutex_lock(&drop_gone_lk);
+    for (int i = 0; i < DROP_GONE_N && !had; i++) had = n && drop_gone[i] == n;
+    plat_mutex_unlock(&drop_gone_lk);
+    return had;
+}
+static void drop_gone_put(uint32_t n) {
+    if (!n || drop_gone_has(n)) return;
+    plat_mutex_lock(&drop_gone_lk);
+    drop_gone[drop_gone_n++ % DROP_GONE_N] = n;
+    plat_mutex_unlock(&drop_gone_lk);
+}
+void coop_players_drop_deleted(uint64_t a, uint32_t reason) {   // (a delete request's entry: reason 0 is a pick-up's, a break's or our own, the rest an unload's)
+    if (reason || !a) return;
+    for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].drop && props[e].gen == act_id(a)) drop_gone_put(props[e].id);
+}
+// Whether another game's drop of this number is not to be made here now: its world not stated yet (5 s at most).
+static int left_hold(const Slot *s, const CoopObj *o) { return (o->flags & COOP_OBJ_DROP) && !s->world && s->live_ticks < 300; }
+static void left_fill(int i, const char *name, const char *att, const float pos[3], const float rot[9], int32_t life, int32_t att_life, int32_t ex) {
+    snprintf(left_[i].name, sizeof left_[i].name, "%s", name), snprintf(left_[i].att, sizeof left_[i].att, "%s", att);
+    memcpy(left_[i].pos, pos, 12), memcpy(left_[i].rot, rot, 36);
+    left_[i].life = life, left_[i].att_life = att_life, left_[i].ex = ex;
+}
+// Its actor here, from now on this game's made object and a drop of this game's. 0: no room in the table.
+static int left_mine(int i) {
+    uint64_t a = left_[i].actor;
+    int e = -1;
+    for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
+    for (int j = 0; j < PROPS_N && e < 0; j++) if (!props[j].actor) e = j;
+    if (e < 0) return 0;
+    memset(&props[e], 0, sizeof props[e]);
+    props[e].actor = a, props[e].gen = act_id(a), props[e].made = 1, props[e].id = next_arrow_id++, props[e].born = prop_tick - 10, props[e].seen = prop_tick;
+    props[e].near_me = 1, props[e].moved = prop_tick, props[e].loot = props[e].drop = 1;
+    snprintf(props[e].name, sizeof props[e].name, "%s", left_[i].name);
+    if (!coop_rd(a + COOP_ACTOR_POS, props[e].last, 12)) memcpy(props[e].last, left_[i].pos, 12);
+    for (int k = 0; k < 64; k++) if (driven[k].actor == a) driven[k].actor = 0;
+    void coop_enemy_loot_adopt(uint64_t a);   // coop_enemy_loot.c
+    coop_enemy_loot_adopt(a);
+    left_[i].my_n = props[e].id, left_[i].st = L_MINE, left_[i].at = left_now;
+    if (coop_chest_name(left_[i].name)) coop_chest_move(left_[i].owner, left_[i].n, coop_net_id(), props[e].id);
+    // (a drop the leaving game had itself taken over from a third: that one's name for it is ours to know as well)
+    for (int j = 0; j < LEFT_N; j++)
+        if (j != i && left_[j].st == L_OTHER && left_[j].by_w == left_[i].w && left_[j].by_n == left_[i].n)
+            left_[j].st = L_MINE, left_[j].actor = a, left_[j].gen = left_[i].gen, left_[j].my_n = props[e].id, left_[j].at = left_now;
+    uint32_t n = atomic_fetch_add(&n_left_took, 1) + 1;
+    if (n <= 100) rt_log("coop: left: player %d's %s (number %u) stays: this game's now (number %u; %u so far)", left_[i].owner, left_[i].name, left_[i].n, props[e].id, n);
+    left_say = left_now + 600;
+    return 1;
+}
+// An actor here is, from now on, the copy of a player's object n (as a hand-over's: obj_handover_apply).
+static int left_copy_of(Slot *ns, uint32_t n, uint64_t a, const char *name) {
+    int k = 0;
+    while (k < COOP_OBJS && ns->mir[k].state) k++;
+    if (k == COOP_OBJS) return 0;
+    for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
+    memset(&ns->mir[k], 0, sizeof ns->mir[k]);
+    ns->mir[k].id = n, ns->mir[k].state = 3, ns->mir[k].actor = a, ns->mir[k].gen = act_id(a), ns->mir[k].ticks = COPY_WARMUP, ns->mir[k].flags = COOP_OBJ_DROP;
+    ns->mir[k].keep_until = taken_tick + 180;
+    snprintf(ns->mir[k].name, sizeof ns->mir[k].name, "%s", name);
+    coop_rd(a + COOP_ACTOR_POS, ns->mir[k].pos, 12), coop_rd(a + COOP_ACTOR_ROT, ns->mir[k].rot, 36);
+    uint64_t at = strncmp(name, "Weapon_", 7) ? 0 : gear_attachment(a);
+    if (at) coop_actor_name(at, ns->mir[k].att_name, sizeof ns->mir[k].att_name);
+    ns->mir[k].life_set = 3;
+    copies_live[ns - slots]++;
+    return 1;
+}
+static int left_in_use(uint64_t a) {   // in a hand here: this Link's gear, its Ultrahand, fused to its gear, an enemy's
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c
+    return in_my_gear(a) || coop_held_here(a) || fuse_busy(a) || link_lift_holds(a) || coop_enemy_hand_holder(a) != 0;
+}
+static void left_forget(uint64_t a) { for (int j = 0; j < LEFT_N; j++) if (a && left_[j].actor == a) left_[j].st = L_FREE, left_[j].actor = 0; }
+// (mir_release_all: player s goes) its copy k here, or the one wanted. 1: kept or taken over, nothing of it to delete.
+static int left_take(Cpu *c, Slot *s, int k) {
+    if (!(s->mir[k].flags & COOP_OBJ_DROP) || s->mir[k].blowing || !s->mir[k].state) return 0;
+    int i = left_find(s->world, s->mir[k].id), alive = s->mir[k].state == 3 && copy_alive(s, k);
+    if (i >= 0 && left_[i].st != L_FREE) return 0;   // (another game's already, or done with)
+    if (s->mir[k].state == 3 && !alive) return 0;
+    if (alive && (left_in_use(s->mir[k].actor) || copy_fuse_busy(s, k))) return 0;
+    if ((i = left_new(s->world, s->mir[k].id)) < 0) {
+        atomic_fetch_add(&n_left_lost, 1);
+        rt_log("coop: left: player %d's %s (number %u) goes: the table of taken-over drops is full", s->net_id, s->mir[k].name, s->mir[k].id);
+        return 0;
+    }
+    left_fill(i, s->mir[k].name, s->mir[k].att_name, s->mir[k].pos, s->mir[k].rot, s->mir[k].life, s->mir[k].att_life, s->mir[k].ex);
+    left_[i].owner = s->net_id;
+    if (s->mir[k].state == 2) coop_handle_release(c, s->mir[k].handle);
+    if (alive) {
+        left_[i].actor = s->mir[k].actor, left_[i].gen = act_id(s->mir[k].actor);
+        if (s->mir[k].adopted && weapon_ex(left_[i].actor) != left_[i].ex) copy_delete(c, s, k), left_[i].actor = 0;   // (its own enemy's weapon, of another modifier: made anew as its owner's was)
+    }
+    s->mir[k].state = 0, s->mir[k].actor = 0;
+    int first = left_first();
+    if (first && first != coop_net_id()) left_[i].st = L_WAIT;
+    else if (!left_[i].actor) left_[i].st = L_MAKE;
+    else if (!left_mine(i)) left_[i].st = L_WAIT;   // (no room: tried again)
+    if (left_[i].actor && left_[i].st == L_WAIT) set_driven(left_[i].actor);
+    return 1;
+}
+// (coop_enemy_loot.c) A drop this game refused to make, since another's was to be sent, and that game left before it sent
+// it: made here, by the lowest player number here, the others waiting for its claim. w, n: its name in every game that
+// refused it (0: only this game's).
+void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner) {
+    static const float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    if (left_find(w, n) >= 0) return;
+    int i = left_new(w, n), first = left_first();
+    if (i < 0 || (!w && first && first != coop_net_id())) { if (i >= 0) left_[i].st = L_FREE; return; }
+    left_fill(i, name, "", pos, rot, 0, 0, 0);
+    left_[i].owner = owner, left_[i].st = first && first != coop_net_id() ? L_WAIT : L_MAKE;
+}
+int coop_left_first(void) { return left_first(); }
+// How many drops of that name player `from` (0: anyone) lists within m of p, first listed within the last `ticks`
+// (coop_enemy_loot.c: whether a refused one came).
+int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks) {
+    int n = 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        Slot *s = &slots[i];
+        for (int j = 0; s->source == SRC_NET && s->state != FREE && (!from || s->net_id == from) && j < COOP_OBJS; j++) {
+            const CoopObj *o = &s->objs_want[j];
+            if (!o->id || !(o->flags & COOP_OBJ_DROP) || strcmp(o->name, name) || taken_tick - s->objs_first[j] > ticks) continue;
+            float d2 = 0;
+            for (int k = 0; k < 3; k++) d2 += (o->pos[k] - p[k]) * (o->pos[k] - p[k]);
+            n += d2 <= m * m;
+        }
+    }
+    return n;
+}
+#define LEFT_MK 8
+static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int i, frames; } left_mk[LEFT_MK];   // (i: the entry + 1)
+static void left_make_tick(Cpu *c) {
+    for (int k = 0; k < LEFT_MK; k++) {
+        if (!left_mk[k].i) {
+            int i = -1;
+            for (int j = 0; j < LEFT_N && i < 0; j++) {
+                int busy = left_[j].st != L_MAKE || left_[j].at > left_now;
+                for (int q = 0; q < LEFT_MK; q++) busy |= left_mk[q].i == j + 1;
+                if (!busy) i = j;
+            }
+            if (i < 0) continue;
+            memset(&left_mk[k], 0, sizeof left_mk[k]);
+            int ok = coop_chest_name(left_[i].name) ? coop_chest_create(c, left_[i].owner, left_[i].n, left_[i].name, left_[i].pos, left_[i].rot, left_mk[k].handle)
+                     : !strncmp(left_[i].name, "Weapon_", 7) ? weapon_create(c, left_[i].name, left_[i].att, left_[i].pos, left_[i].rot, left_mk[k].handle, left_[i].life, left_[i].ex)
+                                                             : coop_request_create(c, left_[i].name, left_[i].pos, left_[i].rot, left_mk[k].handle);
+            if (ok) left_mk[k].i = i + 1;
+            else if (++left_[i].tries < 20) left_[i].at = left_now + 60;   // (its pack not loaded, or a load: asked again each second)
+            else {
+                atomic_fetch_add(&n_left_lost, 1);
+                rt_log("coop: left: %s of player %d (number %u) could not be made here", left_[i].name, left_[i].owner, left_[i].n);
+                left_[i].st = L_FREE;
+            }
+            continue;
+        }
+        int i = left_mk[k].i - 1, st = coop_handle_status(left_mk[k].handle);
+        if (st == 3) {
+            uint64_t ref = 0, a = coop_claim(c, left_mk[k].handle, left_mk[k].link, &ref);
+            left_mk[k].i = 0;
+            if (left_[i].st != L_MAKE) { if (a) coop_deleted_here(a), gone_delete(c, a, "left"); continue; }   // (its owner came back, or another's claim came, meanwhile)
+            if (!a) { left_[i].at = left_now + 60; continue; }
+            left_[i].actor = a, left_[i].gen = act_id(a);
+            if (coop_chest_name(left_[i].name)) coop_chest_copy_made(left_[i].owner, left_[i].n, a);
+            atomic_fetch_add(&n_left_made, 1);
+            if (!left_mine(i)) left_[i].st = L_WAIT, set_driven(a);
+        } else if (st == 4 || ++left_mk[k].frames > 600) {
+            coop_handle_release(c, left_mk[k].handle), left_mk[k].i = 0;
+            if (left_[i].st == L_MAKE) left_[i].at = left_now + 60, left_[i].tries++;
+        }
+    }
+}
+// Its owner lists it again: this game's becomes its copy, where it stands. In a hand here it is this game's: told so.
+static void left_back(Slot *s, int i) {
+    uint64_t a = left_[i].actor;
+    int mine = left_[i].st == L_MINE, live = left_alive(i);
+    uint32_t my_n = left_[i].my_n, n = left_[i].n;
+    char nm[48];
+    memcpy(nm, left_[i].name, sizeof nm);
+    if (live && left_in_use(a)) {
+        take_note(s->net_id, n);
+        left_[i].st = L_DONE, left_[i].at = left_now;
+        rt_log("coop: left: player %d lists its %s (number %u) again, and it is in a hand here: told so", s->net_id, nm, n);
+        return;
+    }
+    if (live && left_copy_of(s, n, a, nm) && coop_chest_name(nm)) coop_chest_move(mine ? coop_net_id() : left_[i].owner, mine ? my_n : n, s->net_id, n);
+    if (a) left_forget(a);
+    left_[i].st = L_FREE, left_[i].actor = 0;
+    atomic_fetch_add(&n_left_back, 1);
+    rt_log("coop: left: player %d lists its %s (number %u) again: %s", s->net_id, nm, n, live ? "this game's is its copy again" : "none of it here yet");
+}
+// Player p's claim: it has w's drop n, as its own number m.
+static void left_claimed(Cpu *c, Slot *p, uint64_t w, uint32_t n, uint32_t m) {
+    Slot *os = left_slot(w);
+    NetState st;
+    uint64_t age = 0;
+    if (os && coop_net_remote(os->net_id, &st, &age) && age < 1000000000ull) return;   // (its owner is here: its own word counts)
+    int i = left_find(w, n), me = coop_net_id();
+    if (os) {   // (its leave not seen here yet)
+        for (int j = 0; j < COOP_OBJS; j++) if (os->objs_want[j].id == n && (os->objs_want[j].flags & COOP_OBJ_DROP)) os->objs_want[j].id = 0;
+        for (int k = 0; k < COOP_OBJS; k++) {
+            if (os->mir[k].state != 3 || os->mir[k].id != n || !(os->mir[k].flags & COOP_OBJ_DROP) || !copy_alive(os, k)) continue;
+            uint64_t a = os->mir[k].actor;
+            char nm[48];
+            memcpy(nm, os->mir[k].name, sizeof nm);
+            os->mir[k].state = 0, os->mir[k].actor = 0;
+            if (left_copy_of(p, m, a, nm) && coop_chest_name(nm)) coop_chest_move(os->net_id, n, p->net_id, m);
+        }
+    }
+    if (i < 0 && (i = left_new(w, n)) < 0) return;
+    if (left_[i].st == L_MINE && p->net_id > me) { left_say = left_now + 600; return; }   // (theirs goes, on this game's claim)
+    if (left_[i].st == L_DONE) take_note(p->net_id, m);   // (picked up here: theirs goes)
+    else if ((left_[i].st == L_MINE || left_[i].st == L_WAIT) && left_alive(i)) {
+        uint64_t a = left_[i].actor;
+        int mine = left_[i].st == L_MINE, use = left_in_use(a);
+        if (use) take_note(p->net_id, m);
+        else if (left_copy_of(p, m, a, left_[i].name)) { if (coop_chest_name(left_[i].name)) coop_chest_move(mine ? me : left_[i].owner, mine ? left_[i].my_n : n, p->net_id, m); }
+        else coop_deleted_here(a), gone_delete(c, a, "left");
+        if (mine) atomic_fetch_add(&n_left_yield, 1);
+        rt_log("coop: left: player %d has %s (its owner's number %u) as its own number %u: %s", p->net_id, left_[i].name, n, m, use ? "in a hand here, told so" : "this game's is its copy");
+        for (int j = 0; j < LEFT_N; j++) if (j != i && left_[j].st == L_MINE && left_[j].actor == a) left_[j].st = L_OTHER, left_[j].by_w = p->world, left_[j].by_n = m, left_[j].actor = 0;
+    }
+    left_[i].st = L_OTHER, left_[i].by_w = p->world, left_[i].by_n = m, left_[i].actor = 0, left_[i].at = left_now;
+}
+// Player p picked up or broke its own drop n, which this game may have taken over meanwhile.
+static void left_gone(Cpu *c, Slot *p, uint32_t n) {
+    int i = left_find(p->world, n);
+    if (i < 0 || (left_[i].st != L_MINE && left_[i].st != L_WAIT && left_[i].st != L_MAKE)) return;
+    uint64_t a = left_[i].actor;
+    int live = left_[i].st != L_MAKE && left_alive(i), use = live && left_in_use(a);
+    rt_log("coop: left: player %d picked up or broke its %s (number %u) while it was away: %s", p->net_id, left_[i].name, n, use ? "in a hand here too, both have one" : "this game's goes");
+    if (live && !use) {
+        uint64_t at = strncmp(left_[i].name, "Weapon_", 7) ? 0 : gear_attachment(a);
+        for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
+        coop_deleted_here(a), gone_delete(c, a, "left"), orphan_note(at), set_driven(a);
+    }
+    if (a) left_forget(a);
+    left_[i].st = L_FREE, left_[i].actor = 0;
+}
+static void left_msg(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 9)
+    static uint64_t since[COOP_MAX_PLAYERS + 1];
+    static int cnt[COOP_MAX_PLAYERS + 1];
+    uint64_t now = plat_now_ns(), w;
+    uint32_t n;
+    if (from < 1 || from > COOP_MAX_PLAYERS) return;
+    if (now - since[from] > 1000000000ull) since[from] = now, cnt[from] = 0;
+    if (cnt[from]++ >= 2 * (LEFT_N + DROP_GONE_N)) return;
+    memcpy(&n, &o->pos[0], 4), memcpy(&w, &o->q[0], 8);
+    Slot *s = slot_for(SRC_NET, from);
+    if (!s || !w || !o->id) return;
+    if (o->flags == LEFT_HELLO) {
+        Slot *os = left_slot(w);
+        if (w != left_world() && (!os || os == s)) s->world = w;
+        return;
+    }
+    if (!s->world) return;
+    if (o->flags == LEFT_CLAIM && w != left_world() && w != s->world) left_claimed(c, s, w, n, o->id);
+    else if (o->flags == LEFT_GONE && w == s->world) left_gone(c, s, n);
+}
+static void left_send(int what, uint32_t id, uint32_t n, uint64_t w) {   // (id 0: what is waiting goes)
+    static uint8_t pk[COOP_OBJS_PACKET_MAX];
+    static int in_pk;
+    if (id) {
+        CoopObj o;
+        memset(&o, 0, sizeof o);
+        o.id = id, o.flags = (uint8_t)what;
+        snprintf(o.name, sizeof o.name, "left");
+        memcpy(&o.pos[0], &n, 4), memcpy(&o.q[0], &w, 8);
+        memcpy(pk + 4 + in_pk++ * sizeof o, &o, sizeof o);
+    }
+    if (in_pk && (!id || in_pk == COOP_OBJS_PER_PACKET)) {
+        uint16_t h[2] = {(uint16_t)in_pk, KIND_LEFT};
+        memcpy(pk, h, 4);
+        coop_net_objs_send(pk, 4 + in_pk * (int)sizeof(CoopObj));
+        in_pk = 0;
+    }
+}
+static void left_tick(Cpu *c) {   // (once a tick, before the copies are placed; in a session or not)
+    static uint32_t was;
+    uint32_t here = 0;
+    int on = coop_net_on() && coop_net_id();
+    left_now++;
+    for (int id = 1; on && id <= COOP_MAX_PLAYERS; id++) {
+        NetState st;
+        uint64_t age = 0;
+        if (coop_net_remote(id, &st, &age)) here |= 1u << id;
+    }
+    if (here & ~was) left_say = left_now + 600;   // (somebody came: the claims and the pick-ups are said for 10 s)
+    was = here;
+    for (int i = 0; i < LEFT_N; i++) {
+        if (!left_[i].st) continue;
+        Slot *os = left_slot(left_[i].w);
+        int lists = 0;
+        for (int j = 0; os && os->state == LIVE && j < COOP_OBJS && !lists; j++) lists = os->objs_want[j].id == left_[i].n && (os->objs_want[j].flags & COOP_OBJ_DROP);
+        if (left_[i].st == L_MINE && !left_alive(i)) left_[i].st = drop_gone_has(left_[i].my_n) ? L_DONE : L_FREE;   // (picked up or broken here, or unloaded with its place)
+        if (left_[i].st == L_MINE && in_my_gear(left_[i].actor)) left_[i].st = L_DONE, drop_gone_put(left_[i].my_n);
+        if (left_[i].st == L_WAIT && left_[i].actor && !left_alive(i)) left_[i].st = L_DONE;
+        if (lists && left_[i].st == L_DONE) take_note(os->net_id, left_[i].n), left_[i].st = L_FREE;   // (told again while its owner lists it: take_again)
+        else if (lists && left_[i].st == L_OTHER) left_[i].st = L_FREE;
+        else if (lists && left_[i].st) left_back(os, i);
+        if (left_[i].st != L_WAIT) continue;
+        if (left_[i].actor) set_driven(left_[i].actor);   // (nobody's object while its claim is waited for)
+        if (left_now - left_[i].at < 120) continue;
+        int first = left_first();
+        if (first && first != coop_net_id() && left_now - left_[i].at < 240) continue;
+        if (!left_[i].actor) left_[i].st = L_MAKE, left_[i].at = left_now;
+        else left_mine(i);
+    }
+    left_make_tick(c);
+    if (!on || !here || left_now % 60) return;
+    left_send(LEFT_HELLO, 1, 0, left_world());
+    if (left_now < left_say) {
+        for (int i = 0; i < LEFT_N; i++)
+            if ((left_[i].st == L_MINE || left_[i].st == L_DONE) && left_[i].w && left_[i].my_n && !left_slot(left_[i].w)) left_send(LEFT_CLAIM, left_[i].my_n, left_[i].n, left_[i].w);
+        uint32_t g[DROP_GONE_N];
+        plat_mutex_lock(&drop_gone_lk);
+        memcpy(g, drop_gone, sizeof g);
+        plat_mutex_unlock(&drop_gone_lk);
+        for (int i = 0; i < DROP_GONE_N; i++) if (g[i]) left_send(LEFT_GONE, g[i], g[i], left_world());
+    }
+    left_send(0, 0, 0, 0);
+}
 static void objs_receive(Cpu *c) {
     static int rtick;
     taken_tick++;
@@ -6918,6 +7372,14 @@ static void objs_receive(Cpu *c) {
         uint16_t h[2];
         memcpy(h, pk, 4);
         if (h[0] > COOP_OBJS_PER_PACKET || 4 + h[0] * (int)sizeof(CoopObj) > n) continue;
+        if (h[1] == KIND_LEFT) {   // ("What a leaving player's enemies dropped")
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                left_msg(c, &o, from);
+            }
+            continue;
+        }
         if (h[1] == 4) {   // a chest an enemy dropped: its owner's record, or a claim that another player opened it (coop_chest.c)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
@@ -6968,7 +7430,9 @@ static void objs_receive(Cpu *c) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 o.name[sizeof o.name - 1] = 0;
+                so_from = from, so_tag = (uint64_t)o.id << 8 ^ (o.id & COOP_OBJ_KEYED ? 0 : (uint64_t)from);
                 destroy_apply(c, &o, from);
+                so_from = 0, so_tag = 0;
             }
             continue;
         }
@@ -7006,10 +7470,12 @@ static void objs_receive(Cpu *c) {
                             static _Atomic uint32_t n_both;
                             uint32_t nb = atomic_fetch_add(&n_both, 1) + 1;
                             if (nb <= 40) rt_log("coop: player %d took my %s (%08x) as this Link did: mine is kept, so both have one (%u so far)", from, props[i].name, o.id, nb);
+                            if (props[i].made && props[i].drop) drop_gone_put(props[i].id);
                             continue;
                         }
                         rt_log("coop: player %d picked up or destroyed my %s (%08x); mine is deleted", from, props[i].name, o.id);
                         uint64_t at = strncmp(props[i].name, "Weapon_", 7) ? 0 : gear_attachment(props[i].actor);   // (what is fused to it goes with it)
+                        if (props[i].made && props[i].drop) drop_gone_put(props[i].id);   // (a player it was taken over from is told so when they come back)
                         gone_delete(c, props[i].actor, "taken");
                         orphan_note(at);
                         set_driven(props[i].actor);   // not taken for a new object of this game's while it goes away
@@ -7029,6 +7495,7 @@ static void objs_receive(Cpu *c) {
             o.att[sizeof o.att - 1] = 0;
             if (strncmp(o.name, "Weapon_", 7) || deny_prefix(o.att) || !fuse_take_on()) o.att[0] = 0;
             if (o.life < 0 || o.life > 10000000) o.life = 0;
+            if (strncmp(o.name, "Weapon_", 7) || o.ex < 0) o.ex = 0;
             if (o.att_life < 0 || o.att_life > 10000000) o.att_life = 0;
             if (o.name[0] && !obj_sane(&o)) continue;   // (a place or rotation that is not a number, or far off the map)
             int j = 0, free = -1;
@@ -7040,12 +7507,21 @@ static void objs_receive(Cpu *c) {
             }
             if (j == COOP_OBJS) j = free;
             if (j < 0) continue;
+            if (s->objs_want[j].id != o.id) s->objs_first[j] = taken_tick;
             s->objs_want[j] = o, s->objs_heard[j] = rtick;
         }
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         for (int j = 0; j < COOP_OBJS; j++)
-            if (slots[i].objs_want[j].id && rtick - slots[i].objs_heard[j] > 75) slots[i].objs_want[j].id = 0;
+            if (slots[i].objs_want[j].id && rtick - slots[i].objs_heard[j] > 75) {
+                // (a drop of a player not heard just now is kept listed until it is heard again or has left: unheard for 1.25 s,
+                // it went long before a lost link or a crash is known, 6 s. One whose "gone" alone was lost goes, its player heard)
+                NetState st;
+                uint64_t age = 0;
+                int quiet = (slots[i].objs_want[j].flags & COOP_OBJ_DROP) && slots[i].source == SRC_NET && (!coop_net_remote(slots[i].net_id, &st, &age) || age > 500000000ull);
+                if (quiet) slots[i].objs_heard[j] = rtick;
+                else slots[i].objs_want[j].id = 0;
+            }
 }
 // ---- riding another player's object (play test: ride a flying Zonai contraption together, 2026-11-05). This Link
 // rides an object a co-op player sends (a copy, or this game's own one moved to their report) when it stands on it:
@@ -8006,6 +8482,8 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (a && !coop_rd(a + COOP_ACTOR_STATE, &ast, 4)) ast = -1;
         int coop_world_live_now(uint64_t a);   // coop_world.c
         fprintf(f, ",\"flags\":%u,\"st\":%d,\"live\":%d", sent[i].flags, (int)ast, a ? coop_world_live_now(a) : -1);
+        if (sent[i].life || sent[i].ex) fprintf(f, ",\"life\":%d,\"ex\":%d", sent[i].life, sent[i].ex);
+        if (sent[i].att[0]) fputs(",\"att\":", f), audit_str(f, sent[i].att);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
@@ -9129,6 +9607,7 @@ void coop_players_tick(Cpu *c) {
     NetState host_st;   // (the host's latest state: its weather's from, to, fade and rain)
     memset(&host_st, 0, sizeof host_st);
 
+    left_tick(c);   // ("What a leaving player's enemies dropped")
     // Remote players in, slots for new ones, let go of the ones that left.
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         NetState st;

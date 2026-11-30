@@ -479,6 +479,21 @@ is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
   and not all of eight bits of [[actor+0x1a8]+0x50] are set (a byte of it per reason: table main+0x2d88b98). An
   attachment asked to be deleted with reason 3 lived on [seen once]; who sets the bits is not read.
 
+### 9.1 A weapon's durability and modifier
+
+[read, Ghidra and the lifted C of 1.4.3, 2026-11-30]
+- **Where a weapon actor has its modifier:** its equipment component K = [comps+0x208]: the type at K+0x4f8, the value at
+  K+0x4fc, both ints. K's create step main+0xaaa240 takes them from the actor's blackboard, by the murmur3 of the instance
+  parameters Equipment_ExEffectType (0x8db85188) and Equipment_ExEffectValue (0x974cddfc). The getters are main+0x1b0a130 and
+  main+0x1b0a178. The pouch's main+0x209ce1c reads both and has the pouch's two fields of them (0x746585e5, 0x446d8c20): the
+  pick-up [inferred: that it is the pick-up].
+- **An item made with them:** the instance list's entries of type 2 (an int at +0x98; writers main+0x186f0e8 and
+  main+0xaf2b90): Life_InitLife, Life_InitExtraLife, Equipment_RecordExtraLife, Equipment_ExEffectType, Equipment_ExEffectValue,
+  and Life_AddMaxLife with the value when the type is 3 or 4 and the value is over 0. So the pouch makes one (main+0x20af624),
+  an enemy's equip (main+0xaf100c) and its upgrade at a pick-up (main+0x238f74c).
+- **The blackboard:** blocks of {count, names, value count, values}, 0x10 bytes by two: strings at +0 (a pointer each), ints at
+  +0x98 (4 bytes), bools at +0x188 (1 byte), each block with its hash table after it.
+
 ## 10. Not read
 
 - Where Link's hearts are kept, if not in the Life cell (C23); the setter of the invincibility bit P+0xae8 bit 19.
