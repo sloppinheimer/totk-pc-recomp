@@ -441,6 +441,18 @@ void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsign
     memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12), memcpy(e->v + 6, vel, 12);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// What the fruit on an enemy's arrow showed ("ac", coop_enemy_shot.c charge_rec, at phase 0): woken ("fruit"), its sparks
+// begun as the bow is drawn ("on"), the draw's end ("full"), the sparks over ("off"), with the arrow's record, whether the
+// enemy is a copy here ("c") and how far its bow is drawn, as its equipment user has it. check.py charges_judged lays one
+// game's beside the other's: the effects' own rows ("e") name no maker for a fruit's, so they cannot.
+void coop_check_charge(uint64_t enemy, uint64_t fruit, uint32_t key, int32_t idx, int copy, const char *ev, float rate) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24], ln[224], nm[40] = "";
+    if (!enemy || !any_ident(enemy, id, sizeof id)) return;
+    coop_actor_name(fruit, nm, sizeof nm);
+    int o = snprintf(ln, sizeof ln, "{\"k\":\"ac\",\"t\":%.6f,\"a\":\"%s\",\"n\":\"%s\",\"rec\":\"%08x/%d\",\"c\":%d,\"ev\":\"%s\",\"r\":%.2f}\n", plat_now_ns() / 1e9, id, nm, key, (int)idx, copy != 0, ev, isfinite(rate) && rate < 1e4f ? rate : 0.f);
+    if (o > 0 && o < (int)sizeof ln) fq_put(ln, o);
+}
 // A shot's use (the uses' census, docs/coop/census.md): every Shooter's shoot (main+0x1bfbc44, x0 the Shooter S, x1 the
 // shot record), whoever's: an enemy's own in the game that runs it, a copy's replay of its owner's (the same call), and
 // a thing's own Shooter (a beam's shooting its impact). Its projectile is the record's link, [[record+0x28]+0x40] as

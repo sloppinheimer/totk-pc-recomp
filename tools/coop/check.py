@@ -1758,6 +1758,100 @@ def arrows_judged(args, names, fail):
     return n
 
 
+CHARGE_PAIR_S = 2.0    # an arrow's fruit woken on the copy this near its owner's (the copy shows its owner about 0.1 s late)
+CHARGE_LATE_S = 1.0    # the copy's sparks this far off its owner's are a miss: its arrow was shot by then
+
+
+def charge_arrows(d):
+    """One game's arrows with a fruit on them, from its record's "ac" lines (runtime/coop_enemy_shot.c charge_rec):
+    [{a, rec, n, c, t, on, full, off}], on/full/off the times, c 1 a copy's; None with no such line at all"""
+    path, out, last, any_ = logf(d, 'check.jsonl'), [], {}, False
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if not line.startswith('{"k":"ac"'):
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            any_ = True
+            if r['ev'] == 'fruit':
+                w = {'a': r['a'], 'rec': r['rec'], 'n': r['n'], 'c': r['c'], 't': r['t'], 'on': [], 'full': [], 'off': [], 'mixed': False}
+                last[(r['a'], r['rec'])] = w
+                out.append(w)
+            elif (r['a'], r['rec']) in last:
+                w = last[(r['a'], r['rec'])]
+                w['mixed'] |= r['c'] != w['c']   # (it changed hands while this arrow lived)
+                w[r['ev']].append(r['t'])
+    return out if any_ else None
+
+
+def charges_judged(args, SA, SB, names, fail):
+    """The sparks of the fruit on an enemy's arrow as its bow is drawn (docs/coop/enemy-sync.md "An arrow's charge"): each
+    arrow whose fruit sparked in its owner's game must spark on its copy, once, at the draw and at the draw's end alike,
+    and stop. Read from what each game's own fruit emitted, not from what was told: in the fault of 2026-11-29 (the
+    sparks in the owner's game only) the fruits, the shots and the fields all paired. FAIL by enemy; returns the count"""
+    AR = [charge_arrows(d) for d in args[:2]]
+    if AR[0] is None and AR[1] is None:
+        print("Sparks of an arrow's fruit as its bow is drawn: no line of them in either record (no such arrow, or a build before them)")
+        return 0
+    bad, unj, good, late, whole = defaultdict(int), 0, 0, [], defaultdict(int)
+    for g in (0, 1):
+        own, cop, S = AR[g] or [], AR[1 - g] or [], (SA, SB)[1 - g]
+        shown = {(a['id'], int(s['t'])) for s in S for a in s.get('a', []) if isinstance(a, dict) and a.get('r') == 'c'}
+        end, used = max([s['t'] for s in S] or [0]), set()
+        for w in own:
+            if w['c']:
+                continue
+            j = min((k for k, x in enumerate(cop) if k not in used and x['c'] and x['a'] == w['a'] and x['rec'] == w['rec'] and abs(x['t'] - w['t']) <= CHARGE_PAIR_S),
+                    key=lambda k: abs(cop[k]['t'] - w['t']), default=None)
+            if j is not None:
+                used.add(j)
+            x = cop[j] if j is not None else None
+            sparks = w['on'] + w['full']
+            if not sparks and not (x and (x['on'] or x['full'])):
+                continue   # (an arrow put away before its draw: nothing in either)
+            first = min(sparks or x['on'] + x['full'])
+            whole[w['a']] += 1
+            # (one that changed hands near it, or near the record's end, has no copy to ask)
+            if w['mixed'] or (x and x['mixed']) or any(y['a'] == w['a'] and not y['c'] and abs(y['t'] - w['t']) <= 5 for y in cop) or first > end - 3:
+                unj += 1
+                continue
+            if x is None:
+                if (w['a'], int(first)) in shown:
+                    bad[(w['a'], w['n'], "no fruit was woken on the copy's arrow")] += 1
+                else:
+                    unj += 1
+                continue
+            why = []
+            for ev, what in (('on', "the draw's sparks"), ('full', "the sparks at the draw's end")):
+                if w[ev] and not x[ev]:
+                    why.append(f"{what} in its owner's game only")
+                elif x[ev] and not w[ev]:
+                    why.append(f'{what} on the copy only')
+                elif len(x[ev]) > len(w[ev]):
+                    why.append(f"{what} begun {len(x[ev])} times on the copy, {len(w[ev])} in its owner's game")
+                elif w[ev] and not -0.5 <= x[ev][0] - w[ev][0] <= CHARGE_LATE_S:
+                    why.append(f"{what} over {CHARGE_LATE_S:.0f} s off its owner's")
+            if w['off'] and x['on'] and not any(t - w['off'][-1] <= 2 * CHARGE_LATE_S for t in x['off'][-1:]):
+                why.append('the sparks not ended on the copy')
+            for y in why:
+                bad[(w['a'], w['n'], y)] += 1
+            if not why:
+                good += 1
+                late += [x[ev][0] - w[ev][0] for ev in ('on', 'full') if w[ev]]
+    late.sort()
+    print(f"Sparks of an arrow's fruit as its bow is drawn: {sum(whole.values())} arrows sparked in either game, {good} of them alike on the copy"
+          + (f" (its sparks {late[len(late) // 2] * 1000:.0f} ms after its owner's, median)" if late else '')
+          + f", {unj} not judged (no copy shown, a change of owner or the record's end)")
+    for (a, n, y), c in sorted(bad.items()):
+        print(f'  {names.get(a, a)} {a}: {c} of {whole[a]} arrows with {n}: {y}')
+        fail.append(f'{names.get(a, a)} {a}: {n} on its arrow: {y} ({c} arrows)')
+    return sum(bad.values())
+
+
 LIFT_REFUSED = re.compile(r'coop: en: lift: the lift(?:ing)? of the copy (\S+) ([0-9a-f]+) by (Player) [0-9a-f]+ refused (?:at its request )?\(([^)]*)\)')
 
 
@@ -6393,6 +6487,7 @@ def main():
     dynbody_judged(args, (SA, SB), fail)
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
+    charges_judged(args, SA, SB, names, fail)   # (and what that fruit showed as the bow was drawn)
     lifts_judged(args, fail)
     blasts_judged(args, fail)
     riders_judged(args, names, fail)
