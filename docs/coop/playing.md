@@ -67,8 +67,7 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   (such a stand-in wears its character's bare body). Zip and 7z archives work; rar is untested.
   docs/coop/character-mods.md has the details.
 - **Animals.** Horses, wild animals, birds and fish are run by one game each and shown in the others, and the sky
-  dragons fly the same in every game (`TOTK_COOP_MOUNTS`, `TOTK_COOP_AN_SMALL`, `TOTK_COOP_DRAGONS`, each `0` to turn
-  it off).
+  dragons fly the same in every game.
 - **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
   games.
 - **Korok puzzles.** A Korok one player finds is found for the other, with its seed, when they were there (within 200 m, in the

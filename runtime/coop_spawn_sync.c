@@ -164,7 +164,7 @@ int coop_spawn_at_mark_on(void) {
 }
 // (a whole enemy only: a part, a bullet or a weak point, goes as before, by spawn_scan once its relation to its enemy is
 // known, coop_enemy_rel.c; sent from the mark 0.3 s on it could go under a place key before that)
-// An animal of the sync (coop_mount.c coop_mount_kind: land animals, horses, and birds and fish with TOTK_COOP_AN_SMALL)
+// An animal of the sync (coop_mount.c coop_mount_kind: land animals, horses, and birds and fish)
 // goes the same way: area-made animals are the auto placement's members too, and the roll-wolves run of 2026-11-24 had
 // two Animal_Fox_A made in A and never sent (no "spawn sync" line names an animal in A's log) while B held its own for
 // A's roll (build/roll-wolves in moblin-builder's worktree; why spawn_scan did not send them is logged now: animal_not_sent).

@@ -382,7 +382,7 @@ static void dup_one(int cell, uint64_t a, void *arg) {
     (void)arg, (void)cell;
     char nm[64];
     int coop_mount_kind(const char *nm);   // coop_mount.c: horses and animals, which the spawn sync takes too
-    int coop_enemy_test_kind(const char *nm);   // coop_enemy.c: a kind TOTK_COOP_EN_KINDS takes in (the Gloom Hands' hands)
+    int coop_enemy_test_kind(const char *nm);   // coop_enemy.c: a kind taken in by its own name (the Gloom Hands' hands)
     if ((!strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_", 6) || coop_mount_kind(nm) || coop_enemy_test_kind(nm)) && coop_world_n_enemies < 512) coop_world_enemies[coop_world_n_enemies++] = a;
 }
 static void dup_count(void) { coop_world_n_enemies = 0, each_live(dup_one, NULL); }

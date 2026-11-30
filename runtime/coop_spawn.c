@@ -681,7 +681,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     }
     // entity-sync.md Phase 0 tests (coop_autobuild.c coop_phase0_hook): a fan's push, the velocity and impulse
     // writes it makes, the on/off node's calc and setter and the two gauge charges
-    // contraption copies (coop_autobuild.c, TOTK_COOP_CONTRAPTION): the device switch update, the device force nodes and
+    // contraption copies (coop_autobuild.c): the device switch update, the device force nodes and
     // the body setters they use
     if (addr == MOD_MAIN_BASE + 0x4a3500 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x24343f4 || addr == MOD_MAIN_BASE + 0x22fc5f8 || addr == MOD_MAIN_BASE + 0x2458320 || addr == MOD_MAIN_BASE + 0x222d694 || addr == MOD_MAIN_BASE + 0x221cd04 || addr == MOD_MAIN_BASE + 0x230a3fc || addr == MOD_MAIN_BASE + 0x24730dc || addr == MOD_MAIN_BASE + 0x221a7dc || addr == MOD_MAIN_BASE + 0x221420c || addr == MOD_MAIN_BASE + 0x2251440 || addr == MOD_MAIN_BASE + 0x225c52c || addr == MOD_MAIN_BASE + 0x226abd4 || addr == MOD_MAIN_BASE + 0x29ae7a8 || addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc) {
         int coop_phase0_hook(Cpu *c, uint64_t addr);
@@ -690,8 +690,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0x2487104 || addr == MOD_MAIN_BASE + 0x567750 || addr == MOD_MAIN_BASE + 0x29ae114 ||
         addr == MOD_MAIN_BASE + 0x1fa4ca8 || addr == MOD_MAIN_BASE + 0x1fa4ed4 || addr == MOD_MAIN_BASE + 0x9f9088 ||
         addr == MOD_MAIN_BASE + 0x9fad68) { int coop_phase0_hook(Cpu *c, uint64_t addr); return coop_phase0_hook(c, addr); }
-    // Shared world progress (coop_gamedata.c, TOTK_COOP_SHARE_WORLD=1): GameDataMgr::calc (main+0xa72b00, x0 the
-    // manager) and setEventBool (main+0xc6a9f0).
+    // GameDataMgr::calc (main+0xa72b00, x0 the manager).
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
         { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
         { void coop_check_frame(Cpu *c); coop_check_frame(c); }   // the mismatch checker's frame line, at that stamp (coop_check.c)

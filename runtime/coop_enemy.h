@@ -481,7 +481,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200
 #define KIND_ANIMAL 201
-// Birds and fish (TOTK_COOP_AN_SMALL): an animal of the sync with no MOUNT, gait or herd of a land animal's
+// Birds and fish: an animal of the sync with no MOUNT, gait or herd of a land animal's
 #define KIND_SMALL 202
 static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_ANIMAL || k == KIND_SMALL; }
 // ENM_ARMS (96) and ENM_ACTL (97), outside the enemy range as ENM_SWARM is, both latest-only: an owner's node-armed
@@ -505,13 +505,12 @@ uint32_t en_bb_hash(const char *name);                             // coop_enemy
 int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
 uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
-// (coop_enemy_flock.c), every other frame (TOTK_COOP_EN_FLOCK=0: not).
+// (coop_enemy_flock.c), every other frame.
 #define ENM_FLOCK 101
-// ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c), with
-// TOTK_COOP_EN_CARRY=1.
+// ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c).
 #define ENM_CARRY 102
 // ENM_HITFX (106), reliable, routed to the enemy reader: a blow's "Hit" reaction request, for the other game to post
-// (coop_enemy_hitfx.c), with TOTK_COOP_EN_HITFX=1.
+// (coop_enemy_hitfx.c).
 #define ENM_HITFX 106
 // ENM_LINKFX (110), reliable: an effect or sound made on the sender's Link, by key, or its end (coop_players.c, "A Link's
 // effects and sounds, carried to its stand-in"), made on its stand-in here.

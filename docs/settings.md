@@ -100,18 +100,9 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_relay` | A relay address (`host` or `host:port`, then a space and the session code when the relay asks for one) joined at start, without the co-op tab. | The game joins that session as it starts; the launchers in `tools/coop` set it. | Safe |
 | `coop_tags` (default `on`) | `off` hides the other players' names over their Links. | Only what this game draws. | Safe |
 | `coop_hide_console` | `1` hides the console window at start, for sessions with several game windows (`tools/coop/play_two.ps1`). | The log still goes to `logs/totk.log`. | Safe |
-| `coop_enemy` | `0` turns the enemy sync off; every game in the session must agree (`docs/coop/enemy-sync.md`). | Enemies are no longer shared. | Caution |
-| `coop_en_handover` | `0`: an enemy is not handed to a nearer player's game. | The first game to run an enemy keeps it. | Safe |
-| `coop_en_fx` | `0`: effects, weather and pick-ups an enemy's AI starts are not shown on its copies. | Copies show less. | Safe |
-| `coop_en_arm` | `0`: attacks an enemy's AI arms are not made on its copies. | Some copies' blows do not hurt. | Safe |
-| `coop_en_pose` | `0`: ragdoll poses are not sent. | Copies do not fall as their owner's enemy does. | Safe |
-| `coop_en_shs` | `0`: a Shooter put to sleep is not replayed on copies. | Some copies' shots differ. | Safe |
-| `coop_en_act` | The action layer: a copy runs its owner's actions (`docs/coop/enemy-sync.md`). Unset, on for the Bokoblin Junior, Guard Junior and Dark only; `0` off; `1` on for every enemy. Every game in the session must agree. | `1` is experimental: other enemies' copies run their owner's actions untested. | Caution |
-| `coop_mounts` | `1` shares horses and land animals (off by default). | Experimental. | Caution |
 | `coop_debug` | `1` writes the co-op records and periodic measurements the reports in `tools/coop` read. | Larger logs. | Safe |
 | `coop_notices` | `0` hides the lines that say a player joined, left or travelled. | Only what this game draws. | Safe |
 | `coop_markers` | `0` hides the other players on the map and minimap. | Only what this game draws. | Safe |
-| `coop_tags_inframe` | `0`: name tags are drawn over everything by the overlay instead of into the frame before the HUD. | Only what this game draws. | Safe |
 | `coop_follow` | Follow mode for one gamepad and two games on one PC (`tools/coop/play_two.ps1 -Follow`, set in both games): the name of the leading player. The other game keeps its camera at the leader's yaw and its Link on the leader's (`docs/coop/follow-mode.md`). Unset: off. | Moves this game's camera and Link. | Safe |
 
 ## Paths and files

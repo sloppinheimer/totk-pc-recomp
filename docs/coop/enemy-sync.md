@@ -60,7 +60,7 @@ coop_mount_herd_hook`).
 `_Zonau_BlockMaster`, `_DungeonBoss_`, `_Ganondorf`, `_PhantomGanon`, `_Kohga_`, `_MiddleBoss_`, `_Sandworm`,
 `_CDungeon_`, `_Bee_Swarm` (in the code's words, "every whole enemy"; spec B.32 says what each was seen to do). Weak points, dummies, bullets, tornadoes, thorns, event starters and secret
 stones are left out. Horses and land animals are taken too (`coop_mount.c
-coop_mount_kind`). `TOTK_COOP_EN_KINDS=<prefix>,...` adds prefixes for a test.
+coop_mount_kind`).
 
 ## Identity
 
