@@ -2918,7 +2918,6 @@ int coop_enemy_calc(Cpu *c) {
         if (in && now > in + 3 * SEC && now > out + 3 * SEC && now > said + 10 * SEC && atomic_compare_exchange_strong(&said_ns, &said, now))
             rt_log("coop: en: the net tick has not come round for %.1f s: it %s (stage %d)", (double)(now - in) / 1e9, out >= in ? "is not called" : "stands inside the enemy sync", atomic_load(&tick_stage));
     }
-    { int coop_sage_calc(Cpu *c, uint64_t actor); if (coop_sage_calc(c, actor)) return 0; }   // (a Sage copy: its brain emptied from its first calc, coop_sage.c)
     EnCell *m = actor ? map_touch(actor) : NULL;
     if (!m) return 0;
     atomic_store_explicit(&m->frame, coop_sess_frame_no(), memory_order_relaxed);

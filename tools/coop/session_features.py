@@ -238,14 +238,6 @@ FEATURES = [
          # (cells copied and things copied are levels, what is copied now: read as their highest, not their last)
          ['-', 'act:cells:max', '-', '-', 'act:things:max', '-', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
           'ref:cellheight', 'ref:celllayer', 'ref:strikemap'])]),
-    ('Sages in the other game (off by default)', 'TOTK_COOP_SAGES', [
-        ("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted "
-         "%u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found "
-         "%u), follower registrations refused %u, copies found in a follower slot %u; slots rewritten between plays %u; "
-         "effects and sounds told %u, made on copies %u (ended %u, aged %u, left no handle %u), copies' own refused %u, "
-         "dropped %u, bad %u",
-         ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
-          '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
     ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", 'TOTK_COOP_EN_HOLDKID', [
         ("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words "
          "taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, %u asked again with no child, in all",

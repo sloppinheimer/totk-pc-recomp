@@ -622,7 +622,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
             extern __thread int coop_check_emit_redo;
             if (coop_check_emit_redo) { coop_check_emit_redo = 0; return 0; }
         }
-        { int coop_sage_emit(Cpu *c); if (coop_sage_emit(c)) return 1; }   // coop_sage.c: this game's Sages' carried to their copies, a copy's own refused
         { int coop_linkfx_emit(Cpu *c); if (coop_linkfx_emit(c)) return 1; }   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused
         { int coop_physfx_emit(Cpu *c); if (coop_physfx_emit(c)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects carried to its copies, a copy's own refused
         int coop_check_emit_made(Cpu *c);

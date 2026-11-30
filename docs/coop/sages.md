@@ -1,5 +1,8 @@
 # The Sages, seen from the other game
 
+**Not in the build since 2026-11-30:** `runtime/coop_sage.c`, its hooks and ENM_SAGE (115) are on branch claude/sages. What follows
+of code and settings is that branch's.
+
 Each player's Sages follow them in their own game. This page says what the other game shows of them today, and what
 each Sage's ability does there, from the code. It is a reading: nothing here was run. Marks: [code] read in our
 runtime for this page, [inference] reasoned from that code, [unread] not read in the game yet.
