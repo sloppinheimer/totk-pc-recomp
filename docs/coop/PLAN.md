@@ -287,7 +287,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
   every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
-- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, shared story.
+- **Taken out:** the rows under "Tried" and "Not fixes", the stand-in's item life, shared story.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
 - **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
@@ -311,7 +311,6 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 | TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
 | TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
 | TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
-| TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
 | TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have

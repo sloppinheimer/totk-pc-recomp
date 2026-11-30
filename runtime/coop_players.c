@@ -1852,16 +1852,6 @@ static int is_preview(uint64_t a) {
     if (!is_imaginary(a) || !coop_rd(a + 0x440, &f440, 4) || !coop_rd(a + 0x5d0, &p, 4)) return 0;
     return !(f440 & 0x10) && p == 0x7fc00000;
 }
-// TOTK_COOP_AUTOBUILT=1: a copy of an owner's autobuilt device is made as an autobuild makes it
-// (coop_request_create_autobuilt), so it carries the label too. Off by default: the label alone neither tints the copy
-// green nor joins the copies into one contraption (docs/coop/facts/zonai.md, section 7), and what else in the
-// game treats labelled devices differently is not known.
-static int autobuilt_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_AUTOBUILT"); on = e && *e == '1'; }
-    return on;
-}
-
 // The player's EquipmentUser as the game knows it: [[[main+0x39601e8]] +0x480]. After a save loads, main+0xd97d70
 // rebuilds the gear of that one from the save (main+0xd97dac: c4a5f4 for slots 0, 8, 7, 9, 10, 11; called from
 // main+0x1fe4ed4 in a Player's update). A co-op Link made
@@ -2698,12 +2688,9 @@ int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync (off by default): 
         }
         if (s->mir[k].state == 1 && adopt_for(s, k)) continue;   // ("A dropped weapon, once")
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
-        // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
                                          ? coop_chest_create(c, s->net_id, s->mir[k].id, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
                                          : !strncmp(s->mir[k].name, "Weapon_", 7) ? weapon_create(c, s->mir[k].name, s->mir[k].att_name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle, s->mir[k].life, s->mir[k].ex)
-                                         : (s->mir[k].flags & COOP_OBJ_AUTOBUILT) && autobuilt_on()
-                                         ? coop_request_create_autobuilt(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
                                          : coop_request_create(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)))
             s->mir[k].state = 2;
         else if (s->mir[k].state == 2) {
@@ -4405,7 +4392,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
                 o->life = lw > 0 ? lw : 0, o->att_life = la > 0 ? la : 0;
             } else o->att[0] = 0;
         }
-        o->flags = is_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (autobuilt_on)
+        o->flags = is_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (its copy taken apart by accident is made again: arrow_copies)
         if (props[e].made && props[e].drop) o->flags |= COOP_OBJ_DROP;
         else if (props[e].made && !props[e].loot && pickable(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !strstr(o->name, "Arrow")) o->flags |= COOP_OBJ_STAYS;
         // The paraglider: sent in its Link's frame, so the other games hold it over the proxy as they show it (sent as

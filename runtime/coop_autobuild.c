@@ -241,7 +241,7 @@ static int live_device(int i, char *nm, size_t n) {
 // and 4 s after it): at that world time game A's Link (the first joined) is put 1 m outside the build's first fan,
 // facing it, so the second swing hits it; from then for 25 s, every 0.5 s, each live device's on state in both games.
 // With TOTK_COOP_TEST_ABHIT_B=<s> and tools/coop/autobuild_b_3rd.txt game B's Link is put so by its copy of a fan.
-// The game that did not build tracks no device when its copies carry no label (TOTK_COOP_AUTOBUILT off): for the hit
+// The game that did not build tracks no device when its copies carry no label: for the hit
 // test's log it takes the Zonai devices within 15 m of its Link instead.
 typedef struct { float me[3]; uint64_t a[TRACK_N]; int n; } NearDev;
 static void near_dev_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
