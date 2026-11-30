@@ -225,3 +225,6 @@ D153 | animal2-builder | do: read it with O24; the write is gaps-enemies'
 E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
 E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
 O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
+E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
+E35 | gaps-enemies | do: clamp the scale on the receiver, say what is cut off, a line when it is
+W21 | gaps-world | do: ask for a Korok near where it costs nothing a player must see
