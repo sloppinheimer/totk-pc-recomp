@@ -491,7 +491,7 @@ has, with ignore_same, changes nothing (facts/enemies.md 5.1; that the run node 
 copy taken over at a pause ran its Run clip at rate 0, sliding over the ground, until its AI changed command: 2.1 to
 2.9 s in the tester's replay, 1.4 to 5.6 s in the step 4a run on 37bb75ef (PLAN.md step 4a item 9). Each rate put
 back is logged ("plays at rate ... again"). Not built or run yet. After that a narrower hold turns away only the
-brain's idle verbs and the reset of the target slots, for up to 600 frames, until the brain's own start has come and gone. The hold's marks are thread-local and stay
+brain's idle verbs and the reset of the target slots, for up to 600 frames, until the brain's own start has come and gone. Either form ends at the first verb the hold would turn away from a brain in verb 6 (EnemyDiscovered) or 0x36 (SuspiciousIindividualNotice): that verb and the target slots' reset after it go through (`BRAIN_LATCHED`), since those modules ask once and then do nothing until the verb changes (facts/enemies.md 6.5). Not built or run yet. The hold's marks are thread-local and stay
 set until the next mapped enemy's pre-calc on that thread, so each decision checks the call's own actor: the verb
 request's brain, and the target reset's actor ([x0], main+0x24f0a9c).
 

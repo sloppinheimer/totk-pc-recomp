@@ -613,6 +613,17 @@ physics controller set; the target slot's kind byte must keep matching its affil
   Bokoblin; verb 0x36). **read** (research enemy/gaps/G2)
 - In the Bokoblin graphs EnemyDiscovered picks the target by perception id from the sight list, with the id from slot
   6, and copies it into slot 0; LandBattle and BattleCommon then run SwitchBattleTargetIfNeeded. **read**
+- EnemyDiscovered reads slot 6 **at its Enter only** (adds to the line above); its Update and Leave never read it.
+  **read** (the graph, 2026-11-29) Three Bokoblins and a Moblin whose slot 6 the mod cleared while their owner ran verb
+  6 went on to LandBattle. **seen** (the hand play of 2026-11-29)
+- When the Enter finds no target (slot 6 empty, or its id not in the sight list) it sets ReturnToWait, the graph's own
+  bool and no key of the actor's blackboard, and asks an idle verb without force (SelectIdleBrainVerb: 8, 1, 18, 19 or
+  the return home; then, with IsClearAllTargetInfo, ResetTargetsAndTracked). From then on the Update returns success at once, so nothing but a
+  change of the brain verb leaves the state; the action sequence's status is no longer read. The setter (main+0xad97c4)
+  asks once and marks itself done; SelectorBSABrainVerbUpdater (main+0x1028ed8) enters a module again only when
+  BSA+0x58's child changes. The same bool is in the enemydiscovered modules of Bokoblin, BoneEnemyCommon, ForestGiant,
+  LikeLike, Lizalfos and one local module, in the riders' horseride one (it asks verb 1), and in both
+  SuspiciousIindividualNotice modules (verb 0x36); no other graph of the AI pack sets it. **read** (the graphs)
 - **SwitchBattleTargetIfNeeded** (base main+0x18658f8; entries main+0x18669fc, main+0x1866aa0): each frame it looks at
   the **first** sight entry (a native comparator: group preference, affiliation rank) and replaces the target when the
   target is dead or flagged, or when the candidate is inside the sight radius, at least as near, and either the target

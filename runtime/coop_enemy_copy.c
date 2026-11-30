@@ -3173,6 +3173,16 @@ static void mem_write(uint64_t actor, uint8_t want, const char *name) {
 // only the idle verbs the root's Enter chooses among (1 wait, 2 wait at camp, 8 lookout, 18 wander, 19 patrol), asked
 // without force, and the target slots' reset are turned away; any other verb is the brain's own business.
 #define BRAIN_HOLD 600
+// The hold, strict or narrow, ends at the first verb it would turn away from a brain in verb 6 (EnemyDiscovered) or 0x36
+// (SuspiciousIindividualNotice), and that verb and the reset after it go through. Their modules choose the target at
+// their Enter only, by slot 6's emitter id in the sight list, where a stand-in never is. Not found, the Enter sets the
+// module's own ReturnToWait and asks an idle verb once, and from then on the module's Update does nothing, whatever the
+// action sequence does, until the verb changes [read: the graphs; the setter main+0xad97c4 marks itself done]. Turned
+// away, that one ask leaves the enemy in the verb for good: a Blue Bokoblin taken over in its notice was in verb 6 for
+// 387 s and more, and the one verb turned away in the take-over's frame was an 18 (the line names no actor) [seen: the
+// hand play of 2026-11-29]. Let through, it idles and notices afresh, which is the game's own answer. An enemy whose
+// graph has never run here and is taken over in verb 6 idles and notices afresh too, by its root's Enter.
+#define BRAIN_LATCHED(v) ((v) == 6 || (v) == 0x36)
 static __thread uint64_t tl_grace_bsa;   // the brain of the actor whose calc this thread is in, while it is held
 static __thread uint64_t tl_grace_actor; // that actor
 static __thread uint8_t tl_grace_verb;
@@ -4838,6 +4848,15 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint32_t v = (uint32_t)c->x[1];
         int idle = v == 1 || v == 2 || v == 8 || v == 18 || v == 19;
         int drop = tl_grace_narrow ? idle && !(c->x[2] & 1) && v != tl_grace_verb : v != tl_grace_verb;
+        uint32_t cur = 0;
+        if (drop && coop_rd(tl_grace_bsa + 0x58, &cur, 4) && BRAIN_LATCHED(cur)) {   // (asked once only: BRAIN_LATCHED)
+            EnCell *hm = en_cell_of(tl_grace_actor);
+            rt_log("coop: en: brain: %llx in verb %u asks verb %u while held: let through, its hold over", (unsigned long long)tl_grace_actor, cur, v);
+            // (the hold's frames too: the next pre-calc would ask the old verb with force again)
+            if (hm) hm->grace_frame = hm->hold_frame = 0, hm->brain_log_frame = coop_sess_frame_no();
+            tl_grace_bsa = 0, tl_grace_actor = 0, tl_grace_narrow = 0, tl_grace_cell = NULL;
+            return 0;
+        }
         if (drop && tl_grace_narrow && tl_grace_cell) tl_grace_cell->hold_frame = coop_sess_frame_no() + 2;   // (the start has come: its other nodes run in this tick and the next)
         if (atomic_fetch_add(&said, 1) < 80) rt_log("coop: en: brain: a verb asked of a held brain: %u (force %llu) from main+%#llx: %s", (uint32_t)c->x[1], (unsigned long long)(c->x[2] & 1), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), drop ? "turned away" : "let through");
         if (!drop) return 0;
