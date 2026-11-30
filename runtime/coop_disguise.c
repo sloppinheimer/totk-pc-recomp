@@ -1,5 +1,5 @@
 // Co-op: a disguised Yiga revealed in another game is not also shown here in disguise (docs/coop/story-moments.md,
-// "What a quest makes"; TOTK_COOP_STORY_DISGUISE, on unless 0).
+// "What a quest makes").
 //
 // A disguised Yiga is an NPC (Npc_Assassin_*) that holds its enemy in an ActorHolder slot "Identity"
 // (Enemy_Assassin_Junior), made as a member of the NPC's own event at its reveal (Npc_Assassin_001.bfevfl: the member
@@ -36,11 +36,6 @@ uint64_t coop_player_standin(int net_id);         // coop_players.c
 int coop_enemy_is_copy(uint64_t actor);           // coop_enemy.c
 int coop_spawn_made_for_other(uint64_t actor);    // coop_spawn_sync.c
 
-static int disguise_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STORY_DISGUISE"); on = !(e && *e == '0'); }
-    return on;
-}
 // A hidden NPC: the actor and its generation (+0x10, as the other syncs keep an actor's identity: an actor the game
 // deletes and another made at the same address has another), what it was before (the request byte, the motion type),
 // and whether this code holds its talk off (att: it was on when hidden, or the game switched it on during the hide
@@ -128,7 +123,6 @@ static void scan_fn(uint64_t a, void *arg) {
 }
 static float d2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 void coop_disguise_tick(Cpu *c) {
-    if (!disguise_on()) return;
     // Every tick, before anything is written to a hidden NPC: it is still the same actor (else it leaves the list, and
     // its records the veto, with nothing written to it); then it stays put (its main body static, as a stand-in's) and
     // its talk stays off (switched off again if the game switched it on).
