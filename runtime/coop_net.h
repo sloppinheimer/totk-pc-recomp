@@ -40,7 +40,9 @@ typedef struct {
 } CoopObj;
 #define COOP_OBJ_AUTOBUILT 1
 #define COOP_OBJ_LOCAL 2
-#define COOP_OBJ_FUSED 4   // a material fused to one of the owner's arrows
+#define COOP_OBJ_FUSED 4   // a material fused to one of the owner's arrows. In the gone log and its catch-up (ENM_GONELOG):
+                           // the thing was fused away, so it is deleted where it stands, never set off; never with
+                           // COOP_OBJ_CUT. In a destroy notice (OBJS kind 3) it is refused: a fuse is told by kind 7
 #define COOP_OBJ_ONLINK 8  // pos and q are in the owner's Link's frame (its paraglider)
 #define COOP_OBJ_ONENEMY 16 // an object fixed to an enemy (a fort Talus's board): pos and q in that enemy's frame, the id
                             // COOP_OBJ_KEYED | the enemy's identity folded, shifted by 1 | the object's side (coop_players.c)
