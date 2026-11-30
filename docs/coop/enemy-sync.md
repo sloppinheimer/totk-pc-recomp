@@ -770,7 +770,7 @@ the Ambush, Golem_Fort and TreeHouseTop forms, NoSleep_Junior, Sniper_Junior, Ar
 Armor_Dark, no placement a run reached) and every other enemy stay off by default. Every game of a session must
 have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own. A name the
 prefixes let in that is not one of `act_default`'s keeps every replay of the mod's (`en_act_replaces`): PLAN.md step 6
-runs a family's actions that way, with `TOTK_COOP_EN_ACT_VERBS=all`, before its replays come out
+runs a family's actions that way before its replays come out
 (`tools/coop/step6_run.ps1`). The first-action line says which setting let the name in and whether its replays are
 kept.
 
@@ -825,8 +825,7 @@ the per-call line counts the refusals. The calls are routed as before: `en_copy_
 `COOP_HOOKED_EN` addresses, `coop_spawn.c coop_hook` for the creates, `coop_life.c` for the deaths and the prepare, each
 asking `en_act_refuse` first. The mod's own replays run before the action call, outside the mark.
 
-The five slots, the light interrupts and the form key (PLAN.md step 3, parts 1 to 3) are built and not yet run. `TOTK_COOP_EN_ACT_ALLOW` and `TOTK_COOP_EN_ACT_DENY` change
-the deny table for a test. PLAN.md lists what was measured with it.
+The five slots, the light interrupts and the form key (PLAN.md step 3, parts 1 to 3) are built and not yet run. PLAN.md lists what was measured with it.
 
 ### An arrow's charge
 
