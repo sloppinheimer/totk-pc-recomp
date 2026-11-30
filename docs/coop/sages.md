@@ -216,13 +216,13 @@ Counted in the "coop: sage:" line every 10 s:
 - A copy never reaches it, because its registration is refused. Were one to slip through, the reason would make the
   copy the one kept, so the copy's empty reason is the safer choice.
 
-**Runs (2026-11-25), both void.** Camp save, `TOTK_COOP_SAGES=1` in both games, nobody touching a copy.
+**Runs (2026-11-25), both void.** Camp save, the copies on in both games, nobody touching a copy.
 - build/sage-b1: no crash, 60 fps, no Sage state sent.
 - build/sage-b2, with the follower-slot line: both games found the follower manager, and all five slots were empty.
   No Sage was out at load (the save holds the vows), so no copy was made.
 - Not told apart without a Sage out: dismissed Sages, or a misread slot. The read matches main+0xd344a0's own.
 **Parked (2026-11-25): the interaction read, and the crash run.** Both wait for the tester's play with
-`TOTK_COOP_SAGES=1` and a Sage out.
+a Sage out.
 - Where the read stands:
   - The A guide for a Sage ("T_CompanionGuideA_00", drawn by main+0x2148790) takes its type and command text from
     the UI value store `[[main+0x395dff0]]`, under hashed keys (0xca62c947 the group, 0x3ffc8e66 the type, 0xd7e9ac3a
@@ -322,7 +322,7 @@ What the setup launches showed (`TOTK_COOP_TEST_SAGE_LOG` lines at the first tic
 So [inference]: a field summon's avatar is not made through the flag 0xcb7e9f49. It needs something of the real
 input that the hook and the scripted A presses do not give: the vow's spirit's own AI (`Sage_Soul_*`'s pack, unread),
 or the pouch's menu state and its closing. The quickest proof is the tester's own play: summon a Sage from the pouch
-with TOTK_COOP_SAGES=1 and TOTK_COOP_TEST_SAGE_LOG=1 within the first 30 s after loading (the slot lines come at the
+with TOTK_COOP_TEST_SAGE_LOG=1 within the first 30 s after loading (the slot lines come at the
 first tick and 8, 16, 24 and 32 s after it), and they show what the real summon sets that the hook does not.
 
 ## What to read next (Ghidra, no runs)

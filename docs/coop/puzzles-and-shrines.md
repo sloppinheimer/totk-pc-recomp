@@ -295,7 +295,7 @@ code that I found [estimate].
     Korok of that placement, if loaded. Its brain then sets Appear, and the Korok stands there found: no event, no seed,
     no save write. A Korok not loaded then is told nothing; it shows as not found until that player finds it or a "both"
     reward sets its flag. Counted: sent, applied, not loaded.
-  - **Reward (TOTK_COOP_KOROK_REWARD=both by default, the tester's choice of 2026-11-25; =solver the opt-out). The
+  - **Reward (both, the tester's choice of 2026-11-25; "Only if there" of 2026-11-30 narrows it, PLAN.md). The
     Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
     cutscene), with nothing doubled for the solver.** with both, the other game also answers
     QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
@@ -308,7 +308,7 @@ code that I found [estimate].
 - A Korok balloon or target is a placed actor of its own: `FldObj_KorokTarget_A_01` (151 placed; 38 of them on
   pinwheels, FldObj_KorokPinwheel_A_01 being only the holder). It has a life, cloth chemistry and a death component
   (DeathParam HiddenKorokObject), so it dies to state 7 to 11 like any destroyed object.
-- **The plan (on by default, TOTK_COOP_TARGET_WATCH=0 off):** destroy_watch (coop_players.c dwatch_fn) notes keyed
+- **The plan (built):** destroy_watch (coop_players.c dwatch_fn) notes keyed
   actors named FldObj_KorokTarget* within 120 m of this Link, not 20, so a balloon shot from afar is told. Counted.
 
 ### H, hit switches [read; whether it is needed is an estimate]
@@ -375,7 +375,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     not loaded here yet; ... dropped`.
   - Not done: a Korok found while the other game is away. The told list lives for the session only, and the save's
     IsAppearKorok key is still unread (above).
-- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m (TOTK_COOP_TARGET_WATCH=0: 20 m).
+- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m.
   Each told break logs `coop: korok target: ... told`.
   - **The key, read:** coop_world.c coop_actors_all keys an object by its name and the place this game first saw it
     run (else where it is now), to half a metre. A target on a pinwheel or rail has moved before each game first sees
@@ -493,11 +493,11 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   whether its layer meets GroundObject once its main body is made static, is not read. A static body has no weight
   to give; it can only push the button out of an overlap.
 - **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
-  (coop_players.c, TOTK_COOP_STANDIN_MOTION) **[read]**. Its owner's Link stands on the pressed button in its own game, so
+  (coop_players.c) **[read]**. Its owner's Link stands on the pressed button in its own game, so
   here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
   penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
   behind its owner) or if their layers did not meet.
-- **The watch** (coop_plates.c, TOTK_COOP_PLATE_WATCH, on unless 0): once a second, for each plate within 30 m of a
+- **The watch** (coop_plates.c): once a second, for each plate within 30 m of a
   stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
   on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and
   player, or "<plate>: player <n>'s stand-in stands on it here but its button is not down" at most once per plate a
@@ -515,9 +515,9 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - The shrines' logic timers (HoldGeneralDelayBool 117 in 63 graphs, HoldGeneralTimerSwitch 28 in 18) count from a
     switch.
   - These follow switch state (H), not a clock.
-- **Rotate was already synced:** coop_ground.c, TOTK_COOP_GROUND, since 2026-11-07. The host sends each node's angle,
+- **Rotate was already synced:** coop_ground.c, since 2026-11-07. The host sends each node's angle,
   speed and switch bytes, and the others' updates take them.
-- **WaveLoop, built** (coop_ground.c "Swaying ground", TOTK_COOP_WAVE=0 off):
+- **WaveLoop, built** (coop_ground.c "Swaying ground"):
   - Its helper (main+0x298ac9c) keeps six phases at +0x38..+0x4c, each moved on by 2 pi x time / its cycle.
   - Its enter (main+0x298a800) takes each phase from where the group stands, so two games' swings stand apart by their
     load times.
@@ -653,7 +653,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **What was carried:**
   - A ball moved by a player is a keyed object the mirror carries, so the other game's own ball reaches its own switch.
   - Nothing carried a hit or a switch's state.
-- **Built** (coop_switch.c, TOTK_COOP_SWITCH=0 off):
+- **Built** (coop_switch.c):
   - The game whose hit switch's own AI writes "Active" (ExecuteBlackboardSetBool's execute main+0x625fc8, hooked; kind
     0, the name "Active", the switch's actor known by its placement hash) sends {placement hash, value}. It sends it
     three times, in "SWCH" packets on the HIT channel.

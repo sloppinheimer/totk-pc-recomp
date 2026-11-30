@@ -320,16 +320,6 @@ guard.**
 - check.py's one "star fragment" FAIL ("made in B, none in A") is A's census missing its own fragment, as it missed its
   own star: the census is now given the fragment at the mirror's take too (coop_enemy_loot_made). Not run since.
 - The void: A's Link slid 5.2 m from its put (0.5 m above a slope) within 3 s, run_pair's place guard (exit 12).
-**What acts with the stars' sync off (TOTK_COOP_STAR_SYNC unset or not 1, the default; 2026-11-28, for the merge).**
-- Inert: the hold (coop_star_choose_hook returns at once), the announce (coop_star_create notes nothing, one log line a
-  star), a copy's death drop refused (coop_enemy_loot.c), COOP_CTR_HB_STAR, the mirror's 1500 m reach and far-delete for
-  FldObj_ShootingStar and its 800 m reach for Item_Ore_J (coop_players.c: all gated on coop_star_on(); off, a fragment is
-  a drop as any other, sent within 100 m as before).
-- Acting, record only: the census's 1500 m for FldObj_ShootingStar and Item_Ore_J and their "sk" fall lines, the census
-  given a game's own star and fragment at the mirror's take (coop_enemy_loot_made: only noted things, so only drops when
-  off), check.py's star judge; the test hooks TOTK_COOP_TEST_STAR and TOTK_COOP_TEST_STAR_GO when set.
-- It goes on with ENM_STARFRAG (128), the session-kept fragment, the lead's ruling: with the sync on and no such record,
-  a player who goes to the star alone gets no fragment, as the far-later case above.
 **The lead's review of eb324a502..d0b018f00 (no runs).**
 - The roll's and the chooser's hooks (main+0x62a574, main+0x21c29c8) are registered at build time, as every optional hook
   is (COOP_HOOKED_EN in runtime/coop_hooks.h; FN_ENTER tests the address when the lifted C is compiled). Their cost when

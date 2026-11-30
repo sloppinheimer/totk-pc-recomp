@@ -88,7 +88,7 @@ real bugs before merge, several of them crashes or security holes).
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
     Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
-    (TOTK_COOP_GONE_LOG), also applied when a player reaches a place loaded only later.
+    (the gone log), also applied when a player reaches a place loaded only later.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -111,8 +111,8 @@ real bugs before merge, several of them crashes or security holes).
   and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
-  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Since
-  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine (TOTK_COOP_SWITCH); plates and
+  (both get it), and Korok balloons and targets are shared within 120 m. Since
+  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine; plates and
   ball switches go by physics (the mirror moves the ball; a watch logs whether a stand-in presses a plate).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
@@ -201,11 +201,11 @@ Owned by a builder unless marked.
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
-- Fuse on world objects: entity-sync.md "A fused world object" (TOTK_COOP_FUSE_TAKE; rebuilt at net 56, first played
+- Fuse on world objects: entity-sync.md "A fused world object" (rebuilt at net 56, first played
   2026-11-30). What is left is in Known gaps, F1 to F6.
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
-  thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
-  [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
+  thing made during an event stays in its own game until a player holds it
+  ([story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
 - World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; one game

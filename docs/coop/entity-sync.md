@@ -20,7 +20,7 @@ A joiner misses what is sent once and not kept. Each sync, read:
 - **Entities (devices, glued or grabbed map objects):** every island owned here is stated at a join. DEAD and GONE rows
   last 10 s, so a joiner does not hear of a placed map entity destroyed earlier (as below).
 - **Destroyed placed objects and cut trees:** told once to the games there (OBJS kind 3), and kept for the session in
-  a log (`coop_players.c`, "The session's destroys", 2026-11-25; `TOTK_COOP_GONE_LOG=0` off): sent in the enemy sync's
+  a log (`coop_players.c`, "The session's destroys", 2026-11-25): sent in the enemy sync's
   burst, applied in a game where the object stands loaded later (key, name, a standing actor within 2 m of the logged
   place, destroy_apply's guards), a cut tree with its logged pieces. Cleared at a Blood Moon (the life number); an
   entry whose object stands again in a game that had it gone is dropped there. Placed map entities' DEAD rows still last
@@ -213,8 +213,8 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
   (`coop_ctn_toggle_asked`). A jump attack's switch event is sent the same way (`coop_ctn_event_seen`).
 - **Who pays**: a device another player pays for charges no gauge here (main+0x1fa4ca8, 0x1fa4ed4 skipped) and keeps
   its "can pay" bit set, so a watcher's empty gauge or distance does not switch the copy off.
-- **G4** (`coop_life.c`): a part of a copy takes no death from this game's own causes. `TOTK_COOP_G4=0` off.
-- **I16** (`coop_life.c`): a stand-in never collides with a contraption part. `TOTK_COOP_I16=0` off.
+- **G4** (`coop_life.c`): a part of a copy takes no death from this game's own causes.
+- **I16** (`coop_life.c`): a stand-in never collides with a contraption part.
 - **Strain and the 21-part cap** belong to the owner: on a strand with an end in another game's entity, the strain
   check (main+0x190f034), the glue manager's list add (main+0x191642c) and the cap's kill (main+0x190d924) are skipped
   (`coop_ent_rec.c coop_ent_strand_hook`).
@@ -355,13 +355,12 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
   here while it is not set off on its owner's word: its reactions reach neither this world nor this Link and it touches no
   ground (coop_elem.c), its Shooter has nothing to shoot and it does not break or go off by itself (coop_life.c: death kinds
   1, 8 and 16 refused), a contact it made itself, or by a shot, is taken out (coop_contact.c), and lightning aimed at it is
-  its player's. Its look stays. TOTK_COOP_FUSE_HOLD=0 turns it off. Not held, not read: a field actor (Expand*) it makes by a
+  its player's. Its look stays. Not held, not read: a field actor (Expand*) it makes by a
   way other than its Shooter, and an emission of a chemical class other than main+0x3625660 and main+0x3628678.
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
 - What is kept is an actor with its id (+0x10): fused_own, the copies' Fuse fields, the arrows, the names' items.
-- TOTK_COOP_FUSE_TAKE=0 turns it off (the names are then the weapon create's alone); TOTK_COOP_FUSE_DEV=0 the devices.
-  Counts and changes of a copy's state: the `coop: fuse:` lines. Net version 56.
+- Counts and changes of a copy's state: the `coop: fuse:` lines. Net version 56.
 
 ### Every fuse, and what both games show
 
@@ -430,7 +429,8 @@ nodes main+0x230a3fc and main+0x2309b88 set no velocity while fused). Off on the
 
 Wing, balloon, sled, cart, mirror, pot, stick, battery and stabilizer have no on state to show.
 
-**The one check for the flame:** TOTK_COOP_FUSE_DEV=2 in the watching game (every kind is switched), the other player's
+**The one check for the flame:** every kind switched on in the watching game (no setting does it any more: a line of code
+for the run), the other player's
 flame fused and burning, an enemy this game runs, dry grass and a crate in front of it. The question: does anything of the
 watching game change, and does its log say "contact on ... by what a stand-in has fused"? Nothing changed and the line there:
 it can be shown. It settles that kind, not the others: each acts through something different.
@@ -450,8 +450,7 @@ would fuse the weapon again at its next equip; a wrong entry cleared loses a pla
 The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
 take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
 
-- **A tree cut, pulled up or felled, anywhere loaded** (coop_players.c "A tree's cut", "A tree felled anywhere";
-  TOTK_COOP_FAR_TREES=0: within 20 m of this Link only):
+- **A tree cut, pulled up or felled, anywhere loaded** (coop_players.c "A tree's cut", "A tree felled anywhere"):
   - **Where it is seen.** A cut ends in the delete request with reason 0 (facts/engine.md 4.5). `coop_players_tree_delete` (called by
     coop_life.c at the delete request, before it runs) reads the tree's Lumbered component there. Its state tells a cut
     (3 and up; 2 and up for a low tree) from an area going away (1, not told). Its links name its stump and its trunk.
@@ -490,7 +489,7 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     event, and the same second A's Link was struck with that trunk as the striking object. The owner, B, broke
     other trees, and each game answered the other's notice "not here" [seen].
   - A blow whose attacker is this game's Link is kept, even with a copy's dropped weapon.
-- **A placed object this game's enemy breaks** (coop_players.c, under TOTK_COOP_FAR_TREES): told from anywhere
+- **A placed object this game's enemy breaks** (coop_players.c): told from anywhere
   loaded, by the trees' rule, since the copy no longer breaks it.
   - contacts_filter hands each such breakable to the tick, with the blow's time taken there, when it is struck by an
     enemy this game decides for or by what one holds. The hand-over is a locked ring of 32; when it is full, an
@@ -640,7 +639,7 @@ Read 2026-11-25, without new runs.
 | Setting | Default | What |
 |---|---|---|
 | `TOTK_COOP_CONTRAPTION` | on (`0` off) | the whole entity sync and every gate |
-| `TOTK_COOP_G1`, `TOTK_COOP_G4`, `TOTK_COOP_I16` | on (`0` off) | single gates, for finding a fault |
+| `TOTK_COOP_G1` | on (`0` off) | a single gate, for finding a fault |
 | `TOTK_COOP_SAVED_DEVICES` | off (`1` on) | the host's save devices given an identity, others deleted |
 | `TOTK_COOP_DEBUG` | off | the session record (`coop_ent_log.c`) and the copies' follow line |
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
