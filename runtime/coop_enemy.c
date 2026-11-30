@@ -919,6 +919,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
             rt_log("coop: en: own: %s %016llx claimed here as a part of %s %016llx and taken by another game within 2 s: not claimed as a part for 30 s (%u times so far)",
                    e->name, (unsigned long long)e->id.a, pk >= 0 && en_tab[pk].used ? en_tab[pk].name : "?", pk >= 0 && en_tab[pk].used ? (unsigned long long)en_tab[pk].id.a : 0ull, n_part_back);
     }
+    { void coop_mount_owner_changes(const En *e, uint64_t owner); coop_mount_owner_changes(e, owner); }   // (who sits on it outlives the change: coop_mount.c "One rider, one owner")
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
@@ -2216,6 +2217,8 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
         { int coop_mount_own_back(const En *e, uint64_t now); if (coop_mount_own_back(e, now)) { take(e, "this game's player's own horse, no one on it", now); continue; } }
+        int coop_mount_other_rider(const En *e);   // coop_mount.c
+        int ridden = coop_mount_other_rider(e);   // (another player's Link rides it: no touch or platform of this game's takes it)
         // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
         // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
         int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
@@ -2226,7 +2229,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->lift_kept_ep != e->epoch + 1 && said_n++ < 200)
                 e->lift_kept_ep = e->epoch + 1, rt_log("coop: en: own: %s %016llx/%u epoch %u: this game's Link touches it, but its owner states it lifted (Liftable %u): kept there",
                                                              e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)(e->st[(e->snap_w - 1) % EN_SNAP_N].lift & 0x7f));
-        } else if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
+        } else if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && !ridden && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
             {   // (what the take judged: how long ago the owner changed, and its newest state's age and touch bit)
                 static int said_tt;
                 const EnState *ns = e->snap_w ? &e->st[(e->snap_w - 1) % EN_SNAP_N] : NULL;
@@ -2240,7 +2243,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         }
         {   // (after the touch: a rider on an enemy this game runs is this game's, as its root platform; on another game's,
             // while that game is available, that game's; else the normal rules below)
-            En *pl = rider_follows_on() && !en_touched_here(e) ? rider_root(e) : NULL;
+            En *pl = rider_follows_on() && !en_touched_here(e) && !ridden ? rider_root(e) : NULL;
             if (pl && owner_available(pl, me, now)) {
                 if (pl->owner == me && (!e->rider_take_ns || now - e->rider_take_ns >= SEC)) {
                     e->rider_take_ns = now;

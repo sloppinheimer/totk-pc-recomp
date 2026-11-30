@@ -336,6 +336,22 @@ static void from_frame(const float pos[3], const float q[4], const float off[3],
 static struct { uint64_t mount, rider_actor; uint8_t who; uint32_t seat, type; } seats[SEAT_N];   // who: 1 + net id, or 0xff
 static int nseats;
 static uint64_t my_mount;            // this Link's horse (0 none)
+// One rider, one owner (the hand play of 2026-11-29, a Lynel both Links mounted in one frame: 808 changes of owner in
+// 12.5 s, one a frame in each game). Every change of owner forgot who the old owner stated on the mount
+// (coop_mount_forget), so the next frame nothing stood against the other game's "this game's actor sits on it", and the
+// ride hook let a second Link sit. Now the mount's owner settles it, in one exchange:
+// - the last rider stated outlives a change of owner by RIDER_KEEP_NS, until the new owner states its own (rk);
+// - a game that lost the mount, or whose owner is new and has not stated a rider yet, waits for that statement before it
+//   claims, and claims one entry at most every CLAIM_NS;
+// - a Link that was seated while its game ran the mount (or whose game has run it 1 s since) is the rider: a claim that
+//   crossed its seat is taken back, once a sitting. The other game then hears the rider stated, claims nothing more, and
+//   puts its own Link off (coop_mount_scan). So the order of the claims at the owner decides, the same in every game,
+//   with no clock compared; two claims at one epoch go to one game by en_apply_owner's rule, and the loser is put off.
+#define RIDER_KEEP_NS (2 * SEC)
+#define CLAIM_NS (2 * SEC)
+static struct { Enid id; uint64_t ns; uint8_t who; } rk[EN_N];   // the rider last stated on an entry before its owner changed
+static struct { int i; Enid id; uint64_t actor, ns; uint8_t est, back, used; int asks; uint64_t verb_ns, ask_ns; } sit = {.i = -1};   // this Link's sitting: est, it is the rider; back, a take-back owed; used, made
+static uint64_t claim_ns[EN_N];
 static uint64_t off_due_ns;          // since when this Link sits on a horse another game runs and states another rider on
 static int off_ask;                  // phase 0 puts this Link off its horse (spec 4.6, two mounts at once)
 static int16_t en_of_actor(uint64_t a) {
@@ -358,9 +374,15 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
         uint64_t mm = mount_of_rider(rider_of(e->actor), &seat, &type);
         if (mm) seats[nseats].mount = mm, seats[nseats].rider_actor = e->actor, seats[nseats].who = 0xff, seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
     }
+    int16_t hi = en_of_actor(lm);
+    if (hi >= 0 && !en_tab[hi].used) hi = -1;
+    if (hi != sit.i || lm != sit.actor || (hi >= 0 && !enid_eq(en_tab[hi].id, sit.id))) {   // (a sitting begins, or ends: hi -1)
+        memset(&sit, 0, sizeof sit);
+        sit.i = hi, sit.actor = lm, sit.ns = now;
+        if (hi >= 0) sit.id = en_tab[hi].id, sit.est = en_tab[hi].owner == me;
+    } else if (hi >= 0 && en_tab[hi].owner == me && now - en_tab[hi].owner_ns >= SEC) sit.est = 1;
     // This Link sits on a horse another game runs whose state names another rider: two mounts crossed and the other
     // game's claim won (spec 4.6). Half a second for the claims to settle, then this Link is put off.
-    int16_t hi = en_of_actor(lm);
     int lost = hi >= 0 && en_tab[hi].used && en_tab[hi].owner != me && mt_have[hi] && mt[hi].rider && mt[hi].rider != 1 + coop_net_id();
     if (!lost) off_due_ns = 0;
     else if (!off_due_ns) off_due_ns = now;
@@ -474,14 +496,49 @@ int coop_mount_ridden(const En *e) {
 }
 // An entry another game runs that one of this game's actors sits on: this game claims it (spec 4.6), unless its owner
 // states a rider of its own (the ride hook refused that seat; one taken anyway is put off by coop_mount_scan).
+int coop_mount_other_rider(const En *e);
 int coop_mount_claim(const En *e) {
     if (!ride_on() || e->cell < 0) return 0;
     // (a Gloom hand this game's Link sits on is its owner's hold, the Link put there by that owner's word: gate D of
     // PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
     { int coop_swarm_held_on(void); if (coop_swarm_held_on() && !strncmp(e->name, "MiasmaTentacle", 14)) return 0; }   // (TOTK_COOP_EN_SWARM_HELD)
     int i = (int)(e - en_tab);
-    if (mt_have[i] && mt[i].rider && mt[i].rider != 1 + coop_net_id() && mt[i].rider != 0xff) return 0;
-    return sitter_of(e->actor, NULL, NULL) != 0;
+    uint8_t who = sitter_of(e->actor, NULL, NULL);
+    if (!who) return 0;
+    uint64_t now = en_now();
+    if (who == 1 + coop_net_id() && sit.i == i && sit.back) {   // (this Link is the rider: the claim that crossed it taken back, once)
+        sit.back = 0, sit.used = 1, claim_ns[i] = now;
+        rt_log("coop: mount: %s %016llx: another game claimed it under this game's rider: taken back, once", e->name, (unsigned long long)e->id.a);
+        return 1;
+    }
+    if (coop_mount_other_rider(e)) return 0;
+    if (!mt_have[i] && now - e->owner_ns < SEC) return 0;   // (its owner is new: its first statement of the rider is waited for)
+    if (claim_ns[i] && now - claim_ns[i] < CLAIM_NS) return 0;
+    claim_ns[i] = now;
+    return 1;
+}
+// Another player's Link sits on that entry, another game's: 1 + its net id, as its owner states it now or, until a new
+// owner has stated its rider, as it was last stated (rk); 0 none known. No touch or platform rule takes such an entry
+// (coop_enemy.c own_pass): the Lynel above changed owner 18 more times because this game's Link touched it.
+int coop_mount_other_rider(const En *e) {
+    int i = (int)(e - en_tab);
+    if (!ride_on()) return 0;
+    uint8_t me1 = (uint8_t)(1 + coop_net_id());
+    if (mt_have[i]) return mt[i].rider && mt[i].rider != 0xff && mt[i].rider != me1 ? mt[i].rider : 0;
+    if (!rk[i].ns || !enid_eq(rk[i].id, e->id) || en_now() - rk[i].ns >= RIDER_KEEP_NS || rk[i].who == me1) return 0;
+    int ps = coop_sess_peer(rk[i].who - 1);   // (its game gone or in a load: its Link is off)
+    return ps != COOP_SESS_LOADING && ps != COOP_SESS_GONE ? rk[i].who : 0;
+}
+// (coop_enemy.c en_apply_owner, before the owner is set and before coop_mount_forget)
+void coop_mount_owner_changes(const En *e, uint64_t owner) {
+    int i = (int)(e - en_tab);
+    if (!ride_on()) return;
+    if (mt_have[i]) {
+        if (mt[i].rider && mt[i].rider != 0xff) rk[i].id = e->id, rk[i].who = mt[i].rider, rk[i].ns = en_now();
+        else rk[i].ns = 0;
+    }
+    uint64_t me = coop_ctr_me();
+    if (e->owner == me && owner != me && sit.i == i && enid_eq(sit.id, e->id) && sit.est && !sit.used) sit.back = 1;
 }
 
 // ---- A player's own horse (research: side-session notes horse-overrides-whistle.md, 2026-11-25) ---------------------------
@@ -1147,11 +1204,22 @@ int coop_mount_ride_hook(Cpu *c) {
     uint64_t h = c->x[1], ref = h > 0x10000 ? coop_rd_ptr(h + 8) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
     EnCell *m = a ? en_cell_of(a) : NULL;
     int16_t i = m ? atomic_load(&m->en) : (int16_t)-1;
-    if (i < 0 || !en_tab[i].used || en_tab[i].owner == coop_ctr_me() || !mt_have[i] || !mt[i].rider) return 0;
+    if (i < 0 || !en_tab[i].used) return 0;
     uint64_t who = coop_rd_ptr(c->x[0] + 0x18);
-    if (mt[i].rider == 1 + coop_net_id() && who == coop_player_actor()) return 0;   // (this Link again: its own seat as stated)
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: mount: a seat on %s %016llx is refused here: its owner's game states rider %u on it", en_tab[i].name, (unsigned long long)en_tab[i].id.a, mt[i].rider);
+    // (follow mode: one pad presses A in both games, and the leader's Link is the one that rides. The follower's Link sits
+    // on no mount while it follows; it stands by, coop_follow.c. An eater's mouth stays the game's)
+    int coop_follow_shields(void);
+    if (who && who == coop_player_actor() && coop_follow_shields() && (kind_is_mount(en_tab[i].kind) || seatable_enemy(en_tab[i].name)) && !eater_enemy(en_tab[i].name)) {
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: mount: a seat on %s %016llx is refused here: this game's Link follows the leader's", en_tab[i].name, (unsigned long long)en_tab[i].id.a);
+        c->x[0] = 0;
+        return 1;
+    }
+    if (en_tab[i].owner == coop_ctr_me()) return 0;
+    int rider = mt_have[i] ? mt[i].rider : coop_mount_other_rider(&en_tab[i]);   // (a new owner's statement still to come: the last rider stated)
+    if (!rider) return 0;
+    if (rider == 1 + coop_net_id() && who == coop_player_actor()) return 0;   // (this Link again: its own seat as stated)
+    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: mount: a seat on %s %016llx is refused here: its owner's game states rider %d on it", en_tab[i].name, (unsigned long long)en_tab[i].id.a, rider);
     c->x[0] = 0;
     return 1;
 }
