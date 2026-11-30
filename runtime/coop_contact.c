@@ -438,8 +438,7 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in
 // the kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy
 // made of parts is not so (PLAN E18): its parts' lists are read by the enemy's own step and no test here knows a part, so
-// of a Talus's ore the shooter's loss is sent, and it comes out once: of 40 life in both games the owner lost 40, not 80,
-// with its own copy of the bomb going off 0.1 m from it and posting its hit (2026-11-26, the arm-bomb run). An enemy of one
+// of a Talus's ore the shooter's loss is sent, and it is the one that counts (parts_blasts_skip). An enemy of one
 // actor is hurt by its owner's copy of the bomb, once: 25 to 0 at 0.8 m, 720 to 692 at 3.3 m, 25 to 22 at 4.6 m, each with
 // its line of blast_nodes_log, and no loss sent by the other game (2026-11-30, build/bomb1130); 720 to 672, 25 to 0 twice
 // (2026-11-23). Not explained: of six cases of no loss (2026-11-29) four were buried, and two Bokoblins rode a Talus's fort
@@ -495,8 +494,7 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
 }
 // The record for row E18 (TOTK_COOP_DEBUG=1): the blasts on an enemy, its own list and its parts'. The damage step of an enemy
 // made of parts (a Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500],
-// main+0x1cd497c), so nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from
-// an enemy in its owner's game. With a line for an owner's enemy and no loss, the loss is refused after the list; with none
+// main+0x1cd497c), so nothing of it is in the list blasts_filter looks at (parts_blasts_skip does). With a line for an owner's enemy and no loss, the loss is refused after the list; with none
 // though the blast was near (copy_set_off's line has its place), the reaction never came. Each node: its source, where that
 // is, whether it goes off on another game's word, its first byte (bit 2: skipped) and whether it has the struck element
 // (+0x50). A line per struck actor and source a second.
@@ -536,9 +534,42 @@ static void parts_blast_log(uint64_t dc) {
         blast_nodes_log(a, part, pt ? coop_rd_ptr(pt + 0x180) : 0, role);
     }
 }
+// Another game's blast on a part (a Talus's ore) of an enemy this game runs: marked skipped. Its shooter's game has the blast on its
+// copy of the part, whose list no filter looks at, and sends what the copy lost; the owner's copy of the bomb takes as much from
+// the owner's ore, so the Talus lost it twice (build/ore-bomb, 2026-11-30: 380 to 340 by this game's, to 300 by the 40 sent). The sent one
+// is kept and not this one: in the plays of 2026-11-20 to 29 and the arm-bomb run of 2026-11-26 the owner's blast took nothing and the
+// shooter's loss came each time (why the owner's took nothing then is not read), so a skip on the copy's side would have made
+// those bombs do nothing. With no other Link near there may be no copy there: then this blast is the only one, and stays.
+static void parts_blasts_skip(uint64_t dc) {
+    int coop_players_blast_others(uint64_t src);
+    uint64_t a = coop_rd_ptr(dc + 0x198), t, l, arr;
+    int32_t n = 0;
+    if (!a || en_cell_state(a) != EM_OWNED || !(t = coop_rd_ptr(a + 0x228)) || !(l = coop_rd_ptr(t + 0x500))) return;
+    if (!coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
+    for (int i = 0; i < n; i++) {
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
+        int32_t cnt = 0, off = 0;
+        if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
+        uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
+        for (int k = 0; k < 32 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
+            uint64_t node = first - (uint64_t)off, src = blast_source(node);
+            uint8_t b = 0;
+            if (!src || !coop_rd(node, &b, 1) || (b & 4) || !coop_players_blast_others(src)) continue;
+            static _Atomic uint32_t n_p[2];
+            char an[48], pn[48], sn[48];
+            int near = other_link_near(a);
+            uint32_t q = atomic_fetch_add(&n_p[near], 1) + 1;
+            if (q <= 20 || !(q & (q - 1)))
+                rt_log("coop: contact: a blast of %s on %s's %s, run here, on another game's word: %s (%u so far)", coop_actor_name(src, sn, sizeof sn), coop_actor_name(a, an, sizeof an),
+                       coop_actor_name(part, pn, sizeof pn), near ? "taken out, the game whose blast it is sends what its copy lost" : "kept, no other Link within 60 m", q);
+            if (near) b |= 4, memcpy((void *)(uintptr_t)node, &b, 1);
+        }
+    }
+}
 static void blasts_filter(uint64_t dc) {
     if (!coop_net_on()) return;
     parts_blast_log(dc);
+    parts_blasts_skip(dc);
     uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
     int32_t n = 0, off = 0;
     if (!o || !coop_rd(o + 0x120, &n, 4) || n <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400 || !(first = coop_rd_ptr(o + 0x118))) return;

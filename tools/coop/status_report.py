@@ -161,7 +161,18 @@ def judge(d, plan, exe_t):
             a = shlex.split(c)
             if a[0].lower().startswith('python'):
                 a = a[1:]
+            # (a check given a folder that is not there may judge the last run's records in its place: check.py does)
+            gone = [x for x in a[1:] if '/' in x and not x.startswith('-') and not (ROOT / x).exists()]
+            if gone or not (ROOT / a[0]).exists():
+                v.append((Path(a[0]).name, 'NOT JUDGED', f'{(gone or a)[0]} is not there'))
+                continue
+            if any((ROOT / x).is_dir() and not list((ROOT / x).glob('*.log')) + list((ROOT / x).glob('*/*.log')) for x in a[1:] if '/' in x and (ROOT / x).is_dir()):
+                v.append((Path(a[0]).name, 'NOT JUDGED', 'a folder it was given has no log of a game'))
+                continue
             rc, out = run_py(a)
+            # (a check that stopped on an error has judged nothing, whatever its exit code says)
+            if any(x.startswith('Traceback (most recent call last)') for x in out):
+                rc = 99
             v.append((Path(a[0]).name, BY_RC.get(rc, 'NOT JUDGED'), (out or ['no output'])[-1][:170]))
         if not plan.get('checks'):
             v.append(('plan', 'NOT JUDGED', 'its plan names no check of its question'))
@@ -369,11 +380,17 @@ def cmd_known_bad(_):
     still = 'root-still' if '--still' in gd else ''
     saves = 'different' if 'two saves that differ in nearly everything' in gd else 'one'
     w = '2026-11-30T04:28:00'
+    # (the checks as they were that night: one changed since must not change what this has to catch)
+    D = DATA / 'checks' / 'known-bad'
+    D.mkdir(parents=True, exist_ok=True)
+    for n in ('blast_check.py', 'star_check.py', 'left_check.py', 'gamedata_check.py'):
+        (D / n).write_text(git('show', f'{B}:tools/coop/{n}'), encoding='utf8')
+    K = rel(D)
     plans = [{'record': 'build/pose1130', 'question': 'E22', 'kinds': fam, 'written': w, 'checks': ['tools/coop/check.py build/pose1130/Giant/A build/pose1130/Giant/B']},
-             {'record': 'build/bomb1130', 'question': 'E18', 'written': w, 'checks': ['tools/coop/blast_check.py build/bomb1130/A build/bomb1130/B']},
-             {'record': 'build/star1130', 'question': 'W16', 'written': w, 'checks': ['tools/coop/star_check.py build/star1130/A build/star1130/B']},
+             {'record': 'build/bomb1130', 'question': 'E18', 'written': w, 'checks': [f'{K}/blast_check.py build/bomb1130/A build/bomb1130/B']},
+             {'record': 'build/star1130', 'question': 'W16', 'written': w, 'checks': [f'{K}/star_check.py build/star1130/A build/star1130/B']},
              {'record': 'build/root-both', 'question': 'S1', 'written': w, 'saves': saves, 'control': f'build/{still}' if still else '',
-              'checks': ['tools/coop/gamedata_check.py build/root-both/A build/root-both/B --lit CheckPoint086=AB --still build/root-still/A build/root-still/B']}]
+              'checks': [f'{K}/gamedata_check.py build/root-both/A build/root-both/B --lit CheckPoint086=AB --still build/root-still/A build/root-still/B']}]
     _, c = report('2026-11-30T04:28', plans, {ROOT / p['record'] for p in plans})
 
     def has(run, want, text):
@@ -397,7 +414,7 @@ def cmd_known_bad(_):
     global one_pair, run_py
     real = one_pair, run_py
     one_pair = lambda d: [('made', 'PASS', '')]
-    p0 = {'written': w, 'checks': ['x.py']}
+    p0 = {'written': w, 'checks': ['tools/coop/check.py build/korok3/A build/korok3/B']}
     for rc, want in ((0, 'PASS'), (1, 'FAIL'), (2, 'NOT JUDGED'), (3, 'NOT JUDGED')):
         run_py = lambda a, rc=rc: (rc, ['made'])
         cases.append((f'a good run whose check answers {rc} is {want}', judge(ROOT / 'build/korok3', p0, 0)[0] == want))
@@ -405,6 +422,12 @@ def cmd_known_bad(_):
     cases += [('a good run whose plan names no check is not judged', judge(ROOT / 'build/korok3', {'written': w, 'checks': []}, 0)[0] == 'NOT JUDGED'),
               ('a good run with a kind missing is not judged', judge(ROOT / 'build/korok3', {**p0, 'kinds': ['Nobody']}, 0)[0] == 'NOT JUDGED'),
               ('a good run with its control missing is not judged', judge(ROOT / 'build/korok3', {**p0, 'control': 'build/nowhere'}, 0)[0] == 'NOT JUDGED')]
+    run_py = lambda a: (1, ['Traceback (most recent call last):', 'X'])
+    cases.append(('a check that stopped on an error judged nothing', judge(ROOT / 'build/korok3', p0, 0)[0] == 'NOT JUDGED'))
+    run_py = lambda a: (0, ['PASS'])
+    cases += [('a check of a record that is not there is not run', judge(ROOT / 'build/korok3', {'written': w, 'checks': ['tools/coop/check.py build/korok3/X build/korok3/B']}, 0)[0] == 'NOT JUDGED'),
+              ('a check that is not there is not judged', judge(ROOT / 'build/korok3', {'written': w, 'checks': ['tools/coop/nowhere.py build/korok3/A build/korok3/B']}, 0)[0] == 'NOT JUDGED'),
+              ('a check of a folder with no log is not run', judge(ROOT / 'build/korok3', {'written': w, 'checks': ['tools/coop/check.py build/status build/korok3/B']}, 0)[0] == 'NOT JUDGED')]
     one_pair, run_py = real
     said = typed_by_tester()
     cases += [("the tester's own words are found", bool(words_there('the taluses are STILL different colors', said))),

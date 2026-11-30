@@ -266,6 +266,9 @@ void coop_fuse_tick(Cpu *c) {   // (the co-op tick: what was not seen on for 6 f
 }
 
 // What a held device's Shooter may shoot here (coop_life.c): the beam, whose node is run.
+// BEAM_SHOOTS: 1 once coop_life.c asks this at main+0x1bf8df4 (main has no such line yet). Until then a held beam's node does not
+// run, so this file can go into a build without that line.
+#define BEAM_SHOOTS 0
 int coop_fuse_may_shoot(uint64_t actor) {
     char nm[48];
     return actor && !strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_Beamos_A_01");
@@ -345,7 +348,7 @@ int coop_fuse_node_hook(Cpu *c) {
     }
     int skip = 0;
     for (unsigned k = 0; k < sizeof skip_node / sizeof *skip_node; k++) skip |= vt == skip_node[k];
-    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && att_state_of(actor) != 4;
+    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && (att_state_of(actor) != 4 || (!k && !BEAM_SHOOTS));   // (0: the beam's)
     if (skip) {
             static _Atomic uint32_t n;
             uint32_t q = atomic_fetch_add(&n, 1) + 1;
