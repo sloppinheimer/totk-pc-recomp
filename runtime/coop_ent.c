@@ -382,12 +382,12 @@ static void islands_build(Cpu *c) {
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < ENT_N && me; i++) {
         Ent *e = &ents[i];
-        if (!e->used || seen[i] || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !e->mir_known) continue;
+        if (!e->used || seen[i] || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD) || !e->mir_known) continue;
         Ent *set[64], *own[ENT_MEMBERS];
         int ns = ent_island_members(e, set, 64), no = 0, far = 0;
         uint32_t ep = 0;
         for (int k = 0; k < ns; k++) {
-            if (set[k]->owner == me && set[k]->life == LIFE_LIVE && !(set[k]->flags & ENT_PREVIEW) && set[k]->mir_known) {
+            if (set[k]->owner == me && set[k]->life == LIFE_LIVE && !(set[k]->flags & ENT_UNTOLD) && set[k]->mir_known) {
                 seen[ent_i(set[k])] = 1;
                 if (no < ENT_MEMBERS) own[no++] = set[k];
                 if (set[k]->epoch > ep) ep = set[k]->epoch;
@@ -634,6 +634,7 @@ void coop_ent_phase0(Cpu *c) {
     ent_ring_events(c);                                   // 2
     world_caches();                                       // 3
     ent_creates(c), ctn_make_pass(c);                     // 4
+    ent_saved_pass(c);                                    // (before the islands are built: what it holds back is in none)
     if (bonds_dirty || ent_ms() - bonds_read_ms > 250) bonds_read(c);   // 5
     islands_build(c);
     link_read();
@@ -665,6 +666,8 @@ void coop_ent_net(void) {
     CoopCtrHb hb = {0};
     if (ent_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
     if (ent_loading()) hb.flags |= COOP_CTR_HB_LOADING;
+    if (coop_relay_port()) hb.flags |= COOP_CTR_HB_HOST;
+    if (ent_saved_told()) hb.flags |= COOP_CTR_HB_TOLD;
     coop_ctr_hb_set(&hb);
     own_net();
 }

@@ -293,7 +293,10 @@ static void entered(uint64_t actor, uint32_t gen, int has_pair, int owner, uint3
         if (!oinc) oinc = me;
         eid = (Eid){oinc, 0x80000000u | id};
         if (is_copy) flags = ENT_COPY;
-    } else eid = (Eid){me, ent_mint_serial()}, has_pair = 0;
+    } else {
+        eid = (Eid){me, ent_mint_serial()}, has_pair = 0;
+        if (ent_saved_hold(actor, gen)) flags = ENT_HELD;   // (it may have stood here before: looked at first, coop_ent_saved.c)
+    }
     Ent *e = ent_new(eid);
     if (!e) return;
     ent_bind(e, actor);
@@ -368,7 +371,7 @@ void ent_ring_events(Cpu *c) {
             static struct { Eid e; uint32_t kind; int64_t ms; } said[16];
             static int said_i;
             int again = 0;
-            if (!e || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) break;
+            if (!e || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) break;
             for (int i = 0; i < 16; i++) again |= eid_eq(said[i].e, e->id) && said[i].kind == ev.reason && now - said[i].ms < 3000;
             if (again) break;   // (some rules ask every frame: once per entity and kind in 3 s)
             said[said_i % 16].e = e->id, said[said_i % 16].kind = ev.reason, said[said_i++ % 16].ms = now;
@@ -380,7 +383,7 @@ void ent_ring_events(Cpu *c) {
             uint32_t kind = 0xff;
             if (!e || e->gen != ev.gen) break;
             if (ev.flag & 1) break;                                   // a delete this code asked
-            if (e->flags & ENT_PREVIEW) { ent_drop(e); break; }       // a cancelled hologram: nothing is sent (S 4.6)
+            if (e->flags & ENT_UNTOLD) { ent_drop(e); break; }        // a cancelled hologram, a thing nothing was told of: nothing is sent (S 4.6)
             if (e->owner != me || e->life != LIFE_LIVE) break;        // a copy's going is local (S 5.8)
             int dead = died_kind(ev.actor, &kind);
             uint64_t lr = ev.lr;
@@ -492,7 +495,7 @@ void ent_ring_events(Cpu *c) {
     }
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !coop_fuse_mine(e->actor)) continue;
+        if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD) || !coop_fuse_mine(e->actor)) continue;
         rt_log("coop: ent: %lld %s (%s) is fused to this Link's gear: stated as gone", (long long)now, ent_eid_str(e->id, b), e->name);
         e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = now;
         own_owe_ent(e, -1);

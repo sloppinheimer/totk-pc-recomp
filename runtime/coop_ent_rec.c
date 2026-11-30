@@ -262,6 +262,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
     { int ctn_make_is(Eid root); if (ctn_make_is(st->root)) { st->state = ST_MAKING, st->pass_ms = now; return; } }   // (the maker has it: coop_ctn.c)
     if (missing && !in_range) { st->state = ST_FAR, st->why = WHY_NONE, st->passes = 0; return; }
     if (st->state == ST_FAR) st->passes = 0, st->backoff = 0, st->rung2_done = 0;   // (came into range)
+    if (missing && !making && ent_saved_waits()) { st->state = ST_WAIT_MAKER; return; }   // (this game's own things are looked at first: coop_ent_saved.c)
     if (missing && !making) {
         // a create waits when the newest pose is old, a POSE has been seen for the root, and the owner is not paused
         int stale = now - st->pose_ms > 2000 && st->cls_ms && !ent_peer_paused(st->from);
@@ -406,6 +407,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         Ent *e = ent_by_id(st->m[k].id);
         if (e && (e->flags & ENT_MAP)) skip = WHY_MAP_MEMBER;
         if (e && e->owner == me) skip = WHY_OWN_MEMBER;
+        if (e && e->actor && !(e->flags & ENT_COPY)) skip = WHY_OWN_MEMBER;   // (this game's own actor, one with another's entity: never deleted to be made again)
     }
     if (skip || st->passes > 4) { backoff(st, skip ? skip : st->why ? st->why : WHY_MAKER_FAILED); return; }
     for (int k = 0; k < n; k++) if (m[k]->actor) ent_delete_actor(c, m[k]);

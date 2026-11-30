@@ -12,6 +12,7 @@
 #include "layout.h"
 #include "platform/platform.h"
 
+void coop_ent_saved_tick(Cpu *c);                 // coop_ent_saved.c: what stood here before the players met
 void coop_ent_bench_tick(Cpu *c, uint64_t me);    // coop_ent_bench.c: TOTK_COOP_BENCH
 void coop_ent_log_tick(Cpu *c, uint64_t me);      // coop_ent_log.c: the session record
 void coop_autobuild_seq_tests(Cpu *c);            // coop_autobuild.c
@@ -29,6 +30,7 @@ void coop_ent_seq_calc(Cpu *c) {
 void coop_ent_tick(Cpu *c, uint64_t me) {
     coop_ent_mirror_tick();   // the object mirror's answers to the entity sync (this is the tick its tables live on)
     coop_ent_drive(c);
+    coop_ent_saved_tick(c);
     coop_ent_bench_tick(c, me);
     coop_ent_log_tick(c, me);
     coop_autobuild_tick(c, me);

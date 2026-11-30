@@ -627,7 +627,7 @@ static void need_in(const CoopCtrMsg *m) {
         for (int i = 0; i < ISL_N; i++) if (isls[i].used) isls[i].owed[p] = 1;
         for (int i = 0; i < ENT_N; i++) {   // (ascending Eid is not needed for an order-free sum: the hashes are added)
             Ent *e = &ents[i];
-            if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) continue;
+            if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
             uint32_t h1 = ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
             count++, hash += h1;
         }
@@ -779,7 +779,7 @@ static uint32_t index_hash(uint64_t owner, uint32_t *count) {
     uint32_t n = 0, hash = 2166136261u;
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) continue;
+        if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
         n++, hash += ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
     }
     *count = n;
@@ -798,7 +798,7 @@ static void index_in(const CoopCtrMsg *m, uint64_t age_ns) {
     if (peers[p].taken_counter < x.counter) return;   // (its statements up to that counter are not all here yet)
     if (now - grant_from_ms[p] < 1000) return;         // (ownership is moving between the two games right now)
     uint32_t count, hash = index_hash(m->from, &count);
-    if (count == x.count && hash == x.hash) { peers[p].index_miss = 0; return; }
+    if (count == x.count && hash == x.hash) { peers[p].index_miss = 0, peers[p].ok_ms = now; return; }
     if (++peers[p].index_miss < 2 || now - peers[p].need_ms < 10000) return;
     peers[p].index_miss = 0, peers[p].need_ms = now, peers[p].need_number++;
     if (!peers[p].need_number) peers[p].need_number = 1;
@@ -944,7 +944,7 @@ void own_timers(Cpu *c) {
     static int64_t bare_since[ENT_N];
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != me || e->life != LIFE_LIVE || e->actor || e->making || (e->flags & ENT_PREVIEW) || (e->isl >= 0 && isls[e->isl].frozen)) { bare_since[i] = 0; continue; }
+        if (!e->used || e->owner != me || e->life != LIFE_LIVE || e->actor || e->making || (e->flags & ENT_UNTOLD) || (e->isl >= 0 && isls[e->isl].frozen)) { bare_since[i] = 0; continue; }
         if (!bare_since[i]) bare_since[i] = now;
         if (now - bare_since[i] < 3000) continue;
         bare_since[i] = 0;
