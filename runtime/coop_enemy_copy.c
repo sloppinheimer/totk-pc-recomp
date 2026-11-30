@@ -8328,6 +8328,10 @@ static void an_ease_pos(int i, const En *e, const EnState *a, const EnState *b, 
     }
     z->on = a && !b, z->w = e->snap_w, z->T = T, z->id = e->id.a, z->owner = e->owner, z->epoch = e->epoch, z->have = 1;
     if (a) memcpy(z->pos, a->s.pos, 12), memcpy(z->vel, a->s.vel, 12), z->ns = a->s.ns;
+    // (a landing: below the place of an owner that has stopped is the ground. On the recorded copies 216 of 409,240 frames
+    // of standing insects were 5 to 21 cm under it, none of the birds')
+    const EnState *nw = b ? b : a;
+    if (nw && z->off[1] < 0 && nw->s.vel[0] * nw->s.vel[0] + nw->s.vel[1] * nw->s.vel[1] + nw->s.vel[2] * nw->s.vel[2] <= 0.01f) z->off[1] = 0;
     for (int j = 0; j < 3; j++) pos[j] += z->off[j];
 }
 void en_copy_phase0(Cpu *c) {
@@ -8855,7 +8859,7 @@ void en_copy_phase0(Cpu *c) {
         } else {          // T is before every state kept: the oldest, as it is
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
-        if (e->kind == KIND_ANIMAL || e->kind == KIND_SMALL) an_ease_pos(i, e, a, b, T[id], jump, pos);   // (its step at a new state faded out)
+        if (e->kind == KIND_ANIMAL || e->kind == KIND_SMALL) an_ease_pos(i, e, a, b, T[id], jump || ((sl->lift & 0x80) && (sl->lift & 0x7f)), pos);   // (its step at a new state faded out; not while its owner states it lifted, carried or thrown: a Kokko is, and stands in a Link's hands)
         { void en_carry_frame(int cell, const float pos[3], const float quat[4]); en_carry_frame(e->cell, pos, quat); }   // (its owner's world place, before rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
