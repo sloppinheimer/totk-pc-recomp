@@ -21,6 +21,7 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (a shrine's hit switch: its root blackboard noted from its nodes' ticks, its own write of "Active" sent: coop_switch.c)
     if (off == 0x1920) { void coop_switch_node(uint64_t node); coop_switch_node(c->x[0]); }
+    if (off == 0x1920) { int coop_fuse_node_hook(Cpu *c); if (coop_fuse_node_hook(c)) return 1; }   // (a node of a device fused to what a stand-in holds, run so that it acts on nothing here: coop_ent_fuse.c)
     if (off == 0x625fc8) { int coop_switch_set_hook(Cpu *c); return coop_switch_set_hook(c); }
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
