@@ -23,8 +23,7 @@ output (actors.jsonl) are in the builder's scratchpad, not kept.
   placed within 12 m of each Korok name the kind.
 - **The answer:** a `KorokAnswerResponce` actor (603 placed) sits with the pattern and stone puzzles. `Area` actors are
   the trigger volumes.
-- **The reward:** a found Korok is a per-placement save flag (Bool64bitKey) plus "Koroks carried". coop_gamedata.c
-  already shares both, opt-in.
+- **The reward:** a found Korok is a per-placement save flag (Bool64bitKey) plus "Koroks carried".
 
 ### Kinds by HideType [counts read, names inferred from the objects]
 
@@ -101,13 +100,13 @@ The puzzle shrines are built from these mechanisms. A shrine usually has several
 | D. Enemies | The enemy sync (`coop_enemy*.c`), on. | Nothing new. Combat shrines play as any fight. |
 | E. Something broken or destroyed (balloon, target, crate, ivy) | The destroy notice: `coop_players.c` destroy_watch ("was destroyed here; the others are told"). | **[estimate]** Whether targets and balloons count as destroyed objects there. |
 | F. The answer check (KorokAnswerResponce, Area, the goal of a shrine) | None. Each game judges its own world. | Nothing, if A, B and E make both worlds the same: each game then finds the answer itself. **[estimate]** |
-| G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or coop_share_world). |
+| G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or both). |
 | H. Switch, gate and floor states (a switch hit by a blow, a crystal, a timed gate) | None for map-placed switches. coop_ctn.c covers Zonai device switches only. | **Missing.** A generic state sync for map-placed switch actors (on/off and timer), owned by the game whose Link touched it last, as the device switches are. |
 | I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, on by default since 2026-11-24 (141306aac; this row first said off, wrongly). Placed objects with a chemical component are carried by placement hash. | Fixed 2026-11-25 (below, "I, read"): ground fire and strikes from another map or layer. |
 | J. Being in the same map | coop_notices.c knows when a Link enters a shrine. | **Missing:** a stand-in whose player is in another map (one Link in a shrine) shown nowhere. Possibly a notice "wait at the shrine" or a follow-in. |
 | K. Water, rails, trolleys, moving floors, beams | None. Map machinery each game runs itself. | **[estimate]** These follow from H if they are driven by switch states; time-driven ones (WaveLoop) differ in phase between the games. |
 | L. Timed sequences (flower chase, seed catch, races) | None. | Per kind (section 5). |
-| M. The reward (Korok seed, shrine clear, Light of Blessing, chest) | `coop_gamedata.c` (TOTK_COOP_SHARE_WORLD=1, off): found Koroks, Koroks carried, shrine states, the blessing (blessing_tick). Map chests stay each player's own (playing.md). | The tester's choice of option. |
+| M. The reward (Korok seed, shrine clear, Light of Blessing, chest) | A found Korok and its seed: `coop_korok.c`. Shrine states and the Light of Blessing are each player's own (the tester, 2026-11-25; the code that shared them is out of the tree since 2026-11-30), as map chests are (playing.md). | None. |
 
 ## 4. Coverage once each missing generic block is added [estimate, ranked by puzzles unlocked]
 
@@ -236,7 +235,7 @@ code that I found [estimate].
   - The other game sets the same input on its own node for that placement (Found, or Clear into Base) so its own Korok
     plays its reveal. A game where that Korok isn't loaded is told nothing.
   - Separate from it, behind its own setting, the **reward**: the found flag and the seed in each save. Solver only (the
-    default, no write), or both (coop_gamedata.c's Bool64bitKey path, Korok keys only, or all of share_world). Either
+    default, no write), or both. Either
     way the reveal is the same, so the tester's choice changes one setting, not the reveal.
 - **Not read:** ActorLogicHiddenKorok's native code (its class, and where Found and Appear are read in main). That is
   the next read before any code. The node name is the string to find it by.
@@ -299,8 +298,8 @@ code that I found [estimate].
     Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
     cutscene), with nothing doubled for the solver.** with both, the other game also answers
     QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
-    player gets the seed and the flag, with the cutscene. A Korok not loaded then: the flag through coop_gamedata.c's
-    Bool64bitKey path (IsAppearKorok) when share_world is on. Not the seed: the seed is given by the event alone.
+    player gets the seed and the flag, with the cutscene. A Korok not loaded then: nothing.
+    The seed is given by the event alone.
   - **Timed kinds** (TrackingFlower, KorokCatch, TimeLimitRing, carry pairs): nothing kind-specific. The solver plays
     them, and the found state reaches the other game as above.
 
@@ -617,8 +616,8 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - Arenas: the finale (MinusField E-4), the Wind and Fire temples' bosses, the Fire and Water mid-bosses, the Spirit
     boss, the three maze bosses, and the Korok forest's colosseum.
   - The "_Exp" flags are expressions of story flags, never set, so they are left out.
-- **Built** (coop_gamedata.c "One fight, not one story"; TOTK_COOP_BOSS_FLAGS=0 off):
-  - Shared on its own path, with TOTK_COOP_SHARE_WORLD off too, and with no catch-up.
+- **Built** (coop_gamedata.c "One fight, not one story"):
+  - Shared on its own path, with no catch-up.
   - **Sending:** a game sends a listed flag it sets to true while another player stands in its map (the map field)
     within 200 m of its Link. Sets are caught from the bool queue at GameDataMgr::calc and from the event-flag setter's
     hook. Each is sent three times ("BOSS" packets on the HIT channel).
