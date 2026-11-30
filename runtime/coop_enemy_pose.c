@@ -270,7 +270,12 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
     uint16_t have = 0, na = 0, nb = 0;
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
     // (a pose holds at most (POSE_MAX - 30) / 12 bones: a count above it, from another game, read past the buffers)
-    if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) return 0;
+    if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) {
+        static _Atomic int said;
+        char nm[48];
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: pose: not put on the copy %s %llx: its skeleton has %u bones%s, the two poses %u and %u", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, have, recs ? "" : " (none read)", na, nb);
+        return 0;
+    }
     static __thread float sca[PUP_BONES][3], scb[PUP_BONES][3];
     int scl = na <= PUP_BONES && scale_read(pa, na, sca) && scale_read(pb, na, scb);
     for (int b = 0; b < na; b++) {
@@ -839,6 +844,7 @@ _Static_assert(sizeof(MPose) <= COOP_CTR_PAYLOAD, "a pose's part fits one transp
 static uint64_t part_key(Enid id, int k) { return (en_state_key(id) ^ POSE_KEY) ^ ((uint64_t)k << 56); }
 typedef struct {
     int cell;                       // -1 free
+    uint32_t gen;                   // the generation of the cell's actor it is for
     uint32_t frame;                 // last use
     Enid out_id;                    // the owner's side: the pose to send
     uint32_t out_seq;
@@ -904,20 +910,27 @@ static _Atomic uint64_t n_tx_older;     // (poses told against an older key than
 static _Atomic uint64_t n_tx_waited, n_rx_unkept;   // (key poses sent as a new stream waited for an answer; unkept ones taken)
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
-    uint32_t frame = coop_sess_frame_no();
+    // (of the cell's actor as it is now: a cell taken by another enemy within the 90 frames a slot is kept gave it the old
+    // one's poses to show, and its keys to be told against: the two poses of another number of bones in build/pose58b/Lynel,
+    // game B, as an insect was made again there, are taken to be that; PLAN.md E37)
+    uint32_t frame = coop_sess_frame_no(), gen = cell >= 0 && cell < EN_MAP_N ? atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed) : 0;
     PoseSlot *fr = NULL;
     if (!pose_init) {
         for (int i = 0; i < POSE_SLOTS; i++) slots[i].cell = -1;
         pose_init = 1;
     }
     for (int i = 0; i < POSE_SLOTS; i++) {
-        if (slots[i].cell == cell) { slots[i].frame = frame; return &slots[i]; }
+        if (slots[i].cell == cell) {
+            if (slots[i].gen != gen) memset(&slots[i], 0, sizeof slots[i]), slots[i].cell = cell, slots[i].gen = gen;
+            slots[i].frame = frame;
+            return &slots[i];
+        }
         if (slots[i].cell >= 0 && frame - slots[i].frame > 90) slots[i].cell = -1;
         if (slots[i].cell < 0 && !fr) fr = &slots[i];
     }
     if (!make || !fr) return NULL;
     memset(fr, 0, sizeof *fr);
-    fr->cell = cell, fr->frame = frame;
+    fr->cell = cell, fr->gen = gen, fr->frame = frame;
     return fr;
 }
 #define POSE_RUNON_NS 50000000ll   // (a streamed copy's pose runs on past its newest this long at most)
@@ -1201,7 +1214,7 @@ int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32
     return r;
 }
 static PoseSlot *slot_peek(int cell) {   // (under pose_lk: a cell's slot, without keeping it in use)
-    for (int i = 0; pose_init && i < POSE_SLOTS; i++) if (slots[i].cell == cell) return &slots[i];
+    for (int i = 0; pose_init && i < POSE_SLOTS; i++) if (slots[i].cell == cell) return slots[i].gen == atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed) ? &slots[i] : NULL;
     return NULL;
 }
 static void kack_poll(uint64_t me) {   // (the owner's side, phase 0 under pose_lk: each other player's latest answers)
@@ -1554,6 +1567,7 @@ void en_pose_phase0(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner == me || !e->owner || e->cell < 0 || e->life == EN_UNSYNCED) continue;
+        if (atomic_load_explicit(&en_map[e->cell].gen, memory_order_relaxed) != e->gen) continue;   // (its cell is another actor's by now: nothing of this one is put there)
         uint8_t rag = en_map[e->cell].show_rag;
         if (!rag && !pose_stream_in(&en_map[e->cell])) continue;
         int id = en_peer_id(e->owner);

@@ -113,12 +113,24 @@ CASES += [
 ]
 
 
+def ended(shot, last):
+    """an owner's shot at `shot`, the other game's last line at `last`: whether it is left out of the count"""
+    own = ['[host] coop: en: shot: Enemy_Octarock_Forest c2e93ce6ce141fac shoots its projectile c28fdcad/0 (shooter 0, number 18, pc %.3f, at 1 2): stated (125 bytes; answered 1)' % shot]
+    return check.shots_late(own, ['[host] coop: en: pos: %d c2e93ce6ce141fac c 1 2 3' % int(last * 1e9)]).get(('c2e93ce6ce141fac', 'c28fdcad'), 0)
+
+
+CASES += [
+    ("a shot as the other game's record ended", ended(12341.117, 12341.033), 1),
+    ('a shot half a second before', ended(12340.5, 12341.033), 0),
+]
+
+
 def nodes(errs, name='Enemy_Treant_E', stood=()):
     """a copy's motion lines, one a second, with its nodes' largest error and how many were within half a unit"""
     L = []
     for k, (e, w) in enumerate(errs):
         L += ['[host] coop: clock: 22:14:13 t %.3f world 1.0 ms 1' % (1000 + k),
-              '[host] coop: en: motion: 000000004898f97a %s: delay 51 ms, x; nodes 0 put on and 0 back, 120 paired (%d within half a unit), 0 with none or another length, the largest node error %.2f units (measured only)' % (name, w, e)]
+              '[host] coop: en: motion: 000000004898f97a %s: delay 51 ms, x; nodes 120 paired (%d within half a unit), 0 with none or another length, the largest node error %.2f units; controller weights off by 0.00' % (name, w, e)]
     return len(check.nodes_off(L, list(stood)))
 
 

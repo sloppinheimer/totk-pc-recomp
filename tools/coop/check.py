@@ -2571,7 +2571,7 @@ def own_masked_of(d):
     return out
 
 
-NODES_LINE = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): .*?nodes \d+ put on and \d+ back, (\d+) paired \((\d+) within half a unit\), .*?largest node error ([\d.]+) units')
+NODES_LINE = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): .*?nodes (?:\d+ put on and \d+ back, )?(\d+) paired \((\d+) within half a unit\), .*?largest node error ([\d.]+) units')
 NODES_OFF, NODES_SHARE, NODES_S = 5.0, 0.2, 2   # clip units; share of its paired nodes within half a unit; seconds running
 
 
@@ -4857,6 +4857,29 @@ SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind 
              ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
 
 
+# (a shot its owner made within SHOT_END_S of the other game's last moment, or after it: that game ended before it could
+# replay it. build/pose58b/Octarock: A's shot at 12341.117, B's last line 12341.072, and its own use of the projectile is
+# left out there as "after both games' last sample")
+SHOT_PC = re.compile(r'coop: en: shot: \S+ ([0-9a-f]{16}) shoots its projectile ([0-9a-f]{8})/\d+ \(.*?pc ([\d.]+)')
+POS_PC = re.compile(r'coop: en: pos: (\d{9,}) ')
+SHOT_END_S = 0.3
+
+
+def shots_late(own_lines, other_lines):
+    """(enemy, key) -> the owner's shots the other game had no time to replay before its record ended"""
+    end = 0.0
+    for l in other_lines:
+        m = CLOCK_LINE.search(l)
+        p = None if m else POS_PC.search(l)
+        end = max(end, float(m.group(1)) if m else int(p.group(1)) / 1e9 if p else 0.0)
+    out = defaultdict(int)
+    for l in own_lines:
+        m = SHOT_PC.search(l)
+        if m and end and float(m.group(3)) > end - SHOT_END_S:
+            out[(m.group(1), m.group(2))] += 1
+    return out
+
+
 def shots_judged(args, fail, game_names=('A', 'B')):
     """A pooled shootable's use (move-tour.md "why the census cannot see it"): a Shooter's projectiles are made once,
     at its enemy's load, in both games, so a shot makes nothing for the census to see. Each game logs each shot of an
@@ -4882,6 +4905,7 @@ def shots_judged(args, fail, game_names=('A', 'B')):
         if n_lines == SHOT_CAP_OLD:
             capped.add(g)
     names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
+    ended = [shots_late(log_lines(args[g]), log_lines(args[1 - g])) for g in (0, 1)] if len(args) == 2 else [{}, {}]
     # (the reach rule: a shot line has no time; the record's "u" lines have, with their shooter (coop_check.c
     # coop_check_shot_use), but not one for one: a fruit's field carries its guard as shooter, and an older record wrote
     # a shoot twice. So an enemy's shots in a game are not judged only when every "u" line of it there was made with it
@@ -4909,13 +4933,14 @@ def shots_judged(args, fail, game_names=('A', 'B')):
             REACH['n']['shots'][3] += n - nf
             REACH['n']['shots'][4] += nf
         cap = capped & {g, 1 - g}
-        ns = stood.get((1 - g, en, key), 0)
+        ns, ne = stood.get((1 - g, en, key), 0), ended[g].get((en, key), 0) if g < 2 else 0
         print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}'
               + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else '')
               + (f', {ns} dropped there as due while its world stood (shot_replay.py judges each against its stands)' if ns else '')
+              + (f', {ne} as that game ended' if ne else '')
               + (f' (not judged: game {" and ".join(game_names[k] for k in sorted(cap))}\'s arrow lines stopped at the cap, so its count is short; shot_replay.py judges each shot)' if cap else ''))
         rows += 1
-        if r < n - nf - ns and not cap:
+        if r < n - nf - ns - ne and not cap:
             fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
     for (g, en, key), r in sorted(rep.items()):
         if (1 - g, en, key) not in own:
