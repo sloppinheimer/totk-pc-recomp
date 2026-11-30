@@ -55,7 +55,7 @@ place (+0x20..+0x28). **read** (facts 6.4)
     nothing **read**;
   - the adopter **main+0x1866bf4** (re-read in Ghidra) writes slot 0 from the parked entry's actor link
     (main+0x1859ce0 -> main+0xa70a1c) and returns 2, or 3 when the new target is not tracked in the receiver's list 0.
-    Every switch of slot 0 in battle goes through it. **read**
+    Every switch of slot 0 in battle goes through it. **read** The parked entry is not a bare link: section 12.
   - the last attacker is adopted only when not visible (key 7); a lost slot 0 falls back to the nearest earlier
     battle target (key 4). **read** (verify/03 3.4)
 
@@ -125,6 +125,8 @@ Recommendation, as R21 section 5 put it ("one owner, two targets by the mod"), n
     nonzero. **read**
   - The refusal also skips the adopter's first call, [*this + 0x30](), which the game's own 3 still makes. What that
     call does is **not read**.
+- **The next point is wrong** (2026-11-30, section 12): the hook read the parked actor's reference 8 bytes early, so it
+  saw a player nowhere and refused nothing, whatever the game parked. The refusal now returns 2, not 3.
 - **The hold rests on the owner's writes, not on the refusal** (build/two-camp3, section 9). The adopter was called 13
   and 12 times on enemies the mod knows, and never on an enemy run here with a player parked: in these camp fights the
   game's battle switch never offered a player to its adopter. **seen** (one camp run; the earlier two counted no
@@ -398,7 +400,7 @@ were written first (build/two-camp3/question.txt).
    - The camp has no NPC or guard, so that case is not covered.
 3. Load: 59.9 fps in both games (2 frames over 33 ms each), no crash.
 4. The adopter's count: **13 and 12 calls on enemies the mod knows, 0 of them on an enemy run here with a player
-   parked.** **seen** So in these fights the game's battle switch never offered a player to its adopter. The refusal
+   parked.** **seen** (Wrong: the count read the wrong offset, section 12.) So in these fights the game's battle switch never offered a player to its adopter. The refusal
    cannot fire there, and the hold on the other player's stand-in rests on the owner's own writes of slot 0 (11 and 17
    writes).
 
@@ -501,3 +503,99 @@ through the enemy's own receiver (QueryPerceptionIsPlayerDiscoveredBySenseType, 
   has a narrower view than this game's volume assumes.
 - **Not done:** whether the choice still names the killer when the die module runs (two_choose clears a choice when
   slot 0 names no player; the hook then falls back to slot 0, then to the game's own). The camera rows: answered above, but for the Lynel.
+
+## 12. The target tug: slot 0 written to and fro (2026-11-30, read, records and code; not compiled, not run)
+
+**What was seen** (the hand plays of 2026-11-29 in follow mode: build/play-20261129-horriblin, build/sessions/20261129-215655
+and 20261129-225132). On enemies run by game 2, slot 0 was written by our code up to 31 times in a second and changed player
+up to 61 times in a second; in game 1 up to 6 and 10. Two Cliff Bokoblins in verb 44 were written about twice a second for
+50 s. In the storms the frame record shows a cycle: this game's Link in slot 0 for one frame, the stand-in for two (or one).
+
+**The writer** is the adopter main+0x1866bf4.
+- **seen:** its calls and our writes rise together in every 5 s window of the play that has the most of them, verb 44
+  included. In the totals, calls against put-backs and choices: 150/162, 213/258 and 407/417 in game 2; 17/19, 20/39 and
+  30/39 in game 1. (A choice written after a blow has no call, so the writes are more.)
+- **read:** the adopter's third argument is the parked entry, laid out as a target slot's head: serial +0, the actor link
+  at +8 (reference +0x10, id +0x18). main+0x1859ce0 hands the entry whole to main+0x1d6fd50, which tests it with
+  main+0x43da30 (fields +0x10 and +0x18) and takes the link from +8 (main+0x4640c4). Our hook read the reference at +8, the
+  link's vtable, and so knew no parked actor as a player. "0 switches refused" and "0 with a player parked" (section 9)
+  were that error.
+
+**What parks this game's Link** (key 8 of the enemy's memory, [comps+0x330]) is one of these, and the records do not say
+which. The new log line does, by the codes named here. **read** unless marked
+- The tracker main+0x1866728: code 9 or 10 (the nearness rule main+0x1865f9c: the candidate's level distance against the
+  distance to slot 0's kept place; beyond 15 m, or within 20 degrees of facing), or at once with code 5 (target dead), 6
+  (its BSA attribute 0x13) or 7 (the game-balance record asks for another target), 8 in one class.
+  In the Horriblin's storm it was not the nearness rule, if slot 0's kept place was the stand-in's own place, as it was to
+  0.2 m in most lines of a taken-over enemy: from 47634.73 s the Link was 0.4 to 0.5 m farther than the stand-in and up to
+  31 degrees off the enemy's facing, at 12 to 14 m. **seen**
+- Codes 1 and 2: the last attacker, after an interrupt ([BSA+0x26a8] == 3).
+- The handler main+0x18642c8 (at the module's vtable +0x10, class EnemyCommonCommonSwitchBattleTargetIfNeededModule): when
+  slot 0's target has **no game-balance record** ([comps+0x268], its +0xd8 and +0x12; main+0x1d71b70) it parks the first
+  player in sight, with no nearness and no facing, once per entry of the module. A stand-in never has that record:
+  make_puppet_pack.py leaves GameBalanceClientRef out. The likeliest, a **guess**: what would enter the module afresh every
+  2 or 3 frames is not read (its own result 3, failure, when the new target is not in the sight list, could).
+- **Why game 2 and not game 1: not settled.** Why both games' enemies were on the other's stand-in is: with one gamepad both
+  Links strike at once, this game's blow is noted first and the other's, forwarded, is the fresher, so the struck turn chose
+  the other player. **read**, and **seen** in the "struck by player" lines just before each storm.
+
+**What it changes in the enemy.**
+- **read:** a write of slot 0 (main+0xa70a1c) resets the whole slot: time since seen 0, the kept place and the kind byte
+  taken afresh from the target, the time held (+0xdc) 0. It calls nothing of alert, scheduler or verb. A clear of slot 6
+  empties the noticed one, which EnemyDiscovered reads at its Enter and the battle-info "Targeting" flag when slot 0 is empty.
+- **read:** a parked candidate is more than a note. While the action sequence is busy (BSA+0x64 is 1) main+0x1865a64 raises
+  BSA+0x21, the counter the node ExecuteBSATransitionDesiredReasonBrainWaitingForActionSeqNotBusy raises. Its readers are
+  QueryBSAIsTransitionDesiredAnyReason (in ten graphs, the shared ActorCommon.SetActionByActionVerbContainer modules and
+  HorablinCreepMoveLandBattle among them), the Moblin's and the Lynel's movers and the Bokoblin's cancel queries. So **the
+  tug does change what enemies do**: their sequences are asked to end each time, and the scheduler chooses again. That it
+  really ended the Horriblin's each time is a **guess** (no record of the sequences).
+- **Verb 12 against 15 (Horriblin), read:** the body decides. LandBattle asks for verb 15 when the form is HangingUpsideDown,
+  HangingBattle asks for 12 when it is Standing. Going up is the fourth of LandBattle's 18 sequences, before every attack
+  (HorablinMoveToCeiling): taken when it stands, has no pick-up target (slot Sub) and HangingBattleProhibitReason is 0, and
+  forbidden for a while after one (60 and 30 frames in its data). That reason (main+0x2243d50) is geometry: the ceiling over it and
+  over slot 0's kept place, with its own place against that one while creeping. It reads the place, never who it is, so two
+  Links at one place give one answer. HorablinCeilingBattle has jump-offs of its own. A Horriblin that goes up and down all
+  through a fight is what these graphs describe.
+- **Could the same writes hold an enemy in another state?** By reading, no latch was found besides the notice's own (BRAIN_LATCHED
+  of the stuck-notice branch), whose cause is another. EnemyLost, EnemySearch and Investigate read slot 6, which a write of
+  slot 0 cleared each time: in a tug an enemy that loses sight has nothing to search. LoseSight never rises for a target
+  whose link is live and whose kind byte holds.
+
+**Does the jumping line up with the writes?** The six decisions to go up (the clip 1bd873cc begins):
+
+| When (s) | Junior | The last change of its slot 0 |
+|---|---|---|
+| 47581.18 | 5b0f | 0.6 s before |
+| 47581.26 | a1e9 | the same frame; the sequence before had just ended, which is when the adopter runs too |
+| 47622.93 | both | none for 35 s: the first second after game 2 took them over |
+| 47636.61 | 5b0f | 3.6 s before |
+| 47641.98 | a1e9 | the frame before, at the end of 2 s of storm |
+
+While game 2 ran them the Junior written 96 times went up twice and the one written 5 times went up twice. **So the jumping is
+not shown to come from the writes**; the last row is the one trip that would fit a sequence cut short.
+
+**The fix** (coop_enemy_copy.c; the hook list and the net version are unchanged):
+1. The adopter's hook reads the parked actor where it is, and checks its id. A refusal returns 2, what an update that
+   switched nothing returns (1 busy, 2 success, 3 failure), and takes the entry off the parked list as the adopter's own
+   last step does, so it does not go on asking the sequence to end.
+2. **Two players within 2 m of each other are one place** (two_side): whom slot 0 names is the choice, a blow of the other
+   turns nothing, the game's switch is taken and becomes the choice, and B.22 puts nothing back. In follow mode an enemy then
+   fights its owner's own Link, as in a game alone: no write of ours, and nothing parked against it.
+3. B.22's put-back shares the choice's limit: the two together write slot 0 at most every 30 frames. Slot 6 is cleared only
+   when the fill of slot 0 took.
+
+Apart, the struck turn, the 4 m margin, the 3 s rule and the gone player are as they were. 2 m is under the 4 m margin, so the
+nearness rule never parts two players who stand together. A player in a menu, a cutscene or dead counts by its stand-in, as
+before; one who is gone has no actor, two_side is false and the choice goes to who is left. With three and more players each
+test is between the two players concerned. A hand-over is unchanged: the fill at the take-over, then the rules above.
+
+**The check** (check.py targets_judged, tests/target_tug_judge_test.py): more than 3 of the owner's writes of one enemy in a
+second or 10 in ten, or more than 6 changes between players in the frame record in a second. All three plays fail it.
+
+**Not proved.** Nothing is compiled or run. With the players apart, whatever parks the Link may park it again after a refusal
+and ask the sequence to end each time, as it does today. The line "the game's switch to player ..." names the code, so one
+fight with the players 5 m apart says whether the parking itself must be refused. That needs a hook on main+0x1bb16a0 (the
+one place all of them park through) or on main+0x18642c8, and so a changed hook list.
+
+**The one look for the tester:** one Horriblin, F9 off and game 2's Link in another part of the map, one minute of fight without
+killing it. Count how often it goes up. The plays had one trip in 12 to 21 s.

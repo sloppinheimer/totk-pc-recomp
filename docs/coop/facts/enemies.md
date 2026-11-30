@@ -649,6 +649,20 @@ physics controller set; the target slot's kind byte must keep matching its affil
   not visible; earlier battle targets are recovered from registry key 4. It writes slot 0 only, reads no global player
   and weighs no damage. The old target's distance uses the slot's cached position. **read** (research
   enemy/verify/03, enemy/gaps/G2; enemy-system called it "not decoded")
+- The battle switch, more of it (2026-11-30, Ghidra; two-player-fight.md section 12). A parked candidate is an entry of the
+  enemy's memory [comps+0x330] with key 8 (put by main+0x1bb16a0, taken off by main+0x1859d98), laid out as a target slot's
+  head: serial +0, the actor link at +8 (reference +0x10, id +0x18). The adopter main+0x1866bf4 (module, args, entry, opts)
+  takes it whole: [args+0x10] the enemy, opts byte 0 and +4 the key to take off. While the action sequence is busy
+  (BSA+0x64 1) nothing is adopted and BSA+0x21 is raised instead (main+0x1865a64): "transition desired", read by
+  QueryBSAIsTransitionDesiredAnyReason and a few nodes that end their work on it. The module's state: +0x420 what parked it
+  (9, 10 the nearness rule; 5 dead, 6 BSA attribute 0x13, 7 the game-balance record asks for another; 1, 2 the last
+  attacker; 3 slot 0 empty), +0x421 the step that adopted (1 key 7, 2 key 8, 3 and 4 key 4). In the class
+  EnemyCommonCommonSwitchBattleTargetIfNeededModule (module vtable main+0x361e1f0) a handler (main+0x18642c8) also parks the
+  first player in sight, with no nearness and no facing, once per entry of the module, when slot 0's target has no
+  game-balance record ([comps+0x268]+0xd8, its byte +0x12). Node results: 1 busy, 2 success, 3 failure. **read**
+- A Horriblin's verb 12 (LandBattle) or 15 (Hanging battle) follows its form: 15 asked when HangingUpsideDown, 12 when
+  Standing. HorablinMoveToCeiling is the fourth of LandBattle's 18 sequences, taken when it stands, slot Sub is empty and
+  HangingBattleProhibitReason (main+0x2243d50, geometry of its own place and slot 0's kept place) is 0. **read**
 - With two player emitters, a nearer second sight entry is never tested, and equal distance or the 20-degree cone can
   make slot 0 swap back and forth between frames. **read** (inferred from the rule; research enemy/gaps/G2 7)
 - LoseSightOfTarget (core main+0x185c65c): no timer, distance or ray; it reads the slot's time since seen, which rises

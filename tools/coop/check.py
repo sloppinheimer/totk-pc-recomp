@@ -2068,6 +2068,97 @@ def boards_judged(args, fail):
 
 
 
+TGT_WRITE = re.compile(r"coop: en: brain: (\S+) ([0-9a-f]+) (its target put back|the owner's choice): .*target slot 0 filled with ")
+TGT_ANY_S = 3        # writes of one enemy's battle target by the owner's game in any one second: more is a tug
+TGT_ANY_10S = 10     # and in any ten seconds
+TGT_FLIPS_S = 6      # changes of the player an enemy's slot 0 names, in one game's frame record, in any one second
+
+
+def most_within(ts, span):
+    """the most of the sorted times ts within any stretch of span seconds, and when that stretch began"""
+    best, at, j = 0, None, 0
+    for k, t in enumerate(ts):
+        while t - ts[j] >= span:
+            j += 1
+        if k - j + 1 > best:
+            best, at = k - j + 1, ts[j]
+    return best, at
+
+
+def target_writes_of(d):
+    """the owner's own writes of an enemy's battle target (slot 0) in one game's log: (name, actor) -> [PC seconds], each
+    stamped with the latest stamped line before it (an "en: pos:" line, of any enemy, or the clock's once a second)"""
+    out, last = defaultdict(list), None
+    p = logf(d, 'totk.log')
+    if not os.path.exists(p):
+        return out
+    with open(p, encoding='utf-8', errors='replace') as f:
+        for l in f:
+            if 'coop: en: pos: ' in l:
+                m = POS_STAMP.search(l)
+                if m:
+                    last = max(last or 0.0, int(m.group(1)) / 1e9)
+            elif 'coop: clock: ' in l:
+                m = re.search(r'coop: clock: \S+ t ([\d.]+) ', l)
+                if m:
+                    last = max(last or 0.0, float(m.group(1)))
+            elif 'coop: en: brain: ' in l and last is not None:
+                m = TGT_WRITE.search(l)
+                if m:
+                    out[(m.group(1), m.group(2))].append(last)
+    return out
+
+
+def target_flips_of(frames):
+    """how often the player an enemy's slot 0 names changed to another player, frame to frame, in one game's record (the
+    "tg" block: [slot 0, slot 6], a player's net id, -1 no one, -2 some other actor): enemy -> [PC seconds]; and whether
+    any frame has the block. A frame that names no one for it, or a gap over 0.25 s, starts afresh."""
+    out, was, any_tg = defaultdict(list), {}, False
+    for r in frames:
+        tg = r.get('tg') or {}
+        any_tg = any_tg or bool(tg)
+        for e, v in tg.items():
+            o = was.get(e)
+            if v[0] >= 0 and o and o[0] >= 0 and v[0] != o[0] and r['t'] - o[1] < 0.25:
+                out[e].append(r['t'])
+            was[e] = (v[0], r['t'])
+    return out, any_tg
+
+
+def targets_judged(args, frames, names, fail):
+    """An enemy's battle target is not pulled to and fro between two players. Two sides: what the game that runs it
+    writes (its log: the owner's choice and the put-backs, over TGT_ANY_S in a second or TGT_ANY_10S in ten), and what
+    slot 0 shows (the frame record: over TGT_FLIPS_S changes between players in a second, in either game). Known bad: the
+    hand plays of 2026-11-29 (build/play-20261129-horriblin: a Horriblin's target written 20 times and changed 40 times in
+    a second, while the game's battle switch took it back each time; docs/coop/two-player-fight.md section 12). Returns
+    the count of enemies that fail."""
+    print(f"Battle targets (the owner's writes of slot 0: at most {TGT_ANY_S} in a second and {TGT_ANY_10S} in ten; "
+          f"slot 0's changes between players: at most {TGT_FLIPS_S} in a second):")
+    bad = total = enemies = 0
+    for g, d in enumerate(args[:2]):
+        for (nm, a), ts in sorted(target_writes_of(d).items()):
+            total, enemies = total + len(ts), enemies + 1
+            ts = sorted(ts)
+            (n1, t1), (n10, t10) = most_within(ts, 1.0), most_within(ts, 10.0)
+            if n1 > TGT_ANY_S or n10 > TGT_ANY_10S:
+                bad += 1
+                w = (f'{n1} times in the second from {t1:.2f} s' if n1 > TGT_ANY_S else f'{n10} times in the ten seconds from {t10:.2f} s')
+                print(f'  tug  game {"AB"[g]}: {nm} {a}: its target written {len(ts)} times, {w}')
+                fail.append(f'target tug in game {"AB"[g]}: {nm} {a} written {w}')
+        flips, any_tg = target_flips_of(frames[g])
+        if not any_tg:
+            print(f'  game {"AB"[g]}: no target in its frame record: the changes are not judged')
+        for e, ts in sorted(flips.items()):
+            n1, t1 = most_within(ts, 1.0)
+            if n1 > TGT_FLIPS_S:
+                bad += 1
+                print(f'  tug  game {"AB"[g]}: {names.get(e, e)} {e}: slot 0 changed player {n1} times in the second from {t1:.2f} s ({len(ts)} in all)')
+                fail.append(f'target tug in game {"AB"[g]}: {names.get(e, e)} {e} slot 0 changed player {n1} times in a second')
+    print(f"  {total} writes of {enemies} enemies' targets by the owner's game, {bad} over a limit")
+    return bad
+
+
+
 FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
 FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
 FLOCK_MIN = 60       # paired frames needed to judge
@@ -6491,6 +6582,7 @@ def main():
     blasts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
+    targets_judged(args, (FA, FB), names, fail)   # (an enemy's battle target not pulled to and fro between two players)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)

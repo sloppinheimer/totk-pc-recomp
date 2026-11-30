@@ -771,6 +771,11 @@ static void out_flush(void) {
             uint32_t vp[2] = {atomic_load(&en_view_place_asked), atomic_load(&en_view_place_yes)};
             if (memcmp(vp, last_vp, sizeof vp)) rt_log("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run here, %u answered yes by another player's camera, in all", vp[0], vp[1]);
             memcpy(last_vp, vp, sizeof vp);
+            extern _Atomic uint32_t en_two_taken;
+            static uint32_t last_tk;
+            uint32_t tk = atomic_load(&en_two_taken);
+            if (tk != last_tk) rt_log("coop: en: two: together: %u of the game's switches taken as the choice (the two players within 2 m of each other), in all", tk);
+            last_tk = tk;
             static uint32_t last[7];
             uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
             if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
