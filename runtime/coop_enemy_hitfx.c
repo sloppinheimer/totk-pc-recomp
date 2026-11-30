@@ -98,14 +98,29 @@ static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a 
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
 // Which enemy this game's Link struck, and when, by the struck actor's received-hit list (coop_contact.c
-// coop_hit_update, before the stand-in's contacts are taken out): an entry whose attacker ([entry+0x80]+0x40, as
-// coop_check.c coop_check_hits reads it) is this Link. A shot's or a shockwave's reaction request names a source that
+// coop_hit_update, before the stand-in's contacts are taken out): an entry whose attacker (en_contact_attacker) is this
+// Link. A shot's or a shockwave's reaction request names a source that
 // is neither this Link's user nor its gear's: the game fills it from the victim's Life record or the entry's link
 // through main+0x1b91768 [read], and in build/survey-hitfx6 to hx-look no user of the striking object or of the
 // entry's two links matched it (the links are actor links resolved by main+0x1afbe4 from their holder at +8, the
 // striking object +0x68 and the attacker +0x80: the earlier read at +0x70 and +0x88 was wrong). So the hook takes a
 // Hit on an enemy this Link struck in the last 0.1 s, from a source that is no stand-in's nor its gear's, as this
 // Link's own blow (A's Earthwake hit at 2321.12 in build/survey-hx-look had no spark in B).
+//
+// The attacker as the game takes it (main+0x1cd263c) [read]: the link at +0x78 only while the byte +0x94 has bit 0; with
+// the bit clear, the link at +0x60, the striking object itself. A link is its reference at +8 and the id at +0x10, the
+// reference's actor (+0x40) being the one meant only while the reference's id (+0x48) is that id. Read without the bit and
+// the id, a contact that names no attacker named whoever had a left-over reference's memory ("attacker
+// TwnObj_HyruleCastleMerge_A_01_Far", 4777 m off, the tester's plays of 2026-11-29 and 30).
+static uint64_t contact_link(uint64_t l) {
+    uint64_t ref = coop_rd_ptr(l + 8);
+    uint32_t id = ~0u, rid = 0;
+    return ref && coop_rd(l + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
+}
+uint64_t en_contact_attacker(uint64_t entry) {
+    uint8_t b = 0;
+    return contact_link(coop_rd(entry + 0x94, &b, 1) && (b & 1) ? entry + 0x78 : entry + 0x60);
+}
 #define STRK_N 16
 static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
@@ -119,8 +134,7 @@ void en_hitfx_strikers(uint64_t dc) {
     if (cnt > cap) cnt = cap;
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
     for (int k = 0; k < cnt; k++) {
-        uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
-        if (by != me) continue;
+        if (en_contact_attacker(base + (uint64_t)k * 0x1c0) != me) continue;
         uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
         atomic_store(&strk[i].victim, v), atomic_store(&strk[i].ns, en_now());
         pend_match(v);

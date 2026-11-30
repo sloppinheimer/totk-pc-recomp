@@ -3408,7 +3408,10 @@ static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) +
 // and the XLink property. The number is stated, not the array's place: the table is each game's own. An arm's copy paints
 // itself from its own blackboard too, which the replayed prepare fills. A game that takes one over keeps what its old
 // owner stated (tex_keep): its own graph starts there, reads the ground under it then, and paints it anew, which the old
-// owner's graph never did again; the kept one is painted back whenever the model shows another. TOTK_COOP_EN_TEX=0: off.
+// owner's graph never did again; the kept one is painted back whenever the model shows another, and onto a model
+// its own graph never painted: a take-over's resumed Sequential skipped the paint (coop_enemy_seq.c, "Not a paint"), and
+// a Pebblit taken over in its sleep stood gray for four minutes (build/play-20261130-pebblit2; live, 4 where its old
+// owner's was 59). One whose old owner's word was never heard is painted by its own graph alone, as in single play.
 // What a model shows is read from the model, not from a call made: the parameter's value, as the unit's getter (vt+0x120,
 // main+0x151d08) reads it.
 #define TEX_P0 "p_texture_array_index0"
@@ -3416,11 +3419,6 @@ static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) +
 #define FN_TEX_ALL 0x1ee44a4
 #define FN_XL_S32 0xf8defc
 #define VT_MIMIC_GOLEM 0x3781790
-static int tex_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEX"); on = !(e && *e == '0'); }
-    return on;
-}
 // 1 a Talus's body, 2 one of its arms, 3 a Pebblit; 0 none of them
 static int tex_kind(const char *n) {
     if (strncmp(n, "Enemy_Golem", 11) || strstr(n, "WeakPoint")) return 0;
@@ -3519,7 +3517,7 @@ static int tex_node(uint64_t actor, int32_t *num, int32_t *kind) {
 static uint16_t tex_word(int32_t num, int32_t kind) { return num < 0 || num > 254 || kind < 0 || kind > 253 ? 0 : (uint16_t)(num | (1 + kind) << 8); }
 // (the game that runs it, phase 0) what it was painted with
 static uint16_t tex_of(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
-    int k = tex_on() ? tex_kind(name) : 0;
+    int k = tex_kind(name);
     int32_t st = 0;
     if (!k || !coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !tex_look(c, actor, m, k)) return 0;   // (an arm asleep in its reserve states nothing)
     if (m->tex_keep) return m->tex_keep;
@@ -3581,7 +3579,6 @@ static void tex_paint(Cpu *c, uint64_t actor, EnCell *m, const char *name, uint1
 // Every frame until a copy was given what its owner states, then each 8th; each frame for one taken over, whose own graph
 // paints it anew at a moment this does not know.
 static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
-    if (!tex_on()) return;
     char nm[48];
     int k = tex_kind(coop_actor_name(actor, nm, sizeof nm));
     uint16_t w = k ? copy ? m->show_tex : m->tex_keep : 0;

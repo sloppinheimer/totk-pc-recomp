@@ -312,7 +312,7 @@ Before each calc, `en_copy_precalc`:
 - **Ragdoll.** A copy starts no ragdoll of its own (`en_copy_hook`, main+0x1bddcb0 refused). While the owner's enemy
   is in any ragdoll state, `coop_enemy_pose.c` sends its skeleton every other frame (POSE) and the copy's skeleton is
   overwritten with the two newest, blended, after its model phase.
-- **The ground's texture on a Talus** (`coop_enemy_copy.c`, "The ground's texture on a Talus"; TOTK_COOP_EN_TEX). One node of
+- **The ground's texture on a Talus** (`coop_enemy_copy.c`, "The ground's texture on a Talus"). One node of
   a Talus's or a Pebblit's AI paints it once with the texture of the ground it lies on, and a thrown arm's graph paints the arm; a
   copy runs neither and showed its model's own gray. The game that runs it states the texture's number and kind (EnState
   `tex`, the pad word after `brn`: no length changed), and the copy's game paints by the same calls (main+0x1ee4518,
@@ -698,7 +698,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
 | `TOTK_COOP_EN_POSE_RUNON` | on (`0` off) | a streamed copy's pose past its owner's newest runs on from the two newest, as the root runs on, for 50 ms at most; off, the newest is held (`coop_enemy_pose.c`, POSE_RUNON_NS; PLAN.md "The tester's Talus play") |
-| `TOTK_COOP_EN_TEX` | on (`0` off) | the ground's texture on a Talus, its arms and a Pebblit, as its owner's (`coop_enemy_copy.c`, "The ground's texture on a Talus") |
 | `TOTK_COOP_EN_POSE_ALL` | off (`1` on) | every family's pose streamed as the Molduga's, for the owned enemies within 40 m of another player's stand-in, the nearest `TOTK_COOP_EN_POSE_ALL_N` (6) (`coop_enemy_pose.c pose_all_pick`; PLAN.md "The owner's pose for every family") |
 | `TOTK_COOP_EN_POSE_MODELROOT` | off (`1` on) | a streamed copy's model matrix (model+0x1f8) its own actor's times its owner's model matrix against its owner's actor, carried in the pose's root, instead of its actor's alone: a Lynel's body turns off its actor (PLAN.md, "The Lynel's gap, found by measurement") |
 | `TOTK_COOP_EN_POSE_SCALE` | the Gloom Hands' alone (`1` every streamed enemy, `0` none) | the bones whose scale is off 1 streamed too; worse in its one run of every family (PLAN.md); a Gloom hand animates its bones' scale up to 0.67 off 1 |

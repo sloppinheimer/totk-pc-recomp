@@ -685,7 +685,8 @@ void coop_check_hits(uint64_t dc) {
     int vlink = link_ident(v, vid, sizeof vid);
     if (!vlink && !any_ident(v, vid, sizeof vid)) return;
     for (int k = 0; k < cnt; k++) {
-        uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+        uint64_t en_contact_attacker(uint64_t entry);   // coop_enemy_hitfx.c
+        uint64_t en = base + (uint64_t)k * 0x1c0, by = en_contact_attacker(en);
         uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
         char wid[24];
         int w_body = w && any_ident(w, wid, sizeof wid);   // (a Link, or an enemy of the record: a body, not a thing)

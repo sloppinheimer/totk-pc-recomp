@@ -43,6 +43,10 @@
 //     node of a stated file whose index was not stated, or a stated slot the node has no child for, is skipped.
 //     Counted per family and graph file: resumed, the same already, skipped as stale, skipped for a file or index
 //     mismatch.
+//   - Not a paint: the utility graphs of a Pebblit and a Talus paint the model with the ground's texture in a Sequential's
+//     first child, once, and that is this game's own model, which its old owner's step says nothing of. Resumed at its
+//     last child, the new owner never painted it (GolemLittle.utility node 1, child 0 -> 2, build/play-20261130-pebblit;
+//     its node 3 had never run in the snapshot of build/play-20261130-pebblit3). Those two graphs start at their start.
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -316,9 +320,17 @@ static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int
 }
 static int child_result(uint64_t node, int slot);   // (below)
 static int child_count(uint64_t node);              // (below)
+static uint32_t name_hash(const char *s) {   // (file_of's, of a name)
+    uint32_t h = 2166136261u;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
+}
+static int paint_graph(uint32_t file) {   // ("Not a paint", above)
+    return file == name_hash("GolemLittle.utility.root") || file == name_hash("Golem.utility.nocalcskip.root");
+}
 // (an owned node's update in its take-over's window: 1 when it was moved)
 static int take_step(Cpu *c, int cell, uint64_t actor, uint64_t node, uint32_t file, uint16_t idx, uint8_t slot) {
-    if (!take_on()) return 0;
+    if (!take_on() || paint_graph(file)) return 0;
     {   // (each node once per take-over: its place in done[] taken under the lock, so two threads cannot both take it)
         int mine = 0;
         plat_mutex_lock(&own_lk);
