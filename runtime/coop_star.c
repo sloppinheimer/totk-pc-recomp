@@ -348,7 +348,8 @@ static void star_tick(Cpu *c) {
     static Star *making;
     static uint64_t make_ns, making_w;
     static uint32_t making_n, tick;
-    if (!coop_star_on() || !coop_net_on() || coop_net_id() < 1) return;
+    int id = coop_net_id();   // (once: the net thread can end the session meanwhile, and a record is never told as player 0's)
+    if (!coop_star_on() || !coop_net_on() || id < 1) return;
     uint64_t me_a = coop_player_actor(), now = plat_now_ns();
     float me[3];
     if (!me_a || coop_sess_loading() || !coop_rd(me_a + COOP_ACTOR_POS, me, 12) || !isfinite(me[0])) return;
@@ -360,7 +361,7 @@ static void star_tick(Cpu *c) {
             else if (a) {
                 own_put(making, a), making->num = 0;
                 atomic_fetch_add(&n_made, 1);
-                tell(making, S_LIES, coop_net_id(), "made here: this Link came to it and nobody had it");
+                tell(making, S_LIES, id, "made here: this Link came to it and nobody had it");
             }
             making = NULL;
         } else if (st == 4 || now - make_ns > MAKE_WAIT_NS) {
@@ -373,16 +374,17 @@ static void star_tick(Cpu *c) {
     {
         static uint32_t in_sess;
         static int was_id;
-        if (in_sess != coop_net_session()) {
+        uint32_t sess = coop_net_session();
+        if (in_sess != sess) {
             int gone = 0;
             for (int i = 0; i < STAR_N && in_sess; i++) {
                 if (!star[i].m.state) continue;
-                if (star[i].m.holder == was_id && star[i].m.state != S_GONE && star[i].m.w) star[i].m.holder = (uint8_t)coop_net_id(), star[i].m.rev++, en_send_all(ENM_STARFRAG, &star[i].m, sizeof star[i].m);
+                if (star[i].m.holder == was_id && star[i].m.state != S_GONE && star[i].m.w) star[i].m.holder = (uint8_t)id, star[i].m.rev++, en_send_all(ENM_STARFRAG, &star[i].m, sizeof star[i].m);
                 else memset(&star[i], 0, sizeof star[i]), atomic_store(&own_at[i].a, 0), gone++;
             }
             if (gone) rt_log("coop: star: another session: %d records of the one before are forgotten", gone);
             memset(from_n, 0, sizeof from_n);
-            in_sess = coop_net_session(), was_id = coop_net_id();
+            in_sess = sess, was_id = id;
         }
     }
     take_in(c);
@@ -392,19 +394,19 @@ static void star_tick(Cpu *c) {
     for (int i = 0; i < STAR_N; i++) {
         Star *s = &star[i];
         if (!s->m.state || s->m.state == S_GONE) continue;
-        int mine = s->m.holder == coop_net_id();
+        int mine = s->m.holder == id;
         if (s->m.state != S_DUE && !mine && !here(s->m.holder)) {
             if (!s->left_ns) s->left_ns = now;
-            else if (now - s->left_ns > LEFT_NS) tell(s, S_DUE, coop_net_id(), "its holder has left, and nobody took it over");
+            else if (now - s->left_ns > LEFT_NS) tell(s, S_DUE, id, "its holder has left, and nobody took it over");
             continue;
         }
         s->left_ns = 0;
         if (s->m.state == S_WAITS && !mine) show_tower(c, s);
         if (s->m.state == S_LIES && mine && s->actor) fragment(c, s);
-        if (s->m.state == S_LIES && mine && !s->actor) tell(s, S_DUE, coop_net_id(), "this game has none of it");
+        if (s->m.state == S_LIES && mine && !s->actor) tell(s, S_DUE, id, "this game has none of it");
         if (s->m.state != S_DUE || making || s->makes >= MAKES_MAX) continue;
         int near = d2_of(me, s->m.pos) <= NEAR_M * NEAR_M, lower = 0;
-        for (int k = 0; k < o.n && !lower; k++) lower = o.id[k] < coop_net_id() && d2_of(o.pos[k], s->m.pos) <= NEAR_M * NEAR_M;
+        for (int k = 0; k < o.n && !lower; k++) lower = o.id[k] < id && d2_of(o.pos[k], s->m.pos) <= NEAR_M * NEAR_M;
         s->near_ns = near && !lower ? (s->near_ns ? s->near_ns : now) : 0;
         if (!s->near_ns || now - s->near_ns < SETTLE_NS || now - s->due_ns < SETTLE_NS) continue;
         static const float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};

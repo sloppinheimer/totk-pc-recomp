@@ -18,14 +18,21 @@ clang = Path('C:/msys64/ucrt64/bin/clang.exe')
 TESTS = {
     'coop_star_test': ('coop_star.c', []),
     'coop_korok_test': ('coop_korok.c', []),
-    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', 'gone_children']),
+    'coop_switch_test': ('coop_switch.c', []),
+    'coop_notices_test': ('coop_notices.c', ['shrine_own', 'travel_send', 'coop_notices_tick']),
+    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', '=GONE_KIDS', '=gone_kid', '=gone_kid_at', 'gone_kid_back', 'gone_kids_answer', 'gone_kids_tick', 'gone_children']),
 }
 
 
 def functions(src, names):
-    """The named functions' text, each from its line at the margin to the brace that ends it there."""
+    """The named functions' text, each from its line at the margin to the brace that ends it there. "=name": the line at the
+    margin that declares (or #defines) it."""
     out, missing = [], []
     for n in names:
+        if n.startswith('='):
+            m = re.search(r'^(?:#define ' + n[1:] + r'\b|static .*\b' + n[1:] + r'(?:\[|;| =)).*$', src, re.M)
+            out += [m.group()] if m else []
+            continue
         m = re.search(r'^(?:static )?[\w][\w \*]*?\b' + n + r'\([^;{]*\) \{', src, re.M)
         if not m:
             missing.append(n)

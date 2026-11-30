@@ -4776,6 +4776,31 @@ static void gone_watch(uint64_t a, uint32_t no, uint64_t place, uint64_t hash, c
 // +0x30, the links at [+0x38], 0x28 each), and a death that is a kill marks its placement dead and, where that has a saved
 // flag, writes this player's save (main+0x1b4f390). Not on another game's word: its death controller's bit 1 (+0x2c, main+0x1b4f348:
 // the kill is recorded already) is set first. The actor itself dies no death here, so nothing of its own is recorded.
+// The bit is the child's for that delete alone: one refused takes it back at once, and a child that lives two seconds after one
+// that was taken (the other code paths let it go: it outlives what it hung on) gets it back, its own later death recorded.
+#define GONE_KIDS 64
+static struct { uint64_t ch, dc; uint32_t no; int tick; } gone_kid[GONE_KIDS];   // (tick -1: its delete's answer is not known)
+static int gone_kid_at;
+static void gone_kid_back(int i) {
+    uint64_t ch = gone_kid[i].ch;
+    int32_t st = 0;
+    uint16_t w = 0;
+    if (act_no(ch) == gone_kid[i].no && coop_rd(ch + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8) == gone_kid[i].dc &&
+        coop_rd(gone_kid[i].dc + 0x2c, &w, 2) && (w & 2)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: gone: a child %llx lives on (its delete %s): its kill is recorded again", (unsigned long long)ch, gone_kid[i].tick < 0 ? "was refused" : "was taken 2 s ago");
+        w &= (uint16_t)~2u, mem_guest_write(gone_kid[i].dc + 0x2c, &w, 2);
+    }
+    gone_kid[i].ch = 0;
+}
+static void gone_kids_answer(int took, int now) {
+    for (int i = 0; i < GONE_KIDS; i++) {
+        if (!gone_kid[i].ch || gone_kid[i].tick >= 0) continue;
+        if (took) gone_kid[i].tick = now;
+        else gone_kid_back(i);
+    }
+}
+static void gone_kids_tick(int now) { for (int i = 0; i < GONE_KIDS; i++) if (gone_kid[i].ch && gone_kid[i].tick >= 0 && now - gone_kid[i].tick >= 120) gone_kid_back(i); }
 static void gone_children(uint64_t a, const char *nm) {
     uint64_t comp = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x118), list = comp ? coop_rd_ptr(comp + 0x38) : 0;
     int32_t n = 0;
@@ -4787,7 +4812,12 @@ static void gone_children(uint64_t a, const char *nm) {
         if (!ch || !coop_rd(list + 0x28ull * (uint64_t)i + 0x10, &id, 4) || !coop_rd(hold + 0x48, &hid, 4) || id != hid) continue;
         uint64_t dc = coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
         if (!dc || !coop_rd(dc + 0x2c, &w, 2)) continue;
-        if (!(w & 2)) w |= 2, mem_guest_write(dc + 0x2c, &w, 2);
+        if (!(w & 2)) {
+            int k = gone_kid_at++ % GONE_KIDS;
+            if (gone_kid[k].ch) gone_kid_back(k);
+            gone_kid[k].ch = ch, gone_kid[k].dc = dc, gone_kid[k].no = act_no(ch), gone_kid[k].tick = -1;
+            w |= 2, mem_guest_write(dc + 0x2c, &w, 2);
+        }
         if (rec) coop_rd(rec + 0x14, &pf, 4);
         static int said;
         char cn[48];
@@ -4813,12 +4843,14 @@ static int gone_marks_dead(Cpu *c, uint64_t a, int kind) {
 static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
     setoff_put(a);
     gone_children(a, nm);
-    int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy") || !strcmp(why, "carry");
+    int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy");
     int dead = tree_whole(nm) || !strncmp(why, "fused", 5) || gone_marks_dead(c, a, took ? 7 : 16);   // (what is fused, the attachment marks itself, whatever its class: main+0x473ac0)
     if (dead) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
     static int said_dead;
     if (said_dead++ < 40) rt_log("coop: gone: %s (%s): its placement %s", nm, why, dead ? "marked dead, as its own death marks it" : "not marked dead: its death does not either");
-    return (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
+    int r = (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
+    gone_kids_answer(r, prop_tick);
+    return r;
 }
 // (game thread) a goes here; `why` names it in the record. The request's answer (0: refused, or going already).
 static int gone_delete(Cpu *c, uint64_t a, const char *why) {
@@ -4835,6 +4867,7 @@ static int gone_delete(Cpu *c, uint64_t a, const char *why) {
 int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { return gone_delete(c, a, why); }   // (coop_enemy_carry.c)
 static void gone_tick(Cpu *c) {   // (once a tick, game thread)
     static const char *const what[4] = {"gone", "stands", "again", "unloaded"};
+    gone_kids_tick(prop_tick);
     for (int i = 0; i < GONEW_N; i++) {
         if (!gonew[i].used) continue;
         int dt = prop_tick - gonew[i].tick;

@@ -2,7 +2,8 @@
 // checks that
 //  1. a player whose world is known cannot state a gone player's (left_msg), and one who comes may state their own;
 //  2. a delete on another game's word keeps a child's death from being recorded (gone_children): bit 1 of its controller's
-//     +0x2c, and nothing else of it changed.
+//     +0x2c, and nothing else of it changed. A delete that was refused takes it back, and a child that lives on two seconds
+//     after one that was taken has it taken back too; one that died, or another actor at its address, is left.
 // (That an OBJS packet of a kind not known is no listing is checked by coop_units_check.py in the text: objs_receive takes
 // the whole file.)
 #include <math.h>
@@ -37,6 +38,8 @@ int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uintptr_t)a, p, n); }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
+#define COOP_ACTOR_STATE 0x24
+static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 #include SRC
 
 static int bad;
@@ -79,6 +82,26 @@ int main(void) {
     gone_children(P(actor), "BeeHome");
     memcpy(&w2, dc + 0x2c, 2);
     want(w2 == 0x10, "what is no child of it any more is left");
+#ifndef NO_gone_kids_answer
+    static int32_t st = 4;
+    static uint32_t no = 77;
+#define AGAIN(s_, n_) (st = (s_), no = (n_), w = 0x10, memcpy(dc + 0x2c, &w, 2), memcpy(hold + 0x48, &id, 4), memcpy(ch + 0x24, &st, 4), memcpy(ch + 0x10, &no, 4), gone_children(P(actor), "BeeHome"))
+#define BIT() (memcpy(&w2, dc + 0x2c, 2), w2)
+    AGAIN(4, 77), gone_kids_answer(0, 100);
+    want(BIT() == 0x10, "a refused delete: its kill is recorded as before");
+    AGAIN(4, 77), gone_kids_answer(1, 100), gone_kids_tick(160);
+    want(BIT() == 0x12, "a delete that was taken: not recorded a second on");
+    gone_kids_tick(220);
+    want(BIT() == 0x10, "it lives two seconds after: recorded again");
+    AGAIN(4, 77), gone_kids_answer(1, 100), st = 11, memcpy(ch + 0x24, &st, 4), gone_kids_tick(220);
+    want(BIT() == 0x12, "it died with it: left");
+    AGAIN(4, 77), gone_kids_answer(1, 100), no = 78, memcpy(ch + 0x10, &no, 4), gone_kids_tick(220);
+    want(BIT() == 0x12, "another actor at its address: left");
+    w = 0x12, st = 4, memcpy(dc + 0x2c, &w, 2), memcpy(ch + 0x24, &st, 4), gone_children(P(actor), "BeeHome"), gone_kids_answer(0, 300);
+    want(BIT() == 0x12, "one whose kill was recorded already keeps it");
+#else
+    want(0, "the bit is taken back (no such function)");
+#endif
 #else
     want(0, "a child's death is not recorded (no such function)");
 #endif

@@ -653,7 +653,8 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         if (!in_follow_cannon) {   // (the Shooter of what a stand-in has fused: coop_players.c, as the deaths above)
             int coop_fuse_held_att(uint64_t a);
             uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
-            if (!a || !coop_fuse_held_att(a)) return 0;
+            int coop_fuse_may_shoot(uint64_t a);   // coop_ent_fuse.c: the beam, held otherwise
+            if (!a || !coop_fuse_held_att(a) || coop_fuse_may_shoot(a)) return 0;
             static _Atomic int said;
             char nm[48];
             if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: fuse: a stand-in's fused %s would shoot here: nothing to shoot", coop_actor_name(a, nm, sizeof nm));

@@ -176,6 +176,13 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
     if (!here || !coop_net_remote(from, &st, &age) || st.map != here) { atomic_fetch_add(&n_notmap, p->n); return 1; }   // (a shrine or stage, and the sender in it as this game sees it)
     plat_mutex_lock(&lk);
     for (int k = 0; k < p->n; k++) {
+        int w = 0;
+        while (w < in_n && in[w].hash != p->e[k].hash) w++;
+        if (w < in_n) {   // (one of this switch waits: the newer word takes its place, its wait new when it says another thing)
+            if (in[w].v != (p->e[k].v != 0)) in[w].v = p->e[k].v != 0, in[w].ns = plat_now_ns();
+            in[w].from = from;
+            continue;
+        }
         if (in_n >= 16) { atomic_fetch_add(&n_dropped, 1); continue; }
         in[in_n].hash = p->e[k].hash, in[in_n].v = p->e[k].v != 0, in[in_n].from = from, in[in_n++].ns = plat_now_ns();
     }
@@ -205,13 +212,13 @@ void coop_switch_phase0(Cpu *c) {
         else atomic_store(&sw[i].bb, 0);   // (a module's blackboard: the root's comes with a later node)
     }
     plat_mutex_lock(&lk);
-    int done = 0;
-    for (; done < in_n; done++) {
+    int kept = 0;   // (those whose switch is not here wait at the front, in their order; they hold up no other)
+    for (int done = 0; done < in_n; done++) {
         int i = -1;
         for (int k = 0; k < n && i < 0; k++) if (in[done].hash && sw[k].hash == in[done].hash && atomic_load(&sw[k].actor)) i = k;
         uint64_t bb = i >= 0 ? atomic_load(&sw[i].bb) : 0;
         if (i < 0 || !bb || (bb & 1) || sw[i].ix < 0) {   // (not here, or its blackboard not known yet: kept 10 s)
-            if (now - in[done].ns < 10000000000ull) break;
+            if (now - in[done].ns < 10000000000ull) { in[kept++] = in[done]; continue; }
             atomic_fetch_add(&n_nobb, 1);
             continue;
         }
@@ -225,7 +232,7 @@ void coop_switch_phase0(Cpu *c) {
         rt_log("coop: switch: player %d's %016llx turned %s: this game's %s set so (%u taken)", in[done].from, (unsigned long long)in[done].hash,
                in[done].v ? "on" : "off", coop_actor_name(atomic_load(&sw[i].actor), an, sizeof an), t);
     }
-    memmove(in, in + done, (size_t)(in_n - done) * sizeof *in), in_n -= done;
+    in_n = kept;
     SwPacket p = {.kind = SW_KIND};
     uint16_t coop_map_here(void);
     p.map = coop_map_here();
