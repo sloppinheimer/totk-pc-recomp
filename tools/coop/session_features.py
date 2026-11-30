@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 # (name, setting, [(format, [field spec per conversion])]); a spec is '-' or 'role:key' or 'role:key:sum|max'
 FEATURES = [
-    ('A real two-player fight', 'TOTK_COOP_EN_TWO_FIGHT', [
+    ('A real two-player fight', '', [
         ("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held "
          "back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here "
          "with a player parked), in all",
@@ -35,19 +35,19 @@ FEATURES = [
           'info:adoptercalls', 'info:adoptercallsparked']),
         ("coop: en: two: together: %u of the game's switches taken as the choice (the two players within 2 m of each "
          "other), in all", ['info:takentogether'])]),
-    ('The struck turn (two-player fight)', 'TOTK_COOP_EN_TWO_STRUCK', [
+    ('The struck turn (two-player fight)', '', [
         ('coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game\'s Link that '
          'struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all',
          ['act:turned', 'act:turnedback', 'ref:offersheld'])]),   # (an offer held by the rule, as the fight's own line reads it)
-    ("The resident player's place asked by an enemy fighting the other player", 'TOTK_COOP_EN_TWO_PLAYERPOS', [
+    ("The resident player's place asked by an enemy fighting the other player", '', [
         ("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the "
          "other player's (the enemy's choice), in all",
          ['info:asked', 'act:answeredother'])]),
-    ("The camera asked by an enemy fighting the other player", 'TOTK_COOP_EN_TWO_CAMERA', [
+    ("The camera asked by an enemy fighting the other player", '', [
         ("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera "
          "(the enemy's choice), in all",
          ['info:asked', 'act:answeredother'])]),
-    ("A place in any player's view (the Octorok's spring-out)", 'TOTK_COOP_EN_ANY_VIEW', [
+    ("A place in any player's view (the Octorok's spring-out)", '', [
         ("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run "
          "here, %u answered yes by another player's camera, in all",
          ['info:asked', 'act:answeredyes'])]),
@@ -93,7 +93,7 @@ FEATURES = [
     ('Tree cuts', '', [
         ('coop: tree cut: %u cuts told (%u pieces), %u applied here (%u found by place, not key), %u not found; %u pieces '
          'made here, %u not made', ['act:told', '-', 'act:applied', '-', 'fail:notfound', '-', 'fail:notmade'])]),
-    ("Animals' terror of a stand-in", 'TOTK_COOP_AN_STANDIN_TERROR', [
+    ("Animals' terror of a stand-in", '', [
         ("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter); animals "
          "run here targeting another player's stand-in now %d, this game's Link %d",
          ['act:given:sum', 'fail:noemit:sum', 'act:targeting:max', '-'])]),
@@ -113,7 +113,7 @@ FEATURES = [
          ['-', '-', '-', '-', '-', 'act:stated']),
         ("coop: en: recall: player %d rewinds %08x/%d of enemy %016llx: this game's %llx follows it (phase %u; %u "
          "followed, %u with none here)", ['-', '-', '-', '-', '-', '-', 'act:followed', 'fail:nonehere'])]),
-    ('Slow motion', 'TOTK_COOP_EN_SLOW_ASK, TOTK_COOP_EN_SLOW_STATE', [
+    ('Slow motion', '', [
         ("coop: en: slow: asks sent %u; frames an owned enemy ran at another game's asked slow %u; asks refused: lookups "
          "from farther than 50 m %u, frames of an ask held past 15 s %u, rates outside 0.02..1 %u; calcs not scaled: its "
          "own step path (actor+0x5ac bit 0) %u, a step record not on the call's stack %u",
@@ -149,13 +149,13 @@ FEATURES = [
     ("Quest props left to their story's game", 'TOTK_COOP_STORY_OBJ', [
         ("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player "
          "holds it (%u so far)", ['-', '-', 'act:left'])]),
-    ("A copy in its game's story event", 'TOTK_COOP_EN_EVENT_COPY', [
+    ("A copy in its game's story event", '', [
         ('coop: en: event: the copy %s %llx %s (%u frames performing, %u event runs and %u ticks let through, %u resumes, '
          '%u given up at five minutes, %u deaths and drops of itself refused, %u of others let through so far)',
          ['-', '-', '-', 'act:frames', 'act:runs', '-', '-', 'fail:givenup', 'ref:deaths', '-']),
         ("coop: en: event: the copy %s %llx's event asked %s (main+%#llx, from main+%#llx): refused, its owner's decides "
          "(%u so far)", ['-', '-', '-', '-', '-', 'ref:asked'])]),
-    ('Link groups (minions, the army)', 'TOTK_COOP_EN_LINK_GROUPS', [
+    ('Link groups (minions, the army)', '', [
         ('coop: en: own: %s %016llx is owned with %s %016llx: %s (%u linked minions, %u army members so far; %u mount pairs '
          'left out)', ['-', '-', '-', '-', '-', 'act:minions', 'act:army', '-'])]),
     ('Weak points broken', '', [
@@ -175,40 +175,40 @@ FEATURES = [
          "ended in every game", ['act:left:sum']),
         ("coop: mount: %s %016llx is this game's player's own horse, run by another game with no one on it: taken back (%u "
          "so far)", ['-', '-', 'act:back'])]),
-    ('Placed enemy one game skips (placed copy)', 'TOTK_COOP_EN_PLACED_COPY', [
+    ('Placed enemy one game skips (placed copy)', '', [
         ('coop: en: placed: %016llx %s: %s (made %u, refused %u, by conditions %u, create-mask set %u, marks full %u, kept '
          '%u, its own again %u, flag not found %u, takes refused %u, set reads again %u, given up %u)',
          ['-', '-', '-', 'act:made', 'ref:refused', '-', '-', 'fail:marksfull', '-', '-', 'fail:noflag', 'ref:takes', '-',
           'fail:givenup'])]),
-    ('Enemy gone near a Link, ended everywhere', 'TOTK_COOP_EN_GONE_NEAR', [
+    ('Enemy gone near a Link, ended everywhere', '', [
         ("coop: en: own: %s %016llx/%u epoch %u gone here: %s (reason %u, from main+%#llx; %.0f m from this game's Link): "
          "%s (ended: AI %u, near %u; offered: unload %u, far %u; notes not used: another entry's %u, an AI delete the actor "
          "outlived %u)", ['-'] * 9 + ['act:ai', 'act:near', '-', '-', '-', '-'])]),
-    ("A copy's part woken with its owner's", 'TOTK_COOP_EN_PART_WAKE', [
+    ("A copy's part woken with its owner's", '', [
         ("coop: en: part: the copy %s %llx (record %d/%d of %s %llx's Shooter) asleep while its owner's is awake: woken "
          "(reason 5): %s (%u woken, %u still asleep so far)", ['-'] * 7 + ['act:woken', 'fail:asleep'])]),
-    ("A copy's warm-up (inert fallback)", 'TOTK_COOP_EN_WARM_INERT', [
+    ("A copy's warm-up (inert fallback)", '', [
         ('coop: en: warm: %s %llx (%s) left its warm-up at frame %u: its interrupt graph %s; %u runner entries turned away '
          'in it%s (all so far: %u started, %u not by 30 frames, %u frames, %u entries turned)',
          ['-'] * 7 + ['act:started', 'fail:late', '-', '-']),
         ("coop: en: warm: inert fallback, kind %s: %llx's interrupt graph had not started by frame %d of its warm-up (%u "
          "runner entries turned away): its runners pass again until it has (%u so far)",
          ['-', '-', '-', '-', 'fail:fallback'])]),
-    ('Dropped weapons (copies, pick-ups)', 'TOTK_COOP_EN_DROP_OWN', [
+    ('Dropped weapons (copies, pick-ups)', '', [
         ("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u "
          "picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted); %u looks at a weapon "
          "on a Shooter's list but in no hand (kept paired)",
          ['act:dropped', 'act:paired', 'act:taken', 'act:picked', '-', 'fail:neverpaired', '-'])]),
-    ('Swarms (Keese, Bees, flocks)', 'TOTK_COOP_EN_FLOCK', [
+    ('Swarms (Keese, Bees, flocks)', '', [
         ("coop: en: flock: %llu messages sent, %llu taken, %llu refused, %llu member puts; this copy %d members, its "
          "owner's %u, at %.2f between its two newest; the swarm calc's turn rewrite turned off on a copy %llu times, put "
          "back %llu", ['act:sent', 'act:taken', 'ref:refused', 'act:puts', '-', '-', '-', '-', '-'])]),
-    ('Birds, fish and insects', 'TOTK_COOP_AN_SMALL', [
+    ('Birds, fish and insects', '', [
         ("coop: an: small: %d birds, fish, insects and bird swarms run here, %d copies of another game's (table %d "
          "entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier "
          "by it; insects: %u taken in near a Link, %u asks far from every Link (asked again in half a second)",
          ['-', 'act:copies:max', '-', '-', '-', '-', 'fail:tierdrop:sum', 'act:insects:sum', '-'])]),
-    ('An animal to the nearer player', 'TOTK_COOP_AN_NEARER', [
+    ('An animal to the nearer player', '', [
         ("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; an "
          "animal %s; %u so offered)", ['-', '-', '-', '-', '-', '-', '-', '-', 'act:offered']),
         ("coop: en: own: %s %016llx/%u epoch %u kept: an animal this game no longer runs, %s (this game's Link %.1f m from "
@@ -246,13 +246,13 @@ FEATURES = [
          "dropped %u, bad %u",
          ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
           '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
-    ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", 'TOTK_COOP_EN_HOLDKID', [
+    ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", '', [
         ("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words "
          "taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, %u asked again with no child, in all",
          ['info:noted', 'act:toldlive', 'act:toldgone', 'info:notitems', 'info:taken', 'act:made', 'fail:makefailed',
           'act:deleted', 'fail:nokey', 'ref:bad', 'info:reasked'])]),
     # (by state, 0 OnGround to 8: set the copies' counts in one game beside the enemies run here in the other)
-    ("A copy's LiftableState slot, named by its owner's Liftable", 'TOTK_COOP_EN_LIFTXL', [
+    ("A copy's LiftableState slot, named by its owner's Liftable", '', [
         ("coop: en: lift: LiftableState slots named by state 0 to 8: on enemies run here %u %u %u %u %u %u %u %u %u; on "
          "copies, by their owners' %u %u %u %u %u %u %u %u %u; copies' frames moved %u, in all",
          ['info:own0', 'info:own1', 'info:own2', 'info:own3', 'info:own4', 'info:own5', 'info:own6', 'info:own7', 'info:own8',

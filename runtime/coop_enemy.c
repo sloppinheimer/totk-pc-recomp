@@ -51,13 +51,6 @@ int coop_enemy_spawn_synced(const char *nm) {
 
 int coop_enemy_new(void) { return 1; }   // (the enemy sync is built in: the callers outside its files ask still)
 
-int en_test_skip(char what) {
-    static const char *s;
-    static int read;
-    if (!read) s = cfg_get("TOTK_COOP_EN_TEST_SKIP"), read = 1;
-    return s && strchr(s, what) != NULL;
-}
-
 PlatMutex en_lock = PLAT_MUTEX_INIT;
 En en_tab[EN_N];
 EnCell en_map[EN_MAP_N];

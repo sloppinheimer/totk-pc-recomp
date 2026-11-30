@@ -3,7 +3,7 @@
     python tools/coop/check.py build/v143 build/v143b [--all] [--animals]
 
 --animals judges the horses and animals (the section "Horses and animals", PLAN.md "Animals: one world") though
-neither game logged TOTK_COOP_MOUNTS on: a control run of the animal gates.
+neither game logged "coop: mount: on": a control run of the animal gates.
 
 Reads each game's logs/check.jsonl (runtime/coop_check.c) and logs/totk.log. Both games stamp with the PC's
 performance counter, so their lines pair by time.
@@ -477,7 +477,7 @@ def contact_lines(lines):
     A shot here: the striking object is not a body (no object, an Enemy_ actor, the Player) and either nothing holds it
     or it was more than HAND_M from the attacker. The runtime's own test (coop_check.c coop_check_hits) asks the enemy's
     equipment slots instead; this one misses a shot that struck within HAND_M of the enemy that made it. The log has
-    60 such lines a run (unless the enemy is named in TOTK_COOP_EN_LOG_KEY): a blow past them is judged as any other."""
+    60 such lines a run: a blow past them is judged as any other."""
     out, prev, open_ = [], None, []
     for l in lines:
         m = POS_STAMP.search(l)
@@ -2337,7 +2337,7 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
     the count. Judged only in a run whose games said the members' carry is on (coop_enemy_flock.c flock_on): with it
     off, the default, a copy's swarm is the game's own and no record is made."""
     if logs is not None and not any(any("the members' carry is on" in ln for ln in L) for L in logs):
-        print(f"{what}: not judged, the members' carry is off in both games (TOTK_COOP_EN_FLOCK)")
+        print(f"{what}: not judged, no log says the members' carry is on (an older build)")
         return 0
     rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
     for g, F in enumerate((FA, FB)):
@@ -2558,7 +2558,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
       against its owner's frames at the instant it shows (the frame line's "x", coop_enemy_pose_shown_at) or, without
       one, at NOMINAL_LAG; p95 over TAKE_POSE_P95 a FAIL;
     - that game's view: its root's largest step against the motion of its 5 frames before, from 1.2 s before the second
-      the role changed to 1 s after (the old owner's ease, TOTK_COOP_EN_HO_EASE), over TAKE_BACK_M a FAIL; and the
+      the role changed to 1 s after (the old owner's ease), over TAKE_BACK_M a FAIL; and the
       frames it held (under a fifth of its median step while it had been moving), shown;
     - a stand in the new owner's game: its root moved under 0.2 m and its slot 0 command and clock took 3 values or
       fewer in the TAKE_WIN_S, where in the second before it had moved over 0.2 m or played more (R43): a FAIL, unless
@@ -3339,7 +3339,7 @@ def series(frames):
                 continue
             s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None,
                       a[12] if len(a) > 12 else None,   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
-                      r.get('fo')))   # (the flip test's option on or off in this frame, TOTK_COOP_EN_TEST_FLIP; None without it)
+                      r.get('fo')))   # (an older record's flip test: its option on or off in this frame; None without it)
     return out
 
 
@@ -3525,7 +3525,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
         need = found = carmed = extra = left = own_left = 0
-        # (the flip test, TOTK_COOP_EN_TEST_FLIP: the owner's armed frames and those the copy armed too, split by the
+        # (an older record's flip test: the owner's armed frames and those the copy armed too, split by the
         # option's state in the copy's frame, leaving out half a second either side of each turn, when the owner's moment
         # the copy shows may have been under the other state)
         flips = [cop_arm[k][0] for k in range(1, len(cop_arm)) if len(cop_arm[k]) > 9 and cop_arm[k][9] is not None
@@ -3746,7 +3746,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             pb0.append(math.dist(a[16:19], b[16:19]))
         # (streamed or not: the probe's 14th value, the frames since the owner's streamed pose was last put on this copy,
         # -1 none in 10 s: coop_enemy_pose.c coop_enemy_pose_probe. 1 is a put in the frame before the record, 2 one
-        # frame missed; the owner streams only the enemies near another player, at most TOTK_COOP_EN_POSE_ALL_N, so a run
+        # frame missed; the owner streams only the enemies near another player, at most 32, so a run
         # holds both)
         streamed = len(a) >= 14 and 1 <= a[13] <= 2
         (pd_s if streamed else pd_u).append(max(per))
@@ -4188,7 +4188,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
     logged "coop: mount: on" and --animals was not given): every animal is listed, as information, and fails nothing;
     since 2026-11-23 the record lists each game's own animals, which differ by design while the setting is off."""
     print('Horses and animals (PLAN.md "Animals: one world"):' + ('' if judge else
-          ' information only, not judged (TOTK_COOP_MOUNTS off in both games and no --animals: a control run takes --animals)'))
+          ' information only, not judged (no "coop: mount: on" in either log and no --animals: a control run takes --animals)'))
     if not judge:
         fail = []   # (listed, not counted)
     bysec = [{int(x['t']): x for x in S} for S in (SA, SB)]
@@ -4564,7 +4564,7 @@ CENSUS_OWN = [
 ]
 # (an animal where the record does not sync it: before 2026-11-25 the birds, fish and insects were each game's own (the
 # tours' hawks and herons, one a run in A or B alone, made by each game's area spawner), and the land animals before
-# 2026-11-23 (runtime/coop_mount.c coop_mount_kind: TOTK_COOP_MOUNTS, TOTK_COOP_AN_SMALL). A record with the "mkby" header
+# 2026-11-23 (runtime/coop_mount.c coop_mount_kind). A record with the "mkby" header
 # says so ("an"); in one without it only the insects are left out, as before (build/survey-census2: 23 and 19 insects,
 # none at the same place)
 CENSUS_ANIMAL_OWN = "an animal, made by each game's own area spawner: this record syncs no birds, fish or insects (its census header; in a record from before it, the insects alone, as before)"

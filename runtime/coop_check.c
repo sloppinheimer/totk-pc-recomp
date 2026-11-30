@@ -1390,14 +1390,10 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     if (coop_census_on()) census_frame(me, lp, nl);   // (the actors made near a Link: "The census", above)
     if (coop_census_on()) players_frame(me);   // (each Link's clips and commands: "The players' census", above)
     links_line(me);   // (this Link and each stand-in, place, turn and pose: "The Link line", above)
-    int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
-    int fs = coop_enemy_flip_state();
-    char fsx[16] = "";
-    if (fs >= 0) snprintf(fsx, sizeof fsx, ",\"fo\":%d", fs);
     // (and "ps", 1 while this game's world stands by its own state: its clock and its Link both still, coop_players.c
     // coop_runs_for_ms below 0; check.py game_pauses takes its pauses from this, not from what its copies did)
     int coop_runs_for_ms(void);   // coop_players.c
-    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"ps\":%d,\"a\":[", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no(), fsx,
+    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u,\"ps\":%d,\"a\":[", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no(),
                       coop_runs_for_ms() < 0), fn = 0;
     // (the frame's extras, a list of their own, "x", beside the rows, which other readers take by position: per enemy
     // the values its owner states for its kind's unit (coop_enemy_bb_peek, empty when none), and

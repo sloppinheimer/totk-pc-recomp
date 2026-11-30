@@ -658,13 +658,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 
 | Setting | Default | What |
 |---|---|---|
-| `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
-| `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
-| `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
-| `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
-| `TOTK_COOP_EN_POSE_RUNON` | on (`0` off) | a streamed copy's pose past its owner's newest runs on from the two newest, as the root runs on, for 50 ms at most; off, the newest is held (`coop_enemy_pose.c`, POSE_RUNON_NS; PLAN.md "The tester's Talus play") |
 | `TOTK_COOP_EN_TEST_FLIP` | off | `<pickplace\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
 | `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_TEST_CLOCK` | off | `<offset ms>,<ppm>`: this game's session stamp read as another PC's counter would, that far ahead and that many millionths fast (`coop_sess.c` clock_skew); the checker's record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`), so check.py still pairs the games. Set for one game (`survey.ps1 -ClockB`) |

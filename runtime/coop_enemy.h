@@ -309,7 +309,6 @@ extern _Atomic int en_world_stands;   // this game's enemies do not think though
 extern _Atomic int en_active;        // a session with every peer on this sync, and this game not loading
 
 int coop_enemy_new(void);
-int en_test_skip(char what);                        // TOTK_COOP_EN_TEST_SKIP=<letters>: a part of the copy left out, for finding a fault
 EnCell *en_cell_of(uint64_t actor);                 // any thread; NULL when the actor is not of a listed kind
 void en_reserve_prepared(uint64_t child);           // a prepare here woke that Shooter child for its next use (coop_enemy_hit.c)
 int en_cell_state(uint64_t actor);                  // EM_* (EM_FREE: not ours)
