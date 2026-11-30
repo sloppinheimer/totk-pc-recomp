@@ -25,8 +25,8 @@ A joiner misses what is sent once and not kept. Each sync, read:
   place, destroy_apply's guards), a cut tree with its logged pieces. Cleared at a Blood Moon (the life number); an
   entry whose object stands again in a game that had it gone is dropped there. Placed map entities' DEAD rows still last
   10 s; their destroy goes by this log when the object watch saw it.
-- **World progress** (chests opened, shrines, quest flags) is each player's own. A boss fight's phase flags are shared in
-  the fight alone (`coop_gamedata.c`).
+- **Shared world progress** (`coop_gamedata.c`: chests opened, shrines, quest and boss flags): its own catch-up on a
+  join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link

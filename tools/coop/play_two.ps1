@@ -3,9 +3,10 @@
 # to the real profile. The copies are kept from one start to the next, with what was saved in them; -Fresh makes them
 # again from the real profile. (Made fresh each start, a session's saves were lost at the next one, a play session,
 # 2026-11-06.) Close either window (or this console) to end the session.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\play_two.ps1 [-Fresh] [-FrozenSaves] [-TwoPads] [-Follow]   (or double-click "Play co-op (two pads).vbs")
+#   powershell -ExecutionPolicy Bypass -File tools\coop\play_two.ps1 [-Fresh] [-FrozenSaves] [-TwoPads] [-ShareWorld] [-Follow]   (or double-click "Play co-op (two pads).vbs")
 # The other player is shown as a PlayerPuppet, TotK Online's stand-in (its pack made by tools/coop/make_puppet_pack.py).
-# Horses stay off.
+# Horses stay off. -ShareWorld adds shared world progress (TOTK_COOP_SHARE_WORLD=1), not yet for play: on two saves
+# each game's own load was taken as changes and sent to the other (2026-11-07).
 # -FrozenSaves: each start both games get the saves of the real profile again (its save, save-backup and save-tx
 # folders), so what a session saves is gone at the next start and every test begins from the same three saves. The rest
 # of a play copy (mods, play time) is kept. The saves a copy held at the first such start are moved to
@@ -16,7 +17,7 @@
 # needed). -Seconds N: the session is ended after N seconds. With -Bench, the contraption report
 # (tools\coop\ent_report.py) is printed at the end and kept in build\ent_report.txt.
 param([string]$Name1 = "Player 1", [string]$Name2 = "Player 2", [string]$Size = "1904x1071", [switch]$Fresh, [switch]$TwoPads,
-      [switch]$FrozenSaves, [string]$Bench = "", [int]$Seconds = 0, [string]$Script1 = "", [string]$Script2 = "",
+      [switch]$ShareWorld, [switch]$FrozenSaves, [string]$Bench = "", [int]$Seconds = 0, [string]$Script1 = "", [string]$Script2 = "",
       [string]$Shots = "", [string]$Expect = "", [string]$Spawn = "", [string]$Profile = "build\profile-v143",
       [string]$Env1 = "", [string]$Env2 = "", [switch]$Follow)
 # -Follow (with one gamepad): game 2 keeps with game 1. Its camera is turned to game 1's camera's yaw each frame, so one
@@ -124,6 +125,7 @@ foreach ($g in @(@{dir = $a; n = 1; name = $Name1; pad = '0'}, @{dir = $b; n = 2
         $env:TOTK_SHOTS = $Shots; $env:TOTK_SHOTS_DIR = $sd
     }
     if ($Follow) { $env:TOTK_COOP_FOLLOW = $Name1 } else { Remove-Item Env:TOTK_COOP_FOLLOW -ErrorAction SilentlyContinue }
+    if ($ShareWorld) { $env:TOTK_COOP_SHARE_WORLD = '1' } else { Remove-Item Env:TOTK_COOP_SHARE_WORLD -ErrorAction SilentlyContinue }
     # game 1 makes what tools\coop\spawn.ps1 asks for while it runs (TOTK_COOP_SPAWN_FILE; the file starts empty)
     $spawnFile = Join-Path $root 'build\spawn_cmd.txt'
     if ($g.n -eq 1) { Remove-Item $spawnFile -ErrorAction SilentlyContinue; $env:TOTK_COOP_SPAWN_FILE = $spawnFile } else { Remove-Item Env:TOTK_COOP_SPAWN_FILE -ErrorAction SilentlyContinue }

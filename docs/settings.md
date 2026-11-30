@@ -116,6 +116,7 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_notices` | `0` hides the lines that say a player joined, left or travelled. | Only what this game draws. | Safe |
 | `coop_markers` | `0` hides the other players on the map and minimap. | Only what this game draws. | Safe |
 | `coop_tags_inframe` | `0`: name tags are drawn over everything by the overlay instead of into the frame before the HUD. | Only what this game draws. | Safe |
+| `coop_share_world` | `1` shares world progress (opened chests, flags) between the games; off by default, not yet for play. | Reaches the save. | Caution |
 | `coop_follow` | Follow mode for one gamepad and two games on one PC (`tools/coop/play_two.ps1 -Follow`, set in both games): the name of the leading player. The other game keeps its camera at the leader's yaw and its Link on the leader's (`docs/coop/follow-mode.md`). Unset: off. | Moves this game's camera and Link. | Safe |
 
 ## Paths and files
