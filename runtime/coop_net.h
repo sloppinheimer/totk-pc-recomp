@@ -4,15 +4,21 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 55   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 56   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read; 51: STATE packed, the gear part
                               // only on a change and once a second, only the used animation slots and masks;
                               // 52: the Link's POSE keyed, deltas against a key pose; 53: each STATE says
-                              // which of the others' pose keys it holds, the deltas told against those)
+                              // which of the others' pose keys it holds, the deltas told against those;
+                              // 56: the fused materials' names whole (COOP_FUSE_NAME), an object with what is fused
+                              // to it and its lives, eight objects to a packet)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
 #define COOP_HELLO_LEN (16 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
 void coop_name_clean(char *s, int n);   // control bytes of a name from the network become '?'
+
+// A fused material's actor name, with its ending 0: 31 letters cut Obj_BalloonEnvelope_Capsule_A_01 short, and a stand-in's
+// weapon made with the cut name had nothing on it.
+#define COOP_FUSE_NAME 48
 
 // One player's state, sent about 30 times a second. Positions and directions are world space.
 // A world object the player shot, made or moved (coop_players.c, "world objects"). Its own (arrows, fused materials,
@@ -111,7 +117,7 @@ typedef struct {
     // The gear part (net version 51): sent when it changes, for the next few states after, and once a second
     // (coop_net.c state_pack); a state without it leaves the receiver's last one (state_unpack). From gear to char_mod.
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)
-    char fuse[3][32];                 // weapon, bow, shield: the fused material's actor name ("" none; the weapon
+    char fuse[3][COOP_FUSE_NAME];     // weapon, bow, shield: the fused material's actor name ("" none; the weapon
                                       // create's 7th argument, e.g. AsbObj_RockParts_C_S_01)
     char character[24];               // this Link's character (coop_chars.h): "Link", "gb:<GameBanana file id>", or the
                                       // character mod's folder name; the others show its stand-in set

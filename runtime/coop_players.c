@@ -73,7 +73,7 @@ typedef struct {
     uint32_t ride_res_id;
     uint32_t ride_id;
     float ride_off[3];
-    char fuse_want[3][32], fuse_have[3][32];   // weapon, bow, shield: the owner's fused material; as last made here
+    char fuse_want[3][COOP_FUSE_NAME], fuse_have[3][COOP_FUSE_NAME];   // weapon, bow, shield: the owner's fused material; as last made here
     CoopObj objs_want[COOP_OBJS];      // the owner's objects, as its OBJS packets last said (objs_receive)
     int objs_heard[COOP_OBJS];         // when each was last heard of
     struct {                           // their copies here (arrow_copies)
@@ -106,7 +106,7 @@ typedef struct {
     int8_t dye_want[COOP_GEAR_SLOTS], dye_have[COOP_GEAR_SLOTS];   // the armor's dye colour, the same way (-1 none)
     // What the game's create was last given for the stand-in's item (coop_players_gear, read from the call's own
     // arguments): what the audit compares with the owner's, not what this code meant to ask (fuse_have, dye_have)
-    char fuse_made[3][32];
+    char fuse_made[3][COOP_FUSE_NAME];
     int8_t dye_made[COOP_GEAR_SLOTS];
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
@@ -254,7 +254,7 @@ static int8_t my_dye[COOP_GEAR_SLOTS] = {-1, -1, -1, -1, -1, -1};
 // The create alone is not enough: a Fuse makes no weapon again, a weapon picked up from the ground with the hand empty is
 // not made either, and a fusion can break. In the play of 2026-11-29 the create's name stayed on the next weapon picked up,
 // and the other game drew a rock on it. So fuse_names reads the item's own link each tick.
-static char my_fuse[3][32];
+static char my_fuse[3][COOP_FUSE_NAME];
 static _Atomic uint32_t my_fuse_seq[3];   // weapon creates of this Link's, by slot
 static _Atomic uint32_t n_fuse_made_gone, n_fuse_made_att;   // (this game's made objects fused here: gone, kept as the attachment)
 // World objects (a copy, this game's made one, a placed one) that are this Link's gear's attachment now: one let go of
@@ -929,12 +929,12 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
             rt_log("coop: my gear slot %d (%s) has dye %d", coop_gear_slot[k], name, my_dye[k]);
         }
         if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE) {   // the fused material
-            char att[32] = "";
+            char att[COOP_FUSE_NAME] = "";
             uint64_t ap = coop_rd_ptr(c->x[6]);
             if (ap) coop_rd(ap, att, sizeof att - 1);
             atomic_fetch_add(&my_fuse_seq[k], 1);
             if (strcmp(att, my_fuse[k])) {
-                memcpy(my_fuse[k], att, 32);
+                memcpy(my_fuse[k], att, sizeof my_fuse[k]);
                 rt_log("coop: my gear slot %d (%s) is fused with %s", coop_gear_slot[k], name, att[0] ? att : "nothing");
             }
         }
@@ -3124,9 +3124,9 @@ static int copy_pending_near(const float *p) {
 // It is watched for 30 s; once it is out of the proxy's gear it is deleted, and it is never sent meanwhile.
 // remade: one only watched after its item was made again (deleted once out of the gear, kept while held).
 #define OLD_N 64   // (16 filled with fast gear changes, and an entry taken over left its item in the world)
-static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[32]; } old_items[OLD_N];
+static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[COOP_FUSE_NAME]; } old_items[OLD_N];
 #define OLD_ITEM_ID 0x380   // an actor's own id (coop_glue.c ACTOR_ID): one made at a freed one's address has another
-static char old_item_fuse[32];   // the next old item's fused material: the gear code sets it before regive_gear
+static char old_item_fuse[COOP_FUSE_NAME];   // the next old item's fused material: the gear code sets it before regive_gear
 // The next old item goes at once, not after its second in hand: its owner's slot went to none outside a save load (the
 // lead's decision, PLAN step 6.1 item 6: in the west run a stand-in held its owner's broken sword about 1.5 s, which
 // the sync audit's link-gear reported). The gear code sets it before regive_gear; watch_old_item takes it.
@@ -7226,9 +7226,9 @@ static void audit_str(FILE *f, const char *s) {
     for (; *s; s++) if (*s != '"' && *s != '\\' && (unsigned char)*s >= 32) fputc(*s, f);
     fputc('"', f);
 }
-static void audit_gear(FILE *f, const char *key, char g[][32], int n) {
+static void audit_gear(FILE *f, const char *key, const char *g, int w, int n) {   // (n names of w letters each)
     fprintf(f, ",\"%s\":[", key);
-    for (int k = 0; k < n; k++) fputs(k ? "," : "", f), audit_str(f, g[k]);
+    for (int k = 0; k < n; k++) fputs(k ? "," : "", f), audit_str(f, g + k * w);
     fputc(']', f);
 }
 static uint64_t made_actor(uint32_t id) {   // the actor of an object this game sends, by its number or key
@@ -7271,10 +7271,8 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
                          wx_obj[2].from, wx_obj[2].to, wx_obj[2].fade, wx_k, wx_pinned ? wx_pin_k : -1);
     fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u,\"eaten\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7, (st->flags >> 14) & 1);
     audit_vec(f, "p", p);
-    audit_gear(f, "gear", my_gear, COOP_GEAR_SLOTS);
-    char fz[3][32];
-    for (int k = 0; k < 3; k++) snprintf(fz[k], 32, "%s", st->fuse[k]);
-    audit_gear(f, "fuse", fz, 3);
+    audit_gear(f, "gear", my_gear[0], sizeof my_gear[0], COOP_GEAR_SLOTS);
+    audit_gear(f, "fuse", st->fuse[0], sizeof st->fuse[0], 3);
     fprintf(f, ",\"dye\":[%d,%d,%d,%d,%d,%d]", my_dye[0], my_dye[1], my_dye[2], my_dye[3], my_dye[4], my_dye[5]);
     // what this Link rides as it is sent (owner, id; 0 0 none) and the animations it sends (index:weight of each slot
     // with a weight): what a stand-in shows of it in the other game can be held against these
@@ -7304,8 +7302,8 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
                 coop_life_max_of(s->actor), hands, s->ride_owner, s->ride_id, s->ride_actor != 0);
         first = 0;
         audit_vec(f, "p", q);
-        audit_gear(f, "gear", g, COOP_GEAR_SLOTS);
-        audit_gear(f, "fuse", s->fuse_made, 3);   // (what the create was given, coop_players_gear: not what was meant)
+        audit_gear(f, "gear", g[0], sizeof g[0], COOP_GEAR_SLOTS);
+        audit_gear(f, "fuse", s->fuse_made[0], sizeof s->fuse_made[0], 3);   // (what the create was given, coop_players_gear: not what was meant)
         fprintf(f, ",\"dye\":[%d,%d,%d,%d,%d,%d]}", s->dye_made[0], s->dye_made[1], s->dye_made[2], s->dye_made[3], s->dye_made[4], s->dye_made[5]);
     }
     // the objects this game sends, at their real place
@@ -8670,7 +8668,7 @@ void coop_players_tick(Cpu *c) {
             // so that stand-in wears its own character's bare pieces (coop_chars.c; docs/coop/character-mods.md).
             const char *bare = k > 2 && s->gear_want[k][0] ? coop_char_bare(s->character, k - 3) : NULL;
             if (bare) snprintf(s->gear_want[k], sizeof s->gear_want[k], "%s", bare), s->dye_want[k] = -1;
-            if (k < 3) memcpy(s->fuse_want[k], st.fuse[k], 32), s->fuse_want[k][31] = 0;
+            if (k < 3) memcpy(s->fuse_want[k], st.fuse[k], COOP_FUSE_NAME), s->fuse_want[k][COOP_FUSE_NAME - 1] = 0;
             if (k < 3 && deny_prefix(s->fuse_want[k])) s->fuse_want[k][0] = 0;
             if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
@@ -8759,7 +8757,7 @@ void coop_players_tick(Cpu *c) {
                                            (k <= 2 && strcmp(s->fuse_want[k], s->fuse_have[k])))) {
                     int redye = (k > 2 && s->dye_want[k] != s->dye_have[k]) || (k <= 2 && strcmp(s->fuse_want[k], s->fuse_have[k]));
                     memcpy(s->gear_have[k], s->gear_want[k], 32), s->dye_have[k] = s->dye_want[k];
-                    if (k <= 2) memcpy(old_item_fuse, s->fuse_have[k], 32), memcpy(s->fuse_have[k], s->fuse_want[k], 32);
+                    if (k <= 2) memcpy(old_item_fuse, s->fuse_have[k], sizeof old_item_fuse), memcpy(s->fuse_have[k], s->fuse_want[k], sizeof s->fuse_have[k]);
                     int none = !strcmp(s->gear_want[k], GEAR_NONE);
                     // (nothing to change, unless what the slot holds is an old item being let go of: in the fifth step 4a
                     // run B's sword went to none and back within a tick or so, the emptied slot still held the old sword
