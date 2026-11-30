@@ -268,13 +268,13 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         }
     }
     if (en_now() - m->hit_ns < 3 * SEC / 2 && m->hit_hp < hp) hp = m->hit_hp;
-    if (hp >= 0 && !en_test_skip('h')) hp_write(actor, hp), m->hp_written = hp;
+    if (hp >= 0) hp_write(actor, hp), m->hp_written = hp;
     if (!dc) return;
     uint32_t w = 0, want = m->show_dstate;
     uint16_t sw = 0;
     if (!coop_rd(dc + 0x20, &w, 4) || !coop_rd(dc + 0x2c, &sw, 2)) return;
     if (!m->dc_saved) m->dc_saved = 1, m->dc_bits = (uint8_t)(sw & 0x81);
-    if (!(w & 1) && (sw & 0x81) != 0x81 && !en_test_skip('d')) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);   // no drops, no request but this file's
+    if (!(w & 1) && (sw & 0x81) != 0x81) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);   // no drops, no request but this file's
     // (a copy its owner said woke for its next use is asked no death on a state shown a frame or two late, which can
     // still read the death its owner's actor had before its wake; only a new DEATH asks it: en_reserve_woke)
     int dying = atomic_load_explicit(&m->dying, memory_order_relaxed) || ((want & 1) && !atomic_load_explicit(&m->woke, memory_order_relaxed));
@@ -386,8 +386,8 @@ typedef struct { Enid id; uint32_t cls, attack_id; } MOutcome;   // how a copy's
 // counts, main+0x314b68: it waits a frame); left for the frame as a native entry is, and released (main+0x1a550d4) in
 // the next hit update if the game did not clear it. The blow's life is then not sent as a number. The striker's line
 // "this player's blow on the copy of X (blow K): ... sent whole" and the owner's "player N's blow K added to X's hits"
-// and "player N's blow K took M life from X" are the hit ledger's (tools/coop/check.py). TOTK_COOP_EN_BLOW=0 sends the
-// life number as before. Not covered: the Talus's ore, an actor of its own the enemy sync does not list, whose hits
+// and "player N's blow K took M life from X" are the hit ledger's (tools/coop/check.py). Not covered: the Talus's ore,
+// an actor of its own the enemy sync does not list, whose hits
 // the Talus's damage step pulls in (R41): its blow is kept as before.
 typedef struct { Enid id; uint32_t epoch, serial; float pose[7]; int32_t wp; float wo[3], wd[3], wlen; uint8_t e[0x1c0]; } MBlow;   // wp: the weak point the copy's game found (-1 none), wo, wd the hit's place from its hit centre and its direction in the copy's root frame, wlen the direction's length
 uint64_t coop_player_standin(int net_id);   // coop_players.c
@@ -397,13 +397,7 @@ static uint64_t blow_q_dc[8];   // (the copy's Life whose hit update kept the bl
 static int blow_q_wd[8];        // (made)
 static _Atomic int blow_qn;   // (written under blow_lk)
 static uint32_t blow_serial;
-static int blow_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLOW"); on = !(v && *v == '0'); }
-    return on;
-}
 void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
-    if (!blow_on() || !coop_enemy_new()) return;
     EnCell *m = en_cell_of(copy);
     int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
     if (!m || ei < 0 || !en_tab[ei].used || atomic_load(&m->state) != EM_COPY) return;
@@ -715,7 +709,7 @@ static void wp_none_why(Cpu *c, uint64_t L, const MBlow *b, const float p[3], co
 void en_blow_verdict(Cpu *c, uint64_t dc) {
     // (every actor's hit update comes here, nearly always with no blow kept. The blow it asks for was put in by this
     // same hit update, coop_blow_out, so its own thread never misses it)
-    if (!atomic_load_explicit(&blow_qn, memory_order_relaxed) || !blow_on()) return;
+    if (!atomic_load_explicit(&blow_qn, memory_order_relaxed)) return;
     for (int k = 0; k < 8; k++) {
         MBlow b;
         plat_mutex_lock(&blow_lk);
@@ -1148,8 +1142,7 @@ void en_hit_phase0(void) {
             // blast, a fire fruit's fire, a Zonai cannon, flame emitter or beam, or a shock makes any contact on the
             // struck actor is not read, so leaving out the life lost without one could lose this player's own damage
             // on the other game's enemies. The rule is therefore off: every loss is sent, and one that the rule would
-            // leave out says so on its line. TOTK_COOP_EN_TEST_SKIP=k turns the rule on (each such loss not sent), for
-            // the run that settles it.
+            // leave out says so on its line.
             uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
             uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0, lb = coop_contact_link_blow_ns();
             int kept = kn && now >= kn && now - kn < 2 * SEC, blow = lb && now >= lb && now - lb < 2 * SEC;
@@ -1166,19 +1159,13 @@ void en_hit_phase0(void) {
             uint32_t whole = 0;
             {
                 uint64_t bn = atomic_load(&m->blow_ns);
-                if (blow_on() && kept && bn && now >= bn && now - bn < 3 * SEC / 2) whole = atomic_load(&m->blow_serial);
+                if (kept && bn && now >= bn && now - bn < 3 * SEC / 2) whole = atomic_load(&m->blow_serial);
             }
             int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
             if (!kept && !blow && e->actor && coop_elem_hot_recently(e->actor)) {
                 static _Atomic int said_hot;
                 if (atomic_fetch_add(&said_hot, 1) < 60)
                     rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its owner's game takes that damage, not sent", e->name, (unsigned long long)e->id.a, d);
-                continue;
-            }
-            if (!kept && !blow && en_test_skip('k')) {
-                static _Atomic int said_nk;
-                if (atomic_fetch_add(&said_nk, 1) < 60)
-                    rt_log("coop: en: hit: the copy of %s %016llx lost %d life with no blow of this player's in the 2 s before: not sent (TOTK_COOP_EN_TEST_SKIP=k)", e->name, (unsigned long long)e->id.a, d);
                 continue;
             }
             MHit h = { e->id, e->epoch, ++e->hit_serial, d, whole << 8, 0, -1 };
