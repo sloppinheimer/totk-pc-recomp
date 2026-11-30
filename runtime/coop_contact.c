@@ -17,7 +17,6 @@
 #include "layout.h"
 #include "platform/platform.h"
 
-int coop_enemy_new(void);   // coop_enemy.c: the enemy sync is on
 
 // An actor's reference object (+0x40 the actor), from a pointer in the actor's first 0x1000 bytes: what a hit record
 // names its attacker by. 0 none found.
@@ -62,9 +61,9 @@ static uint64_t contact_attacker(uint64_t e, uint64_t w) {
 // (+0x90..+0x93), power (+0xa0, an int: main+0x1cd263c multiplies it into the damage), attack id (+0x38) and class
 // (+0x0b) (fields: research R14). Step 3's third gate run had a blow on a Link named after a copy that had nothing armed,
 // 6.6 m off, while an enemy this game ran stood 2.4 m from the Link with a rising blow armed; the record does not say
-// which body struck (research R34 3). 60 lines, and every one of the enemy TOTK_COOP_EN_LOG_KEY names.
+// which body struck (research R34 3). 60 lines.
 static void enemy_blow_log(uint64_t e) {
-    int coop_enemy_role(uint64_t actor), coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b), coop_enemy_log_all(uint64_t key);
+    int coop_enemy_role(uint64_t actor), coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);
     uint64_t coop_enemy_holder(uint64_t actor);
     uint64_t r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
     uint64_t en = by && coop_enemy_role(by) ? by : by ? coop_enemy_holder(by) : 0;
@@ -83,7 +82,7 @@ static void enemy_blow_log(uint64_t e) {
     uint32_t kb = 0;
     coop_enemy_key(en, &ka, &kb);
     static _Atomic int said;
-    if (!coop_enemy_log_all(ka) && atomic_fetch_add(&said, 1) >= 60) return;
+    if (atomic_fetch_add(&said, 1) >= 60) return;
     uint8_t tl[4] = {0}, cls = 0;
     int32_t power = 0, rs = -1;
     coop_rd(e + 0x90, tl, 4), coop_rd(e + 0xa0, &power, 4), coop_rd(e + 0x0b, &cls, 1);
@@ -161,7 +160,7 @@ static void contacts_filter(uint64_t dc) {
         if (k < 20 || k % 200 == 0) rt_log("coop: follow: %d contacts on this Link taken out (%u times so far): the leader's Link is the one hit", cnt, k + 1);
         return;
     }
-    if (ct_is_link(a) == 1 && coop_enemy_new()) {
+    if (ct_is_link(a) == 1) {
         // This game's Link is the one struck: how each blow of an enemy's copy ended is told to the copy's owner (the
         // entry's class byte +0x0b, set by the game when it builds the entry: 0 a hit, 1 guarded, 3 guarded at the
         // right moment, 4 avoided; research R11). The owner's game has only a stand-in of this player and learns
@@ -211,7 +210,7 @@ static void contacts_filter(uint64_t dc) {
         uint64_t coop_enemy_holder(uint64_t actor);
         int coop_obj_breakable(const char *nm);   // coop_players.c: a tree, crate, barrel, ore deposit or breakable boulder
         char vn[48];
-        if (coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a) && coop_obj_breakable(coop_actor_name(a, vn, sizeof vn))) {
+        if (!ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a) && coop_obj_breakable(coop_actor_name(a, vn, sizeof vn))) {
             static _Atomic uint32_t n_out, n_kept_link;
             int keep = 0;
             for (int k = 0; k < cnt; k++) {
@@ -247,7 +246,7 @@ static void contacts_filter(uint64_t dc) {
         // in, a watching game took the life from its copy too and sent it to the owner as its own player's hit, and
         // every blow counted twice (two-game run, 2026-11-15).
         int en_cell_state(uint64_t actor);   // coop_enemy.c
-        if (coop_enemy_new() && en_cell_state(a)) {
+        if (en_cell_state(a)) {
             // On a COPY, the hits of other enemies are taken out too (an enemy's own blow or what it holds, and a
             // projectile it shot, in this game a copy's or this game's own): the game that runs the struck enemy has
             // the same blow on its own actor from its own actor of the attacker, and that one counts. Left in, the
@@ -481,7 +480,7 @@ static void parts_blast_log(uint64_t dc) {
     }
 }
 static void blasts_filter(uint64_t dc) {
-    if (!coop_net_on() || !coop_enemy_new()) return;
+    if (!coop_net_on()) return;
     parts_blast_log(dc);
     uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
     int32_t n = 0, off = 0;
