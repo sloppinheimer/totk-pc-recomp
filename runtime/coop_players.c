@@ -5140,7 +5140,7 @@ void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a de
 #define GLOG_BACK_NS 30000000000ull
 #define GLOG_MSG_N 8   // (one message: COOP_CTR_PAYLOAD)
 _Static_assert(8 + GLOG_MSG_N * sizeof(CoopObj) <= COOP_CTR_PAYLOAD, "a gone log message fits one reliable message");
-typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here; uint32_t life, seq; uint64_t done_ns; } GLog;
+typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here, back; uint32_t life, seq; uint64_t done_ns; } GLog;   // back: done here, and stands again by the game's own rule: not sent, not done, and no catch-up's word is taken on it
 static GLog glog[GLOG_N];
 static PlatMutex glog_lk = PLAT_MUTEX_INIT;
 static uint32_t glog_seq;
@@ -5192,7 +5192,8 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
         if (!glog[i].used) { if (!old || old->used) old = &glog[i]; }
         else if (!old || (old->used && glog[i].seq < old->seq)) old = &glog[i];
     }
-    int fresh = !g || g->life != life;   // (one heard again in a new life is a new entry: the world came back between)
+    if (g && g->life == life && g->back && !live) return;   // (another game's log has it as gone yet: it came back here since, and is not felled again)
+    int fresh = !g || g->life != life || g->back;   // (one heard again in a new life is a new entry: the world came back between)
     if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS && glog_from_n[from] >= GLOG_PER_SENDER) { atomic_fetch_add(&n_gl_capped, 1); return; }
     if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS) glog_from_n[from]++;
     if (!g) {
@@ -5246,7 +5247,7 @@ void coop_gone_burst(int id) {
     int ns = 0;
     uint32_t life = en_life_no();
     plat_mutex_lock(&glog_lk);
-    for (int i = 0; i < GLOG_N; i++) if (glog[i].used && glog[i].life == life) snap[ns++] = glog[i];
+    for (int i = 0; i < GLOG_N; i++) if (glog[i].used && glog[i].life == life && !glog[i].back) snap[ns++] = glog[i];
     plat_mutex_unlock(&glog_lk);
     int n = 0, ne = 0, msgs = 0, sent = 0, dropped = 0, mdropped = 0;   // (ne: the entries, trees and other objects, in the message)
     for (int i = 0; i <= ns; i++) {
@@ -5336,14 +5337,14 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
         GLog *g = &glog[i];
         if (!g->used) continue;
         if (g->life < life) { g->used = 0; atomic_fetch_add(&n_gl_moon, 1); continue; }   // (a Blood Moon since: the world is back)
-        pend += g->life == life && !g->here;
+        pend += g->life == life && !g->here && !g->back;
     }
     for (int pass = 0; pass < 2; pass++) {
         int last = -1;
         for (int j = 0; j < GLOG_N && nn < 64; j++) {
             int i = (start[pass] + j) % GLOG_N;
             GLog *g = &glog[i];
-            if (!g->used || g->life != life || g->here != pass || (pass && now - g->done_ns < GLOG_BACK_NS)) continue;
+            if (!g->used || g->life != life || g->back || g->here != pass || (pass && now - g->done_ns < GLOG_BACK_NS)) continue;
             float d2 = 0;
             for (int k = 0; k < 3; k++) d2 += (g->o.pos[k] - mp[k]) * (g->o.pos[k] - mp[k]);
             if (d2 > GLOG_REACH_M * GLOG_REACH_M) continue;
@@ -5372,7 +5373,7 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             int drop = 0, done = 0;
             if (g->here) {   // (done here, and standing again: back by the game's own rule)
                 int coop_life_of(uint64_t a);
-                if (coop_life_of(a) != 0) drop = 1, atomic_fetch_add(&n_gl_back, 1);
+                if (coop_life_of(a) != 0) drop = 2, atomic_fetch_add(&n_gl_back, 1);
             } else if (coop_ent_is(a)) {   // (an actor the entity sync runs: a thing with a life of its own, never a live destroy's)
                 drop = 1, atomic_fetch_add(&n_gl_ent, 1);
             } else if (placed_guard(a) || coop_korok_piece(g->o.name, g->o.pos)) {
@@ -5405,7 +5406,8 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             plat_mutex_lock(&glog_lk);
             GLog *t = &glog[near_i[i]];
             if (t->used && t->o.id == g->o.id && !strcmp(t->o.name, g->o.name) && t->life == g->life && t->o.flags == g->o.flags) {
-                if (drop) t->used = 0;
+                if (drop == 2) t->back = 1;
+                else if (drop) t->used = 0;
                 else if (done) t->here = 1, t->done_ns = now;
             }
             plat_mutex_unlock(&glog_lk);

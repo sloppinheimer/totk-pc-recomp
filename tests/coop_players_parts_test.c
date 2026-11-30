@@ -6,6 +6,8 @@
 //     after one that was taken has it taken back too; one that died, or another actor at its address, is left.
 //  3. of two trunks of one tree one goes, by each order of the two words: a lower player's cut, or an enemy's pull whoever's game
 //     it is in; never one that is held, taken over, or cut on (trunk_note, trunk_tick).
+//  4. a tree that grew back here is not felled by a catch-up whose sender's log has it as gone yet (glog_add_locked); a word told
+//     now is taken.
 // (That an OBJS packet of a kind not known is no listing is checked by coop_units_check.py in the text: objs_receive takes
 // the whole file.)
 #include <math.h>
@@ -51,6 +53,23 @@ int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) { (void)a; *id = 5, *ow
 void coop_deleted_here(uint64_t a) { (void)a; }
 static int gone_delete(Cpu *c, uint64_t a, const char *why) { (void)c, (void)why; del_n++, del_a = a; return 1; }
 static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
+#define COOP_OBJ_KEYED 0x80000000u
+#define COOP_OBJ_CUT 64
+#define COOP_OBJ_FUSED 32
+#define GLOG_N 8
+#define GLOG_PER_SENDER 100
+#define GLOG_BACK_NS 10000000000ull
+#ifdef OLD
+typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here; uint32_t life, seq; uint64_t done_ns; } GLog;
+#else
+typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here, back; uint32_t life, seq; uint64_t done_ns; } GLog;
+#endif
+static uint32_t glog_seq, glog_from_n[COOP_MAX_PLAYERS + 1], glog_from_life, n_gl_refused, n_gl_capped, n_gl_old;
+#define atomic_fetch_add(p, n) (*(p) += (n))
+static uint32_t en_life_no(void) { return 3; }
+static int obj_finite(const CoopObj *o) { (void)o; return 1; }
+static int glog_name_ok(const CoopObj *o) { (void)o; return 1; }
+int coop_korok_piece(const char *n, const float p[3]) { (void)n, (void)p; return 0; }
 #include SRC
 
 static int bad;
@@ -116,6 +135,29 @@ int main(void) {
 #else
     want(0, "a child's death is not recorded (no such function)");
 #endif
+    {
+        CoopObj o;
+        memset(&o, 0, sizeof o);
+        o.id = COOP_OBJ_KEYED | 9, o.flags = COOP_OBJ_CUT, snprintf(o.name, sizeof o.name, "Obj_TreeConifer_A_L_01");
+        glog_add_locked(&o, 1, 0, 1);
+#ifdef OLD
+        glog[0].used = 0;   // (grown back: the entry was dropped)
+#else
+        glog[0].back = 1;
+#endif
+        glog_add_locked(&o, 0, 2, 0);
+        int again = 0;
+        for (int i = 0; i < GLOG_N; i++) {
+            int b = 0;
+#ifndef OLD
+            b = glog[i].back;
+#endif
+            again |= glog[i].used && !glog[i].here && !b;
+        }
+        want(!again, "a tree that grew back here: a catch-up that has it as gone does not fell it");
+        glog_add_locked(&o, 0, 2, 1);
+        want(glog[0].used && !glog[0].here, "told now that it was cut: taken");
+    }
 #if !defined NO_trunk_tick && !defined OLD
     static uint8_t trunk[0x400];
     Cpu c;

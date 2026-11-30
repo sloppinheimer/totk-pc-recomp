@@ -3,11 +3,11 @@
 // - The delete request main+0x63baa8(actor, reason) and its deferring wrapper main+0x63b6b0, the death request
 //   main+0x1953184(actor, kind, 0) and the death component main+0x1b4b738 (the inlined lapse in main+0x2f48a0 calls it
 //   directly), BondMaker main+0x1916830 (returns 0 when the bond pool is empty): logged for bondable actors (those
-//   with a glue component, [actor+0x228]+0x480) with TOTK_COOP_TEST_X15=1 (experiment X15a: which paths delete parts on
-//   an unload, at what distance, one by one or together, and the pool and group table sizes).
+//   with a glue component, [actor+0x228]+0x480) while experiment X15a ran (which paths delete parts on an unload, at what
+//   distance, one by one or together, and the pool and group table sizes; its setting is gone).
 // - main+0x209b754 (the item add/remove routine the Autobuild confirm charges its Zonaite with): skipped while a
 //   copy's confirm runs (coop_life_free_confirm), so a copy costs nothing; the confirm ignores its result.
-// - TOTK_COOP_TEST_X6=1 (experiment X6): once, a few seconds into the world, whether this save has Autobuild
+// - Experiment X6 (its setting is gone): once, a few seconds into the world, whether this save has Autobuild
 //   (IsGet.Obj_AutoBuilder through main+0x3d01a0) and the Autobuild ability singleton [main+0x3a62ef0] with its two
 //   BuildObjects (+0x51f0 the build, +0x51f8 the menu thumbnail; +0x3c80 1 marks the thumbnail).
 //
