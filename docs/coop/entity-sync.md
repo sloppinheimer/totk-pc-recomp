@@ -102,8 +102,9 @@ the map key for a placed map actor.
   (`coop_ent_id.c ent_enter_glued`, from `coop_ent.c bonds_read`). The object mirror is asked its name on the co-op
   tick, and `entered` makes the Eid: a map actor by its key; an object the mirror has a pair for by (owner's
   incarnation, `0x80000000 | id`), so two games that enter one thing mint one entity; else a new serial.
-- **Things that stood there before the players met** (a save's, an earlier session's, placed while alone): one set for all,
-  nothing deleted (`coop_ent_saved.c`). Read, not compiled, not run.
+- **Things that stood there before the players met** (placed while alone, left of an earlier session): one set for all,
+  nothing deleted (`coop_ent_saved.c`). Written, compiled, not run (`tools/coop/saved_test.ps1`). No save holds one: no save key
+  (GameDataList) has a name or place of a thing put out, and one out of its range is made again by no code.
   - *Who tells first:* the game that hosts the session (its relay runs in it; `COOP_CTR_HB_HOST` in its heartbeat); with a relay of
     its own, the lower relay id. Nothing is deleted on this answer: a wrong one costs a thing shown twice.
   - *What stood there* is listed on the co-op tick once the game runs with another player there, and again after each load: actors
@@ -115,8 +116,9 @@ the map key for a placed map actor.
     island. One with none of its name within 10 m is told as its own. One with one near, and not at the place, cannot be told
     apart: it stays in its own game until its player takes it in hand.
   - *No copy is made here* before the look (`ent_saved_waits`): it would stand in the thing's place.
-  - *A load in the session:* the game that loaded looks, at everyone's. *A player who comes back* with old copies in its save: they
-    are the same things, if nobody moved them; a moved one is there twice. *Not loaded then:* stays in its game.
+  - *A load in the session:* the game that loaded looks, at everyone's (its world has none then: a save holds none). *A player cut
+    off who comes back* without a load: the ids are the same, and the greater epoch owns; what either put
+    out meanwhile is looked at as at the first meeting. *Not loaded then:* there is no such thing.
   - Batteries and autobuilt parts are like any; a same thing is paid for by its owner, as a copy is.
 
 ## Ownership
