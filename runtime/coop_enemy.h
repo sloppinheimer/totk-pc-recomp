@@ -133,8 +133,7 @@ typedef struct {
     uint8_t show_on, show_teleport, new_put;   // new_put: its first pre-calc looked for its owner's place (coop_enemy_copy.c new_copy_place)
     EnSlot show_slot[EN_SLOT_N];
     uint8_t show_ndn; EnNode show_nd[EN_ND_N]; float show_ndc[EN_SLOT_N], show_fd;   // its owner's active clip nodes, each slot's current controller clock as stated with them (before pass 2 moves it on to T), and slot 0's fade at T
-    uint8_t nd_ok;   // bit k: slot k's nodes paired with its owner's in the last calc (the clock's jumps then leave them alone)
-    _Atomic uint32_t n_nd_put, n_nd_back, n_nd_pair, n_nd_in, n_nd_miss; float nd_err_max, w_err_max, fd_err_max;   // since the motion line: nodes put on and back, paired, paired within half a unit, active nodes with none or another length; the largest node error, controller weight and slot 0 fade difference
+    _Atomic uint32_t n_nd_pair, n_nd_in, n_nd_miss; float nd_err_max, w_err_max, fd_err_max;   // since the motion line: nodes paired, paired within half a unit, active nodes with none or another length; the largest node error, controller weight and slot 0 fade difference
     uint8_t show_nslot, show_hold;
     int32_t show_hp; uint32_t show_dstate; uint8_t show_rag, show_hide, show_mem, show_verb, show_tgt;
     uint8_t show_ntc, ntc_done;   // its owner's noticed one (EnState ntc) and the one this copy's slot 6 was last given
