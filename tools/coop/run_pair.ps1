@@ -76,7 +76,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
 # (the folder the game folders are linked from: build\v143, or $env:COOP_RUN_SRC, a second build of the same tree to
-# compare against)
+# compare against, as the off-cost check's build without a hook, tools\coop\offcost_test.ps1)
 $src = Join-Path $root $(if ($env:COOP_RUN_SRC) { $env:COOP_RUN_SRC } else { 'build\v143' }); $a = Join-Path $root $ADir; $b = Join-Path $root $BDir
 # (a game folder is relinked file by file from the source: with another source, build\v143 itself must not be one, or its
 # own build would be replaced by links to the other)

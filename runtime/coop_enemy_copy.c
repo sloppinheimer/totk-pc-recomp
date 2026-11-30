@@ -7534,7 +7534,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             char bn[48];
             if (to != 2 && atomic_fetch_add(&said_bt, 1) < 40) rt_log("coop: en: switch: %s %llx: its body back to its own motion type %d (not dynamic)", coop_actor_name(actor, bn, sizeof bn), (unsigned long long)actor, to);
         }
-        if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
+        if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller given its owner's state, before its first calc as this game's: "The controller's state at a take-over")
         if (st == EM_OWNED) { void en_take_warp_arm(EnCell *m); en_take_warp_arm(m); }   // ("A take-over throws no one")
         if (st == EM_OWNED) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "taken over: its action starts afresh"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
