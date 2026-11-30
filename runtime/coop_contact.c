@@ -383,8 +383,8 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // the game marks one: the copy loses no life to a blast, and nothing of a blast is ever sent. The first ones are logged
 // with their source (blast_source).
 // Which of the two ways a blast's loss goes counts: the owner's own blast, for an enemy that is one actor. On its copy a
-// blast comes to nothing before this list: coop_elem.c drops every reaction into a copy's elements (FN_REACT, eset), and
-// in all kept records this filter took out one blast, on an insect. An enemy made of parts is not so yet (PLAN E17): its
+// blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in the
+// kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy made of parts is not so yet (PLAN E17): its
 // parts' lists are read by the enemy's own step, no test here knows a part, and of a Talus's ore only the shooter's game
 // counts. Records of the bombs set off here on their owner's word within 5 m of an enemy this game ran: on 2026-11-22 they
 // cost life (349 to 285, 912 to 882, 223 to 162, 42 to 0); on 2026-11-29 and 30 six cost none (a Bokoblin at 25 twice, 3.0
@@ -442,37 +442,47 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
         node = first - (uint64_t)off;
     }
 }
-// The record for row E17 (TOTK_COOP_DEBUG=1): the blasts on an enemy's parts. The damage step of an enemy made of parts (a
-// Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500], main+0x1cd497c), so
-// nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from a Talus in its
-// owner's game, while a copy loses life to the shooter's. Each node here: its source, whether it goes off on another
-// game's word, its first byte (bit 2: skipped) and whether it has the struck element (+0x50). A line per part and source a second.
+// The record for row E17 (TOTK_COOP_DEBUG=1): the blasts on an enemy, its own list and its parts'. The damage step of an enemy
+// made of parts (a Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500],
+// main+0x1cd497c), so nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from
+// an enemy in its owner's game. With a line for an owner's enemy and no loss, the loss is refused after the list; with none
+// though the blast was near (copy_set_off's line has its place), the reaction never came. Each node: its source, where that
+// is, whether it goes off on another game's word, its first byte (bit 2: skipped) and whether it has the struck element
+// (+0x50). A line per struck actor and source a second.
+static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
+    int coop_players_blast_others(uint64_t src);
+    int32_t cnt = 0, off = 0;
+    if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) return;
+    uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
+    for (int k = 0; k < 8 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
+        static struct { _Atomic uint64_t key; _Atomic uint64_t ns; } said[16];
+        uint64_t node = first - (uint64_t)off, src = blast_source(node), key = (part ? part : a) * 31 ^ src, now = plat_now_ns();
+        int s = (int)((key * 0x9e3779b97f4a7c15ull) >> 60);
+        if (atomic_load(&said[s].key) == key && now - atomic_load(&said[s].ns) < 1000000000ull) continue;
+        atomic_store(&said[s].key, key), atomic_store(&said[s].ns, now);
+        uint8_t b = 0;
+        float at[3] = {0, 0, 0};
+        char an[48], pn[48], sn[48];
+        coop_rd(node, &b, 1);
+        if (src) coop_rd(src + COOP_ACTOR_POS, at, 12);
+        rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+               part ? coop_actor_name(part, pn, sizeof pn) : "itself", src ? coop_actor_name(src, sn, sizeof sn) : "no source read", at[0], at[1], at[2],
+               src && coop_players_blast_others(src) ? "on another game's word" : "this game's own", b, coop_rd_ptr(node + 0x50) ? "given" : "none");
+    }
+}
 static void parts_blast_log(uint64_t dc) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_DEBUG"); on = v && *v == '1'; }
-    int coop_enemy_role(uint64_t actor), coop_players_blast_others(uint64_t src);
+    int coop_enemy_role(uint64_t actor);
     uint64_t a = on ? coop_rd_ptr(dc + 0x198) : 0, t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, arr;
-    int role = l ? coop_enemy_role(a) : 0;
+    int role = t ? coop_enemy_role(a) : 0;
     int32_t n = 0;
-    if (!role || !coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
+    if (!role) return;
+    blast_nodes_log(a, 0, coop_rd_ptr(dc + 0x1900), role);
+    if (!l || !coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
     for (int i = 0; i < n; i++) {
-        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
-        int32_t cnt = 0, off = 0;
-        if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
-        uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
-        for (int k = 0; k < 8 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
-            static struct { _Atomic uint64_t key; _Atomic uint64_t ns; } said[16];
-            uint64_t node = first - (uint64_t)off, src = blast_source(node), key = part * 31 ^ src, now = plat_now_ns();
-            int s = (int)((key * 0x9e3779b97f4a7c15ull) >> 60);
-            if (atomic_load(&said[s].key) == key && now - atomic_load(&said[s].ns) < 1000000000ull) continue;
-            atomic_store(&said[s].key, key), atomic_store(&said[s].ns, now);
-            uint8_t b = 0;
-            char an[48], pn[48], sn[48];
-            coop_rd(node, &b, 1);
-            rt_log("coop: contact: e17: %s %s, part %s: a blast of %s (%s), first byte %02x, struck element %s", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
-                   coop_actor_name(part, pn, sizeof pn), src ? coop_actor_name(src, sn, sizeof sn) : "no source read", src && coop_players_blast_others(src) ? "on another game's word" : "this game's own",
-                   b, coop_rd_ptr(node + 0x50) ? "given" : "none");
-        }
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0;
+        blast_nodes_log(a, part, pt ? coop_rd_ptr(pt + 0x180) : 0, role);
     }
 }
 static void blasts_filter(uint64_t dc) {
