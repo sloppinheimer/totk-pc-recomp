@@ -6400,6 +6400,11 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import ride_check   # (one mount, one rider, one owner, the copy and the rider on it smooth)
+    ride_check.judge([log_lines(d) for d in args], FA, FB, fail, names)
     rides_judged(enemy_mounts(args), SA, SB, FA, FB, names, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
