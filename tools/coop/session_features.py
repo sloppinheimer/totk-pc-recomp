@@ -68,8 +68,8 @@ FEATURES = [
         ("coop: plate: %s %llx: player %d's stand-in stands on it here but its button is not down (%.1f cm; %u seconds a "
          "stand-in stood on a plate, %u down, %u up)", ['-', '-', '-', '-', '-', 'act:down', 'fail:up'])]),
     ('Fuse a world object', 'TOTK_COOP_FUSE_TAKE', [
-        ("coop: fuse: %s fused here was player %d's object %u: its owner is told, as a pick-up (%u so far)",
-         ['-', '-', '-', 'act:pickup']),
+        ("coop: fuse: player %d's object %u (%s) is fused to this Link's gear here: its owner is told, as a pick-up, and it "
+         "is no copy any more (%u so far)", ['-', '-', '-', 'act:pickup']),
         ("coop: fuse: my made %s (number %u) fused here went away: no longer listed, so every other game's copy goes (%u "
          "so far; %u kept as the attachment)", ['-', '-', 'act:mygone', 'act:mykept']),
         ("coop: fuse: my made %s (number %u) fused here is kept as the attachment: no longer listed, so every other game's "
