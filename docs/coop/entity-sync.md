@@ -450,17 +450,32 @@ would fuse the weapon again at its next equip; a wrong entry cleared loses a pla
 The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
 take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
 
-- **A tree felled anywhere** (coop_players.c, TOTK_COOP_FAR_TREES, on; =0 off):
-  - A whole tree beyond destroy_watch's 20 m, anywhere loaded here, is noted in its own watch (twatch: up to 1024 trees, keyed by actor in a
-    2048-slot open-addressed table, so a dense forest costs a probe per tree, not a search). destroy_watch's time is
-    logged once a minute ("coop: destroy watch: ... ms in all, ... ms the longest; far trees watched ...").
-  - Its going is told as a cut, with its pieces (OBJS kind 3), and goes into the gone log as a near cut does.
-  - A far tree also goes when its area streams out, which makes no pieces. So a far tree is told only when its
-    Stump or Trunk is found at its place within a second. More than 4 far trees going in one scan is taken as an
-    area going away, and none is told. The near guards (a warp, a load, more than 4 near objects going) hold.
-  - Each other game takes it live when the sender's Link is within 40 m of the tree (destroy_apply). Otherwise the
-    gone log takes it when the tree stands within 150 m of that game's Link (glog_tick).
-  - Counted on its log line: told, gone with no pieces, in an area going, noted, not noted (the watch full).
+- **A tree cut, pulled up or felled, anywhere loaded** (coop_players.c "A tree's cut", "A tree felled anywhere";
+  TOTK_COOP_FAR_TREES=0: within 20 m of this Link only):
+  - **Where it is seen.** A cut ends in the delete request with reason 0 (facts/engine.md 4.5). `coop_players_tree_delete` (called by
+    coop_life.c at the delete request, before it runs) reads the tree's Lumbered component there. Its state tells a cut
+    (3 and up; 2 and up for a low tree) from an area going away (1, not told). Its links name its stump and its trunk.
+    Its pull request tells that an enemy has pulled it up.
+  - **What is told.** `tree_tell`, on the next tick, sends OBJS kind 3: the tree (COOP_OBJ_CUT) with its stump after it.
+    A low tree is told as a plain destroy. Both go into the gone log, for who joins late or has not loaded it.
+  - **The trunk.** One that falls is this game's made object (`coop_enemy_loot_letgo`): one trunk, shown in the other
+    games, and what is cut from it is left once. One an enemy pulled up is in that enemy's hand: the equipment sync gives
+    the copy its own.
+  - **The other game.** It deletes its tree (by key, or the nearest of the name within 2 m) and makes the stump by name.
+    It takes a cut live when the sender's Link is within 40 m of the tree, otherwise from the gone log when the tree
+    stands within 150 m of its own Link (glog_tick). A tree it cut already makes nothing.
+  - **A plain destroy of a tree never leaves it standing** (`placed_set_off`, `lowfell_tick`): a standing tree is
+    deleted; any other has its life taken, and is deleted if it still stands a second later.
+  - **Before 2026-11-29** the pieces were looked for at the tree's place after it had gone, and those that stood there
+    before were left out as an older cut's. The game makes them before the tree goes, so none was ever found: the
+    Hinox's tree went out as a plain destroy and stayed in the other game. All 12 cuts in the kept logs had 0 pieces (the
+    nine Obj_TreeChemical_B_01 among them are low trees, which have none).
+  - dwatch tells no standing tree by itself any more (one that goes uncut is logged). twatch still notes the far trees:
+    more than 4 going in one scan is an area going away, for the struck objects below.
+  - A whole tree or a stump first seen near this Link is never taken as its made object (prop_fn): a tree runs only once it
+    is touched, so it was "new" then, and the other game was sent a second one.
+  - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
+    there); a tree back in one game while another game's gone log still has it cut.
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's

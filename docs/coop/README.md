@@ -29,7 +29,7 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 | [one-roll.md](one-roll.md) | Ambient spawns and items rolled once, by one game, and announced |
 | [world-spawners.md](world-spawners.md) | Every system that makes things in the world on its own (scene managers, the world manager), and which ones the sync doesn't cover, ranked |
 | [shot-targets.md](shot-targets.md) | A copy's replayed shot gets its owner's target (the King Gleeok's ice pillars) |
-| [drops-and-handover-effects.md](drops-and-handover-effects.md) | A dropped weapon made once and shown in both games, and effects at a change of owner |
+| [drops-and-handover-effects.md](drops-and-handover-effects.md) | A dropped weapon made once and shown in both games, what a broken thing leaves left once, and effects at a change of owner |
 | [dragons.md](dragons.md) | The sky dragons shared between games |
 | [map-markers.md](map-markers.md) | The other player's map and minimap markers, by layer |
 | [puzzles-and-shrines.md](puzzles-and-shrines.md) | Korok puzzles and shrines: what they are built from, what we sync, and the build plan |

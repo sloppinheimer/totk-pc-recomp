@@ -497,6 +497,40 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
     return (int)sn;
 }
 
+// ---- A drop once (the tester's Hinox play, 2026-11-29: four bundles of firewood in each game from one thrown trunk) ----
+// What a broken thing leaves (main+0x1c78060, its dropper in x1) was noted and sent by every game it broke in. The hook
+// was written for enemies, whose copies drop nothing, and things have copies too: the Hinox's trunk broke in its owner's
+// game (two bundles, sent), in the copy's hand in the other (one, sent), and once more there as the mirror's copy of the
+// thrown trunk, set off by its owner's notice (one, sent). Now a drop is not made here when it is another game's to
+// leave, by what the dropper is at that moment:
+//   - in the hand of an enemy's copy, or thrown by one (its owner's enemy's thing drops, wherever it breaks; a break of
+//     the copy's here is told to the owner by enemy and slot, and the owner's thing then drops);
+//   - set off here on another game's word (coop_players.c setoff: a made object's copy, a placed thing: a crate, a
+//     barrel, an ore deposit, a tree's trunk): the game that sent the word has dropped it.
+// A copy of another game's object that breaks here by itself still drops here: its owner is told it went away and deletes
+// its own, which drops nothing.
+// And only a drop whose items are all of names the mirror sends (x3: the count, the items at +8, 200 bytes each, the
+// name's pointer first): an arrow bundle, a chest or an animal is never sent, so each game keeps its own, as before (a
+// crate in build/play-20261129-fuse held arrows in both games).
+// 0: made here. Else why not, for the log.
+static const char *drop_others(uint64_t d, uint64_t items) {
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c
+    int coop_players_set_off_here(uint64_t a);         // coop_players.c
+    int coop_enemy_loot_thrown(uint64_t a);            // (below)
+    int coop_obj_name_sent(const char *nm);            // coop_players.c
+    if (d < 0x10000 || items < 0x10000 || !coop_enemy_new()) return 0;
+    const char *why = coop_players_set_off_here(d) ? "set off here on another game's word" : coop_enemy_loot_thrown(d) ? "thrown here by an enemy's copy" : 0;
+    uint64_t h = why ? 0 : coop_enemy_hand_holder(d), e = coop_rd_ptr(items + 8);
+    if (h && coop_enemy_role(h) == 2) why = "in the hand of an enemy's copy";
+    uint32_t n = 0;
+    if (!why || !e || !coop_rd(items, &n, 4) || !n || n > 64) return 0;
+    for (uint32_t i = 0; i < n; i++) {
+        char nm[48] = "";
+        uint64_t np = coop_rd_ptr(e + i * 200);
+        if (!np || !coop_rd(np, nm, sizeof nm - 1) || !nm[0] || !coop_obj_name_sent(nm)) return 0;
+    }
+    return why;
+}
 // From en_copy_hook. 1: the function was run here.
 int en_loot_hook(Cpu *c, uint64_t off) {
     switch (off) {
@@ -519,6 +553,14 @@ int en_loot_hook(Cpu *c, uint64_t off) {
                 return 1;   // (x0 left: the drop returns nothing, its one return path writes no x0, and of its two callers
                             // main+0x1c77d0c sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code])
             }
+        }
+        const char *others = drop_others(c->x[1], c->x[3]);
+        if (others) {   // ("A drop once"; returned as the star's above)
+            static _Atomic uint32_t n_others;
+            uint32_t k = atomic_fetch_add(&n_others, 1) + 1;
+            char on[48];
+            if (k <= 40 || !(k & (k - 1))) rt_log("coop: en: loot: %s's drop is not made here: it is %s, whose drop is sent (%u so far)", coop_actor_name(c->x[1], on, sizeof on), others, k);
+            return 1;
         }
         uint64_t was = tl_dropper;
         deep = 1, tl_in_drop = 1, tl_dropper = c->x[1] > 0x10000 ? c->x[1] : 0, c->pc = MOD_MAIN_BASE + off;   // (x1: the dropper)
@@ -631,7 +673,12 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
             coop_rd(a + COOP_ACTOR_POS, p, 12);
             float dx = p[0] - let_go[i].last[0], dy = p[1] - let_go[i].last[1], dz = p[2] - let_go[i].last[2];
             memcpy(let_go[i].last, p, 12);
-            if (dx * dx + dy * dy + dz * dz > 0.03f * 0.03f || frame - f < 30) return 0;
+            // (at rest: unmoved for 20 frames. The mirror looks twice at one world time, so one look without a move was
+            // any thrown thing in flight: the Hinox's trunk was made an object 0.5 s after its throw, 4 m up, and the
+            // other game had a second one, 2026-11-29)
+            static uint32_t moved[LOOT_N];
+            if (dx * dx + dy * dy + dz * dz > 0.03f * 0.03f) moved[i] = frame;
+            if (frame - f < 30 || frame - moved[i] < 20) return 0;
         }
         plock();
         if (letgo_is(i, a)) let_go[i].taken = 1;

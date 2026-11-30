@@ -2385,6 +2385,7 @@ static int key_missing(uint32_t id);
 // its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
 // "going off" branch lets it go after 3 s).
+static void setoff_put(uint64_t a);   // ("A tree's cut", below)
 static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     int coop_life_of(uint64_t a);
     void coop_set_life(uint64_t a, int v);
@@ -2401,6 +2402,7 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(s->mir[k].actor);
+    setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
     if (life >= 0) coop_set_life(s->mir[k].actor, 0);
     else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
     static int said;
@@ -3639,6 +3641,8 @@ static int link_lift_holds(uint64_t a) {
     }
     return 0;
 }
+static int tree_whole(const char *nm);   // ("A tree's cut", below)
+static int tree_stump(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 6 && !strcmp(nm + n - 6, "_Stump"); }
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
     attack_fx_scan(a, nm, ps->me);
@@ -3742,6 +3746,10 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // three fans P1 made, and the third was nobody's and never sent).
             int coop_actor_placed(uint64_t a);   // coop_world.c
             int mine = d2 < dco + 1 || (!strncmp(nm, "SpObj_", 6) && !coop_actor_placed(a));
+            // (a tree is the map's and every game has it, and it runs only once it is touched, so it is first seen then.
+            // Taken as made, the other game showed a second one on its own: "I made Obj_TreeBroadleaf_A_L", on that
+            // tree's map placement to 0.4 mm, the tester's Hinox play, 2026-11-29. A stump is told with its tree's cut)
+            if (tree_whole(nm) || tree_stump(nm)) mine = 0;
             // A thing made while this game plays an event (a quest's cart, a cutscene's prop) is its story's, made by the
             // game near this Link, not by this Link: left to this game unless a player holds it, when it becomes this
             // Link's made object as any held thing does (below). Before, one made within 6 m was taken as this Link's and
@@ -4410,7 +4418,7 @@ static int my_report(uint64_t a) {   // this game sends a as moved
 // taken when it has one (it breaks with its own effect), else deleted. More than 4 going in one scan is an area
 // going away (a fast travel, a save load): not told. Objects this game set off for another's notice are not told
 // back. Links, people, animals, enemies, arrows, chests and the like are left out (prop_skip), and copies.
-static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t wa; uint8_t worn, wrt, ws; float pos[3]; } dwatch[512];
+static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t wa; uint8_t worn, wrt, ws, stand; float pos[3]; } dwatch[512];   // (stand: a tree that is cut to a stump, "A tree's cut")
 // What an enemy wears (coop_enemy_copy.c coop_enemy_worn_list, "What an enemy wears, gone by a blow"): noted at each scan
 // with its enemy's identity and slot, by which its going is told (header word 5) instead of by this game's world key.
 // The counts are logged with each one told or taken.
@@ -4444,31 +4452,31 @@ static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Ko
 #define TARGET_NEAR_M 8.0f
 typedef struct { const char *name; float p[3], best; uint64_t actor; } TargetNear;
 // ---- A tree's cut (the lead, 2026-11-25: "a tree one player cuts should fall or show as a stump in both games") ---------
-// A placed tree cut down goes (state 7 to 11), and its own lumber action makes its pieces in its place: a stump and a
-// trunk named after it (Obj_TreeBroadleaf_A_L_Stump, _Trunk; the actions "TrunkReplaceActor", "ExecuteLumneredTrunkReplace"
-// [read: their names only]). The destroy notice carried the tree alone, and the other game took its life (destroy_apply):
-// that left it standing, uncut (build/moves-b12-Giant_Bone_Night: game B "set off here too (life taken)" for tree
-// 31ecb4b9, no stump or trunk made in B), and a tree it did not find by its key stayed whole there ("not here" for
-// 56ed57f1 with both Links 12 to 20 m off). So the game where the tree went waits up to a second for its pieces at its
-// place, and tells the tree (COOP_OBJ_CUT) with its pieces after it (COOP_OBJ_CUTPIECE, each its name, place and
-// rotation). The other game finds its tree by its key, or else the live one of that name nearest the place within 2 m,
-// deletes it and makes the same pieces there by name; each falls or stands by its own physics. A tree this game cut
-// already (gone here) makes nothing. The pieces made so are kept out of the object mirror (prop_fn), as each game's
-// own trees are. Counted: cuts told, applied, made pieces, not found.
-#define CUTQ_N 8
-static struct { CoopObj tree; int tick; uint64_t old[4]; int n_old, far; } cutq[CUTQ_N];   // (old: its name's pieces there before it went; far: twatch's)
+// A standing tree's Lumbered component (tree_lumber) makes its stump and its trunk itself, asleep, at its place: when a
+// giant asks it to get ready to be pulled up, or when a blow has hurt it [read: main+0x1baf714, asked by its update
+// main+0xe2b5ac in its state 1]. In its state 2 it waits until both are there and wakes them (main+0x1baf93c), in its
+// state 3 it lets the tree's death go on, and that death ends in the delete request main+0x63baa8 with reason 0, the
+// component in its state 8 [read; facts/engine.md 4.5 and 5]. A low tree (type 3) has no pieces and dies. Until 2026-11-29 the game where a tree went looked for the pieces at its place a second after it had
+// seen it going, and left out those that stood there before as an older cut's. The pieces are always there before, so
+// none was ever found: a Hinox's tree, its stump made 4.7 s before, went out as a plain destroy with no pieces
+// (the tester's Hinox play), and the other game took its life, which leaves a tree standing.
+// Now the delete request itself is where it is read (coop_players_tree_delete, by coop_life.c): the component is whole
+// then, its state says whether this is a cut or an area going away (1: not cut), its links say which actors its pieces
+// are, and its pull request whether the trunk is an enemy's (the message 0x63830000: the enemy then has the trunk made
+// into what it holds, which the equipment sync carries). The tick tells the tree at once (OBJS kind 3, COOP_OBJ_CUT) with
+// its stump after it (COOP_OBJ_CUTPIECE), from anywhere loaded here. The trunk that falls is taken as this game's made
+// object (coop_enemy_loot_letgo): one trunk, shown in the other games as any made thing, so what is cut from it is left
+// once. A low tree is told as a plain destroy. The other game finds its tree by its key, or else the live one of its
+// name nearest the place within 2 m, deletes it and makes the stump there by name; a tree this game cut already makes
+// nothing. The stumps made so are kept out of the object mirror (prop_fn). A tree that goes without having been cut is
+// not told. Counted: cuts told, applied, made pieces, not found, not cut.
 // ---- A tree felled anywhere (the lead, 2026-11-25) ----
-// dwatch notes placed objects within 20 m of this Link, so a tree felled farther away was never told. In the move tour
-// (move-tour-findings.md) a thunderstorm strike in one game felled a tree 38 m from the Links (b7), and each game's own
-// strike felled a different tree (b8): one game decided what its strike did, and the other kept its tree whole. So a
-// whole tree beyond 20 m, anywhere loaded here (the shared look lists every live actor), is noted in twatch, and its
-// going is told as a cut as a near one is (cutq, OBJS kind 3 with its pieces; the gone log takes it with them).
-// A tree that far also goes when its area streams out, which makes no pieces. So a far one is told only with its
-// pieces found at its place within a second (a near one with none is told as a plain destroy, as before). More than
-// 4 far trees going in one scan is taken as an area going and none is told. The near guards hold as before (dwatch's:
-// a warp, a load, more than 4 near objects going). Each other game takes it live when its sender's Link is within 40 m
-// (destroy_apply), otherwise from the gone log when the tree stands within GLOG_REACH_M of its Link (glog_tick).
-// Counted. TOTK_COOP_FAR_TREES=0: only within 20 m, as before.
+// dwatch notes placed objects within 20 m of this Link, so a tree felled farther away was never told: a thunderstorm
+// strike in one game felled a tree 38 m from the Links (move-tour-findings.md b7). The delete request is seen wherever
+// the tree is loaded. Each other game takes it live when its sender's Link is within 40 m (destroy_apply), otherwise
+// from the gone log when the tree stands within GLOG_REACH_M of its Link (glog_tick). A whole tree beyond 20 m is still
+// noted in twatch: more than 4 of them going in one scan is an area going away, for the struck objects below.
+// TOTK_COOP_FAR_TREES=0: only within 20 m.
 // twatch is keyed by actor in an open-addressed table (linear probing, a power of two in size, at most half full): a
 // dense forest lists hundreds of far trees each scan, and a linear search took up to a million compares every 10 ticks
 // on the game thread (the lead's review). A removed entry is a tombstone (TW_DEAD) until the table is rebuilt (more
@@ -4480,7 +4488,7 @@ static int dsent_n;
 #define TW_DEAD 1ull
 static struct { uint64_t actor, struck_ns; uint32_t key; char name[48]; int seen; } twatch[TWATCH_N];   // (struck_ns: when this game's enemy last struck it, 0 a far tree)
 static int tw_live, tw_dead;
-static _Atomic uint32_t n_tw_noted, n_tw_full, n_tw_told, n_tw_nopieces, n_tw_streamed, n_tw_rehash;
+static _Atomic uint32_t n_tw_noted, n_tw_full, n_tw_streamed, n_tw_rehash;
 static uint32_t tw_home(uint64_t a) { return (uint32_t)(((a >> 4) * 0x9E3779B97F4A7C15ull) >> 53) & (TWATCH_N - 1); }   // (11 bits)
 static void tw_clear(void) { memset(twatch, 0, sizeof twatch), tw_live = 0, tw_dead = 0; }
 static void tw_del(int i) {
@@ -4564,13 +4572,12 @@ static void struck_told(const CoopObj *o, const float *p) {
                o->name, o->id & ~COOP_OBJ_KEYED, sqrtf((o->pos[0] - p[0]) * (o->pos[0] - p[0]) + (o->pos[1] - p[1]) * (o->pos[1] - p[1]) + (o->pos[2] - p[2]) * (o->pos[2] - p[2])),
                n, atomic_load(&n_tw_struck_at_once), atomic_load(&n_tw_struck_late), atomic_load(&n_tw_struck), atomic_load(&n_tw_struck_lost));
 }
-static int cutq_n;
 // (trees deleted here by a cut notice: their pieces are made, each name once, near the tree's place; valid 0 an empty
 // entry, so no key matches one before any cut)
 static struct { uint32_t key; int tick; uint8_t valid, made; char name[48]; float pos[3]; } cut_ok[16];
 static int cut_ok_at;   // (the next slot: one ring for destroy_apply's cuts and the gone log's, glog_tick)
 static uint64_t cut_made[32];                           // (the pieces made here: not this game's made objects)
-static _Atomic uint32_t n_cut_told, n_cut_pieces_told, n_cut_applied, n_cut_near, n_cut_missing, n_cut_pieces_made, n_cut_pieces_failed;
+static _Atomic uint32_t n_cut_told, n_cut_pieces_told, n_cut_trunks, n_cut_not, n_cut_lost, n_cut_applied, n_cut_near, n_cut_missing, n_cut_pieces_made, n_cut_pieces_failed;
 static int tree_whole(const char *nm) { return !strncmp(nm, "Obj_Tree", 8) && !strstr(nm, "_Stump") && !strstr(nm, "_Trunk"); }
 static int cut_piece_made(uint64_t a) { for (int i = 0; i < 32; i++) if (a && cut_made[i] == a) return 1; return 0; }
 static void m33_to_q(const float m[9], float q[4]) {   // (rows: m[0..2] the first; read back by q_to_m33, the same layout)
@@ -4586,28 +4593,105 @@ static void q_to_m33(const float q[4], float m[9]) {
     m[3] = 2 * (x * y + z * w), m[4] = 1 - 2 * (x * x + z * z), m[5] = 2 * (y * z - x * w);
     m[6] = 2 * (x * z - y * w), m[7] = 2 * (y * z + x * w), m[8] = 1 - 2 * (x * x + y * y);
 }
-typedef struct { char pre[48]; float p[3]; CoopObj got[3]; uint64_t act[3]; int n; const uint64_t *old; int n_old; } CutFind;
-static void cut_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {   // (the tree's pieces at its place, within 3 m)
-    CutFind *f = arg;
-    float q[3];
-    int32_t st = 0;
-    (void)key;
-    size_t pl = strlen(f->pre);
-    if (f->n >= 3 || strncmp(nm, f->pre, pl) || nm[pl] != '_' || !coop_rd(a + COOP_ACTOR_POS, q, 12) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
-    for (int i = 0; i < f->n_old; i++) if (f->old[i] == a) return;   // (there before this cut began: an older cut's stump)
-    if (strcmp(nm + pl, "_Stump") && strcmp(nm + pl, "_Trunk")) return;   // (its two pieces only)
-    if ((q[0] - f->p[0]) * (q[0] - f->p[0]) + (q[1] - f->p[1]) * (q[1] - f->p[1]) + (q[2] - f->p[2]) * (q[2] - f->p[2]) > 9.0f) return;
-    for (int i = 0; i < f->n; i++) if (!strcmp(f->got[i].name, nm)) return;   // (one of each name: an Aligned trunk an enemy pulls is not the cut's)
-    if (strstr(nm, "_Aligned")) return;
-    f->act[f->n] = a;
-    CoopObj *o = &f->got[f->n++];
-    memset(o, 0, sizeof *o);
-    snprintf(o->name, sizeof o->name, "%s", nm);
-    memcpy(o->pos, q, 12);
-    float m[9];
-    if (coop_rd(a + COOP_ACTOR_ROT, m, 36)) m33_to_q(m, o->q);
-    else o->q[3] = 1;
-    o->flags = COOP_OBJ_CUTPIECE;
+// An actor's Lumbered component: the entry of its component table with that class's vtable, 0 none; the entry's place is
+// the same for every actor, so it is looked for once.
+#define LUMBER_VT (MOD_MAIN_BASE + 0x3676238)
+static uint64_t tree_lumber(uint64_t a) {
+    static _Atomic int at = -1;
+    uint64_t t[0x520 / 8], k = coop_rd_ptr(a + 0x228);
+    int i = atomic_load_explicit(&at, memory_order_relaxed);
+    if (!k) return 0;
+    if (i >= 0) {
+        uint64_t l = coop_rd_ptr(k + (uint64_t)i * 8);
+        return l && coop_rd_ptr(l) == LUMBER_VT ? l : 0;
+    }
+    if (!coop_rd(k, t, sizeof t)) return 0;
+    for (i = 0; i < 0x520 / 8; i++)
+        if (t[i] > 0x10000 && !(t[i] & 7) && coop_rd_ptr(t[i]) == LUMBER_VT) { atomic_store(&at, i); return t[i]; }
+    return 0;
+}
+// Its type (its parameter's LumberedType: 0 a standing tree, 1 a trunk, 2 a stump, 3 a low tree), -1 not read. A
+// parameter that does not state it has its parent's (main+0x1ab18dc walks up the same way).
+static int tree_type(uint64_t lumber) {
+    uint64_t p = coop_rd_ptr(coop_rd_ptr(lumber + 0x50) + 0x150);
+    for (int i = 0; p && i < 8; i++) {
+        uint8_t own = 0;
+        int32_t ty = 0;
+        uint32_t no = 0, want = 0;
+        if (!coop_rd(p + 0x9a, &own, 1) || !coop_rd(p + 0x90, &ty, 4) || !coop_rd(p + 0x20, &want, 4)) return -1;
+        uint64_t up = (own & 1) || !coop_rd_ptr(p + 0x10) ? 0 : coop_rd_ptr(p + 0x18);
+        uint64_t par = up && coop_rd(up + 0xc, &no, 4) && no == want ? coop_rd_ptr(up) : 0;
+        if (!par) return ty >= 0 && ty <= 4 ? ty : -1;
+        p = par;
+    }
+    return -1;
+}
+static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
+static int tree_stands(uint64_t a) {   // a tree that is cut to a stump: standing, with pieces of its own
+    uint64_t l = tree_lumber(a);
+    uint32_t n = 0;
+    return l && tree_type(l) == 0 && coop_rd(l + 0x20, &n, 4) && n > 0;
+}
+// What went here by another game's word (a placed thing, a made object's copy), its actor and id: the other game's drop
+// is the one that stays (coop_enemy_loot.c), and a low tree that dies of it is not told back.
+static struct { _Atomic uint64_t a; _Atomic uint32_t no; } setoff[64];
+static _Atomic unsigned setoff_n;
+static void setoff_put(uint64_t a) {
+    unsigned k = atomic_fetch_add(&setoff_n, 1) % 64;
+    atomic_store(&setoff[k].a, 0);
+    atomic_store(&setoff[k].no, act_no(a)), atomic_store_explicit(&setoff[k].a, a, memory_order_release);
+}
+int coop_players_set_off_here(uint64_t a) {   // (any thread)
+    uint32_t no = act_no(a);
+    for (int i = 0; no && i < 64; i++)
+        if (atomic_load_explicit(&setoff[i].a, memory_order_acquire) == a && atomic_load_explicit(&setoff[i].no, memory_order_relaxed) == no) return 1;
+    return 0;
+}
+// The trees cut here since the last tick (coop_players_tree_delete, on the tree's own thread; told by tree_tell).
+#define FELLED_N 32
+typedef struct { uint64_t a, stump, trunk; uint32_t key, stump_no, trunk_no; uint8_t low, pulled; char name[48]; float pos[3], q[4]; } Felled;
+static Felled felled[FELLED_N];
+static int felled_n;
+static PlatMutex felled_lk = PLAT_MUTEX_INIT;
+// An actor's delete is asked (main+0x63baa8's entry, before it runs; any thread): a tree that was cut is kept for the
+// tick. Only reason 0, a destroy; the others are an area going away (facts/engine.md 4.2).
+void coop_players_tree_delete(uint64_t a, uint32_t reason) {
+    char nm[48], pn[48];
+    uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c (the key coop_actors_all gives)
+    int32_t st = 0, ls = 0;
+    uint32_t n = 0, pm = 0, key;
+    uint8_t pf = 0;
+    float p[3], m[9];
+    if (reason || a < 0x10000 || !tree_whole(coop_actor_name(a, nm, sizeof nm))) return;
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;   // (going already: the request does nothing)
+    uint64_t l = tree_lumber(a), list;
+    int ty = l ? tree_type(l) : -1;
+    if (ty != 0 && ty != 3) return;
+    if (!coop_rd(l + 0x44, &ls, 4) || !coop_rd(l + 0x20, &n, 4) || (!ty && !n) || ls < (ty ? 2 : 3)) { atomic_fetch_add(&n_cut_not, 1); return; }   // (1: never cut; 2: its pieces not woken; one with none is never cut)
+    if (coop_players_set_off_here(a) || !(key = coop_actor_world_key(a)) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, m, 36)) return;
+    coop_rd(l + 0x19dc, &pf, 1), coop_rd(l + 0x19e0, &pm, 4);
+    list = coop_rd_ptr(l + 0x28);
+    Felled f;
+    memset(&f, 0, sizeof f);
+    f.a = a, f.key = key & ~COOP_OBJ_KEYED, f.low = ty == 3, f.pulled = pf && pm == 0x63830000u;
+    memcpy(f.name, nm, sizeof nm), memcpy(f.pos, p, 12), m33_to_q(m, f.q);
+    size_t tl = strlen(nm);
+    for (uint32_t i = 0; list && i < n && i < 4; i++) {   // (each 0x28: the name, the create's handle, its actor's link)
+        uint64_t ref = coop_rd_ptr(list + i * 0x28 + 0x18), x = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        uint32_t lid = 0, rid = 0;
+        if (!x || !coop_rd(list + i * 0x28 + 0x20, &lid, 4) || !coop_rd(ref + 0x48, &rid, 4) || lid != rid) continue;
+        coop_actor_name(x, pn, sizeof pn);
+        if (strncmp(pn, nm, tl)) continue;
+        if (!strcmp(pn + tl, "_Stump")) f.stump = x, f.stump_no = act_no(x);
+        else if (!strcmp(pn + tl, "_Trunk")) f.trunk = x, f.trunk_no = act_no(x);
+    }
+    plat_mutex_lock(&felled_lk);
+    int dup = 0;
+    for (int i = 0; i < felled_n; i++) dup |= felled[i].a == a;
+    if (dup) ;
+    else if (felled_n >= FELLED_N) atomic_fetch_add(&n_cut_lost, 1);
+    else felled[felled_n++] = f;
+    plat_mutex_unlock(&felled_lk);
 }
 #define CUTMK_N 6
 static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames; char name[48]; } cutmk[CUTMK_N];
@@ -4642,6 +4726,8 @@ static void cut_tick(Cpu *c) {   // (the pieces' creates: claimed when made, rel
         said_at = told + app;
         rt_log("coop: tree cut: %u cuts told (%u pieces), %u applied here (%u found by place, not key), %u not found; %u pieces made here, %u not made",
                told, atomic_load(&n_cut_pieces_told), app, atomic_load(&n_cut_near), atomic_load(&n_cut_missing), atomic_load(&n_cut_pieces_made), atomic_load(&n_cut_pieces_failed));
+        rt_log("coop: tree cut: %u trunks taken as this game's made objects, %u trees' deletes asked uncut, %u cuts past the list",
+               atomic_load(&n_cut_trunks), atomic_load(&n_cut_not), atomic_load(&n_cut_lost));
     }
 }
 static int dkilled_has(uint64_t a);
@@ -4679,6 +4765,7 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     if (free < 0) return;
     dwatch[free].actor = a, dwatch[free].key = key & ~COOP_OBJ_KEYED, dwatch[free].seen = dtick, memcpy(dwatch[free].pos, p, 12);
     snprintf(dwatch[free].name, sizeof dwatch[free].name, "%s", nm);
+    dwatch[free].stand = tree_whole(nm) && tree_stands(a);
     worn_note(free, a);
 }
 // A made object of this game's (a thing this Link held and let go: a thrown BombFruit, a bomb flower, a Chuchu jelly)
@@ -4886,6 +4973,9 @@ int coop_gone_msg(const CoopCtrMsg *m) {
     plat_mutex_unlock(&glog_lk);
     return 1;
 }
+int coop_obj_name_sent(const char *nm) { return !prop_skip(nm); }   // a made object of this name is sent to the others (coop_enemy_loot.c "A drop once")
+static struct { uint64_t a; uint32_t no; int tick; } lowfell[16];   // (trees whose life another game's word took: lowfell_tick)
+static unsigned lowfell_n;
 static int placed_guard(uint64_t a);                       // (below, destroy_apply's guards)
 static void placed_set_off(Cpu *c, uint64_t a);
 static void cut_make(Cpu *c, const CoopObj *o);
@@ -5027,7 +5117,60 @@ static void destroy_watch_timed(uint64_t me) {
         since = t0, total = 0, worst = 0, calls = 0;
     }
 }
+// ("A tree's cut") The trees cut here since the last tick: told at once, each with its stump, whatever the scan's own
+// beat or quiet (a cut is no area going away); its trunk, unless an enemy pulled it up, is this game's made object.
+static void tree_tell(uint64_t me) {
+    static Felled f[FELLED_N];
+    int n;
+    plat_mutex_lock(&felled_lk);
+    n = felled_n, memcpy(f, felled, sizeof f), felled_n = 0;
+    plat_mutex_unlock(&felled_lk);
+    float mp[3];
+    if (!n || !coop_rd(me + COOP_ACTOR_POS, mp, 12)) return;
+    for (int k = 0; k < n; k++) {
+        Slot *cs;
+        int ck, dup = 0, near = -1;
+        float d = sqrtf((f[k].pos[0] - mp[0]) * (f[k].pos[0] - mp[0]) + (f[k].pos[1] - mp[1]) * (f[k].pos[1] - mp[1]) + (f[k].pos[2] - mp[2]) * (f[k].pos[2] - mp[2]));
+        for (int i = 0; i < 512 && near < 0; i++) if (dwatch[i].actor == f[k].a) near = i;
+        if (near >= 0) f[k].key = dwatch[near].key, dwatch[near].actor = 0;   // (the key it was noted by; told here, not by the watch)
+        for (int i = 0; i < 32; i++) dup |= dsent[i].key == f[k].key && dtick - dsent[i].at < 120;
+        if (dup || copy_of(f[k].a, &cs, &ck) || coop_ent_is(f[k].a) || (d > 20 && !far_trees_on())) continue;
+        dsent[dsent_n % 32].key = f[k].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
+        CoopObj o[2];
+        int no = 1, trunk = 0;
+        int32_t st = 0;
+        memset(o, 0, sizeof o);
+        o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT;
+        snprintf(o[0].name, sizeof o[0].name, "%s", f[k].name), memcpy(o[0].pos, f[k].pos, 12);
+        if (!f[k].low && f[k].stump && act_no(f[k].stump) == f[k].stump_no && coop_rd(f[k].stump + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+            float m[9];   // (its own place, else its tree's)
+            o[1].id = o[0].id, o[1].flags = COOP_OBJ_CUTPIECE;
+            coop_actor_name(f[k].stump, o[1].name, sizeof o[1].name);
+            if (!coop_rd(f[k].stump + COOP_ACTOR_POS, o[1].pos, 12)) memcpy(o[1].pos, f[k].pos, 12);
+            if (coop_rd(f[k].stump + COOP_ACTOR_ROT, m, 36)) m33_to_q(m, o[1].q);
+            else memcpy(o[1].q, f[k].q, 16);
+            no = 2;
+        }
+        if (!f[k].pulled && f[k].trunk && act_no(f[k].trunk) == f[k].trunk_no && coop_rd(f[k].trunk + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+            int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thrown);   // coop_enemy_loot.c
+            trunk = coop_enemy_loot_letgo(f[k].trunk, f[k].name, f[k].pos, 0) != 0;
+        }
+        uint8_t pk[4 + sizeof o];
+        uint16_t h[2] = {(uint16_t)no, 3};
+        memcpy(pk, h, 4), memcpy(pk + 4, o, no * sizeof o[0]);
+        coop_net_objs_send(pk, 4 + no * (int)sizeof o[0]);
+        glog_add(&o[0], 1, 0), atomic_fetch_add(&n_gl_own, 1);   // ("The session's destroys": as done here, with its stump)
+        if (no == 2) glog_piece(&o[1]);
+        atomic_fetch_add(&n_cut_told, 1), atomic_fetch_add(&n_cut_pieces_told, (uint32_t)(no - 1)), atomic_fetch_add(&n_cut_trunks, (uint32_t)trunk);
+        static int said;
+        if (said++ < 200)
+            rt_log("coop: tree cut: %s (key %08x) was %s here, %.0f m from this Link: the others are told, %s its stump; its trunk: %s", f[k].name, f[k].key,
+                   f[k].low ? "felled (a low tree)" : f[k].pulled ? "pulled up by an enemy" : "cut", d, no == 2 ? "with" : "without",
+                   f[k].low ? "it has none" : f[k].pulled ? "in the enemy's hand" : trunk ? "this game's made object" : "none found, or noted already");
+    }
+}
 static void destroy_watch(uint64_t me) {
+    tree_tell(me);
     {   // (the made objects killed since the last tick: told at once, whatever the scan's own beat or quiet)
         CoopObj gone[COOP_OBJS_PER_PACKET];
         plat_mutex_lock(&mdied_lk);
@@ -5093,21 +5236,9 @@ static void destroy_watch(uint64_t me) {
                 memcpy(o->q, &dwatch[i].wa, 8);
                 snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
                 coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
-            } else if (!ours && !dwatch[i].worn && tree_whole(dwatch[i].name) && cutq_n < CUTQ_N) {   // ("A tree's cut": told with its pieces)
-                CoopObj *o = &cutq[cutq_n].tree;
-                memset(o, 0, sizeof *o);
-                o->id = COOP_OBJ_KEYED | dwatch[i].key, o->flags = COOP_OBJ_CUT;
-                snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
-                coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
-                {   // (the pieces of its name already there: an older cut's, not this one's)
-                    static CutFind f0;
-                    memset(&f0, 0, sizeof f0);
-                    snprintf(f0.pre, sizeof f0.pre, "%s", o->name), memcpy(f0.p, o->pos, 12);
-                    coop_actors_all(cut_find_fn, &f0);
-                    cutq[cutq_n].n_old = f0.n;
-                    for (int j = 0; j < f0.n && j < 4; j++) cutq[cutq_n].old[j] = f0.act[j];
-                }
-                cutq[cutq_n].far = 0, cutq[cutq_n++].tick = dtick;
+            } else if (!ours && dwatch[i].stand) {   // ("A tree's cut": its delete request told a cut one; this one went uncut)
+                static int said_uncut;
+                if (said_uncut++ < 20) rt_log("coop: tree cut: %s (key %08x) went here without having been cut: not told", dwatch[i].name, dwatch[i].key);
             } else if (!ours && !dwatch[i].worn && ng < COOP_OBJS_PER_PACKET) {
                 CoopObj *o = &gone[ng++];
                 memset(o, 0, sizeof *o);
@@ -5199,21 +5330,6 @@ static void destroy_watch(uint64_t me) {
                 tw_del(i);
                 continue;
             }
-            if (!far_quiet && cutq_n < CUTQ_N) {
-                dsent[dsent_n % 32].key = twatch[i].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
-                CoopObj *o = &cutq[cutq_n].tree;
-                memset(o, 0, sizeof *o);
-                o->id = COOP_OBJ_KEYED | twatch[i].key, o->flags = COOP_OBJ_CUT;
-                snprintf(o->name, sizeof o->name, "%s", twatch[i].name);
-                coop_rd(twatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
-                static CutFind f0;
-                memset(&f0, 0, sizeof f0);
-                snprintf(f0.pre, sizeof f0.pre, "%s", o->name), memcpy(f0.p, o->pos, 12);
-                coop_actors_all(cut_find_fn, &f0);
-                cutq[cutq_n].n_old = f0.n;
-                for (int q = 0; q < f0.n && q < 4; q++) cutq[cutq_n].old[q] = f0.act[q];
-                cutq[cutq_n].far = 1, cutq[cutq_n++].tick = dtick;
-            }
             tw_del(i);
         }
     }
@@ -5247,36 +5363,6 @@ static void destroy_watch(uint64_t me) {
         uint64_t now_ns = plat_now_ns();
         for (int i = 0; i < TWATCH_N; i++)   // (a tree unloaded, or within 20 m now: dwatch's; a struck one 10 s after its last blow)
             if (twatch[i].actor > TW_DEAD && (twatch[i].struck_ns ? now_ns - twatch[i].struck_ns > 10000000000ull : dtick - twatch[i].seen > 60)) tw_del(i);
-    }
-    if (going > 4 || dtick < quiet_until) cutq_n = 0;   // (an area going away: its trees are not cut)
-    for (int k = 0; k < cutq_n; k++) {   // ("A tree's cut": its pieces at its place, or none after a second)
-        static CutFind f;
-        memset(&f, 0, sizeof f);
-        snprintf(f.pre, sizeof f.pre, "%s", cutq[k].tree.name), memcpy(f.p, cutq[k].tree.pos, 12);
-        f.old = cutq[k].old, f.n_old = cutq[k].n_old;
-        coop_actors_all(cut_find_fn, &f);
-        if (f.n < 2 && dtick - cutq[k].tick < 60) continue;   // (both its stump and its trunk, or what is there after a second)
-        if (ng + 1 + f.n > COOP_OBJS_PER_PACKET) continue;   // (the next scan's packet)
-        if (!f.n && cutq[k].far) {   // (a far tree with no pieces: its area streamed out, most likely; not told)
-            atomic_fetch_add(&n_tw_nopieces, 1);
-            cutq[k--] = cutq[--cutq_n];
-            continue;
-        }
-        if (!f.n) cutq[k].tree.flags = 0;   // (no pieces: a tree gone otherwise, told as before)
-        if (cutq[k].far) {
-            uint32_t n = atomic_fetch_add(&n_tw_told, 1) + 1;
-            float d = sqrtf((cutq[k].tree.pos[0] - p[0]) * (cutq[k].tree.pos[0] - p[0]) + (cutq[k].tree.pos[1] - p[1]) * (cutq[k].tree.pos[1] - p[1]) +
-                            (cutq[k].tree.pos[2] - p[2]) * (cutq[k].tree.pos[2] - p[2]));
-            if (n <= 40 || n % 50 == 0)
-                rt_log("coop: tree cut: %s (key %08x) felled %.0f m from this Link: told as a cut (far trees: %u told, %u gone with no pieces, %u in an area going, %u noted, %u not noted: the watch full)",
-                       cutq[k].tree.name, cutq[k].tree.id & ~COOP_OBJ_KEYED, d, n, atomic_load(&n_tw_nopieces), atomic_load(&n_tw_streamed), atomic_load(&n_tw_noted), atomic_load(&n_tw_full));
-        }
-        gone[ng++] = cutq[k].tree;
-        for (int j = 0; j < f.n; j++) f.got[j].id = cutq[k].tree.id, gone[ng++] = f.got[j];
-        atomic_fetch_add(&n_cut_told, 1), atomic_fetch_add(&n_cut_pieces_told, (uint32_t)f.n);
-        rt_log("coop: tree cut: %s (key %08x) was cut here, %d pieces at its place (%s%s%s): the others are told", cutq[k].tree.name, cutq[k].tree.id & ~COOP_OBJ_KEYED, f.n,
-               f.n > 0 ? f.got[0].name : "none", f.n > 1 ? ", " : "", f.n > 1 ? f.got[1].name : "");
-        cutq[k--] = cutq[--cutq_n];
     }
     if (going > 4 || dtick < quiet_until) { int coop_enemy_wp_gone(CoopObj *out, int max); CoopObj drop[COOP_OBJS_PER_PACKET]; while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {} return; }   // (an area going away: its weak points sent nothing)
     {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
@@ -6174,9 +6260,32 @@ static int placed_guard(uint64_t a) {
 static void placed_set_off(Cpu *c, uint64_t a) {   // (its life taken when it has one, so it breaks with its own effect; else deleted)
     int coop_life_of(uint64_t a);
     void coop_set_life(uint64_t a, int v);
-    if (coop_life_of(a) > 0) coop_set_life(a, 0);
-    else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+    char nm[48];
+    int tree = tree_whole(coop_actor_name(a, nm, sizeof nm)), stand = tree && tree_stands(a);
+    uint64_t coop_enemy_hand_holder(uint64_t actor), hh = coop_enemy_hand_holder(a);   // coop_enemy_copy.c
+    int coop_enemy_role(uint64_t actor);                                                // coop_enemy.c
+    if (!hh || coop_enemy_role(hh) != 1) setoff_put(a);   // (its drop is the other game's: "A drop once"; not for what an enemy run here holds, whose copy's drop is not made)
+    if (coop_life_of(a) > 0 && !stand) {
+        coop_set_life(a, 0);
+        if (tree) lowfell[lowfell_n % 16].a = a, lowfell[lowfell_n % 16].no = act_no(a), lowfell[lowfell_n++ % 16].tick = prop_tick;
+    } else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
     dkilled[dkilled_n++ % 64] = a;
+}
+// A tree whose life was taken by another game's word and which still stands a second later is deleted: the life alone has
+// left one standing (build/moves-b12-Giant_Bone_Night; the tester's Hinox play). Why its component does not act on it
+// is not read.
+static void lowfell_tick(Cpu *c) {
+    for (int i = 0; i < 16; i++) {
+        int32_t st = 0;
+        if (!lowfell[i].a || prop_tick - lowfell[i].tick < 60) continue;
+        uint64_t a = lowfell[i].a;
+        lowfell[i].a = 0;
+        if (act_no(a) != lowfell[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        static uint32_t n;
+        char nm[48];
+        if (n++ < 20) rt_log("coop: tree cut: %s still stands a second after its life was taken by another game's word: deleted (%u so far)", coop_actor_name(a, nm, sizeof nm), n);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+    }
 }
 static void props_receive(Cpu *c) {
     static KeyFind kf;
@@ -8746,7 +8855,7 @@ void coop_players_tick(Cpu *c) {
         { void coop_follow_pack(uint64_t me, NetState *st); coop_follow_pack(me, &st); }   // (follow mode: this Link's hit reaction and this camera's mode, coop_follow.c)
         coop_net_publish(&st);
         { void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st); coop_follow_tick(c, me, &st); }   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), lowfell_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void en_zstuck_frame(Cpu *c); en_zstuck_frame(c); }   // (a Gibdo's stuck items let go of at its death, in both games: coop_enemy_zstuck.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
