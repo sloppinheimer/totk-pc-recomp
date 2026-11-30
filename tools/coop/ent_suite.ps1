@@ -13,8 +13,6 @@
 #   glue-both   glue-cross, then player 1 glues the third fan onto that pair: a second glue by the other player
 #   paused      hand-over while the owner has its inventory open: the take is asked of a paused game
 #   autobuild   player 1 builds the first Autobuild schematic (a wing with three fans): previews, the confirm, a build of four
-#   saved       each game starts with fans of its own that have no identity, as a save's: the host's two end in both games, the other's is gone
-#               (run with TOTK_COOP_SAVED_DEVICES=1: that rule deletes, and is off unless asked for)
 #   powered     autobuild, then game 1 switches the build's fans on: a build that moves by its own devices, and their state
 param([string]$Only = "", [string]$Shots = "")
 $ErrorActionPreference = 'Stop'
@@ -22,7 +20,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $out = Join-Path $root 'build\suite'
 New-Item -ItemType Directory -Force $out | Out-Null
-$env:TOTK_COOP_FOLLOW_TRACE = '1'; $env:TOTK_COOP_CONTRAPTION = '1'
+$env:TOTK_COOP_FOLLOW_TRACE = '1'
 $all = @(
     @{ name = 'drive';      bench = 'fans,drive';                                         seconds = 120; expect = 'drive' },
     @{ name = 'hand';       bench = 'fans,aim1=0@22.7';                                   seconds = 88;  expect = 'hand1';               s1 = 'tools\coop\hand_a.txt' },
@@ -33,7 +31,6 @@ $all = @(
     @{ name = 'paused';     bench = 'fans,aim2=0@22.7';                                   seconds = 88;  expect = 'hand2';               s1 = 'tools\coop\hand_pause.txt'; s2 = 'tools\coop\hand_a.txt' },
     @{ name = 'autobuild';  bench = 'fans,nofans';                                        seconds = 75;  expect = 'ents=4,bonds=3';      s1 = 'tools\coop\hand_autobuild.txt' },
     @{ name = 'powered';    bench = 'fans,nofans,on=@38';                                 seconds = 85;  expect = 'ents=4,bonds=3,onseen'; s1 = 'tools\coop\hand_autobuild.txt' },
-    @{ name = 'saved';      bench = 'fans,nofans,saved';                                  seconds = 60;  expect = 'ents=2'; env = 'TOTK_COOP_SAVED_DEVICES' }
 )
 $want = if ($Only) { $Only -split ',' } else { $all | ForEach-Object { $_.name } }
 $summary = @()
@@ -46,9 +43,7 @@ foreach ($s in $all | Where-Object { $want -contains $_.name }) {
     # (an older run's report must not stand in for one that was never written)
     $repFile = Join-Path $root 'build\ent_report.txt'
     Remove-Item -Force $repFile -ErrorAction SilentlyContinue
-    if ($s.env) { Set-Item "Env:$($s.env)" '1' }
     & (Join-Path $PSScriptRoot 'play_two.ps1') @a | Out-Null
-    if ($s.env) { Remove-Item "Env:$($s.env)" -ErrorAction SilentlyContinue }
     $rep = @(if (Test-Path $repFile) { Get-Content $repFile })
     # what went wrong in either game, whatever the report says
     $trouble = foreach ($g in 'v143', 'v143play') {

@@ -44,7 +44,7 @@ Checked against upstream's `main` at the last merge base (6151ac4f, 2026-11-15) 
 | `runtime/vk_exec_draw.c` | `vk_tags_draw(ex)` in `prepare_draw` | the tags drawn in front of the HUD's first draw |
 | `runtime/gfx_present.c` | `vk_tags_release()` in `gfx_window_release_vk` | the tags' Vulkan objects freed with the window |
 | `runtime/mods.c` | in `scan_cb`, a folder with a `coop-character-off` file starts off until the mods order names it | a character mod fetched for another player does not become this player's Link (`coop_chars.c`) |
-| `runtime/romfs.c`, `runtime/fs.h` | `romfs_live_add` (files added while the game runs), `ROMFS_RESTBL_SPARES` and `restbl_spares` (16384 spare size-table entries), `romfs_read_whole`, `TOTK_TEST_RESTBL_SKIP` | a party member's character fetched in a session (`coop_chars.c restbl_guest_add`); `romfs_read_whole` is used by `coop_gamedata.c` and `coop_notices.c`. They use romfs.c's own tables, so they stay there |
+| `runtime/romfs.c`, `runtime/fs.h` | `romfs_live_add` (files added while the game runs), `ROMFS_RESTBL_SPARES` and `restbl_spares` (16384 spare size-table entries), `romfs_read_whole`, `TOTK_TEST_RESTBL_SKIP` | a party member's character fetched in a session (`coop_chars.c restbl_guest_add`); `romfs_read_whole` is used by `coop_notices.c`. They use romfs.c's own tables, so they stay there |
 | `runtime/restbl.c`, `runtime/restbl.h` | `restbl_hash`, `restbl_each`, `restbl_empty` | the size-table entries `coop_chars.c` adds to the game's copy |
 | `runtime/boot.c` | `rt_mark_shot()` and its save in `rt_frame_presented` | the tester's mark (Home or numpad 0, `coop_ent_log.c`) saves a picture |
 | `runtime/input.h`, `runtime/input_win.c` | `input_mark_key()` | the mark key, read in any window |
@@ -63,7 +63,7 @@ Checked against upstream's `main` at the last merge base (6151ac4f, 2026-11-15) 
 ## Files the fork adds outside the co-op folders
 
 - `runtime/vk_tags.c`, `runtime/vk_tags.h`: the co-op name tags drawn into the game's frame before its HUD, hidden by
-  the scene's depth (`TOTK_COOP_TAGS_INFRAME=0`: the overlay draws them instead). Named like upstream's renderer files,
+  the scene's depth. Named like upstream's renderer files,
   but co-op only; `ui/coop_tags.cpp` lays them out. Shaders: `runtime/shaders/coop_tag_vs.vert`, `coop_tag_fs.frag`,
   compiled into `runtime/coop_tag_vs_spv.h`, `coop_tag_fs_spv.h`.
 - `Play co-op (two pads).vbs` in the repository root: starts `tools\coop\play_two.ps1` with no window. With no options

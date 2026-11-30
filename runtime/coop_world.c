@@ -373,7 +373,6 @@ static uint32_t enemy_of(int cell, uint64_t a, char *nm, size_t n) {
     coop_actor_name(a, nm, n);
     return strncmp(nm, "Enemy_", 6) ? 0 : cell_key(cell, a, nm);
 }
-int coop_enemy_new(void);   // coop_enemy.c: the enemy sync is on
 
 static float dist3(const float a[3], const float b[3]);
 // Every live enemy here, refreshed each world tick (dup_count): coop_enemy_within, and the spawn sync's scan.

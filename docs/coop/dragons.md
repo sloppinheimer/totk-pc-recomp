@@ -41,7 +41,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
     is main+0x1c6b0dc: the sensor's hit list, an attacker of type 6, or of type 12 whose shooter is of type 6.
   - Its kind comes from the hit body's material: 牙 Fang, 爪 Claw, 角 Horn, else Scale (the table at main+0x36833d0).
   - The holder makes it at the hit place. The next-drop time is then set ahead by the param's interval and written to
-    the save (GameDataHashNextItemDropTime, a UInt that coop_gamedata.c does not share).
+    the save (GameDataHashNextItemDropTime, not shared).
   - Dragon_IsDropItemProhibit is set only from "that time has not come" (hash 0xb3f927e3 in main+0x4f32ac).
   - The part runs Item_Enemy_Dragon.root: bound, FlyStart, HitGround, then an item. The facts note's claim that dragon
     parts come from OneShotActorHolderTryRequestCreateActor is wrong: no dragon graph holds that node.

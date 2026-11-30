@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 56   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 57   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read; 51: STATE packed, the gear part
                               // only on a change and once a second, only the used animation slots and masks;
@@ -78,6 +78,7 @@ typedef struct {
                                       // bit 13: its weapon's attack is on; bit 14: its model hidden by its eaten
                                       // reaction (a Like Like's swallow; the stand-in hidden the same)
                                       // bits 20, 21: the Zonai device fused to its weapon, its shield is on (net version 56)
+                                      // bit 19, bits 24, 26..29: follow mode's (coop_follow.c)
                                       // bits 15..16: its map layer as its own minimap shows it, 0 not known, 1 the
                                       // surface, 2 the Depths, 3 the sky (coop_markers.c coop_markers_my_layer)
                                       // bits 17..18: the event it is in, 0 none, 1 a talk, 2 a cutscene (its

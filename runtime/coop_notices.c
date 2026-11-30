@@ -1069,14 +1069,7 @@ static _Atomic uint16_t my_map;
 static _Atomic uint32_t n_temple_in, n_temple_lost;   // (entries into a temple's own stage; left for a name not read)
 #define TEMPLE_LOST_US 2000000
 static _Atomic uint32_t n_map_changes;
-// TOTK_COOP_MAP=0: off, as before 2026-11-25: this game says the world (0) whatever map its Link is in, and takes every
-// other player's place as a world place (coop_players.c "Another map" reads coop_map_on)
-int coop_map_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_MAP"); v = !(e && *e == '0'); }
-    return v;
-}
-uint16_t coop_map_here(void) { return coop_map_on() ? atomic_load_explicit(&my_map, memory_order_relaxed) : 0; }
+uint16_t coop_map_here(void) { return atomic_load_explicit(&my_map, memory_order_relaxed); }
 static int in_small_dungeon(Cpu *c) {
     uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
     int32_t ncomp = 0;
@@ -1185,7 +1178,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     // the scene chain. A name not read for TEMPLE_LOST_US leaves a temple's stage: the shrine's or the world's answer
     // again (counted), not the last temple kept for as long as nothing reads.
     int coop_sess_loading(void);
-    if (coop_map_on() && !coop_sess_loading() && (temple_us < 0 || now - temple_us >= 1000000)) {
+    if (!coop_sess_loading() && (temple_us < 0 || now - temple_us >= 1000000)) {
         temple_us = now;
         char nm[96];
         int named = banc_name(c, nm, sizeof nm);

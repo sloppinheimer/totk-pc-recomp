@@ -49,7 +49,6 @@ int coop_enemy_spawn_synced(const char *nm) {
     return kind_of(nm) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
 }
 
-int coop_enemy_new(void) { return 1; }   // (the enemy sync is built in: the callers outside its files ask still)
 
 PlatMutex en_lock = PLAT_MUTEX_INIT;
 En en_tab[EN_N];
@@ -340,7 +339,6 @@ int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b) {
     *a = m->hash, *b = m->rt ? EN_RT : en_life_no();
     return 1;
 }
-int coop_enemy_log_all(uint64_t key) { (void)key; return 0; }   // (an enemy's lines without their cap: out with its setting; coop_contact.c asks still)
 // The cell of an actor at its calc, made when the actor is of a listed kind and has none. Only the actor's own update
 // thread inserts it, so one actor is never inserted twice at once.
 static EnCell *map_touch(uint64_t actor) {

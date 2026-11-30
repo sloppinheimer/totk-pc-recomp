@@ -1,7 +1,6 @@
 // The co-op name tags drawn into the game's frame right before its HUD, so the HUD and the game's own menus cover
-// them, and hidden by the scene's depth behind walls and hills (TOTK_COOP_TAGS_INFRAME=0: the overlay draws them over
-// everything, as before). ui/coop_tags.cpp lays them out with Dear ImGui (vk_tags_set); this file draws them with
-// shaders/coop_tag_vs.vert and coop_tag_fs.frag.
+// them, and hidden by the scene's depth behind walls and hills. ui/coop_tags.cpp lays them out with Dear ImGui
+// (vk_tags_set); this file draws them with shaders/coop_tag_vs.vert and coop_tag_fs.frag.
 //
 // Where the HUD starts (TOTK_DUMP of frame 3600 at Lookout Landing, 1.4.3, 4096x2304 scene, 3840x2160 output,
 // 2026-11-07): after the bloom chain (passes narrower than a quarter of the scene), the tonemap draws into a scene-sized
@@ -59,18 +58,9 @@ static struct {
 static struct { uint8_t *px; int w, h; uint32_t gen; } F;   // lock: the newest font atlas
 static uint64_t point_frame;                                // the frame the HUD start was last found in, +1 (atomic)
 
-static int infra_on(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_get("TOTK_COOP_TAGS_INFRAME");
-        on = !(e && !strcmp(e, "0"));
-    }
-    return on;
-}
-
 int vk_tags_live(void) {
     uint64_t p = __atomic_load_n(&point_frame, __ATOMIC_RELAXED);
-    return infra_on() && p && frame_now() + 1 - p < 30;
+    return p && frame_now() + 1 - p < 30;
 }
 
 void vk_tags_set(const VkTagVert *v, uint32_t nv, const uint16_t *idx, uint32_t ni, const VkTagItem *items, int n,

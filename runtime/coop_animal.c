@@ -37,7 +37,6 @@
 #include "platform/platform.h"
 
 #define SEC 1000000000ull
-int coop_mounts_on(void);                     // coop_mount.c
 int coop_mount_msg_bytes(void);               // coop_mount.c: one MOUNT's size
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
@@ -284,7 +283,6 @@ void coop_an_second(void) {
         if (tr || tn || at_other) rt_log("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter); animals run here targeting another player's stand-in now %d, this game's Link %d", tr, tn, at_other, at_me);
         uint32_t hl = atomic_exchange(&n_horse_left, 0);
         if (hl) rt_log("coop: an: left: %u horses the owned-horse manager removed here (a stable's register-and-leave, a put-away), ended in every game", hl);
-        int coop_an_small_on(void);   // coop_mount.c
         static uint32_t quiet;
         if (quiet++ % 10 == 0) {
             int own = 0, copy = 0;

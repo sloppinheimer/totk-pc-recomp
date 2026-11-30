@@ -70,17 +70,17 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   dragons fly the same in every game (`TOTK_COOP_MOUNTS`, `TOTK_COOP_AN_SMALL`, `TOTK_COOP_DRAGONS`, each `0` to turn
   it off).
 - **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
-  games (`TOTK_COOP_ELEM=0` turns it off).
+  games.
 - **Korok puzzles.** A Korok one player finds is found for the other, with its seed, when they were there (within 200 m, in the
   same map). Found without you, it stays to be found by you, its puzzle not done. A Korok balloon popped beside you pops in
   both games.
-- **Shrines.** A player inside a shrine is hidden in the other game until they come out.
+- **Shrines.** A player inside a shrine is hidden in the other game until they come out. With both inside, each presses their
+  own altar and gets their own blessing.
+- **Lightroots.** Lit by one player, it is lit for the other too when both stand at it (30 m). Farther off, each lights their own.
 
 Not yet: menus for remote players. The others' arrows get their trails in flight (built, not yet seen in play). Map chests stay each player's own. A chest an
 enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
 the same second may each get its content (not tested yet).
-
-Off by default, not for play yet: shared world progress (`coop_share_world = 1`).
 
 ## One PC, two games (online co-op without a second PC)
 Double-click `Play co-op (two pads).vbs` in the repo folder (or run `tools\coop\play_two.ps1`): it starts the relay
@@ -130,4 +130,3 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
   games' audit lines of every entity.
 - `tools/coop/run_session.ps1`: a session hosted from game A's Co-op tab (the in-game relay, code `TEST42`) and joined
   by game B; it prints the session's lines and the checker's report.
-- `tools/coop/gamedata_test.ps1`: shared world progress between two games; it prints, it does not judge.

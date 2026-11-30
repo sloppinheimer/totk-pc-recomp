@@ -1,5 +1,5 @@
 // Co-op: entities (docs/coop/entity-sync.md, cited as S; the design is entity-sync.md).
-// TOTK_COOP_CONTRAPTION=0 turns it off. TotK 1.4.3 main offsets.
+// TotK 1.4.3 main offsets.
 //
 // An entity is a Zonai device, an Autobuild part, or an actor that became an end of a glue; it has one id for life
 // (Eid) and one owner, the game that simulates it. Entities connected by glue are an island. The owner reads its
@@ -46,7 +46,6 @@ Grp grps[GRP_N];
 Peer peers[ENT_PEERS];
 
 int64_t ent_ms(void) { return (int64_t)plat_now_ms(); }
-int ent_on(void) { return coop_ctn_core(); }
 
 // ---- Full tables (S 2): the action is not done, counted, one line per 10 s ----------------------------------------------
 void ent_full(const char *table) {
@@ -382,12 +381,12 @@ static void islands_build(Cpu *c) {
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < ENT_N && me; i++) {
         Ent *e = &ents[i];
-        if (!e->used || seen[i] || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !e->mir_known) continue;
+        if (!e->used || seen[i] || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD) || !e->mir_known) continue;
         Ent *set[64], *own[ENT_MEMBERS];
         int ns = ent_island_members(e, set, 64), no = 0, far = 0;
         uint32_t ep = 0;
         for (int k = 0; k < ns; k++) {
-            if (set[k]->owner == me && set[k]->life == LIFE_LIVE && !(set[k]->flags & ENT_PREVIEW) && set[k]->mir_known) {
+            if (set[k]->owner == me && set[k]->life == LIFE_LIVE && !(set[k]->flags & ENT_UNTOLD) && set[k]->mir_known) {
                 seen[ent_i(set[k])] = 1;
                 if (no < ENT_MEMBERS) own[no++] = set[k];
                 if (set[k]->epoch > ep) ep = set[k]->epoch;
@@ -501,7 +500,7 @@ static void publish(Cpu *c) {
             if (set[k]->owner == e->owner && set[k]->actor && set[k]->life == LIFE_LIVE && nm < ENT_MEMBERS) mem[nm++] = set[k], seen[ent_i(set[k])] = 1;
         if (!nm) continue;
         int mine = e->owner == me, asked = 0, wanted = 0, riding = 0;
-        for (int k = 0; k < nm; k++) asked |= mem[k]->asked, wanted |= mem[k]->bond_wanted;
+        for (int k = 0; k < nm; k++) asked |= mem[k]->asked, wanted |= mem[k]->bond_wanted || (!mine && mem[k]->left_ms && now - mem[k]->left_ms < 1000);   // (its word left: not driven)
         asked |= !mine && (rec_op_open_for(e) || ent_this_link_holds(e) || ent_this_link_rides(e));
         for (int k = 0; k < nm && !mine; k++) asked |= coop_fuse_mine(mem[k]->actor);   // (fused to this Link's gear here: not driven off it)
         riding = ent_this_link_rides(e);
@@ -591,7 +590,7 @@ static void publish(Cpu *c) {
 // placed on it): a hash of its Eid, never 0. Read without the lock, on the co-op tick: a look-up that races a change
 // of the table misses for one tick.
 int coop_ent_ride_name(uint64_t actor, uint32_t *id) {
-    Ent *e = ent_on() ? ent_by_actor(actor) : NULL;
+    Ent *e = ent_by_actor(actor);
     if (!e) return 0;
     *id = (uint32_t)eid_hash(e->id) | 1;
     return 1;
@@ -617,8 +616,8 @@ void ent_creates(Cpu *c);
 void ent_status_line(void);
 
 static void ent_reader_open(void);
+void coop_lightroot_phase0(Cpu *c);   // coop_lightroot.c
 void coop_ent_phase0(Cpu *c) {
-    if (!ent_on()) return;
     ent_reader_open();
     coop_lock_wait(&ent_lock);
     atomic_store(&phase0_ms, ent_ms());
@@ -634,6 +633,7 @@ void coop_ent_phase0(Cpu *c) {
     ent_ring_events(c);                                   // 2
     world_caches();                                       // 3
     ent_creates(c), ctn_make_pass(c);                     // 4
+    ent_saved_pass(c);                                    // (before the islands are built: what it holds back is in none)
     if (bonds_dirty || ent_ms() - bonds_read_ms > 250) bonds_read(c);   // 5
     islands_build(c);
     link_read();
@@ -646,9 +646,10 @@ void coop_ent_phase0(Cpu *c) {
     publish(c);                                           // 10
     ent_status_line();
     plat_mutex_unlock(&ent_lock);
+    coop_lightroot_phase0(c);
 }
 void coop_ent_drive(Cpu *c) {
-    if (!ent_on() || ent_loading() || ent_paused()) return;
+    if (ent_loading() || ent_paused()) return;
     ctn_drive(c);
 }
 // The entity sync's reader of the transport's inbox (coop_msg.c). Opened before the first session, from the first poll:
@@ -660,11 +661,12 @@ static void ent_reader_open(void) {
 }
 
 void coop_ent_net(void) {
-    if (!ent_on()) return;
     ent_reader_open();
     CoopCtrHb hb = {0};
     if (ent_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
     if (ent_loading()) hb.flags |= COOP_CTR_HB_LOADING;
+    if (coop_relay_port()) hb.flags |= COOP_CTR_HB_HOST;
+    if (ent_saved_told()) hb.flags |= COOP_CTR_HB_TOLD;
     coop_ctr_hb_set(&hb);
     own_net();
 }

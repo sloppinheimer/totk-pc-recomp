@@ -151,7 +151,6 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                 EnCell *cm = &en_map[en_tab[i].cell];
                 // (a throw is made by the copy itself, with the request its owner's enemy threw with: what flies here
                 // is this game's own, and it is this game's Link it can hurt. A drop: the copy lets go at once.)
-                int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
                 {   // (one at a time: a second one while the first waits is not made)
                     if (!atomic_load_explicit(&cm->throw_due, memory_order_acquire))
                         memcpy(cm->throw_req, q->req, 0x30), cm->throw_x3 = q->x3, cm->throw_x4 = q->x4, cm->throw_slot = (uint8_t)q->slot,
@@ -6869,7 +6868,6 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 // +0x14 is 0 into any slot) [read: Ghidra]. Given the reference itself, it read a null at +0x48 and game A stopped
 // (build/survey-droppick). The class is the game's stack link's, [main+0x395d8d0]+0x10 = main+0x361dc28. The link is this
 // thread's and never destroyed: the slot's copy takes its own hold.
-int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
 static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
     uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
     uint64_t ref = coop_actor_refobj(weapon);
@@ -9149,7 +9147,6 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
 // the list let it go: the extra swords. Now a weapon is in a hand only when it is in its holder's equipment slots
 // (coop_enemy_hand_holder, by coop_enemy_in_hand); one only on a Shooter's list stays paired, counted. On by default:
 static _Atomic uint32_t n_dropc[6], n_drop_listed;
-int coop_enemy_drop_own(void) { return 1; }   // (the enemy sync is built in: the callers outside its files ask still)
 // The enemy that holds an actor in one of its equipment slots (or fused to what is in one), 0 none: not one whose
 // Shooter only lists it among its ready projectiles (a weapon it has just let go of is still there).
 uint64_t coop_enemy_hand_holder(uint64_t actor) {

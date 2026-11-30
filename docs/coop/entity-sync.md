@@ -25,8 +25,8 @@ A joiner misses what is sent once and not kept. Each sync, read:
   place, destroy_apply's guards), a cut tree with its logged pieces. Cleared at a Blood Moon (the life number); an
   entry whose object stands again in a game that had it gone is dropped there. Placed map entities' DEAD rows still last
   10 s; their destroy goes by this log when the object watch saw it.
-- **Shared world progress** (`coop_gamedata.c`: chests opened, shrines, quest and boss flags): its own catch-up on a
-  join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
+- **World progress** (chests opened, shrines, quest flags) is each player's own. A boss fight's phase flags are shared in
+  the fight alone (`coop_gamedata.c`).
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
@@ -62,8 +62,6 @@ REFUSE), or by a claim when the owner is gone, loading, paused and silent, or of
 | `runtime/coop_ent_log.c` | The session record and the tester's mark key. |
 | `runtime/coop_ent_bench.c` | The per-second audit's entity part, and the test bench (`TOTK_COOP_BENCH`). |
 | `runtime/coop_autobuild.c` | Autobuild research tests (`TOTK_COOP_TEST_ABLOG`); not part of the sync. |
-
-The whole sync is on unless `TOTK_COOP_CONTRAPTION=0` (`coop_ctn.c ctn_on`, `coop_ent.c ent_on`).
 
 ## Threads
 
@@ -104,9 +102,22 @@ the map key for a placed map actor.
   (`coop_ent_id.c ent_enter_glued`, from `coop_ent.c bonds_read`). The object mirror is asked its name on the co-op
   tick, and `entered` makes the Eid: a map actor by its key; an object the mirror has a pair for by (owner's
   incarnation, `0x80000000 | id`), so two games that enter one thing mint one entity; else a new serial.
-- **Devices from a save** have no identity and stay in one game only, unless `TOTK_COOP_SAVED_DEVICES=1`: then the
-  host's (relay id 1) are given one and every other game deletes its own (`coop_ent_saved_tick`). Off because "the
-  host" is whoever connected first, and the rule takes any device without an identity.
+- **Things that stood there before the players met** (a save's, an earlier session's, placed while alone): one set for all,
+  nothing deleted (`coop_ent_saved.c`). Read, not compiled, not run.
+  - *Who tells first:* the game that hosts the session (its relay runs in it; `COOP_CTR_HB_HOST` in its heartbeat); with a relay of
+    its own, the lower relay id. Nothing is deleted on this answer: a wrong one costs a thing shown twice.
+  - *What stood there* is listed on the co-op tick once the game runs with another player there, and again after each load: actors
+    with a SpecialPower receiver, no map placement, no copy, not fused. A device with no identity is given one; a build's parts
+    have one from its glue. Until it is looked at nothing is told of it (`ENT_HELD`, in no island).
+  - *The other game looks*, once the first has told (`COOP_CTR_HB_TOLD`) and its index agrees: the nearest of the name both ways,
+    within 0.75 m and 30 degrees, is the same thing, and this game's actor becomes that entity's (no create, no delete; not
+    `ENT_COPY`, so it stays when its owner goes, and is never deleted to be made again whole). A build is the same only as a whole
+    island. One with none of its name within 10 m is told as its own. One with one near, and not at the place, cannot be told
+    apart: it stays in its own game until its player takes it in hand.
+  - *No copy is made here* before the look (`ent_saved_waits`): it would stand in the thing's place.
+  - *A load in the session:* the game that loaded looks, at everyone's. *A player who comes back* with old copies in its save: they
+    are the same things, if nobody moved them; a moved one is there twice. *Not loaded then:* stays in its game.
+  - Batteries and autobuilt parts are like any; a same thing is paid for by its owner, as a copy is.
 
 ## Ownership
 
@@ -204,7 +215,7 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
 - **G1** (`coop_ctn.c coop_g1`): a write to the main body of a driven copy is dropped, except the drive's own: the
   velocity setters main+0x567750, 0x25a1f0, 0x40e490, the impulses 0x44be18, 0x29ae114, 0x29ae7a8, the forces
   0x29ae7fc, 0x29a4afc, and SetTransform 0x25a450. A spring's two launches (returning to main+0x221a9c0 and 0x221aa14)
-  and a part this game's Link holds pass. `TOTK_COOP_G1=0` turns it off.
+  and a part this game's Link holds pass.
 - **Device nodes** (`coop_ent_hooks.c coop_phase0_hook`): on a driven copy a fan's push (main+0x2487104) does nothing;
   the device nodes that push their own part (rocket, sled, balloon, wing, hover stone, stabilizer, spring, stake,
   homing cart, steering stick) run with their body writes skipped; wheel and cart motors are skipped; a wheel's motion
@@ -344,8 +355,8 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 - **What the other games show on the stand-in** is the name the item's own link gives, read each tick (fuse_names), 47
   letters, sent with the gear; the stand-in's item is made again when it changes. The shield's was the nearest actor to
   it; the records have CameraXLinkControl, a wolf, dropped ore and fields taken for it, and loose ones told as destroyed.
-- **A fused device:** a light's and a hover stone's on state is put on the stand-in's (fuse_dev_show). Any other stays off
-  there: "A fused device on the stand-in", below.
+- **A fused device:** its on state is put on the stand-in's (fuse_dev_show), and it acts on nothing there (coop_ent_fuse.c):
+  "A fused device on the stand-in", below.
   No device fused to what a stand-in holds charges this player (coop_fuse_standin_dev).
 - **One that goes off or breaks** on a Link's gear is told as it dies (OBJS kind 8, twice, taken once) and set off on the
   stand-in; with none there an explosive is made at the place. Every blast goes off in every game, and strikes an enemy
@@ -355,8 +366,11 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
   here while it is not set off on its owner's word: its reactions reach neither this world nor this Link and it touches no
   ground (coop_elem.c), its Shooter has nothing to shoot and it does not break or go off by itself (coop_life.c: death kinds
   1, 8 and 16 refused), a contact it made itself, or by a shot, is taken out (coop_contact.c), and lightning aimed at it is
-  its player's. Its look stays. Not held, not read: a field actor (Expand*) it makes by a
-  way other than its Shooter, and an emission of a chemical class other than main+0x3625660 and main+0x3628678.
+  its player's. Its look stays. A field (Expand*) is a
+  Shootable of the material's own Shooter, so the link to its shooter holds it [read: every one, player.md 9]. A flint's spark and
+  a wind capsule have nodes of their own: not run (coop_ent_fuse.c skip_material). Left: an object of class main+0x36565f0, whose
+  maker was not read, and a shot's own wind, which has no actor in it. A blow of the stand-in's own weapon keeps the
+  rules of a stand-in's blows.
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
 - What is kept is an actor with its id (+0x10): fused_own, the copies' Fuse fields, the arrows, the names' items.
@@ -375,8 +389,8 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | A placed one another player moved | works: no longer pulled back (force_to) | read |
 | An enemy's dropped weapon, the enemy run here, or a copy enemy's own drop | works | read |
 | A monster part, ore or fruit on the ground | works (`Item_`) | read |
-| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break | read |
-| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again | read; that the game cuts the part's glue as it is fused, guess |
+| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break. A placed one's death is noted as it is asked (kind 7), since the watch's scan each 10 ticks may miss it | read |
+| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again from the game's own graph, whenever it cuts the part's glue (no step of the Fuse that was read does) | read; what cuts it not found |
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
@@ -385,18 +399,17 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | Target or moment | Both games | Mark |
 |---|---|---|
 | One-handed, two-handed, spear, shield | the same path; a shield's material has its owner's size | read |
-| A bow's arrow, a material from the menu | the arrow code's (report_arrows): sent with the arrow, set off where it hits. The entries are by actor and id now | seen earlier |
+| A bow's arrow, a material from the menu | the arrow code's (report_arrows): sent with the arrow, set off where it hits. The copy is asleep, its body out of reach: nothing of it acts before that, and a device on it shows off. The entries are by actor and id now | seen earlier; the device read |
 | A material from the pouch, for a weapon | dropped first: this Link's made object, as the first row | read (ours); that there is no other way, guess |
 | A weapon that has a fusion, or takes none | the game refuses the press: an item that has an attachment, or takes none, answers 1, an empty slot 2 (main+0x4b3c7c, main+0x1d0b550) | read |
-| Destroying a fusion, or it breaking | works: the name goes 1 s after the link is empty | read |
-| Taking it apart at Tarrey Town | the link empties, so the name goes; what is handed over is the pouch's, or a new object, which is this Link's made one | read (ours); the game's part a guess |
+| Destroying a fusion from the pouch menu, or it breaking | works: the name goes 1 s after the link is empty. From the menu it dies with kind 12, so it is not told as going off | read |
+| Taking it apart at Tarrey Town | the pouch entry goes and the two are made as world objects beside the counter, in this game alone (made in an event: kept here until a player holds one). The other player sees them once one is picked up; nothing is doubled | read |
 | Put away, taken out, swapped, equipped again, picked up with the hand empty | works | read; the create seen |
 | The weapon breaking | the gear follow | seen earlier |
 | Dropped or thrown with its fusion, either player picking it up | works: the copy is fused, with its lives | read; that the pick-up reads the copy's link, as an enemy's does (main+0x238fd20), guess |
 | A save's weapon lying in the world | placed: each game's own | read |
 | An enemy's fused weapon dropped | listed as any drop: its material goes with it | read |
-| A fused light or hover stone | on and off on the stand-in | read that it acts on nothing; that the message takes and it shows there, guess (a captain's device took it: seen) |
-| Any other fused device | its on state is stated and **not shown**: the stand-in's stays off, for the step named below | read |
+| A fused device | on and off on the stand-in, as much of its look as the table below says | read that it acts on nothing; that the message takes and it shows there, guess (a captain's device took it: seen) |
 | A fused device's battery | the owner's, in its own game; not shown, and never charged here | read |
 | A fused bomb, barrel, jelly or other thing going off | goes off once in each game | read; the look and the place, guess |
 | The stand-in's weapon's element | the element sync's (its item). The material's own glow is its actor's, as made here | read |
@@ -408,32 +421,53 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 ### A fused device on the stand-in
 
 While fused (attachment state 4) both inert tests (main+0x1c02914, main+0x1c02990) say yes, so a device's own node that asks
-one does not push, thrust, lift or stabilize [read]; what the one that holds it does with a device that is on is not read.
-Shown: the light (ExecuteFlashLightAI, main+0x23096e8, writes its own actor's blackboard alone) and the hover stone (its
-nodes main+0x230a3fc and main+0x2309b88 set no velocity while fused). Off on the stand-in, each for what is not read:
+one does not push, thrust, lift or stabilize [read]. What a device does is its behaviour graphs' nodes [read: each kind's
+pack], and each node is run by the node tick main+0x1920, hooked for the enemies already. So (runtime/coop_ent_fuse.c), for a
+device fused to what a stand-in holds:
+- a node that makes, shoots, strikes or pushes something **does not run** (skip_node, by its class);
+- every other node of it runs with its body writes refused (coop_ent_hooks.c), and its on/off node charges nobody;
+- what it gives off reaches nothing: its chemical objects by their class and the field that has their device (coop_elem.c
+  free_actor: a stream's piece main+0x3628988 at +0x178, main+0x3628678 and main+0x36298c8 at +0x50, a wind main+0x362a1b0
+  at +0x98, water main+0x3629bc0 at +0x100), and a thing whose shooter it is (coop_fuse_held_shot);
+- a contact whose striking object is it, or a shot of it, is taken out whoever the attacker is (coop_contact.c). The game
+  names as the attacker the striking thing's topmost owner, and its walk (main+0x1d19380) goes from an attachment to its item
+  (+0x2f0) and from an item to its holder (component comps+0x508, +0x530): a material's blow names the stand-in [read]. Before,
+  such a contact was let through.
 
-| Device | What is read | Not read: why it stays off |
-|---|---|---|
-| Flame | it goes through a pool in the component comps+0x190 (main+0x1b3882c, its elements named Flamethrower; used by ExecuteChemicalActivateFireCapsule, main+0x225e8e4, and by a Lizalfos's breath and the fire pillars): chemical objects of class main+0x3628678 with the actor at +0x50, and attack sensors by the attack component (main+0x1bf327c). That the device's graph has that node is inferred. The objects' reactions are held by that class now | whether a sensor's contact names the device or the stand-in (entry +0x68, +0x80); the second list at pool +0x98 (main+0x18f9c60, main+0x18fa25c); ExecuteFlameThrowerDynamicCuttingControl |
-| Frost | nothing | its node was not found, nor what makes its ice on water |
-| Shock | its own element would be held by its component | what its node sends (kind 8; its calc was not found) |
-| Beam | ExecuteBeamDevice (main+0x2232ae0) shoots through its Shooter (main+0x223357c), held: no shot is prepared, so nothing would show either | what the beam actor does besides its contact (its own chemistry, BeamosBeamHitBeam) |
-| Cannon | the same (main+0x224f534); the ball's blast is chemistry of the ball's own | the same: shown, its ball would be a blast of this game's |
-| Fan | its own push is past the inert test (main+0x2487174) | Chemical_WindCapsule (main+0x18fcb2c) and message 0x08e50014 (main+0x24e1548): whom they move |
-| Hydrant | pushes no part | its node's calc was not found: what its water is made of, and what that wets or pushes |
-| Rocket | launch is past the inert test | its flame and kick (main+0x25536d8) |
-| Spring, stake | act on their own bodies (main+0x221a7dc, main+0x221420c) | whether the head's own body strikes what stands in front of it while fused |
-| Wheel, large wheel, homing cart | motors and an impulse on their own bodies; the wheel and the homing cart ask an inert test, the large wheel none | what the large wheel's motor (main+0x246ba9c) turns while fused; what their own bodies strike; the merged wheel's message 0x08e5001a to what it touches (main+0x236d2e8) |
-| Construct head | applies no force, makes nothing | whom its look-target message 0x6b510007 reaches while fused |
-| Time bomb | ignores the on message; goes off on its owner's word | - |
+Corrected: the page said a flame's objects are of class main+0x3628678 with the actor at +0x50. That is the pool's one-object
+way; a device's stream makes class main+0x3628988 (main+0x1b3bfa4), which nothing held.
+
+Which kinds are shown: coop_fuse_dev_shown. "Lit" is the device's own glow and sound of being on (its animation follows its on
+bool); the last column is what of the holder's look is missing and the exact fact that blocks it. **All read; none of it
+compiled or run.** The node numbers are derived from the name getter's slot, checked on one class the running game named.
+
+| Device | On the stand-in | What its nodes do, and how each is held [read] | Not shown, and the missing fact |
+|---|---|---|---|
+| Flame | its fire | FirePillarSwitchModule runs (main+0x249cf7c, the emitter main+0x1b3882c): attack sensors off by the emitter's +0x20 bit 0 (main+0x1b3a908, main+0x1b3aa30), reactions and ground by class | - |
+| Frost | its ice breath | the same graph and node as the flame's. Ice on water: each piece's +0x48 bit 1 (main+0x18f45c8) cleared right after the node that made it; main+0x1fb1e30, the queue of ice actors, has that one caller | -. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
+| Shock | its sparks (the effect's property, OneShotXLinkSearchAndSetProperty) | OneShotChemicalSwitchGenerator not run: no element of it is electrified | whether the sparks need the generator too |
+| Light, hover stone | whole | as before (ExecuteFlashLightAI, main+0x23096e8; main+0x230a3fc, main+0x2309b88) | - |
+| Rocket | its flame | ExecuteRocketMotion's calls read: body writes refused, it lets go of its own bonds (main+0x455e10), no kick node is on its graph; its end (death kind 16) refused, its owner's comes | - |
+| Wheel | its turning | the motion's inert branch; ExecuteFastWheelModelControlAttached (main+0x22f98bc) sets a bone alone | - |
+| Fan | blades, glow, sound | the wind's node (main+0x24e0ed0: a wind object and message 0x08e50014) not run | the wind: what besides the reactions and the ground reads a wind object (gliders, the Link, grass) |
+| Beam | lit | ExecuteBeamDevice not run | the beam: what its second body BeamCutting cuts here (grass, what it drops) |
+| Cannon | lit | ExecuteCanonMotionPostCalc not run | the ball: its blast is a blast of this game's; the holder's ball is no object that is sent |
+| Hydrant | lit, its sound | ExecuteChemicalEmitWaterObj, ...OnWeaponAttachment, ExecuteActorWaterPompApplyForce not run | the water: what a water object does besides the reactions and the ground (main+0x3629bc0's step) |
+| Spring | lit | its motion and attack nodes not run | the head: its joint's setters (main+0x2997c04, c54, d94) are not hooked, so nothing stands between them and the body |
+| Large wheel | lit | CaterpillarWheelModule not run. That SpObj_SwitchWheel_B_01 is it: guess | the turning: main+0x21e589c while fused |
+| Homing cart | lit | ExecuteChaserControl and the shield's attack node not run | its wheels: the model is turned by the motors |
+| Construct head | lit | ExecuteGolemHeadControl, its off node and ExecuteFloorMagnet not run | the turning: whom message 0x6b510007 reaches while fused |
+| Stake, time bomb | - | the stake has no switch (+0x60 is 0, measured); the bomb goes off on its owner's word | nothing to show |
+
+Kept on purpose: a flame's and a working device's *terror* (perception, main+0x1bc5b78). An enemy this game runs can see the
+other player's flame nowhere else; a copy's brain does not run. And a balloon of a build this game runs fills over it
+(main+0x260ee68 reads the objects in its sensor): in the holder's game that balloon is a copy.
 
 Wing, balloon, sled, cart, mirror, pot, stick, battery and stabilizer have no on state to show.
 
-**The one check for the flame:** every kind switched on in the watching game (no setting does it any more: a line of code
-for the run), the other player's
-flame fused and burning, an enemy this game runs, dry grass and a crate in front of it. The question: does anything of the
-watching game change, and does its log say "contact on ... by what a stand-in has fused"? Nothing changed and the line there:
-it can be shown. It settles that kind, not the others: each acts through something different.
+**What a run must show** (tools/coop/fuse_dev_check.py on the two records; its --self-test shows each rule failing): the device
+on in the holder's game is on on its stand-in, and nothing is struck by it. For the eye: no fire, ice or shock of it on the
+watching game's grass, water, crate, enemy or Link. Lines: `coop: fdev:`, `its node of class main+... not run here`.
 
 ### Decided: both at once
 
@@ -475,7 +509,7 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     is touched, so it was "new" then, and the other game was sent a second one.
   - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
     there); a tree back in one game while another game's gone log still has it cut.
-- **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
+- **A copy's blow on a placed object** (coop_contact.c contacts_filter):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
     mirrored shot. The owner's game breaks its own and tells it.
@@ -502,7 +536,7 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     (those found going at the drain included), more than 4 near objects going, or destroy_watch's quiet after a
     warp or a load.
   - Counted: told, of them gone at the drain, gone over 10 s after the blow, struck, lost.
-- **A blast on a placed breakable** (coop_contact.c blast_breakables; TOTK_COOP_BLAST_BREAK=1 keeps the old way):
+- **A blast on a placed breakable** (coop_contact.c blast_breakables):
   - Why: every explosive goes off in every game, so each game's blast broke that game's breakables, and the worlds
     parted where the blasts did not land alike.
   - A blast does not come through the contact list. It is the second list [dc+0x1900] of the hit update.
@@ -638,20 +672,15 @@ Read 2026-11-25, without new runs.
 
 | Setting | Default | What |
 |---|---|---|
-| `TOTK_COOP_CONTRAPTION` | on (`0` off) | the whole entity sync and every gate |
-| `TOTK_COOP_G1` | on (`0` off) | a single gate, for finding a fault |
-| `TOTK_COOP_SAVED_DEVICES` | off (`1` on) | the host's save devices given an identity, others deleted |
 | `TOTK_COOP_DEBUG` | off | the session record (`coop_ent_log.c`) and the copies' follow line |
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
 | `TOTK_COOP_FOLLOW_TRACE` | off (`1` on) | one `coop: ftrace:` line per written copy per frame (the reports read it) |
-| `TOTK_COOP_ENT_DROP=<n>` | 0 | test: drop every n-th reliable message, whole statements included |
 | `TOTK_COOP_BENCH` | unset | test bench scenes (`coop_ent_bench.c`, `play_two.ps1 -Bench`) |
 | `TOTK_COOP_TEST_ABLOG` and the `TOTK_COOP_TEST_AB*` tests | off | Autobuild research (`coop_autobuild.c`) |
 
 ## Leftovers in the code
 
-- Comments that no longer match: `coop_ent_id.c coop_ent_saved_tick`'s block comment says `TOTK_COOP_SAVED_DEVICES=0`
-  turns it off (it is off unless `1`); `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
+- Comments that no longer match: `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
   them); `coop_ent.h`'s `Ev.seq` comment describes a lock-free ring (the ring is under a mutex and `seq` is unused);
   `coop_autobuild.c`'s header says the sync is `coop_bonds.c` (removed); `coop_ctn.c` says the on/off node is noted
   from `coop_autobuild.c` (it is `coop_ent_hooks.c`); `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`,

@@ -39,15 +39,9 @@ static struct { Eid e; uint8_t kind; int64_t ms; } death_wait[16];
 static struct { Eid root; uint64_t from; int64_t first, asked; } need_root[32];
 
 // ---- Sending: per peer; what a peer's queue refused is owed (S 6) ------------------------------------------------------------
-static int test_drop(int flags) {   // TOTK_COOP_ENT_DROP=n: every n-th reliable message dropped before it is queued
-    static int n = -1, k;
-    if (n < 0) { const char *e = cfg_get("TOTK_COOP_ENT_DROP"); n = e ? atoi(e) : 0; }
-    return n > 0 && (flags & COOP_CTR_RELIABLE) && ++k % n == 0;
-}
 int own_send_to(uint64_t inc, int type, int flags, const void *d, int len) {
     int id = inc ? coop_ctr_route(inc) : 0;
     if (!id) return 0;
-    if (test_drop(flags)) return 1;
     return coop_ctr_send(id, type, flags, d, len);
 }
 static int send_all(int type, int flags, const void *d, int len) {   // 1: every peer here took it
@@ -268,8 +262,7 @@ static int stmt_send(Cpu *c, Island *is, Ent *one, int p) {   // 1: every piece 
     if (!inc || inc == coop_ctr_me()) return 1;
     int len = stmt_build(c, is, one, buf, &h);
     h.counter = peers[p].sent_counter + 1;
-    int drop = test_drop(COOP_CTR_RELIABLE);   // (TOTK_COOP_ENT_DROP: a whole statement, never a piece; the counter still rises)
-    for (int k = 0; k < h.pieces && !drop; k++) {
+    for (int k = 0; k < h.pieces; k++) {
         int at = k * PIECE_MAX, pl = len - at < PIECE_MAX ? len - at : PIECE_MAX;
         h.piece = (uint16_t)k;
         memcpy(pkt, &h, sizeof h), memcpy(pkt + sizeof h, buf + at, (size_t)pl);
@@ -627,7 +620,7 @@ static void need_in(const CoopCtrMsg *m) {
         for (int i = 0; i < ISL_N; i++) if (isls[i].used) isls[i].owed[p] = 1;
         for (int i = 0; i < ENT_N; i++) {   // (ascending Eid is not needed for an order-free sum: the hashes are added)
             Ent *e = &ents[i];
-            if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) continue;
+            if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
             uint32_t h1 = ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
             count++, hash += h1;
         }
@@ -779,7 +772,7 @@ static uint32_t index_hash(uint64_t owner, uint32_t *count) {
     uint32_t n = 0, hash = 2166136261u;
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) continue;
+        if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
         n++, hash += ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
     }
     *count = n;
@@ -798,7 +791,7 @@ static void index_in(const CoopCtrMsg *m, uint64_t age_ns) {
     if (peers[p].taken_counter < x.counter) return;   // (its statements up to that counter are not all here yet)
     if (now - grant_from_ms[p] < 1000) return;         // (ownership is moving between the two games right now)
     uint32_t count, hash = index_hash(m->from, &count);
-    if (count == x.count && hash == x.hash) { peers[p].index_miss = 0; return; }
+    if (count == x.count && hash == x.hash) { peers[p].index_miss = 0, peers[p].ok_ms = now; return; }
     if (++peers[p].index_miss < 2 || now - peers[p].need_ms < 10000) return;
     peers[p].index_miss = 0, peers[p].need_ms = now, peers[p].need_number++;
     if (!peers[p].need_number) peers[p].need_number = 1;
@@ -944,7 +937,7 @@ void own_timers(Cpu *c) {
     static int64_t bare_since[ENT_N];
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != me || e->life != LIFE_LIVE || e->actor || e->making || (e->flags & ENT_PREVIEW) || (e->isl >= 0 && isls[e->isl].frozen)) { bare_since[i] = 0; continue; }
+        if (!e->used || e->owner != me || e->life != LIFE_LIVE || e->actor || e->making || (e->flags & ENT_UNTOLD) || (e->isl >= 0 && isls[e->isl].frozen)) { bare_since[i] = 0; continue; }
         if (!bare_since[i]) bare_since[i] = now;
         if (now - bare_since[i] < 3000) continue;
         bare_since[i] = 0;

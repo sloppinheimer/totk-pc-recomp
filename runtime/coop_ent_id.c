@@ -71,7 +71,6 @@ static void pend_set(uint64_t r, uint32_t info) {
 int coop_ent_create_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
-    if (!ent_on()) return 0;
     char nm[64] = "";
     uint64_t np = coop_rd_ptr(c->x[1]), x3 = c->x[3], x5 = c->x[5], lr = c->x[30] - MOD_MAIN_BASE;
     int ours = creating;
@@ -109,15 +108,14 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     void coop_enemy_loot_bind(uint64_t a, const char *nm);
     int coop_spawn_at_mark_on(void);       // coop_spawn_sync.c: an enemy marked created goes to the spawn sync
     void coop_actor_marked(uint64_t a);
-    int ent = ent_on(), cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
-    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen && !bind && !spm)) return 0;
+    int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
+    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8)) return 0;
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
     if (spm) coop_actor_marked(actor);
     if (cen) coop_census_created(actor);
     if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
-    if (!ent) return 1;
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;
     for (int i = 0; i < PEND_N; i++) {
@@ -131,68 +129,6 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     }
     return 1;
 }
-// ---- Devices that were in the world before the session (a save's) -------------------------------------------------------
-// A Zonai device that came with a save was made before any hook of this session saw a create, so it has no identity,
-// and the object mirror does not send what was there at the start: each game kept its own (six fans in one game,
-// three in the other, a play session). The rule (the tester's, 2026-11-14): the world is the host's. A device that is
-// no entity, no copy and no map placement, and has been so for 3 s while another player is in the session, is given an
-// identity in the host's game (the player with relay id 1), as one its player put out, and is deleted in every other
-// game. The 3 s keep it off a part that is getting its identity another way (a create's event is taken within a
-// frame; the mirror's answer for another creator's within a few). TOTK_COOP_SAVED_DEVICES=0: off.
-// On the co-op tick, which runs only with another player there.
-typedef struct { uint64_t actor; uint32_t gen; int64_t since; uint8_t seen; } LooseDev;
-static LooseDev loose_dev[96];
-static void loose_fn(uint64_t a, void *arg) {
-    char nm[48];
-    int64_t now = *(int64_t *)arg;
-    LooseDev *free_row = NULL;
-    coop_actor_name(a, nm, sizeof nm);
-    if (strncmp(nm, "SpObj_", 6) || strstr(nm, "Capsule") || !ctn_alive(a) || coop_ent_is(a) || coop_is_copy(a) || coop_actor_placed(a)) return;
-    if (coop_hand_has(a, -1)) return;   // (what this Link holds with Ultrahand, or rewinds with Recall, is never taken from it)
-    uint32_t gen = ctn_gen_of(a);
-    for (int i = 0; i < 96; i++) {
-        if (loose_dev[i].actor == a && loose_dev[i].gen == gen) { loose_dev[i].seen = 1; return; }
-        if (!loose_dev[i].actor && !free_row) free_row = &loose_dev[i];
-    }
-    if (free_row) *free_row = (LooseDev){a, gen, now, 1};
-}
-void coop_ent_saved_tick(Cpu *c) {
-    static int on = -1;
-    static int64_t last;
-    // Off unless TOTK_COOP_SAVED_DEVICES=1 (code review 3): "the host" is taken as relay id 1 here, which is whoever
-    // connected first, so a host that came second would have its own world's devices deleted; and the rule takes every
-    // device without an identity, not only a save's (one the mirror declined, a fused one if it keeps its SpObj name,
-    // a copy maker's orphan). It deletes, so it stays off until who the host is comes from the session and the rule is
-    // narrowed to what was there at the join. With it off, a save's devices are in one game only, as before.
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_SAVED_DEVICES"); on = e && *e == '1'; }
-    int64_t now = ent_ms();
-    int id = coop_net_id();
-    int coop_runs_for_ms(void);   // coop_players.c: -1 while this game sits in a menu (phase 0 takes no create then)
-    if (!on || !ent_on() || id <= 0 || ent_loading() || coop_runs_for_ms() < 1000 || now - last < 500) return;
-    last = now;
-    if (id > 1 && !coop_ctr_incarnation(1)) return;   // (no host known yet: nothing is deleted)
-    for (int i = 0; i < 96; i++) loose_dev[i].seen = 0;
-    coop_actors_live(loose_fn, &now);
-    for (int i = 0; i < 96; i++) {
-        LooseDev *d = &loose_dev[i];
-        char nm[48] = "";
-        float p[3] = {0};
-        if (!d->actor) continue;
-        if (!d->seen) { d->actor = 0; continue; }   // (gone, or an entity or a copy by now)
-        if (now - d->since < 3000) continue;
-        coop_actor_name(d->actor, nm, sizeof nm), coop_rd(d->actor + COOP_ACTOR_POS, p, 12);
-        if (id == 1) {
-            Ev ev = {0};
-            ev.kind = EV_CREATED, ev.actor = d->actor, ev.gen = d->gen, ev.decision = DEC_MINT;
-            ent_post(&ev);
-            rt_log("coop: ent: %lld a %s that was in this world before the session (at %.1f %.1f %.1f) is this host's: given an identity", (long long)now, nm, p[0], p[1], p[2]);
-        } else {
-            ctn_part_delete(c, d->actor);
-            rt_log("coop: ent: %lld a %s that was in this world before the session (at %.1f %.1f %.1f) is not in the host's: deleted here", (long long)now, nm, p[0], p[1], p[2]);
-        }
-        d->actor = 0;
-    }
-}
 // The test bench (coop_ent_bench.c): a device it made and claimed gets an identity as one this player put out.
 void coop_ent_test_mint(uint64_t actor) {
     Ev ev = {0};
@@ -205,7 +141,7 @@ int coop_ent_create_sync_hook(Cpu *c) {
     char nm[64] = "";
     uint64_t np = coop_rd_ptr(c->x[1]);
     static _Atomic int said;
-    if (!ent_on() || c->x[3] || !np || !coop_rd(np, nm, sizeof nm - 1) || strncmp(nm, "SpObj_", 6)) return 0;
+    if (c->x[3] || !np || !coop_rd(np, nm, sizeof nm - 1) || strncmp(nm, "SpObj_", 6)) return 0;
     if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: ent: a device (%s) made by the synchronous create from main+%#llx: not given an identity there", nm, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
     return 0;
 }
@@ -285,7 +221,7 @@ int coop_ent_hook(Cpu *c, uint64_t addr) {
     if (off == 0x599670) return coop_ent_create_hook(c, addr);
     if (off == 0xa1bc30) return coop_ent_create_sync_hook(c);
     if (off == 0x502e60) { int coop_mount_ride_hook(Cpu *c); return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
-    if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return ent_on() && coop_ent_strand_hook(c, off);
+    if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return coop_ent_strand_hook(c, off);
     return 0;
 }
 
@@ -315,7 +251,6 @@ void ent_enter_glued(Cpu *c, uint64_t actor) {
 }
 // On the co-op tick, where the mirror's tables live.
 void coop_ent_mirror_tick(void) {
-    if (!ent_on()) return;
     coop_lock_wait(&ent_lock);
     for (int i = 0; i < ENTER_N; i++) {
         if (!enter[i].actor || enter[i].answered) continue;
@@ -333,7 +268,7 @@ void coop_ent_mirror_tick(void) {
     }
     for (int i = 0; i < ENT_N; i++) {   // a pair received: the actor the mirror has for it
         Ent *e = &ents[i];
-        if (!e->used || !e->mir_id || e->mir_resolved || e->actor) continue;
+        if (!e->used || !e->mir_id || e->mir_resolved || e->actor || (e->left_ms && ent_ms() - e->left_ms < 1000)) continue;
         uint64_t a = coop_obj_find(e->mir_owner, e->mir_id, e->name);
         if (!a && ent_ms() - e->entered_ms < 1000) continue;   // (asked again until 1 s has passed: a keyed scan runs once a second)
         e->mir_actor = a, e->mir_copy = (uint8_t)(a && coop_is_copy(a)), e->mir_resolved = 1;
@@ -355,7 +290,10 @@ static void entered(uint64_t actor, uint32_t gen, int has_pair, int owner, uint3
         if (!oinc) oinc = me;
         eid = (Eid){oinc, 0x80000000u | id};
         if (is_copy) flags = ENT_COPY;
-    } else eid = (Eid){me, ent_mint_serial()}, has_pair = 0;
+    } else {
+        eid = (Eid){me, ent_mint_serial()}, has_pair = 0;
+        if (ent_saved_hold(actor, gen)) flags = ENT_HELD;   // (it may have stood here before: looked at first, coop_ent_saved.c)
+    }
     Ent *e = ent_new(eid);
     if (!e) return;
     ent_bind(e, actor);
@@ -430,7 +368,7 @@ void ent_ring_events(Cpu *c) {
             static struct { Eid e; uint32_t kind; int64_t ms; } said[16];
             static int said_i;
             int again = 0;
-            if (!e || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW)) break;
+            if (!e || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) break;
             for (int i = 0; i < 16; i++) again |= eid_eq(said[i].e, e->id) && said[i].kind == ev.reason && now - said[i].ms < 3000;
             if (again) break;   // (some rules ask every frame: once per entity and kind in 3 s)
             said[said_i % 16].e = e->id, said[said_i % 16].kind = ev.reason, said[said_i++ % 16].ms = now;
@@ -442,7 +380,7 @@ void ent_ring_events(Cpu *c) {
             uint32_t kind = 0xff;
             if (!e || e->gen != ev.gen) break;
             if (ev.flag & 1) break;                                   // a delete this code asked
-            if (e->flags & ENT_PREVIEW) { ent_drop(e); break; }       // a cancelled hologram: nothing is sent (S 4.6)
+            if (e->flags & ENT_UNTOLD) { ent_drop(e); break; }        // a cancelled hologram, a thing nothing was told of: nothing is sent (S 4.6)
             if (e->owner != me || e->life != LIFE_LIVE) break;        // a copy's going is local (S 5.8)
             int dead = died_kind(ev.actor, &kind);
             uint64_t lr = ev.lr;
@@ -554,7 +492,7 @@ void ent_ring_events(Cpu *c) {
     }
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
-        if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !coop_fuse_mine(e->actor)) continue;
+        if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD) || !coop_fuse_mine(e->actor)) continue;
         rt_log("coop: ent: %lld %s (%s) is fused to this Link's gear: stated as gone", (long long)now, ent_eid_str(e->id, b), e->name);
         e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = now;
         own_owe_ent(e, -1);

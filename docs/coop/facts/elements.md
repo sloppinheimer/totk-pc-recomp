@@ -94,9 +94,19 @@ Enemy conditions and death causes are also in [enemies.md](enemies.md); a burnin
 - From an emission object to its actor: object+0x60 is its source (class main+0x3626048); the source's +0x60 is an
   owner object with the chemical component at +0x10, whose +0x18 is the actor. **read**; **measured** 2026-11-16/17 (a
   fireball and Link were named this way). An object with no actor in its chain is a cell's own.
-- The flame pool (main+0x1b3882c) makes emission objects of another class, main+0x3628678, with no source: the actor is at
-  object+0x50 (main+0x1b399fc, main+0x1b3bd28; the copy of the descriptor, main+0x18f25ac; its vtable +0xc0 answers 0, so
-  main+0x1906768 would take it; that it is handed there is **inferred**). About 20 classes share the base's slots; which makes which is **open**. **read**
+- The flame pool (main+0x1b3882c, component comps+0x190) makes objects with no source, of two classes: in one-object mode
+  main+0x3628678 (main+0x1b3bd28, the actor at +0x50); in stream mode, which a flame or frost device uses, pieces of class
+  main+0x3628988 (main+0x1b3aa30 -> 0x1b3bfa4, init main+0x18f34fc, the actor at +0x178), and beside them main+0x36298c8 (+0x50).
+  An attack sensor goes with each only while the component's +0x20 bit 0 is set. (An earlier reading gave the first class for
+  the device's.) A piece asks for ice where it strikes (material 7) when its +0x48 bit 1 is set: main+0x18f3cd8 -> 0x18f45c8 ->
+  0x18f47fc -> the queue main+0x1fb1e30 of manager 0x19, its one caller; the actor is made by main+0x599670. **read**
+- A new object waits in the ring at S+0x100 (main+0x18d53c8); main+0x1902568 takes it out and sets its +8 bit 1, without which
+  its step does nothing. A wind is main+0x362a1b0 (actor +0x98), water main+0x3629bc0 (+0x100); both answer 0 at slot +0xc0, as
+  main+0x1906768 wants. The other makers: main+0x3627d88
+  ExecuteActingShockwave (a Lynel), 0x3628080 a sky dragon's wind (main+0x4ed370), 0x3628370 ExecuteDrakeWind, 0x3628cb8
+  OneShotFlintSpark (no actor in it), 0x3628fa8 a shot's wind (main+0x1c94550), 0x36292b8 ExecuteTulinSageSkillWind (a link at
+  +0xd0), 0x3629eb8 ExecuteChemicalActivateWindBox, 0x362a4a8 ...WindCumulonimbus, 0x36295d0 a cell's. main+0x36565f0
+  (main+0x1a503e0): **open**. **read**
 - Random or different per game: the spread's draw, a fire contact's draw, the wind, the rain. Two games that both
   simulate a fire spread it differently. **read**
 

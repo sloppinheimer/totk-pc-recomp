@@ -40,7 +40,8 @@ static inline uint64_t eid_hash(Eid a) {
 
 enum { LIFE_LIVE, LIFE_DEAD, LIFE_GONE, LIFE_FREE };
 enum { CLS_IDLE, CLS_HOLD, CLS_RIDE };
-enum { ENT_GREEN = 1, ENT_MAP = 2, ENT_PREVIEW = 4, ENT_COPY = 8 };   // only GREEN is sent
+enum { ENT_GREEN = 1, ENT_MAP = 2, ENT_PREVIEW = 4, ENT_COPY = 8, ENT_HELD = 16 };   // only GREEN is sent
+#define ENT_UNTOLD (ENT_PREVIEW | ENT_HELD)   // nothing is told of it: a hologram; a thing that stood here before (coop_ent_saved.c)
 enum { ST_AGREE, ST_FAR, ST_WAIT_MAKER, ST_MAKING, ST_DIFFER, ST_NOT_SHOWN };
 enum { WHY_NONE, WHY_CREATE_FAILED, WHY_BOND_NOT_READY, WHY_BOND_POSE, WHY_FULL22, WHY_NO_RECIPE, WHY_MAP_MEMBER,
        WHY_OWN_MEMBER, WHY_MAKER_FAILED, WHY_TABLE_FULL };
@@ -74,6 +75,8 @@ typedef struct {
     int64_t fused_until;                 // (a copy this Link fused) its owner's statement does not bring it back here before then
     uint8_t asked;                       // a request of this game is open on it (S 5.2)
     uint8_t bond_wanted;                 // out of the drive: a bond is being made (S 7.3 step 1)
+    int64_t left_ms;                     // when its owner's word of it was last left (a Korok's puzzle this player is not at: coop_ent_rec.c rec_left)
+    uint8_t saved_left;                  // ENT_HELD and looked at: it stays in this game (coop_ent_saved.c)
 } Ent;
 
 // a < b by (inc, serial). sa, sb: body keys. rel = inverse(Wa) * Wb: b's body in the frame of a's body (S 3.2).
@@ -129,7 +132,7 @@ typedef struct {            // the owner's memory of an answer, stored as fields
     uint64_t owner, asker; uint32_t epoch; Eid m[2 * ENT_MEMBERS]; uint32_t sw, on; uint64_t payer;
 } Ans;
 
-typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms; uint32_t need_number; } Peer;
+typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms, ok_ms; uint32_t need_number; } Peer;   // ok_ms: when its index last agreed with this table
 
 enum { DEC_NONE, DEC_OURS, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
 
@@ -166,8 +169,8 @@ extern Recipe recipes[REC_N];
 extern Grp grps[GRP_N]; extern PlatMutex grp_lock;
 extern Peer peers[ENT_PEERS];
 int64_t ent_ms(void);                      // wall clock, ms
-int ent_on(void);                          // on unless TOTK_COOP_CONTRAPTION=0
 Ent *ent_by_id(Eid id);
+int ent_saved_hold(uint64_t actor, uint32_t gen), ent_saved_waits(void), ent_saved_told(void); void ent_saved_pass(Cpu *c);   // coop_ent_saved.c
 int ent_is_loose(uint64_t a, char nm[48], float p[3]);   // a Zonai device that is no entity, its name and place
 Ent *ent_by_actor(uint64_t actor);         // checked against gen
 Ent *ent_new(Eid id);                      // NULL: the table is full (counted, logged)

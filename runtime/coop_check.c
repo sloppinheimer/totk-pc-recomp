@@ -1045,9 +1045,8 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         // birds, fish and insects are synced here, which decides whether one of them made in one game alone is a miss)
         static int said_on;
         if (!said_on) {
-            int coop_mounts_on(void), coop_an_small_on(void);   // coop_mount.c
             said_on = 1;
-            int o = snprintf(ln, sizeof ln, "{\"k\":\"mkby\",\"t\":%.6f,\"id\":\"0\",\"by\":\"on\",\"an\":%d}\n", plat_now_ns() / 1e9, coop_mounts_on() && coop_an_small_on());
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"mkby\",\"t\":%.6f,\"id\":\"0\",\"by\":\"on\",\"an\":%d}\n", plat_now_ns() / 1e9, 1);
             if (o < (int)sizeof ln) fq_put(ln, o);
         }
         uint32_t mw = atomic_load(&cen_mb_w);

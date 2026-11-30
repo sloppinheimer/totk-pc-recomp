@@ -9881,14 +9881,13 @@ void coop_players_tick(Cpu *c) {
             // nothing here, so the stand-in keeps where it last stood in this map (at a shrine's entrance, the
             // elevator's), hidden, and no rule counts it (players_publish)
             uint16_t coop_map_here(void);
-            int coop_map_on(void);   // coop_notices.c: TOTK_COOP_MAP=0, every place a world place as before
             uint16_t here = coop_map_here();
             // (a shrine whose number is not known on both sides, 0xffff, is taken as one: two players who loaded saves inside
             // one shrine hid each other for the whole stay, as each map is set again only when a shrine is entered or left
             // (the lead's review of 4314878ce). Two inside different shrines, both not known, are then compared in two
             // frames: counted, as rare. One known and one not are counted apart)
-            int away = coop_map_on() && st.map != here;
-            if (coop_map_on() && st.map == 0xffff && here == 0xffff) atomic_fetch_add(&n_map_both_unknown, 1);
+            int away = st.map != here;
+            if (st.map == 0xffff && here == 0xffff) atomic_fetch_add(&n_map_both_unknown, 1);
             s->map = st.map;
             if (away != s->away) {
                 atomic_fetch_add(&n_away_changes, 1);

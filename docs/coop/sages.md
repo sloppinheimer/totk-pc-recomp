@@ -25,8 +25,7 @@ Sage_EventStarter, SageUnsummonArea and SageTransOrderArea.
   - The enemy sync takes no Npc (`coop_enemy.c` kind_of).
   - So the other game shows the stand-in alone, with none of its owner's Sages around it.
 - **The Sages are each player's own** [code]:
-  - `PlayerStatus.*` stays out of the game-data share, the companions among it (`coop_gamedata.c`, personal names).
-  - So does Mineru's construct.
+  - No game data of theirs is shared: `PlayerStatus.*`, the companions among it, and Mineru's construct.
   - A player who has woken a Sage has it in their own game only, and the other player's game keeps its own Sages.
   - There is no duplicate set: each game shows its own player's Sages and nothing of the other's [inference].
 

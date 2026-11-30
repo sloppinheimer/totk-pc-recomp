@@ -46,10 +46,10 @@
 #define SNAP_DEG 45.0f      // a camera this far off the leader's is turned there in one step (coop_follow_orbit_yaw)
 #define SNAP_OK_DEG 12.0f   // a snap stayed when the error 60 ms after it is within this (a wrong-way one on 170 leaves 20)
 // NetState flags in follow mode (coop_follow_pack): bit 19 this Link's reaction bit, bit 24 a life of 4 or more lost in
-// the last second, bits 20..23 this game's camera mode (input.h INPUT_CAM_*; 1 the free camera). The camera mode is for
+// the last second, bits 26..29 this game's camera mode (input.h INPUT_CAM_*; 1 the free camera). The camera mode is for
 // the logs only and nothing acts on it: input_camera_context says 1 while the free camera's hook is not called at all
 // (build/follow-hit-new3, game B's own lock-on, 1.8 s at 130 to 163 degrees off with mode 1).
-#define FL_CAM_SHIFT 20
+#define FL_CAM_SHIFT 26
 #define PI_F 3.14159265f
 
 enum { ROLE_UNSET = -1, ROLE_OFF, ROLE_LEAD, ROLE_FOLLOW };

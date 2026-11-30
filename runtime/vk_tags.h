@@ -9,7 +9,7 @@
 typedef struct { float pos[2], uv[2]; uint32_t col; } VkTagVert;   // ImDrawVert: pixels around the anchor, atlas uv, RGBA8
 typedef struct { float world[3]; uint32_t first, count; } VkTagItem;   // the anchor in the world; its indices
 
-// Render thread. vk_tags_live: 1 while the replay finds the HUD's start in its frames (TOTK_COOP_TAGS_INFRAME not 0);
+// Render thread. vk_tags_live: 1 while the replay finds the HUD's start in its frames;
 // then the overlay leaves the tags to it. vk_tags_set: this frame's tags, in pixels of a window win_h high, with the
 // generation of the font atlas their uv are from (vk_tags_font). vk_tags_font: the overlay font's atlas (RGBA8, copied)
 // after each build; returns its generation.

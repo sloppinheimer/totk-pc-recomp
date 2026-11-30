@@ -105,10 +105,10 @@ FEATURES = [
          'hidden NPCs refused)', ['-', '-', '-', '-', '-', 'act:hidden', 'act:shown', '-', 'ref:contacts']),
         ('coop: story: the disguised %s %llx hidden here is gone (deleted, or another actor at its address): let go with '
          'nothing written (%u gone so far; %u contact pairs of hidden NPCs refused)', ['-', '-', '-', 'ref:contacts'])]),
-    ('Recall (objects)', 'TOTK_COOP_RECALL', [
+    ('Recall (objects)', '', [
         ("coop: recall: %s %s rewound by this Link: this game's to move now, as a grab makes it (%u such here; all: %u, "
          "%u, %u, %u)", ['-', '-', 'act:rewound', '-', '-', '-', '-'])]),
-    ("Recall (an enemy's projectile)", 'TOTK_COOP_RECALL', [
+    ("Recall (an enemy's projectile)", '', [
         ("coop: en: recall: this Link rewinds %s %llx, %s's projectile %08x/%d: stated to the others (%u recalls)",
          ['-', '-', '-', '-', '-', 'act:stated']),
         ("coop: en: recall: player %d rewinds %08x/%d of enemy %016llx: this game's %llx follows it (phase %u; %u "
@@ -120,7 +120,7 @@ FEATURES = [
          ['act:asks', 'act:applied', 'ref:far', 'ref:long', 'ref:badrate', 'fail:ownpath', 'fail:notstack']),
         ("coop: en: slow: %u states of this game's slowed enemies (time rate under 1), %u frames a copy here played its "
          "owner's slow motion", ['act:states', 'act:played'])]),
-    ('Boss phase flags', 'TOTK_COOP_BOSS_FLAGS', [
+    ('Boss phase flags', '', [
         ("coop: boss: phase flags sent %u, taken %u, already set here %u; not sent (no player in this fight) %u, not taken "
          "(this Link not in the sender's fight) %u; events after a phase flag %u",
          ['act:sent', 'act:taken', '-', '-', 'ref:notfight', '-'])]),
@@ -222,13 +222,13 @@ FEATURES = [
     ('Temple stages and shrines as maps', '', [
         ('coop: map: this Link is now in %s (map %u; %u changes, %u temple stages entered): the others count it absent '
          'while in another map than theirs', ['-', '-', 'act:changes', 'act:stages'])]),
-    ('Element sync by map and height', 'TOTK_COOP_ELEM_MAP, TOTK_COOP_ELEM_LAYER', [
+    ('Element sync by map and height', '', [
         ('coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, '
-         'contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at '
+         'contacts dropped %u, spread heat undone %u; strikes mine %u, shown %u, at '
          'another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, at '
          'another height %u, from another layer (no height) %u, strikes from another map %u',
          # (cells copied and things copied are levels, what is copied now: read as their highest, not their last)
-         ['-', 'act:cells:max', '-', '-', 'act:things:max', '-', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
+         ['-', 'act:cells:max', '-', '-', 'act:things:max', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
           'ref:cellheight', 'ref:celllayer', 'ref:strikemap'])]),
     ('Sages in the other game', '-', [
         ("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted "

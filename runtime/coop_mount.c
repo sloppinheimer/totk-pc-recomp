@@ -39,7 +39,6 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 
-int coop_mounts_on(void) { return 1; }   // (the enemy sync is built in: the callers outside its files ask still)
 
 // ---- Kinds (spec 2; research H1: the actors with a brain and a life) -----------------------------------------------------
 // Horses: every GameRomHorse but the tack (37 actors: Epona, the Lord of the Mountain, the giant, skeleton, golden and
@@ -103,7 +102,6 @@ static const char *const small_animals[] = {
     "Animal_Insect_M", "Animal_Insect_N", "Animal_Insect_NA", "Animal_Insect_O", "Animal_Insect_P", "Animal_Insect_Q", "Animal_Insect_R",
     "Animal_Insect_S", "Animal_Insect_T", "Animal_Insect_X", "Animal_Insect_Z",
 };
-int coop_an_small_on(void) { return 1; }   // (the enemy sync is built in: the callers outside its files ask still)
 int coop_mount_kind(const char *nm) {
     if (!nm) return 0;
     if (is_horse(nm)) return KIND_HORSE;

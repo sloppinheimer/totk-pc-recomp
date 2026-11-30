@@ -101,9 +101,7 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_tags` (default `on`) | `off` hides the other players' names over their Links. | Only what this game draws. | Safe |
 | `coop_hide_console` | `1` hides the console window at start, for sessions with several game windows (`tools/coop/play_two.ps1`). | The log still goes to `logs/totk.log`. | Safe |
 | `coop_enemy` | `0` turns the enemy sync off; every game in the session must agree (`docs/coop/enemy-sync.md`). | Enemies are no longer shared. | Caution |
-| `coop_contraption` | `0` turns the contraption (entity) sync off (`docs/coop/entity-sync.md`). | Zonai devices and builds are no longer shared. | Caution |
 | `coop_en_handover` | `0`: an enemy is not handed to a nearer player's game. | The first game to run an enemy keeps it. | Safe |
-| `coop_contact_filter` | `0`: every contact of a blow counts in every game. | Blows may count twice. | Caution |
 | `coop_en_fx` | `0`: effects, weather and pick-ups an enemy's AI starts are not shown on its copies. | Copies show less. | Safe |
 | `coop_en_arm` | `0`: attacks an enemy's AI arms are not made on its copies. | Some copies' blows do not hurt. | Safe |
 | `coop_en_pose` | `0`: ragdoll poses are not sent. | Copies do not fall as their owner's enemy does. | Safe |
@@ -114,7 +112,6 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_notices` | `0` hides the lines that say a player joined, left or travelled. | Only what this game draws. | Safe |
 | `coop_markers` | `0` hides the other players on the map and minimap. | Only what this game draws. | Safe |
 | `coop_tags_inframe` | `0`: name tags are drawn over everything by the overlay instead of into the frame before the HUD. | Only what this game draws. | Safe |
-| `coop_share_world` | `1` shares world progress (opened chests, flags) between the games; off by default, not yet for play. | Reaches the save. | Caution |
 | `coop_follow` | Follow mode for one gamepad and two games on one PC (`tools/coop/play_two.ps1 -Follow`, set in both games): the name of the leading player. The other game keeps its camera at the leader's yaw and its Link on the leader's (`docs/coop/follow-mode.md`). Unset: off. | Moves this game's camera and Link. | Safe |
 
 ## Paths and files

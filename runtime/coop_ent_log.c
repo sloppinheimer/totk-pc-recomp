@@ -49,13 +49,13 @@ void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int 
 static int rec_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_RECORD"); on = e ? *e != '0' : coop_debug(); }   // (set, it decides; unset, TOTK_COOP_DEBUG does)
-    return on && ent_on();
+    return on;
 }
 
 // An actor as the log names it: an entity by its Eid, its name and whose it is; a stand-in; else the actor's name.
 const char *coop_ent_label(uint64_t actor, char *buf, int n) {
     char b[24], nm[48] = "";
-    Ent *e = ent_on() && actor ? ent_by_actor(actor) : NULL;
+    Ent *e = actor ? ent_by_actor(actor) : NULL;
     if (e) { snprintf(buf, (size_t)n, "%s %s (%s)", ent_eid_str(e->id, b), e->name, e->owner == coop_ctr_me() ? "this game's" : "a copy"); return buf; }
     uint64_t st[8];
     int ns = coop_players_all(st, 8);

@@ -23,8 +23,7 @@ output (actors.jsonl) are in the builder's scratchpad, not kept.
   placed within 12 m of each Korok name the kind.
 - **The answer:** a `KorokAnswerResponce` actor (603 placed) sits with the pattern and stone puzzles. `Area` actors are
   the trigger volumes.
-- **The reward:** a found Korok is a per-placement save flag (Bool64bitKey) plus "Koroks carried". coop_gamedata.c
-  already shares both, opt-in.
+- **The reward:** a found Korok is a per-placement save flag (Bool64bitKey) plus "Koroks carried".
 
 ### Kinds by HideType [counts read, names inferred from the objects]
 
@@ -101,13 +100,13 @@ The puzzle shrines are built from these mechanisms. A shrine usually has several
 | D. Enemies | The enemy sync (`coop_enemy*.c`), on. | Nothing new. Combat shrines play as any fight. |
 | E. Something broken or destroyed (balloon, target, crate, ivy) | The destroy notice: `coop_players.c` destroy_watch ("was destroyed here; the others are told"). | **[estimate]** Whether targets and balloons count as destroyed objects there. |
 | F. The answer check (KorokAnswerResponce, Area, the goal of a shrine) | None. Each game judges its own world. | Nothing, if A, B and E make both worlds the same: each game then finds the answer itself. **[estimate]** |
-| G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or coop_share_world). |
+| G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or both). |
 | H. Switch, gate and floor states (a switch hit by a blow, a crystal, a timed gate) | None for map-placed switches. coop_ctn.c covers Zonai device switches only. | **Missing.** A generic state sync for map-placed switch actors (on/off and timer), owned by the game whose Link touched it last, as the device switches are. |
 | I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, on by default since 2026-11-24 (141306aac; this row first said off, wrongly). Placed objects with a chemical component are carried by placement hash. | Fixed 2026-11-25 (below, "I, read"): ground fire and strikes from another map or layer. |
 | J. Being in the same map | coop_notices.c knows when a Link enters a shrine. | **Missing:** a stand-in whose player is in another map (one Link in a shrine) shown nowhere. Possibly a notice "wait at the shrine" or a follow-in. |
 | K. Water, rails, trolleys, moving floors, beams | None. Map machinery each game runs itself. | **[estimate]** These follow from H if they are driven by switch states; time-driven ones (WaveLoop) differ in phase between the games. |
 | L. Timed sequences (flower chase, seed catch, races) | None. | Per kind (section 5). |
-| M. The reward (Korok seed, shrine clear, Light of Blessing, chest) | `coop_gamedata.c` (TOTK_COOP_SHARE_WORLD=1, off): found Koroks, Koroks carried, shrine states, the blessing (blessing_tick). Map chests stay each player's own (playing.md). | The tester's choice of option. |
+| M. The reward (Korok seed, shrine clear, Light of Blessing, chest) | A found Korok and its seed: `coop_korok.c`. Shrine states and the Light of Blessing are each player's own (the tester, 2026-11-25; the code that shared them is out of the tree since 2026-11-30), as map chests are (playing.md). | None. |
 
 ## 4. Coverage once each missing generic block is added [estimate, ranked by puzzles unlocked]
 
@@ -236,7 +235,7 @@ code that I found [estimate].
   - The other game sets the same input on its own node for that placement (Found, or Clear into Base) so its own Korok
     plays its reveal. A game where that Korok isn't loaded is told nothing.
   - Separate from it, behind its own setting, the **reward**: the found flag and the seed in each save. Solver only (the
-    default, no write), or both (coop_gamedata.c's Bool64bitKey path, Korok keys only, or all of share_world). Either
+    default, no write), or both. Either
     way the reveal is the same, so the tester's choice changes one setting, not the reveal.
 - **Not read:** ActorLogicHiddenKorok's native code (its class, and where Found and Appear are read in main). That is
   the next read before any code. The node name is the string to find it by.
@@ -299,8 +298,8 @@ code that I found [estimate].
     Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
     cutscene), with nothing doubled for the solver.** with both, the other game also answers
     QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
-    player gets the seed and the flag, with the cutscene. A Korok not loaded then: the flag through coop_gamedata.c's
-    Bool64bitKey path (IsAppearKorok) when share_world is on. Not the seed: the seed is given by the event alone.
+    player gets the seed and the flag, with the cutscene. A Korok not loaded then: nothing.
+    The seed is given by the event alone.
   - **Timed kinds** (TrackingFlower, KorokCatch, TimeLimitRing, carry pairs): nothing kind-specific. The solver plays
     them, and the found state reaches the other game as above.
 
@@ -409,14 +408,13 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     another LargeDungeon name. A shrine stays 1 + n; a temple stage comes first.
   - Every new name is logged (`coop: map: the stage loaded is ...`), and entries are counted ("temple stages
     entered").
-  - TOTK_COOP_MAP=0 turns it off with the rest of the map field.
 - **[estimate]** That the name of a temple's own stage reads `LargeDungeon<X>` follows from the file names. The first
   play's `the stage loaded is` lines show the real names: MainField and MinusField in the world, and something for a
   shrine.
 
 ## I, read (2026-11-25, built, not run)
 
-- **The element sync has been on by default since 2026-11-24** (141306aac, `TOTK_COOP_ELEM=0` turns it off). The table
+- **The element sync has been on by default since 2026-11-24** (141306aac; with no setting since 2026-11-30). The table
   above said otherwise, wrongly.
 - **What it states:**
   - Placed objects with a chemical component (ivy, wood, candles, torches) and the enemy sync's enemies, each named by
@@ -434,7 +432,6 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - A strike from another map is not shown.
   - All of these are counted in the sync's line ("not taken: cells from another map, from another layer, strikes from
     another map") and logged.
-  - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
 - **Each cell's own height (built after the lead's yes, same day) [read].**
   - The cell's set-up, main+0x1f100e8 (FN_CELL_INIT), writes its centre: x at +0x2c, y at +0x30, z at +0x34. The y is
     taken from the ground's heights there (+0x14, +0x18), and the state byte +0xa (R_STATE) is not 0 once set up: the set-up writes it 1, and burning (2) and burnt (3) follow. (The first build of this, ee079db04, tested for 1 and so sent no height for a burning cell; fixed the same day.)
@@ -587,7 +584,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Before:** a copy of another game's object was put at its owner's place every tick (the object mirror's
   place_copy), or held at the other game's last report for 5 s (keyed placed objects, props_hold), or kept by its
   island's owner (a build's part). A Recall on it was pulled back each tick.
-- **Built** (coop_ctn.c coop_rewound_here, coop_hand_has; TOTK_COOP_RECALL=0 off):
+- **Built** (coop_ctn.c coop_rewound_here, coop_hand_has):
   - "Rewound here" counts as "held here" wherever a hold hands an object over:
     - the object mirror's take-over of a copy (obj_take_over);
     - a placed object becoming this game's to send (prop_fn);
@@ -618,8 +615,8 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - Arenas: the finale (MinusField E-4), the Wind and Fire temples' bosses, the Fire and Water mid-bosses, the Spirit
     boss, the three maze bosses, and the Korok forest's colosseum.
   - The "_Exp" flags are expressions of story flags, never set, so they are left out.
-- **Built** (coop_gamedata.c "One fight, not one story"; TOTK_COOP_BOSS_FLAGS=0 off):
-  - Shared on its own path, with TOTK_COOP_SHARE_WORLD off too, and with no catch-up.
+- **Built** (coop_gamedata.c "One fight, not one story"):
+  - Shared on its own path, with no catch-up.
   - **Sending:** a game sends a listed flag it sets to true while another player stands in its map (the map field)
     within 200 m of its Link. Sets are caught from the bool queue at GameDataMgr::calc and from the event-flag setter's
     hook. Each is sent three times ("BOSS" packets on the HIT channel).
@@ -720,3 +717,38 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   given with no event of its own, and one solved under who comes later), on the audit's "koroks". **Run:** `tools/coop/korok_test.ps1` (its question is at its head).
 - **The one look:** one player finds a Korok with the other beside them, and one with the other far away: does the one beside get
   the Korok's event and its seed, does the other get nothing, and is that puzzle still undone when they walk to it?
+
+## Shrines and lightroots, two players (2026-11-30, "Only if there")
+
+Read from the game's data (Set_DungeonClear_Base, DungeonGoalTerminal, DmF_SY_SmallDungeonGoal, MinusFieldCheckPoint,
+DmF_SY_CheckPoint) and from 1.4.3's code; not run. No game data is sent between the games for either.
+
+- **A shrine: each player finishes it themselves, at their own altar; nothing is written for the other.**
+  - The altar's press, its event and what the event does are that game's alone: it asks that save whether the shrine is clear
+    (EventQueryIsClearDungeon: a clear one gives no second blessing), gives the seal, writes EventTriggerSetDungeonClear and
+    takes that Link out (EventReserveBancChangeExitSmallDungeon). So one blessing each, also both at once, also one who had it.
+  - The other game's shrine is its own map: nothing in it ends or unloads when the first player is taken out. The altar is
+    gated by its own press alone.
+  - The way to it is each game's own doors, opened by that game's own puzzle (what the syncs above carry). A door one game has
+    open and the other shut is a puzzle gap, not the altar's. What the first player held or stood on is gone when they leave
+    [inferred].
+  - A player who comes out without pressing theirs has not cleared it, by the rule.
+- **Story:** the altar's event has steps for the four shrines of the Great Sky Island (Dungeon060 to 063) and the last of all;
+  each asks its own save. A player inside is there by their own game, so none is pushed by the other's press.
+- **A lightroot: both at it get it, by each game's own event** (`coop_lightroot.c`).
+  - Until a game's own root is pressed it is dark there: its light, the map's mask and its travel point come from that save's
+    ArrivalPointState. So of two at one root the second saw it dark while the first saw it lit.
+  - The first player's press is told (its placement hash). In a game whose Link is within 30 m of that root (the light's own
+    radius in its file), in the same map, with the presser there too by that game's own view, the root is given the message a
+    press gives it (main+0x1b28234, the AttentionSender's receive); its brain and DmF_SY_CheckPoint do the rest: that player's
+    Link is put at the root, as for a press, and gets the map, the light and the travel point. One lit there already gets
+    nothing.
+  - Farther off, joining, coming back or loading: nothing. Coming nearer, that player sees a dark root and lights their own.
+  - The event's reward for every root lit, and its first-time words, ask that save.
+- **What can fail:** the handler is the AttentionSender's own message receive (its class's virtual +0x90) and the brain's question
+  reads what it writes: read, not seen. Whether a held event waits for a Link in the air or in a fight is the game's, not read.
+- **Koroks** have their own path (`coop_korok.c`, PLAN W18). Their puzzles' things in the entity and element syncs are left when
+  `coop_korok_left` says so: an island whole (`coop_ent_rec.c rec_left`), fire stated on a placed thing (`coop_elem.c`).
+- **The check:** `tools/coop/gamedata_test.ps1` (its four questions are at its head) and `gamedata_check.py` (both games' whole
+  game data before and after). The shrine is for the eye: two players in one shrine, P1 at the altar first; P2, still inside,
+  sees P1 go, presses their own altar, gets one blessing, comes out; both maps show it cleared.

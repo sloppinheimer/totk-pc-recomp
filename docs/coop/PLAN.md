@@ -81,14 +81,14 @@ real bugs before merge, several of them crashes or security holes).
     part in its own game's story event; a boss's linked minions and the Phantom Ganon army
     are owned with their boss; a boss's broken weak points are broken in both games; the
     Demon Dragon is synced; a boss fight's phase flags are shared while both players are in its arena
-    (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
+    (taken only while this game sees the sender in the arena); the other player's arrows have
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
     Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
     (the gone log), also applied when a player reaches a place loaded only later.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
-  every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
+  every distance rule and its stand-in hidden. Map markers show the other player by layer
   ([map-markers.md](map-markers.md)). Temple boss stages and the castle count as maps of their own too. Each link
   carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
   ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
@@ -105,7 +105,7 @@ real bugs before merge, several of them crashes or security holes).
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
   destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
-  and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
+  and electricity on the world) is on.
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   A Korok found in one game is found in the other when its player was there, whose own event gives them the seed ("Only if
   there": W18), and Korok balloons and targets are shared within 120 m. Since
@@ -246,12 +246,20 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 | # | What a player sees | What is known | State |
 |---|---|---|---|
-| F1 | A flame, frost, shock, beam, cannon, fan, hydrant, rocket, spring, stake, wheel, homing cart or construct head fused to a weapon shows off on the stand-in | Each one's unread call is in entity-sync.md "A fused device on the stand-in" | open |
-| F2 | What a stand-in's fused material makes by another way than its Shooter may act in the other game | Expand* actors; chemical emissions of other classes | open |
-| F3 | A blow whose attacker is the stand-in | Keeps the stand-in's own rules | open |
-| F4 | A fused arrow's material; a fuse source that dies a frame before its weapon is made | Not covered | open |
-| F5 | A rock fused in a place the other player has loaded 60 m away stays there | Over 40 m it is refused | read |
-| F6 | Tarrey Town, the pouch menu, a build part's glue as it is fused | Guessed | open |
+| F1 | A device fused to a weapon shows off on the stand-in | Read and written, not compiled: flame, frost, shock, rocket and wheel show their look; fan, beam, cannon, hydrant, spring, large wheel, homing cart and construct head are lit without the wind, beam, ball, water or turning, each with its missing fact (entity-sync.md "A fused device on the stand-in"). With ba56250c6 (fuse_dev_show) and d57a4fb57 (the node tick): merged together or it does not link | written |
+| F2 | What a stand-in's fused material makes by another way than its Shooter may act in the other game | Every Expand* field is a Shootable and each of the 46 materials that has one is its Shooter's owner, and a field's link to its shooter is that Shooter's actor (main+0x1d1c0f0), so it is held, also one from the shared pool, which goes round the refused call. Of the ten chemical classes eight are not a material's, or their node does not run now (a flint's spark). Missing: the maker of main+0x36565f0 (main+0x1a503e0); a shot's own wind has no actor in it | written |
+| F3 | A blow whose attacker is the stand-in | The game names an attachment's blow after its holder (main+0x1d19380). A contact whose striking object is the fused material, or its shot, is taken out (coop_contact.c); it stands alone, no other branch's line is needed. The stand-in's own weapon keeps the rules of its blows | written |
+| F4 | A device fused to an arrow is off in the other game; a placed thing that has a replacement (bomb flower, fruit, snowball, icicle) fused by one player stays in the other's world now and then | Arrow: the copy is kept asleep 300 m under, so nothing of it acts, and its on state is not sent; a flight is under a second: for the tester to leave or ask. Source: the game kills it in the call that attaches it (main+0x475ccc), its replacement is on the item, and only a scan each 10 ticks saw the dying one. Its death is noted now and told as fused (coop_players.c, 9f032aa8d; not compiled, not run) | written |
+| F5 | A rock fused in a place the other player has loaded far away stays there; a late joiner's fused barrel goes off | fuse_apply keeps a gone-log entry when the thing is not here or lies over 40 m from the fuser, a logged fused thing is deleted (ba56250c6), and the mark goes with the log to a late joiner (1235b67d6) | written |
+| F6 | Tarrey Town, the pouch menu, a build part's glue as it is fused | All read (facts/player.md 9, entity-sync.md "Every fuse"). Pouch: the material dies with kind 12, told as nothing, and its name goes a second later: right. Tarrey Town: the shop makes the two as world objects from the pouch, so each is the one player's made object, seen by the other once held: nothing doubled. Glue: cut by no step of the Fuse that was read; nothing of ours waits for it. Missing: the call that cuts it | read |
+| F7 | Zonai devices (and what is built of them) that stood in a world before the players met were in that player's game alone | One set now, nothing deleted: the second game's same things become the first's entities, its others are told, and what cannot be told apart stays until it is taken in hand (coop_ent_saved.c, entity-sync.md). Left: one not loaded at that time; one moved while its old copy was in the other player's save is there twice | written |
+
+### Shrines and lightroots (coop_lightroot.c)
+
+| # | What a player notices | What is known | State |
+|---|---|---|---|
+| S1 | A lightroot one player lights with the other at it is lit for both | Each game's own event is asked; nothing is sent of the save (puzzles-and-shrines.md "Shrines and lightroots, two players"). Compiled, not run: gamedata_test.ps1 | written |
+| S2 | A shrine with both players in it: each presses their own altar, one blessing each | Read: nothing to build, nothing is written for the other | read |
 
 ### Enemies (coop_enemy*.c)
 
@@ -286,43 +294,25 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 ## Left off
 
-Every co-op setting that is off when nothing sets it, from the code on 2026-11-30 (the tester: "That's the second fix
-that's been left off. Are there any other toggles left off?"). `tests/coop_static_check.py` check 8 fails when the code
-has one that is not here, or a row's setting is not off any more. A row leaves when it is turned on, or taken out of
-the code. A hand play sets none of them (`play_family.ps1` removes every one of the shell's and sets the element sync).
+**No fix has a setting** (the tester, 2026-11-30: "I want to be rid of that garbage for good."). The 241 settings of that day
+are 19: what starts a play or feeds a tool (NAME, RELAY, JOIN, HOST_CODE, HIDE_CONSOLE, FOLLOW, CHARTOOL, CHARFETCH_FILE,
+CHAR_LINK, PYTHON, SPAWN_FILE, TRAVEL_FILE, AUDIT, CHECK, CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
+`tests/coop_static_check.py` fails on any other (check 9), and on one off when nothing sets it that is not named here (check 8).
 
-**To empty this section, and every other setting** (the tester, 2026-11-30: "We need to resolve them now, make sure they
-work, then remove their 'toggles' so they're just built into the game without toggles. I want to be rid of that garbage
-for good."). All 241 settings of `tests/coop_settings.txt` go, but for what starts a play or feeds a tool (NAME, RELAY,
-JOIN, HOST_CODE, HIDE_CONSOLE, FOLLOW, CHARTOOL, CHARFETCH_FILE, CHAR_LINK, PYTHON, SPAWN_FILE, TRAVEL_FILE, AUDIT, CHECK,
-CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
-
-- **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
-  every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
-- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, the shared world progress of 2026-11-07.
-- **Done in the enemy files** (claude/gaps-enemies-92bdda): every one but
-  FOLLOW and NAME.
-- **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
-  before and after with the switch at its default.
-- **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
-  that can fail; then one look by the tester or one scripted run whose question is written first. Not shown: a row in
-  Known gaps that says so.
-
-**Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
-
-| Setting | What a player gets with it | Why it is off, and whether that holds |
-|---|---|---|
-| TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
-| TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
+- **What was off is built in:** the Molduga's sand, the owner's pose for every enemy, no running in place, the Octorok's second
+  grass, the resumed step of a take-over, the devices of a save, the shooting stars and the Star Fragment, the Sages. What of
+  these is not shown yet has a row in Known gaps.
+- **Taken out, with their code:** what was tried and no better (BONE_REQ, NODES, CHEM, POSE_EASE, POSE_SCALE), the switches back
+  to a worse behaviour, what only measured, the autobuilt label, the stand-in's item life, TAKE_PLACE, EN_SEQ's hold on copies,
+  the shared world progress of 2026-11-07.
+- **What was on:** the live branch is word for word what it was, proved on the object code, function by function; the hand-overs
+  name the few read by eye.
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
 the same graphs and were never seen. Fused devices on a stand-in: by kind ([entity-sync.md](entity-sync.md)).
 
-**Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND,
-; measuring:.
-
-**Written and never merged** (branches): claude/net-sim-6c0199 (Star Fragment), claude/animals2-slot0 (an animal's copy
-eases the step after a run-on), task/coop-audit-fixes (one commit of 2026-11-29 over nearly every co-op file). Checkers
+**Written and never merged** (branches): claude/animals2-slot0 (an animal's copy eases the step after a run-on),
+task/coop-audit-fixes (one commit of 2026-11-29 over nearly every co-op file). Checkers
 and test hooks by their titles: claude/zealous-ritchie-124ef4, claude/parts-hang-3ea00e, claude/check-uses-fix,
 claude/rib-arm-fix, claude/test-spawn-device. Parked as not working: claude/coop-arrow-tail-wip.
 

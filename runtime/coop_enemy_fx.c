@@ -471,8 +471,7 @@ void coop_sky_create(Cpu *c) {
 // never count; the lead's review): 900 s held with no other game's star come. Counted in held rolls before, the test's
 // forced tries opened it 9 s after the copy came (build/star-sync2).
 #define STAR_STARVE_US 900000000ll
-static int star_on(void) { return coop_enemy_new(); }
-int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
+int coop_star_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
 static _Atomic int64_t star_held_since = -1;   // (world us the hold began or the mirror last made another game's star here; -1 not held)
 void coop_star_copy_came(void) {   // (coop_players.c, at the mirror's copy of one)
@@ -521,7 +520,6 @@ int coop_star_roll_hook(Cpu *c) {
 }
 // The place chooser main+0x21c29c8, at its entry. 1: not run here (held for a lower-id game's star).
 int coop_star_choose_hook(Cpu *c) {
-    if (!star_on()) return 0;
     float d = 0;
     int to = star_lower(&d);
     // (one line a hold, at its start, and one at its end with its count: the lead's review of d0b018f00)
@@ -556,14 +554,11 @@ void coop_star_create(Cpu *c) {
         rt_log("coop: star: the world makes a star, and its name or place could not be read (%u so far)", k + 1);
         return;
     }
-    int sent = star_on();
-    if (sent) {
-        void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
-        coop_enemy_loot_note_drop(nm, 0, p);
-        atomic_fetch_add(&n_star_noted, 1);
-    }
-    rt_log("coop: star: this game makes %s at %.1f %.1f %.1f: %s (%u stars, %u noted, %u forced tries, %u rolls held)", nm, p[0], p[1], p[2],
-           sent ? "noted, sent to the others by the object mirror" : "not sent (the enemy sync is off)", k + 1, atomic_load(&n_star_noted),
+    void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
+    coop_enemy_loot_note_drop(nm, 0, p);
+    atomic_fetch_add(&n_star_noted, 1);
+    rt_log("coop: star: this game makes %s at %.1f %.1f %.1f: noted, sent to the others by the object mirror (%u stars, %u noted, %u forced tries, %u rolls held)", nm, p[0], p[1], p[2],
+           k + 1, atomic_load(&n_star_noted),
            atomic_load(&n_star_forced), atomic_load(&n_star_held));
 }
 
@@ -3020,7 +3015,6 @@ static int held_by_anyone(uint64_t a) {
 // (coop_enemy_copy.c "A dropped weapon, once") the copy of the enemy that picked it up takes this game's own, by the
 // game's call in its pre-calc; 0 when there is no copy of it here
 static int pick_own(int cell, uint64_t a, uint32_t arg) {
-    int coop_enemy_drop_own(void);
     if (cell < 0 || cell >= EN_MAP_N) return 0;
     EnCell *m = &en_map[cell];
     if (atomic_load(&m->state) != EM_COPY || atomic_load(&m->actor) <= 1) return 0;
@@ -3060,7 +3054,6 @@ void en_fx_phase0(Cpu *c) {
         int pcell = -1;   // (the picking enemy's cell now, while that enemy is still its sender's: the review of the drops)
         for (int i = 0; i < EN_N && pcell < 0; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, pickq[k].eid) && en_tab[i].owner == pickq[k].from) pcell = en_tab[i].cell >= 0 ? en_tab[i].cell : -2;
         if (pcell == -2) pcell = -1;
-        int coop_enemy_drop_own(void);
         // (by name and place also when the object is not found, only as drops are the owner's:
         // otherwise any unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
         if (pickq[k].owner < 0 || !a) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
