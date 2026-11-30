@@ -107,6 +107,8 @@ typedef struct {
     int shield_placed;                 // the owner's shield is off its back and out of hand (a shield surf):
     uint64_t shield_actor;             // the proxy's shield while shield_place puts it there (its own update skipped)
     float shield_local[3], shield_rot[9];   // where, in the owner's frame (NetState flags bit 11)
+    int dev_on_want;                  // the owner's fused devices that are on: bit 0 the weapon's, bit 1 the shield's
+    struct { uint64_t d; uint32_t gen; int want, tries, at; } dev[2];   // (fuse_dev_show: the stand-in's own, the last asked)
     int8_t dye_want[COOP_GEAR_SLOTS], dye_have[COOP_GEAR_SLOTS];   // the armor's dye colour, the same way (-1 none)
     // What the game's create was last given for the stand-in's item (coop_players_gear, read from the call's own
     // arguments): what the audit compares with the owner's, not what this code meant to ask (fuse_have, dye_have)
@@ -5714,6 +5716,49 @@ static void fuse_names(uint64_t eq) {
         }
     }
 }
+// ---- A Link's fused Zonai device, on or off ----------------------------------------------------------------------------
+// A Zonai device fused to a Link's weapon or shield is switched by that Link's game (a swing, a raised shield). Its on state
+// goes with the states (NetState.flags bits 20, 21), read as a build's is (coop_ctn.c part_on). On the stand-in's own device
+// it is put by the message a holder's node switches its fused device with (coop_ctn_dev_switch_from, as a captain
+// construct's copy: coop_enemy_copy.c "A captain's device"), for the light alone (SpObj_FlashLight_A_01): its beam only
+// shows. Every other device does something to the world while it is on (a flame, a beam, a shot, a push, a blast), which
+// the owner's game does and counts already, and what of it a stand-in's would do again here is not refused by anything
+// [read: coop_contact.c takes out a blow whose attacker is the stand-in, not one a device's own shot names]. So those stay
+// off on a stand-in, by this code. Whatever is on there charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev).
+int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
+void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
+int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-in holds
+    if (!a || att_state(a) != 4) return 0;
+    uint64_t w = att_link(att_comp(a) + 0x2f0);
+    return w && coop_standin_item(w);
+}
+static uint32_t fuse_dev_flags(uint64_t my_eq) {
+    uint32_t f = 0;
+    for (int k = 0; my_eq && k < 2; k++) {
+        uint64_t a = gear_attachment(eq_item(my_eq, k * 2));
+        char nm[48];
+        if (a && !strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6) && coop_ctn_dev_on(a)) f |= 1u << (20 + k);
+    }
+    return f;
+}
+static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
+    static int on = -1;   // TOTK_COOP_FUSE_DEV=0: a stand-in's fused light stays as it is
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_DEV"); on = !(e && *e == '0'); }
+    if (!on || !fuse_take_on()) return;
+    for (int k = 0; k < 2; k++) {
+        uint64_t d = gear_attachment(eq_item(eq, k * 2));
+        char nm[48], why[200] = "";
+        int want = s->dev_on_want >> k & 1;
+        if (!d || strcmp(coop_actor_name(d, nm, sizeof nm), "SpObj_FlashLight_A_01")) { s->dev[k].d = 0; continue; }
+        if (s->dev[k].d != d || s->dev[k].gen != act_id(d) || s->dev[k].want != want)
+            s->dev[k].d = d, s->dev[k].gen = act_id(d), s->dev[k].want = want, s->dev[k].tries = 0, s->dev[k].at = prop_tick - 15;
+        if (coop_ctn_dev_on(d) == want || s->dev[k].tries >= 6 || prop_tick - s->dev[k].at < 15) continue;
+        s->dev[k].tries++, s->dev[k].at = prop_tick;
+        coop_ctn_dev_switch_from(c, s->actor, d, want, why, sizeof why);
+        static int said;
+        if (said++ < 40) rt_log("coop: fuse: slot %d: its %s's fused %s asked %s, as its owner's (try %d; %s)", (int)(s - slots), k ? "shield" : "weapon", nm, want ? "on" : "off", s->dev[k].tries, why);
+    }
+}
 static void fuse_tick(Cpu *c) {
     static uint64_t last[2];
     static uint32_t last_gen[2];
@@ -8446,6 +8491,7 @@ void coop_players_tick(Cpu *c) {
         // TOTK_COOP_TEST_EQDIFF, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
         // for behaviour only), so the stand-in's swing hits there.
         if (my_eq && LD8(my_eq + EQ_ATTACKING)) st.flags |= 1u << 13;
+        st.flags |= fuse_dev_flags(my_eq);   // (bits 20, 21: "A Link's fused Zonai device, on or off")
         // This Link's model hidden by its eaten reaction (a Like Like's swallow): the node ExecutePlayerReactionEaten's
         // enter (main+0x23fdd58) hides the Link's model with main+0xbb0dd0(GMC, 0, 2), bit 2 of the model controller's
         // hidden byte GMC+0x9b (GMC = [comps+0x280], main+0x1b9ce0), for its eaten types 0 and 1 [read]. The other games
@@ -8783,6 +8829,7 @@ void coop_players_tick(Cpu *c) {
             if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
             if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
+            if (k == 0) s->dev_on_want = (int)(st.flags >> 20 & 3);
             if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
             if (k == 0) {   // (its owner's event's kind: hidden through a cutscene, story-moments.md)
                 void coop_story_hidden(int slot, int was, int now);
@@ -8882,6 +8929,7 @@ void coop_players_tick(Cpu *c) {
                                 s->att_str[k < 3 ? k : 0]);
                     if (k <= 2) s->give_tick[k] = s->live_ticks;
                 }
+            if (eq) fuse_dev_show(c, s, eq);
             if (s->state == LIVE) s->live_ticks++;
             if (eq)
                 for (int k = 0; k < 3; k++) {

@@ -66,6 +66,7 @@ typedef struct {
                                       // bit 12: lightning is about to strike this Link (its sparks; coop_players.c)
                                       // bit 13: its weapon's attack is on; bit 14: its model hidden by its eaten
                                       // reaction (a Like Like's swallow; the stand-in hidden the same)
+                                      // bits 20, 21: the Zonai device fused to its weapon, its shield is on (net version 56)
                                       // bits 15..16: its map layer as its own minimap shows it, 0 not known, 1 the
                                       // surface, 2 the Depths, 3 the sky (coop_markers.c coop_markers_my_layer)
                                       // bits 17..18: the event it is in, 0 none, 1 a talk, 2 a cutscene (its
