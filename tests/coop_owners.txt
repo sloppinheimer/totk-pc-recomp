@@ -78,13 +78,147 @@ O16 | gaps-enemies | do: a check that does not leave it out
 O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
-O20 | animal2-builder | do: bring it onto main
+O20 | lead | ask: the tester, that the smoother animal copies stay out
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
-O23 | animal2-builder | do: each mention a row or settled
+O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
 O24 | animal2-builder | do: read the records
 O25 | animal2-builder | do: read the records
 O26 | animal2-builder | do: look at the birds' own spikes
 O27 | animal2-builder | do: prove or drop copies only
 O28 | animal2-builder | do: read it, or write its run
 W20 | gaps-world | do: read build/talus-bomb/Golem/audit.txt, 62.9 s
+D1 | lead | ask: the tester (a story area, rule 1)
+D2 | tester | play: when a story reaches it
+D3 | tester | play: a temple boss
+D4 | gaps-enemies | do: read
+D5 | lead | ask: the tester, whether the finale is wanted before the families are done
+D6 | gaps-enemies | do: read
+D7 | gaps-enemies | do: read the night-moves records
+D8 | gaps-world | do: read coop_story.c
+D9 | gaps-enemies | do: read the trio; tester: play
+D10 | lead | ask: who keeps check.py
+D11 | gaps-world | do: read a play record
+D12 | lead | do: drop, or read the newest tours
+D13 | gaps-enemies | do: read a play of 2026-11-30
+D14 | gaps-enemies | do: read; run by the lead if none has one
+D15 | lead | do: read en_bench.ps1
+D16 | lead | do: with O15
+D20 | lead | ask: the tester
+D21 | tester | do: play with a character mod
+D22 | lead | ask: the tester which are used
+D25 | tester | play: a dragon
+D26 | gaps-world | do: read coop_dragon.c's cases
+D28 | tester | ask: with W15
+D29 | gaps-enemies | do: read
+D30 | gaps-enemies | do: read
+D31 | gaps-fuse | do: read with E18
+D32 | gaps-enemies | do: read a play of 2026-11-30
+D33 | gaps-enemies | do: read a play of 2026-11-30
+D34 | gaps-enemies | do: read
+D35 | tester | play: Assassin_Rider
+D36 | gaps-enemies | do: read a play of 2026-11-30
+D37 | tester | play: an archer with fruit arrows
+D38 | tester | play: a horse and a Lynel
+D39 | tester | play: each
+D40 | animal2-builder | do: with O24
+D41 | tester | play: Drake_Mix
+D42 | tester | play: Drake_Mix
+D43 | gaps-fuse | do: read
+D45 | gaps-world | do: read
+D46 | gaps-fuse | do: read a play's log
+D47 | gaps-fuse | do: read with E18
+D48 | tester | play: a burning board
+D49 | gaps-fuse | do: read the votes; tester: play F3
+D50 | tester | ask: with F1
+D51 | gaps-fuse | do: read a play's log
+D52 | lead | do: drop or measure
+D53 | tester | do: ask, with O12
+D55 | gaps-enemies | do: write (coop_follow.c)
+D56 | gaps-enemies | do: write (coop_follow.c)
+D57 | gaps-enemies | do: read
+D58 | tester | play: any
+D59 | tester | play: with E5
+D60 | lead | do: fix or drop with the follow tests
+D61 | tester | do: play online
+D62 | gaps-world | do: read night-moves/Lizalfos_D
+D63 | tester | play: any
+D64 | tester | play: any: shoot an arrow
+D65 | lead | ask: the tester
+D70 | gaps-enemies | do: read night-moves
+D71 | tester | play: Gloom hands
+D72 | gaps-enemies | do: read night-moves/Zonau_Robot
+D73 | gaps-enemies | do: read night-moves
+D74 | gaps-enemies | do: read
+D75 | gaps-world | do: read night-moves/Giant_Bone_Night
+D76 | gaps-fuse | do: read a play of 2026-11-30
+D77 | gaps-enemies | do: read night-moves
+D78 | tester | play: Assassin_Rider
+D79 | gaps-enemies | do: read the plays' logs
+D80 | gaps-enemies | do: read
+D81 | gaps-enemies | do: read
+D82 | gaps-enemies | do: with E22
+D83 | gaps-enemies | do: read
+D84 | gaps-enemies | do: read
+D85 | gaps-enemies | do: read
+D86 | lead | do: list from night-moves' summary
+D87 | tester | play: each family
+D88 | lead | do: drop or give with O22
+D89 | lead | do: compare with the stop list
+D90 | tester | play: Golem
+D91 | lead | ask: the tester, with O13
+D92 | tester | play: any: an ambient weapon
+D93 | animal2-builder | do: read with O24
+D94 | gaps-world | do: read
+D95 | animal2-builder | do: read
+D96 | gaps-world | do: read
+D97 | tester | play: a thunderstorm (with O4)
+D98 | gaps-world | do: read the mirror's rule for it
+D99 | gaps-world | do: read
+D100 | tester | play: a shrine with a ball
+D101 | tester | play: with O4 and S2
+D102 | tester | play: a shrine with a target
+D103 | tester | play: a pinwheel Korok (with W18)
+D104 | tester | play: such a shrine
+D105 | gaps-world | do: read a play's log
+D106 | tester | play: any: Recall an enemy's rock
+D107 | tester | play: a temple boss
+D108 | tester | play: a temple
+D109 | tester | play: with S1
+D110 | tester | play: with W17
+D111 | gaps-world | do: read a play's log
+D112 | tester | play: a lift
+D113 | gaps-world | do: with O10
+D115 | gaps-enemies | do: read, with E4
+D116 | gaps-enemies | do: with O1
+D117 | gaps-enemies | do: read
+D118 | gaps-enemies | do: with O2
+D119 | tester | play: any: strike the other's enemy
+D120 | gaps-enemies | do: read
+D121 | gaps-enemies | do: read
+D122 | gaps-enemies | do: after D115
+D130 | gaps-enemies | do: keep in facts, read on need
+D131 | gaps-enemies | do: read whether the code rests on it
+D132 | gaps-enemies | do: with D116
+D133 | gaps-enemies | do: read on need
+D134 | gaps-enemies | do: read with E14
+D135 | gaps-world | do: read the camp chest; the rest on need
+D136 | gaps-world | do: read
+D137 | gaps-enemies | do: read
+D138 | gaps-enemies | do: read
+D139 | gaps-enemies | do: read
+D140 | tester | play: each family
+D141 | gaps-world | do: read on need
+D142 | gaps-world | do: read
+D143 | gaps-enemies | do: with E6
+D144 | animal2-builder | do: read what the code rests on
+D145 | tester | play: a horse (with E7)
+D146 | gaps-world | do: keep in facts, read on need
+D147 | gaps-fuse | do: keep in facts, read with O12
+D148 | gaps-fuse | do: read on need
+D149 | gaps-world | do: with W4
+D150 | gaps-world | do: read
+D151 | tester | play: any: catch a fish
+D152 | lead | do: drop, or read on need
+D154 | lead | do: read, or drop with the old check
+D153 | animal2-builder | do: read it with O24; the write is gaps-enemies'
