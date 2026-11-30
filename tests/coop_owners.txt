@@ -25,7 +25,7 @@ F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
 F6 | gaps-fuse | do: the call that cuts the glue
-F7 | tester | play: a play with two saves that both have devices
+F7 | lead | run: tools\coop\saved_test.ps1 -Case two, -Case one, -Case again
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine
 E1 | tester | play: Giant

@@ -1,9 +1,9 @@
-// Co-op: the Zonai devices, and what is built of them, that stood in a game's world before it met another player (a
-// save's, an earlier session's, placed while alone) are one set for all players. Nothing is deleted.
+// Co-op: the Zonai devices, and what is built of them, that stood in a game's world before it met another player (placed
+// while alone, left of an earlier session) are one set for all players. Nothing is deleted.
 //
 // Each game's world has its own. So one of two games tells its own first, and the other looks at each thing of its own:
-// - the same thing (both games loaded the same save, or a copy of it was saved here): this game's actor becomes the other's
-//   entity's, as the drive's copy of it, with no create and no delete;
+// - the same thing (a copy of it stayed here from an earlier session): this game's actor becomes the other's entity's, as the
+//   drive's copy of it, with no create and no delete;
 // - nothing like it there: it is told as this game's own, and the others make their copy of it;
 // - not to be told apart (the other game has one of the same name near, but not at the place): it stays in this game
 //   alone, until this Link takes it in hand.
@@ -15,14 +15,18 @@
 // have what it had told before.
 //
 // What stood there is taken on the co-op tick, once this game runs with another player there (a second past its menus and
-// loads) and once after each load: the actors with a SpecialPower receiver that are no placement of the map and no copy made
+// loads), once after each load, and again when one comes after this game was alone (the tick does not run then: what was put out
+// meanwhile has no identity): the actors with a SpecialPower receiver that are no placement of the map and no copy made
 // here (coop_is_copy, coop_ent.c's own). A device with no identity is in it unless the object mirror sends it, or it is or is
 // being fused ([comps+0x120]+0x420 not 0). One made later, declined by the mirror or left by a copy's make, is not in it, and
 // one in this Link's hand is looked at when it is let go. Until the look is done, a thing of this game has an entity nothing is told of (ENT_HELD: coop_ent.h).
 //
-// Left: a device that was not loaded at that time (it comes when its place loads) stays in its game, as before. A thing a
-// player moved while the other was away, whose old copy is in the other's save, is there twice when they meet again (the
-// old one far from the new: nothing tells it from another device). Count line: "coop: ent: saved:".
+// No save holds one: of the game's save keys (GameDataList, every type) no list has a name or a place of a thing put out (the
+// position lists are the Autobuild history, the house's units, photographs, horses, Brightbloom and fixed ones), and SpObj names
+// are in a save's history alone (442 saves, 2026-11-30). So a load leaves none, and an old copy is never in a save. None comes
+// later when its place loads either: an actor with no map placement is made again by no code (main+0x5993d0's five callers take
+// map placements), so out of its range it is gone for good. A game that was cut off and comes back without a load has the same ids.
+// Count line: "coop: ent: saved:".
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -53,7 +57,7 @@ static Stood stood[STOOD_N];
 static int stood_n;
 static PlatMutex stood_lock = PLAT_MUTEX_INIT;
 static _Atomic int stood_have;      // 1: taken, not read by phase 0 yet
-static _Atomic int stood_again;     // phase 0: a load is over, take it again
+static _Atomic int stood_again;     // phase 0: a load is over, or another player is here again: take it again
 static int stood_lost;
 static void stood_fn(uint64_t a, void *arg) {
     (void)arg;
@@ -68,26 +72,29 @@ static void stood_fn(uint64_t a, void *arg) {
     int dev = !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && !coop_obj_made_here(a);
     stood[stood_n++] = (Stood){a, ctn_gen_of(a), (uint8_t)dev};
 }
-// Test (TOTK_COOP_TEST_SAVED=<name>,<x>,<y>,<z>[/<name>,...]; tools/coop/saved_test.ps1): at 14 s of this save's world the things
-// are made there as a save's come, with no identity and told to nobody, and only at 20 s is it looked what stood here: the
-// players meet then. (Before 20 s of world time, and within 10 s of a warp, the object mirror takes no new thing for one made
-// in play.) 1: the look may go on.
-static int test_made(Cpu *c) {
+// Test (TOTK_COOP_TEST_SAVED=[@<s>:]<name>,<x>,<y>,<z>[/<name>,...]; tools/coop/saved_test.ps1): at 14 s of this save's world the
+// things are made there with no identity and told to nobody, and only at 20 s is it looked what stood here: the players meet then.
+// (Before 20 s of world time, and within 10 s of a warp, the object mirror takes no new thing for one made in play.) With @<s> they
+// are made then, and no look waits for it: while this game is alone between two meetings. 1: the look may go on.
+static _Atomic int test_go;
+static void test_made(Cpu *c) {   // (phase 0)
     static struct { char name[48]; float p[3]; int st; uint64_t actor; _Alignas(16) uint8_t handle[0x40], link[0x40]; } th[8];
-    static int n = -1, said;
+    static int n = -1, said, at = 14, late;
     if (n < 0) {
         const char *e = cfg_get("TOTK_COOP_TEST_SAVED");
         n = 0;
+        if (e && sscanf(e, "@%d:", &at) == 1) late = 1, e = strchr(e, ':') + 1;
         while (e && *e && n < 8 && sscanf(e, "%47[^,],%f,%f,%f", th[n].name, &th[n].p[0], &th[n].p[1], &th[n].p[2]) == 4) {
             n++;
             e = strchr(e, '/');
             if (e) e++;
         }
     }
-    if (!n) return 1;
+    if (!n || late) atomic_store(&test_go, 1);
+    if (!n) return;
     int64_t us = frame_step_world_us();
     int made = 0;
-    if (us < 14000000) return 0;
+    if (us < at * 1000000ll) return;
     for (int i = 0; i < n; i++) {
         static const float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         uint64_t ref;
@@ -95,13 +102,14 @@ static int test_made(Cpu *c) {
         if (th[i].st == 1 && coop_handle_status(th[i].handle) == 3) th[i].actor = coop_claim(c, th[i].handle, th[i].link, &ref), th[i].st = th[i].actor ? 2 : 9;
         made += th[i].st == 2;
     }
-    if (us < 20000000) return 0;
+    if (us < (at + 6) * 1000000ll) return;
+    atomic_store(&test_go, 1);
     if (!said) said = 1, rt_log("coop: ent: saved: test: %d of %d things made here; looked at what stood from t %.2f", made, n, plat_now_ns() / 1e9);
-    return 1;
 }
 void coop_ent_saved_tick(Cpu *c) {   // (runs only with another player there)
     static int took;
-    if (ent_loading() || coop_runs_for_ms() < 1000 || !test_made(c)) return;
+    (void)c;
+    if (ent_loading() || coop_runs_for_ms() < 1000 || !atomic_load(&test_go)) return;
     if (took && !atomic_exchange(&stood_again, 0)) return;
     took = 1;
     plat_mutex_lock(&stood_lock);
@@ -310,8 +318,20 @@ static void say(const char *what) {
            what, stood_n, stood_lost, n_told, n_same, n_shared, n_left, n_hand);
 }
 void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
-    (void)c;
     int64_t now = ent_ms();
+    if (!ent_loading()) test_made(c);
+    static int was_alone;
+    int others = 0;
+    for (int p = 0; p < ENT_PEERS; p++) {
+        uint64_t inc = coop_ctr_incarnation(p + 1);
+        others |= inc && inc != coop_ctr_me();
+    }
+    if (!others) was_alone = first_done, atomic_store(&told_flag, 0);
+    else if (was_alone) {   // (a load while alone left nothing of before it: the two meet as at the first time)
+        was_alone = 0, mode = SV_NONE, looking_load = 0;
+        atomic_store(&stood_have, 0), atomic_store(&stood_again, 1);
+        rt_log("coop: ent: saved: another player is here again: what stands here is looked at");
+    }
     if (!coop_ctr_me()) return;
     for (int i = 0; i < ENT_N; i++) {   // (held, and gone from this world: nothing was told of it, so nothing is)
         Ent *e = &ents[i];
@@ -335,7 +355,7 @@ void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
     if (now - last < 500) return;
     peers_run(now, now - last < 2000 ? now - last : 500);
     last = now;
-    atomic_store(&told_flag, mode == SV_DONE || (first_done && mode == SV_NONE));   // (a load's look is of what it had told before)
+    atomic_store(&told_flag, mode == SV_DONE || (first_done && mode == SV_NONE && looking_load));   // (a load's look is of what it had told before)
     if (mode == SV_TELL && now - t0 >= 3000) {
         loose_enter(0), tell_all(), mode = SV_DONE;
         say("told");
