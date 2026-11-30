@@ -4677,8 +4677,10 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
 static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
 static CoopObj mdied[COOP_OBJS_PER_PACKET];
 static int mdied_n;
-void coop_players_death_seen(uint64_t a) {   // (any thread: a death request's or a death component's hook)
+static void fuse_off_seen(uint64_t a, uint32_t kind);   // ("A fused material going off", below)
+void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a death request's or a death component's hook)
     if (!a) return;
+    if (kind == 1 || kind == 8 || kind == 16) fuse_off_seen(a, kind);
     for (int e = 0; e < PROPS_N; e++) {
         if (props[e].actor != a || !props[e].made || !props[e].id) continue;
         if (fused_by_me(a)) {   // (this Link's Fuse ends it, its replacement is what is fused: a destroy notice would set the copies off)
@@ -5759,12 +5761,14 @@ static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
         if (said++ < 40) rt_log("coop: fuse: slot %d: its %s's fused %s asked %s, as its owner's (try %d; %s)", (int)(s - slots), k ? "shield" : "weapon", nm, want ? "on" : "off", s->dev[k].tries, why);
     }
 }
+static void fuse_off_tick(void);   // ("A fused material going off", below)
 static void fuse_tick(Cpu *c) {
     static uint64_t last[2];
     static uint32_t last_gen[2];
     if (!fuse_take_on()) return;
     uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
     if (eq && eq_points_to(eq, me)) fuse_names(eq);
+    fuse_off_tick();
     for (int k = 0; k < 2; k++) {   // (the weapon's and the shield's)
         uint64_t a = gear_attachment(eq_item(eq, k * 2));
         char nm[48];
@@ -5822,6 +5826,88 @@ static void fuse_tick(Cpu *c) {
         coop_rd(a + COOP_ACTOR_POS, props[e].last, 12);
         rt_log("coop: fuse: %s came off this Link's gear and lies loose: sent as this game's (number %u)", props[e].name, props[e].id);
     }
+}
+// ---- A fused material going off ----------------------------------------------------------------------------------------
+// What is fused to a Link's weapon or shield and goes off or breaks on it (a bomb flower at a blow, a time bomb, a barrel, a
+// jelly): its game asks its death with kind 16 (its life, main+0x480fe8 and main+0x1b7150c), 8 (a Zonai device exploding) or
+// 1 [read]; taken off or put away it is 12, replaced by a Fuse it is 7. Told as it dies (OBJS kind 8: its name and place,
+// a number of its own, twice in case one is lost), and each other game sets off what its stand-in of that Link has fused, as
+// a copy of a made object is set off (copy_set_off; the lead, 2026-11-23: every blast in every game). What is struck then
+// is what any such blast strikes: an enemy loses life to it in the game that runs it alone, a placed breakable is the
+// fusing game's (coop_contact.c blasts_filter: coop_players_blast_others, by dkilled). None on the stand-in (its item being
+// made again): an explosive is made at the place and set off, as for a made object with no copy here.
+static PlatMutex fuse_off_lk = PLAT_MUTEX_INIT;
+static struct { uint64_t actor; uint32_t gen, id; uint64_t ns; CoopObj o; int left, at; } fuse_off[8];
+static int fuse_off_n;
+static void fuse_off_seen(uint64_t a, uint32_t kind) {   // (any thread)
+    if (!fused_by_me(a)) return;
+    uint32_t g = act_id(a);
+    uint64_t now = plat_now_ns();
+    plat_mutex_lock(&fuse_off_lk);
+    int dup = 0;   // (a death request and its death component both come)
+    for (int i = 0; i < 8; i++) dup |= fuse_off[i].actor == a && fuse_off[i].gen == g && now - fuse_off[i].ns < 5000000000ull;
+    if (!dup) {
+        int i = fuse_off_n++ % 8;
+        memset(&fuse_off[i], 0, sizeof fuse_off[i]);
+        fuse_off[i].actor = a, fuse_off[i].gen = g, fuse_off[i].ns = now, fuse_off[i].left = 2;
+        coop_actor_name(a, fuse_off[i].o.name, sizeof fuse_off[i].o.name);
+        fuse_off[i].o.flags = (uint8_t)kind;
+        if (!coop_rd(a + COOP_ACTOR_POS, fuse_off[i].o.pos, 12)) fuse_off[i].left = 0;
+    }
+    plat_mutex_unlock(&fuse_off_lk);
+}
+static void fuse_off_tick(void) {   // (the players tick: told)
+    for (int i = 0; i < 8; i++) {
+        CoopObj o;
+        int send = 0;
+        plat_mutex_lock(&fuse_off_lk);
+        if (fuse_off[i].left && prop_tick - fuse_off[i].at >= 6) {
+            if (!fuse_off[i].o.id) fuse_off[i].o.id = next_arrow_id++, send = 2;
+            fuse_off[i].left--, fuse_off[i].at = prop_tick, o = fuse_off[i].o, send |= 1;
+        }
+        plat_mutex_unlock(&fuse_off_lk);
+        if (!send) continue;
+        uint8_t pk[4 + sizeof o];
+        uint16_t h[2] = {1, 8};
+        memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
+        coop_net_objs_send(pk, sizeof pk);
+        if (send & 2) rt_log("coop: fuse: %s fused to this Link's gear went off or broke (death kind %u): the others are told", o.name, o.flags);
+    }
+}
+static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay);
+static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 8)
+    static uint64_t since[COOP_MAX_PLAYERS + 1];
+    static int n[COOP_MAX_PLAYERS + 1];
+    uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
+    if (from < 1 || from > COOP_MAX_PLAYERS || !fuse_take_on() || !o->name[0] || deny_prefix(o->name)) return;
+    if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2]) || !near_sender(from, o->pos, 40.0f)) return;
+    for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
+    if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
+    if (n[from]++ >= 30) return;
+    blown[blown_n % 16].key = key, blown[blown_n++ % 16].until_ms = now / 1000000 + 10000;
+    Slot *s = slot_for(SRC_NET, from);
+    uint64_t eq = s && s->state == LIVE && s->actor ? eq_of_actor(s->actor) : 0, d = 0;
+    char nm[48];
+    for (int k = 0; eq && k < 3 && !d; k += 2) {
+        uint64_t a = gear_attachment(eq_item(eq, k));
+        if (a && !strcmp(coop_actor_name(a, nm, sizeof nm), o->name)) d = a;
+    }
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    if (d) {
+        int life = coop_life_of(d);
+        dkilled[dkilled_n++ % 64] = d;   // (not told back, and its blast is the other game's)
+        if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 8, 0, 0);
+        else if (life >= 0) coop_set_life(d, 0);
+        else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 16, 0, 0);
+    } else if (strstr(o->name, "Bomb")) {
+        uint64_t me = coop_player_actor();
+        float mp[3];
+        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f) blast_make(c, o->name, o->pos, 0, 0);
+    }
+    static int said;
+    if (said++ < 40) rt_log("coop: fuse: player %d's fused %s went off (death kind %u): %s", from, o->name, o->flags,
+                            d ? "its stand-in's set off here" : strstr(o->name, "Bomb") ? "none on its stand-in, one made here to go off" : "none on its stand-in here");
 }
 static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: another player fused a placed or keyed object)
     atomic_fetch_add(&n_fuse_seen, 1);
@@ -6421,6 +6507,15 @@ static void objs_receive(Cpu *c) {
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 o.name[sizeof o.name - 1] = 0;
                 fuse_apply(c, &o, from);
+            }
+            continue;
+        }
+        if (h[1] == 8) {   // what another player's Link had fused went off on it ("A fused material going off")
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                o.name[sizeof o.name - 1] = 0;
+                fuse_off_apply(c, &o, from);
             }
             continue;
         }

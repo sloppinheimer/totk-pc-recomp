@@ -250,8 +250,8 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
     if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
     if (off == DEATH_REQUEST || off == DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
-        void coop_players_death_seen(uint64_t a);
-        coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0]);
+        void coop_players_death_seen(uint64_t a, uint32_t kind);
+        coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
     }
     if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { void coop_an_caught(uint64_t a); coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { void en_test_death_seen(Cpu *c); en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
