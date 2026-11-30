@@ -17,6 +17,7 @@
 #include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_ent.h"
+#include "coop_ent_msg.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "dispatch.h"
