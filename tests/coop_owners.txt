@@ -25,7 +25,7 @@ F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
 F6 | gaps-fuse | do: the call that cuts the glue
-F7 | tester | play: a play with two saves that both have devices
+F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine
 E1 | tester | play: Giant
@@ -45,7 +45,7 @@ E14 | gaps-enemies | do: the missing half named in the row
 E15 | tester | play: any
 E16 | tester | play: Golem
 E17 | tester | play: Golem
-E18 | gaps-fuse | do: the Talus ore's blast list
+E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Records buildore-bomb, once gaps-world has bomb_test (ore-bomb-test.patch) in; then gaps-fuse reads it
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
