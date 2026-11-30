@@ -2554,6 +2554,69 @@ int en_rag_hook(Cpu *c) {
     if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: ragdoll reaction: the copy %s %llx: its own naming of the slot refused, its owner's carried (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1); }
     return 1;
 }
+// ---- A copy's speed on its XLink users (a Molduga's Move, an Evermean's in water) -------------------------------------
+// The XLink component X = [comps+0x70] (vtable main+0x36745b8, its actor at +0x70, its users' holder at +0x80) sets its
+// users' speed properties at the head of its update (main+0x2526e4 -> main+0x25db04) from the actor's velocity (the
+// effect user's from actor+0x320, the sound user's from +0x338, both times a 30th): the speed's handle at X+0x88, the
+// horizontal's at +0x8c, the vertical's at +0x90, each {index s16, flags u16: 1 the effect user has it, 2 the sound
+// user}; a value is at [user+0x98] + 4 x index and its changed bit in the two words at user+0x88 [read]. A copy's body is
+// put, not moved, so its velocity is 0 and a trigger on its speed never ran: a Molduga's Move, the sand along its body
+// as long as it swims (the effect's on horizontal > 0, the sound's on speed > 0.2 a frame), and an Evermean's Move_Water
+// and Water_Move (horizontal >= 0.0375). No other enemy's users have a trigger on a speed [read: every Enemy_ and Miasma
+// user's property triggers in ELink2 and SLink2], so these two kinds alone are given theirs: the speed their owner's
+// game states (EnSnap.vel), smoothed over about a tenth of a second, as that is each frame's change of place and would
+// cross the Evermean's limit to and fro; under 0.1 m/s it is 0. Given at the parts main+0x253998 and main+0x254d10, which
+// the update comes to after its own writing and before the trigger pass. So the copy's own game makes the effect where its
+// owner's does, with the body, ends it, makes it for a copy first shown while it runs, and goes on with it at a change
+// of owner (the new owner's own velocity then holds it). Seen: 24 made by the owner and 2 on the copy, and the tester's
+// three marks of the bare body (build/play-20261130-six). Not given: the state property (X+0xe4), whose one value (stiff)
+// ends a Molduga's Move on its owner.
+static _Atomic uint32_t n_spd, n_spd_on;
+void en_speed_give(uint64_t x, uint64_t actor) {
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
+    static struct { uint64_t actor; uint32_t gen, frame; float v[3]; uint8_t kind, moving; } sg[4096];
+    int cell = (int)(m - en_map) & 4095;
+    uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), f = coop_sess_frame_no();
+    if (sg[cell].actor != actor || sg[cell].gen != gen) {
+        char nm[48] = "";
+        coop_actor_name(actor, nm, sizeof nm);
+        memset(&sg[cell], 0, sizeof sg[cell]);
+        sg[cell].actor = actor, sg[cell].gen = gen, sg[cell].kind = !strncmp(nm, "Enemy_Sandworm", 14) || !strncmp(nm, "Enemy_Treant", 12);
+    }
+    if (!sg[cell].kind) return;
+    if (sg[cell].frame != f) {   // (once a frame)
+        for (int k = 0; k < 3; k++) sg[cell].v[k] += ((isfinite(m->show_vel[k]) && m->show_on ? m->show_vel[k] : 0) - sg[cell].v[k]) * 0.16f;
+        sg[cell].frame = f;
+    }
+    float hv = sqrtf(sg[cell].v[0] * sg[cell].v[0] + sg[cell].v[2] * sg[cell].v[2]), sv = sqrtf(hv * hv + sg[cell].v[1] * sg[cell].v[1]);
+    float val[3] = {sv < 0.1f ? 0 : sv / 30.f, hv < 0.1f ? 0 : hv / 30.f, sg[cell].v[1] / 30.f};
+    uint64_t users = coop_rd_ptr(x + 0x80), u[2] = {users ? coop_rd_ptr(users + 0x70) : 0, users ? coop_rd_ptr(users + 0x78) : 0};
+    static const uint32_t at[3] = {0x88, 0x8c, 0x90};
+    int gave = 0;
+    for (int p = 0; p < 3; p++) {
+        struct { int16_t i; uint16_t fl; } h = {-1, 0};
+        if (!coop_rd(x + at[p], &h, 4) || h.i < 0 || h.i > 127) continue;
+        for (int w = 0; w < 2; w++) {
+            uint64_t vals = (h.fl >> w & 1) && u[w] ? coop_rd_ptr(u[w] + 0x98) : 0, bits = 0, ba = u[w] + 0x88 + 8ull * (uint64_t)(h.i >> 6);
+            float was = 0;
+            if (!vals || !coop_rd(vals + 4ull * (uint64_t)h.i, &was, 4) || !coop_rd(ba, &bits, 8)) continue;
+            gave = 1;
+            if (was == val[p]) continue;
+            memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)h.i), &val[p], 4);
+            bits |= 1ull << (h.i & 63);
+            memcpy((void *)(uintptr_t)ba, &bits, 8);
+        }
+    }
+    if (!gave) return;
+    atomic_fetch_add_explicit(&n_spd, 1, memory_order_relaxed);
+    if (sg[cell].moving != (hv >= 0.1f)) {
+        sg[cell].moving = hv >= 0.1f;
+        uint32_t k = sg[cell].moving ? atomic_fetch_add_explicit(&n_spd_on, 1, memory_order_relaxed) : 0;
+        char nm[48];
+        if (sg[cell].moving && (k < 10 || !((k + 1) % 50))) rt_log("coop: en: fx: speed: the copy %s %llx's XLink users given its owner's speed, %.1f m/s (%u times from standing so far, %u frames)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, sv, k + 1, atomic_load(&n_spd));
+    }
+}
 // From en_copy_hook at main+0x253998's entry: the Act part. x0 is the object main+0x2526e4 updates and hands it: its
 // Act group's first slot at +0x20 and slot count at +0x21, its slot masks at +0x34 and +0x38, its record cache at
 // +0x48, and at +0x80 the object holding the users (their effect user at +0x70, sound user +0x78); the actor is at

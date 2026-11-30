@@ -159,22 +159,6 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // gear and speed, which a copy's switched-off AI does not run.] An enemy's AS triggers and footsteps pair 98 % and more
 // and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
 #define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
-// And the keys below of an enemy's property triggers (the same emit's return, its caller's main+0x3921f8, the property
-// pass in main+0x390670): the pass makes one as the user comes into its condition, on a property the enemy's own AI or
-// component sets, which a copy runs neither of. A Molduga's Move, its sand as it begins to swim after a dive, and its
-// sound: 24 made by its owner and 2 in the copy's game (build/play-20261130-molduga-six, "missing some sand particles on
-// one screen when it's digging around"), 39 and 8 in build/night-moves and the survey. An Evermean's Move_Water and
-// Water_Move: 44 and 2 there. Every other key of the pass that a kept record has missing on copies is a Construct's fan
-// laser (its property is given: coop_enemy_copy.c bk_keys) or each game's own (ZonauStringParticle). Which property is
-// not read, so the emits are carried, not the property: the owner's told, the copy's own few refused.
-#define PHX_PROP_PASS 0x3921f8
-static const struct { const char *enemy, *key; } phx_prop[] = {
-    {"Enemy_Sandworm", "Move"}, {"Enemy_Treant_", "Move_Water"}, {"Enemy_Treant_", "Water_Move"} };
-static int phx_prop_enemy(const char *name, const char *key) {   // (key NULL: whether it has any)
-    for (size_t i = 0; i < sizeof phx_prop / sizeof *phx_prop; i++)
-        if (!strncmp(name, phx_prop[i].enemy, strlen(phx_prop[i].enemy)) && (!key || !strcmp(key, phx_prop[i].key))) return 1;
-    return 0;
-}
 // And a Zonai construct's ScraBuild_WaitEquipment, a held effect of its equipment user ([comps+0x230]): main+0x2ff1b0
 // emits it by key while that user's thing in build waits (its +0x3ee4 0 or 8 through the by-key helper main+0x4f4e40 on
 // the enemy's XLink, the call returning to main+0x2ff5bc; 3 through main+0x6d24a4 on the thing's own, returning to
@@ -197,7 +181,7 @@ static int phx_ride_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
     return v;
 }
-static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts 1, those with a carried property key 2: phx_cache_tick)
+static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts: phx_cache_tick)
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
@@ -343,7 +327,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
-        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && (coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE) ? 1 : phx_prop_enemy(en_tab[i].name, NULL) ? 2 : 0), memory_order_relaxed); }
+        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && (coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -427,9 +411,7 @@ int coop_physfx_emit(Cpu *c) {
     for (; k < n && !kind; k++) kind = u == atomic_load_explicit(&phx_c_eu[k], memory_order_relaxed) ? 1 : u == atomic_load_explicit(&phx_c_su[k], memory_order_relaxed) ? 2 : 0;
     if (!kind) return 0;   // (no enemy of the sync's: nothing read)
     k--;
-    int rid = ride_from ? atomic_load_explicit(&phx_c_rid[k], memory_order_relaxed) : 0;
-    if (ride_from && !rid) return 0;   // (not a ridden mount: each game's own)
-    if (rid == 2 && (from != 0x3ab168 || c->x[29] < 0x10000 || main_off(coop_rd_ptr(c->x[29] + 8)) != PHX_PROP_PASS)) return 0;
+    if (ride_from && !atomic_load_explicit(&phx_c_rid[k], memory_order_relaxed)) return 0;   // (not a ridden mount: each game's own)
     uint64_t fp = from == 0x340ab8 && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
     uint32_t from2 = fp ? main_off(coop_rd_ptr(fp + 8)) : 0, from3 = 0;
     if (from2 == 0x6d24e4 || from2 == 0x6d2538 || from2 == 0x4f4ea4 || from2 == 0x4f4ed8) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
@@ -451,7 +433,6 @@ int coop_physfx_emit(Cpu *c) {
     snprintf(name, sizeof name, "%s", phx_c[k].name);
     plat_mutex_unlock(&phx_lk);
     if (!ok) return 0;   // (the cache was rebuilt meanwhile: left to the game this once)
-    if (rid == 2 && !phx_prop_enemy(name, key)) return 0;   // (another property key: each game's own)
     if (mine) {   // (run here: made, then told)
         uint64_t hp = c->x[2];
         phx_inside = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
@@ -472,7 +453,7 @@ int coop_physfx_emit(Cpu *c) {
         plat_mutex_unlock(&phx_lk);
         if (ride_from) {
             uint32_t q = atomic_fetch_add_explicit(&n_ride_sent, 1, memory_order_relaxed);
-            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, a horse or ridden or a property's, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
+            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, a horse or ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
         }
         return 1;
     }
@@ -482,7 +463,7 @@ int coop_physfx_emit(Cpu *c) {
     }
     if (ride_from && !gone_copy) {   // (a ridden mount's copy: its own trigger and foot emits refused, its owner's carried)
         uint32_t q = atomic_fetch_add_explicit(&n_ride_refused, 1, memory_order_relaxed);
-        if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: the copy of %s %016llx, ridden or a property's: its own '%s' not made: its owner's are carried (%u so far)", name, (unsigned long long)id.a, key, q + 1);
+        if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: the copy of %s %016llx, ridden: its own '%s' not made: its owner's are carried (%u so far)", name, (unsigned long long)id.a, key, q + 1);
         return 1;
     }
     if (PHX_CHEM(from)) {   // (the element reads its handle: not refused, above; kept for its owner's carried one, "One chemical event")

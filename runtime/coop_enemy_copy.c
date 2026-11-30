@@ -5205,9 +5205,9 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     case 0x1c3af24: case 0x1c3b584: case 0x1c3b9f0: case 0x1c3bda8: case 0x1c3c334: case 0x1c3c808: { int en_flux_hook(Cpu *c, uint64_t off); return en_flux_hook(c, off); }   // coop_enemy_shot.c: a Flux Construct's block shots
     case 0x1bfa698: case 0x1bfa87c: case 0x1bfa4e0: { int en_shs_hook(Cpu *c, uint64_t off); return en_shs_hook(c, off); }   // coop_enemy_shot.c: a Shooter put to sleep
-    case 0x254d10: { int en_rag_hook(Cpu *c); return en_rag_hook(c); }   // coop_enemy_fx.c: a copy's own RagdollReaction naming refused
+    case 0x254d10: { int en_rag_hook(Cpu *c); void en_speed_give(uint64_t x, uint64_t actor); if (c->x[0] > 0x10000) en_speed_give(c->x[0], coop_rd_ptr(c->x[0] + 0x70)); return en_rag_hook(c); }   // coop_enemy_fx.c: a copy's own RagdollReaction naming refused
     case 0x253cb0: { int en_asbridge_hook(Cpu *c); return en_asbridge_hook(c); }   // coop_enemy_fx.c: a copy's own AS bridge's frames put back
-    case 0x253998: { int en_actpart_hook(Cpu *c); return en_actpart_hook(c); }   // coop_enemy_fx.c: a copy's own Act naming refused
+    case 0x253998: { int en_actpart_hook(Cpu *c); void en_speed_give(uint64_t x, uint64_t actor); if (c->x[0] > 0x10000) en_speed_give(c->x[0], coop_rd_ptr(c->x[0] + 0x70)); return en_actpart_hook(c); }   // coop_enemy_fx.c: a copy's own Act naming refused
     case 0x1b94504: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 1); }   // coop_enemy_fx.c: a copy's LiftableState named by its owner's Liftable
     case 0x1b945ac: { int en_liftxl_hook(Cpu *c, int name); return en_liftxl_hook(c, 0); }   // coop_enemy_fx.c: and its frame
     case 0x24f40d0: { int en_holdkid_hook(Cpu *c, int del); return en_holdkid_hook(c, 0); }   // coop_enemy_rel.c: an owner's holder child made, carried
@@ -9082,6 +9082,7 @@ void en_copy_phase0(Cpu *c) {
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;
+        memcpy(m->show_vel, sl->s.vel, sizeof m->show_vel);
         m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:

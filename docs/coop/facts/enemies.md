@@ -706,6 +706,10 @@ physics controller set; the target slot's kind byte must keep matching its affil
   HangingBattleProhibitReason (main+0x2243d50, geometry of its own place and slot 0's kept place) is 0. **read**
 - With two player emitters, a nearer second sight entry is never tested, and equal distance or the 20-degree cone can
   make slot 0 swap back and forth between frames. **read** (inferred from the rule; research enemy/gaps/G2 7)
+- XLink speed properties: the component X = [comps+0x70] (vtable main+0x36745b8) sets them at the head of its update
+  (main+0x2526e4 -> main+0x25db04): handles {index s16, flags u16 1 effect, 2 sound} at X+0x88 speed, +0x8c horizontal,
+  +0x90 vertical, +0x94 angular, +0xe4 state; from actor+0x320 (effect) and +0x338 (sound), times a 30th; values at
+  [user+0x98] + 4 x index, changed bits at user+0x88. Triggers on a speed: the Molduga's and the Evermean's alone. **read**
 - A Molduga's `Sandworm.brain.EnemyDiscovered`: its Enter reads slot 6 as actor or place (node 13, 42); none there, it runs
   ResetTargetsAndTracked (main+0x24f0a80) and asks 29; its Update writes slot 6 as a **place** each time (node 23), so
   while it fights slot 6 is of type 1 and names no actor. OneShotTargetSetFromPosAndRot (main+0x153e04): reset
