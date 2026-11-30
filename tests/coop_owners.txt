@@ -17,14 +17,14 @@ W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
 W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
-W18 | lead | run: carry_test.ps1 -Records build/carry1, with gaps-world's next tip (one build with W16's); a FAIL goes back to gaps-world
+W18 | gaps-world | do: carry_test.ps1's pass is met by any cutscene; then the lead's run
 W19 | gaps-enemies | do: the copy's first look acts at once
-F1 | tester | play: any: a flame emitter on a sword
+F1 | gaps-fuse | do: the cannon once the lead says yes to the bits; then play: any: a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
-F6 | gaps-fuse | do: the call that cuts the glue
+F6 | tester | play: any: fuse a part of a build (log: coop: ent: ... its glue to the build is still there)
 F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine
@@ -79,7 +79,7 @@ O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
 O20 | lead | do: review and merge 9f90f0920 once gaps-enemies says pass 2 is free
-O21 | gaps-fuse | do: list its real faults, each a row
+O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
 O24 | animal2-builder | do: the compare-and-swap on claude/spawn-key-id2; then the lead's review, merge and run
@@ -87,7 +87,7 @@ O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both win
 O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
 O27 | animal2-builder | do: what sets bit 10 on a copy
 O28 | tester | play: a heron taking off, both windows
-W20 | lead | do: close it, the test's put
+W20 | lead | ask: the tester, that it is closed: the test's own put (checked in build/talus-bomb, both games' lines)
 D1 | lead | ask: the tester (a story area, rule 1)
 D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
@@ -236,3 +236,26 @@ E37 | gaps-enemies | do: read pose58b/Lynel
 E38 | animal2-builder | do: read pose58b/Lynel, 904
 E39 | animal2-builder | do: read pose58b/Animals_Horse_Mount
 E40 | gaps-enemies | do: read pose58b/Bokoblin; the lead runs it again
+A1 | gaps-world | do: read the map before the return; what is to happen at a load
+A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
+A3 | gaps-enemies | do: the reason first, the actor last
+A4 | lead | do: move it at each tick too
+A5 | tester | play: any: a burning player leaves the session
+A6 | tester | play: any: devices made and broken in a row
+A7 | gaps-world | do: keep the one, take the rest
+A8 | gaps-enemies | do: the actor's number beside it
+A9 | gaps-enemies | do: the actor's number beside it
+A10 | gaps-enemies | do: both actors' numbers beside them
+A11 | gaps-enemies | do: list the hooks that do both, and whether the function takes floats
+A12 | lead | do: the picture's rectangle given to both
+A13 | lead | do: the names' letters into the builder; a whole letter deleted
+A14 | lead | do: read it with the chunked replay, or say it is not to be used together
+A15 | lead | ask: the tester, whether strangers are to join before it is done
+A16 | gaps-enemies | do: read what a change of owner leaves on its way
+A17 | gaps-enemies | do: read for each which threads use it; those that two do, locked
+A18 | gaps-enemies | do: the id beside them
+F8 | gaps-world | do: take fuse-beam-shoot.patch in, read; gaps-fuse: the beam's second body (comps+0x358)
+F9 | gaps-fuse | do: run them in state 4 alone, or read every state
+W22 | gaps-world | do: the bit only with a delete that was taken, and back if it stands
+W23 | gaps-world | do: read each caller with an entity
+W24 | gaps-world | do: what each sees at a travel, a respawn, a joiner; a line when the offsets read nothing

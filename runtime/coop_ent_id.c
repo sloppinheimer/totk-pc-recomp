@@ -237,13 +237,18 @@ static struct {
 } enter[ENTER_N];   // kind 1: an end of a glue; 2: a device another creator made (ASK_MIRROR)
 static void enter_ask(uint64_t actor, uint8_t kind) {
     int f = -1;
+    uint32_t gen = ctn_gen_of(actor);
     for (int i = 0; i < ENTER_N; i++) {
-        if (enter[i].actor == actor) return;
+        if (enter[i].actor == actor) {
+            if (enter[i].gen == gen) return;
+            f = i;   // (asked of an actor that went; this one is another at its address: its question instead)
+            break;
+        }
         if (f < 0 && !enter[i].actor) f = i;
     }
     if (f < 0) { ent_full("mirror question"); return; }
     memset(&enter[f], 0, sizeof enter[f]);
-    enter[f].actor = actor, enter[f].gen = ctn_gen_of(actor), enter[f].kind = kind, enter[f].ms = ent_ms();
+    enter[f].actor = actor, enter[f].gen = gen, enter[f].kind = kind, enter[f].ms = ent_ms();
 }
 void ent_mirror_forget(uint64_t actor) { if (actor) enter_ask(actor, 3); }
 void ent_enter_glued(Cpu *c, uint64_t actor) {
@@ -252,6 +257,17 @@ void ent_enter_glued(Cpu *c, uint64_t actor) {
     if (!actor || !ctn_alive(actor) || !ctn_spr(actor) || ent_by_actor(actor)) return;
     coop_actor_name(actor, nm, sizeof nm);
     if (!strncmp(nm, "Player", 6)) return;
+    // (A part that is fused, or being fused (attachment state [comps+0x120]+0x420 2 to 5), was stated as gone. Its glue may be
+    // there still: of the steps of a Fuse only one breaks it, main+0x474040 (main+0x455e10), each tick while its item is put away;
+    // with the weapon in hand it goes by the strain. Entered again, the others made it again in the build and lost it again.)
+    uint64_t t = coop_rd_ptr(actor + 0x228), k = t ? coop_rd_ptr(t + 0x120) : 0;
+    int32_t fs = 0;
+    if (k && coop_rd(k + 0x420, &fs, 4) && fs >= 2 && fs <= 5) {
+        static uint64_t said;
+        static int64_t said_ms;
+        if (said != actor || ent_ms() - said_ms > 1000) said = actor, said_ms = ent_ms(), rt_log("coop: ent: %lld %s is fused (state %d) and its glue to the build is still there: no entity", (long long)ent_ms(), nm, fs);
+        return;
+    }
     enter_ask(actor, 1);
 }
 // On the co-op tick, where the mirror's tables live.
@@ -314,10 +330,10 @@ static void entered(uint64_t actor, uint32_t gen, int has_pair, int owner, uint3
 }
 
 // ---- Step 2: the ring (S 10) ------------------------------------------------------------------------------------------------------------
-static struct { uint64_t actor; uint32_t kind; int64_t ms; } died[64];
+static struct { uint64_t actor; uint32_t gen, kind; int64_t ms; } died[64];
 static int died_i;
-static int died_kind(uint64_t actor, uint32_t *kind) {
-    for (int i = 0; i < 64; i++) if (died[i].actor == actor && ent_ms() - died[i].ms < 10000) { *kind = died[i].kind; return 1; }
+static int died_kind(uint64_t actor, uint32_t gen, uint32_t *kind) {
+    for (int i = 0; i < 64; i++) if (died[i].actor == actor && died[i].gen == gen && ent_ms() - died[i].ms < 10000) { *kind = died[i].kind; return 1; }
     return 0;
 }
 int coop_fuse_mine(uint64_t actor);   // coop_players.c: fused to this Link's gear
@@ -368,12 +384,12 @@ void ent_ring_events(Cpu *c) {
         case EV_GLUE: rec_glue_made(c, &ev); break;
         case EV_STRUCT: ent_mark_due(&ents[0]); break;
         case EV_DEATH: {
-            died[died_i % 64].actor = ev.actor, died[died_i % 64].kind = ev.reason, died[died_i++ % 64].ms = now;
+            died[died_i % 64].actor = ev.actor, died[died_i % 64].gen = ev.gen, died[died_i % 64].kind = ev.reason, died[died_i++ % 64].ms = now;
             Ent *e = ent_by_actor_raw(ev.actor);
             static struct { Eid e; uint32_t kind; int64_t ms; } said[16];
             static int said_i;
             int again = 0;
-            if (!e || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) break;
+            if (!e || e->gen != ev.gen || e->owner != me || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) break;
             for (int i = 0; i < 16; i++) again |= eid_eq(said[i].e, e->id) && said[i].kind == ev.reason && now - said[i].ms < 3000;
             if (again) break;   // (some rules ask every frame: once per entity and kind in 3 s)
             said[said_i % 16].e = e->id, said[said_i % 16].kind = ev.reason, said[said_i++ % 16].ms = now;
@@ -387,7 +403,7 @@ void ent_ring_events(Cpu *c) {
             if (ev.flag & 1) break;                                   // a delete this code asked
             if (e->flags & ENT_UNTOLD) { ent_drop(e); break; }        // a cancelled hologram, a thing nothing was told of: nothing is sent (S 4.6)
             if (e->owner != me || e->life != LIFE_LIVE) break;        // a copy's going is local (S 5.8)
-            int dead = died_kind(ev.actor, &kind);
+            int dead = died_kind(ev.actor, ev.gen, &kind);
             uint64_t lr = ev.lr;
             // Reason 0 is the game's "delete this actor": every death procedure (straight, through the deferring wrapper
             // or its later runner), the lapse and green-kill fallbacks, a pick-up. The unloads have their own reasons
