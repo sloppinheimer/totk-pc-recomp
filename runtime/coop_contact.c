@@ -112,14 +112,16 @@ static void contacts_filter(uint64_t dc) {
         }
     }
     {   // What a stand-in has fused, or a shot of it, striking anything here by itself: taken out (coop_players.c "What a
-        // stand-in's fused material gives off"). Never a blow of this Link's; one whose attacker is the stand-in only when
-        // it struck with a shot of the material.
+        // stand-in's fused material gives off"). Never a blow of this Link's. The game names as a contact's attacker the
+        // striking thing's topmost owner, and its walk (main+0x1d19380) goes from an attachment to its item (attachment
+        // component +0x2f0) and on to the item's holder: a sensor of the material names the stand-in. So the striking object
+        // decides, whoever the attacker is; a blow of the stand-in's own weapon keeps the rules of its blows.
         int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         int keep = 0;
         for (int k = 0; k < cnt; k++) {
             uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
             int lk = by ? ct_is_link(by) : 0;
-            int drop = lk != 1 && ((w && coop_fuse_held_shot(w)) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))) || (w && lk != 2 && coop_fuse_held_att(w)));
+            int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_held_att(w))) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))));
             if (drop) {
                 static _Atomic uint32_t n;
                 uint32_t q = atomic_fetch_add(&n, 1) + 1;
@@ -459,6 +461,18 @@ static void blasts_filter(uint64_t dc) {
     }
     (void)dropped;
 }
+// What the filter left, for the record of a stand-in's fused material striking something (coop_ent_fuse.c; a fused device's
+// line of the log, tools/coop/fuse_dev_check.py). Nothing on a stand-in: its contacts are all taken out.
+static void contacts_rec(uint64_t dc) {
+    void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
+    uint64_t a = coop_rd_ptr(dc + 0x198), l = contact_list(dc), base;
+    int32_t cnt = 0, cap = 0;
+    if (!coop_net_on() || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0 || !(base = coop_rd_ptr(l + 0x10)) || ct_is_link(a) == 2) return;
+    for (int k = 0; k < cnt && k < cap && k < 64; k++) {
+        uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80);
+        coop_fuse_struck_rec(a, r2 ? coop_rd_ptr(r2 + 0x40) : 0, r1 ? coop_rd_ptr(r1 + 0x40) : 0);
+    }
+}
 void coop_hit_update(Cpu *c) {
     void coop_check_hits(uint64_t dc);   // coop_check.c: the mismatch checker's record, before any is taken out
     void coop_blow_add(Cpu *c, uint64_t dc);   // coop_enemy_hit.c: another player's blows on this game's enemy, whole
@@ -466,6 +480,7 @@ void coop_hit_update(Cpu *c) {
     blasts_filter(c->x[0]);   // (before the contact filter, which returns at once when its own list is empty)
     { void en_hitfx_strikers(uint64_t dc); en_hitfx_strikers(c->x[0]); }   // (what this Link struck with: coop_enemy_hitfx.c)
     contacts_filter(c->x[0]);
+    contacts_rec(c->x[0]);
     { void en_blow_verdict(Cpu *c, uint64_t dc); en_blow_verdict(c, c->x[0]); }   // (the weak point of this Link's blows kept on a copy: coop_enemy_hit.c)
     coop_blow_add(c, c->x[0]);   // (after the filter, which takes a stand-in's contacts out)
 }

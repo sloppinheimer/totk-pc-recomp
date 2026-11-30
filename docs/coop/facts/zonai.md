@@ -761,7 +761,7 @@ inertia scale, the gravity and damping preset, five factors), live one frame, an
 Source: contraption-game-facts 35 (comp81-consumer).
 
 **Device creation** [read]: the actor-create function has 108 direct call sites and none is a device node. Ice from
-the frost device was not traced. Source: contraption-game-facts 34 (spawns).
+the frost device is asked by its stream's pieces (elements.md 2.2). Source: contraption-game-facts 34 (spawns).
 
 ## 9. Hits and harm on parts (was: game-facts 34 hits-status, 35, 41 wood-status)
 

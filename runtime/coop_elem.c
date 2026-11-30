@@ -540,10 +540,20 @@ static int shown_only(uint64_t actor) {
     return is_inert(actor) || is_standin(actor) || strike_blast(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
 }
 // The actor behind a chemical object (a reaction, a ground contact), 0 none: object -> source -> owner -> component. A
-// device's pool makes objects of another class, which has the device's actor at +0x50 and no source (main+0x1b399fc ->
-// main+0x1b3bd28, the place written by main+0x18f25ac) [read]: VT_FREE. Other classes of object are not told by this.
+// device's emitter makes objects of other classes, with no source: free_actor's, each read for the field its maker's actor
+// goes to. Not read for it, so not told by this: main+0x3627d88, 0x3628080, 0x3628370, 0x3628cb8, 0x3628fa8, 0x36292b8,
+// 0x3629eb8 and 0x362a4a8 (nodes and systems make them), main+0x36295d0 (a burning cell's) and 0x3656768.
 static uint64_t free_actor(uint64_t obj) {
-    return coop_rd_ptr(obj) == MOD_MAIN_BASE + VT_FREE ? coop_rd_ptr(obj + 0x50) : 0;
+    static const struct { uint32_t vt; uint16_t at; } cls[] = {
+        {VT_FREE, 0x50},      // a pool's one object (main+0x1b3bd28, init main+0x18f25ac)
+        {0x3628988, 0x178},   // a flame's or a frost's stream, each piece (main+0x1b3bfa4, init main+0x18f34fc; a device's kind)
+        {0x36298c8, 0x50},    // what goes with a stream (main+0x18f9c60, main+0x18fa25c, init main+0x18f9cec)
+        {0x362a1b0, 0x98},    // a wind (main+0x18fc27c, init main+0x18fc35c: its description's +0x48)
+        {0x3629bc0, 0x100},   // water (main+0x18fa434, init main+0x18fa450: its description's +8)
+    };
+    uint32_t vt = (uint32_t)(coop_rd_ptr(obj) - MOD_MAIN_BASE);
+    for (unsigned i = 0; i < sizeof cls / sizeof *cls; i++) if (vt == cls[i].vt) return coop_rd_ptr(obj + cls[i].at);
+    return 0;
 }
 static uint64_t object_actor(uint64_t obj) {
     uint64_t q = coop_rd_ptr(obj) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(obj + 0x60) : 0;
@@ -1074,7 +1084,8 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         static struct { _Atomic uint64_t comp; _Atomic uint32_t stamp; } memo[64];
         // What is fused to a stand-in's item, and a device's pool of it, reaches nothing at all here, this Link neither: what
         // its owner's gives off acts in its owner's game (coop_players.c "What a stand-in's fused material gives off").
-        int coop_fuse_held_att(uint64_t a);
+        // So does a thing it shot (a field of its own, by the link to its shooter).
+        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
         uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, comp = o ? coop_rd_ptr(o + 0x10) : 0;
         if (!comp) {
@@ -1088,7 +1099,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         if (atomic_load_explicit(&memo[k].comp, memory_order_relaxed) == comp && stamp >> 2 == (frame & 0x3fffffff)) shown = (int)(stamp & 3);
         else {
             uint64_t actor = coop_rd_ptr(comp + 0x18);
-            shown = !actor || comp_of(actor) != comp ? 0 : coop_fuse_held_att(actor) ? 2 : shown_only(actor) ? 1 : 0;
+            shown = !actor || comp_of(actor) != comp ? 0 : coop_fuse_held_att(actor) || coop_fuse_held_shot(actor) ? 2 : shown_only(actor) ? 1 : 0;
             atomic_store_explicit(&memo[k].stamp, frame << 2 | (uint32_t)shown, memory_order_relaxed);
             atomic_store_explicit(&memo[k].comp, comp, memory_order_relaxed);
         }
@@ -1139,10 +1150,10 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         // a copied, burning cell is that cell's.
         uint64_t obj = c->x[3], actor = object_actor(obj), vt = coop_rd_ptr(coop_rd_ptr(obj + 0x60));
         int drop = 0, how = 3;
-        int coop_fuse_held_att(uint64_t a);
+        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         uint64_t fa = actor ? 0 : free_actor(obj);
         if (fa && coop_fuse_held_att(fa)) drop = 1, how = 2, actor = fa;
-        else if (actor) drop = shown_only(actor) || coop_fuse_held_att(actor) || en_cell_state(actor) == EM_COPY, how = 2;
+        else if (actor) drop = shown_only(actor) || coop_fuse_held_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY, how = 2;
         else {
             float at[3] = {0, 0, 0};
             int n = atomic_load_explicit(&copy_n, memory_order_relaxed);
