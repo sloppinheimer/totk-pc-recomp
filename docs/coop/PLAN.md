@@ -313,8 +313,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
 
 **Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND,
-TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP; measuring: TOTK_COOP_CHECK_ANIMALS,
-TOTK_COOP_EN_XLSET_COUNT.
+TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP; measuring: TOTK_COOP_CHECK_ANIMALS.
 
 **Written and never merged** (branches): claude/net-sim-6c0199 (Star Fragment), claude/animals2-slot0 (an animal's copy
 eases the step after a run-on), task/coop-audit-fixes (one commit of 2026-11-29 over nearly every co-op file). Checkers

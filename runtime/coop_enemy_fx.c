@@ -1578,7 +1578,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
 // its name the table of 284 at main+0x36370b8 (None, Walk, ... Wait, InterruptThrown ...), its frame +0x60, named
 // when its action changes or its frame goes back, else only its frame moved (main+0x2546ac on each user) [read]. The
 // poll's listener main+0x2b808f4 is not on that path: in c15a04b1's tours it was never called, and in build/xl-setcount
-// (TOTK_COOP_EN_XLSET_COUNT=1, the Bone Moblin place) no call of main+0x2b7b308 or main+0x28e8618 named an Act record in
+// (a count of these calls by caller, the Bone Moblin place) no call of main+0x2b7b308 or main+0x28e8618 named an Act record in
 // either game while the owner's head made Head_Bite (Act Wait) 8 times [seen].
 // A copy runs no AI and no poll, so its users never heard a Skl clip or an Act name, and the owner's game alone made
 // those triggers' effects (the Bone Moblin head's bites, a Treant's GetUp, a lifted Bokoblin's v_lifted on Act
@@ -1743,39 +1743,6 @@ static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its
     {   int fi = (int)f; act_own[cell].cframe = (uint32_t)(fi < 2 ? 0 : fi - 1); }   // (as the send's frame: main+0x253998's)
     act_own[cell].serial++, act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
-}
-// (test: who names the users' slots. main+0x2b7b308 (xl, name, frame, index) and main+0x28e8618 (user, name, frame,
-// index) counted by caller, name and index; the tours of c15a04b1 saw no call of main+0x2b808f4, yet the owner's Bone
-// Moblin head made its Act Wait bites. TOTK_COOP_EN_XLSET_COUNT=1; each new caller, name and index logged, then every
-// 2000th of one, and every 20000th call the table's size.)
-void en_xlset_seen(Cpu *c, uint64_t off) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_XLSET_COUNT"); on = e && *e == '1'; }
-    if (!on) return;
-    static PlatMutex lk = PLAT_MUTEX_INIT;
-    static struct { uint64_t fn, lr; uint32_t idx, n; char name[28]; } tab[256];
-    static uint32_t used, calls;
-    char nm[28] = "";
-    if (c->x[1] > 0x10000) coop_rd(c->x[1], nm, sizeof nm - 1);
-    uint64_t lr = c->x[30] >= MOD_MAIN_BASE ? c->x[30] - MOD_MAIN_BASE : c->x[30];
-    uint32_t idx = (uint32_t)c->x[3];
-    int k = -1, fresh = 0;
-    uint32_t n = 0, total, sz;
-    plat_mutex_lock(&lk);
-    for (uint32_t i = 0; i < used; i++)
-        if (tab[i].fn == off && tab[i].lr == lr && tab[i].idx == idx && !strcmp(tab[i].name, nm)) { k = (int)i; break; }
-    if (k < 0 && used < 256) {
-        k = (int)used++, fresh = 1;
-        tab[k].fn = off, tab[k].lr = lr, tab[k].idx = idx, tab[k].n = 0;
-        memcpy(tab[k].name, nm, sizeof nm);
-    }
-    if (k >= 0) n = ++tab[k].n;
-    total = ++calls, sz = used;
-    plat_mutex_unlock(&lk);
-    if (fresh || (k >= 0 && !(n % 2000)))
-        rt_log("coop: en: fx: slot name set: main+0x%llx from main+0x%llx, name %s, index %u (%u of these, %u calls, %u kinds)", (unsigned long long)off,
-               (unsigned long long)lr, nm, idx, n, total, sz);
-    else if (!(total % 20000)) rt_log("coop: en: fx: slot name set: %u calls, %u kinds", total, sz);
 }
 // (the Act lines' first three of each kind for each actor name: the run-wide first 20 were all of the enemies that
 // came first, and build/act3-mbone's Bone Moblin heads, which their owner's game alone gave Head_Bite, said nothing)
