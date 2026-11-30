@@ -698,7 +698,7 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   hash ^ 7 (main+0x2367670), and Appear was read by the plain hash, so every Korok read "no such plug". Both are read now. [Seen: in 129 records on that save
   a Korok's Found reads 1; on the early save of profile-v143 it reads 0, build/root-both-void.]
   - IsChecked is written only while the brain says Hide and the actor is calculated (state 4, within about 70 m), and again at
-    each look until the event is asked for ([event member]+0x24 is 1). ASK_S (20 s) on with nothing asked for, the event is
+    each look until the event is asked for ([event member]+0x24 is 1). ASK_S (3 s) on with nothing asked for, the event is
     asked for by name through the game's own request (main+0x2b231cc), once.
   - **Distance:** the event's request itself asks none [read: main+0x2b232d4, main+0xcac4cc, main+0xcac698]; it is the brain that
     runs only in a calculated actor. So a player who was there, 70 to 200 m off, sees nothing then, and gets the Korok's event when

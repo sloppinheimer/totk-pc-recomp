@@ -63,7 +63,7 @@
 #define KN 128                 // Koroks noted here at once
 #define EVMEMBER 0x88            // a component of the actor's: its event member (+0x24 the request's state: 0 none, 1 asked for)
 #define REQ_BY_NAME 0x2b231cc    // (event member, &its name's char *): the event asked for, its actor the starter
-#define ASK_S 20
+#define ASK_S 3
 #define KOROK_EVENT "DmF_SY_HideCharaDiscovery"
 #define TOLD_N 2048            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all)
 #define THERE_M 200.0f           // a player this near a Korok as it is found was there (the head of this file)
@@ -429,7 +429,7 @@ static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
         coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
     }
     if (!w->set_ns) w->set_ns = now_ns | 1;
-    if (!w->asked && E && now_ns - w->set_ns > ASK_S * 1000000000ull) {
+    if (!w->asked && E && (int64_t)(now_ns - w->set_ns) > ASK_S * 1000000000ll) {
         static const char name[] = KOROK_EVENT;
         static const char *str = name;   // (a sead::SafeString: its pointer)
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + REQ_BY_NAME, E, (uint64_t)(uintptr_t)&str, 0, 0);
