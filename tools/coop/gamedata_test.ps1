@@ -23,7 +23,8 @@ try {
     $envA = "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,-4390.7,-596.5,-3711.9"
     $envB = "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$b"
     $scriptA = if ($Case -eq 'still') { 'tools\coop\idle.txt' } else { 'tools\coop\root_press.txt' }
-    $scriptB = if ($Case -eq 'done') { 'tools\coop\idle_3rd.txt' } else { 'tools\coop\idle.txt' }
+    # (B presses too: the travel plays the cutscene Dm_SY_0035 on this profile; B stands too far off to press the root)
+    $scriptB = if ($Case -eq 'done') { 'tools\coop\idle_3rd.txt' } else { $scriptA }
     Remove-Item 'build\v143\logs\gamedata-*.bin', 'build\v143b\logs\gamedata-*.bin' -ErrorAction SilentlyContinue
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $scriptA -ScriptB $scriptB -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     $rc = $LASTEXITCODE
