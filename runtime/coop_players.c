@@ -3448,13 +3448,6 @@ static void delete_old_item(Cpu *c, int i) {
 // coop_elem.c comp_hook says more]. No reaction reaches a stand-in's held item now (coop_standin_item). The gear follow
 // gives an item only when its owner's gear changes, so one lost anyway stays lost: it is made again, logged, as a
 // safety net (the six-tick loop, TOTK_COOP_STANDIN_REMAKE=0 leaves it).
-//
-// The item's life held at its maximum each tick (item_life_hold) is off unless TOTK_COOP_STANDIN_ITEM_LIFE=1: the Life
-// component [comps+0x2f8], life [[L+0x1830]+8] and maximum [[L+0x1838]+8] (facts/enemies.md, player.md; the getter
-// main+0x4f8d78 returns +0x2f8 for any actor) [guess: a weapon's life is that component, as Link's and an enemy's are;
-// the weapon create sets it as Life_InitLife, main+0xaf100c]. Not on by default: the create marks an item
-// Equipment_IsCreatedAsPouchActor from its holder's +0x5ac, and whether a stand-in's item is tied so to this game's
-// pouch, whose own shield's life the write would then refill, is not read.
 // The weapon, bow and shield each stand-in held at its last tick, for the element sync (coop_elem.c comp_hook: no
 // reaction into them, so a stand-in's wooden shield does not burn up in this game). An entry more than 2 frames old
 // counts for nothing: a stand-in gone, or its item, leaves its address to whatever is made there next.
@@ -3478,23 +3471,6 @@ static int item_remake_off(void) {
     static int off = -1;
     if (off < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_REMAKE"); off = e && *e == '0'; }
     return off;
-}
-static int item_hold_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ITEM_LIFE"); on = e && *e == '1'; }
-    return on;
-}
-static void item_life_hold(int slot, int k, uint64_t it) {
-    if (!it || !item_hold_on()) return;
-    uint64_t L = coop_rd_ptr(coop_rd_ptr(it + 0x228) + 0x2f8), cp = L ? coop_rd_ptr(L + 0x1830) : 0, mp = L ? coop_rd_ptr(L + 0x1838) : 0;
-    uint32_t cur = 0, max = 0;
-    if (!cp || !mp || !coop_rd(cp + 8, &cur, 4) || !coop_rd(mp + 8, &max, 4) || !max || max > 100000 || cur >= max) return;
-    memcpy((void *)(uintptr_t)(cp + 8), &max, 4);
-    static int said[COOP_MAX_PLAYERS][3];   // (per stand-in and item kind: a sword worn at each swing does not use up the shield's lines)
-    if (slot >= 0 && slot < COOP_MAX_PLAYERS && k >= 0 && k < 3 && said[slot][k]++ < 8) {
-        char nm[48];
-        rt_log("coop: stand-in: slot %d: its %s's life %u put back to %u (it wears only in its owner's game)", slot, coop_actor_name(it, nm, sizeof nm), cur, max);
-    }
 }
 // give_gear on a co-op Link, and its weapon, bow or shield as it was before watched as an old item (deleted once out
 // of its gear, never sent meanwhile). Each item made again (taken out, put away, its gear fixed) is a new actor; the
@@ -10272,7 +10248,6 @@ void coop_players_tick(Cpu *c) {
                     uint64_t it = eq_item(eq, k);
                     atomic_store_explicit(&standin_items[i][k].frame, coop_sess_frame_no(), memory_order_relaxed);
                     atomic_store_explicit(&standin_items[i][k].actor, it, memory_order_relaxed);
-                    item_life_hold(i, k, it);   // (off unless TOTK_COOP_STANDIN_ITEM_LIFE=1)
                 }
             // The PlayerPuppet stand-in: its items, made once, are taken out and put away
             // with the game's in-hand calls as its owner holds them (TotK Online's way, read for behaviour only):
