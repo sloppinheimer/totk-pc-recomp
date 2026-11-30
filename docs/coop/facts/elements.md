@@ -254,7 +254,41 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   **measured** 2026-11-17. Two games' storms are independent; a storm built static on a real item another player's
   actor held and struck it there. **measured** 2026-11-17 (a tester's storm).
 
-## 7. Not read
+## 7. The sparks of an enemy's elemental arrow
+
+- The element is the fruit (or jelly) the enemy's equipment user puts on each arrow: its placement's
+  `EquipmentUser_Attachment_Arrow`, in the 1.4.3 maps FireFruit, ElectricalFruit, IceFruit, BombFruit, Item_Enemy_15
+  or Item_Enemy_16. **read** (research enemy/gaps/R46)
+- EU+0x3f00 (EU = [comps+0x230]) is how far the bow is drawn, 0 to 1 (the blackboards' `BowChargeRate`). Its setter
+  main+0x1b7b808(s0 rate, x0 EU) also sets bit 7 of EU+0x4600 when the rate leaves 0, bit 8 when it goes from between 0
+  and 1 to 1, and bit 9 at a third change (its condition not worked out). On an enemy three AI nodes call it:
+  OneShotEquipmentUserSetBowChargeRate (main+0x25298a0), ExecuteEquipmentUserSetBowChargeRate (main+0x22d65d4) and
+  ActorCommonActionSetbowchargeRatioModule (main+0x21d860c); the first two ask for a bow in EU+0x68. The EU's update
+  main+0x27f500, in the model phase main+0x245030, clears bits 7 to 9. The EU's reset main+0xe24bc4 zeroes the rate.
+  **read**
+- The graphs: Lizalfos, Bokoblin and Construct ranged attacks run Common.action.setbowchargeratesyncas with their
+  ArrowDraw (the rate is the clip's frame), set 1 before the shot and 0 at the shot (EquipmentToolShoot) and when the
+  action is left; the Yiga archers', the Lynels', Phantom Ganon's and the other archers' graphs hold the same nodes.
+  **read** (a text search for the node over every pack; each order read only for the Lizalfos and the Bokoblin)
+- A nocked arrow's Shootable (main+0x1d1f7bc, its shooter's EU) writes the arrow's blackboard each frame (main+0x1d20508):
+  `ShootableArrow_ChargeRate`, `_IsChargeEnterFrame` (bit 7), `_IsChargeCompleteFrame` (bit 8). **read**
+- The fruit on it: its Attachment's update main+0x473ac0 calls main+0x1b231ac(C, arrow), C = [comps+0x120]. While the
+  arrow's Shootable is in state 1 (on the bow): a rate of 0 or less ends every charge effect (main+0x99ea8c); on the
+  enter frame XLink `ArrowCharge` is emitted unless it stands (handle C+0x528); on the complete frame that is ended and
+  `ArrowCharge_Complete` emitted unless it stands (C+0x538). In state 2 (shot) the two ArrowTail keys play (C+0x518,
+  C+0x520), whatever the rate. The enter and complete frames are each one frame: a fruit not yet on its arrow then shows
+  nothing for that draw. **read**
+- The fruits' graph (ChemicalChuchuJelly_LowTree.root: FireFruit, IceFruit, ElectricalFruit) plays the AS command `On`
+  while the arrow's charge rate is over 0 (QueryIsAttachedArrowCharging, main+0x2672e90), else `Wait`. **read**
+- ELink users with both keys: ElectricalFruit, FireFruit, IceFruit, Item_Enemy_15, Item_Enemy_16, NormalArrow;
+  BombFruit only `ArrowCharge_Complete`. **read** (strings of each user's block in elink2)
+- A copy's graphs do not run, so nothing writes its EU's rate: its arrow's sparks never begin. **read**; the picture of
+  2026-11-29 (a Lizalfos's shock arrow with sparks in its owner's game, a plain fruit on its copy) agrees. **measured**
+- An XLink handle as these are (16 bytes: an ELink's at +0, an SLink's at +8, each pool byte, index s16 +2 (-1 none),
+  serial u32 +4) stands while its pool's event of that index has the serial at +0x20 (main+0xb9b684; the pools' bases
+  [main+0x395f388], sizes [main+0x395f390]). **read**
+
+## 8. Not read
 
 - Who calls the element update's vtable slot; what pushes an actor's calc task each frame.
 - Writers of comp+0x20 bits 13, 22, 28, 15, 32; what the bits of actor+0x3fc mean one by one.

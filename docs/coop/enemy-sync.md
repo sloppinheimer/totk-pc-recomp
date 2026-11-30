@@ -582,7 +582,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 61 | ARM | reliable | a node-armed attack request (`coop_enemy_arm.c`); with `TOTK_COOP_EN_ARM_STREAM` (on) the owner sends ARMS instead, and a copy still takes ARM |
 | 62 | DECL | reliable | name, kind, life, pose of a claimed enemy |
 | 63 | PLAY | reliable | a command or held thing's name for its hash, once per name and peer |
-| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`); with fn main+0x1bfd6a8, a slot's records in use (`cnt_owner_scan`) |
+| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`); with fn main+0x1bfd6a8, a slot's records in use (`cnt_owner_scan`); with fn main+0x1b7b808, how far its bow is drawn (`charge_owner_scan`) |
 | 65 | HIT | reliable | life a player's blows took from a copy |
 | 66 | ACT | reliable | the action layer's request: an enter, a stop, a slot 1 to 4 request; Main's repeats go as ACTL with `TOTK_COOP_EN_ACT_STREAM` (on) |
 | 67 | OUTCOME | reliable | how a copy's blow on a Link ended |
@@ -648,6 +648,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |
 | `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
+| `TOTK_COOP_EN_CHARGE` | on (`0` off) | how far an enemy's bow is drawn (EU+0x3f00) followed by its copy, which starts and ends the sparks of the fruit on its arrow as in its owner's game (`coop_enemy_shot.c`, "An arrow's charge") |
 | `TOTK_COOP_EN_COPY_SHOT` | on (`0` off) | a copy's own prepare or shoot on its Shooter, or on the Shooter of what it holds or has fused, refused (its owner's comes by the shot replay); counted either way and the first callers logged; a projectile's own Shooter is `TOTK_COOP_EN_SUB_SHOT`'s (`coop_enemy_shot.c`, "A copy's own shot") |
 | `TOTK_COOP_EN_SUB_SHOT` | on (`0` off) | a projectile's own shots (the King Gleeok's beams' icicles and lightnings, a Mucktorok's beams') are its parent's owner's: the owner states each with the parent record (MShot sub, pkey, pidx), the copy makes it on its own projectile of that record, and a copy's projectile's own calls are refused; such projectiles are held in every game whatever their target. Counted, with the bytes a second (`coop_enemy_shot.c`, "A projectile's own shots") |
 | `TOTK_COOP_EN_LINK_GROUPS` | on (`0` off) | a placed enemy is owned with its group by the map's links, as a part with its enemy (`en_part_of`): a boss's linked minions with the boss (Ganondorf's Miasma form and its four Parturitions), and the members of the Phantom Ganon army manager (Enemy_Army_Manager_005*, its meta AI) with the one of least placement hash. Links read from the game's own link table ([[main+0x395dfe8]+0x240], from a placement record's +0xf0; `coop_enemy.c` "Groups by the map's links"); other army managers and links between ordinary enemies are left out. Counted, each new member logged |
@@ -881,6 +882,30 @@ asking `en_act_refuse` first. The mod's own replays run before the action call, 
 
 The five slots, the light interrupts and the form key (PLAN.md step 3, parts 1 to 3) are built and not yet run. `TOTK_COOP_EN_ACT_ALLOW` and `TOTK_COOP_EN_ACT_DENY` change
 the deny table for a test. PLAN.md lists what was measured with it.
+
+### An arrow's charge (`TOTK_COOP_EN_CHARGE`, on; not compiled, not run as of 2026-11-29)
+
+`coop_enemy_shot.c`, "An arrow's charge"; the game's side is facts/elements.md 7. The owner reads its enemies' EU+0x3f00
+at phase 0 (`charge_owner_scan`) and states it as ENM_SHS with fn main+0x1b7b808: a1 the rate's bits, a2 the count of
+draws with the stage above it (0 not drawn, 1 drawn, 2 drawn past 1), seq its last stated shot. It goes at each change of
+count or stage, at each 0.1 of rate and every 30 frames while drawn. `charge_take` takes it from the enemy's owner only,
+into a ring per copy (`chq`); `charge_precalc`, after the frame's shots and sleeps, takes up each word when this game
+shows that owner at its time and has made the shots before it, and gives its copy's EU the rate by the game's own
+setter. The setter's frame bits, the arrow's blackboard and the fruit's effects are then the game's.
+
+- A draw begins once: it waits (45 frames at most) for the copy's fruit to be on its arrow, as the game starts the
+  sparks on that one frame only; one past 1 already is begun at 0.02, the complete frame following on the next.
+- A draw whose end was lost is ended for a frame before the next. No word for 120 frames is a rate of 0.
+- A change of owner: `charge_drop` (from `en_shot_end_held`, in both games) sets 0; the new owner's action starts anew.
+- A Bokoblin kind whose copy runs its action (`coop_enemy_act.c`; the setter's nodes are not in the deny list) and has
+  begun the draw itself is left to its own node until the owner's draw is over.
+- The stuck arrow, the flight and the field at the landing are as they were: none of them reads the rate.
+- The draw also moves the copy's bow, whose own update (main+0x1c971a0) reads the rate (`BowChargeRate`), and the plain
+  arrow's own charge light.
+
+Record and check: `charge_rec` watches each woken fruit's two effect handles in both games and writes check.jsonl "ac"
+lines ("fruit", "on", "full", "off": coop_check.c `coop_check_charge`); check.py `charges_judged` pairs them by enemy and
+arrow record. The fault of 2026-11-29 reads "the draw's sparks in its owner's game only" (`tests/coop_check_charges.py`).
 
 ### The Shooter-sleep replay
 
