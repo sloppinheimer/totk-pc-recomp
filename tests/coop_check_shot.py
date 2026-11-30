@@ -65,22 +65,9 @@ def bounce(copy60, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
     return len(fail)
 
 
-def drawn(step):
-    """a copy 2.5 clip units behind its owner in a clip whose arm swings two metres in that time; step: the copy's arm off its own clock's place"""
-    def snap(t, r, clk, off):
-        return {'k': 's', 't': float(t), 'links': [[0, 0, 0]], 'a': [{'id': 'p1', 'n': 'Enemy_Bokoblin_Middle', 'st': 4, 'r': r, 'p': [0, 0, 0], 'vw': 3, 'anim': [['BeNoisy', clk]],
-                'b0': [1, 1, 1], 'bn': [[0, 1, 0], [0.8 * clk + off, 1, 0], [0, 2, 0]]}]}
-    S = [[snap(t, 'c', 20 - 0.5 * (t - 1000), step) for t in range(1000, 1012)], [snap(t, 'o', 22.5 - 0.5 * (t - 1000), 0) for t in range(1000, 1012)]]
-    found = []
-    check.parts_check(S[0], S[1], {}, lambda *x: found.append(x[2]))
-    return 1 if len([x for x in found if x >= 1005]) > 1 else 0
-
-
 CASES += [
     ('a rock judged after its owner\'s struck the ground: each world\'s own bounce', bounce((-0.9, 0.2, -1.4)), 0),
     ('the same, its copy off while its owner\'s still flew', bounce((-0.9, 0.2, -1.4), own60=(-9.35, -13.0, -4.54)), 1),
-    ('a copy 2.5 units behind in a fast swing, its arm where its owner\'s is at that clock', drawn(0.0), 0),
-    ('the same, its arm 2.5 m off that', drawn(-2.5), 1),
 ]
 
 

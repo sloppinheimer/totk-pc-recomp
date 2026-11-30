@@ -3954,29 +3954,6 @@ def texture_check(SA, SB, names, report):
     return none
 
 
-def same_clock_bones(by_sec, i, sec, a, b):
-    """whether the two games drew the same bones at the same command and clip clock: each game's sample of enemy i in second
-    sec against the other game's of a second near it that stood at that clock. A copy shows its owner's of about 80 ms
-    before, 2.5 units of a clip, and a fast arm is metres on by then: the Middle's BeNoisy in build/bomb1130, 1.61 m apart
-    at 68116 with its clock 9.02 on the copy and 11.5 on the owner, and the owner's at 9.0 five seconds on beside it"""
-    def key(x):
-        an = (x.get('anim') or [['', 0.0]])[0]
-        return (an[0], an[1]) if an and an[0] else None
-    for mine, other in ((a, 1), (b, 0)):
-        k = key(mine)
-        for d in range(-SAME_CLOCK_S, SAME_CLOCK_S + 1):
-            sn = by_sec[other].get(sec + d)
-            x = next((e for e in sn.get('a', []) if e.get('id') == i), None) if sn and k else None
-            kx = key(x) if x and 'bn' in x else None
-            if kx and kx[0] == k[0] and abs(kx[1] - k[1]) <= SAME_CLOCK_UNITS and \
-                    max((dist(p, q) for p, q in zip(mine['bn'], x['bn'])), default=9e9) <= DRAWN_BONE_M:
-                return True
-    return False
-
-
-SAME_CLOCK_S, SAME_CLOCK_UNITS = 12, 0.06   # seconds about it, clip units
-
-
 def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
     """parts-count, parts-double, part-stuck and part-place (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
@@ -4062,8 +4039,6 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                 # their owners within 0.2 m, read as 1.0 to 1.4 m, the survey's gate batch 1)
                 continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
-            if worst > DRAWN_BONE_M and same_clock_bones(by_sec, i, sec, a, b):
-                worst = 0   # (the same pose at the same clip clock: the copy shows its owner's of about 80 ms before)
             d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
             # (bone 0's place moves with the enemy, and the two samples are each game's own moment, the copy showing its
             # owner of about 80 ms before: as "pos", a quarter second of the owner's speed more)
