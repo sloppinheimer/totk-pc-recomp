@@ -386,7 +386,9 @@ these tables keep is its address with its id (+0x10), as the game gives a gone a
 drops' memory were sent as drops and made twice in the other game (the tester's Talus play). The lines:
 "coop: en: loot: <dropper>'s drop asks for <item> (noted drop <n>)", "noted drop <n> ... is this game's object <id>",
 and "noted drop <n> ... given up ...: <why>". Each note, made or given up, goes to the audit record ("loot"), which
-`tools/coop/sync_audit.py` judges as `loot-missing`.
+`tools/coop/sync_audit.py` judges as `loot-missing`. A weapon made already that an enemy picks up and lets go of again has
+its new note done at once, under the number its object has (2026-11-30). A drop of a name a Link has in hand is sent as any
+other (coop_players.c gear_loose). What both games broke by themselves: [drops-and-handover-effects.md](drops-and-handover-effects.md).
 
 When the owner's actor is gone, **DEATH_END** frees the entry everywhere (`en_dead`). A copy still dying ends by
 itself; one whose death has not passed its third phase is first marked (`EnCell.death_sig_frame`, 2 s), and once it
