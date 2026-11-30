@@ -323,6 +323,36 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
 - Map actors whose unit unloads go with reason 6 [read]. A fast travel has no "world unloaded" call for run-time
   parts: the observers jump and each fails its own range test [read] contraption-game-facts 41.
 
+### 4.5 A tree's cut: the Lumbered component (2026-11-30)
+
+- The class has vtable main+0x3676238; its update is main+0xe2b5ac (slot +0xe8), its init main+0xc31274, its start
+  main+0xca65b4, its finalize (which frees the lists below) main+0x1baf1dc [read]. Its place in the component table was
+  not read.
+- Fields: +0x18 the actor, +0x20 the pieces' count, +0x28 the pieces (0x28 each: +0 the actor name, +8 the create's
+  handle, +0x10 the actor's link), +0x30, +0x38 the same for a trunk's replacement (0x30 each), +0x40 flags, +0x44 the
+  state, +0x50 the parameter's resource [read].
+- The parameter's type (LumberedType, at [[+0x50]+0x150]+0x90; not stated there, its parent's: main+0x1ab18dc):
+  0 StandingTree, 1 Trunk, 2 Stump, 3 LowTree. A standing tree's LumberedActor list is its _Trunk and its _Stump; a low
+  tree's (Obj_TreeBroadleafLow_*, Obj_TreeChemical_B_01, Obj_TreeBurned_A_02 and others) is empty; a trunk's
+  TrunkReplaceActor names its _Trunk_Aligned [read: the actor packs; type 2 inferred from the order].
+- States: it starts at 1 when it has pieces or is a low tree, else at 8 (a trunk that takes over a cut: 7) [read].
+  - 1: watches the life component and its message receivers. Hurt, or told to get ready (message 0x2e440000), it asks
+    for its pieces (main+0x1baf714, each main+0x599670, asleep, at the tree's own place). Ready, it answers 0x6b5b0000.
+    Pulled (message 0x63830000), it sets Lumbered_IsGiantEnemyPullOut and goes to 2; with no life left, it goes to 2.
+  - 2: waits for every piece (main+0x1baf8b0), then main+0x1baf93c hands them the cut (Lumbered_CutPivot, _CutDir), takes
+    each from its handle into its link and wakes it (main+0x2ba758). For a pull it answers 0x5a3c0000 with the link of
+    its trunk. State 3.
+  - 3: a low tree goes straight to 8. A standing tree that was told to get ready asks its own death (kind 16); it takes
+    its bodies out of the world and waits for its death's phase 6, sets the phase to 8 and goes to 8. Its death then ends
+    in the delete request with reason 0 (5). One whose life was only written to 0 has no death to wait for.
+  - 4, 5, 6 (a trunk, told 0x63830001): it asks for its replacement, hands it its speed, wakes it and answers 0x5a3c0002
+    with its link; two frames later it asks its own delete (reason 0, call site main+0xe2c92c).
+- So a tree's stump and trunk exist before the tree goes: 4.7 s before for a Hinox's tree, which its graph told to get
+  ready as it walked up (OneShotSendPreparePullOutMessageToLumberedActor) [measured 2026-11-29].
+- A standing tree whose life is written to 0 stays whole: seen twice, with no stump or trunk made [measured 2026-11-25,
+  2026-11-29]. State 1 would go to 2 on it, so its update did not run then [inferred].  What turns it on is not read
+  [open].
+
 ## 5. Death requests
 
 - main+0x1953184(actor, kind, 0) is the death request; it leads to RequestDeath main+0x1b4b738(D, cause, second,
