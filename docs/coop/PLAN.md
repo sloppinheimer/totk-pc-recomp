@@ -286,8 +286,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 
 - On, the setting taken out, unless the play of 2026-11-30 (02:47 on, all five on) shows harm, then the code out:
   TOTK_COOP_EN_POSE_ALL, _POSE_MODELROOT, _POSE_PREPUSH, _SLOT0_STOP, _EQ_SLOTS.
-- Code out: every row under "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
-  hold on copies (what a take-over uses of it stays).
+- Code out: every row under "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE.
 - Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC,
   TOTK_COOP_SAVED_DEVICES.
 - An option of play, no fix, to ask the tester about: TOTK_COOP_SHARE_WORLD.
@@ -304,7 +303,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 | TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
 | TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
 | TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
-| TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
 | TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
 | TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
 | TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |

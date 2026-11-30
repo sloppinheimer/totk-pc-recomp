@@ -44,7 +44,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)
     if (off == 0x66aa70) { int en_placed_ask_hook(Cpu *c); return en_placed_ask_hook(c); }   // (the map-unit service's "make this placement?": coop_enemy_placed.c)
     if (off == 0x639f90) { int en_placed_rejudge_hook(Cpu *c); return en_placed_rejudge_hook(c); }   // (an actor's placement's Presence judged again by its delete check: coop_enemy_placed.c)
-    if (off == 0xa82ffc) { int en_seq_hook(Cpu *c); return en_seq_hook(c); }   // (an Element_Sequential's update: a copy's module kept at its owner's step, coop_enemy_seq.c; hot)
+    if (off == 0xa82ffc) { int en_seq_hook(Cpu *c); return en_seq_hook(c); }   // (an Element_Sequential's update: its step stated by its owner, resumed at a take-over, coop_enemy_seq.c; hot)
     if (off == 0xc448c8 || off == 0xc44508 || off == 0xe2f758) { void en_swarm_getoff_seen(Cpu *c, uint64_t off); en_swarm_getoff_seen(c, off); }   // (test: what takes a held stand-in off its hand, coop_enemy_swarm.c; the call runs)
     if (off == 0x2b6bb6c) { int en_swarm_rumble_hook(Cpu *c); return en_swarm_rumble_hook(c); }   // (a stand-in's hold's GrabEnd rumble, not played in the hand's owner's game: coop_enemy_swarm.c)
     if (off == 0x237326c) { int en_swarm_hold_hook(Cpu *c, uint64_t off); return en_swarm_hold_hook(c, off); }   // (a Gloom hand's hold: its stand-in seated and typed, coop_enemy_swarm.c)
