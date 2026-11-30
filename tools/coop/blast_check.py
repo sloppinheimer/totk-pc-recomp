@@ -22,7 +22,7 @@ NEAR_M, SHOW_M = 2.2, 5.0
 # The bodies a bomb never hurts, with another player there or not: DamageRates Bomb 0 in their Life/DamageParameters (the RomFS of 1.4.3,
 # all 272 Enemy_ packs read). A Talus's is 0 (its ore, an actor of its own, is 1): a bomb at its body is not judged.
 NEVER = re.compile(r'Enemy_(Golem_(?!Little|WeakPoint|Fort_WeakPoint)|Dragon_Darkness|DungeonBoss_(Goron|Rito)|MiddleBoss_Goron)')
-OFF = re.compile(r"the (?:fused|made) (\S*Bomb\S*) \(\d+\) went off in its owner's game: set off here \(.* at ([-\d.]+) ([-\d.]+) ([-\d.]+); wall (\d+) ms\)")
+OFF = re.compile(r"the (?:fused|made) (\S*(?:Bomb|CannonBall)\S*) \(\d+\) went off in its owner's game: set off here \(.* at ([-\d.]+) ([-\d.]+) ([-\d.]+); wall (\d+) ms\)")
 HIT = re.compile(r"another player's hits take (\d+) life from (\S+) (\S+):")
 
 
