@@ -5,6 +5,7 @@
     python tools/coop/status_report.py seen ROW "the tester's own words"
     python tools/coop/status_report.py review FILE      (a reviewer's report: the commits it names by sha count as read)
     python tools/coop/status_report.py report [--since 2026-11-30T04:28] [--out build/status/report.md]
+    python tools/coop/status_report.py stop Sandworm        (what the gaps want looked at there)
     python tools/coop/status_report.py known-bad        (the report of 2026-11-30 05:12, which it must catch)
 
 - plan is written before its run: it refuses a record that is there already, and is never changed after. A run without one, or
@@ -227,6 +228,11 @@ def rows_of(text):
     return r
 
 
+def owners():
+    f = ROOT / 'tests' / 'coop_owners.txt'
+    return {m[1]: (m[2], m[3]) for m in re.finditer(r'^([A-Z]+\d+) \| (\S+) \| (.+)$', f.read_text(encoding='utf8') if f.exists() else '', re.M)}
+
+
 def unreviewed(since):
     names = load('reviews.json')
     out = []
@@ -265,6 +271,16 @@ def cmd_seen(a):
     s.append({'row': a.row, 'quote': a.quote, 'typed': t})
     save('seen.json', s)
     print(f'{a.row}: the tester, {t}: "{a.quote}"')
+
+
+def cmd_stop(a):
+    """What is to be looked at where the hand play stands, so no gap that waits for a stop is forgotten at it."""
+    rows, n = rows_of((ROOT / GAPS).read_text(encoding='utf8')), 0
+    for r, (who, nxt) in owners().items():
+        if nxt.startswith('play:') and (a.family.lower() in nxt.lower() or re.match(r'play: (any|a )', nxt)) and r in rows:
+            n += 1
+            print(f'{r}: {rows[r][0][:160]} ({nxt[6:]})')
+    print(f'{n} to look at')
 
 
 def cmd_review(a):
@@ -315,8 +331,8 @@ def report(since, plans=None, runs=None, seen=None):
     L.append(f'\n{tally["PASS"]} passed whole, {tally["FAIL"]} failed, {tally["NOT JUDGED"]} not judged.')
 
     rows, seen = rows_of((ROOT / GAPS).read_text(encoding='utf8')), load('seen.json') if seen is None else seen
-    said = typed_by_tester()
-    L.append('\n## The gaps')
+    said, own = typed_by_tester(), owners()
+    L.append('\n## The gaps, each with who has it and what comes next')
     group = {}
     for r, (what, state) in rows.items():
         q = next((s for s in seen if s['row'] == r and words_there(s['quote'], said)), None)
@@ -324,7 +340,7 @@ def report(since, plans=None, runs=None, seen=None):
         group.setdefault(st, []).append((r, what))
     for st in sorted(group, key=lambda s: (not s.startswith('open'), not s.startswith('blocked'), s)):
         L.append(f'\n**{st}: {len(group[st])}**')
-        L += [f'- {r}: {what[:150]}' for r, what in group[st]]
+        L += [f'- {r}: {what[:150]}' + (f' [{own[r][0]}, {own[r][1]}]' if r in own else ' [NOBODY HAS THIS]') for r, what in group[st]]
     ever = set()
     for h in git('log', '--format=%h', '--since=2026-11-29', '--', GAPS).split():
         ever |= set(rows_of(git('show', f'{h}:{GAPS}', ok=False)))
@@ -430,9 +446,11 @@ def main():
     p.add_argument('--since', default='2026-11-30T04:28')
     p.add_argument('--out', default='build/status/report.md')
     sp.add_parser('known-bad')
+    p = sp.add_parser('stop')
+    p.add_argument('family')
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding='utf8')
-    return {'plan': cmd_plan, 'seen': cmd_seen, 'review': cmd_review, 'report': cmd_report, 'known-bad': cmd_known_bad}[a.c](a)
+    return {'plan': cmd_plan, 'seen': cmd_seen, 'review': cmd_review, 'report': cmd_report, 'known-bad': cmd_known_bad, 'stop': cmd_stop}[a.c](a)
 
 
 if __name__ == '__main__':
