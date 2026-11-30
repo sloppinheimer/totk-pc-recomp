@@ -22,7 +22,6 @@
 // holder or Shooter also holds fruit, rocks, bullets and shockwaves, which the object mirror and the shot sync have,
 // and the first run keyed them too. A child's name hash is kept with it and checked at each use: an actor freed and
 // another made at its address took the key in that run (a FireFruit's key on a TwnObj_FairySpringClose_E_01).
-// TOTK_COOP_EN_REL=0 turns it off.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -55,11 +54,6 @@ static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor:
 static Rel rel[REL_N];
 static _Atomic int rel_n_used;
 
-static int rel_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_REL"); on = !(v && *v == '0'); }
-    return on;
-}
 static int alive_st(uint64_t a) {
     int32_t st = 0;
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
@@ -415,7 +409,6 @@ static void walk_dummies(uint32_t frame) {
 }
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
 void en_rel_phase0(void) {
-    if (!rel_on()) return;
     uint32_t frame = coop_sess_frame_no();
     static uint32_t last;
     if (frame - last < 10) return;
@@ -597,7 +590,6 @@ int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the
 // runs the enemy); a game that takes the enemy over carries on with the keys its copy was given, so its own look tells
 // them; the delete node's one-index form (its byte at +0x20 clear) is left to that look, which tells a key gone only
 // when it holds no live child (the advisor's review, 2026-11-25).
-// TOTK_COOP_EN_HOLDKID=0 turns it off.
 extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
 void coop_lock_wait(PlatMutex *m);        // coop_spawn.c
 typedef struct { Enid id; uint32_t seq, life; uint8_t live, pad[3]; char key[32]; } MHoldKid;   // (life: the owner's record of that enemy, new at each actor or take-over, so its seq starting again is not taken as old)
@@ -617,11 +609,6 @@ static int hk_rd_str(uint64_t p, char *out, size_t n) {
 }
 static PlatMutex hk_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_hk_noted, n_hk_sent, n_hk_gone, n_hk_notitem, n_hk_taken, n_hk_made, n_hk_failed, n_hk_del, n_hk_noslot, n_hk_bad, n_hk_reask;
-static int hk_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOLDKID"); on = !(v && *v == '0'); }
-    return on;
-}
 // (the slot of that key in an actor's holder: its entries' array and count; 0 none)
 static uint64_t hk_slot(uint64_t actor, const char *want, uint32_t *cnt) {
     uint64_t H = coop_rd_ptr(en_comps(actor) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
@@ -684,7 +671,6 @@ static void hk_counts(void) {
 // From en_copy_hook at the create node's (del 0) or the delete node's (del 1) calc entry, x0 the node: the game's own
 // call runs after it (0).
 int en_holdkid_hook(Cpu *c, int del) {
-    if (!hk_on()) return 0;
     uint64_t node = c->x[0], a = node > 0x10000 ? coop_rd_ptr(node + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0, actor = b ? coop_rd_ptr(b + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
@@ -735,7 +721,7 @@ static int hk_due(uint32_t *last, uint32_t f) {
 void en_holdkid_owned(uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_run_no();
     int cell = (int)(m - en_map) & 4095;
-    if (!hk_on() || !hk_due(&hk_look_own[cell], f)) return;
+    if (!hk_due(&hk_look_own[cell], f)) return;
     hk_counts();
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
@@ -827,7 +813,7 @@ int en_holdkid_msg(const CoopCtrMsg *m) {
 void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_run_no();
     int cell = (int)(m - en_map) & 4095;
-    if (!hk_on() || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !hk_due(&hk_look_copy[cell], f)) return;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !hk_due(&hk_look_copy[cell], f)) return;
     hk_counts();
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;

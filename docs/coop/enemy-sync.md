@@ -659,7 +659,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | Setting | Default | What |
 |---|---|---|
 | `TOTK_COOP_EN_PART_MATS` | on (`0` off) | a copy's model shows its owner's part materials: a Talus's arms (`Mt_Rock_R`, `Mt_Rock_L`), a Stal body's head (`Mt_Head`) (`coop_enemy_copy.c mat_read`, `mat_write`) |
-| `TOTK_COOP_EN_REL` | on (`0` off) | an enemy's holder and reserve children keyed and owned by the game's own relation (`coop_enemy_rel.c`) |
 | `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
