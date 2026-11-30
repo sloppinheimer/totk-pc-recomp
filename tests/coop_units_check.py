@@ -18,7 +18,7 @@ clang = Path('C:/msys64/ucrt64/bin/clang.exe')
 TESTS = {
     'coop_star_test': ('coop_star.c', []),
     'coop_korok_test': ('coop_korok.c', []),
-    'coop_players_parts_test': ('coop_players.c', ['left_find', 'left_slot', 'left_msg', 'gone_children', 'objs_kind_known']),
+    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', 'gone_children']),
 }
 
 
@@ -26,12 +26,13 @@ def functions(src, names):
     """The named functions' text, each from its line at the margin to the brace that ends it there."""
     out, missing = [], []
     for n in names:
-        m = re.search(r'^(?:static )?[\w \*]*\b' + n + r'\([^;{]*\) \{.*?(?:^\}|\}$)', src, re.S | re.M)
+        m = re.search(r'^(?:static )?[\w][\w \*]*?\b' + n + r'\([^;{]*\) \{', src, re.M)
         if not m:
             missing.append(n)
             continue
         one = src[m.start():src.find('\n', m.start())]
-        out.append(one if one.rstrip().endswith('}') and one.count('{') == one.count('}') else m.group())
+        code = re.sub(r'//.*|"(?:\\.|[^"\\])*"', '', one)
+        out.append(one if code.count('{') == code.count('}') else src[m.start():src.index('\n}', m.start()) + 2])
     return '\n'.join(out), missing
 
 
@@ -47,7 +48,7 @@ def main():
                 continue
             src = subprocess.run(['git', 'show', f'{rev}:runtime/{name}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / name).read_text(encoding='utf-8')
             src = src.replace('\r\n', '\n')
-            missing = []
+            missing, whole = [], src
             if parts:
                 src, missing = functions(src, parts)
             p = Path(d) / (t + '_src.c')
@@ -61,6 +62,12 @@ def main():
                 print('FAIL', t, 'does not build:', r.stderr[:1500])
                 bad = 1
                 continue
+            if name == 'coop_players.c':   # an OBJS packet of a kind this build does not know is no listing
+                f = re.search(r'^static void objs_receive\(Cpu \*c\) \{\n.*?^\}', whole, re.S | re.M).group()
+                i, j = f.find('if (h[1]) {'), f.find('slot_for(SRC_NET, from)')
+                ok = 0 <= i < j and 'continue;' in f[i:j]
+                print('ok  ' if ok else 'FAIL', 'an OBJS packet of a kind not known is no listing')
+                bad |= not ok
             o = subprocess.run([str(exe), *(["loud"] if "--loud" in sys.argv else [])], capture_output=True, text=True, timeout=60)
             print(f'== {t}' + (f' ({rev})' if rev else ''))
             print(o.stdout.rstrip(), o.stderr.rstrip()[:400])

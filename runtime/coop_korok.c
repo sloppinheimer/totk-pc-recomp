@@ -468,6 +468,41 @@ static void korok_test(Cpu *c, uint64_t now_ns) {
     for (int i = 0; i < nkr && w.hash; i++) if (kr[i].hash == w.hash && want_look(c, &w, i, now_ns)) w.hash = 0;
 }
 
+// Test (TOTK_COOP_TEST_CARRY=<s>,<x>,<y>,<z>; tools/coop/carry_test.ps1): from that world second on, for 3 s, the carry pair's
+// passenger nearest to this Link as the second came is put there: brought to its friend, as an Ultrahand brings it. Logged.
+static void carry_test(Cpu *c, uint64_t now_ns) {
+    static double s = -1;
+    static float to[3];
+    static int state;   // 0 waits, 1 puts, 2 done
+    static uint64_t a, hash, until;
+    if (s < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_CARRY");
+        s = 0;
+        if (v && sscanf(v, "%lf,%f,%f,%f", &s, &to[0], &to[1], &to[2]) != 4) s = 0;
+    }
+    if (s <= 0 || state == 2 || frame_step_world_us() < (int64_t)(s * 1e6)) return;
+    char nm[48];
+    if (!state) {
+        float best = 60.0f, at[3];
+        plat_mutex_lock(&lk);
+        memcpy(at, me_at.p, 12);
+        plat_mutex_unlock(&lk);
+        for (int i = 0; i < nkc; i++) {
+            float p[3];
+            if (coop_rd(kc[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kc[i].actor, hash = kc[i].hash;
+        }
+        rt_log("coop: test: carry: the passenger %016llx, %.1f m from this Link, is put at %.1f %.1f %.1f (%d loaded)", (unsigned long long)hash, a ? best : -1.0f, to[0], to[1], to[2], nkc);
+        state = a ? 1 : 2, until = now_ns + 3000000000ull;
+    }
+    if (state == 1) {
+        static _Alignas(16) float m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        int32_t st = 0;
+        if (now_ns > until || strncmp(coop_actor_name(a, nm, sizeof nm), "KorokCarryPassenger_Pair", 24) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hash_of(a) != hash) { state = 2; return; }
+        m[3] = to[0], m[7] = to[1], m[11] = to[2];
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 0, 0);
+    }
+}
+
 // Phase 0, every 15 frames (coop_enemy_copy.c en_copy_phase0)
 void en_korok_phase0(Cpu *c) {
     static uint32_t tick;
@@ -531,6 +566,7 @@ void en_korok_phase0(Cpu *c) {
         }
         saves = coop_sess_saves_loaded(), sess = coop_net_session();
     }
+    carry_test(c, plat_now_ns());
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];

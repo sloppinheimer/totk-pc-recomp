@@ -1,0 +1,87 @@
+// A host test of parts of runtime/coop_players.c, taken out of it by name (tests/coop_units_check.py), the rest stubbed. It
+// checks that
+//  1. a player whose world is known cannot state a gone player's (left_msg), and one who comes may state their own;
+//  2. a delete on another game's word keeps a child's death from being recorded (gone_children): bit 1 of its controller's
+//     +0x2c, and nothing else of it changed.
+// (That an OBJS packet of a kind not known is no listing is checked by coop_units_check.py in the text: objs_receive takes
+// the whole file.)
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct { int x; } Cpu;
+#define COOP_MAX_PLAYERS 4
+#define SRC_NET 1
+#define FREE 0
+#define LET_GO 5
+#define LEFT_N 8
+#define DROP_GONE_N 8
+typedef struct { uint32_t id; char name[47]; uint8_t flags; float pos[3], q[4]; char att[48]; int32_t life, att_life, ex; } CoopObj;
+typedef struct { int state, source, net_id; uint64_t world; } Slot;
+enum { LEFT_HELLO = 1, LEFT_CLAIM, LEFT_GONE, LEFT_AWAY };
+static Slot slots[COOP_MAX_PLAYERS];
+static struct { int st; uint64_t w; uint32_t n; } left_[LEFT_N];
+static uint64_t t_ns = 5000000000ull;
+static int gone_calls;
+uint64_t plat_now_ns(void) { return t_ns; }
+void rt_log(const char *f, ...) { (void)f; }
+int coop_net_id(void) { return 1; }
+static uint64_t left_world(void) { return 1000; }
+static Slot *slot_for(int src, int id) { (void)src; for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].net_id == id) return &slots[i]; return NULL; }
+static void away_claimed(int a, uint32_t b, uint32_t d) { (void)a, (void)b, (void)d; }
+static void left_claimed(Cpu *c, Slot *s, uint64_t w, uint32_t n, uint32_t m) { (void)c, (void)s, (void)w, (void)n, (void)m; }
+static void left_gone(Cpu *c, Slot *s, uint32_t n) { (void)c, (void)s, (void)n; gone_calls++; }
+static void away_take(Cpu *c, Slot *s, uint32_t n) { (void)c, (void)s, (void)n; }
+int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
+uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
+void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uintptr_t)a, p, n); }
+const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
+#include SRC
+
+static int bad;
+static void want(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }
+static void tell(int from, int what, uint64_t w, uint32_t n) {
+    CoopObj o;
+    Cpu c;
+    memset(&o, 0, sizeof o);
+    o.id = 1, o.flags = (uint8_t)what;
+    memcpy(&o.pos[0], &n, 4), memcpy(&o.q[0], &w, 8);
+    left_msg(&c, &o, from);
+}
+int main(void) {
+    slots[0] = (Slot){1, SRC_NET, 2, 0}, slots[1] = (Slot){1, SRC_NET, 3, 0};
+    tell(2, LEFT_HELLO, 22, 0), tell(3, LEFT_HELLO, 33, 0);
+    want(slots[0].world == 22 && slots[1].world == 33, "each states their own world");
+    slots[0].state = FREE, slots[0].net_id = 0, left_[0].st = 2, left_[0].w = 22, left_[0].n = 7;   // (player 2 left: a drop of theirs is kept)
+    tell(3, LEFT_HELLO, 22, 0);
+    tell(3, LEFT_GONE, 22, 7);
+    want(slots[1].world == 33 && gone_calls == 0, "a player here cannot state a gone player's, nor end what is kept of theirs");
+    slots[0] = (Slot){1, SRC_NET, 2, 0};
+    tell(2, LEFT_HELLO, 22, 0), tell(2, LEFT_GONE, 22, 7);
+    want(slots[0].world == 22 && gone_calls == 1, "the one who comes back states theirs, and it counts");
+#ifndef NO_gone_children
+    static uint8_t actor[0x400], comps[0x400], comp[0x40], list[0x60], hold[0x60], ch[0x400], chcomps[0x400], dc[0x40];
+#define P(x) ((uint64_t)(uintptr_t)(x))
+    uint64_t v;
+    int32_t n = 1;
+    uint32_t id = 9;
+    uint16_t w = 0x10, w2 = 0;
+#define PUT(m, off, val) (v = (val), memcpy((m) + (off), &v, 8))
+    PUT(actor, 0x228, P(comps)), PUT(comps, 0x118, P(comp)), PUT(comp, 0x38, P(list)), memcpy(comp + 0x30, &n, 4);
+    PUT(list, 8, P(hold)), memcpy(list + 0x10, &id, 4), PUT(hold, 0x40, P(ch)), memcpy(hold + 0x48, &id, 4);
+    PUT(ch, 0x228, P(chcomps)), PUT(chcomps, 0x1c8, P(dc)), memcpy(dc + 0x2c, &w, 2);
+    gone_children(P(actor), "BeeHome");
+    memcpy(&w2, dc + 0x2c, 2);
+    want(w2 == 0x12, "a child's death is not recorded");
+    uint32_t other = 10;
+    memcpy(hold + 0x48, &other, 4), memcpy(dc + 0x2c, &w, 2);
+    gone_children(P(actor), "BeeHome");
+    memcpy(&w2, dc + 0x2c, 2);
+    want(w2 == 0x10, "what is no child of it any more is left");
+#else
+    want(0, "a child's death is not recorded (no such function)");
+#endif
+    printf(bad ? "FAIL\n" : "pass\n");
+    return bad;
+}
