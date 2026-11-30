@@ -95,7 +95,7 @@ D4 | gaps-enemies | do: read
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
 D6 | gaps-enemies | do: read
 D7 | gaps-enemies | do: read the night-moves records
-D8 | gaps-world | do: read coop_story.c
+D8 | tester | play: any temple boss
 D9 | gaps-enemies | do: read the trio; tester: play
 D10 | lead | ask: who keeps check.py
 D11 | gaps-world | do: read a play record
