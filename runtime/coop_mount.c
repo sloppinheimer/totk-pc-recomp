@@ -814,19 +814,34 @@ static int seat_bone_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_BONE"); v = !(e && *e == '0'); }
     return v;
 }
-static void seat_bone_note(const En *e) {
+// A bone against its actor as both stand now (1 read), and that bone's matrix from it and where the actor is now.
+static int bone_rel(uint64_t actor, uint16_t unit, uint16_t bone, float rel[12]) {
     int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
-    int i = (int)(e - en_tab);
     float F[12], p[3], R[9];
-    if (!seat_bone_on() || e->cell < 0 || !mt_have[i] || !mt[i].rider || mt[i].rider == 0xff || mt[i].sbone == 0xffff || mt[i].sunit >= 16) return;
-    if (!coop_enemy_bone_matrix(e->actor, mt[i].sunit, mt[i].sbone, F) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !coop_rd(e->actor + COOP_ACTOR_ROT, R, 36)) return;
+    if (!coop_enemy_bone_matrix(actor, unit, bone, F) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
     orthonorm(F);
-    float rel[12], d[3] = {F[3] - p[0], F[7] - p[1], F[11] - p[2]};
+    float d[3] = {F[3] - p[0], F[7] - p[1], F[11] - p[2]};
     for (int r = 0; r < 3; r++) {   // A^T F
         for (int k = 0; k < 3; k++) rel[r * 4 + k] = R[0 * 3 + r] * F[0 * 4 + k] + R[1 * 3 + r] * F[1 * 4 + k] + R[2 * 3 + r] * F[2 * 4 + k];
         rel[r * 4 + 3] = R[0 * 3 + r] * d[0] + R[1 * 3 + r] * d[1] + R[2 * 3 + r] * d[2];
     }
-    for (int k = 0; k < 12; k++) if (!isfinite(rel[k])) return;
+    for (int k = 0; k < 12; k++) if (!isfinite(rel[k])) return 0;
+    return 1;
+}
+static int bone_from_rel(uint64_t actor, const float rel[12], float F[12]) {
+    float p[3], R[9];
+    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
+    for (int r = 0; r < 3; r++) {   // A rel
+        for (int k = 0; k < 4; k++) F[r * 4 + k] = R[r * 3 + 0] * rel[0 * 4 + k] + R[r * 3 + 1] * rel[1 * 4 + k] + R[r * 3 + 2] * rel[2 * 4 + k];
+        F[r * 4 + 3] += p[r];
+    }
+    return 1;
+}
+static void seat_bone_note(const En *e) {
+    int i = (int)(e - en_tab);
+    float rel[12];
+    if (!seat_bone_on() || e->cell < 0 || !mt_have[i] || !mt[i].rider || mt[i].rider == 0xff || mt[i].sbone == 0xffff || mt[i].sunit >= 16) return;
+    if (!bone_rel(e->actor, mt[i].sunit, mt[i].sbone, rel)) return;
     typeof(seat_bone[0]) *s = &seat_bone[i];
     uint32_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
     atomic_store_explicit(&s->seq, q + 1, memory_order_relaxed);
@@ -840,17 +855,54 @@ static int seat_bone_now(int i, uint64_t actor, uint16_t unit, uint16_t bone, fl
     if (!seat_bone_on()) return 0;
     typeof(seat_bone[0]) *s = &seat_bone[i];
     uint32_t q0 = atomic_load_explicit(&s->seq, memory_order_acquire), fr = s->frame;
-    float rel[12], p[3], R[9];
+    float rel[12];
     memcpy(rel, s->rel, sizeof rel);
     int same = s->unit == unit && s->bone == bone && s->actor == actor;
     atomic_thread_fence(memory_order_acquire);
     if ((q0 & 1) || q0 != atomic_load_explicit(&s->seq, memory_order_relaxed) || !same || coop_sess_frame_no() - fr > 1) return 0;
-    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
-    for (int r = 0; r < 3; r++) {   // A rel
-        for (int k = 0; k < 4; k++) F[r * 4 + k] = R[r * 3 + 0] * rel[0 * 4 + k] + R[r * 3 + 1] * rel[1 * 4 + k] + R[r * 3 + 2] * rel[2 * 4 + k];
-        F[r * 4 + 3] += p[r];
+    return bone_from_rel(actor, rel, F);
+}
+// The same for a stand-in a Gloom Hand holds here (coop_mount_bind_matrix): its place was taken from the hand's seat bone
+// as that stood in the stand-in's own update, before or after the hand's model phase as the jobs fell, the fault the
+// Lynel's rider had [read; no record of a hold has been looked at for it]. Noted at phase 0 per player, taken times the
+// hand's matrix when asked. TOTK_COOP_RIDE_BONE=0: as before.
+static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint64_t rider, mount; float rel[12]; } held_bone[COOP_MAX_PLAYERS + 1];
+static int bind_of(uint64_t rider_actor, uint64_t *mount, uint16_t *u, uint16_t *b, float L[12]) {
+    uint64_t r = rider_of(rider_actor), mb = 0;
+    *mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = *mount ? coop_rd_ptr(en_comps(rider_actor) + 0x18) : 0;
+    return mb && coop_rd(mb + 0x38, u, 2) && coop_rd(mb + 0x3a, b, 2) && *u != 0xffff && *b != 0xffff && coop_rd(mb + 0x40, L, 48);
+}
+static void held_bone_note(void) {   // (phase 0)
+    int coop_swarm_holds_standin(uint64_t actor);
+    for (int p = 0; p <= COOP_MAX_PLAYERS && seat_bone_on(); p++) {
+        uint64_t a = p == coop_net_id() ? 0 : coop_player_standin(p), mount = 0;
+        uint16_t u = 0xffff, b = 0xffff;
+        float L[12], rel[12];
+        if (!a || !coop_swarm_holds_standin(a) || !bind_of(a, &mount, &u, &b, L) || !bone_rel(mount, u, b, rel)) continue;
+        typeof(held_bone[0]) *s = &held_bone[p];
+        uint32_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
+        atomic_store_explicit(&s->seq, q + 1, memory_order_relaxed);
+        atomic_thread_fence(memory_order_release);
+        s->frame = coop_sess_frame_no(), s->unit = u, s->bone = b, s->rider = a, s->mount = mount;
+        memcpy(s->rel, rel, sizeof rel);
+        atomic_store_explicit(&s->seq, q + 2, memory_order_release);
+        static _Atomic int said;
+        if (!atomic_exchange(&said, 1)) rt_log("coop: mount: a stand-in a Gloom Hand holds: its seat bone taken at phase 0");
     }
-    return 1;
+}
+static int held_bone_now(uint64_t rider, uint64_t mount, uint16_t unit, uint16_t bone, float F[12]) {
+    if (!seat_bone_on()) return 0;
+    for (int p = 0; p <= COOP_MAX_PLAYERS; p++) {
+        typeof(held_bone[0]) *s = &held_bone[p];
+        uint32_t q0 = atomic_load_explicit(&s->seq, memory_order_acquire), fr = s->frame;
+        float rel[12];
+        memcpy(rel, s->rel, sizeof rel);
+        int same = s->rider == rider && s->mount == mount && s->unit == unit && s->bone == bone;
+        atomic_thread_fence(memory_order_acquire);
+        if (!same || !q0 || (q0 & 1) || q0 != atomic_load_explicit(&s->seq, memory_order_relaxed) || coop_sess_frame_no() - fr > 1) continue;
+        return bone_from_rel(mount, rel, F);
+    }
+    return 0;
 }
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
 static void mount_take_in(En *e, int from);
@@ -925,6 +977,7 @@ static void ride_test(Cpu *c);
 void coop_mount_phase0(Cpu *c) {
     if (!ride_on()) return;
     ride_test(c);
+    held_bone_note();
     if (!off_ask) return;
     off_ask = 0;
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
@@ -1165,12 +1218,14 @@ int coop_mount_held_place_on(void) {
 }
 int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
     int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
-    uint64_t r = rider_of(rider_actor), mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = mount ? coop_rd_ptr(en_comps(rider_actor) + 0x18) : 0;
+    uint64_t mount = 0;
     uint16_t u = 0xffff, b = 0xffff;
     float F[12], L[12];
-    if (!mb || !coop_rd(mb + 0x38, &u, 2) || !coop_rd(mb + 0x3a, &b, 2) || u == 0xffff || b == 0xffff || !coop_rd(mb + 0x40, L, sizeof L)) return 0;
-    if (!coop_enemy_bone_matrix(mount, u, b, F)) return 0;
-    orthonorm(F);
+    if (!bind_of(rider_actor, &mount, &u, &b, L)) return 0;
+    if (!held_bone_now(rider_actor, mount, u, b, F)) {
+        if (!coop_enemy_bone_matrix(mount, u, b, F)) return 0;
+        orthonorm(F);
+    }
     for (int k = 0; k < 12; k++) if (!isfinite(L[k])) return 0;
     for (int r2 = 0; r2 < 3; r2++) {
         for (int k = 0; k < 3; k++) out[r2 * 4 + k] = F[r2 * 4 + 0] * L[0 * 4 + k] + F[r2 * 4 + 1] * L[1 * 4 + k] + F[r2 * 4 + 2] * L[2 * 4 + k];
