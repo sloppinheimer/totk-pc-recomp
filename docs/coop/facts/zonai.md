@@ -672,7 +672,10 @@ Emitters (beam, flame, frost, shock, light, mirror, pot, hydrant) and the cannon
 4, or held (SPR bit 16 or group +0x878 bit 0) while comp 81 has no override slot, or main+0x42c054, or SPR +0x24 &
 0x2380), main+0x1c02914 (the same without the override test), main+0x1c09284(SPR, 0) (SPR bit 16 or group bit 0). They
 gate the fan, sled, wheel motor, rocket launch, stick filter, balloon, wing, stabilizer, hover servo and others; the
-beam (call at main+0x22319d4), light (main+0x2309c0c) and sled (main+0x2458428) use main+0x1c02990. The wheel node at
+ExecuteBasketBallControl (call at main+0x22319d4), ExecuteFloatingStoneControl (main+0x2309c0c) and the sled
+(main+0x2458428) use main+0x1c02990. (The first two were called the beam's and the light's here; their name getters,
+main+0x2231f7c and main+0x230a1e4, say otherwise. The beam's node is ExecuteBeamDevice main+0x2232ae0, the light's
+ExecuteFlashLightAI main+0x23096e8, with no inert test.) The wheel node at
 main+0x22fc5f8 (inert call 0x22fc918) is a twin that no shipped graph uses; the running wheel's inert test is the call
 at main+0x22fa5e4 (return main+0x22fa5e8). The two inert tests are pure reads of this game's own state.
 

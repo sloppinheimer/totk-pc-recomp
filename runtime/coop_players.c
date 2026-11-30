@@ -5726,10 +5726,12 @@ static void fuse_names(uint64_t eq) {
 // goes with the states (NetState.flags bits 20, 21), read as a build's is (coop_ctn.c part_on). On the stand-in's own device
 // it is put by the message a holder's node switches its fused device with (coop_ctn_dev_switch_from, as a captain
 // construct's copy: coop_enemy_copy.c "A captain's device"), for the kinds whose work while fused is read to act on nothing:
-// - the light: its node writes the pose of its beam alone (main+0x2309b88; fused, the inert test main+0x1c02990 says yes, and
-//   the beam follows the body, main+0x230a054);
-// - the hover stone: its node sets no velocity while its attachment state is 4 (main+0x230a498), and its servo is past its
-//   inert test by then (main+0x230a644).
+// - the light: its node ExecuteFlashLightAI (main+0x23096e8) takes IsWorking and a distance its own ray read, and writes
+//   two values of its own actor's blackboard and a flag of its own; it has no inert test, so it works while fused;
+// - the hover stone: ExecuteFloatingStoneMotion (main+0x230a3fc) sets no velocity while its attachment state is 4
+//   (main+0x230a498), and the servos, its own (main+0x230a53c) and ExecuteFloatingStoneControl's (main+0x2309b88), only
+//   write a pose of the node's once their inert test says yes (main+0x230aa84, main+0x230a054).
+// Read are these nodes; what the one that holds a fused device makes of it being on is not.
 // That either shows on a stand-in is a guess (the same device, in the same state, shows on this Link). Every other kind has
 // a step that is not read (entity-sync.md "A fused device on the stand-in" names it), so it stays off here, by this code.
 // Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev). TOTK_COOP_FUSE_DEV=0: none is switched; =2:

@@ -408,29 +408,32 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 
 ### A fused device on the stand-in
 
-While fused (attachment state 4) both inert tests (main+0x1c02914, main+0x1c02990) say yes, so a device's own push, thrust,
-lift and stabilizing do nothing in any game [read]. What it emits is another matter. Shown: the light and the hover stone.
-Off on the stand-in, each for what is not read:
+While fused (attachment state 4) both inert tests (main+0x1c02914, main+0x1c02990) say yes, so a device's own node that asks
+one does not push, thrust, lift or stabilize [read]; what the one that holds it does with a device that is on is not read.
+Shown: the light (ExecuteFlashLightAI, main+0x23096e8, writes its own actor's blackboard alone) and the hover stone (its
+nodes main+0x230a3fc and main+0x2309b88 set no velocity while fused). Off on the stand-in, each for what is not read:
 
 | Device | What is read | Not read: why it stays off |
 |---|---|---|
-| Flame, frost | one pool, in the device's component comps+0x190 (main+0x1b3882c, from the nodes main+0x23652f0 and main+0x249cf7c; that the second is frost's, inferred): chemical objects of class main+0x3628678 with the device at +0x50, and attack sensors by its attack component (main+0x1bf327c). The objects' reactions are held by that class now | whether a sensor's contact names the device or the stand-in (entry +0x68, +0x80); the second list at pool +0x98 (main+0x18f9c60, main+0x18fa25c); frost's ice on water (its maker was not found) |
+| Flame | it goes through a pool in the component comps+0x190 (main+0x1b3882c, its elements named Flamethrower; used by ExecuteChemicalActivateFireCapsule, main+0x225e8e4, and by a Lizalfos's breath and the fire pillars): chemical objects of class main+0x3628678 with the actor at +0x50, and attack sensors by the attack component (main+0x1bf327c). That the device's graph has that node is inferred. The objects' reactions are held by that class now | whether a sensor's contact names the device or the stand-in (entry +0x68, +0x80); the second list at pool +0x98 (main+0x18f9c60, main+0x18fa25c); ExecuteFlameThrowerDynamicCuttingControl |
+| Frost | nothing | its node was not found, nor what makes its ice on water |
 | Shock | its own element would be held by its component | what its node sends (kind 8; its calc was not found) |
-| Beam | it shoots through its Shooter (main+0x223357c), held: no shot is prepared, so nothing would show either | what the beam actor does besides its contact (its own chemistry, BeamosBeamHitBeam) |
+| Beam | ExecuteBeamDevice (main+0x2232ae0) shoots through its Shooter (main+0x223357c), held: no shot is prepared, so nothing would show either | what the beam actor does besides its contact (its own chemistry, BeamosBeamHitBeam) |
 | Cannon | the same (main+0x224f534); the ball's blast is chemistry of the ball's own | the same: shown, its ball would be a blast of this game's |
 | Fan | its own push is past the inert test (main+0x2487174) | Chemical_WindCapsule (main+0x18fcb2c) and message 0x08e50014 (main+0x24e1548): whom they move |
 | Hydrant | pushes no part | its node's calc was not found: what its water is made of, and what that wets or pushes |
 | Rocket | launch is past the inert test | its flame and kick (main+0x25536d8) |
 | Spring, stake | act on their own bodies (main+0x221a7dc, main+0x221420c) | whether the head's own body strikes what stands in front of it while fused |
+| Wheel, large wheel, homing cart | motors and an impulse on their own bodies; the wheel and the homing cart ask an inert test, the large wheel none | what the large wheel's motor (main+0x246ba9c) turns while fused; what their own bodies strike; the merged wheel's message 0x08e5001a to what it touches (main+0x236d2e8) |
 | Construct head | applies no force, makes nothing | whom its look-target message 0x6b510007 reaches while fused |
 | Time bomb | ignores the on message; goes off on its owner's word | - |
 
 Wing, balloon, sled, cart, mirror, pot, stick, battery and stabilizer have no on state to show.
 
-**The one check for flame and frost:** TOTK_COOP_FUSE_DEV=2 in the watching game (every kind is switched), the other player's
+**The one check for the flame:** TOTK_COOP_FUSE_DEV=2 in the watching game (every kind is switched), the other player's
 flame fused and burning, an enemy this game runs, dry grass and a crate in front of it. The question: does anything of the
 watching game change, and does its log say "contact on ... by what a stand-in has fused"? Nothing changed and the line there:
-they can be shown. It settles those two kinds, not the others.
+it can be shown. It settles that kind, not the others: each acts through something different.
 
 ### Decided: both at once
 

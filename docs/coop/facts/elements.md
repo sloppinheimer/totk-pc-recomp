@@ -94,9 +94,9 @@ Enemy conditions and death causes are also in [enemies.md](enemies.md); a burnin
 - From an emission object to its actor: object+0x60 is its source (class main+0x3626048); the source's +0x60 is an
   owner object with the chemical component at +0x10, whose +0x18 is the actor. **read**; **measured** 2026-11-16/17 (a
   fireball and Link were named this way). An object with no actor in its chain is a cell's own.
-- A flame device's pool makes emission objects of another class, main+0x3628678, with no source: the actor is at
+- The flame pool (main+0x1b3882c) makes emission objects of another class, main+0x3628678, with no source: the actor is at
   object+0x50 (main+0x1b399fc, main+0x1b3bd28; the copy of the descriptor, main+0x18f25ac; its vtable +0xc0 answers 0, so
-  main+0x1906768 takes it). About 20 classes share the base's slots; which makes which is **open**. **read**
+  main+0x1906768 would take it; that it is handed there is **inferred**). About 20 classes share the base's slots; which makes which is **open**. **read**
 - Random or different per game: the spread's draw, a fire contact's draw, the wind, the rain. Two games that both
   simulate a fire spread it differently. **read**
 
