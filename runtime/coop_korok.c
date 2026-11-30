@@ -18,9 +18,8 @@
 //   its own brain asks for its own discovery event: this player sees the Korok come out and gets the seed, saved in
 //   this player's own save by this game. A Korok not loaded here waits, and is set when it loads; one already appeared
 //   here is left. A Korok set so is not told back (its Appear then turns true here too).
-// - TOTK_COOP_KOROK_REWARD=solver: nothing is sent or set; each player finds each Korok in their own world. A reveal
-//   without the event and the seed would need the AI's own Appear global, which no blackboard reaches.
-// TOTK_COOP_KOROK=0 turns it all off.
+// - Both players get the Korok and its seed: a reveal without the event and the seed would need the AI's own Appear
+//   global, which no blackboard reaches.
 // - A player who joins late, comes back, or loads again (the enemy sync's burst, coop_enemy.c burst) is sent every Korok
 //   found here and every one heard of in the session (a list, kind 2 of ENM_KOROK, its sender's own number in it: a find
 //   relayed for a player gone since is still taken), so its game sets its own and gives that player the seed and the
@@ -62,16 +61,6 @@ typedef struct { uint64_t hash; uint8_t player, kind, pad[6]; } MKorok;   // ENM
 
 uint32_t en_bb_hash(const char *name);   // coop_enemy_copy.c: murmur3_32
 
-static int on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_KOROK"); v = !(e && *e == '0'); }
-    return v;
-}
-static int reward_both(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_KOROK_REWARD"); v = !(e && !strcmp(e, "solver")); }
-    return v;
-}
 
 static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
 static _Atomic uint32_t n_ev_seen, n_ev_never, ev_wait_sum_ms, ev_wait_max_ms;   // (the discovery event's waits here)
@@ -229,7 +218,7 @@ static void carry_phase(uint64_t now_ns) {
             rt_log("coop: korok: carry: %s %016llx cleared here at %.1f %.1f %.1f%s (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h,
                    kc[i].pos[0], kc[i].pos[1], kc[i].pos[2], ti >= 0 ? ", after another game's clear of it" : "", n);
             if (ti >= 0 && !ctold[ti].done) ctold[ti].done = 1, atomic_fetch_add(&n_carry_both, 1);
-            if (ti < 0 && reward_both()) {   // (this game's own clear: told, once; a clear that followed another's is not told back)
+            if (ti < 0) {   // (this game's own clear: told, once; a clear that followed another's is not told back)
                 MKorok m = {.hash = h, .player = (uint8_t)coop_net_id(), .kind = KIND_CARRY};
                 void en_send_all(int type, const void *d, int len);   // coop_enemy.c
                 en_send_all(ENM_KOROK, &m, (int)sizeof m);
@@ -259,7 +248,7 @@ static struct { uint64_t hash; uint8_t from; } inl_q[INL_N];
 static uint32_t list_added[COOP_MAX_PLAYERS + 1];   // (phase 0: hashes each sender's lists added to told[], capped at PER_SENDER)
 int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     if (m->type != ENM_KOROK) return 0;
-    if (on() && reward_both() && m->len > (int)sizeof(MKorok)) {   // (a catch-up list)
+    if (m->len > (int)sizeof(MKorok)) {   // (a catch-up list)
         MKorok h;
         uint32_t n = 0;
         memcpy(&h, m->d, sizeof h), memcpy(&n, h.pad + 2, 4);
@@ -275,7 +264,7 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
         }
         return 1;
     }
-    if (!on() || !reward_both() || m->len != (int)sizeof(MKorok)) return 1;
+    if (m->len != (int)sizeof(MKorok)) return 1;
     {   // (from another player here, and the player it names: a message of this game's own, or naming another, is dropped)
         MKorok k;
         memcpy(&k, m->d, sizeof k);
@@ -292,7 +281,7 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
 // The catch-up list to player id (coop_enemy.c burst, phase 0 as en_korok_phase0): every Korok found here and every one
 // heard of, LIST_MAX to a message, this game's own number in each.
 void coop_korok_burst(int id) {
-    if (!on() || !reward_both() || (!nsent && !ntold)) return;
+    if (!nsent && !ntold) return;
     void en_send(int id, int type, const void *d, int len);   // coop_enemy.c
     static uint8_t buf[sizeof(MKorok) + LIST_MAX * 8];
     uint32_t n = 0, total = 0;
@@ -318,7 +307,6 @@ void coop_korok_burst(int id) {
 
 // Phase 0, every 15 frames (coop_enemy_copy.c en_copy_phase0)
 void en_korok_phase0(Cpu *c) {
-    if (!on() || !reward_both()) return;
     static uint32_t tick;
     for (uint32_t r = atomic_load(&in_r), w = atomic_load(&in_w); r != w; r++) {   // (the heard ones first)
         MKorok k = in_q[r % 32];
