@@ -137,11 +137,17 @@ static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "re
 // keeps the ragdoll's branch.
 // The bones' scale streamed too (coop_enemy_bones_pack, _put), for the Gloom Hands' swarm and hands alone: a hand
 // animates its bones' scale up to 0.67 off 1 (build/gate-a-scale). For every streamed enemy it was worse in its one run.
+// And for an Octorok, which swells and shrinks: in build/pose1130/Octarock a copy whose own game had not yet animated the
+// scale its owner's had drew bone 5 at 0.857 of its owner's distance from bone 0, in the same direction to 0.2 degrees,
+// for 1.5 s (0.41 m), its other recorded bones exact, until its own clip brought the same scale (68661.3 to 68662.9).
 static int scale_for(uint64_t a) {
     // (the name's first 6 bytes alone: a read of 47 from a short name at a page's end would fail, the lead's review)
     uint64_t np = a ? coop_rd_ptr(a + COOP_ACTOR_NAME) : 0;
     char nm[6];
-    return np && coop_rd(np, nm, sizeof nm) && !memcmp(nm, "Miasma", 6);
+    if (!np || !coop_rd(np, nm, sizeof nm)) return 0;
+    if (!memcmp(nm, "Miasma", 6)) return 1;
+    char oc[14];   // (the rest of the prefix read only where the first 6 are an enemy's name, so a short name at a page's end is left as it was)
+    return !memcmp(nm, "Enemy_", 6) && coop_rd(np, oc, sizeof oc) && !memcmp(oc, "Enemy_Octarock", 14);
 }
 // (a pose's scaled bones, read: each bone's scale, 1 where it is not listed; 0 when the list does not fit the pose)
 static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {

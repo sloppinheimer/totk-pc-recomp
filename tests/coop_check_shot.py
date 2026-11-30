@@ -82,6 +82,20 @@ CASES += [
     ('a copy 2.5 units behind in a fast swing, its arm where its owner\'s is at that clock', drawn(0.0), 0),
     ('the same, its arm 2.5 m off that', drawn(-2.5), 1),
 ]
+
+
+def bow(undone, copy_at=1000.0):
+    """a Lynel's put-away of its bow 12 ms before its game heard the other's claim: its own sync drew the bow again 33 ms on, or not"""
+    p = lambda w, t, src: {'w': w, 't': t, 'a': 'p1', 'key': '3', 'src': src}
+    E = [p('p', 1000.0, '')] + ([p('d', 1000.033, 'sync')] if undone else [])
+    return int(check.given_up(E, E[0], [copy_at] if copy_at else []))
+
+
+CASES += [
+    ('a put-away undone as its game became the copy', bow(True), 1),
+    ('the same, not undone: the other game must make it', bow(False), 0),
+    ('the same, undone, but no change of owner about it', bow(True, None), 0),
+]
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')
