@@ -688,9 +688,10 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
     within 167 m, the longest 288 m, a sky race's 185 m): a player who waits at the start of one of the few longest races is
     not there.
   - A carried friend: there is where it is delivered, the pair's Korok. The one who was there gets theirs by their own passenger's
-    contact with their own friend (as before). **Open:** a player who waits at the friend, whose own passenger stands unloaded at
-    its home up to 907 m off, has no passenger to be delivered: they get nothing. What is missing: how to clear a pair without its
-    passenger (ExecuteKorokCarryStartReceiver and its save write are not read).
+    contact with their own friend (as before). One who waits at the friend, their own passenger unloaded at its home up to 907 m off,
+    sees the mirror's copy of the other's. Read 2026-11-30: the contact's message (0x52790001) goes to the passenger that touches the
+    friend, whichever it is, and the progress is written by a third actor (KorokCarryProgressKeeper) that friend and passenger find by
+    their own placements' links (main+0x26932cc), the friend's being there. Whether the event plays then: `carry_test.ps1`.
 - **What gives it: the Korok's own brain, asked by IsChecked** [read, 2026-11-30, after the run korok1]. The brain asks for
   the discovery event while Found OR IsChecked, but only while its logic outputs say Hide, not Appear; Appear it takes from the
   save. So a Korok the save has found asks for nothing, whatever is written. korok1 was played on the camp save, which has every
@@ -723,8 +724,12 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   It is asked by `coop_korok_left`, and counted ("words on a puzzle's things not taken"). When this game finds the Korok itself it
   ends.
 - **A joiner** hears which Koroks this game found before it came, as not theirs, so the same holds for them.
-- **The price:** a player 84 to 200 m from a rock (120 m from any other part) does not see it moved by the other, and sees it
-  where it was; they are given the Korok all the same.
+- **The price:** a player 84 to 200 m from a Korok's rock (120 m from any other part) does not see it moved by the other, and sees it
+  where it was; they are given the Korok all the same. A rock, push rock or shelter that is no Korok's is taken however far off: of the
+  surface's 847 of these kinds 293 are a Korok's, by its AiGroup, and all of them lie within 130 m of it (4 of the others do too) [read:
+  the Banc files]; in play it is read off the placement records of the rock's map unit (coop_korok.c rock_piece).
+- **After a save was loaded** (a wipe) what was found and told is another time's: a find is told again, and nobody gets an event for one
+  of the time before. Another session's finds are forgotten; those who are met name theirs.
 - **Not covered:** a puzzle half done together, then finished after this player left: their half stays as it was until the game
   makes the area anew (solvable, never worse than they left it). A Korok found in an earlier session is not told.
 - **Check:** `tools/coop/korok_check.py` (17 made records; it fails one given from afar, one not given to who was there or

@@ -966,11 +966,16 @@ static struct { uint64_t actor; uint32_t gen; float last[3], y0; uint8_t rest; c
 static uint32_t sky_full;
 // Test hook TOTK_COOP_TEST_STAR_GO=1 (tools/coop/sky_test.ps1 -Kind star, game B only): this game's Link is sent to
 // where a shooting star ended (it rested or went, after its fall), through its own TOTK_COOP_TRAVEL_FILE, once: a player
-// walks to the fragment the same way (docs/coop/sky-drops.md).
-static void star_go(const float p[3]) {
+// walks to the fragment the same way (docs/coop/sky-drops.md). A number over 1: that many seconds after it ended (sky_test.ps1
+// -Wait: does it still stand there, left alone?); till then this is asked again each look (p NULL).
+static void star_go(const float at[3]) {
     static int went;
+    static float p[3];
+    static uint64_t ended;
     const char *go = cfg_get("TOTK_COOP_TEST_STAR_GO"), *tf = cfg_get("TOTK_COOP_TRAVEL_FILE");
-    if (went || !go || *go != '1' || !tf || !*tf) return;
+    if (went || !go || atof(go) < 1 || !tf || !*tf) return;
+    if (at) memcpy(p, at, 12), ended = plat_now_ns() | 1;   // (of two stars, the later's)
+    if (!ended || (atof(go) > 1 && (double)(plat_now_ns() - ended) / 1e9 < atof(go))) return;
     FILE *f = fopen(tf, "w");
     if (!f) return;
     fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0], p[1] + 0.3f, p[2]);   // (where the star lies, on the ground: 3 m beside and above it a Link fell or slid, build/star-sync4 and -sync6)
@@ -982,6 +987,7 @@ static void sky_track(uint32_t fr) {
     static uint32_t at;
     if (fr - at < SKY_EVERY) return;
     at = fr;
+    star_go(NULL);
     for (int k = 0; k < CENSUS_TRACK; k++) {   // (new blocks among the noted actors)
         uint64_t a = cen_track[k].actor;
         if (a <= 1 || (strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16) && strcmp(cen_track[k].name, "FldObj_ShootingStar"))) continue;

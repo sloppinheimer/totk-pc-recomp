@@ -204,7 +204,9 @@ So each game rolled its own star around its own Link.
 **The run's question:** "B's Link alone comes to A's waiting star, A's 900 m off: does one Star Fragment lie there, shown in
 both, and is the tower seen in B's window before?" `sky_test.ps1 -Kind star`, then star_check.py on the two records. A's star
 must be seen flying by A's camera: "this game's star: not seen enough" in A's log voids it. What else to read in it: whether
-the star is still sent after a minute with both Links far (its far unload is not read).
+the star is still sent after a minute with both Links far: `-Wait 180` asks it (star_check.py --wait). Read 2026-11-30: no far
+unload (LoadRadius 100100); the tower node (main+0x2455a08) ends it after 90 s with no ground found (a ray of 50 m that grows 0.5 m a
+frame, else the terrain's own height there, main+0x1f13eb8), after 90 s of something over it with the Link within 350 m, or at day's end.
 
 **What changes** (coop_enemy_fx.c, "The shooting stars"):
 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
@@ -225,9 +227,9 @@ Test hook `TOTK_COOP_TEST_STAR=<s>`: from world second s, the roll's entry hands
 20 tries. `tools/coop/sky_test.ps1 -Kind star` runs it on the camp save at the camp spot, with the host's clock set to
 23:00 (`TOTK_COOP_TEST_TIME=8,82800`).
 
-**Not covered:** the roll's window and rate (not read); a pending star made again from game data after a load (each
-game's own landing place); the copy star's own game-data write in the other game; the sky-island catch-in-air stars;
-three or more players (as the sky blocks).
+**Not covered:** the roll's window and rate (not read); the sky-island catch-in-air stars; three or more players (as the sky
+blocks). A pending star made again after a load is its game's own record still (coop_star.c, the kept landing main+0xc193fc). The copy
+star writes no game data: main+0x21c2cf0 returns unless its game's own star object has bit 1 of +8 [read].
 **The star's first run (build/star-sync1, 2026-11-28 13:08): void.** run_pair's guard found two games of another worktree
 running in the slot ("GUARD: clash ... no pair started", exit 15). Nothing of the stars is shown yet.
 
