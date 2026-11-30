@@ -381,12 +381,13 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // Which of the two ways a blast's loss goes counts: the owner's own blast, for an enemy that is one actor. On its copy a
 // blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in
 // the kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy
-// made of parts is not so yet (PLAN E17): its parts' lists are read by the enemy's own step, no test here knows a part, and
-// of a Talus's ore only the shooter's game counts. Records of the bombs set off here on their owner's word within 5 m of an
-// enemy this game ran: on 2026-11-22 they cost life (349 to 285, 912 to 882, 223 to 162, 42 to 0); on 2026-11-29 and 30 six
-// cost none (a Bokoblin at 25 twice, 3.0 and 3.9 m; a buried Lizalfos at 160 four times, 2.5 and 3.8 m) and no clear case
-// cost any. So whether the owner's copy of a blast still strikes is the open question, for every enemy and not for a Talus
-// alone.
+// made of parts is not so (PLAN E18): its parts' lists are read by the enemy's own step and no test here knows a part, so
+// of a Talus's ore the shooter's loss is sent, and it comes out once: of 40 life in both games the owner lost 40, not 80,
+// with its own copy of the bomb going off 0.1 m from it and posting its hit (2026-11-26, the arm-bomb run). An enemy of one
+// actor: the owner's copy of the bomb hurt its own (2026-11-23, a made bomb 1.5 m over a Bokoblin: 720 to 672 and 25 to 0
+// twice, once each; 2026-11-22, arrows: 349 to 285, 912 to 882, 223 to 162, 42 to 0). Six of 2026-11-29 and 30 cost none,
+// and prove nothing: small bodies 2.5 to 3.9 m off, four of them buried. tools/coop/blast_check.py has the run that asks
+// it.
 // A blast on a placed breakable (the lead, 2026-11-25: one game decides what its blast breaks). Every explosive goes
 // off in every game, so each game's blast broke that game's crates, barrels and trees, and the two worlds parted where
 // the blasts did not land alike (a blast made here for a far one, or a copy a little off its owner's place). The list
@@ -436,7 +437,7 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
         node = first - (uint64_t)off;
     }
 }
-// The record for row E17 (TOTK_COOP_DEBUG=1): the blasts on an enemy, its own list and its parts'. The damage step of an enemy
+// The record for row E18 (TOTK_COOP_DEBUG=1): the blasts on an enemy, its own list and its parts'. The damage step of an enemy
 // made of parts (a Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500],
 // main+0x1cd497c), so nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from
 // an enemy in its owner's game. With a line for an owner's enemy and no loss, the loss is refused after the list; with none
