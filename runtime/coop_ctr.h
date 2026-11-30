@@ -26,7 +26,7 @@ typedef struct {
 } CoopCtrMsg;
 
 // The heartbeat each game sends 30 times a second from the co-op poll, menus and loads included.
-enum { COOP_CTR_HB_PAUSED = 1, COOP_CTR_HB_LOADING = 2, COOP_CTR_HB_ENEMY = 4, COOP_CTR_HB_ROLL = 8, COOP_CTR_HB_SKY = 16, COOP_CTR_HB_STORM = 32 /* 64: the shooting stars, branch claude/net-sim-6c0199 */ };   // ENEMY: it runs the enemy sync of coop_enemy.c; ROLL: it holds and announces its auto placement's members (coop_enemy_fx.c, the one roll); SKY: it holds and announces its sky drops (coop_enemy_fx.c, "The sky drops"); STORM: it holds its storm strikes for a lower-id roller and rolls for higher ones (coop_elem.c, "The storm rolled once"); STAR (64): the same for its shooting stars ("The shooting stars")
+enum { COOP_CTR_HB_PAUSED = 1, COOP_CTR_HB_LOADING = 2, COOP_CTR_HB_ENEMY = 4, COOP_CTR_HB_ROLL = 8, COOP_CTR_HB_SKY = 16, COOP_CTR_HB_STORM = 32, COOP_CTR_HB_STAR = 64 };   // ENEMY: it runs the enemy sync of coop_enemy.c; ROLL: it holds and announces its auto placement's members (coop_enemy_fx.c, the one roll); SKY: it holds and announces its sky drops (coop_enemy_fx.c, "The sky drops"); STORM: it holds its storm strikes for a lower-id roller and rolls for higher ones (coop_elem.c, "The storm rolled once"); STAR (64): the same for its shooting stars ("The shooting stars")
 #define COOP_CTR_HB_MAP_SHIFT 16   // the flags' bits 16 to 31: the map the game's Link is in (coop_notices.c coop_map_here)
 typedef struct {
     uint64_t key;        // 0 (its latest-only slot)

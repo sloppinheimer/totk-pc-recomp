@@ -467,6 +467,134 @@ void coop_sky_create(Cpu *c) {
            k + 1, atomic_load(&n_sky_noted), atomic_load(&n_sky_forced), atomic_load(&n_sky_held_upd), atomic_load(&n_sky_hold), atomic_load(&n_sky_sent_back));
 }
 
+// ---- The shooting stars (docs/coop/sky-drops.md, "Shooting stars") -----------------------------------------------------
+// The world's star object ([world]+0x230) runs main+0x62a574 (its roll: one draw of the game's random, main+0xc8b920,
+// against a time window of the day, main+0x21c28ac with the time from main+0x21c0b20), which on a hit calls the place
+// chooser main+0x21c29c8(star object): a game-state test and the Link's place inside the map's bounds, a random place
+// around the Link, and then the create main+0x21c2754(star object, place), which asks requestCreateActor for the world
+// parameters' ShootingStarActor (FldObj_ShootingStar, the field +0xb8 the parser main+0x745584 fills) at that place, with
+// no handle (its call returns to main+0x21c2850) [read: the lifted f_700062a574, f_70021c29c8, f_70021c2754]. The star's
+// own AI node ExecuteShootingStar (main+0x2454f04) flies it, lands it, keeps its landing place in game data (main+0x21c2cf0;
+// main+0xc193ac makes a pending star again from there after a load) and asks its death; its death drops Item_Ore_J, the
+// Star Fragment (its drop table FldObj_ShootingStar_Normal, 100 %) [read: the romfs]. So each game rolled its own star
+// around its own Link. Now, as the sky blocks:
+// 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
+//    (COOP_CTR_HB_STAR) stands within STAR_SHARE_M (xz) and its game runs: that is the chooser's own way of making no
+//    star this time (it returns with nothing made when the Link is outside the map's bounds). The guard: after
+//    STAR_STARVE_US of held game time with no other game's star come by the mirror, this game rolls its own again.
+// 2. The announce: at the create the star is noted by its name and place (coop_enemy_loot_note_drop), so the object mirror
+//    sends it (within SKY_SEND_M, coop_players.c) and the other game makes and drives its copy.
+// 3. The fragment: the owner's star's death drop is noted as any drop (coop_enemy_loot.c, main+0x1c78060) and sent; a
+//    copy's death drop is refused there, so the other game has the owner's fragment only (en_loot_hook).
+// Off by default (TOTK_COOP_STAR_SYNC=1 on) until the fragment is shown in both games. Test hook TOTK_COOP_TEST_STAR=<s>: from the save's world second s on, the roll's
+// object is given the place chooser at once (the game's own place, tests and create; the roll itself skipped), again
+// every 3 s until a star is made (at most 20 tries).
+#define STAR_SHARE_M 600.0f   // (the chooser's random place reaches some hundreds of metres from the Link: my margin)
+// The guard, in held game time (the save's world clock, frame_step_world_us, which stands in a menu or a load, so those
+// never count; the lead's review): 900 s held with no other game's star come. Counted in held rolls before, the test's
+// forced tries opened it 9 s after the copy came (build/star-sync2).
+#define STAR_STARVE_US 900000000ll
+static int star_on(void) {
+    static int on = -1;
+    // (off by default until the Star Fragment is shown in both games: held, the other game would never get one of its
+    // own, the lead's ruling of 2026-11-28; TOTK_COOP_STAR_SYNC=1 on)
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = e && *e == '1'; }
+    return on && coop_enemy_new();
+}
+int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
+static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
+static _Atomic int64_t star_held_since = -1;   // (world us the hold began or the mirror last made another game's star here; -1 not held)
+void coop_star_copy_came(void) {   // (coop_players.c, at the mirror's copy of one)
+    int64_t w = frame_step_world_us();
+    if (w >= 0) atomic_store(&star_held_since, w);
+}
+static int star_lower(float *d_out) {
+    uint64_t me_a = coop_player_actor();
+    float me[3], them[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], my = coop_net_id();
+    if (my <= 0 || !me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
+    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
+    for (int i = 0; i < n; i++) {
+        float dx = them[i][0] - me[0], dz = them[i][2] - me[2];
+        CoopCtrHb hb;
+        uint64_t age = 0;
+        if (ids[i] > 0 && ids[i] < my && dx * dx + dz * dz < STAR_SHARE_M * STAR_SHARE_M && coop_sess_peer(ids[i]) == COOP_SESS_RUNS &&
+            coop_ctr_hb(ids[i], &hb, &age) && age < 1000000000ull && !(hb.flags & (COOP_CTR_HB_LOADING | COOP_CTR_HB_PAUSED)) &&
+            (hb.flags & COOP_CTR_HB_STAR)) {
+            *d_out = sqrtf(dx * dx + dz * dz);
+            return ids[i];
+        }
+    }
+    return 0;
+}
+static int64_t star_test_ms = -1;
+static uint32_t star_test_tries;
+static int64_t star_test_last = -100000;
+static _Atomic int star_test_done;
+// The roll main+0x62a574 (x0 the star object), at its entry. Always 0: the roll runs. The test hook only.
+int coop_star_roll_hook(Cpu *c) {
+    if (star_test_ms < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_STAR");
+        star_test_ms = v && *v ? (int64_t)(atof(v) * 1000.0) : 0;
+        if (star_test_ms > 0) rt_log("coop: star: test: the place chooser is given the star object from world second %.0f on, until a star is made", star_test_ms / 1000.0);
+    }
+    if (star_test_ms <= 0 || atomic_load(&star_test_done) || star_test_tries >= 20 || c->x[0] < 0x10000) return 0;
+    int64_t wus = frame_step_world_us(), run = wus < 0 ? -1 : wus / 1000;
+    if (run < star_test_ms || run - star_test_last < 3000) return 0;
+    star_test_last = run, star_test_tries++;
+    atomic_fetch_add(&n_star_forced, 1);
+    rt_log("coop: star: test: try %u: the place chooser main+0x21c29c8 given the star object %llx", star_test_tries, (unsigned long long)c->x[0]);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x21c29c8, c->x[0], 0, 0, 0);
+    return 0;
+}
+// The place chooser main+0x21c29c8, at its entry. 1: not run here (held for a lower-id game's star).
+int coop_star_choose_hook(Cpu *c) {
+    if (!star_on()) return 0;
+    float d = 0;
+    int to = star_lower(&d);
+    // (one line a hold, at its start, and one at its end with its count: the lead's review of d0b018f00)
+    static _Atomic uint32_t holding, in_hold;
+    if (!to) {
+        atomic_store(&star_held_since, -1);
+        if (atomic_exchange(&holding, 0)) rt_log("coop: star: this game's hold ended after %u held rolls", atomic_exchange(&in_hold, 0));
+        return 0;
+    }
+    int64_t now = frame_step_world_us(), since = atomic_load(&star_held_since);
+    if (since < 0 && now >= 0) atomic_store(&star_held_since, since = now);
+    if (since >= 0 && now - since > STAR_STARVE_US) {
+        if (atomic_exchange(&holding, 2) != 2)   // (said once, until the hold ends or another game's star comes)
+            rt_log("coop: star: no other game's star came here in %.0f s of held game time for player %d: this game rolls its own until one comes", (now - since) / 1e6, to);
+        return 0;
+    }
+    if (atomic_load(&holding) == 2) atomic_store(&holding, 1);   // (a star came since: holding again)
+    uint32_t h = atomic_fetch_add(&n_star_held, 1);
+    atomic_fetch_add(&in_hold, 1);
+    if (!atomic_exchange(&holding, 1))
+        rt_log("coop: star: this game's star is held: player %d's Link is %.0f m off, within %.0f m, and its game drops stars for both (%u held in all)", to, d, STAR_SHARE_M, h + 1);
+    return 1;
+}
+// The create request's outer entry (coop_spawn.c) from the star's create (x30 main+0x21c2850): the star noted for the mirror.
+void coop_star_create(Cpu *c) {
+    if (c->x[30] != MOD_MAIN_BASE + 0x21c2850) return;
+    char nm[64];
+    float p[3];
+    uint32_t k = atomic_fetch_add(&n_star_made, 1);
+    atomic_store(&star_test_done, 1);
+    if (!roll_name(coop_rd_ptr(c->x[1]), nm, sizeof nm) || !coop_rd(c->x[2], p, 12) || !isfinite(p[0])) {
+        rt_log("coop: star: the world makes a star, and its name or place could not be read (%u so far)", k + 1);
+        return;
+    }
+    int sent = star_on();
+    if (sent) {
+        void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
+        coop_enemy_loot_note_drop(nm, 0, p);
+        atomic_fetch_add(&n_star_noted, 1);
+    }
+    rt_log("coop: star: this game makes %s at %.1f %.1f %.1f: %s (%u stars, %u noted, %u forced tries, %u rolls held)", nm, p[0], p[1], p[2],
+           sent ? "noted, sent to the others by the object mirror" : "not sent (TOTK_COOP_STAR_SYNC=0)", k + 1, atomic_load(&n_star_noted),
+           atomic_load(&n_star_forced), atomic_load(&n_star_held));
+}
+
 // From en_copy_hook, at the function's entry. Always 0: the function runs.
 int en_fx_hook(Cpu *c, uint64_t off) {
     if (!fx_on()) return 0;
@@ -717,7 +845,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
     { int en_zstuck_msg(const CoopCtrMsg *m); if (en_zstuck_msg(m)) return 1; }   // coop_enemy_zstuck.c: a Gibdo's stuck item, for its copy
     { int en_testshot_msg(const CoopCtrMsg *m); if (en_testshot_msg(m)) return 1; }   // coop_enemy_act.c: a tour step's pictures in both games (test only)
-    if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
+    if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
         const MFxAt *fa = m->len == (int)sizeof(MFxAt) ? (const MFxAt *)m->d : NULL;   // (the placing node's)

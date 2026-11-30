@@ -470,6 +470,19 @@ void coop_enemy_loot_adopt(uint64_t a) { made_put(a); }
 int coop_enemy_loot_made(uint64_t a, uint32_t id) {
     int drop = 1;
     made_put(a);
+    {   // (a shooting star this game made: the census's created hook never saw it, its create having no handle and so,
+        // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
+        char sn[24];
+        int coop_census_on(void);   // coop_check.c
+        void coop_census_created_far(uint64_t actor);
+        // (and its Star Fragment, Item_Ore_J, which the census of the owner's game also missed: build/star-sync6, where B
+        // noted the mirror's copy at the landing and A, which made it, nothing. Given with the far reach: only these, told
+        // apart here as this game's made objects, are noted within CENSUS_STAR_M)
+        if (coop_census_on()) {
+            coop_actor_name(a, sn, sizeof sn);
+            if (!strcmp(sn, "FldObj_ShootingStar") || !strcmp(sn, "Item_Ore_J")) coop_census_created_far(a);
+        }
+    }
     plock();
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
         if (!letgo_is(i, a) || !let_go[i].taken) continue;
@@ -672,9 +685,25 @@ int en_loot_hook(Cpu *c, uint64_t off) {
     case 0x1c78060: {   // a drop's items are made (only ever for an enemy that is no copy)
         static __thread int deep;
         if (deep) return 0;
+        {   // A shooting star the object mirror made here as another game's copy dies at its landing as its owner's does,
+            // and its death drops a Star Fragment (its drop table, 100 %): not made here, so this game has the owner's
+            // fragment only, sent as its drop (coop_enemy_fx.c "The shooting stars"). TOTK_COOP_STAR_SYNC=0: made.
+            int coop_star_on(void), coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
+            uint64_t d = c->x[1];
+            char dn[40];
+            int own = 0;
+            uint32_t oid = 0;
+            if (d > 0x10000 && coop_star_on() && !strcmp(coop_actor_name(d, dn, sizeof dn), "FldObj_ShootingStar") &&
+                coop_obj_ident(d, &own, &oid) && own != coop_net_id()) {
+                static _Atomic uint32_t n_star_copy_drop;
+                uint32_t k = atomic_fetch_add(&n_star_copy_drop, 1);
+                if (k < 20) rt_log("coop: star: the copy %llx of player %d's star dies here: its drop is not made (%u so far)", (unsigned long long)d, own, k + 1);
+                return 1;   // (x0 left: the drop returns nothing, its one return path writes no x0, and of its two callers
+                            // main+0x1c77d0c sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code])
+            }
+        }
         const char *others = drop_others(c->x[1], c->x[3]);
-        if (others) {   // ("A drop once". x0 left: the drop returns nothing, its one return path writes no x0, and of its two callers
-                        // main+0x1c77d0c sets x0 to 1 after it and main+0x1c77af8 returns at once [read: the lifted code])
+        if (others) {   // ("A drop once"; returned as the star's above)
             static _Atomic uint32_t n_others;
             uint32_t k = atomic_fetch_add(&n_others, 1) + 1;
             char on[48];

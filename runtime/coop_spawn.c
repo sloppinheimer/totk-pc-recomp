@@ -841,6 +841,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         if (!depth) { void coop_enemy_loot_create(Cpu *c); coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
         if (!depth) { void coop_enemy_roll_create(Cpu *c); coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
         if (!depth) { void coop_sky_create(Cpu *c); coop_sky_create(c); }   // coop_enemy_fx.c: a block this game's sky drops make
+        if (!depth) { void coop_star_create(Cpu *c); coop_star_create(c); }   // coop_enemy_fx.c: a shooting star this game's world makes
         int coop_ent_hook(Cpu *c, uint64_t addr);
         depth++;
         int ran = coop_ent_hook(c, addr);
