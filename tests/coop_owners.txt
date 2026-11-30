@@ -17,7 +17,7 @@ W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
 W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
-W18 | tester | play: any Korok
+W18 | lead | run: carry_test.ps1 -Records build/carry1, with gaps-world's next tip (one build with W16's); a FAIL goes back to gaps-world
 W19 | gaps-world | do: read build/star1130 and root-both
 F1 | tester | play: any: a flame emitter on a sword
 F2 | tester | play: any: a material with a field on a weapon
