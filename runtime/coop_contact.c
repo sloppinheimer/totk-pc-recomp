@@ -41,6 +41,19 @@ static int ct_is_link(uint64_t a) {
     return 0;
 }
 uint32_t coop_sess_frame_no(void);   // coop_sess.c
+// A contact's two links as the game takes them (main+0x1cd263c): the striking object's at +0x60, the attacker's at +0x78
+// when +0x94 bit 0 is set; with the bit clear the attacker is the striking object, and +0x78 is what an earlier contact
+// left there. A link names its actor only while the reference still has the link's id. (Used for a stand-in's fused
+// material; the other tests of this file read [+0x80]+0x40 and [+0x68]+0x40 without either check.)
+static uint64_t contact_link(uint64_t l) {
+    uint64_t ref = coop_rd_ptr(l + 8);
+    uint32_t id = ~0u, rid = 0;
+    return ref && coop_rd(l + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
+}
+static uint64_t contact_attacker(uint64_t e, uint64_t w) {
+    uint8_t b = 0;
+    return coop_rd(e + 0x94, &b, 1) && (b & 1) ? contact_link(e + 0x78) : w;
+}
 
 // The record of a blow on this game's Link that an enemy struck, by its own body or by what it holds, once per enemy and
 // attack id: the enemy and whether this game runs it; the contact's attacker ([entry+0x80]+0x40) and striking object
@@ -119,7 +132,7 @@ static void contacts_filter(uint64_t dc) {
         int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         int keep = 0;
         for (int k = 0; k < cnt; k++) {
-            uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
+            uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
             int lk = by ? ct_is_link(by) : 0;
             int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_held_att(w))) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))));
             if (drop) {
@@ -421,10 +434,44 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
         node = first - (uint64_t)off;
     }
 }
+// The record for row E17 (TOTK_COOP_DEBUG=1): the blasts on an enemy's parts. The damage step of an enemy made of parts (a
+// Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500], main+0x1cd497c), so
+// nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from a Talus in its
+// owner's game, while a copy loses life to the shooter's. Each node here: its source, whether it goes off on another
+// game's word, its first byte (bit 2: skipped) and whether it has the struck element (+0x50). A line per part and source a second.
+static void parts_blast_log(uint64_t dc) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_DEBUG"); on = v && *v == '1'; }
+    int coop_enemy_role(uint64_t actor), coop_players_blast_others(uint64_t src);
+    uint64_t a = on ? coop_rd_ptr(dc + 0x198) : 0, t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, arr;
+    int role = l ? coop_enemy_role(a) : 0;
+    int32_t n = 0;
+    if (!role || !coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
+    for (int i = 0; i < n; i++) {
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
+        int32_t cnt = 0, off = 0;
+        if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
+        uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
+        for (int k = 0; k < 8 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
+            static struct { _Atomic uint64_t key; _Atomic uint64_t ns; } said[16];
+            uint64_t node = first - (uint64_t)off, src = blast_source(node), key = part * 31 ^ src, now = plat_now_ns();
+            int s = (int)((key * 0x9e3779b97f4a7c15ull) >> 60);
+            if (atomic_load(&said[s].key) == key && now - atomic_load(&said[s].ns) < 1000000000ull) continue;
+            atomic_store(&said[s].key, key), atomic_store(&said[s].ns, now);
+            uint8_t b = 0;
+            char an[48], pn[48], sn[48];
+            coop_rd(node, &b, 1);
+            rt_log("coop: contact: e17: %s %s, part %s: a blast of %s (%s), first byte %02x, struck element %s", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+                   coop_actor_name(part, pn, sizeof pn), src ? coop_actor_name(src, sn, sizeof sn) : "no source read", src && coop_players_blast_others(src) ? "on another game's word" : "this game's own",
+                   b, coop_rd_ptr(node + 0x50) ? "given" : "none");
+        }
+    }
+}
 static void blasts_filter(uint64_t dc) {
     static int send = -1;
     if (send < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLAST_SEND"); send = v && *v == '1'; }
     if (!coop_net_on() || !coop_enemy_new()) return;
+    parts_blast_log(dc);
     uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
     int32_t n = 0, off = 0;
     if (!o || !coop_rd(o + 0x120, &n, 4) || n <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400 || !(first = coop_rd_ptr(o + 0x118))) return;
@@ -469,8 +516,8 @@ static void contacts_rec(uint64_t dc) {
     int32_t cnt = 0, cap = 0;
     if (!coop_net_on() || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0 || !(base = coop_rd_ptr(l + 0x10)) || ct_is_link(a) == 2) return;
     for (int k = 0; k < cnt && k < cap && k < 64; k++) {
-        uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80);
-        coop_fuse_struck_rec(a, r2 ? coop_rd_ptr(r2 + 0x40) : 0, r1 ? coop_rd_ptr(r1 + 0x40) : 0);
+        uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60);
+        coop_fuse_struck_rec(a, contact_attacker(e, w), w);
     }
 }
 void coop_hit_update(Cpu *c) {
