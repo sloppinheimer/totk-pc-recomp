@@ -11,14 +11,25 @@
 //   save's IsAppearKorok or its own Appear global; ExecuteLogicSetContraryBool Appear / Hide).
 //
 // So:
-// - This game's Korok found: its blackboard IsChecked or its logic plug Appear turns true (Appear read as the game's own
-//   lookup main+0x5806a8 reads a logic component's bools; which of the two the game moves on a find is not read, so either
-//   counts and the log says which). Its placement hash goes to the others (ENM_KOROK, reliable), once.
+// - The brain (AI/HiddenKorok.brain.root.ainb) [read, 2026-11-30]: each time it runs it sets the logic outputs Appear and Hide
+//   from the save's IsAppearKorok (or its own Appear), ExecuteLogicSetContraryBool main+0x2367670. Appear true: it stands there
+//   found, and asks for no event whatever Found and IsChecked say. Appear false: it asks for the event while Found OR IsChecked
+//   (SimpleRequestEventWithArg: only with the event member's request state, [comps+0x88]+0x24, at 0). It runs in the PreCalc
+//   job, which the actor's LODParam lets run every 64 frames, and only in an actor that is calculated (within 70 m of the Link).
+//   An output's id in the definitions' tree is its name's hash ^ 7, its node of type 7, its value's pointer tagged: read by the
+//   input's id (main+0x5806a8) neither is there, and until 2026-11-30 every Korok read "no such plug". So the run korok1 wrote
+//   IsChecked on a Korok its save had found already (the camp save holds Obj_ProofKorok, the gift for all of them), and no event
+//   came in either game.
+// - This game's Korok found: its Appear turns true, its Found while it reads hidden (the puzzle solved here), or its IsChecked
+//   (looked at). Its placement hash goes to the others (ENM_KOROK, reliable), once.
 // - Another game's Korok found, with this player there (within THERE_M of it, in its map, as it was heard: coop_korok_msg):
 //   this game writes IsChecked on its own Korok of that placement through the game's bool setter (main+0xb37cc0, as
 //   coop_chest.c sets IsOpened), so its own brain asks for its own discovery event: this player sees the Korok come out and
-//   gets the seed, saved in this player's own save by this game. One not loaded here waits, and is set when it loads; one
-//   already appeared here is left. A Korok set so is not told back (its Appear then turns true here too).
+//   gets the seed, saved in this player's own save by this game. Set only while its brain says it is hidden (Hide true, Appear
+//   false) and the actor is calculated (state 4), and again each look until the event is asked for. So one not loaded here, or
+//   over about 70 m off, asleep, waits: its event comes when this player is near enough for the Korok to run, as a solver is. No
+//   event asked for within ASK_S of that: it is asked for once by name, as the brain's node does (main+0x2b231cc, the event
+//   member's request, its own actor the starter). One already appeared here is left. A Korok set so is not told back.
 // - Not there: nothing, now or later. A player who joins, comes back or loads again gets no Korok either (the burst,
 //   coop_enemy.c burst, names those found before only as not theirs).
 // - A Korok found without this player stays to be found here, with its puzzle not done here by the others: what another
@@ -29,12 +40,8 @@
 //   checks within 180 m, so beyond 200 m this game can find none by what its stand-ins, objects or copies do; and the
 //   farthest a solver stands is a balloon's 76 m from its Korok and the 120 m it is told from. The parts of a puzzle lie
 //   within 116 m of its Korok (PART_M), but a flower chase's (161 m), which keeps nothing, and a race's start.
-// - A Korok heard of is set only once it has read not-found for SETTLE_NS since it loaded, as a find here is told: one
-//   found long ago in this player's own save streams in reading not-found for a few frames, and set then it played the
-//   discovery event and gave the seed again. Counted ("waited to settle").
 //
-// [estimate] A logic plug's id is taken as murmur3_32 of its name, as the blackboard keys are (coop_ctn.c): the first
-// Korok seen logs the ids and what each reads, so a session's log confirms it ("coop: korok: plugs").
+// A logic plug's id is murmur3_32 of its name [seen: the inputs Found, Run and EmmitEffect are found by it].
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -54,6 +61,10 @@
 #define BB_BOOLS 0x198
 #define BB_SET_BOOL 0xb37cc0   // the game's blackboard bool setter (bb, index, &value): coop_chest.c
 #define KN 128                 // Koroks noted here at once
+#define EVMEMBER 0x88            // a component of the actor's: its event member (+0x24 the request's state: 0 none, 1 asked for)
+#define REQ_BY_NAME 0x2b231cc    // (event member, &its name's char *): the event asked for, its actor the starter
+#define ASK_S 20
+#define KOROK_EVENT "DmF_SY_HideCharaDiscovery"
 #define TOLD_N 2048            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all)
 #define THERE_M 200.0f           // a player this near a Korok as it is found was there (the head of this file)
 #define PART_M 130.0f            // a puzzle's things, from its Korok
@@ -63,7 +74,6 @@
 #define SPOT_M 12.0f             // and any placed thing or food this near it (a roof over the statue, an offering on the plate)
 #define LEFT_N 512               // Koroks found without this player, kept for the session (a ring)
 #define SETTLE_NS 2000000000ull  // a Korok counts as found here only after reading not-found this long since it loaded
-#define PLUG_GONE_NS 5000000000ull   // Appear unreadable in every scan this long since it loaded: taken as a plug the Korok has not
 
 // ENM_KOROK: the Korok's placement hash, its finder, the map and the place it was found at. kind 0 a hidden Korok found now,
 // 1 a carry pair's passenger delivered now, 2 one of either found before its receiver came (KIND_BEFORE: never the receiver's)
@@ -76,10 +86,10 @@ _Static_assert(sizeof(MKorok) == 24, "the wire's");
 uint32_t en_bb_hash(const char *name);   // coop_enemy_copy.c: murmur3_32
 
 
-static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
+static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_by_found, n_unread, n_early, n_full, n_refused;
 static _Atomic uint32_t n_ev_seen, n_ev_never, ev_wait_sum_ms, ev_wait_max_ms;   // (the discovery event's waits here)
-static _Atomic uint32_t n_not_there, n_before_sent, n_before_heard, n_left_back, n_left_moves, n_settle_wait;
-static _Atomic uint32_t n_appear_gone, n_no_checked;   // (scans a heard Korok's Appear was taken as none by PLUG_GONE_NS; scans one had no IsChecked)
+static _Atomic uint32_t n_by_name, n_not_there, n_before_sent, n_before_heard, n_left_back, n_left_moves, n_settle_wait;
+static _Atomic uint32_t n_no_checked;   // (looks a heard Korok had no IsChecked)
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -119,6 +129,21 @@ static int plug_bool(uint64_t actor, uint32_t id) {
     return -1;
 }
 
+// An output of the actor's logic (Appear, Hide): 1, 0, -1 not readable, PLUG_NONE. (The definitions' tree by id ^ 7, as
+// main+0x2367670 writes it: a node of type 7 at +0x38, its value at [+0x28] without the two tag bits.)
+static int plug_out(uint64_t actor, uint32_t id) {
+    uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0, L = t ? coop_rd_ptr(t + 0xd0) : 0, nd = 0;
+    uint8_t mode = 1, b = 0;
+    if (!L || !coop_rd_ptr(L + 0x20) || !coop_rd(L + 0x30, &mode, 1) || mode) return -1;
+    uint64_t d = coop_rd_ptr(L + 0x28), d8 = d ? coop_rd_ptr(d + 8) : 0, root = d8 ? coop_rd_ptr(d8 + 0x20) : 0;
+    int f = root ? tree_find(root, id ^ 7, &nd) : -1;
+    if (f == 0) return PLUG_NONE;
+    if (f != 1 || !coop_rd(nd + 0x38, &b, 1)) return -1;
+    if (b != 7) return PLUG_NONE;
+    uint64_t vp = coop_rd_ptr(nd + 0x28) & ~3ull;
+    return vp && coop_rd(vp, &b, 1) ? b != 0 : -1;
+}
+
 // ---- the actor's blackboard bool IsChecked ----
 // (the bool's index; -1 not readable, PLUG_NONE the table read and no such key in it: the blackboard has no such bool)
 static int checked_index(uint64_t bb, uint32_t h) {
@@ -149,7 +174,7 @@ static int is_checked(uint64_t a) {   // 1 set, 0 not, -1 not readable, PLUG_NON
 }
 
 // ---- the Koroks here: every hidden Korok actor, by its placement hash ----
-static struct { uint64_t actor, hash; uint32_t gen; int8_t appear, checked; } kr[KN];
+static struct { uint64_t actor, hash; uint32_t gen; int8_t appear, checked, hide, found, st, req; } kr[KN];
 static int nkr;
 static uint64_t told[TOLD_N];   // placements found in another game (set here, or waiting to be)
 static uint8_t told_done[TOLD_N];
@@ -167,7 +192,7 @@ static struct { uint64_t hash; float p[3]; uint16_t map; uint8_t carry, set; uin
 static int nfh;
 static struct { uint64_t hash; float p[3]; uint16_t map; uint8_t carry, from; } left[LEFT_N];             // found by another, this player not there
 static int left_next;
-static struct { float p[3]; uint64_t hash; uint8_t found; int8_t a, c; } kr_at[KN];                          // the hidden Koroks loaded here (the last scan's)
+static struct { float p[3]; uint64_t hash; uint8_t found; int8_t a, c, h, f, st, req; } kr_at[KN];                          // the hidden Koroks loaded here (the last scan's)
 static int nkr_at;
 static float far3(const float *a, const float *b) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 static void found_here(uint64_t h, const float p[3], uint16_t map, int carry, int set) {   // (and it is this player's now: no longer left)
@@ -220,14 +245,20 @@ int coop_korok_left(const char *nm, const float p[3], int made) {
     plat_mutex_unlock(&lk);
     return no;
 }
+static int korok_event_plays(void) {
+    int coop_story_event_name(char *name, int n);   // coop_story.c
+    char ev[64];
+    coop_story_event_name(ev, sizeof ev);
+    return !strncmp(ev, KOROK_EVENT, sizeof KOROK_EVENT - 1);
+}
 // The audit's record (coop_players.c audit_write; korok_check.py): the hidden Koroks loaded here, those found here this
 // session (set: by another's word), and those found without this player.
 void coop_korok_audit(FILE *f) {
     plat_mutex_lock(&lk);
-    fprintf(f, ",\"koroks\":{\"map\":%d,\"load\":%d,\"ev\":%u,\"found\":[", me_at.map, coop_sess_loading() != 0, atomic_load(&n_ev_seen));
+    fprintf(f, ",\"koroks\":{\"map\":%d,\"load\":%d,\"ev\":%u,\"play\":%d,\"found\":[", me_at.map, coop_sess_loading() != 0, atomic_load(&n_ev_seen), korok_event_plays());
     for (int i = 0; i < nfh; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"set\":%d,\"carry\":%d,\"p\":[%.1f,%.1f,%.1f]}", i ? "," : "", (unsigned long long)fh[i].hash, fh[i].set, fh[i].carry, fh[i].p[0], fh[i].p[1], fh[i].p[2]);
     fputs("],\"here\":[", f);
-    for (int i = 0; i < nkr_at; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"a\":%d,\"c\":%d}", i ? "," : "", (unsigned long long)kr_at[i].hash, kr_at[i].a, kr_at[i].c);
+    for (int i = 0; i < nkr_at; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"a\":%d,\"c\":%d,\"hide\":%d,\"f\":%d,\"st\":%d,\"req\":%d}", i ? "," : "", (unsigned long long)kr_at[i].hash, kr_at[i].a, kr_at[i].c, kr_at[i].h, kr_at[i].f, kr_at[i].st, kr_at[i].req);
     fputs("],\"left\":[", f);
     for (int i = 0, n = 0; i < LEFT_N; i++) if (left[i].hash) fprintf(f, "%s{\"h\":\"%016llx\",\"of\":%d}", n++ ? "," : "", (unsigned long long)left[i].hash, left[i].from);
     fputs("]}", f);
@@ -381,65 +412,59 @@ void coop_korok_burst(int id) {
     rt_log("coop: korok: %d found here before player %d came: named to them, not theirs", n, id);
 }
 
-// Test (TOTK_COOP_TEST_KOROK=<s>[,<s>...]; tools/coop/korok_test.ps1): at each of those world seconds the nearest hidden
-// Korok not found within 60 m of this Link has the rock that hides it (Obj_LiftRock*_Korok, within 2 m of it) put 4 m aside,
-// as if lifted; 6 s on, not found by that, its IsChecked is set, so its own event plays all the same. Logged.
-typedef struct { const float *at; uint64_t rock; } TestRock;
-static void test_rock_fn(uint64_t a, const char *nm, uint32_t key, int st, void *arg) {
-    (void)key, (void)st;
-    TestRock *t = arg;
-    float p[3];
-    if (!t->rock && !strncmp(nm, "Obj_LiftRock", 12) && strstr(nm, "Korok") && coop_rd(a + COOP_ACTOR_POS, p, 12) && far3(p, t->at) <= 2.0f) t->rock = a;
+// One look at a Korok whose event this game wants: 1 once it is asked for (or plays), or the Korok has appeared. IsChecked is
+// set at each look while the brain says hidden and nothing is asked for; ASK_S after the first set, the event is asked for by
+// name, once. (Found true: its own puzzle is solved here, so the brain asks by itself and nothing is written.)
+typedef struct { uint64_t hash, set_ns; uint8_t asked; } Want;
+static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
+    uint64_t a = kr[i].actor, t = coop_rd_ptr(a + 0x228), E = t ? coop_rd_ptr(t + EVMEMBER) : 0;
+    if (kr[i].req == 1 && !w->set_ns) w->set_ns = now_ns | 1;   // (its own brain has asked already)
+    if (kr[i].appear == 1 || kr[i].req == 1) return 1;
+    if (kr[i].st != 4 || kr[i].hide != 1 || kr[i].appear != 0 || korok_event_plays()) return 0;
+    if (kr[i].found != 1) {
+        uint64_t bb = actor_bb(a);
+        int ix = checked_index(bb, en_bb_hash("IsChecked"));
+        static uint8_t one = 1;
+        if (ix < 0) return 0;
+        coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+    }
+    if (!w->set_ns) w->set_ns = now_ns | 1;
+    if (!w->asked && E && now_ns - w->set_ns > ASK_S * 1000000000ull) {
+        static const char name[] = KOROK_EVENT;
+        static const char *str = name;   // (a sead::SafeString: its pointer)
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + REQ_BY_NAME, E, (uint64_t)(uintptr_t)&str, 0, 0);
+        w->asked = 1;
+        uint32_t n = atomic_fetch_add(&n_by_name, 1) + 1;
+        rt_log("coop: korok: %016llx's event not asked for by its brain in %d s: asked for by name, answer %llu (%u such)", (unsigned long long)w->hash, ASK_S, (unsigned long long)(r & 1), n);
+    }
+    return 0;
 }
-static void korok_test(Cpu *c) {
+// Test (TOTK_COOP_TEST_KOROK=<s>[,<s>...]; tools/coop/korok_test.ps1): at each of those world seconds the nearest hidden
+// Korok within 60 m of this Link that its brain says is hidden is made to come out by its own event (want_look), as if this
+// player had looked at it: for a run whose script did not solve it. Logged.
+static void korok_test(Cpu *c, uint64_t now_ns) {
     static const char *v;
     static int read, next;
-    static uint64_t pend_h;
-    static int64_t pend_us;
+    static Want w;
     if (!read) read = 1, v = cfg_get("TOTK_COOP_TEST_KOROK");
     if (!v || !*v) return;
-    int64_t now = frame_step_world_us();
     float at[3];
     plat_mutex_lock(&lk);
     memcpy(at, me_at.p, 12);
     plat_mutex_unlock(&lk);
     const char *q = v;
     for (int i = 0; i < next && q; i++) q = strchr(q, ','), q = q ? q + 1 : NULL;
-    if (q && now >= (int64_t)(atof(q) * 1e6)) {
+    if (q && frame_step_world_us() >= (int64_t)(atof(q) * 1e6)) {
         next++;
         int b = -1;
         float bd = 60.0f, p[3];
         for (int i = 0; i < nkr; i++)
-            if (kr[i].appear != 1 && kr[i].checked != 1 && coop_rd(kr[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < bd) bd = far3(p, at), b = i;
-        if (b < 0) rt_log("coop: test: korok: none not found within 60 m of this Link at %.1f %.1f %.1f (%d loaded)", at[0], at[1], at[2], nkr);
-        else {
-            coop_rd(kr[b].actor + COOP_ACTOR_POS, p, 12);
-            TestRock t = {p, 0};
-            void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
-            coop_actors_recent_st(1, test_rock_fn, &t);
-            float r[9], rp[3];
-            if (t.rock && coop_rd(t.rock + COOP_ACTOR_ROT, r, 36) && coop_rd(t.rock + COOP_ACTOR_POS, rp, 12)) {
-                static _Alignas(16) float m[12];
-                for (int k = 0; k < 3; k++) memcpy(m + k * 4, r + k * 3, 12), m[k * 4 + 3] = rp[k] + (k == 0 ? 4.0f : k == 1 ? 0.5f : 0);
-                coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, t.rock, (uint64_t)(uintptr_t)m, 0, 0);
-            }
-            pend_h = kr[b].hash, pend_us = now;
-            rt_log("coop: test: korok: %016llx at %.1f %.1f %.1f, %.1f m off: %s", (unsigned long long)pend_h, p[0], p[1], p[2], bd, t.rock ? "its rock put 4 m aside" : "no rock of its own here");
-        }
+            if (kr[i].hide == 1 && kr[i].req != 1 && coop_rd(kr[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < bd) bd = far3(p, at), b = i;
+        memset(&w, 0, sizeof w);
+        if (b < 0) rt_log("coop: test: korok: none hidden within 60 m of this Link at %.1f %.1f %.1f (%d loaded): solved by the script, or found in this save", at[0], at[1], at[2], nkr);
+        else w.hash = kr[b].hash, rt_log("coop: test: korok: %016llx, %.1f m off, is still hidden: its event asked for here", (unsigned long long)w.hash, bd);
     }
-    if (pend_h && now - pend_us > 6000000) {
-        for (int i = 0; i < nkr; i++) {
-            if (kr[i].hash != pend_h) continue;
-            if (kr[i].appear != 1 && kr[i].checked != 1) {
-                uint64_t bb = actor_bb(kr[i].actor);
-                int ix = checked_index(bb, en_bb_hash("IsChecked"));
-                static uint8_t one = 1;
-                if (ix >= 0) coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
-                rt_log("coop: test: korok: %016llx not found by its rock: its IsChecked set", (unsigned long long)pend_h);
-            } else rt_log("coop: test: korok: %016llx found by its rock", (unsigned long long)pend_h);
-        }
-        pend_h = 0;
-    }
+    for (int i = 0; i < nkr && w.hash; i++) if (kr[i].hash == w.hash && want_look(c, &w, i, now_ns)) w.hash = 0;
 }
 
 // Phase 0, every 15 frames (coop_enemy_copy.c en_copy_phase0)
@@ -486,14 +511,12 @@ void en_korok_phase0(Cpu *c) {
             else atomic_fetch_add(&n_full, 1);
         }
     }
-    korok_test(c);
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];
-    static uint64_t prev_z[KN];   // (since when it has read not-found, Appear and IsChecked both not true, in every scan; 0: not)
-    static uint64_t prev_z0[KN];  // (since when both have read 0, readable and not found, in every scan: a heard Korok's settle)
-    static uint64_t prev_m1[KN];  // (since when Appear has read -1 in every scan since it loaded; ~0: it has read something else)
-    uint64_t now_ns = plat_now_ns(), zs[KN], zs0[KN], m1[KN];
+    static int8_t prev_f[KN];
+    static uint64_t prev_z[KN];   // (since when its brain has said hidden, in every look; 0: not)
+    uint64_t now_ns = plat_now_ns(), zs[KN];
     static int nprev;
     scan();
     carry_phase(now_ns);
@@ -504,48 +527,43 @@ void en_korok_phase0(Cpu *c) {
     char nm[48];
     for (int i = 0; i < nkr; i++) {
         uint64_t a = kr[i].actor, h = kr[i].hash;
-        int ap = plug_bool(a, id_appear), ck = is_checked(a);
-        kr[i].appear = (int8_t)ap, kr[i].checked = (int8_t)ck;
-        if (!said_plugs) {
+        int ap = plug_out(a, id_appear), hd = plug_out(a, en_bb_hash("Hide")), fo = plug_bool(a, id_found), ck = is_checked(a);
+        int32_t st = -1, rq = -1;
+        uint64_t tc = coop_rd_ptr(a + 0x228), E = tc ? coop_rd_ptr(tc + EVMEMBER) : 0;
+        coop_rd(a + COOP_ACTOR_STATE, &st, 4);
+        if (E) coop_rd(E + 0x24, &rq, 4);
+        kr[i].appear = (int8_t)ap, kr[i].checked = (int8_t)ck, kr[i].hide = (int8_t)hd, kr[i].found = (int8_t)fo, kr[i].st = (int8_t)st, kr[i].req = (int8_t)rq;
+        if (hd < 0 || ap < 0) atomic_fetch_add(&n_unread, 1);
+        if (!said_plugs && ap >= 0) {
             said_plugs = 1;
-            rt_log("coop: korok: plugs (murmur3 ids): Found %08x reads %d, Appear %08x reads %d, Run reads %d, EmmitEffect reads %d, on %s %016llx (-1: not readable, -3: no such plug)",
-                   id_found, plug_bool(a, id_found), id_appear, ap, plug_bool(a, en_bb_hash("Run")), plug_bool(a, en_bb_hash("EmmitEffect")),
-                   coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
+            rt_log("coop: korok: plugs: Found reads %d, Run %d, EmmitEffect %d; the outputs Appear %d, Hide %d; IsChecked %d; state %d, its event's request %d, on %s %016llx (-1: not readable, -3: no such plug)",
+                   fo, plug_bool(a, en_bb_hash("Run")), plug_bool(a, en_bb_hash("EmmitEffect")), ap, hd, ck, st, rq, coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
         }
-        int was = -2, wasc = -2;
-        uint64_t wasz = 0, wasz0 = 0, wasm1 = 0;
-        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k], wasz = prev_z[k], wasz0 = prev_z0[k], wasm1 = prev_m1[k];
-        if (ap == 1 || ck == 1) {   // (found in this save, whenever: not one of those left to this player)
+        int was = -2, wasc = -2, wasf = -2;
+        uint64_t wasz = 0;
+        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k], wasf = prev_f[k], wasz = prev_z[k];
+        if (ap == 1) {   // (found in this save, whenever: not one of those left to this player)
             plat_mutex_lock(&lk);
             for (int k = 0; k < LEFT_N; k++) if (left[k].hash == h) left[k].hash = 0, atomic_fetch_add(&n_left_back, 1);
             plat_mutex_unlock(&lk);
         }
-        zs[i] = ap != 1 && ck != 1 ? (wasz ? wasz : now_ns) : 0;
-        // (the settle runs on the plugs the Korok has: one it has not (PLUG_NONE: its logic's definitions read without it;
-        // or Appear unreadable, -1, in every scan since it loaded, for PLUG_GONE_NS: not told apart from not loaded yet,
-        // so taken as none) is left out; one it has must read 0, and an unreadable read, -1, starts the settle again: a
-        // save still streaming in. The lead's review of 3157fc6e4: a kind with no Appear plug was never set here)
-        m1[i] = ap != -1 ? ~0ull : wasm1 == ~0ull ? ~0ull : wasm1 ? wasm1 : now_ns;
-        int ap_none = ap == PLUG_NONE || (m1[i] != ~0ull && now_ns - m1[i] >= PLUG_GONE_NS);
-        if (ap_none && ap != PLUG_NONE) atomic_fetch_add(&n_appear_gone, 1);   // (taken as none by the wait: counted every scan)
-        zs0[i] = (ap == 0 || ap_none) && ck == 0 ? (wasz0 ? wasz0 : now_ns) : 0;
+        zs[i] = hd == 1 && ap == 0 && ck != 1 && fo != 1 ? (wasz ? wasz : now_ns) : 0;   // (since when its brain has said hidden, in every look, its puzzle not solved)
         int ti = -1;
         for (int k = 0; k < ntold; k++) if (told[k] == h) ti = k;
-        // (found here: its blackboard IsChecked or its logic plug Appear turned true since the last look, both read twice a
-        // second; which of the two is the game's own sign of a find is not read, so either counts, and each is counted. A
+        // (found here: its Appear, its Found or its IsChecked turned true since the last look, while its brain said hidden. A
         // Korok this file set from another game's word is in told[], so its own turn is never sent back)
-        int by_ck = ck == 1 && wasc == 0, by_ap = ap == 1 && was == 0;
-        // (and only one that read not-found for SETTLE_NS since it loaded: a Korok found long ago can stream in with Appear
-        // 0 and take it from the save's IsAppearKorok a few frames later, which is no find; the lead's review of f019f0d2a)
-        if ((by_ck || by_ap) && ti < 0 && (!wasz || now_ns - wasz < SETTLE_NS)) {
+        int by_ck = ck == 1 && wasc == 0, by_fo = fo == 1 && wasf == 0 && ap == 0, by_ap = ap == 1 && was == 0;
+        // (and only one its brain said was hidden for SETTLE_NS before: one found long ago streams in with Appear 0 and takes it
+        // from the save's IsAppearKorok when its brain first runs, which is no find; the lead's review of f019f0d2a)
+        if ((by_ck || by_fo || by_ap) && ti < 0 && (!wasz || now_ns - wasz < SETTLE_NS)) {
             uint32_t n = atomic_fetch_add(&n_early, 1) + 1;
             if (n <= 20 || n % 100 == 0)
                 rt_log("coop: korok: %s %016llx turned found %.1f s after it loaded: taken as its saved state, not told (%u so far)",
                        coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, wasz ? (double)(now_ns - wasz) / 1e9 : 0.0, n);
-            by_ck = by_ap = 0;
+            by_ck = by_fo = by_ap = 0;
         }
-        if ((by_ck || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent >= TOLD_N) atomic_fetch_add(&n_full, 1);
-        if ((by_ck || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent < TOLD_N) {
+        if ((by_ck || by_fo || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent >= TOLD_N) atomic_fetch_add(&n_full, 1);
+        if ((by_ck || by_fo || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent < TOLD_N) {
             MKorok m = {.hash = h, .player = (uint8_t)coop_net_id(), .map = coop_map_here()};
             coop_rd(a + COOP_ACTOR_POS, m.pos, 12);
             found_here(h, m.pos, m.map, 0, 0);
@@ -555,37 +573,41 @@ void en_korok_phase0(Cpu *c) {
             uint32_t n = atomic_fetch_add(&n_sent, 1) + 1;
             if (by_ck) atomic_fetch_add(&n_by_checked, 1);
             if (by_ap) atomic_fetch_add(&n_by_appear, 1);
-            rt_log("coop: korok: %s %016llx found here (%s%s): told to the others (%u so far)", coop_actor_name(a, nm, sizeof nm),
-                   (unsigned long long)h, by_ck ? "IsChecked" : "", by_ck && by_ap ? " and Appear" : by_ap ? "Appear" : "", n);
+            if (by_fo) atomic_fetch_add(&n_by_found, 1);
+            rt_log("coop: korok: %s %016llx found here (%s): told to the others (%u so far)", coop_actor_name(a, nm, sizeof nm),
+                   (unsigned long long)h, by_fo ? "its puzzle solved" : by_ck ? "looked at" : "appeared", n);
         }
-        if (ti >= 0 && !told_done[ti]) {   // (found in another game: its own event here, by IsChecked)
-            if (ap == 1 || ck == 1) { told_done[ti] = 1; atomic_fetch_add(&n_already, 1); continue; }   // (found here already: appeared, or checked)
-            if (ck == PLUG_NONE) { atomic_fetch_add(&n_no_checked, 1); continue; }   // (no IsChecked to set: nothing this file can do; counted every scan)
-            if (!zs0[i] || now_ns - zs0[i] < SETTLE_NS) { atomic_fetch_add(&n_settle_wait, 1); continue; }   // (its plugs read 0 for SETTLE_NS since it loaded: its saved state may still come)
-            told_done[ti] = 1;
-            uint64_t bb = actor_bb(a);
-            int ix = checked_index(bb, en_bb_hash("IsChecked"));
-            static uint8_t one = 1;
-            if (ix < 0) { told_done[ti] = 0; continue; }   // (its blackboard not readable now: asked again)
-            coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
-            told_set_ns[ti] = now_ns;
+        if (ti >= 0 && !told_done[ti]) {   // (found in another game, this player there: its own event here)
+            static Want want[TOLD_N];
             float kp[3] = {0};
             coop_rd(a + COOP_ACTOR_POS, kp, 12);
-            found_here(h, kp, coop_map_here(), 0, 1);
-            uint32_t n = atomic_fetch_add(&n_set, 1) + 1;
-            rt_log("coop: korok: %s %016llx found in another game: its IsChecked set here, so its own discovery event comes (%u so far)",
-                   coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, n);
+            if (ap == 1) {
+                told_done[ti] = 1;
+                if (!want[ti].set_ns && !(was == 0 && wasz)) { atomic_fetch_add(&n_already, 1); continue; }   // (it had appeared here before: found in this save)
+                found_here(h, kp, coop_map_here(), 0, 1);
+                rt_log("coop: korok: %s %016llx came out here by its own event, %.1f s after it was asked for", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, want[ti].set_ns ? (double)(now_ns - want[ti].set_ns) / 1e9 : 0.0);
+                continue;
+            }
+            if (ck == PLUG_NONE) { atomic_fetch_add(&n_no_checked, 1); continue; }   // (no IsChecked to set: nothing this file can do; counted every scan)
+            if (!want[ti].set_ns && (!zs[i] || now_ns - zs[i] < SETTLE_NS) && fo != 1) { atomic_fetch_add(&n_settle_wait, 1); continue; }   // (asleep, or its brain has not said hidden for SETTLE_NS yet)
+            int first = !want[ti].set_ns;
+            want[ti].hash = h;
+            want_look(c, &want[ti], i, now_ns);
+            if (first && want[ti].set_ns) {
+                told_set_ns[ti] = now_ns;
+                uint32_t n = atomic_fetch_add(&n_set, 1) + 1;
+                rt_log("coop: korok: %s %016llx found in another game: %s here (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h,
+                       fo == 1 ? "its puzzle is solved too, so its own event comes" : "its IsChecked set, so its own event comes", n);
+            }
         }
     }
+    korok_test(c, now_ns);
     // The discovery event's wait in this game, from its IsChecked written to the event playing [read: the game brings
     // a player into an event itself when it can: Player.action.root's InterruptWaitForEventStart, and the pre-event
     // pose by what the player does, Player.scheduler.reactionpreevent (Wait, Ride, Swim, Crouch, Manipulate ...); so no
     // gate here, the wait only counted]. One wait at a time: the oldest set and not yet seen.
     {
-        int coop_story_event_name(char *name, int n);   // coop_story.c
-        char ev[64];
-        coop_story_event_name(ev, sizeof ev);
-        int playing = !strcmp(ev, "DmF_SY_HideCharaDiscovery");
+        int playing = korok_event_plays();
         for (int k = 0; k < ntold; k++) {
             if (!told_set_ns[k]) continue;
             double w = (double)(now_ns - told_set_ns[k]) / 1e9;
@@ -606,10 +628,10 @@ void en_korok_phase0(Cpu *c) {
     plat_mutex_lock(&lk);
     nkr_at = 0;
     for (int i = 0; i < nkr && i < KN; i++)
-        if (coop_rd(kr[i].actor + COOP_ACTOR_POS, kr_at[nkr_at].p, 12)) kr_at[nkr_at].hash = kr[i].hash, kr_at[nkr_at].a = kr[i].appear, kr_at[nkr_at].c = kr[i].checked, kr_at[nkr_at++].found = kr[i].appear == 1 || kr[i].checked == 1;
+        if (coop_rd(kr[i].actor + COOP_ACTOR_POS, kr_at[nkr_at].p, 12)) kr_at[nkr_at].hash = kr[i].hash, kr_at[nkr_at].a = kr[i].appear, kr_at[nkr_at].c = kr[i].checked, kr_at[nkr_at].h = kr[i].hide, kr_at[nkr_at].f = kr[i].found, kr_at[nkr_at].st = kr[i].st, kr_at[nkr_at].req = kr[i].req, kr_at[nkr_at++].found = kr[i].appear == 1;
     plat_mutex_unlock(&lk);
     nprev = 0;
-    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_z[nprev] = zs[i], prev_z0[nprev] = zs0[i], prev_m1[nprev] = m1[i], prev_a[nprev++] = kr[i].appear;
+    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_f[nprev] = kr[i].found, prev_z[nprev] = zs[i], prev_a[nprev++] = kr[i].appear;
     uint32_t wait = 0;
     for (int k = 0; k < ntold; k++) wait += !told_done[k];
     atomic_store(&n_waiting, wait);
@@ -623,9 +645,9 @@ void en_korok_phase0(Cpu *c) {
     }
     if ((atomic_load(&n_sent) || atomic_load(&n_told) || atomic_load(&n_before_heard) || atomic_load(&n_before_sent) || atomic_load(&n_left_moves)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them with this player not there, %u set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; found before a player came: %u named to them, %u heard here; found here after being left %u, words on a puzzle's things not taken %u; scans a heard Korok waited to settle %u; scans Appear unreadable past 5 s, taken as none %u, scans with no IsChecked %u",
-               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_not_there), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused), atomic_load(&n_ev_seen),
+        rt_log("coop: korok: %u found here and told (%u looked at, %u appeared, %u by their puzzle); %u heard from another game, %u of them with this player not there, %u set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; found before a player came: %u named to them, %u heard here; found here after being left %u, words on a puzzle's things not taken %u; scans a heard Korok waited to settle %u; looks its outputs were not readable %u, looks with no IsChecked %u; events asked for by name %u",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_by_found), atomic_load(&n_told), atomic_load(&n_not_there), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused), atomic_load(&n_ev_seen),
                atomic_load(&n_ev_seen) ? atomic_load(&ev_wait_sum_ms) / 1000.0 / atomic_load(&n_ev_seen) : 0.0, atomic_load(&ev_wait_max_ms) / 1000.0, atomic_load(&n_ev_never),
-               atomic_load(&n_before_sent), atomic_load(&n_before_heard), atomic_load(&n_left_back), atomic_load(&n_left_moves), atomic_load(&n_settle_wait), atomic_load(&n_appear_gone), atomic_load(&n_no_checked));
+               atomic_load(&n_before_sent), atomic_load(&n_before_heard), atomic_load(&n_left_back), atomic_load(&n_left_moves), atomic_load(&n_settle_wait), atomic_load(&n_unread), atomic_load(&n_no_checked), atomic_load(&n_by_name));
     }
 }
