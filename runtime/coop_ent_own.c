@@ -566,7 +566,7 @@ static void req_in(Cpu *c, const CoopCtrMsg *m) {
     Ent *e = ent_by_id(q.e);
     a = ans_new(m->from, q.id, ANS_REQ), a->type = ENT_REQ_ANS, a->reason = REQ_REFUSED;
     if (q.kind == REQ_FUSED) {   // (done also for one that is dead here: a REQ that comes late or again)
-        if (e && e->owner == coop_ctr_me() && own_fused_away(c, e)) a->reason = REQ_DONE;
+        if (!e || (e->owner == coop_ctr_me() && own_fused_away(c, e))) a->reason = REQ_DONE;   // (no row: dead and dropped already)
     } else if (e && e->owner == coop_ctr_me() && e->actor) {
         extern uint64_t ctn_payer_hint;   // (the asker pays for what it switches on)
         ctn_payer_hint = m->from;
