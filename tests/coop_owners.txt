@@ -15,7 +15,7 @@ W12 | gaps-world | do: name the stop where it is looked at
 W13 | tester | play: Giant
 W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
-W16 | tester | play: any night
+W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
 W18 | tester | play: any Korok
 W19 | gaps-world | do: read build/star1130 and root-both
@@ -58,7 +58,7 @@ E27 | gaps-enemies | do: read build/bomb1130
 E28 | gaps-world | do: read build/pose1130/Lynel
 E29 | gaps-world | do: read build/pose1130/Octarock
 E30 | lead | do: the cold reads by the sessions that did not write it
-E31 | gaps-world | do: refuse the kinds; read the children
+E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
 O3 | lead | do: read the findings against today's code
