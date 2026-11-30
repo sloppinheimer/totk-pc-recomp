@@ -2,7 +2,7 @@
 
 Horses, land animals and riding in TotK 1.4.3. Conventions and marks as in [README.md](README.md): **read**,
 **measured** (with date), **inferred**, **open**. Sources: horse-spec (docs/coop/horse-animal-sync-spec.md) and
-research horses/H1 to H4 (outside this repository). Nothing here was measured in a run: every horse fact is a reading.
+research horses/H1 to H4 (outside this repository). Most of it is a reading; what a run showed says so, with its date.
 A player as a rider: [player.md](player.md). The AI framework these actors share with enemies: [enemies.md](enemies.md).
 
 ## 1. Census (was: horse-spec 2)
@@ -66,6 +66,17 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
   bone each frame; the function that applies it was not found. **read**; the placement **inferred**.
 - An actor made from the Player's pack without a Rider component (the stand-in) cannot be seated by the ride call.
   **read** (research horses/H3 4)
+- **A Lynel's ridden state is brain verb 26**, the rodeo. `Lynel.brain.root`'s first child asks it with force
+  (main+0xad97c4 -> main+0xad9820 -> main+0xad9844) when a Player is found on its seat and the verb is another; the
+  asker marks itself done, so it asks once (**read**, research enemy/gaps/R42 1.3). Seen in the hand play of 2026-11-29:
+  26 asked with force in both games right after a take-over, turned away by the co-op's brain hold, and never asked
+  again while the Link sat 96 s on a Lynel in verb 12 (**measured**). A horse's ridden state is its scheduler's child,
+  chosen each tick, with no verb to lose (**read**, section 2).
+- **A rider's place is right only after its mount's model phase.** The mount's bones are final once main+0x245030 has run
+  for it that frame (the slope fit and the push are inside it); before, they stand as the calc's warp left them. A
+  stand-in read beside it, on its own thread, takes either: at the seat with no slope fit (0.047 m a degree on a Lynel)
+  or a horse's resting seat, and one frame in seven to one in twenty the other (**measured** 2026-11-25 and 2026-11-29;
+  that the order of the two jobs decides is **inferred**: the copy's drawn bones at phase 0 agreed with its owner's).
 - Riders and ridables among enemies: 40 to 45 riders (Bokoblin tiers, Zonai constructs, Yiga, Kohga) with RidableType
   Horse, Bear, Deer, LargeHorse, Donkey or WagonSeat; 23 ridable enemies (Lynel, Like Like, Frox, Kohga's construct, the
   Gloom tentacle). Enemy riders use action sequences `HorseRide_*` and `RideSeat_*`, form keys, and
@@ -199,4 +210,4 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
 - Whether the animal area placements use main+0xa80f28; their despawn rule.
 - The wolf pack's "give orders" brain verb (target slot 10).
 - Taming and registration in detail; the Lord of the Mountain's event graph; the horse god's revival.
-- Riding a bear, a deer, a sand seal or a Lynel in a run; the wagon's coupling.
+- Riding a bear, a deer or a sand seal in a run; the wagon's coupling.

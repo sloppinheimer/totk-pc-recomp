@@ -679,6 +679,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_SWARM_HOLD` | on (`0` off) | a hand's hold of another player's stand-in, stated to that player's game (ENM_HOLD 99), kept through its game's menu (`coop_enemy_swarm.c`) |
 | `TOTK_COOP_EN_SWARM_HELD` | on (`0` off) | the held player's own Link in its own eaten reaction on its copy of the hand, by the owner's word (gate D) |
 | `TOTK_COOP_RIDE_SEAT` | on (`0` off) | a rider (a Lynel's, a horse's) on its mount's seat bone in the other game, not at its owner's place in the mount's frame (`coop_mount.c` coop_mount_seat) |
+| `TOTK_COOP_RIDE_BONE` | on (`0` off) | the seat bone as the frame before drew it, read at phase 0, for the rider's stand-in; off, as it stands when the stand-in is placed (`coop_mount.c` seat_bone_note) |
+| `TOTK_COOP_RIDE_RODEO` | on (`0` off) | a Lynel this game's Link sits on, out of its rodeo verb for 0.5 s, is asked it again (`coop_mount.c` lynel_rodeo) |
 | `TOTK_COOP_EN_TEST_FLIP` | off | `<prepush\|scale\|modelroot\|pickplace\|ease\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
 | `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_TEST_CLOCK` | off | `<offset ms>,<ppm>`: this game's session stamp read as another PC's counter would, that far ahead and that many millionths fast (`coop_sess.c` clock_skew); the checker's record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`), so check.py still pairs the games. Set for one game (`survey.ps1 -ClockB`) |
@@ -891,6 +893,49 @@ Runs since commit 6287624e (see above). Not confirmed in play.
 `coop_mount.c`. Horses and animals become kinds of this sync, with their gait values, a horse's tack and riders in
 MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mount_keep`, `coop_mount_ridden` in
 `own_pass`). PLAN.md "Animals: one world" is the plan; gate 1 turns the setting on. Built, not run:
+- **One rider, one owner** (`coop_mount.c`, changed 2026-11-29 after the hand play of that day; not compiled, not run). The
+  rider's game runs the mount. The mount's owner settles who that is:
+  - A game whose Link sits on another game's mount claims it once (`coop_mount_claim`): not while another player's Link
+    is stated on it (`coop_mount_other_rider`), not in the first second under a new owner that has stated no rider yet,
+    and one entry at most every 2 s.
+  - A change of owner keeps who was last stated on it for 2 s (`coop_mount_owner_changes`), though the statement itself
+    is forgotten. Before, it left nothing, and both games claimed again every frame: 808 changes in 12.5 s.
+  - A Link seated while its own game ran the mount, or whose game has run it for 1 s, is the rider. A claim that crossed
+    it is taken back, once a sitting. The other game then hears the rider stated and puts its own Link off after 0.5 s
+    (main+0xc448c8, as the Player's own controls do).
+  - No touch and no platform rule takes a mount another player's Link rides.
+  - The seat claim main+0x502e60 is refused, before any write, for a mount another game's rider is stated on, the 2 s
+    after a change of owner included (`coop_mount_ride_hook`).
+  - Two claims at one epoch go to one game (`en_apply_owner`), and the other's Link is put off. A lost MOUNT is sent
+    again with the next STATE; an owner in a menu keeps its rider; one in a load or gone loses the mount as before.
+- **The ridden state** (`lynel_rodeo`, `TOTK_COOP_RIDE_RODEO=0` off; not run). A Lynel's graph asks its rodeo verb, 26, once
+  when a Player is found on it. Turned away by the hold after a take-over, that left it fighting with its rider seated for
+  good. A seated Lynel in any other verb for half a second is asked it again, five times a sitting at most.
+- **The rider on the copy** (`seat_bone_note`, `TOTK_COOP_RIDE_BONE=0` off; not run). The seat bone is read at phase 0, as the
+  frame before drew it, against the copy's actor, and the stand-in is put there times the actor's place now. Read when
+  the stand-in was placed, it was the bone before or after this frame's model phase as the jobs fell. Its clips and the
+  mount's are shown at one instant: both step the one session clock of that player (`coop_sess_clock`).
+- **What each mount has** (read unless it says seen):
+
+  | Mount | One rider, one owner | Rider on the copy |
+  |---|---|---|
+  | Lynel | fixed (failed, seen 2026-11-29) | fixed (failed, seen 2026-11-29) |
+  | Horses: own, wild, tamed, giant, skeleton, after a Stal rider | fixed, the same path; one mount and owner change worked (seen, survey-horse-mount5) | fixed (failed there, seen) |
+  | A horse an enemy rides | a Link's seat on it is refused in the other game (rider 0xff) | the copy rider sits by the game's own ride call |
+  | Bear, deer | the horses' path, never seen | the horses' path, never seen |
+  | Like Like, Frox (the mouth) | the same rules; the seat is refused while another is in it | the seat bone, as above; never seen |
+  | Ridable donkey, sand seals, wagon seat | unknown: their types are not in the Link's mask 0x101b (R42), so another claim seats it | unknown; a seal tows its rider |
+  | Kohga, Yiga and construct seats | enemy riders: carried with the build (`coop_enemy_carry.c`) | the same |
+  | Control sticks, dragons | the entity sync and `coop_dragon.c`, not this | not this |
+
+  What the other game shows of a rider: the gaits, jump, braking, bucking and the rodeo by the mount's STATE and MOUNT (a
+  walk, a gallop and a jump seen), saddle and bridle by MOUNT's tack (read), getting off and the throw by rider 0 and
+  the Link's own place (seen 2026-11-29), torch, bow and blows by the stand-in's own sync, as on foot (read), dying on
+  it likewise (unknown). Mounting has no path of its own: the stand-in goes to the seat when MOUNT says so (guess: a
+  jump of up to the seat's height in one frame).
+- **The check**: `python tools/coop/ride_check.py <game 1's record> <game 2's>`, and in check.py: owner changes a second,
+  two riders, a rider seated with a Lynel fighting, backward steps, and a rider that snaps off its seat. The record of
+  2026-11-29 fails all five.
 - **Gait.** RequestGear (an int) and StickX go in STATE by the quadruped gear path (`coop_enemy_copy.c gear_family`
   takes every `Animal_` and `GameRomHorse` name; one with no Quadruped component states none). MOUNT carries the
   kind's other floats, read and written by name (the animation blackboard's getter vt+0x170 and setter vt+0xa8), each
