@@ -19,7 +19,10 @@
 6. Every count line tools/coop/session_features.py reads (a play session's "new features" table) is still an rt_log
    format in runtime/*.c, word for word, with as many field specs as conversions: a changed count line is fixed in its
    FEATURES entry there, or the morning's table reads that feature as never reached.
-Exit 1 when check 1, 2, 4, 5 or 6 fails.
+7. The net version is one number in the game and the relay script.
+8. Every TOTK_COOP_* setting that is off when nothing sets it (test settings apart) is named in docs/coop/PLAN.md "Left
+   off", and no row there names one that is on: a fix left off is not forgotten (the tester, 2026-11-30).
+Exit 1 when check 1, 2, 4, 5, 6, 7 or 8 fails.
 """
 import re
 import sys
@@ -288,4 +291,33 @@ elif gv.group(1) != rv.group(1):
     fail = True
 else:
     print(f'net version: {gv.group(1)} in the game and the relay script')
+# 8: the settings left off. Off when nothing sets it: the first test after the read is "set and 1" (or "set and not 0");
+# "!(set and 0)" is on. One read in another way (a number, a list, a name) is not judged here; a variable named off is
+# the other way round.
+OFF_PATS = ((r"=\s*!\s*\(?\s*\w+\s*&&\s*\*\w+\s*==\s*'[01]'", 0), (r'=\s*!\s*\(\s*\w+\s*&&\s*!strcmp\(', 0), (r"\boff\s*=\s*\w+\s*&&", 0),
+            (r"=\s*\w+\s*&&\s*\*\w+\s*==\s*'0'", 0), (r"=\s*\w+\s*&&\s*\*\w+\s*==\s*'1'", 1),
+            (r"=\s*\w+\s*&&\s*\*\w+\s*(?:&&\s*\*\w+\s*)?!=\s*'0'", 1))
+
+
+def off_by_default(c):
+    c = re.split(r'\n\s*\n', c)[0]
+    found = [(m.start(), v) for pat, v in OFF_PATS for m in [re.search(pat, c)] if m]
+    return bool(found) and min(found)[1] == 1
+
+
+off = set()
+for s in src.values():
+    for m in re.finditer(r'\(\s*"(TOTK_COOP_[A-Z0-9_]+)"', s):
+        if not re.search(r'TEST|FAKE|TRACE|_LOG$|DEBUG|RECORD|PROF|BENCH|WATCH$', m.group(1)) and off_by_default(s[m.end():m.end() + 260]):
+            off.add(m.group(1))
+m = re.search(r'^## Left off\s*$(.*?)^## ', (root / 'docs' / 'coop' / 'PLAN.md').read_text(encoding='utf-8'), re.M | re.S)
+left = m.group(1) if m else ''
+named = set(re.findall(r'TOTK_COOP_[A-Z0-9_]+', left))
+for n in sorted(off - named):
+    print(f'FAIL left off: {n} is off when nothing sets it and is not in PLAN.md "Left off"')
+    fail = True
+for n in sorted(named - off):
+    print(f'FAIL left off: {n} is named in PLAN.md "Left off" and is not off in the code')
+    fail = True
+print(f'settings left off: {len(off)}, {len(off & named)} of them in PLAN.md "Left off"')
 sys.exit(fail)

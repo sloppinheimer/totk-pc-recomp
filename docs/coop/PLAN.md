@@ -261,6 +261,49 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 - Two players fuse the same thing in the same moment: both keep one (the tester, 2026-11-29).
 
+## Left off
+
+Every co-op setting that is off when nothing sets it, from the code on 2026-11-30 (the tester: "That's the second fix
+that's been left off. Are there any other toggles left off?"). `tests/coop_static_check.py` check 8 fails when the code
+has one that is not here, or a row's setting is not off any more. A row leaves when it is turned on, or taken out of
+the code. A hand play sets none of them (`play_family.ps1` removes every one of the shell's and sets the element sync).
+
+**Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
+
+| Setting | What a player gets with it | Why it is off, and whether that holds |
+|---|---|---|
+| TOTK_COOP_EN_BB_UNIT | The Molduga's sand: its wake and the 50 m ground it carries, in the copy's game too | Off "until its drawn depth is fixed": the pose stream fixed that on 2026-11-21. Runs of 2026-11-22: a passes, b 98 to 100 % but the wake's place (90 to 98 %, asked 95), c passes. The reason is out of date |
+| TOTK_COOP_EN_TAKE_RESUME | An enemy taken over mid-attack goes on with that step instead of starting its sequence again (a Molduga in the air turned and shot down at 82 to 200 m/s) | Measured good on the Molduga, the Lynel and a Boss Bokoblin camp, 2026-11-22. One fault known: a Chuchu taken over in its high jump dropped 2.95 m. The sequence and state of a take-over (both on) came after it and do part: what it adds now is not measured |
+| TOTK_COOP_EN_TAKE_PLACE | No dip or step of up to 1 m in the first frame after an enemy changes games | Two pops in the air's state, 2026-11-22; giving it the owner's state (on since) fixed that: then 13 of 14 stood. The reason is mostly out of date |
+| TOTK_COOP_EN_POSE_ALL | Every near enemy's body is drawn as its owner's, where a copy now samples its own clips | Never judged on and off since the node clocks and the Act carry. Before them 2 to 10 times nearer; up to 180 KB/s. Needs one play on and off |
+| TOTK_COOP_EN_POSE_MODELROOT | With POSE_ALL: a body that turns off its actor (a Lynel 0.1 to 0.6 m) | As POSE_ALL |
+| TOTK_COOP_EN_POSE_PREPUSH | With POSE_ALL: blows, bodies and held weapons follow the drawn body | As POSE_ALL |
+| TOTK_COOP_EN_SLOT0_STOP | A copy no longer runs or waits in place for 2 to 45 s while its owner plays no clip | Off 2026-11-26 "until a pair shows it"; no pair was run |
+| TOTK_COOP_EN_EQ_SLOTS | An Octorok's hiding grass (and anything else in those slots) on the copy | Both runs void 2026-11-25: no Octorok drew a second grass. The Octorok stop of the run-through shows it |
+| TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
+| TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
+| TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
+| TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
+| TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
+| TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
+| TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
+
+**Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
+the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
+
+**Tried, no better or worse, kept off:** TOTK_COOP_EN_BONE_REQ (moved nothing drawn), TOTK_COOP_EN_NODES (worse: 1,586
+frames off became 3,096), TOTK_COOP_EN_CHEM (its bit always read 0; the element touch that works is on),
+TOTK_COOP_EN_POSE_EASE (a pop of 0.7 to 1 m), TOTK_COOP_EN_POSE_SCALE (on for the Gloom Hands; worse for every other).
+
+**Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND, TOTK_COOP_EN_HOT_SEND,
+TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP, TOTK_COOP_EN_ACT_PLAYS; measuring: TOTK_COOP_CHECK_ANIMALS,
+TOTK_COOP_EN_XLSET_COUNT.
+
+**Written and never merged** (branches): claude/net-sim-6c0199 (Star Fragment), claude/animals2-slot0 (an animal's copy
+eases the step after a run-on), task/coop-audit-fixes (one commit of 2026-11-29 over nearly every co-op file). Checkers
+and test hooks by their titles: claude/zealous-ritchie-124ef4, claude/parts-hang-3ea00e, claude/check-uses-fix,
+claude/rib-arm-fix, claude/test-spawn-device. Parked as not working: claude/coop-arrow-tail-wip.
+
 ## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
 
 The areas below are the open items above in the order the lead proposes once the enemy families are done. Each one
