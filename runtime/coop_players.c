@@ -5734,6 +5734,7 @@ int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-
     uint64_t w = att_link(att_comp(a) + 0x2f0);
     return w && coop_standin_item(w);
 }
+int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !dkilled_has(a); }   // (coop_elem.c: no reaction of this world's into it)
 static uint32_t fuse_dev_flags(uint64_t my_eq) {
     uint32_t f = 0;
     for (int k = 0; my_eq && k < 2; k++) {

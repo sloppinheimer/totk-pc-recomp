@@ -779,7 +779,10 @@ static int comp_hook(Cpu *c) {
     // owner's item does by its owner's statement instead (links_phase0). TOTK_COOP_STANDIN_ITEM_BURN=1 lets it burn by
     // this world as before.
     int coop_standin_item(uint64_t actor);   // coop_players.c
-    int held = !in && es == EM_FREE && coop_standin_item(actor);
+    // (and what is fused to it: lit or set off by this world's fire, a stand-in's fused bomb went off in this game alone. Not
+    // one set off here on its owner's word, coop_players.c "A fused material going off")
+    int coop_fuse_shown_att(uint64_t actor);   // coop_players.c
+    int held = !in && es == EM_FREE && (coop_standin_item(actor) || coop_fuse_shown_att(actor));
     {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
         // with what the enemy sync says of it as a projectile
         static int log = -1;
