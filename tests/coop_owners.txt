@@ -19,7 +19,7 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | gaps-world | do: carry_test.ps1's pass is met by any cutscene; then the lead's run
 W19 | gaps-enemies | do: the copy's first look acts at once
-F1 | gaps-world | do: take cannon-ball.patch in; gaps-fuse: the frost, once the lead says yes to a hook; tester: play: any: a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | gaps-world | do: take cannon-ball.patch in; tester: play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower

@@ -1097,6 +1097,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         atomic_store_explicit(&tm_seen, c->x[0], memory_order_relaxed);
         return 0;
     }
+    if (off == 0x1b383b0) { int coop_fuse_emitter_hook(Cpu *c); return coop_fuse_emitter_hook(c); }   // coop_ent_fuse.c
     if (off == FN_COMP_UPDATE) return comp_hook(c);
     if (off == FN_CONTACT) {
         // What touches the ground is a chemical object an element's update makes (class main+0x3625660). Its +0x60 is

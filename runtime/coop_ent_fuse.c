@@ -28,10 +28,14 @@ uint32_t coop_sess_frame_no(void);                             // coop_sess.c
 __thread int coop_fuse_in_node;   // (this thread is inside a node of a held device: coop_ent_hooks.c refuses its body writes)
 
 // The kinds shown on a stand-in. Every way a kind on this list acts on the world is read and held back, or its node does
-// not run; what of its look goes with that node is in entity-sync.md's table. A kind that is not here is blocked: it stays off. The
-// frost emitter is one: its ice has a second asker. Each frame in its actor's model phase (main+0x245030 -> main+0x1b383b0 ->
-// main+0x1b3b3dc) the emitter looks ahead of each of its pieces by main+0x18f47fc, with its own IsIceMagic (param +0x47) as the
-// order to make ice, not the piece's bit that is cleared below (emitter_no_ice). It needs a call around that update: a hook.
+// not run; what of its look goes with that node is in entity-sync.md's table. A kind that is not here is blocked: it stays off.
+// The frost emitter's ice has two askers. One is each piece's own cast (main+0x18f45c8, with the piece's +0x48 bit 1 as the order to
+// make ice: main+0x18f47d4), cleared below (emitter_no_ice). The other is the emitter's update in its actor's model phase
+// (main+0x245030 -> main+0x1b383b0 -> main+0x1b3b3dc), which makes the same cast for each piece beforehand, with the emitter's
+// IsIceMagic (param +0x47) as that order, and leaves the result at the piece's record +0x34 for the piece's own, which casts when
+// there is none. So it does not run for a held frost emitter (coop_fuse_emitter_hook): the pieces cast for themselves.
+static _Atomic int emitter_hook_seen;   // (that hook was called: without its address in coop_hooks.h the frost stays off)
+int coop_fuse_emitter_hook(Cpu *c);
 static _Atomic int node_seen;   // (a node's tick came here: without that line in coop_enemy_hooks.c nothing is held, so nothing is shown)
 int coop_fuse_dev_shown(const char *nm) {
     static const char *const always[] = {"SpObj_FlashLight_A_01", "SpObj_FloatingStone_A_01"};
@@ -41,7 +45,7 @@ int coop_fuse_dev_shown(const char *nm) {
         "SpObj_SwitchWheel_B_01", "SpObj_Chaser_A_01", "SpObj_GolemHead_A_01"};
     for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!strcmp(nm, always[i])) return 1;
     for (unsigned i = 0; atomic_load(&node_seen) && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
-    return 0;
+    return atomic_load(&node_seen) && atomic_load(&emitter_hook_seen) && !strcmp(nm, "SpObj_SnowMachine_A_01");
 }
 
 #define VT_FIRE_PILLAR 0x37bbe80u   // FirePillarSwitchModule (flame and frost), calc main+0x249cf7c
@@ -287,7 +291,7 @@ static int emitter_atk(uint64_t e, int on) {   // its bit "attack sensors are gi
     return (int)(v & 1u);
 }
 // What the emitter has in the air asks for no ice: each object's +0x48 bit 1, read by main+0x18f45c8 where it hands it to
-// main+0x18f47fc, the one caller of the ice's queue main+0x1fb1e30 (its other caller, main+0x1b3b3dc: above, and the frost stays off). The object was made inside the node's run just ended,
+// main+0x18f47fc, the one caller of the ice's queue main+0x1fb1e30 (its other caller, main+0x1b3b3dc, does not run: coop_fuse_emitter_hook). The object was made inside the node's run just ended,
 // and is stepped only once the chemical system has taken it from its ring (main+0x1902568 sets its +8 bit 1;
 // main+0x18f3cd8 returns without it). Its look was chosen when it was made (main+0x18f34fc).
 static void emitter_no_ice(uint64_t e) {
@@ -300,6 +304,23 @@ static void emitter_no_ice(uint64_t e) {
         if (coop_rd_ptr(o) == MOD_MAIN_BASE + VT_FLAME_OBJ && coop_rd(o + 0x48, &f, 4) && (f & 2u)) __atomic_fetch_and((uint32_t *)(uintptr_t)(o + 0x48), ~2u, __ATOMIC_RELAXED);
         l = coop_rd_ptr(l + 8);
     }
+}
+
+// main+0x1b383b0 (an emitter's look ahead, x0 = the component; coop_elem.c coop_elem_hook). 1: not run. For a frost emitter that is on a
+// stand-in's item, or was in the last 2 s: a piece made while it was held can still be in the air. The pieces that make ice of their
+// own by then cast for themselves, so nothing is lost by it.
+int coop_fuse_emitter_hook(Cpu *c) {
+    if (!atomic_load_explicit(&emitter_hook_seen, memory_order_relaxed)) atomic_store(&emitter_hook_seen, 1);
+    if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
+    uint64_t e = c->x[0], actor = e > 0x10000 ? coop_rd_ptr(e + 0x18) : 0;
+    char nm[48];
+    if (!actor || emitter_of(actor) != e || strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_SnowMachine_A_01")) return 0;
+    int i = held_slot(actor);
+    if (!coop_fuse_held_att(actor) && !held_before(actor) && (i < 0 || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) > 120)) return 0;
+    static _Atomic uint32_t n;
+    uint32_t q = atomic_fetch_add(&n, 1) + 1;
+    if (q <= 5 || !(q & (q - 1))) rt_log("coop: fdev: t %.3f a stand-in's frost emitter's look ahead is not run (%u so far)", plat_now_ns() / 1e9, q);
+    return 1;
 }
 
 // A node's tick (coop_enemy_hooks.c, main+0x1920; hot). 1: run here, or not to run.
