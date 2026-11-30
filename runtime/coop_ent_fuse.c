@@ -10,7 +10,6 @@
 //   emits making no ice. What that gives off reaches nothing (coop_elem.c: main+0x3628988 is its class).
 // A class's number here is what the node holds at +0: the name getter is its slot +0x88, the calc +0xd0, a one-shot's +0x110
 // (checked on OneShotModelSetVisible, 0x37f7c80, whose number the running game gave: coop_enemy_copy.c).
-// TOTK_COOP_FUSE_HOLD=0: nothing here is held, and only the light and the hover stone are shown.
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,7 +21,7 @@
 #include "layout.h"
 #include "platform/platform.h"
 
-int coop_fuse_hold_on(void), coop_fuse_held_att(uint64_t a);   // coop_players.c
+int coop_fuse_held_att(uint64_t a);   // coop_players.c
 uint32_t coop_sess_frame_no(void);                             // coop_sess.c
 
 __thread int coop_fuse_in_node;   // (this thread is inside a node of a held device: coop_ent_hooks.c refuses its body writes)
@@ -37,7 +36,7 @@ int coop_fuse_dev_shown(const char *nm) {
         "SpObj_WindGenerator_A_01", "SpObj_WaterPump_A_01", "SpObj_Rocket_A_01", "SpObj_SpringPiston_A_01", "SpObj_FastWheel_A_01",
         "SpObj_SwitchWheel_B_01", "SpObj_Chaser_A_01", "SpObj_GolemHead_A_01"};
     for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!strcmp(nm, always[i])) return 1;
-    for (unsigned i = 0; coop_fuse_hold_on() && atomic_load(&node_seen) && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
+    for (unsigned i = 0; atomic_load(&node_seen) && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
     return 0;
 }
 
@@ -155,7 +154,7 @@ int coop_fuse_node_hook(Cpu *c) {
     int i = actor ? held_slot(actor) : -1;
     if (i < 0) return 0;
     uint32_t vt = (uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE);
-    int on = coop_fuse_held_att(actor) || (coop_fuse_hold_on() && coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= HOLD_F);
+    int on = coop_fuse_held_att(actor) || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= HOLD_F;
     if (!on) {   // (set off here on its owner's word, or on no stand-in's item any more: it is the game's again)
         if (vt == VT_FIRE_PILLAR && atomic_exchange(&held[i].atk, 0)) {
             uint64_t e = emitter_of(actor);
