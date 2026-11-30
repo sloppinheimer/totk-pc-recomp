@@ -568,10 +568,8 @@ static void weather_test(Cpu *c, int have_host) {
     rt_log("coop: test: weather: this game (the host) asks for weather %d with a fade at world %.1f s", type, frame_step_world_us() / 1e6);
 }
 static int pin_host_weather(Cpu *c, const NetState *h) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
-    if (!on || !wx || !h->wx_have) return 0;
+    if (!wx || !h->wx_have) return 0;
     // (this game in a load, or its weather manager not ready: the pin is held as it is, with no guest call and no write
     // to the manager or its objects, and the rain's object is forgotten until a state read finds the new one. 1, not 0:
     // 0 would send the tick to follow_host_weather, whose calls act on the same manager)
@@ -1051,7 +1049,7 @@ int coop_player_positions_ids(float (*out)[3], int *ids, int max) {
 // The remote players' places as their owners last reported them (position and rotation), their ids and actors: where
 // the player is, for whatever measures how far another player is. A PlayerPuppet stand-in's actor position (+0x2b4) is
 // where it is drawn: coop_puppet_place writes it, with its rotation and its model's matrix, after the stand-in's
-// physics copy main+0x257310, every frame that step runs, at its owner's place TOTK_COOP_PUPPET_DELAY_MS back. So it
+// physics copy main+0x257310, every frame that step runs, at its owner's place PUPPET_DELAY_MS back. So it
 // stays put while the stand-in's own update does not run (this game in a menu or a load; place_watch says when it is
 // held), and it trails its owner by the delay and more: build/gate-pick, 2026-11-21, read it within 1.6 m of the
 // reported place in most 10 s windows, up to 7 m behind for half a second in a fight, and 2.8 and 4 km for about a
@@ -1255,15 +1253,11 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
     // owner's is in a shield surf, and the copies that ride on it (a nocked arrow on its bow, its paraglider), as
     // the stand-in's owner shows them.
     Slot *ps = slot_of_actor(phase_actor);
-    static int pp_on = -1;   // TOTK_COOP_STANDIN_PHASEPLACE=0: none of it (a test, the sword staying on the back)
-    if (pp_on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_PHASEPLACE"); pp_on = !(e && *e == '0'); }
-    if (pp_on && ps && addr == MOD_MAIN_BASE + 0x245030 && ps->state == LIVE && ps->source == SRC_NET) {
-        // its owner's final pose (TOTK_COOP_STANDIN_POSE=0: only the clips it plays), then the push that makes its
+    if (ps && addr == MOD_MAIN_BASE + 0x245030 && ps->state == LIVE && ps->source == SRC_NET) {
+        // its owner's final pose, then the push that makes its
         // bones' world matrices from it and puts its items on them
-        static int pose_on = -1;
-        if (pose_on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_POSE"); pose_on = !(e && *e == '0'); }
         int coop_standin_put_pose(uint64_t skel, int id);   // coop_world.c
-        uint64_t psk = pose_on ? body_skeleton(ps->actor) : 0, pmodel = model_of(ps->actor);
+        uint64_t psk = body_skeleton(ps->actor), pmodel = model_of(ps->actor);
         if (psk && pmodel && coop_standin_put_pose(psk, ps->net_id)) coop_guest_call(c, MOD_MAIN_BASE + PROXY_MODEL_PUSH, pmodel, 0, 0, 0);
         shield_place(c, ps);
         static int said_sh, said_in;
@@ -1286,7 +1280,7 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
 // bit makes main+0x24cc30 push it to the model units later in the same phase. The body itself is still moved by
 // snap() every tick. Returns 1 when it ran the step.
 static void owner_matrix(Slot *s, float m[12]);
-static int puppet_delay_ms(void);
+#define PUPPET_DELAY_MS 60   // how far behind its owner a stand-in is shown without frame stamps (coop_standin_pose.c: its pose too)
 // The highest body bone of an actor's body skeleton, above its root bone (bone 0); -1e9 unknown. The skeleton's
 // +0x20 matrices (0x40 a bone, translation in row 3) are world-space but from an origin of the game's own (the
 // numbers differ from the actor position by metres, and by different amounts in two games), so only differences
@@ -1349,9 +1343,6 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     Slot *s = slot_of_actor(c->x[0]);
     if (!s || s->state != LIVE || s->source != SRC_NET || !s->have_want) return 0;
     // (held by a Gloom hand here: put where the seat would put it, coop_mount.c coop_mount_bind_matrix, below)
-    static int place = -1;   // TOTK_COOP_PUPPET_PLACE: bit 0 the actor's transform, bit 1 the model's (default 3; 0 off)
-    if (place < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_PLACE"); place = e ? atoi(e) : 3; }
-    if (!place) return 0;
     static __thread int in;
     if (in) return 0;
     uint64_t actor = c->x[0];
@@ -1429,11 +1420,11 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     }
     memcpy(s->placed_pos, pos, 12), s->have_placed = 1;
     atomic_store_explicit(&s->placed_ns, plat_now_ns(), memory_order_relaxed);
-    if (place & 1) {
+    {
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), pos, 12);
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_ROT), rot, 36);
     }
-    uint64_t model = place & 2 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x8) + 0x28) : 0;
+    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x8) + 0x28);
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
         ST8(model + 0x240, LD8(model + 0x240) | 1);
@@ -1482,7 +1473,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         if (s->jit_n >= 60) {
             rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms; at its owner's T %u between "
                    "two reports, %u past the newest, %u before the oldest; %u on the world clock; %u warps in all) at %.1f s", (int)(s - slots),
-                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, puppet_delay_ms(), s->br[0], s->br[1], s->br[2], s->br[3],
+                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, PUPPET_DELAY_MS, s->br[0], s->br[1], s->br[2], s->br[3],
                    atomic_load(&n_warps), frame_step_world_us() / 1e6);
             s->jit_sum = s->jit_max = 0, s->jit_n = 0, memset(s->br, 0, sizeof s->br);
         }
@@ -1608,16 +1599,11 @@ static void quat_mat(const float q[4], float *r) {
     r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
     r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
 }
-// Puppet mode, smoothing (TOTK_COOP_PUPPET_DELAY_MS, default 60; 0 = the latest report, predicted): the puppet is
+// Puppet mode, smoothing (PUPPET_DELAY_MS): the puppet is
 // shown where its owner was that long ago, interpolated between the two reports around that moment (position
 // linearly, rotation by normalised quaternion blend). Past the newest report it carries on at the owner's velocity
 // for at most 0.1 s. Reports arrive about 60 times a second (coop_net.c) and frames do not line up with them, so taking the latest
 // one each frame moves the puppet in uneven steps (the jitter).
-static int puppet_delay_ms(void) {
-    static int d = -1;
-    if (d < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_DELAY_MS"); d = e ? atoi(e) : 60; }
-    return d;
-}
 // ---- The stand-ins' clock (the tester's play, 2026-11-22: "watching the other player gliding, there's some stutter /
 // rubber banding"). A report's place was read in the input poll and stamped with the world clock there
 // (frame_step_world_us). That clock is stepped where the game presents (frame_rate.c frame_step_present, from
@@ -1630,13 +1616,7 @@ static int puppet_delay_ms(void) {
 // "This game") and shows its copies at each owner's T (S 6.4). The stand-ins now do the same: this Link's place and
 // rotation are read at phase 0 with that frame's stamp and sent with it (NetState.frame_ns), and the stand-in is shown
 // at its owner's T on those stamps, its owner's velocity taken from them; T's delay is then the clock's (50 to 150 ms,
-// coop_sess.c clock_step), not TOTK_COOP_PUPPET_DELAY_MS. The world clock stays for a report without a stamp.
-// TOTK_COOP_PUPPET_FRAME_CLOCK=0: the world clock as before (the glide test's flip).
-static int frame_clock_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_FRAME_CLOCK"); on = !(e && *e == '0'); }
-    return on;
-}
+// coop_sess.c clock_step), not PUPPET_DELAY_MS. The world clock stays for a report without a stamp.
 static PlatMutex me_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor, ns, pc_ns; float pos[3], rot[9]; } me_at;   // under me_lk: this Link as the last phase 0 read it, and when (the PC's counter)
 static _Atomic uint32_t phase0_tid, poll_tid, present_tid;   // (the cause's check: the threads, logged once)
@@ -1646,7 +1626,6 @@ static void lfx_owner_tick(void);
 void coop_players_phase0(void) {
     atomic_store(&phase0_tid, plat_thread_id());
     lfx_owner_tick();   // (this Link's effects and sounds told, and its held ones' ends)
-    if (!frame_clock_on()) return;
     uint64_t me = coop_player_actor(), ns = coop_sess_frame_ns();
     float p[3], r[9];
     if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && coop_rd(me + COOP_ACTOR_ROT, r, 36)) {
@@ -1674,7 +1653,6 @@ int64_t coop_player_t_ns(int net_id) {
     return s ? atomic_load(&s->t_ns) : 0;
 }
 static int owner_smoothed(Slot *s, float m[12]) {
-    if (puppet_delay_ms() <= 0) return 0;
     float pos[3], q[4];
     int ok = 0;
     plat_mutex_lock(&lock);
@@ -1691,8 +1669,8 @@ static int owner_smoothed(Slot *s, float m[12]) {
     int use_w = s->have_woff && lw >= 0 && n;
     for (unsigned i = 0; use_w && i < n; i++) use_w = s->hist[(s->nhist - 1 - i) % 16].w_us >= 0;
     #define HT(x) (use_f ? (int64_t)s->hist[x].f_ns : use_w ? s->hist[x].w_us * 1000 : (int64_t)s->hist[x].ns)
-    int64_t t = use_f ? T : use_w ? (lw - s->woff_us) * 1000 - (int64_t)puppet_delay_ms() * 1000000
-                      : (int64_t)(plat_now_ns() - (uint64_t)puppet_delay_ms() * 1000000ull);
+    int64_t t = use_f ? T : use_w ? (lw - s->woff_us) * 1000 - (int64_t)PUPPET_DELAY_MS * 1000000
+                      : (int64_t)(plat_now_ns() - (uint64_t)PUPPET_DELAY_MS * 1000000ull);
     if (n && !use_f) s->br[3]++;
     if (n) {
         unsigned newest = (s->nhist - 1) % 16;
@@ -1777,13 +1755,11 @@ static void body_matrix(Slot *s, float m[12]) {
 // where its owner sinks at a glider's pace), and 0.06 to 0.17 m level ("moved by its physics since placed", a play
 // session, 2026-11-14); the mesh is drawn from the body in part, and the glide looked choppy. What velocity the body
 // had before is logged with what it is given, the largest difference of each second. That a body with this velocity
-// makes its owner's way through the step is the expectation, not yet seen. TOTK_COOP_PUPPET_VEL=0: off.
+// makes its owner's way through the step is the expectation, not yet seen.
 static void snap_velocity(Cpu *c, Slot *s) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_VEL"); on = !(e && *e == '0'); }
     uint64_t ctn_main_body(uint64_t a);
     int coop_ent_is(uint64_t a);
-    uint64_t body = on ? ctn_main_body(s->actor) : 0, rb = 0;
+    uint64_t body = ctn_main_body(s->actor), rb = 0;
     if (!body) return;
     _Alignas(16) float V[4] = {s->vel[0], s->vel[1], s->vel[2], 0};
     float rv[3], was[3] = {0};
@@ -1962,7 +1938,6 @@ static uint32_t act_id(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x1
 // weapon is not made again, so nothing is seen at the weapon create. C's update runs in the source's own calc
 // (main+0x473ac0), so a copy whose calc is skipped (copy_place) stays in state 2.
 // An arrow's material is on an arrow, not on gear (the arrow code's): only an item named Weapon_ counts here.
-static int fuse_take_on(void);   // (TOTK_COOP_FUSE_TAKE, below)
 static uint64_t att_link(uint64_t link) {   // (an actor link: its actor while the reference still is that actor's, 0 else)
     uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
     uint32_t id = ~0u, rid = 0;
@@ -1981,7 +1956,7 @@ static int att_on_item(uint64_t a) {   // (what it is on is a weapon, bow or shi
     return w && !strncmp(coop_actor_name(w, nm, sizeof nm), "Weapon_", 7);
 }
 static int fuse_busy(uint64_t a) {   // a is being fused, or is an attachment: nothing of ours moves it
-    int st = fuse_take_on() ? att_state(a) : 0;
+    int st = att_state(a);
     return st == 2 || st == 3 || (st == 4 && att_on_item(a));
 }
 // A copy is left alone while it is being fused, 5 s at most. The steps of states 2 and 3 settle in a tick (main+0x4756c4:
@@ -1992,7 +1967,7 @@ static int copy_fuse_busy(const Slot *s, int k) {
     return fuse_busy(s->mir[k].actor) && (s->mir[k].fuse_ticks < 300 || att_state(s->mir[k].actor) == 4);
 }
 static int fused_by_me(uint64_t a) {   // a is on this Link's gear (a replaced source as it dies too)
-    int st = fuse_take_on() ? att_state(a) : 0;
+    int st = att_state(a);
     uint64_t me = st == 4 || st == 5 ? coop_player_actor() : 0;
     return me && att_link(att_comp(a) + 0x320) == me && att_on_item(a);
 }
@@ -2102,7 +2077,7 @@ static int fuse_take_copy(Slot *s, int k) {
     uint64_t a = s->mir[k].actor;
     char nm[48];
     if (s->mir[k].state != 3 || !a || (s->mir[k].gen && act_id(a) != s->mir[k].gen) || strcmp(coop_actor_name(a, nm, sizeof nm), s->mir[k].name)) return 0;
-    int st = fuse_take_on() ? att_state(a) : 0;
+    int st = att_state(a);
     if (st != s->mir[k].att) {
         static int said;
         if (said++ < 60) rt_log("coop: fuse: the copy of player %d's object %u (%s): its attachment state %d -> %d", s->net_id, s->mir[k].id, s->mir[k].name, s->mir[k].att, st);
@@ -2479,7 +2454,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         int still = 0;
         for (int j = 0; j < COOP_OBJS && !still; j++) still = s->objs_want[j].id == s->mir[k].id;
         if (still) { s->mir[k].pick_wait = 0, s->mir[k].fuse_until = 0; continue; }   // (listed again, as after its owner's next drop: a later wait starts anew)
-        if (s->mir[k].state == 3 && copy_alive(s, k) && fuse_take_on()) {   // (a Fuse of it under way: settled in a tick or two, kept 2 s at most)
+        if (s->mir[k].state == 3 && copy_alive(s, k)) {   // (a Fuse of it under way: settled in a tick or two, kept 2 s at most)
             int fst = att_state(s->mir[k].actor);
             if ((fst == 2 || fst == 3) && !s->mir[k].fuse_until) s->mir[k].fuse_until = taken_tick + 120;
             if ((fst == 2 || fst == 3) && taken_tick < s->mir[k].fuse_until) continue;
@@ -2983,14 +2958,12 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         ST8(model + 0x240, LD8(model + 0x240) | 1);
         coop_guest_call(c, MOD_MAIN_BASE + PROXY_MODEL_PUSH, model, 0, 0, 0);
     }
-    // With riding on (TOTK_COOP_RIDE), its physics body too, so a Link can stand on it (ride_carry). Moved by speed,
+    // Its physics body too, so a Link can stand on it (ride_carry). Moved by speed,
     // not teleported: the body is given the speed that takes it from the last place sent to this one in the time
     // between (SetLinearVelocity main+0x567750, SetAngularVelocity main+0x25a1f0, both (body, float v[3]); found by
     // their "next_linear_velocity" / "next_angular_velocity" checks), so it is a moving floor to a Link standing on
     // it; teleported (COOP_FORCE_MATRIX) once a second, and when it is more than 1 m off, so it does not drift. The
     // body: [[[actor+0x228] +0x50] +0x20] +0x150 (as COOP_FORCE_MATRIX finds it). A moving body can push Links;
-    // TOTK_COOP_RIDE=0 leaves copies bodiless as before.
-    int ride_on(void);
     if (arrowish) {
         // An arrow's copy could be taken once where it was first made, and left a "Take" prompt on the floor there
         //: its model is moved, but its body stayed. The body is kept 300 m under it,
@@ -3036,7 +3009,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         }
         return;
     }
-    if (ride_on() && !strstr(s->mir[k].name, "Arrow")) {
+    if (!strstr(s->mir[k].name, "Arrow")) {
         static struct { float pos[3], rot[9]; int64_t us, teleported; } last[COOP_MAX_PLAYERS][COOP_OBJS];
         typeof(&last[0][0]) l = &last[s - slots][k];
         int64_t now = frame_step_world_us();
@@ -3280,11 +3253,11 @@ static int prop_skip(const char *nm) { return prop_skip_base(nm) || fused_name(n
 int coop_standin_item(uint64_t actor);   // (below)
 static int old_item(uint64_t a);
 static int gear_loose(uint64_t a, const char *nm) {
-    return gear_name(nm) && !prop_skip_fixed(nm) && (fuse_take_on() || !fused_name(nm)) && !in_my_gear(a) && !coop_standin_item(a) && !old_item(a);
+    return gear_name(nm) && !prop_skip_fixed(nm) && !in_my_gear(a) && !coop_standin_item(a) && !old_item(a);
 }
 
-// (what is sent: the fused ones by their state; with TOTK_COOP_FUSE_TAKE=0 the states aren't read, and the name rule stands)
-static int prop_skip_send(const char *nm) { return prop_skip_base(nm) || (!fuse_take_on() && fused_name(nm)); }
+// (what is sent: the fused ones go by their state, not by name)
+static int prop_skip_send(const char *nm) { return prop_skip_base(nm); }
 // A copy being made (requested, not claimed yet) near p: its actor shows up before copy_of knows it.
 static int copy_pending_near(const float *p) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -3447,7 +3420,7 @@ static void delete_old_item(Cpu *c, int i) {
 // under the stand-in, and the owner's flame the element sync puts on its stand-in [read: both games' logs and audits;
 // coop_elem.c comp_hook says more]. No reaction reaches a stand-in's held item now (coop_standin_item). The gear follow
 // gives an item only when its owner's gear changes, so one lost anyway stays lost: it is made again, logged, as a
-// safety net (the six-tick loop, TOTK_COOP_STANDIN_REMAKE=0 leaves it).
+// safety net (the six-tick loop).
 // The weapon, bow and shield each stand-in held at its last tick, for the element sync (coop_elem.c comp_hook: no
 // reaction into them, so a stand-in's wooden shield does not burn up in this game). An entry more than 2 frames old
 // counts for nothing: a stand-in gone, or its item, leaves its address to whatever is made there next.
@@ -3464,11 +3437,6 @@ int coop_standin_item(uint64_t actor) {
                 now - atomic_load_explicit(&standin_items[i][k].frame, memory_order_relaxed) <= 2)
                 return 1;
     return 0;
-}
-static int item_remake_off(void) {
-    static int off = -1;
-    if (off < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_REMAKE"); off = e && *e == '0'; }
-    return off;
 }
 // give_gear on a co-op Link, and its weapon, bow or shield as it was before watched as an old item (deleted once out
 // of its gear, never sent meanwhile). Each item made again (taken out, put away, its gear fixed) is a new actor; the
@@ -3830,13 +3798,11 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // game near this Link, not by this Link: left to this game unless a player holds it, when it becomes this
             // Link's made object as any held thing does (below). Before, one made within 6 m was taken as this Link's and
             // made in the other game, whose story never made it (docs/coop/story-moments.md "What a quest makes").
-            // TOTK_COOP_STORY_OBJ=0: taken as before. Counted.
+            // Counted.
             {
                 int coop_story_event_playing(void);   // coop_story.c
-                static int so = -1;
                 static _Atomic uint32_t n_story_obj;
-                if (so < 0) { const char *v = cfg_get("TOTK_COOP_STORY_OBJ"); so = !(v && *v == '0'); }
-                if (mine && so && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !link_lift_holds(a)) {
+                if (mine && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !link_lift_holds(a)) {
                     uint32_t k = atomic_fetch_add(&n_story_obj, 1);
                     if (k < 40 || !((k + 1) % 100)) rt_log("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player holds it (%u so far)", nm, sqrtf(d2), k + 1);
                     mine = 0;
@@ -3896,7 +3862,7 @@ static float near2_any(const float *q, const float *me_p) {   // squared distanc
 // actor's), named by the Talus's identity (coop_enemy_key) and the board's side (the lower or higher x in that frame);
 // the game with the copy holds its own board there, in its copy's frame (set_driven, force_to). Which body of the Talus
 // the constraint binds, so whether holding a board fights it, is not read [open]; the hold uses force_to's speed, as
-// for a placed object another player moves. TOTK_COOP_FIXED=0: none of it, each Talus left with its own boards.
+// for a placed object another player moves.
 static const struct { const char *obj, *enemy; } fix_kinds[] = {{"Obj_ShieldFenceWood_A_M_04", "Enemy_Golem_Fort"}};
 #define FIX_N 8
 static struct { uint64_t enemy; uint32_t fold; uint64_t board[2]; int nb, kind, scan_tick, said_send, said_hold, sent_deck; uint64_t said_s[2]; } fixes[FIX_N];
@@ -3905,11 +3871,6 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]); 
 static int fix_kind(const char *nm) {
     for (size_t i = 0; i < sizeof fix_kinds / sizeof *fix_kinds; i++) if (!strcmp(nm, fix_kinds[i].obj)) return (int)i;
     return -1;
-}
-static int fix_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FIXED"); on = !(e && *e == '0'); }
-    return on;
 }
 static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   // a's pose in frame's (R^T (p - P), R^T S)
     float p[3], r[9], q[3], s9[9];
@@ -3927,16 +3888,11 @@ static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   /
 // coop_enemy_deck_frame: the last of the Talus's bodies, RigidBody_Fort); the actor's frame when none is found.
 // (on since its fifth repro at the fort Talus passed, 2026-11-20: boards within 0.03 to 0.04 m at the median, no two
 // seconds running over 0.15 m; the first sent them in the actor's frame and picked two limb bodies.
-// TOTK_COOP_EN_BOARD_DECK=0 turns it off, in both games)
-static int board_deck_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_DECK"); on = !(v && *v == '0'); }
-    return on;
-}
+// on in both games)
 static int deck_of(uint64_t talus, uint64_t board, float P[3], float R[9]) {
     int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);   // coop_enemy_copy.c
     float q[3];
-    if (board_deck_on() && coop_rd(board + COOP_ACTOR_POS, q, 12) && coop_enemy_deck_frame(talus, q, P, R)) return 1;
+    if (coop_rd(board + COOP_ACTOR_POS, q, 12) && coop_enemy_deck_frame(talus, q, P, R)) return 1;
     return coop_rd(talus + COOP_ACTOR_POS, P, 12) && coop_rd(talus + COOP_ACTOR_ROT, R, 36) ? 0 : -1;
 }
 static void local_in(const float P[3], const float R[9], uint64_t a, float lp[3], float lr[9]) {   // a's pose in (P, R)
@@ -3965,7 +3921,6 @@ static int fix_board_ok(uint64_t a, const char *nm) {
 // Each tick: the enemies of each kind this game has, and their boards (looked for among every actor, at rest too,
 // every 2 s until two are found).
 static void fix_tick(void) {
-    if (!fix_on()) return;
     int coop_enemy_list_named(const char *prefix, uint64_t *out, int max);   // coop_enemy_copy.c
     int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);             // coop_enemy.c
     for (int f = 0; f < FIX_N; f++) {   // (gone, or another actor in its memory: let go)
@@ -4015,7 +3970,6 @@ static void fix_tick(void) {
 static int fix_report(const float me_p[3], CoopObj *out, int max) {
     int coop_enemy_role(uint64_t actor);   // coop_enemy.c: 1 run here
     int n = 0;
-    if (!fix_on()) return 0;
     for (int f = 0; f < FIX_N && n < max; f++) {
         if (!fixes[f].enemy || !fixes[f].fold || coop_enemy_role(fixes[f].enemy) != 1) continue;
         for (int k = 0; k < fixes[f].nb && n < max; k++) {
@@ -4048,7 +4002,7 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
 // place on the deck for a second or two while the copy's stayed at its own]. So while a board is held, its body is
 // made keyframed, as a copy's main body is made static (main+0xae4300, the game's own motion-type call), which a
 // constraint does not move and which follows the hold's velocities exactly; its own type comes back once it is not
-// held (the enemy this game's again, or no longer stated). TOTK_COOP_EN_BOARD_KF=0 leaves the body's type alone.
+// held (the enemy this game's again, or no longer stated).
 // Any type but keyframed is made keyframed, a static body too, and a hold that finds its body not keyframed makes it so
 // again whatever this game did before: in the survey gate's fort Talus record (batch 3, main d4018200) each game that
 // became a copy again after a change of owner held its boards off its owner's place by 1.2 m (A, 17 s) and 0.7 to 3.6
@@ -4056,11 +4010,6 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
 // within centimetres: the hold drove a body whose Fixed constraint pulled it back [seen: the records; read: this file,
 // where only a dynamic body was made keyframed and only once per hold entry, and the release cleared the entry silently
 // when the body was no longer keyframed]. The body's type is in the once-a-second board line.
-static int board_kf_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_KF"); on = !(v && *v == '0'); }
-    return on;
-}
 static void fix_held_release(Cpu *c) {
     int coop_enemy_body_type(uint64_t body);   // coop_enemy_copy.c
     for (int k = 0; k < FIX_N * 2; k++) {
@@ -4078,7 +4027,6 @@ static void fix_held_release(Cpu *c) {
     }
 }
 static void fix_receive(Cpu *c) {
-    if (!fix_on()) return;
     fix_held_release(c);
     int coop_enemy_role(uint64_t actor);
     static int said_none;
@@ -4142,7 +4090,7 @@ static void fix_receive(Cpu *c) {
             if (h < 0) h = free;
             if (fix_held[h].board != b) fix_held[h].kf = 0;
             fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
-            if (deck == 1 && board_kf_on()) {   // (keyframed while held: above; again whenever its body is found not keyframed)
+            if (deck == 1) {   // (keyframed while held: above; again whenever its body is found not keyframed)
                 int coop_enemy_body_type(uint64_t body);
                 uint64_t ph = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
                 int ty = coop_enemy_body_type(bd);
@@ -4221,7 +4169,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         }
         // (a noted drop is loose for sure. Called made at once, an attachment stayed made while it was fused, and when a
         // stand-in's item was taken off, the horn knocked off it was sent as this game's, as on 2026-11-08)
-        if (take_all && !ps.cand_loot[i] && fuse_take_on() && fused_name(props[e].name)) { props[e].fuse_wait = prop_tick; continue; }
+        if (take_all && !ps.cand_loot[i] && fused_name(props[e].name)) { props[e].fuse_wait = prop_tick; continue; }
         if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
         if (ps.cand_loot[i] && props[e].made) {
             props[e].loot = 1, props[e].drop = coop_enemy_loot_made(props[e].actor, props[e].id);
@@ -4358,7 +4306,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             int lw = coop_life_of(props[e].actor);
             o->life = lw > 0 ? lw : 0, o->ex = weapon_ex(props[e].actor);
         }
-        if (!strncmp(o->name, "Weapon_", 7) && fuse_take_on()) {   // ("A fused object lying in the world")
+        if (!strncmp(o->name, "Weapon_", 7)) {   // ("A fused object lying in the world")
             int coop_life_of(uint64_t a);
             uint64_t at = gear_attachment(props[e].actor);
             if (at && coop_actor_name(at, o->att, sizeof o->att)[0]) {
@@ -4513,11 +4461,6 @@ static struct { uint64_t actor; uint32_t key, gen; char name[48]; int seen; uint
 static struct { uint64_t obj, ha; uint8_t rt, slot; } worn_now[256];
 static int worn_now_n;
 static uint32_t worn_sent, worn_matched, worn_unmatched, worn_left, worn_with_enemy, worn_unlinked;   // (left: out of its slot alive; with_enemy: gone with its enemy)
-static int worn_on(void) {   // (on by default; TOTK_COOP_EN_WORN=0: worn objects are told as placed ones were, by world key)
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_WORN"); on = !(e && *e == '0'); }
-    return on;
-}
 static void worn_note(int i, uint64_t a) {
     dwatch[i].worn = 0;
     for (int k = 0; k < worn_now_n; k++)
@@ -4525,11 +4468,6 @@ static void worn_note(int i, uint64_t a) {
 }
 
 #define TARGET_WATCH_M 120.0f
-static int target_watch_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_TARGET_WATCH"); v = !(e && *e == '0'); }
-    return v;
-}
 static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Korok balloons and targets told as broken: destroy_watch; set off here
                                                        // by the nearest of the name, its key not found here: destroy_receive)
 // A Korok balloon or target on a pinwheel or a rail moves, and its key is its name and the place each game first saw it
@@ -4564,7 +4502,6 @@ typedef struct { const char *name; float p[3], best; uint64_t actor; } TargetNea
 // the tree is loaded. Each other game takes it live when its sender's Link is within 40 m (destroy_apply), otherwise
 // from the gone log when the tree stands within GLOG_REACH_M of its Link (glog_tick). A whole tree beyond 20 m is still
 // noted in twatch: more than 4 of them going in one scan is an area going away, for the struck objects below.
-// TOTK_COOP_FAR_TREES=0: only within 20 m.
 // twatch is keyed by actor in an open-addressed table (linear probing, a power of two in size, at most half full): a
 // dense forest lists hundreds of far trees each scan, and a linear search took up to a million compares every 10 ticks
 // on the game thread (the lead's review). A removed entry is a tombstone (TW_DEAD) until the table is rebuilt (more
@@ -4597,11 +4534,6 @@ static void tw_rehash(void) {
     tw_clear();
     for (int i = 0; i < TWATCH_N; i++) if (old[i].actor > TW_DEAD) tw_put(old[i].actor, old[i].gen, old[i].key, old[i].name, old[i].seen, old[i].struck_ns);
     atomic_fetch_add(&n_tw_rehash, 1);
-}
-static int far_trees_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FAR_TREES"); on = !(e && *e == '0'); }
-    return on;
 }
 // struck_ns: 0 for a far tree (noted by its distance), else when this game's enemy struck a placed breakable
 static void twatch_note(uint64_t a, const char *nm, uint32_t key, int now, uint64_t struck_ns) {
@@ -4984,9 +4916,9 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
     // (a Korok's balloon or target, FldObj_KorokTarget_A_01: a placed actor of its own, with a life and a death, mostly
     // shot from farther than 20 m: noted within TARGET_WATCH_M, so its break is told; docs/coop/puzzles-and-shrines.md
-    // "E". TOTK_COOP_TARGET_WATCH=0: 20 m as for the rest)
-    if (d2 > 400 && tree_whole(nm) && far_trees_on()) { twatch_note(a, nm, key, dtick, 0); return; }   // ("A tree felled anywhere")
-    if (d2 > 400 && !(target_watch_on() && !strncmp(nm, "FldObj_KorokTarget", 18) && d2 <= TARGET_WATCH_M * TARGET_WATCH_M)) return;
+    // "E")
+    if (d2 > 400 && tree_whole(nm)) { twatch_note(a, nm, key, dtick, 0); return; }   // ("A tree felled anywhere")
+    if (d2 > 400 && !(!strncmp(nm, "FldObj_KorokTarget", 18) && d2 <= TARGET_WATCH_M * TARGET_WATCH_M)) return;
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a && my_arrows[i].gen == act_id(a)) return;
     int free = -1;
     for (int i = 0; i < 512; i++) {
@@ -5081,7 +5013,7 @@ void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a de
 // What another game sends is checked here (README rule 7): its sender, its life number, the counts within the bytes,
 // each place and turn finite, a name of the object mirror's kinds (not deny_name, not prop_skip), a cut naming a whole
 // tree and its pieces that tree's _Stump or _Trunk within 4 m, a fuse never with a cut and only of what a Fuse can take
-// (glog_fused_ok). Counted on a line every 30 s. TOTK_COOP_GONE_LOG=0: off.
+// (glog_fused_ok). Counted on a line every 30 s.
 // The accepted risk: a heard entry is applied to an object within GLOG_REACH_M of this Link on its sender's word alone,
 // where a live destroy needs the sender's Link within 40 m of the object (destroy_apply, near_sender): a late joiner's
 // game cannot check where another Link was when it broke a thing. What bounds it: only a name a live destroy could
@@ -5102,11 +5034,6 @@ static uint32_t glog_seq;
 static _Atomic uint32_t n_gl_own, n_gl_took, n_gl_pending, n_gl_heard, n_gl_applied, n_gl_cut_applied, n_gl_back, n_gl_old, n_gl_moon,
     n_gl_refused, n_gl_guard, n_gl_sent, n_gl_msgs_sent, n_gl_inbox_full, n_gl_capped, n_gl_dropped, n_gl_msgs_dropped, n_gl_ent;
 static uint32_t glog_from_n[COOP_MAX_PLAYERS + 1], glog_from_life;   // (under glog_lk: new entries each sender added in this life)
-static int glog_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_GONE_LOG"); on = !(e && *e == '0'); }
-    return on;
-}
 static int obj_finite(const CoopObj *o) {
     for (int k = 0; k < 3; k++) if (!isfinite(o->pos[k])) return 0;
     for (int k = 0; k < 4; k++) if (!isfinite(o->q[k])) return 0;
@@ -5170,14 +5097,12 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
     if (here && !g->here) g->here = 1, g->done_ns = plat_now_ns();
 }
 static void glog_add_as(const CoopObj *o, int here, int from, int live) {
-    if (!glog_on()) return;
     plat_mutex_lock(&glog_lk);
     glog_add_locked(o, here, from, live);
     plat_mutex_unlock(&glog_lk);
 }
 static void glog_add(const CoopObj *o, int here, int from) { glog_add_as(o, here, from, 1); }
 static void glog_piece(const CoopObj *pc) {   // (a cut tree's piece, to its tree's entry: once each name)
-    if (!glog_on()) return;
     plat_mutex_lock(&glog_lk);
     for (int i = 0; i < GLOG_N; i++) {
         GLog *g = &glog[i];
@@ -5202,7 +5127,6 @@ static int glog_piece_ok(const CoopObj *t, const CoopObj *p) {
 // A message the queue has no room for is dropped whole and counted (en_send drops past OUT_N): a tree and its pieces go
 // in one message, so no piece goes without its tree.
 void coop_gone_burst(int id) {
-    if (!glog_on()) return;
     static uint8_t buf[8 + GLOG_MSG_N * sizeof(CoopObj)];
     static GLog snap[GLOG_N];
     int ns = 0;
@@ -5236,7 +5160,6 @@ static struct { CoopObj o; uint8_t from; } glog_in[GLOG_IN_N];
 static int glog_in_n;
 int coop_gone_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_GONELOG) return 0;
-    if (!glog_on()) return 1;
     uint32_t life;
     if (m->len < 8 || m->from_id < 1 || m->from_id > COOP_MAX_PLAYERS || m->from_id == coop_net_id()) { atomic_fetch_add(&n_gl_refused, 1); return 1; }
     memcpy(&life, m->d, 4);
@@ -5261,7 +5184,6 @@ static void cut_make(Cpu *c, const CoopObj *o);
 static int deny_name(const char *nm);
 static int prop_skip(const char *nm);
 static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
-    if (!glog_on()) return;
     static int tick;
     static uint64_t said_ns;
     {   // the inbox: each record checked by name, then logged as not done here
@@ -5439,7 +5361,7 @@ static void tree_tell(uint64_t me) {
         for (int i = 0; i < 512 && near < 0; i++) if (dwatch[i].actor == f[k].a) near = i;
         if (near >= 0) f[k].key = dwatch[near].key, dwatch[near].actor = 0;   // (the key it was noted by; told here, not by the watch)
         for (int i = 0; i < 32; i++) dup |= dsent[i].key == f[k].key && dtick - dsent[i].at < 120;
-        if (dup || copy_of(f[k].a, &cs, &ck) || coop_ent_is(f[k].a) || (d > 20 && !far_trees_on())) continue;
+        if (dup || copy_of(f[k].a, &cs, &ck) || coop_ent_is(f[k].a)) continue;
         dsent[dsent_n % 32].key = f[k].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
         CoopObj o[2];
         int no = 1, trunk = 0;
@@ -5575,7 +5497,7 @@ static void destroy_watch(uint64_t me) {
         uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c (the key coop_actors_all gives)
         CoopObj dg[TW_STRUCK_N];
         int ndg = 0;
-        for (int i = 0; i < nsa && far_trees_on(); i++) {
+        for (int i = 0; i < nsa; i++) {
             char nm[48];
             Slot *cs;
             int ck;
@@ -5650,7 +5572,7 @@ static void destroy_watch(uint64_t me) {
         static uint64_t prev[256], prev_ha[256];
         static uint8_t prev_sl[256];
         static int prev_n;
-        worn_now_n = worn_on() ? coop_enemy_worn_list(o, ha, rt, sl, 256) : 0;
+        worn_now_n = coop_enemy_worn_list(o, ha, rt, sl, 256);
         for (int k = 0; k < prev_n; k++) {   // (worn at the last scan, in no slot now and still there: dropped, disarmed or picked up)
             int still = 0;
             for (int j = 0; j < worn_now_n && !still; j++) still = o[j] == prev[k];
@@ -6028,8 +5950,7 @@ static void hold_test(Cpu *c) {
 // - an entity (a Zonai device, a part of a build): coop_ent_id.c.
 // Each kind 7 sender gets at most 30 a second here, as destroy_apply's notices (a Fuse sends three; a flood would cost two
 // actor scans each). An attachment let go of again (its item gone, the material left lying) is this game's made object
-// from then on, so it is not in one game only. A fused arrow's material is the arrow code's. Counted;
-// TOTK_COOP_FUSE_TAKE=0 turns it off.
+// from then on, so it is not in one game only. A fused arrow's material is the arrow code's. Counted.
 static _Atomic uint32_t n_fuse_seen, n_fuse_keyed, n_fuse_applied, n_fuse_far, n_fuse_missing, n_fuse_capped;
 static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     struct { const char *name; float p[3], best; uint64_t actor; } *t = arg;
@@ -6039,11 +5960,6 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || dkilled_has(x) || fuse_busy(x)) return;
     float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
     if (d2 < t->best) t->best = d2, t->actor = x;
-}
-static int fuse_take_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_TAKE"); on = !(e && *e == '0'); }
-    return on;
 }
 // The actor fused to a gear item, 0 none: the item's own link to it (written by the item's update a frame or two after
 // the Fuse, main+0x456674).
@@ -6170,15 +6086,8 @@ int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_i
 // - its Shooter has nothing to shoot (coop_life.c, main+0x1bf8df4, which the beam's and the cannon's shots go through);
 // - a contact it made itself, or a shot of its own did, is taken out of whatever it struck (coop_contact.c). A blow whose
 //   attacker is the stand-in is left to the rules of the stand-in's blows.
-// TOTK_COOP_FUSE_HOLD=0: none of it but the reactions into it.
-int coop_fuse_hold_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_HOLD"); on = !(e && *e == '0'); }
-    return on && fuse_take_on();
-}
-int coop_fuse_held_att(uint64_t a) { return coop_fuse_hold_on() && coop_fuse_shown_att(a); }   // (any thread)
+int coop_fuse_held_att(uint64_t a) { return coop_fuse_shown_att(a); }   // (any thread)
 int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the projectile's link to its shooter (as coop_ctn_emitter_of_followed)
-    if (!coop_fuse_hold_on()) return 0;
     for (int hop = 0; a && hop < 2; hop++) {
         uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
         a = sb ? att_link(sb + 0x70) : 0;
@@ -6196,7 +6105,6 @@ static uint32_t fuse_dev_flags(uint64_t my_eq) {
     return f;
 }
 static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
-    if (!fuse_take_on()) return;
     for (int k = 0; k < 2; k++) {
         uint64_t d = gear_attachment(eq_item(eq, k * 2));
         char nm[48], why[200] = "";
@@ -6245,7 +6153,6 @@ static void fuse_died_tick(void) {
 static void fuse_tick(Cpu *c) {
     static uint64_t last[2];
     static uint32_t last_gen[2];
-    if (!fuse_take_on()) return;
     fuse_died_tick();
     uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
     if (eq && eq_points_to(eq, me)) fuse_names(eq);
@@ -6359,7 +6266,7 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     static uint64_t since[COOP_MAX_PLAYERS + 1];
     static int n[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
-    if (from < 1 || from > COOP_MAX_PLAYERS || !fuse_take_on() || !o->name[0] || deny_prefix(o->name)) return;
+    if (from < 1 || from > COOP_MAX_PLAYERS || !o->name[0] || deny_prefix(o->name)) return;
     if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2]) || !near_sender(from, o->pos, 40.0f)) return;
     for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
     if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
@@ -6407,7 +6314,7 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
     static struct { uint32_t id; int from, at; } took[32];   // (taken already: the sender tells it three times)
     static int took_n;
     for (int i = 0; i < 32; i++) if (took[i].id == o->id && took[i].from == from && took[i].at && taken_tick - took[i].at < 300) return;
-    if (!fuse_take_on() || !(o->id & COOP_OBJ_KEYED) || deny_name(o->name) || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
+    if (!(o->id & COOP_OBJ_KEYED) || deny_name(o->name) || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
     KeyFind kf = {0};
     kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;
     void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
@@ -6554,7 +6461,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         return;
     }
     char nm[48];
-    int ktarget = target_watch_on() && !strncmp(o->name, "FldObj_KorokTarget", 18);   // (a Korok balloon or target: "E")
+    int ktarget = !strncmp(o->name, "FldObj_KorokTarget", 18);   // (a Korok balloon or target: "E")
     // (one found by its key but already set off here, by an earlier break's nearest pick, or with no life left: the
     // nearest live one instead, so the second break does not ask a dead one's delete and leave its own alive; the
     // lead's review of e51a4e3df)
@@ -6577,7 +6484,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         }
     }
     // (never a Link's gear or a stand-in's, nor one of a name their gear has: a fused stick deleted in the other game
-    // was told as destroyed, and the stand-in's held stick of that name broke here. Nor, with TOTK_COOP_EN_CARRY=1, what
+    // was told as destroyed, and the stand-in's held stick of that name broke here. Nor what
     // an enemy here holds or drives: in the tester's play of 2026-11-22 game 1's destroy of a Yiga vehicle's wing took
     // the life of game 2's wing glued in its own vehicle, "player 1 destroyed SpObj_LiftGeneratorWing_A_01 (key
     // 70d26726): set off here too"; its enemy's owner states what is left of it, coop_enemy_carry.c)
@@ -6602,7 +6509,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     rt_log("coop: player %d destroyed %s (key %08x): set off here too (%s)", from, o->name, o->id & ~COOP_OBJ_KEYED, life > 0 ? "life taken" : "deleted");
 }
 // (destroy_apply's guards: never a Link's gear or a stand-in's, nor one of a name their gear has, nor, with
-// TOTK_COOP_EN_CARRY=1, what an enemy here holds or drives and does not run here; see destroy_apply)
+// what an enemy here holds or drives and does not run here; see destroy_apply)
 static int placed_guard(uint64_t a) {
     char nm[48];
     int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor), coop_carry_held_run_here(uint64_t a);
@@ -7721,7 +7628,7 @@ static void objs_receive(Cpu *c) {
             continue;
         }
         if (h[1] == 5) {   // what an enemy wore, gone in another player's game (destroy_watch, worn_apply)
-            for (int e = 0; e < h[0] && worn_on(); e++) {
+            for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 o.name[sizeof o.name - 1] = 0;
@@ -7798,7 +7705,7 @@ static void objs_receive(Cpu *c) {
             o.name[sizeof o.name - 1] = 0;
             // (the material: a name that may be made, on a weapon only; the lives a number of a sane size)
             o.att[sizeof o.att - 1] = 0;
-            if (strncmp(o.name, "Weapon_", 7) || deny_prefix(o.att) || !fuse_take_on()) o.att[0] = 0;
+            if (strncmp(o.name, "Weapon_", 7) || deny_prefix(o.att)) o.att[0] = 0;
             if (o.life < 0 || o.life > 10000000) o.life = 0;
             if (strncmp(o.name, "Weapon_", 7) || o.ex < 0) o.ex = 0;
             if (o.att_life < 0 || o.att_life > 10000000) o.att_life = 0;
@@ -7839,7 +7746,7 @@ static void objs_receive(Cpu *c) {
 // runs once a frame (the tick ran twice at one world time, and the second undid the first: the Link fell behind at
 // half the glider's speed); objects are sent within 20 m of any Link (a glider flown 20 m from its maker went away
 // under its rider). At 5 m/s B rode the 50 m, 0.1-0.2 m from where it stood, and came down with the glider after.
-// Seen in the other games the rider is put on their one of the object (ride_place). TOTK_COOP_RIDE=0 turns it off.
+// Seen in the other games the rider is put on their one of the object (ride_place).
 // An entity of the entity sync is ridden by other rules than a loose copy (a play session, 2026-11-14, a car with one
 // player at its stick and one on its deck):
 // - A part of a build reaches 3.5 m across and 2.5 m up from its origin (reach, top): a Link on a long deck is further
@@ -7951,17 +7858,14 @@ static int ride_place(const Slot *s, float out[3]) {
     // the part, and showed one frame of the part's travel behind it. On a platform lifted by rockets (a play session,
     // 2026-11-14) the rider's own game had its Link 0.52 m above the stone's origin at every speed; the other game
     // had the stand-in at 0.47 m at 4 m/s, 0.32 at 12, 0.15 at 24: a sixtieth of a second of the speed, to the knees
-    // in the stone. So the part's velocity (its main body's, +0xf8) for one frame is added. TOTK_COOP_RIDE_LEAD=0: off;
-    // another number: that many frames.
+    // in the stone. So the part's velocity (its main body's, +0xf8) for one frame is added.
     {
         int coop_ent_is(uint64_t a);
         uint64_t ctn_main_body(uint64_t a);
-        static float lead = -1;
-        if (lead < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_LEAD"); lead = e ? (float)atof(e) : 1.0f; if (lead < 0 || lead > 4) lead = 1.0f; }
         float v[3];
-        uint64_t body = lead > 0 && coop_ent_is(a) ? ctn_main_body(a) : 0;
+        uint64_t body = coop_ent_is(a) ? ctn_main_body(a) : 0;
         if (body && coop_rd(body + 0xf8, v, sizeof v) && v[0] == v[0] && v[1] == v[1] && v[2] == v[2] && fabsf(v[0]) < 200 && fabsf(v[1]) < 200 && fabsf(v[2]) < 200)
-            for (int i = 0; i < 3; i++) out[i] += v[i] * lead * ride_frame_s;
+            for (int i = 0; i < 3; i++) out[i] += v[i] * ride_frame_s;
     }
     return 1;
 }
@@ -8144,16 +8048,7 @@ uint64_t coop_obj_find(int owner, uint32_t id, const char *name) {
     coop_actors_all(keyfind_fn, &kf);
     return kf.actor[0];
 }
-int ride_on(void) {   // riding a co-op player's object: on unless TOTK_COOP_RIDE=0
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_get("TOTK_COOP_RIDE");
-        on = !(e && *e == '0');
-    }
-    return on;
-}
 static void ride_carry(Cpu *c, uint64_t me) {
-    if (!ride_on()) return;
     // Once a frame: the tick ran twice at one world time, and the second, reading the Link where it was (a forced place
     // shows only after the game's step) and the object unmoved, put it back; it fell behind by half the object's
     // speed (per-tick ride log, 2026-11-05).
@@ -8951,12 +8846,7 @@ static void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
 // stand-in's own grave through the same call (the PlayerPuppet keeps the Player's ShooterParam: Probe A found its
 // grave row, max 1), copies the ratio to the stand-in's EquipmentUser +0x4614 and queues the same two messages on the
 // stand-in's channel. The grave's hits on synced enemies are dropped as a stand-in's are (coop_contact.c, by the grave
-// itself as well as by its shooter): its owner's game counts its own grave's. TOTK_COOP_EARTHWAKE=0: none of it.
-static int ew_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EARTHWAKE"); on = !(e && *e == '0'); }
-    return on;
-}
+// itself as well as by its shooter): its owner's game counts its own grave's.
 // The PlayerAttackGrave of an actor's Shooter, or 0. Its grave row (grave_row) holds the pool entries at [row+0x10],
 // 0xf8 bytes each (main+0x1bfd18c), MaxActors 1, so entry 0; each entry's actor link at +0x20 (what main+0x1d06720
 // copies into its handle): +0x28 the holder, +0x30 the id; the actor is [holder+0x40] while [holder+0x48] is that id
@@ -8993,8 +8883,7 @@ void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a
 uint64_t coop_players_ew_channel(void) { return atomic_load(&ew_channel); }
 static uint8_t ew_owner_tick(uint64_t me) {
     static int was_awake, was_st = -2;
-    atomic_store(&ew_channel, ew_on() ? me + 0x378 : 0);
-    if (!ew_on()) return 0;
+    atomic_store(&ew_channel, me + 0x378);
     uint64_t g = grave_of(me);
     int32_t st = -1;
     if (g) coop_rd(g + COOP_ACTOR_STATE, &st, 4);
@@ -9106,7 +8995,7 @@ static void ew_shoot(Cpu *c, int i, Slot *s) {
 // The command: the Player component [comps+0x3a8] (main+0x0bd3698, what the node reads) holds the running entry at
 // +0xb68; its name is [[G+0x20] + entry * 0x48]+0x10, under the count [G+0x18] (main+0x1bccd80).
 static int ew_as_code(uint64_t me) {
-    if (!ew_on() || !me) return 0;
+    if (!me) return 0;
     uint64_t comps = coop_rd_ptr(me + 0x228), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
     if (!pc || coop_rd_ptr(pc + 0x18) != me) return 0;   // (the component names its actor at +0x18)
     int32_t idx = -1, n = 0;
@@ -9168,11 +9057,10 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
 // user of the same kind; one that is still alive a frame later (a held one: its handle, {pool u8, index s16 at +2,
 // generation s32 at +4}, names a live event: the pool's base [main+0x395f388][pool] plus stride [main+0x395f390][pool]
 // times the index, whose +0x20 is the generation, as main+0x7c44f8 checks it) is ended there when it ends here. One
-// source per effect: the stand-in's own emits are refused, but for the keys TOTK_COOP_STANDIN_FX_LOCAL lists (comma
-// separated), so what the stand-in made itself (FallFlap, WindDirect) is not made twice. A refused emit returns as
+// source per effect: the stand-in's own emits are refused, so what the stand-in made itself (FallFlap, WindDirect) is not made twice. A refused emit returns as
 // the emit's own guard does (main+0x340bc8: before any store, x0 the user, the caller's handle left as it set it, its
 // invalid form) [read]. Not carried: where the effect is placed after its emit (a footprint's contact point): it is made
-// at the stand-in's user's own place. TOTK_COOP_STANDIN_FX=0 turns it off.
+// at the stand-in's user's own place.
 // No end is dropped: ends go in a queue of their own, sent before the makes; a held one made here whose end could not be
 // tracked, or one kept for longer than LFX_HELD_MAX_NS, is stopped here; a held one evicted from the table is stopped
 // first. Every drop is counted in the log lines. The stop (main+0x6e34e8, a pair: the effect's handle at +0, the
@@ -9190,20 +9078,6 @@ typedef struct { uint32_t ev; uint8_t kind, mode, pad[2]; char key[48]; } MLinkF
 #define LFX_IN 2048
 #define LFX_HELD 256
 #define LFX_HELD_MAX_NS 30000000000ull   // (a held one heard no end for this long is stopped here)
-static int lfx_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_FX"); v = !(e && *e == '0'); }
-    return v;
-}
-static int lfx_local(const char *key) {   // (a key the stand-in makes itself: TOTK_COOP_STANDIN_FX_LOCAL)
-    static char list[256];
-    static int got;
-    if (!got) { const char *e = cfg_get("TOTK_COOP_STANDIN_FX_LOCAL"); snprintf(list, sizeof list, ",%s,", e ? e : ""); got = 1; }
-    if (list[1] == ',') return 0;
-    char k[52];
-    snprintf(k, sizeof k, ",%s,", key);
-    return strstr(list, k) != NULL;
-}
 static PlatMutex lfx_lk;
 static MLinkFx lfx_out[LFX_OUT], lfx_end[LFX_END];
 static int lfx_out_n, lfx_end_n;
@@ -9241,7 +9115,7 @@ static void lfx_put(MLinkFx *q, int *n, int cap, _Atomic uint32_t *drops, uint32
 }
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_linkfx_emit(Cpu *c) {
-    if (lfx_inside || !lfx_on()) return 0;
+    if (lfx_inside) return 0;
     uint64_t u = c->x[0];
     if (u < 0x10000) return 0;
     int kind = u == atomic_load_explicit(&lfx_me_eu, memory_order_relaxed) ? 1 : u == atomic_load_explicit(&lfx_me_su, memory_order_relaxed) ? 2 : 0, standin = -1;
@@ -9274,7 +9148,6 @@ int coop_linkfx_emit(Cpu *c) {
     }
     if (standin < 0) return 0;
     // (a stand-in's own: refused, its owner's carried instead)
-    if (key[0] && lfx_local(key)) { atomic_fetch_add_explicit(&n_lfx_local, 1, memory_order_relaxed); return 0; }
     uint32_t k = atomic_fetch_add_explicit(&n_lfx_refused, 1, memory_order_relaxed);
     if (k < 10 || (k & 4095) == 0) rt_log("coop: standin: fx: slot %d: its stand-in's own '%s' not made: its owner's are carried (%u refused so far)", standin, key, k + 1);
     return 1;
@@ -9282,7 +9155,6 @@ int coop_linkfx_emit(Cpu *c) {
 // Phase 0 of this game: the user pointers the hook compares; this Link's held events that ended, told before anything
 // else; and what was queued, sent.
 static void lfx_owner_tick(void) {
-    if (!lfx_on()) return;
     uint64_t eu = 0, su = 0, me = coop_player_actor();
     if (me) users_of(me, &eu, &su);
     atomic_store(&lfx_me_eu, eu), atomic_store(&lfx_me_su, su);
@@ -9331,7 +9203,6 @@ static void lfx_stop(Cpu *c, int j) {
     lfx_held[j].ev = 0, lfx_held[j].actor = 0;
 }
 static void lfx_standin_tick(Cpu *c) {
-    if (!lfx_on()) return;
     static __thread _Alignas(16) char key[48];
     static int next;
     uint64_t now = plat_now_ns();
@@ -9384,7 +9255,7 @@ static void lfx_standin_tick(Cpu *c) {
 // a charge shot here is under way its burst and end come first; otherwise a new charge does. Events with no charge
 // shot here (the stand-in made after the charge began, or no grave) are caught up and not played.
 static void ew_standin_tick(Cpu *c, int i, Slot *s) {
-    if (!ew_on() || !s->ew_seen || !s->actor) return;
+    if (!s->ew_seen || !s->actor) return;
     if (s->ew_actor != s->actor) {   // (a new stand-in: its owner's past events are not played, and the handle, which named
         // the old one's grave through its holder, is made empty again, so main+0x1b2f20 never reads a freed holder)
         s->ew_actor = s->actor, s->ew_shot = 0, s->ew_grave = 0, s->ew_have = s->ew_want;
@@ -9434,12 +9305,7 @@ static void ew_standin_tick(Cpu *c, int i, Slot *s) {
 // only with those three set, and with the stand-in's Shooter, its wave row and a weapon in slot 0 [read; not yet run]. The call also sets bits 0x400 (and
 // at times 0x100) of the stand-in's attack slot +0xf0, and, when its weapon's attack object holds a target (+0x50c),
 // passes that target to main+0x1978e10 [open: what those do on a stand-in is not read]. Its hits on enemies are taken out
-// (coop_contact.c, coop_players_standin_shot): the owner's game counts its own wave's. TOTK_COOP_WAVE=0: none of it.
-static int wave_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_WAVE"); on = !(e && *e == '0'); }
-    return on;
-}
+// (coop_contact.c, coop_players_standin_shot): the owner's game counts its own wave's.
 // The pool actor of a Shooter's row (entry 0, MaxActors 1 for the Player's PlayerShockWave as for its grave; the
 // layout grave_of reads), and the row of a key, -1 none.
 static uint64_t row_actor(uint64_t sh, int row) {
@@ -9503,7 +9369,7 @@ static int as_command_name(uint64_t me, char *out, int n) {
     return 1;
 }
 static void wave_owner_tick(uint64_t me, NetState *st) {
-    uint64_t sh = wave_on() && me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x448) : 0;
+    uint64_t sh = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x448) : 0;
     static uint64_t sh_was;
     if (sh != sh_was) {   // (a new Shooter, or none: its PlayerShockWave row found again by the pool actor's name)
         uint32_t key = 0;
@@ -9575,7 +9441,7 @@ static void wave_shoot(Cpu *c, int i, Slot *s) {
                             at[0], at[1], at[2], s->wave_scale, (unsigned long long)(r & 1));
 }
 static void wave_standin_tick(Cpu *c, int i, Slot *s) {
-    if (!wave_on() || !s->wave_seen || !s->actor) return;
+    if (!s->wave_seen || !s->actor) return;
     if (s->wave_actor != s->actor) { s->wave_actor = s->actor, s->wave_have = s->wave_want; return; }   // (a new stand-in: past shots not played)
     if (s->wave_have == s->wave_want) return;
     s->wave_have = s->wave_want;   // (two shots between two states: the latest one shown, once)
@@ -9738,7 +9604,7 @@ void coop_players_tick(Cpu *c) {
         NetState st = {0};
         st.world_us = frame_step_world_us();
         coop_rd(me + COOP_ACTOR_POS, st.pos, 12), coop_rd(me + COOP_ACTOR_ROT, st.rot, 36);
-        if (frame_clock_on()) {   // this Link as phase 0 read it, with that frame's stamp ("The stand-ins' clock")
+        {   // this Link as phase 0 read it, with that frame's stamp ("The stand-ins' clock")
             plat_mutex_lock(&me_lk);
             if (me_at.actor == me && me_at.ns && plat_now_ns() - me_at.pc_ns < 250000000ull)   // (phase 0 stopped, a menu or a load: the poll's own read, unstamped; the review)
                 memcpy(st.pos, me_at.pos, 12), memcpy(st.rot, me_at.rot, 36), st.frame_ns = me_at.ns;
@@ -9988,7 +9854,7 @@ void coop_players_tick(Cpu *c) {
             void coop_anim_masks_apply(uint64_t standin, const CoopMask *in);   // coop_world.c
             coop_anim_masks_apply(s->actor, st.mask);
             // The state's age on the owner's clock, as the stand-in is placed, less the placing's delay: the clips play
-            // at the same moment of the owner's as the body is shown (TOTK_COOP_PUPPET_DELAY_MS back). Played at the
+            // at the same moment of the owner's as the body is shown (PUPPET_DELAY_MS back). Played at the
             // newest state they ran 60 ms ahead of the body, a jump's take-off before it left the ground and each step
             // of a slow walk out of time with its motion (a play session, "choppy on jumps and slow walks", 2026-11-08).
             // Negative: the newest state's frame taken back by its rate (a clip just begun waits at its start).
@@ -9998,7 +9864,7 @@ void coop_players_tick(Cpu *c) {
             if (Ta > 0 && st.frame_ns) aage = Ta - (int64_t)st.frame_ns;
             else {
                 if (s->have_woff && st.world_us >= 0 && lw2 >= 0) aage = (lw2 - s->woff_us - st.world_us) * 1000;
-                aage -= (int64_t)puppet_delay_ms() * 1000000;
+                aage -= (int64_t)PUPPET_DELAY_MS * 1000000;
             }
             coop_anim_apply(c, s->actor, st.anim, aage);
             void coop_blur_apply(uint64_t standin, const NetState *st, uint64_t age_ns);   // coop_world.c: the sword trail
@@ -10269,15 +10135,11 @@ void coop_players_tick(Cpu *c) {
             // nothing of the stand-in's own puts them back. Checked every 6 ticks.
             // Its main body asked for motion type 0 every tick (phive RigidBodyBase::requestChangeMotionType, 1.4.3
             // main+0xae4300 from 1.2.1's 0xe8be30, the same code; TotK Online does it, read for behaviour only), so
-            // the physics does not push it about. TOTK_COOP_STANDIN_MOTION=0: not.
+            // the physics does not push it about.
             if (s->state == LIVE && s->actor) {
-                static int mo = -1;
-                if (mo < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_MOTION"); mo = !(e && *e == '0'); }
                 uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x50) + 0x20) + 0x150);
-                static int mt = -1;   // TOTK_COOP_STANDIN_MOTION_TYPE=<n>: the type asked for (a test; default 0)
-                if (mt < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_MOTION_TYPE"); mt = e ? atoi(e) : 0; }
                 int coop_swarm_held_dynamic(uint64_t actor);   // (held by a Gloom hand, its body dynamic: coop_enemy_swarm.c)
-                if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : mt), 0, 0);
+                if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
@@ -10321,7 +10183,7 @@ void coop_players_tick(Cpu *c) {
                         s->give_tick[k] = s->live_ticks;   // (and 2 s more before the re-make below looks again)
                         continue;
                     }
-                    if (!has && s->live_ticks - s->give_tick[k] >= 120 && !item_remake_off()) {
+                    if (!has && s->live_ticks - s->give_tick[k] >= 120) {
                         rt_log("coop: stand-in: slot %d: gear slot %d holds nothing, its owner %s: made again", i, coop_gear_slot[k], s->gear_want[k]);
                         regive_gear(c, eq, k, s->gear_want[k], -1, -1, s->gear_str[k], s->fuse_want[k], s->att_str[k]);
                         s->give_tick[k] = s->live_ticks;
@@ -10354,13 +10216,11 @@ void coop_players_tick(Cpu *c) {
                 const float *bp = s->have_body ? s->body_pos : s->phys_pos;
                 float dx = bp[0] - om[3], dy = bp[1] - om[7], dz = bp[2] - om[11];
 
-                // TOTK_COOP_PUPPET_SNAP_M: that distance in m (default 0: every tick). Its body every tick: its own
+                // Its body every tick: its own
                 // root motion moved it 15-67 mm a frame, its mesh was drawn from that body, and snapped back at 10 cm
                 // it went in a sawtooth, the drawn root's offset from its placing changing
                 // by 20 mm a frame and up to 148 (play test: choppy on slow walks and jumps); every tick 8 mm, worst 17
                 // (the suite's tour walk, stairs included, 2026-11-08).
-                static float lim = -1;
-                if (lim < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_SNAP_M"); lim = e ? (float)atof(e) : 0.0f; }
                 // ... or once it faces another way: the step writes the body's rotation before placement goes over
                 // it, and a body left turned 12 degrees away flickered between the two.
                 float rd = 0;
@@ -10376,7 +10236,7 @@ void coop_players_tick(Cpu *c) {
                 if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) s->since_snap++;   // (test: left to the game's seat)
                 else if (coop_swarm_held_dynamic(s->actor)) held_follow(c, s), s->since_snap++;   // (dynamic: moved to its seat by its velocity)
                 else if (coop_swarm_holds_standin(s->actor)) snap(c, s), s->since_snap = 0;   // (on the hand's seat every tick: body_matrix)
-                else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > lim * lim || rd > 0.02f) snap(c, s), s->since_snap = 0;
+                else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > 0 || rd > 0.02f) snap(c, s), s->since_snap = 0;
                 else s->since_snap++;
                 static int said_snap;
                 if (!said_snap++) rt_log("coop: puppet: slot %d follows its owner every tick", i);
