@@ -27,7 +27,7 @@ void coop_name_clean(char *s, int n);   // control bytes of a name from the netw
 // Sent in OBJS packets of their own (coop_net_objs_send): one when it changes, again once a second, and once with an
 // empty name when it is gone. COOP_OBJS a player at most; COOP_OBJS_PER_PACKET in one packet.
 #define COOP_OBJS 256
-#define COOP_OBJS_PER_PACKET 16
+#define COOP_OBJS_PER_PACKET 8   // (a packet under 1200 bytes)
 #define COOP_OBJ_KEYED 0x80000000u
 typedef struct {
     uint32_t id;                      // the owner's number for it, or COOP_OBJ_KEYED | key (0: an empty entry)
@@ -35,6 +35,8 @@ typedef struct {
     uint8_t flags;                    // COOP_OBJ_AUTOBUILT: a device made by the owner's autobuild; COOP_OBJ_LOCAL:
                                       // pos and q are in the frame of the owner's bow's model (a nocked arrow)
     float pos[3], q[4];               // world position, rotation as a quaternion x y z w
+    char att[COOP_FUSE_NAME];         // a weapon or shield: the actor name of what is fused to it ("" nothing)
+    int32_t life, att_life;           // with att: the weapon's life and the material's, as the owner's have them (0 not known)
 } CoopObj;
 #define COOP_OBJ_AUTOBUILT 1
 #define COOP_OBJ_LOCAL 2
