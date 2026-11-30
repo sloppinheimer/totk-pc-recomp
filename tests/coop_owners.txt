@@ -83,7 +83,7 @@ O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
 O24 | animal2-builder | do: when the game writes an actor's id, and that one not read loses nothing (the reviewer, 2026-11-30); no build has it before; then the lead's run
-O25 | tester | play: a living horse by the other player
+O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
 O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
 O27 | animal2-builder | do: what sets bit 10 on a copy
 O28 | tester | play: a heron taking off, both windows
@@ -228,3 +228,6 @@ O29 | animal2-builder | do: each such line of docs and code against callers.py; 
 E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
 E35 | gaps-enemies | do: clamp the scale on the receiver, say what is cut off, a line when it is
 W21 | gaps-world | do: ask for a Korok near where it costs nothing a player must see
+D155 | tester | play: any: ZL in a fight in follow mode
+D156 | gaps-enemies | do: read night-moves Zombie, Zombie_D and Toby
+D157 | tester | play: any: a falling sky block
