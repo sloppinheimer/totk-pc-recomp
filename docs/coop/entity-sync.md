@@ -104,9 +104,8 @@ the map key for a placed map actor.
   (`coop_ent_id.c ent_enter_glued`, from `coop_ent.c bonds_read`). The object mirror is asked its name on the co-op
   tick, and `entered` makes the Eid: a map actor by its key; an object the mirror has a pair for by (owner's
   incarnation, `0x80000000 | id`), so two games that enter one thing mint one entity; else a new serial.
-- **Devices from a save** have no identity and stay in one game only, unless `TOTK_COOP_SAVED_DEVICES=1`: then the
-  host's (relay id 1) are given one and every other game deletes its own (`coop_ent_saved_tick`). Off because "the
-  host" is whoever connected first, and the rule takes any device without an identity.
+- **Devices from a save** have no identity and stay in one game only (PLAN.md F7; the rule that shared them is on the branch
+  claude/saved-devices, not ready).
 
 ## Ownership
 
@@ -665,7 +664,6 @@ Read 2026-11-25, without new runs.
 |---|---|---|
 | `TOTK_COOP_CONTRAPTION` | on (`0` off) | the whole entity sync and every gate |
 | `TOTK_COOP_G1`, `TOTK_COOP_G4`, `TOTK_COOP_I16` | on (`0` off) | single gates, for finding a fault |
-| `TOTK_COOP_SAVED_DEVICES` | off (`1` on) | the host's save devices given an identity, others deleted |
 | `TOTK_COOP_DEBUG` | off | the session record (`coop_ent_log.c`) and the copies' follow line |
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
 | `TOTK_COOP_FOLLOW_TRACE` | off (`1` on) | one `coop: ftrace:` line per written copy per frame (the reports read it) |
@@ -675,8 +673,7 @@ Read 2026-11-25, without new runs.
 
 ## Leftovers in the code
 
-- Comments that no longer match: `coop_ent_id.c coop_ent_saved_tick`'s block comment says `TOTK_COOP_SAVED_DEVICES=0`
-  turns it off (it is off unless `1`); `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
+- Comments that no longer match: `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
   them); `coop_ent.h`'s `Ev.seq` comment describes a lock-free ring (the ring is under a mutex and `seq` is unused);
   `coop_autobuild.c`'s header says the sync is `coop_bonds.c` (removed); `coop_ctn.c` says the on/off node is noted
   from `coop_autobuild.c` (it is `coop_ent_hooks.c`); `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`,

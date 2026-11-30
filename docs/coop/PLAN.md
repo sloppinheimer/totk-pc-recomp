@@ -244,6 +244,7 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | F4 | A device fused to an arrow is off in the other game; a placed thing that has a replacement (bomb flower, fruit, snowball, icicle) fused by one player stays in the other's world now and then | Arrow: the copy is kept asleep 300 m under, so nothing of it acts, and its on state is not sent; a flight is under a second: for the tester to leave or ask. Source: the game kills it in the call that attaches it (main+0x475ccc), its replacement is on the item, and only a scan each 10 ticks saw the dying one. Its death is noted now and told as fused (coop_players.c, 9f032aa8d; not compiled, not run) | written |
 | F5 | A rock fused in a place the other player has loaded far away stays there; a late joiner's fused barrel goes off | fuse_apply keeps a gone-log entry when the thing is not here or lies over 40 m from the fuser, a logged fused thing is deleted (ba56250c6), and the mark goes with the log to a late joiner (1235b67d6) | written |
 | F6 | Tarrey Town, the pouch menu, a build part's glue as it is fused | All read (facts/player.md 9, entity-sync.md "Every fuse"). Pouch: the material dies with kind 12, told as nothing, and its name goes a second later: right. Tarrey Town: the shop makes the two as world objects from the pouch, so each is the one player's made object, seen by the other once held: nothing doubled. Glue: cut by no step of the Fuse that was read; nothing of ours waits for it. Missing: the call that cuts it | read |
+| F7 | Zonai devices (and what is built of them) that stood in a world before the session are in that player's game alone | They have no identity, and the object mirror sends nothing that was there at the start. The rule that would share them is on the branch claude/saved-devices, out of the build: it takes the first to connect for the host and any device with no identity for a save's, and it deletes (code review 3). Both are its first task | blocked |
 
 ### Enemies (coop_enemy*.c)
 
@@ -281,8 +282,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 - Settled by the take-over's fixes (E1, the Molduga), then on or out: TOTK_COOP_EN_TAKE_RESUME, _TAKE_PLACE.
 - Code out: every row under "Tried" and "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
   hold on copies (what a take-over uses of it stays).
-- Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC,
-  TOTK_COOP_SAVED_DEVICES.
+- Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC.
 - An option of play, no fix, to ask the tester about: TOTK_COOP_SHARE_WORLD.
 
 **Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
@@ -299,7 +299,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 | TOTK_COOP_EN_EQ_SLOTS | An Octorok's hiding grass (and anything else in those slots) on the copy | Both runs void 2026-11-25: no Octorok drew a second grass. The Octorok stop of the run-through shows it |
 | TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
 | TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
-| TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
 | TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
 | TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
 | TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
