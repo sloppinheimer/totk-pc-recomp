@@ -3688,7 +3688,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 best = min(fits)[1]
         lag_at[sec] = best
         return best
-    pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff, pd_e = [], [[], [], []], defaultdict(list), [], [], [], [], [], [], []
+    pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff = [], [[], [], []], defaultdict(list), [], [], [], [], [], []
     pd_fu = [[0, 0], [0, 0]]   # (the flip test, off and on: the copy's frames judged, and those not streamed)
     pd_ov = {3: [], 1: []}   # (streamed frames by the owner's view class: drawn there, or outside its cameras)
     # (a streamed frame whose probe carries its root's moment T, the probe's 21st value in ms before the line: judged
@@ -3752,8 +3752,6 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         (pd_s if streamed else pd_u).append(max(per))
         if streamed:
             pd_ov[1 if len(b) > 9 and b[9] == 1 else 3].append(max(per))
-        if streamed and len(a) >= 20 and 0 <= a[19] < 1:   # (eased off or onto the stream, TOTK_COOP_EN_POSE_EASE: the probe's 20th value, its share)
-            pd_e.append(max(per))
         if len(r) > 9 and r[9] is not None:   # (the flip test: the copy's frames by window, and how many not streamed)
             pd_fu[r[9] and 1 or 0][0] += 1
             pd_fu[r[9] and 1 or 0][1] += not streamed
@@ -3766,11 +3764,9 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
     res['pose_b0'] = (len(pb0), pct(pb0, 0.5), pct(pb0, 0.95)) if len(pb0) >= 30 else None
-    res['pose_ease'] = (len(pd_e), sum(1 for x in pd_e if x > POSE_P95)) if pd_e else None
     # (pops: the copy's largest step of its three probe bones from one frame to the next, in its root frame, split by the
-    # frame's kind: eased (a share under 1), the stream's alone, not streamed; the ease passes when its p99 is no larger
-    # than the stream's alone)
-    steps = {'eased': [], 'streamed': [], 'unstreamed': []}
+    # frame's kind: streamed or not)
+    steps = {'streamed': [], 'unstreamed': []}
     prev = None
     for r in cop:
         if len(r) < 9 or not r[8] or len(r[8]) < 14 or (len(r[8]) > 9 and r[8][9] != 3):
@@ -3778,7 +3774,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         if prev is not None and r[6] is not None and prev[6] is not None and r[6] - prev[6] == 1:
             st = max(math.dist(r[8][k:k + 3], prev[8][k:k + 3]) for k in (0, 3, 6))
             a = r[8]
-            kind = 'eased' if len(a) >= 20 and 0 <= a[19] < 1 else 'streamed' if 1 <= a[13] <= 2 else 'unstreamed'
+            kind = 'streamed' if 1 <= a[13] <= 2 else 'unstreamed'
             steps[kind].append(st)
         prev = r
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
@@ -8648,9 +8644,6 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
-        if r.get('pose_ease'):
-            n, k = r['pose_ease']
-            print(f"        eased frames (its stream's share under 1): {n}, {k} over {POSE_P95} m")
         if r.get('pose_steps'):
             print('        its probe bones\' largest step from one frame to the next, p99: ' + '; '.join(f'{k} {v[1]:.3f} m over {v[0]} frames' for k, v in r['pose_steps'].items()))
         if r.get('pose_flip'):

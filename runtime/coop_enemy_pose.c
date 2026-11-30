@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|span|hoease|poseall|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|pack|ragt|pickhyst|span|hoease|poseall|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -192,17 +192,6 @@ static int modelroot_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_MODELROOT"); on = e && *e == '1'; }
     return flip_which(NULL) == FLIP_MODELROOT ? coop_enemy_flip_state() : on;
 }
-// TOTK_COOP_EN_POSE_EASE=1: a streamed copy whose pose goes stale (its T over 33 ms past the newest it holds, or none
-// taken in 0.3 s) eases from the stream's pose to its own clips' over 8 frames, and back over 8 when poses come again,
-// instead of drawing the newest pose however old it is and then its own all at once (PLAN.md, "the stale pose eased";
-// build/survey-flip-mroot2's copy in B drew a pose 151 ms to 1.9 s old by its T). The weight starts at 0, so a stream
-// starting eases in too. en_pose_phase steps it, coop_enemy_bones_put blends by it.
-static int ease_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_EASE"); on = e && *e == '1'; }
-    return flip_which(NULL) == FLIP_EASE ? coop_enemy_flip_state() : on;
-}
-static __thread float put_w = 1;   // (the stream's share in the put now: 1 its pose alone, 0 the copy's own)
 // TOTK_COOP_EN_POSE_RAGT (on by default; 0 off): a streamed copy (pose_stream_in) shows the two poses around its T while its
 // owner states a ragdoll too, as it does at any other time. The ragdoll's branch shows its two newest poses by arrival,
 // one interval late, while the copy's root stands at its T, 70 to 80 ms behind: in the tester's Lynel play
@@ -214,13 +203,6 @@ static int ragt_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_RAGT"); on = !(e && *e == '0'); }
     return flip_which(NULL) == FLIP_RAGT ? coop_enemy_flip_state() : on;
 }
-// (while easing, the copy's own side of the blend for the bones its owner's looks turn: the looks' rotations, as the
-// branch without the stream puts them over its own clip (look_put), not its clip's alone; a Lynel's first eased frame
-// after its own clips stepped 0.7 to 1.0 m, the looks dropped at once [inference: PLAN.md, the ease's exit])
-static __thread uint8_t ease_lk_on[PUP_BONES];
-static __thread float ease_lk_q[PUP_BONES][4];
-static float ease_w[4096];         // (per cell, the stream's share; stepped by 1/8 a frame)
-static struct { uint32_t frame; float w; } ease_dbg[4096];   // (test: the last share put, for the probe)
 // The bones' scale streamed too (coop_enemy_bones_pack, _put). TOTK_COOP_EN_POSE_SCALE=1 for every streamed enemy (it
 // was worse in its one survey run), 0 for none; unset, for the Gloom Hands' swarm and hands alone (a hand animates its
 // bones' scale up to 0.67 off 1, build/gate-a-scale; PLAN.md "The Gloom Hands" step 5 makes it their default)
@@ -363,14 +345,6 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b * 0x60);
         float tt[3];
         for (int k = 0; k < 3; k++) tt[k] = ta[k] + (tb[k] - ta[k]) * f;
-        if (put_w < 1) {   // (eased: the copy's own record, as its clips sampled it, weighted by 1 - put_w)
-            float Ro[9], qo[4], qm[4];
-            for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) Ro[k * 3 + cl] = rec[8 + cl * 4 + k];
-            mat_quat(Ro, qo);
-            if (b < PUP_BONES && ease_lk_on[b]) memcpy(qo, ease_lk_q[b], sizeof qo);   // (its owner's look there, as drawn without the stream)
-            qblend(qo, q, put_w, qm), memcpy(q, qm, sizeof q);
-            for (int k = 0; k < 3; k++) tt[k] = rec[20 + k] + (tt[k] - rec[20 + k]) * put_w;
-        }
         quat_mat(q, R);
         for (int k = 0; k < 3; k++) rec[20 + k] = tt[k];
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
@@ -407,16 +381,6 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
                     for (int j = 0; j < 3; j++) R2[i * 3 + j] = ar[i * 3 + 0] * Rr[0 * 3 + j] + ar[i * 3 + 1] * Rr[1 * 3 + j] + ar[i * 3 + 2] * Rr[2 * 3 + j];
                     t2[i] = ap[i] + ar[i * 3 + 0] * tr[0] + ar[i * 3 + 1] * tr[1] + ar[i * 3 + 2] * tr[2];
                 }
-            }
-            if (put_w < 1) {   // (eased: toward the model matrix its own phase set from its body this frame, which its own
-                // clips draw on; eased from its actor's matrix instead, the first eased frame after its own clips stepped
-                // a median 0.7 to 1.0 m in the probe's frame, against 0.12 m at the ease's other turns: build/flip-ease)
-                float cur[12], Ro[9], to[3], qo[4], qs[4], qm[4];
-                memcpy(Ro, ar, sizeof Ro), memcpy(to, ap, sizeof to);
-                if (coop_rd(model + 0x1f8, cur, sizeof cur))
-                    for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) Ro[r * 3 + k] = cur[r * 4 + k]; to[r] = cur[r * 4 + 3]; }
-                mat_quat(Ro, qo), mat_quat(R2, qs), qblend(qo, qs, put_w, qm), quat_mat(qm, R2);
-                for (int k = 0; k < 3; k++) t2[k] = to[k] + (t2[k] - to[k]) * put_w;
             }
             for (int r = 0; r < 3; r++) {
                 for (int k = 0; k < 3; k++) am[r * 4 + k] = R2[r * 3 + k];
@@ -578,9 +542,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
         const typeof(trk_diag[0]) *t = m ? &trk_diag[(m - en_map) & 4095] : NULL;
         int tk = t && t->frame && coop_sess_frame_no() - t->frame <= 2;
         out[14] = tk ? t->n : -1, out[15] = tk ? t->gap : -1;
-        // (the ease's share of the stream in its last put, TOTK_COOP_EN_POSE_EASE; -1 none in the last 2 frames)
-        const typeof(ease_dbg[0]) *ed = m ? &ease_dbg[(m - en_map) & 4095] : NULL;
-        out[19] = ed && ed->frame && coop_sess_frame_no() - ed->frame <= 2 ? ed->w : -1;
+        out[19] = -1;   // (not used)
     }
     {   // (bone 0 against its own model, in the actor's root frame: where the body stands on its model, apart from the
         // bones' shape (0..8, from bone 0) and from where the model itself is put (the root's checks). The finals are
@@ -1422,7 +1384,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     // one frame off its root in a dive, its pose best matched 63 ms back against its root's 80 ms [seen: the Sandworm
     // repro's put record, 2026-11-21, before the model root and the pre-push], so the doubled stream is not kept there)
     if (pose_off() || ei < 0 || !pose_send_frame() || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
-    {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock, the gaps the ease is for)
+    {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock)
         static double drop = -1;
         if (drop < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_DROP"); drop = e ? atof(e) : 0; }
         if (drop >= 2 && fmod(coop_sess_frame_ns() / 1e9, drop) < 1.0) return;
@@ -1691,7 +1653,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ridepose", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     uint64_t tm_s0 = plat_now_ns();
@@ -3032,9 +2994,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         return 1;
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    int ecell = (int)(m - en_map) & 4095;
-    int strm = (!m->show_rag || ragt_on()) && pose_stream_in(m) && (pose_fresh(m, now) || (ease_on() && ease_w[ecell] > 0));   // (its owner's whole pose came: put as a ragdoll's; or it is easing off it)
-    int fresh_in = strm && pose_fresh(m, now);
+    int strm = (!m->show_rag || ragt_on()) && pose_stream_in(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         int cell = (int)(m - en_map), fresh = 0;
         int brec = en_bone_rec_on() && m->show_brn >= 0;
@@ -3087,7 +3047,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
             d->T_ns = atomic_load_explicit(&pose_T[(m - en_map) & 4095], memory_order_relaxed), d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
             atomic_fetch_add(&rx_rag[(m - en_map) & 4095], 1);
         }
-    } else if (s && s->in_n && (now - s->in_last < 300000000ull || (strm && ease_on() && ease_w[ecell] > 0))) {
+    } else if (s && s->in_n && now - s->in_last < 300000000ull) {
         // (a streamed kind's: the two poses around the owner's instant T its copy shows, as the states are blended; past
         // the newest, the newest; before the oldest kept, the oldest. Shown by arrival, as a ragdoll's, the Molduga's
         // copy stood a steady 0.2 to 0.3 m off its owner at its lag [seen: the Sandworm repros, 2026-11-21])
@@ -3124,35 +3084,6 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         }
         if (f > f_max) f = f_max;
         if (f < 0) f = 0;
-        if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
-            double stale_ms = T > s->in_t[inw] ? (double)(T - s->in_t[inw]) / 1e6 : 0;
-            // (never off a ragdoll's: its own clips cannot be its owner's thrown body. Eased onto its own death clip while
-            // its owner's ragdoll flew metres, a Bokoblin copy drew 1.8 to 4.5 m off it, its stream 60 to 100 ms stale as
-            // both games fell to 18 to 20 fps at seven deaths; the tester's Moblin play, build/sessions/20261122-192216)
-            float want = (fresh_in && stale_ms <= 33.0) || (m->show_rag && fresh_in) ? 1.f : 0.f, w = ease_w[ecell];
-            // (held where it stands once there: stepped down when want and w were both 1, the share went 1 and 0.875 frame by
-            // frame, and every streamed copy drew 12 % of its own clip every other frame; a Molduga, its own sand offset
-            // metres off, stood 1.0 m off its owner in half its frames, survey-builder's build/gate5/Sandworm, 2026-11-22)
-            w = want > w ? (w + 0.125f > 1 ? 1 : w + 0.125f) : want < w ? (w - 0.125f < 0 ? 0 : w - 0.125f) : w;
-            ease_w[ecell] = w;
-            if (w <= 0) { plat_mutex_unlock(&pose_lk); return 0; }   // (its own clips alone: the phase as the game runs it)
-            put_w = w;
-            if (pose_test()) ease_dbg[ecell].frame = coop_sess_frame_no(), ease_dbg[ecell].w = w;
-            memset(ease_lk_on, 0, sizeof ease_lk_on);
-            if (w < 1 && !look_off()) {   // (the owner's looks, fresh as look_put takes them)
-                plat_mutex_lock(&lk_lk);
-                int ln = lk_in[ecell].n && plat_now_ns() - lk_in[ecell].ns < 300000000ull ? lk_in[ecell].n : 0;
-                for (int j = 0; j < ln && j < EN_LK_N; j++) {
-                    uint8_t bj = lk_in[ecell].b[j];
-                    const float *qq = lk_in[ecell].q[j];
-                    float len = sqrtf(qq[0] * qq[0] + qq[1] * qq[1] + qq[2] * qq[2] + qq[3] * qq[3]);
-                    if (!(len > 0.5f && len < 2.f)) continue;   // (bj is a byte: always under PUP_BONES)
-                    for (int k = 0; k < 4; k++) ease_lk_q[bj][k] = qq[k] / len;
-                    ease_lk_on[bj] = 1;
-                }
-                plat_mutex_unlock(&lk_lk);
-            }
-        }
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
             d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f, d->t_ns = T;
@@ -3178,7 +3109,6 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
-    put_w = 1;   // (the ease's share is this copy's alone)
     if (pose_test() && have) wp_note(actor);   // (test: its held weapon, to be measured in its own placement)
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
     if (strm) rebuild_test(c, actor, m, 2);   // (test: what the copy draws against its records after the put)
