@@ -49,15 +49,15 @@ E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Reco
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
-E22 | tester | play: any
-E23 | gaps-enemies | do: read build/pose1130/Octarock
-E24 | gaps-enemies | do: read build/pose1130/Lynel
-E25 | gaps-enemies | do: read the wing bone
-E26 | gaps-enemies | do: read build/bomb1130
-E27 | gaps-enemies | do: read build/bomb1130
+E22 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1
+E23 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Octarock
+E24 | tester | play: Lynel: a bow or a sword in one window alone
+E25 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Lynel
+E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
+E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
 E28 | gaps-world | do: read build/pose1130/Lynel
 E29 | gaps-world | do: read build/pose1130/Octarock
-E30 | lead | do: the cold reads by the sessions that did not write it
+E30 | lead | do: the held check changes (build/status/held: 954866c2d's; gaps-world 203de6d90, 502a29ff1) go in or stay out after the report checker's word; the cold reads
 E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
@@ -222,3 +222,5 @@ D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
 D153 | animal2-builder | do: read it with O24; the write is gaps-enemies'
+E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
+E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
