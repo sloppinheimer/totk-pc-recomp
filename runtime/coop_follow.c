@@ -439,10 +439,15 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         else if (!why && (((L.flags | st->flags) >> 17) & 3)) why = "waits: a Link is in an event";
         else if (!why && (L.ride_owner || st->ride_owner)) why = "waits: a Link rides";
         uint64_t mount = why ? 0 : coop_mount_rides(lead_id);
-        atomic_store(&standing_by_ns, mount ? now : 0);
-        if (mount) {
+        // (half a second on: at a change of owner its rider is unstated for a frame or two, coop_mount_forget, and a put
+        // then would take this Link onto the mount)
+        static uint64_t mount_ns;
+        if (mount) mount_ns = now;
+        int by = !why && mount_ns && now - mount_ns < 500000000ull;
+        atomic_store(&standing_by_ns, by ? now : 0);
+        if (by) {
             why = "stands by: the leader rides a mount";
-            stand_by(c, me, st, mount, now);
+            if (mount) stand_by(c, me, st, mount, now);
         }
         if (!why) {
             on = 1;
@@ -582,7 +587,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
         } else {
             say(why);
-            atomic_store(&following_ns, mount ? now : 0);   // (standing by it takes no hit: coop_follow_shields)
+            atomic_store(&following_ns, by ? now : 0);   // (standing by it takes no hit: coop_follow_shields)
             // (a put waiting for its check is judged against a target from before the wait: dropped, as are the
             // misses counted towards the back-off; a long put's hold is paused, started again after: far_keep)
             small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
