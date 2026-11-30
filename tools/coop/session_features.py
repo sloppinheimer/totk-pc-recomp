@@ -120,7 +120,7 @@ FEATURES = [
          ['act:asks', 'act:applied', 'ref:far', 'ref:long', 'ref:badrate', 'fail:ownpath', 'fail:notstack']),
         ("coop: en: slow: %u states of this game's slowed enemies (time rate under 1), %u frames a copy here played its "
          "owner's slow motion", ['act:states', 'act:played'])]),
-    ('Boss phase flags', 'TOTK_COOP_BOSS_FLAGS', [
+    ('Boss phase flags', '', [
         ("coop: boss: phase flags sent %u, taken %u, already set here %u; not sent (no player in this fight) %u, not taken "
          "(this Link not in the sender's fight) %u; events after a phase flag %u",
          ['act:sent', 'act:taken', '-', '-', 'ref:notfight', '-'])]),

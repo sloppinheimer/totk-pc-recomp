@@ -84,7 +84,7 @@ real bugs before merge, several of them crashes or security holes).
     part in its own game's story event (TOTK_COOP_EN_EVENT_COPY); a boss's linked minions and the Phantom Ganon army
     are owned with their boss (TOTK_COOP_EN_LINK_GROUPS); a boss's broken weak points are broken in both games; the
     Demon Dragon is synced; a boss fight's phase flags are shared while both players are in its arena
-    (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
+    (taken only while this game sees the sender in the arena); the other player's arrows have
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
     Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
@@ -283,7 +283,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 - Code out: every row under "Tried" and "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
   hold on copies (what a take-over uses of it stays).
 - Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC.
-- An option of play, no fix, to ask the tester about: TOTK_COOP_SHARE_WORLD.
 
 **Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
 
@@ -302,7 +301,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 | TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
 | TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
 | TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
-| TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
 the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).

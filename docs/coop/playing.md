@@ -78,8 +78,6 @@ Not yet: menus for remote players. The others' arrows get their trails in flight
 enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
 the same second may each get its content (not tested yet).
 
-Off by default, not for play yet: shared world progress (`coop_share_world = 1`).
-
 ## One PC, two games (online co-op without a second PC)
 Double-click `Play co-op (two pads).vbs` in the repo folder (or run `tools\coop\play_two.ps1`): it starts the relay
 (`server/coop_relay.py`) and two game windows side by side, with no console windows. Load the save in both.
@@ -132,4 +130,3 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
   games' audit lines of every entity.
 - `tools/coop/run_session.ps1`: a session hosted from game A's Co-op tab (the in-game relay, code `TEST42`) and joined
   by game B; it prints the session's lines and the checker's report.
-- `tools/coop/gamedata_test.ps1`: shared world progress between two games; it prints, it does not judge.
