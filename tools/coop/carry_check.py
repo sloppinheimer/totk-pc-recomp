@@ -1,96 +1,115 @@
 """A carry pair's Korok brought to its friend by one player, the other waiting at the friend without a passenger of their own
-(docs/coop/puzzles-and-shrines.md "Koroks, only if there"; run: tools/coop/carry_test.ps1). Does the pair's event play there too?
+(docs/coop/puzzles-and-shrines.md "Carry pairs"; run: tools/coop/carry_test.ps1). Does the one who waits get theirs by a talk?
 
-    python tools/coop/carry_check.py A B [--press S]     (each game's record folder: totk.log in each)
+    python tools/coop/carry_check.py A B      (each game's record folder: totk.log in each)
     python tools/coop/carry_check.py --selftest          (made records: what it must fail, and must pass)
 
-Judged by the game's own events ("coop: story: this Link's event"), never by what the Korok sync says it did:
-  the pair's event is the first event that is no talk in game A after its passenger was cleared there (or was put, else a talk);
-  PASS: game B plays an event of that name after its own "look" has begun and before B presses anything (--press, 55 s), as a
-  press at the friend starts a talk and would read as an event.
-VOID (exit 11): the passenger was not cleared in game A, A played no event for it, B has no look lines, B's own passenger was
-loaded, or B played that event before A's passenger was put.
-Exit 0 PASS, 1 FAIL (with what B had of the pair around then), 11 VOID.
+Judged by the game's own words, never by what the Korok sync says it did: the pair's keeper (its logic output IsClear, 0 to 1, in
+the log's "look" lines, a second apart) and the talk that clears it, by name: KorokCarry_Destination_D_T with the friend,
+KorokCarryPassenger_Pair_D_T with the passenger (the flows' own; every talk with them has that name, so the talk alone is not enough).
+  PASS: game A's keeper turned in or after such a talk, then game B's keeper of the same placement in or after its talk with the friend.
+VOID (exit 11): no look lines, A's keeper never turned (not told that its passenger is there, or not talked to), or B had a passenger of its own loaded, or
+B's keeper read clear before A's turned (the save has that pair done, or B's own game cleared it).
+Exit 0 PASS, 1 FAIL (with what B had of the pair), 11 VOID.
 """
 import re
 import sys
 
-EV = re.compile(r"story: this Link's event: (a cutscene|another event|a talk) '([^']+)'")
+EV = re.compile(r"story: this Link's event: [a-z ]+ '([^']+)'")
 LOOK = re.compile(r"test: carry: look ([\d.]+) s: (.*)")
+KEEP = re.compile(r"KorokCarryProgressKeeper ([0-9a-f]{16}) .*its IsClear (-?\d)")
+TALK = ('KorokCarry_Destination_D_T', 'KorokCarryPassenger_Pair_D_T')
 
 
-def judge(a, b, press=55.0):
+def read(lines):
+    """each keeper's [(line, second, IsClear)], the talks' lines with the pair, the look rows"""
+    keep, talks, looks = {}, [], []
+    for i, l in enumerate(lines):
+        m = LOOK.search(l)
+        if m:
+            t, w = float(m.group(1)), m.group(2)
+            k = KEEP.search(w)
+            if k:
+                keep.setdefault(k.group(1), []).append((i, t, int(k.group(2))))
+            else:
+                looks.append((i, t, w))
+            continue
+        m = EV.search(l)
+        if m and m.group(1) in TALK:
+            talks.append((i, m.group(1)))
+    return keep, talks, looks
+
+
+def turned(rows):
+    """(line, second) where a keeper went from 0 to 1"""
+    return next(((b[0], b[1]) for a, b in zip(rows, rows[1:]) if a[2] == 0 and b[2] == 1), None)
+
+
+def judge(a, b):
     """(exit code, what to say) from the two games' log lines"""
-    put = next((i for i, l in enumerate(a) if 'test: carry: the passenger' in l), None)
-    cl = next((i for i, l in enumerate(a) if put is not None and i > put and re.search(r'korok: carry: .* cleared here', l)), None)
-    if put is None or cl is None:
-        return 11, ['VOID: the passenger was not delivered in game A']
-    found = [m.groups() for l in a[cl:] + a[put:cl] for m in [EV.search(l)] if m]
-    kind, ev = next((e for e in found if e[0] != 'a talk'), found[0] if found else ('', ''))
-    if not ev:
-        return 11, ['VOID: game A cleared the pair and played no event for it']
-    looks = [(i, float(m.group(1)), m.group(2)) for i, l in enumerate(b) for m in [LOOK.search(l)] if m]
-    if not looks:
-        return 11, ['VOID: game B has no look lines: TOTK_COOP_TEST_CARRY was not set there']
-    said = [f"the pair's event is '{ev}'; game B's parts of the pair, each first and last second seen and how it changed:"]
-    parts = {}
-    for _, t, w in looks:
+    (ka, ta, _), (kb, tb, lb) = read(a), read(b)
+    if not ka or not (kb or lb):
+        return 11, ['VOID: no look lines in game ' + ('B' if ka else 'A') + ': TOTK_COOP_TEST_CARRY was not set there']
+    got = [(h, *turned(r)) for h, r in ka.items() if turned(r)]
+    got = [(h, i, t) for h, i, t in got if any(j < i for j, _ in ta)]
+    if not got:
+        return 11, ["VOID: game A's keeper never turned to clear after a talk with the pair: the friend not told, or not talked to; talks "
+                    + (', '.join(n for _, n in ta) or 'none')]
+    h, _, at = got[0]
+    said = [f"game A cleared the pair of keeper {h} at {at:.0f} s; what game B had of the pair, as it changed:"]
+    last = {}
+    for _, t, w in lb:
         m = re.match(r"(\S+ [0-9a-f]{16}( ANOTHER GAME'S)?)", w)
         k = m.group(1) if m else 'nothing'
         v = re.sub(r' at [-\d. ]+, [\d.]+ m from this Link', '', w[m.end():]) if m else ''
-        parts.setdefault(k, []).append((t, v, w))
-    for k, rows in sorted(parts.items()):
-        last = None
-        for t, v, w in rows:
-            if v != last:
-                said.append(f'  {t:.1f} s: {w}')
-            last = v
-        said.append(f'  {rows[-1][0]:.1f} s, the last: {rows[-1][2]}')
-    # (its own is the map's, with a placement hash; a copy has none, whatever else the line says of it)
-    if any(k.startswith('KorokCarryPassenger_Pair') and 'ANOTHER' not in k and not k.endswith(' ' + '0' * 16) for k in parts):
-        return 11, ["VOID: game B had a passenger of its own loaded"] + said
-    start, end = looks[0][0], next((i for i, t, _ in looks if t >= press), len(b))
-    hits = [i for i, l in enumerate(b) for m in [EV.search(l)] if m and m.group(2) == ev and (m.group(1) == 'a talk') == (kind == 'a talk')]
-    if any(i < start for i in hits):
-        return 11, [f"VOID: game B played '{ev}' before its first look"] + said
-    if any(start <= i < end for i in hits):
-        return 0, [f"PASS: game B played '{ev}' too, before anything was pressed there"] + said
-    copy = any(('ANOTHER' in k or k.endswith(' ' + '0' * 16)) and k.startswith('KorokCarryPassenger') for k in parts)
-    friend = any(k.startswith('KorokCarry_Destination') for k in parts)
-    why = ('game A\'s passenger was never shown in game B' if not copy else 'the friend was not loaded in game B' if not friend else
-           'the passenger\'s copy and the friend were both there')
-    other = sorted({m.group(1) + ' ' + m.group(2) for l in b[start:] for m in [EV.search(l)] if m})
-    return 1, [f"FAIL: the pair's event did not play in game B, whose Link stood at the friend: {why}; events B played since its first look: {', '.join(other) or 'none'}"] + said
+        if last.get(k) != v:
+            said.append(f'  {t:.0f} s: {w}')
+            last[k] = v
+    said.append('  talks of game B with the pair: ' + (', '.join(n for _, n in tb) or 'none'))
+    if any(k.startswith('KorokCarryPassenger_Pair') and 'ANOTHER' not in k and not k.endswith(' ' + '0' * 16) for k in last):
+        return 11, ['VOID: game B had a passenger of its own loaded'] + said
+    rb = kb.get(h, [])
+    if not rb:
+        return 1, [f'FAIL: keeper {h} was not loaded in game B'] + said
+    if any(t < at and v == 1 for _, t, v in rb):
+        return 11, ["VOID: game B's keeper read clear before game A's turned"] + said
+    r = turned(rb)
+    if r and any(j < r[0] and n == TALK[0] for j, n in tb):
+        return 0, [f"PASS: game B's keeper {h} turned to clear at {r[1]:.0f} s, in its talk with the friend"] + said
+    return 1, [f"FAIL: game B's keeper {h} " + (f'turned to clear at {r[1]:.0f} s with no talk with the friend' if r else 'never turned to clear')] + said
 
 
-def made(clear=True, a_ev="a cutscene 'KorokCarry_Clear'", b_ev="a cutscene 'KorokCarry_Clear'", at=44, own=False, copy=True, look=True):
-    a = ["[host] coop: story: this Link's event: another event 'DefaultBootEvent' (1 changes"]
-    b = list(a)
-    for t in range(20, 70):
-        if t == 40:
-            a.append('[host] coop: test: carry: the passenger 1111111111111111, 2.0 m from this Link, is put at 1 2 3 (1 loaded)')
-        if t == 42 and clear:
-            a.append('[host] coop: korok: carry: KorokCarryPassenger_Pair_F 1111111111111111 cleared here at 1 2 3 (1 so far)')
-        if t == 43 and a_ev:
-            a.append(f"[host] coop: story: this Link's event: {a_ev} (3 changes")
-        if t == at and b_ev:
-            b.append(f"[host] coop: story: this Link's event: {b_ev} (3 changes")
-        if look:
-            b.append(f'[host] coop: test: carry: look {t}.0 s: KorokCarry_Destination 2222222222222222 state 4 at 1 2 3, 2.0 m from this Link, object 2/80000001, IsInProgress -1, IsClear 0')
-            if copy and t >= 40:
-                b.append(f"[host] coop: test: carry: look {t}.0 s: KorokCarryPassenger_Pair_F 0000000000000000 ANOTHER GAME'S, shown here, state 4 at 1 2 3, 2.0 m from this Link, object 1/80000002, IsInProgress 1, IsClear 0")
-            if own:
-                b.append(f'[host] coop: test: carry: look {t}.0 s: KorokCarryPassenger_Pair_F 1111111111111111 state 4 at 1 2 3, 2.0 m from this Link, object 2/80000002, IsInProgress 0, IsClear 0')
+def made(b_turn=120, b_talk='KorokCarry_Destination_D_T', a_turn=80, a_talk='KorokCarry_Destination_D_T', own=False, look=True, before=False, other='Dm_SY_0035', keeper='3' * 16):
+    a, b = [], []
+    for t in range(20, 160):
+        for g, turn, talk, at, l in (('A', a_turn, a_talk, 70, a), ('B', b_turn, b_talk, 115, b)):
+            if t == 21 and other:
+                l.append(f"[host] coop: story: this Link's event: a cutscene '{other}' (4 changes")
+            if t == at and talk:
+                l.append(f"[host] coop: story: this Link's event: another event '{talk}' (6 changes")
+            if not look and g == 'B':
+                continue
+            v = 1 if (turn and t >= turn) or (before and g == 'B') else 0
+            l.append(f"[host] coop: test: carry: look {t}.0 s: KorokCarryProgressKeeper {'3' * 16 if g == 'A' else keeper} at 1.0 2.0 3.0: its IsClear {v}")
+            if g == 'B':
+                l.append(f'[host] coop: test: carry: look {t}.0 s: KorokCarry_Destination 2222222222222222 state 4 at 1 2 3, 2.0 m from this Link, object 2/80000001, IsInProgress -1, IsClear -1, IsInClearDist {int(t > 82)}, its pair')
+                if own:
+                    l.append(f'[host] coop: test: carry: look {t}.0 s: KorokCarryPassenger_Pair 1111111111111111 state 4 at 1 2 3, 2.0 m from this Link, object 2/80000002, IsInProgress 0, IsClear 0')
+                elif t >= 66:
+                    l.append(f"[host] coop: test: carry: look {t}.0 s: KorokCarryPassenger_Pair 0000000000000000{'' if t == 66 else ' ANOTHER GAME' + chr(39) + 'S, shown here,'} state 4 at 1 2 3, 2.0 m from this Link, object 1/80000002, IsInProgress -1, IsClear -1")
     return a, b
 
 
 def selftest():
     ok = True
-    for what, g, want in (('it plays in both', made(), 0), ('it plays in A alone', made(b_ev=None), 1), ('B plays another cutscene', made(b_ev="a cutscene 'Dm_Other'"), 1),
-                          ('a talk, by a press', made(b_ev="a talk 'KorokCarry_Clear'"), 1), ('that event, after B pressed', made(at=60), 1),
-                          ('B had played it before its first look', made(at=0), 1), ('no copy in B', made(b_ev=None, copy=False), 1),
-                          ('not delivered in A', made(clear=False), 11), ('A played no event', made(a_ev=None), 11), ("the pair's event is a talk, in both", made(a_ev="a talk 'X'", b_ev="a talk 'X'"), 0), ('it is a talk, B had a cutscene', made(a_ev="a talk 'X'"), 1),
-                          ('B had its own passenger', made(own=True), 11), ('its copy not named as one for a second', (made()[0], [l.replace(" ANOTHER GAME'S, shown here,", '', 1) if 'look 40.0' in l else l for l in made()[1]]), 0), ('no look in B', made(look=False), 11)):
+    for what, g, want in (('cleared in both, each by its talk', made(), 0), ('A talked to its passenger', made(a_talk='KorokCarryPassenger_Pair_D_T'), 0),
+                          ('Dm_SY_0035 alone, in both', made(a_turn=0, a_talk=None, b_turn=0, b_talk=None), 11),
+                          ('A cleared it, B had Dm_SY_0035 alone', made(b_turn=0, b_talk=None), 1),
+                          ('B talked, and it was not cleared (main, before 2026-11-30)', made(b_turn=0), 1),
+                          ("B's keeper turned with no talk", made(b_talk=None), 1), ("B's keeper turned, its talk with a passenger", made(b_talk='KorokCarryPassenger_Pair_D_T'), 1),
+                          ('another pair cleared in B', made(keeper='4' * 16), 1), ('A did not deliver it', made(a_turn=0, b_turn=0), 11),
+                          ('A delivered it, and no talk', made(a_talk=None), 11), ('B had its own passenger', made(own=True), 11),
+                          ("B's keeper read clear before", made(before=True), 11), ('no look in B', made(look=False), 11)):
         rc, said = judge(*g)
         ok &= rc == want
         print('ok  ' if rc == want else 'FAIL', f'{what}: exit {rc}, wanted {want}', said[0] if rc != want else '')
@@ -100,12 +119,10 @@ def selftest():
 def main():
     if sys.argv[1:] == ['--selftest']:
         return selftest()
-    press = float(sys.argv.pop(sys.argv.index('--press') + 1)) if '--press' in sys.argv else 55.0
-    args = [x for x in sys.argv[1:] if x != '--press']
-    if len(args) != 2:
+    if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    rc, said = judge(*[open(d + '/totk.log', encoding='utf8', errors='replace').read().splitlines() for d in args], press)
+    rc, said = judge(*[open(d + '/totk.log', encoding='utf8', errors='replace').read().splitlines() for d in sys.argv[1:]])
     print('\n'.join(said))
     return rc
 

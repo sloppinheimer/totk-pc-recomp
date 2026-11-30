@@ -350,6 +350,8 @@ void coop_korok_audit(FILE *f) {
 #define CARRY_WAIT_NS 15000000000ull
 static struct { uint64_t actor, hash; int8_t prog, clear; float pos[3]; } kc[KC];
 static int nkc;
+static struct { uint64_t actor, hash; } kd[KC];   // this game's own friends (KorokCarry_Destination), hash their passenger's placement
+static int nkd;
 // (from the shared look of every actor, coop_world.c coop_actors_recent_st, at most 10 frames old: it walked the pool
 // itself every 15 frames before; its state read again here)
 static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *arg) {
@@ -358,6 +360,11 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
         int32_t cst = 0;
         uint64_t ch = coop_rd(a + COOP_ACTOR_STATE, &cst, 4) && cst >= 1 && cst <= 6 ? en_hash_of(a) : 0;
         if (ch && nkc < KC) kc[nkc].actor = a, kc[nkc].hash = ch, kc[nkc].prog = kc[nkc].clear = -2, nkc++;
+        return;
+    }
+    if (!strcmp(nm, "KorokCarry_Destination")) {
+        int32_t dst = 0;
+        if (nkd < KC && coop_rd(a + COOP_ACTOR_STATE, &dst, 4) && dst >= 1 && dst <= 6 && en_hash_of(a)) kd[nkd].actor = a, kd[nkd++].hash = 0;
         return;
     }
     if (piece_name(nm) == 2) {
@@ -376,24 +383,33 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
 }
 static void scan(void) {   // (every hidden Korok actor live here, its own state 1 to 6: a hidden one stands at state 1)
     void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
-    nkr = 0, nkc = 0;
+    nkr = 0, nkc = 0, nkd = 0;
     coop_actors_recent_st(1, scan_one, NULL);
 }
 
 // ---- the carry pairs (docs/coop/puzzles-and-shrines.md "Carry pairs") ----
-// A pair is a passenger Korok (KorokCarryPassenger_Pair, placed) that a player carries on its back or a contraption to
-// its friend (KorokCarry_Destination). [read: their packs' AI, Logic/KorokCarry_Pair_*] The friend clears the pair by a
-// physics contact (HoldSendMessageToKorokCarryBySensorHitInfo, a message to the passenger, whose
-// ExecuteKorokCarryStartReceiver then runs KorokCarryProcessWhenClear and the pair's event with its seed); the
-// pair's ProgressKeeper writes the save's KorokCarryProgress[its instance id] = Clear. The carried passenger is a placed
-// object a Link moves, which the object mirror carries to the other games by its key (coop_players.c prop_fn, "touched"),
-// so the other game's own passenger follows the carrier's stand-in and reaches its own friend, whose contact clears that
-// game's own pair: the reward in both, by each game's own event [estimate: read, not run]. This watch shows whether it
-// does: each game's passengers' blackboard IsInProgress and IsClear by placement hash, a clear told to the others (kind
-// KIND_CARRY), and the other game's own clear of that pair counted, or its absence after CARRY_WAIT_NS.
-static struct { uint64_t hash, heard_ns; uint8_t done; } ctold[64];
+// A pair is a passenger Korok (KorokCarryPassenger_Pair, placed) that a player brings to its friend (KorokCarry_Destination).
+// [read 2026-11-30: the packs' AI, the flows KorokCarryPassenger_Pair and KorokCarry_Destination, KorokCarry_EventStarter.event.root]
+// - A talk clears it, no touch: the player talks to either of the two (events KorokCarryPassenger_Pair_D_T and
+//   KorokCarry_Destination_D_T, one name for every talk with them) while the one talked to reads IsInClearDist. The passenger's own AI
+//   keeps that in both (main+0x2352790): set within 10 m of the point 4 m in front of the friend, taken back past 13 m, the friend's
+//   by the messages 0x52790007 and 8 (main+0x2351440).
+// - The flow then sends 0x52790001 to the pair's KorokCarryProgressKeeper, which writes the save and sets its logic's output IsClear
+//   (main+0x2351914, main+0x23519c0), and to the passenger, if it is there; nothing waits for it. Then it gives the seed. The actors
+//   are found by the links of the placement record of the one talked to (main+0x253f4b0: the record's +0xf0).
+// - Another game's passenger shown here has no placement and no calc after its first ticks (coop_players.c copy_place), so it never
+//   tells this game's friend that it stands there. A player who waits at the friend, their own passenger unloaded, could talk to it
+//   and get nothing.
+// So a clear heard from another game whose player this one was with sets IsInClearDist on this game's own friend of that pair (by the
+// friend's link to the passenger's placement, so no other friend's), until the pair is clear here: they talk to it and get theirs, by
+// the game's own event. Where their own passenger is loaded the mirror brings it (by its key), its AI does that by itself, and this
+// changes nothing. A clear here is the keeper's IsClear turning 1, or the passenger's blackboard IsClear, 3 s or more after the pair
+// was first seen (a loaded save's clear is none).
+#define KEEPER_IS_CLEAR "IsClear"
+#define CARRY_LOAD_NS 3000000000ull
+static struct { uint64_t hash, heard_ns; uint8_t done, said; uint32_t sets; } ctold[64];
 static int nctold;
-static _Atomic uint32_t n_carry_start, n_carry_clear, n_carry_sent, n_carry_heard, n_carry_both, n_carry_not;
+static _Atomic uint32_t n_carry_start, n_carry_clear, n_carry_sent, n_carry_heard, n_carry_both, n_carry_not, n_carry_set;
 static int bb_bool(uint64_t a, const char *key) {   // an actor's blackboard bool by name: 1, 0, -1 none or not readable
     uint64_t bb = actor_bb(a);
     int ix = checked_index(bb, en_bb_hash(key));
@@ -402,55 +418,101 @@ static int bb_bool(uint64_t a, const char *key) {   // an actor's blackboard boo
     if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
     return b != 0;
 }
-static void carry_phase(uint64_t now_ns) {
-    static struct { uint64_t hash; int8_t prog, clear; } prev[KC];
+// The placement record linked to P, by its actor's name (main+0x253f4b0): P+0xf0 an index in the table [[[main+0x395dfe8]]+0x240],
+// entries of 0x20 at +0x28, +0x20 their count: the next's index, at +8 whose list it is, at +0x10 the linked record.
+static uint64_t link_to(uint64_t P, const char *name) {
+    uint64_t V = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dfe8)), T = V ? coop_rd_ptr(V + 0x240) : 0, arr = T ? coop_rd_ptr(T + 0x28) : 0, whose = 0;
+    uint32_t i = 0x7fffffff, count = 0;
+    if (!P || !arr || !coop_rd(P + 0xf0, &i, 4) || !coop_rd(T + 0x20, &count, 4)) return 0;
+    for (int n = 0; n < 32 && i < count; n++) {
+        struct { uint32_t next, pad; uint64_t whose, rec, pad2; } e;
+        char nm[48] = "";
+        if (!coop_rd(arr + 0x20ull * i, &e, sizeof e) || (n && e.whose != whose)) return 0;
+        whose = e.whose;
+        uint64_t info = e.rec ? coop_rd_ptr(e.rec + 0x18) : 0;
+        for (int k = 0; info && k < (int)sizeof nm - 1 && coop_rd(info + 0x14 + (uint64_t)k, &nm[k], 1) && nm[k]; k++) nm[k + 1] = 0;
+        if (info && !strcmp(nm, name)) return e.rec;
+        i = e.next;
+    }
+    return 0;
+}
+static int keeper_clear(uint64_t P) {   // the pair's keeper's IsClear, from the record of either of the two: 1, 0, -1 no keeper here
+    uint64_t K = link_to(P, "KorokCarryProgressKeeper"), a = K ? coop_rd_ptr(K + 0x20) & ~3ull : 0;
+    int32_t st = 0;
+    if (a < 0x10000 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6) return -1;
+    int v = plug_out(a, en_bb_hash(KEEPER_IS_CLEAR));
+    return v < 0 ? -1 : v;
+}
+static void carry_phase(Cpu *c, uint64_t now_ns) {
+    static struct { uint64_t hash, since; int8_t prog, clear; } prev[KC * 2], now[KC * 2];
     static int nprev;
     char nm[48];
-    for (int i = 0; i < nkc; i++) {
-        uint64_t a = kc[i].actor, h = kc[i].hash;
-        int pr = bb_bool(a, "IsInProgress"), cl = bb_bool(a, "IsClear");
-        kc[i].prog = (int8_t)pr, kc[i].clear = (int8_t)cl;
-        coop_rd(a + COOP_ACTOR_POS, kc[i].pos, 12);
+    int nn = 0;
+    for (int i = 0; i < nkc + nkd; i++) {
+        int friend = i >= nkc;
+        uint64_t a = friend ? kd[i - nkc].actor : kc[i].actor, P = coop_rd_ptr(a + 0x370), h = friend ? 0 : kc[i].hash;
+        uint64_t L = friend ? link_to(P, "KorokCarryPassenger_Pair") : 0;
+        float pos[3] = {0};
+        if (L) coop_rd(L + 0x88, &h, 8);
+        if (friend) kd[i - nkc].hash = h;
+        int have = 0;
+        for (int k = 0; k < nn && !have; k++) have = now[k].hash == h;
+        if (!h || have) continue;   // (the passenger's own row first)
+        int pr = friend ? -1 : bb_bool(a, "IsInProgress"), cl = keeper_clear(P);
+        if (!friend && cl != 1 && bb_bool(a, "IsClear") >= cl) cl = bb_bool(a, "IsClear");
+        coop_rd(a + COOP_ACTOR_POS, pos, 12);
+        if (!friend) kc[i].prog = (int8_t)pr, kc[i].clear = (int8_t)cl, memcpy(kc[i].pos, pos, 12);
         int wp = -2, wc = -2;
-        for (int k = 0; k < nprev; k++) if (prev[k].hash == h) wp = prev[k].prog, wc = prev[k].clear;
+        uint64_t since = now_ns;
+        for (int k = 0; k < nprev; k++) if (prev[k].hash == h) wp = prev[k].prog, wc = prev[k].clear, since = prev[k].since;
+        now[nn].hash = h, now[nn].since = since, now[nn].prog = (int8_t)pr, now[nn++].clear = (int8_t)cl;
         if (pr == 1 && wp == 0) {
             uint32_t n = atomic_fetch_add(&n_carry_start, 1) + 1;
-            rt_log("coop: korok: carry: %s %016llx is carried here, at %.1f %.1f %.1f (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h,
-                   kc[i].pos[0], kc[i].pos[1], kc[i].pos[2], n);
+            rt_log("coop: korok: carry: %s %016llx is carried here, at %.1f %.1f %.1f (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, pos[0], pos[1], pos[2], n);
         }
-        if (cl == 1 && wc == 0) {
+        if (cl == 1 && wc == 0 && now_ns - since >= CARRY_LOAD_NS) {
             uint16_t coop_map_here(void);   // coop_notices.c
-            int others = 0;
-            for (int k = 0; k < nctold; k++) others |= ctold[k].hash == h;
-            found_here(h, kc[i].pos, coop_map_here(), 1, others);
-            uint32_t n = atomic_fetch_add(&n_carry_clear, 1) + 1;
             int ti = -1;
             for (int k = 0; k < nctold; k++) if (ctold[k].hash == h) ti = k;
-            rt_log("coop: korok: carry: %s %016llx cleared here at %.1f %.1f %.1f%s (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h,
-                   kc[i].pos[0], kc[i].pos[1], kc[i].pos[2], ti >= 0 ? ", after another game's clear of it" : "", n);
-            if (ti >= 0 && !ctold[ti].done) ctold[ti].done = 1, atomic_fetch_add(&n_carry_both, 1);
+            found_here(h, pos, coop_map_here(), 1, ti >= 0);
+            uint32_t n = atomic_fetch_add(&n_carry_clear, 1) + 1;
+            rt_log("coop: korok: carry: %s %016llx cleared here at %.1f %.1f %.1f%s (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, pos[0], pos[1], pos[2],
+                   ti >= 0 ? ", after another game's clear of it" : "", n);
+            if (ti >= 0 && !ctold[ti].done) atomic_fetch_add(&n_carry_both, 1);
             if (ti < 0) {   // (this game's own clear: told, once; a clear that followed another's is not told back)
-                uint16_t coop_map_here(void);   // coop_notices.c
                 MKorok m = {.hash = h, .player = (uint8_t)coop_net_id(), .kind = KIND_CARRY, .map = coop_map_here()};
-                memcpy(m.pos, kc[i].pos, 12);
+                memcpy(m.pos, pos, 12);
                 void en_send_all(int type, const void *d, int len);   // coop_enemy.c
                 en_send_all(ENM_KOROK, &m, (int)sizeof m);
                 atomic_fetch_add(&n_carry_sent, 1);
-                if (nctold < 64) ctold[nctold].hash = h, ctold[nctold].heard_ns = 0, ctold[nctold++].done = 1;   // (its own: never waited on)
+                if (nctold < 64) memset(&ctold[nctold], 0, sizeof ctold[0]), ctold[nctold].hash = h, ctold[nctold++].done = 1;   // (its own: never waited on)
             }
         }
+        for (int k = 0; k < nctold; k++) if (ctold[k].hash == h && cl == 1) ctold[k].done = 1;
     }
-    for (int k = 0; k < nctold; k++) {   // (another game's clear: this game's own pair cleared too, or not, within CARRY_WAIT_NS)
-        if (ctold[k].done || !ctold[k].heard_ns || now_ns - ctold[k].heard_ns < CARRY_WAIT_NS) continue;
-        ctold[k].done = 1;
-        int here = -1;
-        for (int i = 0; i < nkc; i++) if (kc[i].hash == ctold[k].hash) here = i;
+    for (int k = 0; k < nctold; k++) {   // (another game's clear, this player there: this game's own friend lets this player clear it)
+        if (ctold[k].done || !ctold[k].heard_ns) continue;
+        for (int i = 0; i < nkd; i++) {
+            uint64_t bb = actor_bb(kd[i].actor);
+            int ix = checked_index(bb, en_bb_hash("IsInClearDist"));
+            if (kd[i].hash != ctold[k].hash || ix < 0 || bb_bool(kd[i].actor, "IsInClearDist") != 0) continue;
+            static _Alignas(16) uint8_t one;
+            one = 1;
+            coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+            uint32_t n = atomic_fetch_add(&n_carry_set, 1) + 1;
+            if (!ctold[k].sets++) rt_log("coop: korok: carry: %016llx cleared in another game: this game's friend of it (%016llx) has its passenger here (IsInClearDist now %d; %u set): a talk clears it here too",
+                                         (unsigned long long)ctold[k].hash, (unsigned long long)en_hash_of(kd[i].actor), bb_bool(kd[i].actor, "IsInClearDist"), n);
+        }
+        if (ctold[k].said || now_ns - ctold[k].heard_ns < CARRY_WAIT_NS) continue;
+        ctold[k].said = 1;
+        int here = 0, fr = 0;
+        for (int i = 0; i < nkc; i++) here |= kc[i].hash == ctold[k].hash;
+        for (int i = 0; i < nkd; i++) fr |= kd[i].hash == ctold[k].hash;
         uint32_t n = atomic_fetch_add(&n_carry_not, 1) + 1;
-        rt_log("coop: korok: carry: %016llx cleared in another game, not here within %.0f s (%s; %u such)", (unsigned long long)ctold[k].hash, CARRY_WAIT_NS / 1e9,
-               here < 0 ? "its passenger is not loaded here" : kc[here].clear == 1 ? "it reads clear now" : "its passenger stands here, not delivered", n);
+        rt_log("coop: korok: carry: %016llx cleared in another game, not here within %.0f s (its passenger %s, its friend %s; set %u times; %u such): it waits for this player's talk",
+               (unsigned long long)ctold[k].hash, CARRY_WAIT_NS / 1e9, here ? "is here" : "is not loaded here", fr ? "is here" : "is not here", ctold[k].sets, n);
     }
-    nprev = 0;
-    for (int i = 0; i < nkc && i < KC; i++) prev[nprev].hash = kc[i].hash, prev[nprev].prog = kc[i].prog, prev[nprev++].clear = kc[i].clear;
+    memcpy(prev, now, sizeof prev[0] * (size_t)nn), nprev = nn;
 }
 
 // ---- heard: another game's Korok found ----
@@ -565,11 +627,17 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     int own = 0;
     uint32_t id = 0;
     int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
-    if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 16 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || far3(p, cl_look.at) > 60.0f) return;
+    int keeper = !strcmp(nm, "KorokCarryProgressKeeper");
+    if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && far3(p, cl_look.at) > 60.0f)) return;
+    if (keeper) {
+        cl_look.n++;
+        rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)en_hash_of(a), p[0], p[1], p[2], plug_out(a, en_bb_hash(KEEPER_IS_CLEAR)));
+        return;
+    }
     cl_look.n++;
     int known = coop_obj_ident(a, &own, &id), copy = known && own != coop_net_id();   // (the mirror's, still warming up or on the move too)
-    rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d", frame_step_world_us() / 1e6, nm,
-           (unsigned long long)en_hash_of(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"));
+    rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d, IsInClearDist %d, its pair's keeper %d", frame_step_world_us() / 1e6, nm,
+           (unsigned long long)en_hash_of(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"), bb_bool(a, "IsInClearDist"), keeper_clear(coop_rd_ptr(a + 0x370)));
 }
 static void carry_look(void) {
     static int64_t next;
@@ -585,40 +653,39 @@ static void carry_look(void) {
     if (!cl_look.n) rt_log("coop: test: carry: look %.1f s: nothing of a carry pair within 60 m of this Link", now / 1e6);
 }
 
-// Test (TOTK_COOP_TEST_CARRY=<s>,<x>,<y>,<z>; tools/coop/carry_test.ps1): from that world second on, for 3 s, the carry pair's
-// passenger nearest to this Link as the second came is put there: brought to its friend, as an Ultrahand brings it. Logged.
-static void carry_test(Cpu *c, uint64_t now_ns) {
+// Test (TOTK_COOP_TEST_CARRY=<s>; tools/coop/carry_test.ps1): for 45 s from that world second on, this game's own friend of a carry
+// pair nearest to this Link reads IsInClearDist, as if its passenger had been brought to it: a talk with it then clears the pair.
+static void carry_test(Cpu *c) {
     static double s = -1;
-    static float to[3];
-    static int state;   // 0 waits, 1 puts, 2 done
-    static uint64_t a, hash, until;
+    static int state;   // 0 waits, 1 holds it, 2 done
+    static uint64_t a, hash;
     if (s < 0) {
         const char *v = cfg_get("TOTK_COOP_TEST_CARRY");
-        s = 0;
-        if (v && sscanf(v, "%lf,%f,%f,%f", &s, &to[0], &to[1], &to[2]) != 4) s = 0;
+        s = v ? strtod(v, NULL) : 0;
     }
     if (s <= 0) return;
     carry_look();
-    if (state == 2 || frame_step_world_us() < (int64_t)(s * 1e6)) return;
-    char nm[48];
+    double now = frame_step_world_us() / 1e6;
+    if (state == 2 || now < s) return;
     if (!state) {
-        float best = 60.0f, at[3];
+        float best = 60.0f, at[3], p[3];
         plat_mutex_lock(&lk);
         memcpy(at, me_at.p, 12);
         plat_mutex_unlock(&lk);
-        for (int i = 0; i < nkc; i++) {
-            float p[3];
-            if (coop_rd(kc[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kc[i].actor, hash = kc[i].hash;
-        }
-        rt_log("coop: test: carry: the passenger %016llx, %.1f m from this Link, is put at %.1f %.1f %.1f (%d loaded)", (unsigned long long)hash, a ? best : -1.0f, to[0], to[1], to[2], nkc);
-        state = a ? 1 : 2, until = now_ns + 3000000000ull;
+        for (int i = 0; i < nkd; i++) if (coop_rd(kd[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kd[i].actor, hash = en_hash_of(a);
+        rt_log("coop: test: carry: the friend %016llx, %.1f m from this Link, reads IsInClearDist from now on (%d loaded, its pair's keeper reads clear %d)", (unsigned long long)hash,
+               a ? best : -1.0f, nkd, a ? keeper_clear(coop_rd_ptr(a + 0x370)) : -1);
+        state = a ? 1 : 2;
     }
     if (state == 1) {
-        static _Alignas(16) float m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-        int32_t st = 0;
-        if (now_ns > until || strncmp(coop_actor_name(a, nm, sizeof nm), "KorokCarryPassenger_Pair", 24) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hash_of(a) != hash) { state = 2; return; }
-        m[3] = to[0], m[7] = to[1], m[11] = to[2];
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 0, 0);
+        int here = 0;
+        for (int i = 0; i < nkd; i++) here |= kd[i].actor == a && en_hash_of(a) == hash;
+        uint64_t bb = here ? actor_bb(a) : 0;
+        int ix = bb ? checked_index(bb, en_bb_hash("IsInClearDist")) : -1;
+        if (now > s + 45 || !here) { state = 2; return; }
+        static _Alignas(16) uint8_t one;
+        one = 1;
+        if (ix >= 0 && bb_bool(a, "IsInClearDist") == 0) coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
     }
 }
 
@@ -658,7 +725,7 @@ void en_korok_phase0(Cpu *c) {
         if (carry) {   // (a carry pair cleared in another game with this player there: waited on in carry_phase)
             int seen = 0;
             for (int j = 0; j < nctold && !seen; j++) seen = ctold[j].hash == k.hash;
-            if (!seen && nctold < 64) ctold[nctold].hash = k.hash, ctold[nctold].heard_ns = plat_now_ns() | 1, ctold[nctold++].done = 0;
+            if (!seen && nctold < 64) memset(&ctold[nctold], 0, sizeof ctold[0]), ctold[nctold].hash = k.hash, ctold[nctold++].heard_ns = plat_now_ns() | 1;
             continue;
         }
         if (!has(told, ntold, k.hash)) {
@@ -685,7 +752,7 @@ void en_korok_phase0(Cpu *c) {
         }
         saves = coop_sess_saves_loaded(), sess = coop_net_session();
     }
-    carry_test(c, plat_now_ns());
+    carry_test(c);
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];
@@ -694,7 +761,7 @@ void en_korok_phase0(Cpu *c) {
     uint64_t now_ns = plat_now_ns(), zs[KN];
     scan();
     rocks_tick();
-    carry_phase(now_ns);
+    carry_phase(c, now_ns);
     uint16_t coop_map_here(void);   // coop_notices.c
     static uint32_t id_found, id_appear;
     if (!id_appear) id_found = en_bb_hash("Found"), id_appear = en_bb_hash("Appear");
