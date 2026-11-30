@@ -1,5 +1,5 @@
 // Co-op: a placed enemy one game skips by its own world flags is shown there as the other game's copy
-// (TOTK_COOP_EN_PLACED_COPY, on unless 0; docs/coop/enemy-sync.md).
+// (docs/coop/enemy-sync.md).
 //
 // A map placement can wait on a world flag (its Presence: FlagName, IsNegation). Two games whose flags differ (two
 // players at different story progress, or the Yiga disguise levels) place different enemies at one spot: in survey-
@@ -54,11 +54,6 @@
 void rt_dispatch(Cpu *c);
 #define FN_ASK 0x66aa70
 
-int en_placed_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PLACED_COPY"); on = !(e && *e == '0'); }
-    return on;
-}
 
 // The hashes of the placed enemies other games run and state here. Phase 0 writes buffer (seq + 1) & 1 and then bumps
 // seq; a reader reads buffer seq & 1 and reads again (counted) when seq moved by 2 or more meanwhile, which means the
@@ -105,7 +100,7 @@ static struct { uint64_t h, ns; } ended[ENDED_N];
 // (coop_enemy.c take, phase 0) 1: this game would not place that enemy; it is shown here as another game's and never
 // owned here
 int en_placed_forced(uint64_t hash) {
-    if (!en_placed_on() || !hash) return 0;
+    if (!hash) return 0;
     if (forced_at(hash) >= 0) return 1;
     uint64_t now = coop_sess_frame_ns();
     for (int k = 0; k < ENDED_N; k++) if (ended[k].h == hash && now - ended[k].ns < 5000000000ull) return 1;
@@ -178,7 +173,7 @@ int en_placed_ask_hook(Cpu *c) {
     ArgRegs a;
     args_keep(c, &a);
     uint64_t P = a.x[0], h = 0;
-    if (deep || !en_placed_on() || !map_hash(P, &h) || !want_has(h)) return 0;
+    if (deep || !map_hash(P, &h) || !want_has(h)) return 0;
     int ab = absent_here(c, P);
     if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return ask_on_p(c, &a); }
     if (!ab) { forced_drop(h); return ask_on_p(c, &a); }   // (present here: the game's own placement as before)
@@ -225,7 +220,7 @@ int en_placed_rejudge_hook(Cpu *c) {
     ArgRegs a;
     args_keep(c, &a);
     uint64_t P = a.x[0], h = 0;
-    if (!en_placed_on() || c->x[30] != MOD_MAIN_BASE + REJUDGE_RET || !map_hash(P, &h) || forced_at(h) < 0) return 0;
+    if (c->x[30] != MOD_MAIN_BASE + REJUDGE_RET || !map_hash(P, &h) || forced_at(h) < 0) return 0;
     if (!want_has(h)) return 0;   // (its entry ended: the game's own judge, which deletes it for its flag)
     int ab = absent_here(c, P);
     if (ab <= 0) {   // (present here now, or not known: the game's own)
@@ -241,7 +236,6 @@ int en_placed_rejudge_hook(Cpu *c) {
 
 // (phase 0, under en_lock) the set of placed enemies other games run and state here, of this life
 void en_placed_phase0(void) {
-    if (!en_placed_on()) return;
     uint64_t me = coop_ctr_me();
     uint32_t seq = atomic_load_explicit(&want_seq, memory_order_relaxed);
     uint64_t *t = want[(seq + 1) & 1];
