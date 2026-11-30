@@ -26,6 +26,11 @@ F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
 F6 | tester | play: any: fuse a part of a build (log: coop: ent: ... its glue to the build is still there)
 F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
+F8 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by this game's own part ... taken out; its life falls once)
+F9 | tester | play: any: a shock fruit thrown beside an enemy the other player's game runs (log: coop: contact on ... by another player's object: taken out)
+F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
+F11 | gaps-world | do: cut the two lines
+F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine
 E1 | tester | play: Giant

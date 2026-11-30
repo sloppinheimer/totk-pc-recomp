@@ -537,8 +537,8 @@ void rec_pass(Cpu *c) {
 void rec_owned_now(Cpu *c, Ent **members, int n) {
     // Entities this game came to own: their copies are originals of this game from now on in every way but ENT_COPY,
     // which stays (it says who made the actor). The strain fields of their bonds (strand +0x1d4, +0x1d8, +0x1dc) are
-    // left as they are: no code read depends on them but the strain look (research notes sync-v4/strand-cap, 6), and
-    // the strand of an edge is not found without a walk whose layout is not read.
+    // left as they are: nothing uses them but the strain look (research notes sync-v4/strand-cap, 6), whose count starts
+    // from what the copy had, 0 unless it was strained here.
     (void)c;
     for (int i = 0; i < n; i++) members[i]->bond_wanted = 0, members[i]->st = -1, members[i]->state = ST_AGREE;
 }

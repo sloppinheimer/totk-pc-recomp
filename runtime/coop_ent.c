@@ -493,6 +493,10 @@ static void publish(Cpu *c) {
         set_add(ENT_SET_ENT, e->actor);
         if (e->flags & ENT_COPY) set_add(ENT_SET_COPY, e->actor);
         if (e->owner == me) set_add(ENT_SET_OWNED, e->actor);
+        // (which games have it: their own word, APPLIED, sent once a second and at most 3 s old)
+        Island *is = e->owner == me && e->isl >= 0 ? &isls[e->isl] : NULL;
+        for (int p = 0; is && p < ENT_PEERS; p++)
+            if (is->peer[p].ms && now - is->peer[p].ms < 3000 && is->peer[p].state == ST_AGREE && is->peer[p].digest == is->digest) set_add(ENT_SET_OWNED_AT, ent_at_key(e->actor, p + 1));
         if (seen[i] || (e->flags & ENT_PREVIEW)) continue;
         Ent *set[64], *mem[ENT_MEMBERS];
         int ns = ent_island_members(e, set, 64), nm = 0;

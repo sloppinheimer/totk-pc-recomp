@@ -16,8 +16,8 @@
 //   map, both Links within ROOT_AT_M of it by this game's own view, the root loaded and still offering its press. Else nothing,
 //   and nothing is kept for later: no list, no catch-up at a join or a load. While this player is in an event or a menu, it
 //   waits up to 15 s.
-// ROOT_AT_M: the light's own radius [read: MinusFieldCheckPoint's LightObjectParam, EnvMaskRadius 30]; how far its glow is
-// seen past that is not read. A player farther off sees their own root dark until they light it.
+// ROOT_AT_M: the light's own radius [read: MinusFieldCheckPoint's LightObjectParam, EnvMaskRadius 30]. A player
+// farther off sees their own root dark until they light it: decided so ("only if there").
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>

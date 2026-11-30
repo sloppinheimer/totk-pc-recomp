@@ -31,8 +31,9 @@ A joiner misses what is sent once and not kept. Each sync, read:
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
   (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
-  kept). Not covered: once the mover's game has unloaded it or left; whether the game puts a moved placed object back
-  at its place on its own reload is not read.
+  kept). Once the mover's game has unloaded it or left, the other game's stays where it was put until it is
+  unloaded there, while the mover's own is made again at its place in the map as it loads (main+0x5993d0's callers take
+  the placement): PLAN.md F10.
 - **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
   with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
   (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
@@ -233,7 +234,9 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
   (`coop_ent_rec.c coop_ent_strand_hook`).
 - A copy's device striking an enemy that is a copy here is left to the game that runs that enemy
   (`coop_contact.c contacts_filter`, via `coop_ctn_emitter_of_followed`). Striking an enemy this game runs, it counts
-  in both games ([open]: left to the device's game, it would do nothing when that game has not loaded the enemy).
+  here, and the game that runs the part takes its own blow on its copy out, once this game has said (APPLIED, AGREE, the
+  same digest, under 3 s old) that it has the part (`coop_ctn_emitter_at`). Where it has not, that blow is the only one
+  and is sent. Not a cannon's ball, which no copy shoots. Built, not run.
 
 ## Devices
 
@@ -396,7 +399,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
-| A shop's or a stand's item | if the game lets it be fused: told as a placed or keyed object, the other game's own of it goes | read (ours); whether the game lets it, not read |
+| A shop's or a stand's item | one an NPC owns (a map link "Owned": 87 of Npc_HatenoVillage023's things, the fruit and ore by the stables, the caravan's wheels): the game refuses and tells its owner (main+0x1b23ed0, main+0x1a470b0, message 0x3dc60002). Any other: told as a placed or keyed object, the other game's own of it goes | read |
 
 | Target or moment | Both games | Mark |
 |---|---|---|
@@ -509,8 +512,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     more than 4 going in one scan is an area going away, for the struck objects below.
   - A whole tree or a stump first seen near this Link is never taken as its made object (prop_fn): a tree runs only once it
     is touched, so it was "new" then, and the other game was sent a second one.
-  - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
-    there); a tree back in one game while another game's gone log still has it cut.
+  - Both players cutting one tree in the same moment: PLAN.md W5. A tree back in one game while another game's gone
+    log still has it cut: PLAN.md F12.
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
@@ -555,10 +558,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     or an enemy copy's mirrored shot. That game breaks its own and tells it.
   - This game's own blast on one is noted for the struck path, so its break is told from anywhere loaded.
   - Counted: taken out, this game's own noted, sources not read.
-- Not covered:
-  - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
-    object's holder are read), when it breaks a placed object far from this Link;
-  - a strike shown from another game still fells nothing, by design (the felling game tells it).
+- A shot whose contact names no enemy goes by the enemy that shot it (the shot's link to its shooter).
+- A strike shown from another game fells nothing, by design (the felling game tells it).
 - Built, not run.
 
 ## Messages
@@ -634,7 +635,7 @@ by reading only):
   - player arrays: per-slot arrays hold 8 and per-id arrays 9 (`coop_players.c`, `coop_elem.c`, `coop_enemy.c`).
     The only "first other player" uses are test hooks (`TOTK_COOP_EN_TEST_OFFER_*`, `TOTK_COOP_TEST_FAR_COPY`, the
     spawn tests).
-- **Not covered:**
+- **Not covered** (PLAN.md O15, with the go for more than two players):
   - the census and the checker pair game A against game B only (`tools/coop/check.py`);
   - the relay itself;
   - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
@@ -682,11 +683,4 @@ Read 2026-11-25, without new runs.
 
 ## Leftovers in the code
 
-- Comments that no longer match: `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
-  them); `coop_ent.h`'s `Ev.seq` comment describes a lock-free ring (the ring is under a mutex and `seq` is unused);
-  `coop_autobuild.c`'s header says the sync is `coop_bonds.c` (removed); `coop_ctn.c` says the on/off node is noted
-  from `coop_autobuild.c` (it is `coop_ent_hooks.c`); `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`,
-  which nothing reads now.
-- `coop_ent_own.c ent_apply_owner` has a statement that does nothing (`e->flags |= ... ? 0 : 0`).
-- The switch-update log in `coop_phase0_hook` prints a constant 0 as "ours".
-- `coop_ctn.c dev_follow` says "every 3 s" for a log made once a second.
+- `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`, which nothing reads now (PLAN.md F11).

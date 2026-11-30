@@ -23,6 +23,7 @@ int coop_ctn_part(uint64_t a);               // a member of an island of two or 
 int coop_ctn_runs_part(uint64_t a);          // an entity this game owns
 int coop_ctn_parts_all(uint64_t *out, int max);   // every entity's actor here (the riders)
 int coop_ctn_emitter_of_followed(uint64_t a);     // a device followed here, or a shot of one (its hits are the owner's to count)
+int coop_ctn_emitter_at(uint64_t a, int id);      // a part run here that player id's game has as stated, or a shot of one
 int coop_ctn_sender_entry(uint64_t group);        // the entry of the group's on/off sender main+0x32eb90
 int coop_g1(Cpu *c, uint64_t off);           // G1: writes kept off the bodies of copies
 int coop_held_here(uint64_t a);              // this game's Link holds it with Ultrahand

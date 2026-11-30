@@ -137,7 +137,7 @@ typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64
 enum { DEC_NONE, DEC_OURS, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
 
 enum { EV_NONE, EV_GLUE, EV_STRUCT, EV_DELETE, EV_DEATH, EV_CREATED, EV_GRAB, EV_TOGGLE, EV_SWITCH };
-typedef struct {            // seq is written last, so the reader sees whole events only
+typedef struct {            // (the ring is under a mutex; seq is not read)
     _Atomic uint32_t seq; uint8_t kind, flag, decision, batch; uint32_t gen, reason; uint64_t actor, a2, lr, edge; float m[2][12];
 } Ev;
 
@@ -234,7 +234,7 @@ int rec_op_open_for(const Ent *e);                                 // an operati
 int rec_break(Cpu *c, const Bond *b);                              // the break message; read back by the caller
 int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float rel[12], uint8_t *why);   // S 7.3 steps 3 to 5
 int rec_part_count(Cpu *c, Ent *e);                                // max(game group count, our union) of its island
-void rec_owned_now(Cpu *c, Ent **members, int n);                  // strain fields zeroed (S 7.6)
+void rec_owned_now(Cpu *c, Ent **members, int n);                  // the strain fields stay as they are (S 7.6)
 extern Op ops[OP_N];
 
 // ---- coop_ctn.c: the kept code ---------------------------------------------------------------------------------------------
@@ -277,7 +277,9 @@ void ctn_follow_reset(struct FollowState *fs);              // a group view's dr
 
 // ---- The published sets (S 11): rebuilt by phase 0 each frame, read lock-free from any thread ---------------------------------
 enum { ENT_SET_ENT, ENT_SET_OWNED, ENT_SET_FOLLOWER, ENT_SET_DRIVEN, ENT_SET_DRIVEN_BODY, ENT_SET_FOLLOWER_BODY, ENT_SET_COPY,
-       ENT_SET_NOCHARGE, ENT_SET_PART, ENT_SET_REFUSE_STICK, ENT_SET_SHOOTER, ENT_SET_FOLLOW_GROUP, ENT_SET_COUNT };
+       ENT_SET_NOCHARGE, ENT_SET_PART, ENT_SET_REFUSE_STICK, ENT_SET_SHOOTER, ENT_SET_FOLLOW_GROUP,
+       ENT_SET_OWNED_AT, ENT_SET_COUNT };   // OWNED_AT: ent_at_key(an owned entity's actor, a player's id): that player's game has it as stated
+#define ent_at_key(actor, id) ((actor) << 4 | (uint64_t)(id))
 int ent_set_has(int which, uint64_t key);
 int ent_set_list(int which, uint64_t *out, int max);
 void ent_enter_glued(Cpu *c, uint64_t actor);   // S 4.4: an end of a glue that is no entity yet

@@ -430,7 +430,7 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 //    within the +-45 m it falls in [inferred]). Another player's metal near this Link is that player's storm's.
 // 3. The echo: a storm strike of this game's own (the two callers above) within STRIKE_ECHO_M (xz) and STRIKE_ECHO_FR frames of one shown here is made
 //    but not sent: in the play above game 2 struck at the very place of game 1's shown strike 1.2 s after it and sent it
-//    back, so both games had two bolts there. What asked for that second strike is not read.
+//    back, so both games had two bolts there. Whatever asks for it, it is held by its place and time.
 // 4. The guard: if STORM_STARVE held storm strikes pass with no strike of another game shown here since the hold began
 //    (the roller's announce lost, its storm ended where this one goes on), this game makes and sends its own again until
 //    one comes. Counted in held strikes, which only a storm here makes, not in time.
@@ -446,8 +446,8 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 // main+0x364a37c read Invalid, Bluesky, Cloudy, Rain, HeavyRain, Snow, HeavySnow, ThunderStorm, ThunderRain, BlueskyRain,
 // CaveRain, SuperHeavySnow [read]; the tester's storm of 2026-11-22 struck under weather 7 (build/sessions/20261122-204837,
 // "weather here is now 7") [read], and a clear day reads 0, so Invalid is -1, ThunderStorm 6 and ThunderRain 7 [inferred
-// from those two readings]. Whether the thunder manager's own state machine (main+0x62aac4, its state at TM+0x34) is in a
-// striking state is not read: its states are not decoded, so the weather is the test.
+// from those two readings]. The weather is the test, not the thunder manager's own state (main+0x62aac4, TM+0x34): a roller that
+// does not strike under it is seen by the starved hold (4 above).
 int coop_storm_on(void) {
     int coop_weather_now(void);   // coop_players.c
     int w = coop_weather_now();
@@ -902,8 +902,8 @@ static int comp_hook(Cpu *c) {
 // the element and its damage. What it asks is read from the reaction's source: an element of the source burning
 // asks an ignite, frozen a freeze, charged a charge [guess: a reaction carries its source's element; its own kind
 // field is not read]. Not told: a source that is shown only (a mirrored shot, a stand-in or what it holds, a shown
-// strike's blast), a copy, or one with no actor found (a burning ground cell, warm air: what this player's fire on
-// the ground does to another game's enemy is the cells' sync's, and not read) [the gap is written in PLAN]. Each
+// strike's blast), a copy, or one with no actor found (a burning ground cell, warm air: the cells are the same in
+// both games by the cells' sync, and the owner's own cell acts on its own enemy). Each
 // (enemy, element, request) at most once a second.
 #define ASKS 8
 static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; char src[32]; } ask_out[16];
@@ -922,7 +922,8 @@ static void react_forward(Cpu *c) {
     // run time (no placement hash) that is no enemy and no thing the element sync states. A placed campfire or brazier
     // stands in both worlds and reacts into the owner's own enemy there, where that game decides whether it lights:
     // told, a forced ignite would overrule it, and B's Bokoblin run dropped 3833 reactions by 67 s (the advisor's
-    // reading, 2026-11-20). Whether the ignite request respects an enemy's fire immunity is not read.
+    // reading, 2026-11-20). (An ignite asked obeys the element's own burnable test, its param's +0x58 at main+0x79daec, before the
+    // request is made at main+0x79db0c: the cause "forced" overrides a switch of the whole game's, not an immunity.)
     if (hash_of(sa) || en_cell_state(sa) != EM_FREE) return;
     {
         int stated = 0;
