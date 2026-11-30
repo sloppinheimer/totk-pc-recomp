@@ -5036,7 +5036,8 @@ static int is_beam(const char *nm);
 // (a name a live destroy could have sent: dwatch_fn notes no prop_skip or deny_name kind, no beam, no paraglider;
 // a cut names a whole tree)
 static int glog_name_ok(const CoopObj *o) {
-    return o->name[0] && !deny_name(o->name) && !prop_skip(o->name) && !is_beam(o->name) && strncmp(o->name, "Parasail", 8) &&
+    // (what was fused by its own rule: its name is a gear's or a fused material's from that moment on)
+    return o->name[0] && !deny_name(o->name) && !(o->flags & COOP_OBJ_FUSED ? prop_skip_fixed(o->name) : prop_skip(o->name)) && !is_beam(o->name) && strncmp(o->name, "Parasail", 8) &&
            (!(o->flags & COOP_OBJ_CUT) || tree_whole(o->name));
 }
 // from: 0 for this game's own (a destroy here, or a notice taken), else the catch-up's sender, held to GLOG_PER_SENDER
@@ -5063,6 +5064,9 @@ static void glog_add_locked(const CoopObj *o, int here, int from) {
         memset(g, 0, sizeof *g);
         g->used = 1, g->o = *o, g->o.flags &= COOP_OBJ_CUT;
     }
+    // (fused away, not destroyed: where it stands it is deleted, never set off, so a barrel does not go off and a crate
+    // leaves nothing. This game's own mark: the catch-up does not carry it, its reader refuses a flag it does not know)
+    g->o.flags |= o->flags & COOP_OBJ_FUSED;   // (kept for the life: another game's catch-up has the same entry without it)
     g->life = life, g->seq = ++glog_seq;
     if (here && !g->here) g->here = 1, g->done_ns = plat_now_ns();
 }
@@ -5118,6 +5122,7 @@ void coop_gone_burst(int id) {
             n = 0, ne = 0;
         }
         if (i == ns) break;
+        snap[i].o.flags &= COOP_OBJ_CUT;
         memcpy(buf + 8 + n * sizeof(CoopObj), &snap[i].o, sizeof(CoopObj)), n++, ne++;
         for (int k = 0; k < need - 1; k++) memcpy(buf + 8 + n * sizeof(CoopObj), &snap[i].pc[k], sizeof(CoopObj)), n++;
     }
@@ -5249,6 +5254,11 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
                 for (int k = 0; k < g->npc; k++) cut_make(c, &g->pc[k]);
                 done = 1, atomic_fetch_add(&n_gl_cut_applied, 1);
                 rt_log("coop: gone log: %s (key %08x) cut in another game earlier: cut here, %d pieces made", g->o.name, g->o.id & ~COOP_OBJ_KEYED, g->npc);
+            } else if (g->o.flags & COOP_OBJ_FUSED) {
+                gone_delete(c, a, "fused, log");
+                dkilled_put(a);
+                done = 1, atomic_fetch_add(&n_gl_applied, 1);
+                rt_log("coop: gone log: %s (key %08x) fused in another game earlier: taken away here", g->o.name, g->o.id & ~COOP_OBJ_KEYED);
             } else {
                 placed_set_off(c, a);
                 done = 1, atomic_fetch_add(&n_gl_applied, 1);
@@ -5957,6 +5967,7 @@ static void fuse_tell_keyed(uint32_t key, const char *name, const float pos[3], 
     memcpy(o.pos, pos, 12);
     fuse_send(&o);
     fuse_rep[fuse_rep_n % FUSE_REP].o = o, fuse_rep[fuse_rep_n % FUSE_REP].at = prop_tick, fuse_rep[fuse_rep_n++ % FUSE_REP].left = 2;
+    o.flags = COOP_OBJ_FUSED;   // (in this game's log alone: the notice is sent above without it)
     glog_add(&o, 1, 0);
     dkilled_put(a);   // (its going here is the fuse's, not a destroy to tell)
     uint32_t n = atomic_fetch_add(&n_fuse_keyed, 1) + 1;
@@ -6030,8 +6041,8 @@ static void fuse_names(uint64_t eq) {
 //   (main+0x230a498), and the servos, its own (main+0x230a53c) and ExecuteFloatingStoneControl's (main+0x2309b88), only
 //   write a pose of the node's once their inert test says yes (main+0x230aa84, main+0x230a054).
 // Read are these nodes; what the one that holds a fused device makes of it being on is not.
-// That either shows on a stand-in is a guess (the same device, in the same state, shows on this Link). Every other kind has
-// a step that is not read (entity-sync.md "A fused device on the stand-in" names it), so it stays off here, by this code.
+// That either shows on a stand-in is a guess (the same device, in the same state, shows on this Link). Which kinds are
+// shown is coop_ent_fuse.c coop_fuse_dev_shown (entity-sync.md "A fused device on the stand-in").
 // Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev). TOTK_COOP_FUSE_DEV=0: none is switched; =2:
 // every kind is, for the test that page names.
 int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
@@ -6058,9 +6069,7 @@ int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_i
 // - its Shooter has nothing to shoot (coop_life.c, main+0x1bf8df4, which the beam's and the cannon's shots go through);
 // - a contact it made itself, or a shot of its own did, is taken out of whatever it struck (coop_contact.c). A blow whose
 //   attacker is the stand-in is left to the rules of the stand-in's blows.
-// Not held, since it is not read: what a field or effect actor (Expand*) does that it made by a way other than its Shooter;
-// an emission of a chemical class other than the two coop_elem.c knows. TOTK_COOP_FUSE_HOLD=0: none of it but the reactions
-// into it.
+// TOTK_COOP_FUSE_HOLD=0: none of it but the reactions into it.
 int coop_fuse_hold_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_HOLD"); on = !(e && *e == '0'); }
@@ -6096,7 +6105,8 @@ static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
         int show = 0;
         if (d) {
             coop_actor_name(d, nm, sizeof nm);
-            show = !strcmp(nm, "SpObj_FlashLight_A_01") || !strcmp(nm, "SpObj_FloatingStone_A_01") || (on == 2 && !strncmp(nm, "SpObj_", 6));
+            int coop_fuse_dev_shown(const char *nm, int all);   // coop_ent_fuse.c: the kinds whose every way of acting here is held back
+            show = coop_fuse_dev_shown(nm, on == 2);
         }
         if (!show) { s->dev[k].d = 0; continue; }
         if (s->dev[k].d != d || s->dev[k].gen != act_id(d) || s->dev[k].want != want)
@@ -6291,19 +6301,27 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
     }
     // (never one this Link or a stand-in holds or has fused. It was refused within 0.6 m of any item in a Link's hand, by
     // place alone: a stone beside this Link's sword stayed, and was in both games)
-    int coop_standin_item(uint64_t actor);   // (above)
+    int coop_standin_item(uint64_t actor), coop_actor_placed(uint64_t a);   // (above; coop_world.c)
+    CoopObj lg = *o;   // ("The session's destroys": kept where it is not taken now, and taken when it stands near this Link)
+    lg.flags = COOP_OBJ_FUSED;
+    int log = !a && obj_finite(o);   // (not one a Link or a stand-in holds or has fused: both fused it, both keep one)
     if (!a || coop_is_resident(a) || fuse_busy(a) || in_my_gear(a) || coop_standin_item(a)) {
         uint32_t n = atomic_fetch_add(&n_fuse_missing, 1) + 1;
         if (n <= 20) rt_log("coop: fuse: player %d fused %s (key %08x): none of it here (%u so far)", from, o->name, o->id & ~COOP_OBJ_KEYED, n);
+        if (log) glog_add(&lg, 0, from), atomic_fetch_add(&n_gl_took, 1);
         return;
     }
-    if (!near_sender(from, ap, 40.0f)) {
+    // (the place this game has it at, or, for a placed one found by its key, the place its fuser told: it can have been
+    // moved here, and near_sender measures the fuser's own Link against it)
+    if (!near_sender(from, ap, 40.0f) && !(a == kf.actor[0] && coop_actor_placed(a) && near_sender(from, o->pos, 40.0f))) {
         uint32_t n = atomic_fetch_add(&n_fuse_far, 1) + 1;
         if (n <= 20) rt_log("coop: fuse: player %d fused %s (key %08x): its Link is over 40 m from this game's: refused (%u so far)", from, o->name, o->id & ~COOP_OBJ_KEYED, n);
+        if (obj_finite(o)) glog_add(&lg, 0, from), atomic_fetch_add(&n_gl_took, 1);
         return;
     }
     gone_delete(c, a, "fused");
     dkilled_put(a);
+    if (obj_finite(o)) glog_add(&lg, 1, 0), atomic_fetch_add(&n_gl_took, 1);
     took[took_n % 32].id = o->id, took[took_n % 32].from = from, took[took_n++ % 32].at = taken_tick ? taken_tick : 1;
     uint32_t n = atomic_fetch_add(&n_fuse_applied, 1) + 1;
     rt_log("coop: fuse: player %d fused %s (key %08x): this game's taken away (%u so far; %u refused far, %u not here)", from, o->name, o->id & ~COOP_OBJ_KEYED, n,
