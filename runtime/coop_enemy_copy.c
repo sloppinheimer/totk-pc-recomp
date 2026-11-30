@@ -3588,7 +3588,7 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t ci = 0;
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     cct_gravity(c, actor, g0), en_act_cct_read(actor, &ci, v0);
-    if (set) {
+    if (set && (m->show_cct & 0x20)) {   // (not with a state that does not say it read the gravity: its 0 0 0 would stay)
         _Alignas(16) float gv[4] = {m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], 0};
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
@@ -3602,12 +3602,13 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
         rt_log("coop: en: resume: %llx after its first tick: its controller's gravity %.2f %.2f %.2f and velocity y %.2f (move state %u) given its owner's %.2f %.2f %.2f and %.2f",
                (unsigned long long)actor, g0[0], g0[1], g0[2], v0[1], ci & 3, m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], m->show_cvel[1]);
 }
-#define RESUME_N 8
-static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[RESUME_N];
+// (an entry per enemy, at its place in en_tab: a camp taken over at once has each its own, and no two calc threads one)
+static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[EN_N];
 static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
     void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
     int8_t ix = m->show_sidx;
     uint32_t vb = 0;
+    m->lp_left = 0;   // (nothing left of a take-over before this one)
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
     en_act_cct_put(c, actor, m);
     if ((m->show_cct & 0xb3) == 0xa1)   // (its owner's in the air, its body not static: written again after the first tick, below)
@@ -3623,11 +3624,11 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: resume: %llx taken over: its owner's step %d of verb %u, this brain's verb %u: nothing to resume", (unsigned long long)actor, ix, m->show_verb, vb);
         return;
     }
-    int k = 0;
+    int k = atomic_load_explicit(&m->en, memory_order_relaxed);
+    if (k < 0 || k >= EN_N) return;
     // (an older entry of the same scheduler, a take-over before this one not yet picked or expired, goes: the hook takes
     // the first entry of its scheduler, which would be the older start)
-    for (int i = 0; i < RESUME_N; i++) if (atomic_load(&resume_tab[i].sched) == bsa + 0x1a88) atomic_store(&resume_tab[i].sched, 0);
-    for (int i = 0; i < RESUME_N; i++) if (!atomic_load(&resume_tab[i].sched) || coop_sess_frame_no() > resume_tab[i].until) { k = i; break; }
+    for (int i = 0; i < EN_N; i++) if (atomic_load_explicit(&resume_tab[i].sched, memory_order_relaxed) == bsa + 0x1a88) atomic_store(&resume_tab[i].sched, 0);
     resume_tab[k].idx = ix, resume_tab[k].verb = (uint8_t)vb, resume_tab[k].until = coop_sess_frame_no() + 30, resume_tab[k].actor = actor;
     atomic_store(&resume_tab[k].sched, bsa + 0x1a88);
 }
@@ -3637,7 +3638,7 @@ int en_take_resume_hook(Cpu *c) {
     { int moves_seq_pick(Cpu *c); if (moves_seq_pick(c)) return 1; }   // (the move tour's sequence, coop_enemy_act.c)
     uint64_t sched = c->x[0];
     if ((uint32_t)c->x[2] != 0) return 0;   // (w2: an int)
-    for (int i = 0; i < RESUME_N; i++) {
+    for (int i = 0; i < EN_N; i++) {
         if (atomic_load_explicit(&resume_tab[i].sched, memory_order_relaxed) != sched) continue;
         uint64_t bsa = sched - 0x1a88;
         uint32_t vb = 0, n = 0;
@@ -3765,11 +3766,12 @@ static void slot_give(Cpu *c, uint64_t slot, uint64_t want) {   // a target slot
 // one in it and the copy's is cleared. Taken over in its leap, it gave the fight up in the air and swam off (t 60125.27
 // of build/play-20261130-molduga, 60782 of -molduga-six) [read: the graph; seen: the held asks]. So a new owner whose
 // slot 6 is empty in that verb names in it whom its old owner fought (slot 0), or, with no one there, this game's Link:
-// the module then enters, and the ones it hears from here are this game's.
+// the module then enters, and the ones it hears from here are this game's. With its owner's naming some other actor (0xff:
+// an NPC, an animal, a Sage, which has no number to be told by) nothing is given: it noticed neither player.
 static void discovered_give(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t s6 = brain_slot(actor, 6), want = 0;
     uint8_t kind = 0;
-    if (m->show_verb != 6 || !s6 || !coop_rd(s6 + 0xe2, &kind, 1) || kind) return;
+    if (m->show_verb != 6 || m->show_ntc == 0xff || !s6 || !coop_rd(s6 + 0xe2, &kind, 1) || kind) return;
     if (m->show_tgt && m->show_tgt != 0xff) want = m->show_tgt - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(m->show_tgt - 1);
     if (!want) want = coop_player_actor();
     if (!want) return;
@@ -8843,6 +8845,13 @@ void en_copy_phase0(Cpu *c) {
         m->show_gauge = sl->binfo2 & 1;
         memcpy(m->show_vel, sl->s.vel, sizeof m->show_vel);
         m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        // (another game's numbers, written to a controller: a velocity or a gravity no enemy has is not taken, and its move
+        // state goes with the velocity: README rule 7)
+        for (int k = 0; k < 3; k++) {
+            if (!isfinite(m->show_cvel[k]) || fabsf(m->show_cvel[k]) > 1000.f) { m->show_cct = 0, memset(m->show_cvel, 0, 12); break; }
+        }
+        for (int k = 0; k < 3; k++)
+            if (!isfinite(m->show_cgrav[k]) || fabsf(m->show_cgrav[k]) > 1000.f) { m->show_cct &= (uint8_t)~0x20, memset(m->show_cgrav, 0, 12); break; }
         // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
         // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)

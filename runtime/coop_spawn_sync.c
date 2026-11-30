@@ -25,12 +25,20 @@ static float dist3(const float a[3], const float b[3]) {
 // Enemies made at run time (no place in the map: a night's Stalkoblins, a spawner's) are made in the other games
 // too; each such actor's key is the one its maker gave it, kept here.
 #define KEYED_N 128
-// nh: the actor's name hash when it was given its key: one with another name at that address is another actor.
-static struct { _Atomic uint64_t actor; _Atomic uint32_t key; uint32_t nh; } keyed[KEYED_N];
+// nh, id: the actor's name hash and its id ([actor+0x10], another at each actor made) when it was given its key: one with
+// another name or another id at that address is another actor. With the name alone, an animal made at the address of a
+// freed animal of its name, before keyed_prune's next second, took that one's key and was never sent: in the records of
+// 2026-11-26 and build/pose1130, 48 of 712 animals with a key had one first given 106 m to 5.6 km away, 46 of them at the
+// very address that one's actor had (beh-night-zonaurobot-one-hand: B's fox 2611cfbb at 15869a560, first made 219 m off).
+static struct { _Atomic uint64_t actor; _Atomic uint32_t key; uint32_t nh, id; } keyed[KEYED_N];
+static uint32_t actor_id(uint64_t a) {   // (0: it did not read)
+    uint32_t id = 0;
+    return a && coop_rd(a + 0x10, &id, 4) ? id : 0;
+}
 static uint32_t keyed_of(uint64_t a) {
     for (int i = 0; i < KEYED_N; i++)
         if (atomic_load_explicit(&keyed[i].actor, memory_order_acquire) == a)
-            return keyed[i].nh == coop_world_name_hash(a) ? atomic_load_explicit(&keyed[i].key, memory_order_relaxed) : 0;
+            return keyed[i].nh == coop_world_name_hash(a) && keyed[i].id == actor_id(a) ? atomic_load_explicit(&keyed[i].key, memory_order_relaxed) : 0;
     return 0;
 }
 uint32_t coop_world_spawn_key(uint64_t a) { return keyed_of(a); }   // 0: not an actor the spawn sync announced or made
@@ -39,7 +47,7 @@ static int key_held_by_other(uint32_t key, uint64_t a) {
     for (int i = 0; key && i < KEYED_N; i++) {
         uint64_t b = atomic_load_explicit(&keyed[i].actor, memory_order_acquire);
         int32_t st = 0;
-        if (b && b != a && atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == key && keyed[i].nh == coop_world_name_hash(b) &&
+        if (b && b != a && atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == key && keyed[i].nh == coop_world_name_hash(b) && keyed[i].id == actor_id(b) &&
             coop_rd(b + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6)
             return 1;
     }
@@ -110,7 +118,7 @@ static void keyed_set(uint64_t a, uint32_t key) {
     }
     if (f < 0) { rt_log("coop: spawn sync: no room to key %08x", key); return; }
     atomic_store_explicit(&keyed[f].actor, 0, memory_order_release);
-    keyed[f].nh = coop_world_name_hash(a), atomic_store_explicit(&keyed[f].key, key, memory_order_relaxed);
+    keyed[f].nh = coop_world_name_hash(a), keyed[f].id = actor_id(a), atomic_store_explicit(&keyed[f].key, key, memory_order_relaxed);
     atomic_store_explicit(&keyed[f].actor, a, memory_order_release);
 }
 // Entries of actors gone (or another actor at the address) let go of, once a second (spawn_tick).
@@ -118,8 +126,18 @@ static void keyed_prune(void) {
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
         int32_t st = 0;
-        if (a && (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed[i].nh != coop_world_name_hash(a)))
-            atomic_store(&keyed[i].actor, 0);
+        if (!a) continue;
+        int ok = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6, other = ok && keyed[i].nh == coop_world_name_hash(a) && keyed[i].id != actor_id(a);
+        if (ok && !other && keyed[i].nh == coop_world_name_hash(a)) continue;
+        if (other) {   // (another actor of its name there: before the id, it took the key)
+            static uint32_t n;
+            if (n++ < 40 || !(n % 100)) {
+                char nm[48];
+                rt_log("coop: spawn sync: %s %llx (id %08x) stands where %08x's actor (id %08x) stood: not that one (%u so far)",
+                       coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, actor_id(a), atomic_load(&keyed[i].key), keyed[i].id, n);
+            }
+        }
+        atomic_store(&keyed[i].actor, 0);
     }
 }
 
@@ -239,7 +257,7 @@ static void made_link_say(int k, const char *when) {
            !ra ? "0" : ra == a ? "the copy" : "another actor", ard ? "" : "(unread)", st, ag,
            made[k].gone ? " (its GONE came while it was made)" : "");
 }
-static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];
+static struct { uint32_t key; uint64_t actor; uint32_t id; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // (id: actor_id then)
 // Whether this game made the enemy of that key at run time and still keeps its making (coop_animal.c: an area-made
 // animal another game made is not its sequence's here). A read of keys only: a torn read at worst answers a frame late.
 int coop_spawn_made_here(uint32_t key) {
@@ -251,7 +269,7 @@ static void sp_resend(void);
 static void sp_acked(const SpawnPacket *a, int from);
 // The copies made here for another game, after made[] let go of them: deleted once far from every player (coop_far.c),
 // as TotK Online's server disposes of an actor 1000 m from every player and its client deletes a runtime-made one.
-static struct { uint32_t key; uint64_t actor; int from; char name[48]; } made_held[64];
+static struct { uint32_t key; uint64_t actor; uint32_t id; int from; char name[48]; } made_held[64];   // (id: actor_id then)
 // The key of the enemy TOTK_COOP_TEST_SPAWN made (coop_spawn.c), in the game that made it (set when it is announced)
 // and in the others (its SPAWN carries a mark: SpawnPacket.pad 1). coop_life.c keeps that enemy from its own AI's far
 // delete in every game, so the session test does not bounce it between games (PLAN.md step 3 part 5).
@@ -266,7 +284,7 @@ int coop_spawn_sent_here(uint32_t key) {   // 1: this game made an enemy of that
     return 0;
 }
 int coop_spawn_made_for_other(uint64_t actor) {
-    for (int k = 0; actor && k < 64; k++) if (made_held[k].actor == actor) return 1;
+    for (int k = 0; actor && k < 64; k++) if (made_held[k].actor == actor && made_held[k].id == actor_id(actor)) return 1;
     return 0;
 }
 static void made_held_add(uint32_t key, uint64_t a, int from, const char *name) {
@@ -276,7 +294,7 @@ static void made_held_add(uint32_t key, uint64_t a, int from, const char *name) 
         if (f < 0 && !made_held[k].actor) f = k;
     }
     if (f < 0) return;   // (full: not swept)
-    made_held[f].key = key, made_held[f].actor = a, made_held[f].from = from;
+    made_held[f].key = key, made_held[f].actor = a, made_held[f].id = actor_id(a), made_held[f].from = from;
     snprintf(made_held[f].name, sizeof made_held[f].name, "%s", name);
 }
 // The actor's parent by the game's update dependencies, as main+0x281168 walks them (docs/coop/facts/engine.md 2.3):
@@ -517,7 +535,7 @@ static int spawn_send(uint64_t a, const char *nm) {
         }
     }
     if (keyed_of(a) && !(send_late && keyed_of(a) == coop_enemy_rel_key(a))) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
-    for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a) return 0;
+    for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a && spawned_mine[k].id == actor_id(a)) return 0;
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made[k].state && made[k].actor == a) ours = 1;
     float p[3], r[9];
@@ -648,7 +666,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     }
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (!spawned_mine[k].key) f = k;
-    if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a, spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].test_gone = 0;   // (full: its going away is not told)
+    if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].test_gone = 0;   // (full: its going away is not told)
     sp_send(&sp);   // (kept until answered: sp_out)
     rt_log("coop: spawn sync: %s %08x made here at %.1f %.1f %.1f: sent to the others", nm, sp.key, p[0], p[1], p[2]);
     return 1;
@@ -786,7 +804,7 @@ static void summon_late_tick(void) {
         if (!summon_kid(a, coop_actor_name(a, nm, sizeof nm))) continue;
         int mine = 0, free_slot = 0, no = 0;
         for (int k = 0; k < 64; k++) {
-            if (spawned_mine[k].key && spawned_mine[k].actor == a) mine = 1;
+            if (spawned_mine[k].key && spawned_mine[k].actor == a && spawned_mine[k].id == actor_id(a)) mine = 1;
             if (!spawned_mine[k].key) free_slot = 1;
         }
         for (int j = 0; j < 32; j++) if (late_no[j].a == a && late_no[j].key == ks[i]) no = 1;
@@ -956,7 +974,7 @@ void spawn_tick(Cpu *c) {
         uint64_t a = spawned_mine[k].actor;
         int32_t st = 0;
         char nm[48];
-        int alive = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && spawn_kind(coop_actor_name(a, nm, sizeof nm));
+        int alive = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && spawned_mine[k].id == actor_id(a) && spawn_kind(coop_actor_name(a, nm, sizeof nm));
         if (alive && coop_life_of(a) == 0) spawned_mine[k].dead = 1;
         if (alive && keyed_of(a) == spawned_mine[k].key) continue;
         int coop_enemy_rt_kept_elsewhere(uint32_t key);   // coop_enemy.c: 1 kept, 0 not, 2 not known now (its lock busy)
@@ -981,7 +999,7 @@ void spawn_tick(Cpu *c) {
 void coop_spawn_key_child(uint64_t a, uint32_t key) {
     uint32_t k = keyed_of(a);
     if (!a || !key) return;
-    for (int i = 0; i < 64; i++) if (made_held[i].actor == a) return;
+    for (int i = 0; i < 64; i++) if (made_held[i].actor == a && made_held[i].id == actor_id(a)) return;
     for (int i = 0; i < 32; i++) if (made[i].state && made[i].actor == a) return;   // (a itself one made here)
     // (one made here by name for that key before this game's own child had it, e.g. a re-make of an Evermean before its
     // Dummy here woke its own: this game's own child takes the key and the made one goes, as in spawn_send; else the two
