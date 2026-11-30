@@ -14,7 +14,8 @@
 // last two states (on one PC both games' frame stamps are the one performance counter, coop_sess_frame_ns).
 // Nothing runs while the follower is in a menu or a load, while the pad moves only the game in focus (input.c,
 // pad_focus_gate: the player moves one game on purpose), while either Link is in an event or rides, or while the
-// leader's state is old or in another map. While it follows, the follower's Link takes no hit (coop_follow_shields), and
+// leader's state is old or in another map. While the leader rides a horse or a Lynel the follower stands by (stand_by).
+// While it follows, the follower's Link takes no hit (coop_follow_shields), and
 // a camera far off the leader's is turned there in one step (SNAP_DEG). The leader only records and hides its
 // follower's stand-in.
 // Each game hides the other's stand-in while it stands within HIDE_M of its own Link: the two Links are one place.
@@ -167,9 +168,10 @@ uint64_t coop_follow_link(void) {
     uint64_t at = atomic_load(&own_link_ns);
     return at && plat_now_ns() - at < 300000000ull ? atomic_load(&own_link) : 0;
 }
+uint64_t coop_mount_rides(int net_id);   // coop_mount.c: this game's copy of the mount that player's game states it on, 0 none
 int coop_follow_hides(int net_id, uint64_t standin) {
-    (void)net_id;
     if (follow_role() == ROLE_OFF || !my_pos_ok || !standin) return 0;
+    if (coop_mount_rides(net_id)) return 0;   // (a rider on its mount is not this Link's place: shown)
     float p[3];
     if (!coop_rd(standin + COOP_ACTOR_POS, p, 12)) return 0;
     float dx = p[0] - my_pos[0], dy = p[1] - my_pos[1], dz = p[2] - my_pos[2];
@@ -185,6 +187,14 @@ int coop_follow_hides(int net_id, uint64_t standin) {
 static _Atomic uint64_t following_ns;   // the last tick that followed (plat_now_ns), 0 none
 int coop_follow_shields(void) {
     uint64_t at = atomic_load(&following_ns);
+    return at && plat_now_ns() - at < 300000000ull;
+}
+
+// ---- The follower while the leader rides (stand_by, below): it stands where it is, its pad turned off but for the
+// camera's stick and the menus' buttons (input.c poll_merged; the players tick sets it, the input poll reads it)
+static _Atomic uint64_t standing_by_ns;
+int coop_follow_stands_by(void) {
+    uint64_t at = atomic_load(&standing_by_ns);
     return at && plat_now_ns() - at < 300000000ull;
 }
 
@@ -349,6 +359,41 @@ static void far_keep(Cpu *c, uint64_t me, const NetState *st, const float rot[9]
     put_link(c, me, rot, want, FAR_LIFT_M);
 }
 
+// The leader rides a mount this game shows (the hand play of 2026-11-29: the follower was put on the leader's place, the
+// copy's back, every 20 ms, stood on it there, and took the Lynel by touch 18 times). Nothing rides along: no put and no
+// camera turn; the follower's Link sits on no mount (coop_mount.c, the ride hook), takes no hit and stands by. When the
+// mount is BY_FAR_M away it is put on the mount's own trail, the newest place at least BY_NEAR_M behind it, so this window
+// goes on showing the ride: the copy's root there, ground the mount stood on (noted at level speed only, so not in a
+// jump). At most once a second. When the leader gets off, the follow goes on as before: a gap over FAR_M is one long put.
+#define BY_FAR_M 20.0f
+#define BY_NEAR_M 6.0f
+#define TRAIL_N 64
+static void stand_by(Cpu *c, uint64_t me, const NetState *st, uint64_t mount, uint64_t now) {
+    static uint64_t tr_mount, put_ns, tr_ns;
+    static float tr[TRAIL_N][3], prev[3];
+    static uint32_t tr_n;
+    float p[3];
+    if (!coop_rd(mount + COOP_ACTOR_POS, p, 12) || !in_world(p)) return;
+    if (tr_mount != mount || !tr_ns || now - tr_ns > 1000000000ull) tr_mount = mount, tr_n = 0, memcpy(prev, p, 12);
+    float dt = tr_n || tr_ns ? (float)((now - tr_ns) / 1e9) : 0, vy = dt > 0.001f && dt < 0.2f ? (p[1] - prev[1]) / dt : 0;
+    tr_ns = now, memcpy(prev, p, 12);
+    const float *l = tr_n ? tr[(tr_n - 1) % TRAIL_N] : NULL;
+    if (fabsf(vy) < LAND_VY && (!l || (p[0] - l[0]) * (p[0] - l[0]) + (p[2] - l[2]) * (p[2] - l[2]) > 1.0f)) memcpy(tr[tr_n++ % TRAIL_N], p, 12);
+    float dx = p[0] - st->pos[0], dy = p[1] - st->pos[1], dz = p[2] - st->pos[2];
+    if (dx * dx + dy * dy + dz * dz < BY_FAR_M * BY_FAR_M || now - put_ns < 1000000000ull || fabsf(vy) > LAND_VY) return;
+    for (uint32_t k = 0; k < tr_n && k < TRAIL_N; k++) {
+        const float *q = tr[(tr_n - 1 - k) % TRAIL_N];
+        float ex = p[0] - q[0], ez = p[2] - q[2], d = sqrtf(ex * ex + ez * ez);
+        if (d < BY_NEAR_M) continue;
+        float rot[9] = {ez / d, 0, ex / d, 0, 1, 0, -ex / d, 0, ez / d};   // (upright, facing the mount: a Link's front is its +Z)
+        put_ns = now;
+        put_link(c, me, rot, q, FAR_LIFT_M);
+        static int said;
+        if (said++ < 50) rt_log("coop: follow: the leader's mount is %.0f m off: this Link put on its trail, %.1f m behind it", sqrtf(dx * dx + dy * dy + dz * dz), d);
+        return;
+    }
+}
+
 void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
     if (!me) {   // (no Link: a load. A put still pending is judged against nothing after it, as after a gate)
         atomic_store(&own_link, 0);
@@ -393,6 +438,17 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         else if (!why && focus_only()) why = "waits: the pad moves only the game in focus";
         else if (!why && (((L.flags | st->flags) >> 17) & 3)) why = "waits: a Link is in an event";
         else if (!why && (L.ride_owner || st->ride_owner)) why = "waits: a Link rides";
+        uint64_t mount = why ? 0 : coop_mount_rides(lead_id);
+        // (half a second on: at a change of owner its rider is unstated for a frame or two, coop_mount_forget, and a put
+        // then would take this Link onto the mount)
+        static uint64_t mount_ns;
+        if (mount) mount_ns = now;
+        int by = !why && mount_ns && now - mount_ns < 500000000ull;
+        atomic_store(&standing_by_ns, by ? now : 0);
+        if (by) {
+            why = "stands by: the leader rides a mount";
+            if (mount) stand_by(c, me, st, mount, now);
+        }
         if (!why) {
             on = 1;
             atomic_store(&following_ns, now);
@@ -531,7 +587,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
         } else {
             say(why);
-            atomic_store(&following_ns, 0);
+            atomic_store(&following_ns, by ? now : 0);   // (standing by it takes no hit: coop_follow_shields)
             // (a put waiting for its check is judged against a target from before the wait: dropped, as are the
             // misses counted towards the back-off; a long put's hold is paused, started again after: far_keep)
             small.pending = 0, small.fails = 0, small.backoff_ns = 0, hold_until = 0, quiet_ns = now + PUT_SHOW_NS;
