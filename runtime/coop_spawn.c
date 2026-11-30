@@ -751,12 +751,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // swings while this game's Link had no weapon (play test, 2026-11-07: equipped, the stand-in held it). For a
         // stand-in's item the call runs with the stand-in's eq+0x1620 on a copy of that object with +0x2f4 bit 0 set
         // (its chain ends there) and +0x2cc clear (no game data asked), so it goes to the byte. A copy, not 0: another
-        // thread read the field during the call and crashed on 0 (main+0xc9ad84, 2026-11-07). TOTK_COOP_STANDIN_HELDFIX=0:
-        // not.
-        static int fix = -1;
-        if (fix < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_HELDFIX"); fix = !(e && *e == '0'); }
+        // thread read the field during the call and crashed on 0 (main+0xc9ad84, 2026-11-07).
         static __thread int inside_held;
-        if (fix && !inside_held && c->x[1]) {
+        if (!inside_held && c->x[1]) {
             uint64_t holder = coop_rd_ptr(c->x[1]);
             char hn[16] = "";
             if (holder && coop_char_is_standin(coop_actor_name(holder, hn, sizeof hn))) {
@@ -1117,57 +1114,6 @@ void coop_tick(struct Cpu *c) {
         rd(atomic_load(&copy_dst[0]), neutral, sizeof neutral)) {
         atomic_store(&neutral_ok, 1);
         rt_log("coop: idle input snapshot taken");
-    }
-    // TOTK_COOP_CTRLDUMP=1: every 20 polls in the world, the 32-bit words of controllers 0 and 1 that are nonzero
-    // floats in (-2, 2) other than 1.0, to find the sticks and which Npad feeds controller 1.
-    static int ctrldump = -1, cd_ticks;
-    if (ctrldump < 0) { const char *e = cfg_get("TOTK_COOP_CTRLDUMP"); ctrldump = e ? atoi(e) : 0; }
-    // =2: every 4 polls, each 32-bit word of controller 0 that differs from its value at 3 s into the world.
-    static uint32_t base[0x200 / 4];
-    static int base_ok;
-    if (ctrldump == 2 && frame_step_world_us() > 3000000) {
-        uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT)), ctl = mgr ? rd_ptr(mgr + 0xa0) : 0;
-        uint32_t w[0x200 / 4];
-        if (ctl && rd(ctl, w, sizeof w)) {
-            if (!base_ok) { memcpy(base, w, sizeof w); base_ok = 1; }
-            else if (++cd_ticks % 4 == 0) {
-                char line[1024];
-                int n = snprintf(line, sizeof line, "coop: t=%.2f ctrl0 diff", frame_step_world_us() / 1e6), any = 0;
-                for (int i = 2; i < 0x200 / 4 && n < (int)sizeof line - 40; i++)
-                    if (w[i] != base[i]) { n += snprintf(line + n, sizeof line - n, " +%#x=%08x", i * 4, w[i]); any = 1; }
-                if (any) rt_log("%s", line);
-            }
-        }
-    }
-    if (ctrldump == 1 && frame_step_world_us() > 0 && ++cd_ticks % 20 == 0) {
-        uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT));
-        for (int k = 0; mgr && k < 2; k++) {
-            uint64_t ctl = rd_ptr(mgr + (k ? 0xf0 : 0xa0));
-            uint32_t w[0x200 / 4];
-            if (!ctl || !rd(ctl, w, sizeof w)) continue;
-            char line[1024];
-            int n = snprintf(line, sizeof line, "coop: t=%.1f ctrl%d", frame_step_world_us() / 1e6, k);
-            for (int i = 2; i < 0x200 / 4 && n < (int)sizeof line - 40; i++) {
-                float f;
-                memcpy(&f, &w[i], 4);
-                if (w[i] && f > -2 && f < 2 && f != 1.0f && (f > 0.05f || f < -0.05f))
-                    n += snprintf(line + n, sizeof line - n, " +%#x=%.2f", i * 4, f);
-            }
-            rt_log("%s", line);
-        }
-    }
-    // TOTK_COOP_CTRLDUMP=3: once, 3 s into the world, every 32-bit word where controllers 0 and 1 differ (0x400 bytes).
-    if (ctrldump == 3 && frame_step_world_us() > 3000000) {
-        ctrldump = 0;
-        uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT));
-        uint32_t a0[0x400 / 4], a1[0x400 / 4];
-        if (mgr && rd(rd_ptr(mgr + 0xa0), a0, sizeof a0) && rd(rd_ptr(mgr + 0xf0), a1, sizeof a1)) {
-            char line[2048];
-            int n = snprintf(line, sizeof line, "coop: ctrl0 vs ctrl1:");
-            for (int i = 0; i < 0x400 / 4 && n < (int)sizeof line - 40; i++)
-                if (a0[i] != a1[i]) n += snprintf(line + n, sizeof line - n, " +%#x %08x/%08x", i * 4, a0[i], a1[i]);
-            rt_log("%s", line);
-        }
     }
     coop_ctr_tick();   // the contraption channel (coop_ctr.c): before the players, so their pass sees this poll's messages
     { void coop_sess_net(void); coop_sess_net(); }   // session state (coop_sess.c)
