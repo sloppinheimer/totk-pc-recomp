@@ -124,10 +124,6 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
   judged while the viewing game sits in a menu or a load, which pauses its world; what it does not compare it lists
   at the end); fewer than 10 compared snapshots is not a pass.
 - `tools/coop/en_bench.ps1`: the enemy sync's cases (enemy-sync.md, "Checks").
-- `tools/coop/step4a_run.ps1`: PLAN step 4a's Done run on the camp save. It does an Earthwake from each player, a
-  pause while an enemy is knocked down, an electric arrow in the rain, and the host far away and back. Each case is
-  passed on its log lines, then on the audit and the checker; `-Broken` turns items 3 and 4 off, and the audit must
-  then report both.
 - `tools/coop/ent_suite.ps1` and `ent_report.py`: the contraption bench scenes (`TOTK_COOP_BENCH`), passed on both
   games' audit lines of every entity.
 - `tools/coop/run_session.ps1`: a session hosted from game A's Co-op tab (the in-game relay, code `TEST42`) and joined

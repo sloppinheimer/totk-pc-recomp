@@ -4,13 +4,11 @@
 # coop_notices.c travel_test; A at its 26 s, B at its 21 s), where B pauses (A takes B's enemies), A pauses (B takes
 # them), B pauses again (A takes them back), and then they fight. By default every setting of the enemy sync is its default (no TOTK_COOP_EN_*): the
 # action layer runs on coop_enemy_act.c act_default's names, the Bokoblin line's since PLAN step 6.1's switch-over,
-# with their replays left to the actions. -Layered runs a family not yet in act_default as step 6.1 did before it: the
-# layer on for TOTK_COOP_EN_ACT_FAMILY's names, every verb, the new names keeping every replay of the mod's, and one
-# enemy's action lines logged past the cap (TOTK_COOP_EN_LOG_KEY). -Moblin runs the Moblin family (PLAN step 6.2) that
-# way at a place with Moblins, always layered (its names are not in act_default), and judges that place's Moblin forms:
+# with their replays left to the actions. -Moblin runs the Moblin family (PLAN step 6.2)
+# at a place with Moblins and judges that place's Moblin forms:
 # moblin (implies -Moblin) the Middle, seniors (implies it too) the Senior, west the Junior, plateau the Senior and
 # the Dark (plateau's Links fall: PLAN step 6.2).
-#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b] [-Layered] [-Moblin]
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b] [-Moblin]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
 # done: the run is then not a pass, whatever the reports say. An Earthwake broken off before its burst (the Link hit
@@ -87,10 +85,9 @@
 # there instead of at -Place; -Names (comma-separated) are the names that must have a judged copy, -Label names the
 # place in the output, -Keep is the folder the records go to (default build\step6\<label>), -Counted (comma-separated
 # name prefixes) the names whose checker findings count (default the Bokoblin line's, as below), -ScriptA, -ScriptB,
-# -ShotsA and -ShotsB the scripts and pictures. A name the layer does not run (not act_default's, nor let in by
-# -Layered) runs on its replays and tells no first action, so no layer line is asked of it. -Rejudge runs nothing:
+# -ShotsA and -ShotsB the scripts and pictures. A name the layer does not run (not act_default's) runs on its replays and tells no first action, so no layer line is asked of it. -Rejudge runs nothing:
 # it judges the records already kept in -Keep (or build\step6\<place>) again, as a run would have.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
+param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Moblin,
       [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '', [string]$RunId = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
       [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
@@ -130,29 +127,24 @@ $places = @{
     moblin  = @{ a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd'; mnames = @('Enemy_Moriblin_Middle'); mkey = 'e2251e4b7545f750'; moblin = 1 }   # (between the Moblin and pd2d79ec4b28bb852; between it and p7a61e28b95b3443a)
 }
 $pl = if ($PutA) { @{ a = $PutA; b = $PutB; names = @($Names -split ',' | Where-Object { $_ }); key = '' } } else { $places[$Place] }
-# The Bokoblin line (with -Layered, TOTK_COOP_EN_ACT_FAMILY; else the names whose checker findings count): act_default's
+# The Bokoblin line (the names whose checker findings count): act_default's
 # names and the line's other forms (F05 whole; F01's Cliff, Ambush and Armor forms; F10's Senior and Armor forms). Prefixes: Guard_Junior
 # also takes its Cliff, Ambush, Golem_Fort and TreeHouseTop forms, Armor_ the four Armor names, Guard_Middle its
 # forms. Never a Boss_ (F11, F56) or a Bone_ (F20, F35): those come after (PLAN step 6). Both games the same.
 $family = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
-# (act_default's names: step 5's three and step 6.1's five. Their replays are left out; with -Layered any other name
-# the family lets in keeps its own)
+# (act_default's names: step 5's three and step 6.1's five. Their replays are left out)
 $defaults = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_Junior_Cliff|Senior|Armor_Senior)'
 # The Moblin family (PLAN step 6.2): Enemy_Moriblin_Junior (and its LongSight and Lookout_Cliff forms), _Middle,
-# _Senior, _Dark; never a Bone_ (Moriblin_Bone, F30, F49: the Stal family). Not in act_default, so always -Layered.
-# TOTK_COOP_EN_ACT_FAMILY replaces act_default's list (coop_enemy_act.c family_listed), so the Bokoblin line's prefixes
-# stay in it: its names keep their actions and their replays stay out, and their findings count with the Moblins'.
-# (249 characters and 11 prefixes: the runtime reads 255 and 16)
+# _Senior, _Dark; never a Bone_ (Moriblin_Bone, F30, F49: the Stal family). Their findings count
+# with the Bokoblin line's.
 if ($pl.moblin) { $Moblin = $true }
 if ($Moblin) {
     if (-not $pl.mnames) { throw "no Moblin at '$where_' (-Moblin takes moblin, seniors, west or plateau)" }
-    $Layered = $true
     $family = "Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark,$family"
     $pl.names = $pl.mnames; $pl.key = $pl.mkey
 }
 $counted = if ($Counted) { $Counted } else { $family }
-$logKey = if ($pl.key) { ";TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { '' }
-$both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all$logKey" } else { 'TOTK_COOP_ELEM=1' }
+$both = 'TOTK_COOP_ELEM=1'
 if ($GameEnv) { $both += ";$GameEnv" }   # (-GameEnv: settings for both games, as tools\coop\survey.ps1 gives a family that needs one)
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
@@ -189,7 +181,7 @@ if (-not $Rejudge) {
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
 $ok = $true
 "step 6 run at '$where_' (new names: $($pl.names -join ', '))"
-# The cases, as step4a_run.ps1 judges its own: A: or B: says whose log, a regex
+# The cases: A: or B: says whose log, a regex
 $cases = @(
     @{n = 'both Links put at the place'; want = @('A:test: travel: this Link put at', 'A:test: travel: this Link is there', 'B:test: travel: this Link put at', 'B:test: travel: this Link is there')},
     @{n = "player 1's Earthwake, and its stand-in's in B"; burst = 'A'; want = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
@@ -274,7 +266,7 @@ foreach ($t in $told) {
     elseif (($nm -match "^$defaults$") -eq $kept) { $ok = $false; "  WRONG the replays of $nm read '$($t.Matches[0].Groups[3].Value)': $($t.Line.Trim())" }
 }
 foreach ($nm in $pl.names) {
-    $onLayer = ($nm -match "^$defaults$") -or ($Layered -and @($family -split ',' | Where-Object { $nm.StartsWith($_) }).Count)
+    $onLayer = $nm -match "^$defaults$"
     if (-not $onLayer) { "  ($nm runs on its replays: no layer line asked of it)"; continue }
     if (-not ($told | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })) { $ok = $false; "  MISSING the layer for ${nm}: no game told its first action" }
 }
@@ -298,7 +290,7 @@ foreach ($x in $listed) {
     $m | Select-Object -First $(if ($x.quiet) { 0 } else { 6 }) | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
 }
 # (the gates of step 5 and its switch-over in step 6.1: for act_default's names a left-out replay that had something to
-# make is a FAIL, as in step4a_run.ps1; with -Layered a name outside them keeps its replays, so none of these is its)
+# make is a FAIL; a name outside them keeps its replays, so none of these is its)
 # (an engine call refused under a copy's action is the copy's own act of the shared world, which its owner's game
 # makes and the sync carries (PLAN.md step 2): judged by whether it was carried. A Shooter's prepare, shoot or sleep:
 # the shot replay (coop_enemy_shot.c) makes each the owner's game states, so every owner's shot stated in one game

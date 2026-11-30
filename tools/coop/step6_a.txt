@@ -2,9 +2,9 @@
 # both and says what each case must log. The camp save: both Links start on one spot, 30 m before the camp in Hyrule
 # Field, unnoticed. B's clock runs some 3 to 6 s behind this one (it starts later). World seconds of this game:
 #   (about 14 to 17: B's Earthwake on the start spot, its step6_b.txt 11 s)
-#   17    R held 1 s and let go: the sword drawn (as step4a_a.txt's 20 s). In the second step 6 run, without it, the
+#   17    R held 1 s and let go: the sword drawn. In the second step 6 run, without it, the
 #         2 s hold of Y made no Doton command at all in either game, and later Y taps (the sword drawn) did
-#   20    Y held 2 s: an Earthwake on the start spot, unnoticed, as step4a_a.txt's 23 s. Not among the place's enemies:
+#   20    Y held 2 s: an Earthwake on the start spot, unnoticed. Not among the place's enemies:
 #         in the first step 6 run, put among them, both Links were struck before a cast burst
 #   26    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies (step6_run.ps1 -Place), 3 to 5 m from the nearest; B is
 #         put at its 21 s, a second or two before (in the second step 6 run B came first and claimed every enemy)
