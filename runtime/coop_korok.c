@@ -22,8 +22,8 @@
 // - Not there: nothing, now or later. A player who joins, comes back or loads again gets no Korok either (the burst,
 //   coop_enemy.c burst, names those found before only as not theirs).
 // - A Korok found without this player stays to be found here, with its puzzle not done here by the others: what another
-//   game says of a puzzle's things is not taken while this player is farther than THERE_M from them, nor, once the Korok was
-//   found without this player, at all, until this game finds it (coop_korok_left, asked by coop_players.c). Nor are its
+//   game says of a puzzle's things is not taken while this player is farther than TAKE_M (a rock's, TAKE_ROCK_M) from them,
+//   which is always within THERE_M of their Korok, nor, once the Korok was found without this player, at all, until this game finds it (coop_korok_left, asked by coop_players.c). Nor are its
 //   things in the log of what the session destroyed (coop_korok_piece): they come back by the game's own rule.
 // - THERE_M [read: RSDB/ActorInfo and the Banc files of 1.4.3]: a hidden Korok is loaded within 170 m, its areas and answer
 //   checks within 180 m, so beyond 200 m this game can find none by what its stand-ins, objects or copies do; and the
@@ -57,6 +57,9 @@
 #define TOLD_N 2048            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all)
 #define THERE_M 200.0f           // a player this near a Korok as it is found was there (the head of this file)
 #define PART_M 130.0f            // a puzzle's things, from its Korok
+#define TAKE_M 120.0f            // a Korok's thing is taken from another game only with this player this near it (it lies
+                                 // within 76 m of its Korok, so this player is within THERE_M of that: never one not there)
+#define TAKE_ROCK_M 84.0f        // and a loose or rolling rock, which lies within 116 m of its Korok
 #define SPOT_M 12.0f             // and any placed thing or food this near it (a roof over the statue, an offering on the plate)
 #define LEFT_N 512               // Koroks found without this player, kept for the session (a ring)
 #define SETTLE_NS 2000000000ull  // a Korok counts as found here only after reading not-found this long since it loaded
@@ -164,7 +167,7 @@ static struct { uint64_t hash; float p[3]; uint16_t map; uint8_t carry, set; uin
 static int nfh;
 static struct { uint64_t hash; float p[3]; uint16_t map; uint8_t carry, from; } left[LEFT_N];             // found by another, this player not there
 static int left_next;
-static struct { float p[3]; uint64_t hash; uint8_t found; } kr_at[KN];                          // the hidden Koroks loaded here (the last scan's)
+static struct { float p[3]; uint64_t hash; uint8_t found; int8_t a, c; } kr_at[KN];                          // the hidden Koroks loaded here (the last scan's)
 static int nkr_at;
 static float far3(const float *a, const float *b) { return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 static void found_here(uint64_t h, const float p[3], uint16_t map, int carry, int set) {   // (and it is this player's now: no longer left)
@@ -200,7 +203,7 @@ int coop_korok_piece(const char *nm, const float p[3]) {
     return near;
 }
 // 1: what another game says of this thing (moved, broken, glued, offered) is not taken here: it is part of a Korok's puzzle
-// this player is not at, or of one found without this player and not found here yet. kind 0 a placed thing, 1 one made in
+// this player is not at (TAKE_M), or of one found without this player and not found here yet. kind 0 a placed thing, 1 one made in
 // play (only food at the spot of one found without this player, its offering). Any thread.
 int coop_korok_left(const char *nm, const float p[3], int made) {
     int k = piece_name(nm), no = 0;
@@ -212,7 +215,7 @@ int coop_korok_left(const char *nm, const float p[3], int made) {
         float d = far3(left[i].p, p);
         no = left[i].carry ? d <= PART_M && !strncmp(nm, "KorokCarry", 10) : (d <= SPOT_M && strncmp(nm, "Obj_Tree", 8)) || (d <= PART_M && k && !made);
     }
-    if (!no && k == 1 && !made && me_at.have) no = !(far3(me_at.p, p) <= THERE_M);
+    if (!no && k && !made && me_at.have) no = !(far3(me_at.p, p) <= (k == 1 ? TAKE_M : TAKE_ROCK_M));
     if (no) atomic_fetch_add_explicit(&n_left_moves, 1, memory_order_relaxed);
     plat_mutex_unlock(&lk);
     return no;
@@ -221,10 +224,10 @@ int coop_korok_left(const char *nm, const float p[3], int made) {
 // session (set: by another's word), and those found without this player.
 void coop_korok_audit(FILE *f) {
     plat_mutex_lock(&lk);
-    fprintf(f, ",\"koroks\":{\"map\":%d,\"found\":[", me_at.map);
+    fprintf(f, ",\"koroks\":{\"map\":%d,\"load\":%d,\"ev\":%u,\"found\":[", me_at.map, coop_sess_loading() != 0, atomic_load(&n_ev_seen));
     for (int i = 0; i < nfh; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"set\":%d,\"carry\":%d,\"p\":[%.1f,%.1f,%.1f]}", i ? "," : "", (unsigned long long)fh[i].hash, fh[i].set, fh[i].carry, fh[i].p[0], fh[i].p[1], fh[i].p[2]);
     fputs("],\"here\":[", f);
-    for (int i = 0; i < nkr_at; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"f\":%d}", i ? "," : "", (unsigned long long)kr_at[i].hash, kr_at[i].found);
+    for (int i = 0; i < nkr_at; i++) fprintf(f, "%s{\"h\":\"%016llx\",\"a\":%d,\"c\":%d}", i ? "," : "", (unsigned long long)kr_at[i].hash, kr_at[i].a, kr_at[i].c);
     fputs("],\"left\":[", f);
     for (int i = 0, n = 0; i < LEFT_N; i++) if (left[i].hash) fprintf(f, "%s{\"h\":\"%016llx\",\"of\":%d}", n++ ? "," : "", (unsigned long long)left[i].hash, left[i].from);
     fputs("]}", f);
@@ -603,7 +606,7 @@ void en_korok_phase0(Cpu *c) {
     plat_mutex_lock(&lk);
     nkr_at = 0;
     for (int i = 0; i < nkr && i < KN; i++)
-        if (coop_rd(kr[i].actor + COOP_ACTOR_POS, kr_at[nkr_at].p, 12)) kr_at[nkr_at].hash = kr[i].hash, kr_at[nkr_at++].found = kr[i].appear == 1 || kr[i].checked == 1;
+        if (coop_rd(kr[i].actor + COOP_ACTOR_POS, kr_at[nkr_at].p, 12)) kr_at[nkr_at].hash = kr[i].hash, kr_at[nkr_at].a = kr[i].appear, kr_at[nkr_at].c = kr[i].checked, kr_at[nkr_at++].found = kr[i].appear == 1 || kr[i].checked == 1;
     plat_mutex_unlock(&lk);
     nprev = 0;
     for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_z[nprev] = zs[i], prev_z0[nprev] = zs0[i], prev_m1[nprev] = m1[i], prev_a[nprev++] = kr[i].appear;

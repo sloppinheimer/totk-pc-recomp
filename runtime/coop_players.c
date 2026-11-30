@@ -8640,6 +8640,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     coop_rd(me + COOP_ACTOR_POS, p, 12);
     fprintf(f, "{\"t\":%.3f,\"id\":%d,\"world\":%.2f,\"tod\":%.1f,\"weather\":%d", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6,
             day_seconds(), weather_now);
+    fprintf(f, ",\"loading\":%d,\"paused\":%d", coop_sess_loading() != 0, coop_sess_paused() != 0);   // (the checks of left, away, star and sage leave such lines out)
     // (what this game was told to show and since when: the audit judges a guest's weather only once a force has had
     // its fade, tools/coop/sync_audit.py)
     fprintf(f, ",\"wx_forced\":%d,\"wx_forced_at\":%.2f", weather_forced, weather_forced_at);

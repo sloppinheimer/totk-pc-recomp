@@ -700,7 +700,7 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
 
 | What | Could it solve or spoil the puzzle of one who was not there? | Now |
 |---|---|---|
-| a moved rock, stone, plug, pot (the object mirror, by key) | yes: it is put where the finder's is, also at rest while either is within 20 m of it | not taken farther than 200 m from it; nor, after a find without this player, within 130 m of that Korok |
+| a moved rock, stone, plug, pot (the object mirror, by key) | yes: it is put where the finder's is, also at rest while either is within 20 m of it | not taken farther than 120 m from it (a loose or rolling rock, 84 m): so never by one who is over 200 m from its Korok, whose parts lie within 76 m (116 m); nor, after a find without this player, within 130 m of that Korok |
 | a copy of one whose own stands unloaded | yes: a second rock on the answer place | the same |
 | a roof over a statue, an offering on a plate | yes: the copy of any board or fruit counts | any placed thing or food within 12 m of a Korok found without this player is not taken |
 | a popped balloon, a broken rock (destroyed) | yes: balloons load from 300 m | as the moved rock |
@@ -712,9 +712,11 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   It is asked by `coop_korok_left`, and counted ("words on a puzzle's things not taken"). When this game finds the Korok itself it
   ends.
 - **A joiner** hears which Koroks this game found before it came, as not theirs, so the same holds for them.
+- **The price:** a player 84 to 200 m from a rock (120 m from any other part) does not see it moved by the other, and sees it
+  where it was; they are given the Korok all the same.
 - **Not covered:** a puzzle half done together, then finished after this player left: their half stays as it was until the game
   makes the area anew (solvable, never worse than they left it). A Korok found in an earlier session is not told.
-- **Check:** `tools/coop/korok_check.py` (12 made records; it fails one given from afar, one not given to who was there, and one
-  solved under who comes later), on the audit's "koroks". **Run:** `tools/coop/korok_test.ps1` (its question is at its head).
+- **Check:** `tools/coop/korok_check.py` (15 made records; it fails one given from afar, one not given to who was there or
+  given with no event of its own, and one solved under who comes later), on the audit's "koroks". **Run:** `tools/coop/korok_test.ps1` (its question is at its head).
 - **The one look:** one player finds a Korok with the other beside them, and one with the other far away: does the one beside get
   the Korok's event and its seed, does the other get nothing, and is that puzzle still undone when they walk to it?

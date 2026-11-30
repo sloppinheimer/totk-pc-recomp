@@ -6,8 +6,9 @@
 #   The first is the Korok 33443a6a909d730 (-217.7 157.9 383.1), both Links on the recorded floor 29 m from it; the second
 #   99d3f119204f7e1c (567.3 218.1 2384.2), on the recorded floor 18 m from it [read: the Banc files and the floors of old runs].
 # VOID, not a FAIL, when A found neither ("found here" twice in its log): the profile's save has them found, or a put missed.
-# Both games press A through their events (korok_press.txt). Judged by korok_check.py: it must print 1 find with the other
-# player there and 1 with them away.
+# Both games press A through their events (korok_press.txt, korok_press_b.txt: B also once beside the second, so that an event
+# that should not come is seen to its end). Judged by korok_check.py --idle: 1 find with the other player there, 1 with them away;
+# and B's log must show the first one's event ("discovery event plays here"). No save of the tester's is played: run_pair's copies.
 param([string]$Records = 'build\korok1', [int]$Seconds = 300, [string]$Name = 'korok-test', [string]$Profile = 'build\profile-v143-camp', [string]$Python = '.venv\Scripts\python.exe')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
@@ -18,7 +19,7 @@ $t0 = Get-Date
 try {
     $envA = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-217.8,131.4,372.8;TOTK_COOP_TEST_PUT=85,567.6,201.1,2385.1;TOTK_COOP_TEST_KOROK=50,110'
     $envB = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-216.3,131.4,372.8;TOTK_COOP_TEST_PUT=150,567.6,201.1,2386.6'
-    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\korok_press.txt -ScriptB tools\coop\korok_press.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
+    & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\korok_press.txt -ScriptB tools\coop\korok_press_b.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     $rc = $LASTEXITCODE
     "pair exit: $rc"
     foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
@@ -34,5 +35,7 @@ try {
 foreach ($g in 'A', 'B') { "=== $g"; Select-String -Path (Join-Path $Records "$g\totk.log") -Pattern 'coop: korok|coop: test: (korok|travel|put)|FATAL' | Select-Object -ExpandProperty Line }
 if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }
 if (@(Select-String -Path (Join-Path $Records 'A\totk.log') -Pattern 'coop: korok: .* found here \(').Count -lt 2) { 'VOID: game A did not find both Koroks'; exit 11 }
-& $Python tools\coop\korok_check.py (Join-Path $Records 'A') (Join-Path $Records 'B')
-exit $LASTEXITCODE
+& $Python tools\coop\korok_check.py (Join-Path $Records 'A') (Join-Path $Records 'B') --idle
+$jc = $LASTEXITCODE
+if ($jc -eq 0 -and -not (Select-String -Quiet -Path (Join-Path $Records 'B\totk.log') -Pattern "discovery event plays here")) { "FAIL: the first Korok's event did not play in game B"; exit 1 }
+exit $jc
