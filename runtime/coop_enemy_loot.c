@@ -24,6 +24,12 @@
 // note, made or given up, goes to the audit record ("loot"; tools/coop/sync_audit.py loot-missing), and a note given up
 // says why.
 //
+// An actor in the tables below is its address with its id (+0x10): the game gives a gone actor's memory to the next one,
+// above all at a travel (the tester's Talus play, 2026-11-29, game 2: one address was a Moblin's dropped horn, then a
+// bow, then a Talus's ore). made_ring held addresses alone and kept them for good, so at that travel a placed chest, a
+// placed WildHorseCreateTag and others in old drops' memory were sent as drops, and made a second time in the other
+// game, and the ore's own note was never taken (docs/coop/enemy-sync.md 6).
+//
 // The kill counters: a copy's own death record arms the counters' writer (main+0xb28394(record)) as the owner's does,
 // so both games added one to DefeatedNum and the like, and the shared value went up by two. On a copy the record's
 // "done" bit (byte +0x30 bit 3) is set at the writer's entry, which then does nothing.
@@ -56,6 +62,7 @@ typedef struct {
     uint8_t state, has_at, autop;   // autop: an item this game's auto placement made (coop_enemy_loot_note_auto), not a drop
     char name[48], by[48];      // the item, and its dropper's name
     uint64_t dropper, taken;    // the dropper (main+0x1c78060's x1), and the object the mirror took for it
+    uint32_t dropper_id, taken_id;   // their +0x10 then
     _Atomic uint64_t bound;     // (autop) its actor, bound when the game handed it over (coop_enemy_loot_bind)
     uint64_t cell;              // (autop) the create's handle cell (the slot's): the request writes its pool record there
     uint32_t gen;               // (autop) the bound actor's +0x10 when bound: another value there is another actor
@@ -67,6 +74,8 @@ static Pend pend[PEND_N];
 static atomic_flag pend_lock = ATOMIC_FLAG_INIT;
 static _Atomic int n_pend, n_letgo;   // (the noted drops and the let-go weapons pending: 0, nothing to look up)
 static uint32_t pend_serial;
+static uint32_t id_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
+static int is_still(uint64_t a, uint32_t id) { return id && id_of(a) == id; }   // still the actor that had that id, not another in its memory
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
 static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_release); }
 // The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why), 4 held
@@ -87,9 +96,27 @@ static void ev_push(int kind, const Pend *e, uint32_t id, const char *why) {
     if (v) v->autop = e->autop;
 }
 // Objects made for a note, or for a weapon let go of: ours, never asked again (a note was used up by its own sibling).
+// Each is that very actor (its id and name too), until it goes (phase 0). Written under pend_lock, the actor last.
 #define MADE_N 64
-static _Atomic uint64_t made_ring[MADE_N];
-static _Atomic unsigned made_n;
+static struct { _Atomic uint64_t actor; _Atomic uint32_t id; char name[48]; } made_ring[MADE_N];
+static unsigned made_n;
+static int made_has(uint64_t a, const char *nm) {
+    for (int k = 0; k < MADE_N; k++)
+        if (atomic_load_explicit(&made_ring[k].actor, memory_order_acquire) == a)
+            return is_still(a, atomic_load_explicit(&made_ring[k].id, memory_order_relaxed)) && !strncmp(made_ring[k].name, nm, sizeof made_ring[k].name - 1);
+    return 0;
+}
+static void made_put(uint64_t a) {   // (its own entry again, a free one, or the oldest)
+    int k = -1;
+    plock();
+    for (int i = 0; i < MADE_N && k < 0; i++) if (atomic_load(&made_ring[i].actor) == a) k = i;
+    for (int i = 0; i < MADE_N && k < 0; i++) if (!atomic_load(&made_ring[i].actor)) k = i;
+    if (k < 0) k = (int)(made_n++ % MADE_N);
+    atomic_store(&made_ring[k].actor, 0);
+    atomic_store(&made_ring[k].id, id_of(a)), coop_actor_name(a, made_ring[k].name, sizeof made_ring[k].name);
+    atomic_store_explicit(&made_ring[k].actor, a, memory_order_release);
+    punlock();
+}
 static __thread uint64_t tl_dropper;
 // Weapons an owned enemy let go of or threw (thrown: taken once it rests), each with the loot record's events as a noted
 // drop has (PLAN.md "Drops in both games wherever they lie"): noted at the let-go, made with its object's number once the
@@ -99,7 +126,7 @@ static __thread uint64_t tl_dropper;
 #define LETGO_WAIT 600
 static struct {
     _Atomic uint64_t actor;
-    _Atomic uint32_t frame;
+    _Atomic uint32_t frame, id;   // id: the actor's +0x10
     uint8_t thrown, taken;
     float last[3], at[3];
     uint32_t serial;
@@ -108,7 +135,11 @@ static struct {
 } let_go[LOOT_N];
 // What a copy threw here (B.14): this game's own flying thing. It is no loose object of anyone's while it flies, and it
 // is deleted once it rests (or after 10 s): the owner's game's thrown thing, at rest, is the one object that stays.
-static struct { _Atomic uint64_t actor; uint32_t frame, still; float last[3]; } thrown[16];
+static struct { _Atomic uint64_t actor; _Atomic uint32_t id; uint32_t frame, still; float last[3]; } thrown[16];
+static int letgo_is(int i, uint64_t a) {   // let_go[i] is a, that very actor
+    return atomic_load(&let_go[i].actor) == a && is_still(a, atomic_load_explicit(&let_go[i].id, memory_order_relaxed));
+}
+static int taken_is(const Pend *e, uint64_t a) { return e->state == 3 && e->taken == a && is_still(a, e->taken_id); }
 static __thread int tl_in_drop;
 static _Atomic uint32_t n_items, n_weapons, n_taken, n_counters;
 
@@ -131,7 +162,7 @@ void coop_enemy_loot_create(Cpu *c) {
         Pend *e = &pend[i];
         memset(e, 0, sizeof *e);
         memcpy(e->name, nm, sizeof nm), memcpy(e->by, by, sizeof by);
-        e->dropper = d, e->frame = e->alive = frame, e->serial = ++pend_serial, e->has_at = (uint8_t)has_at;
+        e->dropper = d, e->dropper_id = id_of(d), e->frame = e->alive = frame, e->serial = ++pend_serial, e->has_at = (uint8_t)has_at;
         memcpy(e->at, at, 12), memcpy(e->last, at, 12);
         e->state = 2;
         atomic_fetch_add(&n_pend, 1);
@@ -164,7 +195,7 @@ void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[
         Pend *e = &pend[i];
         memset(e, 0, sizeof *e);
         snprintf(e->name, sizeof e->name, "%s", nm), memcpy(e->by, by, sizeof by);
-        e->dropper = dropper, e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1;
+        e->dropper = dropper, e->dropper_id = id_of(dropper), e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1;
         memcpy(e->at, at, 12), memcpy(e->last, at, 12);
         e->state = 2;
         atomic_fetch_add(&n_pend, 1);
@@ -307,7 +338,7 @@ static void pend_tick(uint32_t frame) {
             continue;
         }
         // (an enemy's death holds its note; any other dropper's, a tree's or a pot's, has its 10 s from the ask)
-        if (e->dropper && !strncmp(e->by, "Enemy_", 6) && coop_rd(e->dropper + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 &&
+        if (e->dropper && !strncmp(e->by, "Enemy_", 6) && is_still(e->dropper, e->dropper_id) && coop_rd(e->dropper + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 &&
             !strcmp(coop_actor_name(e->dropper, nm, sizeof nm), e->by)) {
             e->alive = frame;
             if (coop_rd(e->dropper + COOP_ACTOR_POS, p, 12)) memcpy(e->last, p, 12);
@@ -339,14 +370,14 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     float p[3];
     if (atomic_load(&n_letgo)) {
         plock();
-        for (int i = 0; i < LOOT_N; i++) if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) == a) let_go[i].why = why;
+        for (int i = 0; i < LOOT_N; i++) if (letgo_is(i, a)) let_go[i].why = why;
         punlock();
     }
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     plock();
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
-        if ((e->state == 3 && e->taken == a) || (e->state == 2 && !strncmp(e->name, nm, sizeof e->name) && pend_near(e, a, p))) {
+        if (taken_is(e, a) || (e->state == 2 && !strncmp(e->name, nm, sizeof e->name) && pend_near(e, a, p))) {
             e->why = why, e->refused++;
             if (e->autop) {   // (an auto note at once: it names its actor, so the mirror's no is final; the lead's review)
                 ev_push(3, e, 0, why);
@@ -361,7 +392,7 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
 }
 // The object mirror made a (taken) object its own under number id: the note is done.
 void coop_enemy_loot_made(uint64_t a, uint32_t id) {
-    atomic_store(&made_ring[atomic_fetch_add(&made_n, 1) % MADE_N], a);
+    made_put(a);
     {   // (a shooting star this game made: the census's created hook never saw it, its create having no handle and so,
         // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
         char sn[24];
@@ -377,7 +408,7 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     }
     plock();
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
-        if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) != a || !let_go[i].taken) continue;
+        if (!letgo_is(i, a) || !let_go[i].taken) continue;
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);
         ev_put(2, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, id, NULL);
@@ -391,7 +422,7 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     plock();
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
-        if (e->state != 3 || e->taken != a) continue;
+        if (!taken_is(e, a)) continue;
         ev_push(2, e, id, NULL);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) is this game's object %u, %.1f s after its ask", e->serial, e->name, e->by, id, (coop_sess_frame_no() - e->frame) / 60.0);
@@ -448,14 +479,14 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
     coop_actor_name(w, wn, sizeof wn);
     plock();
     int i = 0, again = 0;
-    for (; i < LOOT_N && !again; i++) again = atomic_load(&let_go[i].actor) == w;   // (asked twice for one let-go: kept as it is)
+    for (; i < LOOT_N && !again; i++) again = letgo_is(i, w);   // (asked twice for one let-go: kept as it is)
     for (i = 0; i < LOOT_N && !again; i++) if (!atomic_load(&let_go[i].actor)) break;
     uint32_t sn = 0;
     if (!again && i < LOOT_N) {
         let_go[i].thrown = (uint8_t)(thrown != 0), let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
         snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", by);
         let_go[i].serial = sn = ++pend_serial;
-        atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
+        atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].id, id_of(w)), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
         ev_put(1, 1, wn, by, sn, at, 0, NULL);
     }
     punlock();
@@ -528,13 +559,17 @@ int en_loot_hook(Cpu *c, uint64_t off) {
 }
 
 void en_loot_thrown(uint64_t actor) {
-    for (int i = 0; i < 16; i++) {
-        uint64_t z = 0;
-        if (atomic_compare_exchange_strong(&thrown[i].actor, &z, actor)) { thrown[i].frame = coop_sess_frame_no(), thrown[i].still = 0, memset(thrown[i].last, 0, 12); return; }
+    plock();
+    int i = 0;
+    while (i < 16 && atomic_load(&thrown[i].actor)) i++;
+    if (i < 16) {   // (its actor last: phase 0 and the mirror read an entry by it)
+        thrown[i].frame = coop_sess_frame_no(), thrown[i].still = 0, memset(thrown[i].last, 0, 12);
+        atomic_store(&thrown[i].id, id_of(actor)), atomic_store(&thrown[i].actor, actor);
     }
+    punlock();
 }
 int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose object to send)
-    for (int i = 0; i < 16; i++) if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a) return 1;
+    for (int i = 0; i < 16; i++) if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a && is_still(a, atomic_load(&thrown[i].id))) return 1;
     return 0;
 }
 // Phase 0: a thing a copy threw here is deleted once it rests.
@@ -542,6 +577,11 @@ void en_loot_phase0(Cpu *c) {
     uint32_t frame = coop_sess_frame_no();
     pend_tick(frame);   // (the noted drops)
     plock();
+    for (int k = 0; k < MADE_N; k++) {   // (an object made for a note has gone: its entry with it)
+        uint64_t a = atomic_load(&made_ring[k].actor);
+        int32_t st = 0;
+        if (a && (!is_still(a, atomic_load(&made_ring[k].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) atomic_store(&made_ring[k].actor, 0);
+    }
     for (int i = 0; i < LOOT_N; i++) {   // (the let-go weapons not taken, or taken and not made, within LETGO_WAIT)
         uint64_t a = atomic_load(&let_go[i].actor);
         uint32_t f = atomic_load(&let_go[i].frame);
@@ -560,7 +600,7 @@ void en_loot_phase0(Cpu *c) {
         int32_t st = 0;
         float p[3];
         if (!a) continue;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { atomic_store(&thrown[i].actor, 0); continue; }
+        if (!is_still(a, atomic_load(&thrown[i].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { atomic_store(&thrown[i].actor, 0); continue; }
         float dx = p[0] - thrown[i].last[0], dy = p[1] - thrown[i].last[1], dz = p[2] - thrown[i].last[2];
         memcpy(thrown[i].last, p, 12);
         thrown[i].still = dx * dx + dy * dy + dz * dz < 0.01f * 0.01f ? thrown[i].still + 1 : 0;
@@ -579,9 +619,9 @@ void en_loot_phase0(Cpu *c) {
 int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     uint32_t frame = coop_sess_frame_no();
     if (!coop_enemy_new()) return 0;
-    for (int k = 0; k < MADE_N; k++) if (atomic_load_explicit(&made_ring[k], memory_order_relaxed) == a) return 1;   // (made for a note: not asked again)
+    if (made_has(a, nm)) return 1;   // (made for a note: not asked again)
     for (int i = 0; i < LOOT_N; i++) {
-        if (atomic_load(&let_go[i].actor) != a) continue;
+        if (!letgo_is(i, a)) continue;
         uint32_t f = atomic_load(&let_go[i].frame);
         if (let_go[i].taken) return 1;   // (taken, not made yet: a candidate again)
         if (frame - f > LETGO_WAIT) return 0;   // (phase 0 gives it up)
@@ -594,7 +634,7 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
             if (dx * dx + dy * dy + dz * dz > 0.03f * 0.03f || frame - f < 30) return 0;
         }
         plock();
-        if (atomic_load(&let_go[i].actor) == a) let_go[i].taken = 1;
+        if (letgo_is(i, a)) let_go[i].taken = 1;
         punlock();
         atomic_fetch_add(&n_taken, 1);
         return 1;
@@ -607,11 +647,11 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_actor_placed(a)) return 0;
     int got = 0;
     plock();
-    for (int i = 0; i < PEND_N && !got; i++) if (pend[i].state == 3 && pend[i].taken == a) got = 1;   // (taken before, not made yet)
+    for (int i = 0; i < PEND_N && !got; i++) if (taken_is(&pend[i], a)) got = 1;   // (taken before, not made yet)
     for (int i = 0; i < PEND_N && !got; i++) {
         Pend *e = &pend[i];
         if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
-        e->state = 3, e->taken = a, got = 2;
+        e->state = 3, e->taken = a, e->taken_id = id_of(a), got = 2;
     }
     punlock();
     if (got == 2) atomic_fetch_add(&n_taken, 1);
@@ -622,14 +662,15 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
 // through to the take.
 int coop_enemy_loot_noted(uint64_t a, const char *nm) {
     if (!coop_enemy_new()) return 0;
-    for (int k = 0; k < MADE_N; k++) if (atomic_load_explicit(&made_ring[k], memory_order_relaxed) == a) return 1;
     float p[3];
     int coop_actor_placed(uint64_t a);   // coop_world.c
-    if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_actor_placed(a)) return 0;
+    if (coop_actor_placed(a)) return 0;   // (the map's, in every game: never a drop)
+    if (made_has(a, nm)) return 1;
+    if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
     int got = 0;
     plock();
     for (int i = 0; i < PEND_N && !got; i++)
-        got = (pend[i].state == 3 && pend[i].taken == a) ||
+        got = taken_is(&pend[i], a) ||
               (pend[i].state == 2 && !strncmp(pend[i].name, nm, sizeof pend[i].name) && pend_near(&pend[i], a, p));
     punlock();
     return got;

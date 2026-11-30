@@ -377,7 +377,10 @@ are made asleep at its start and woken at its end, so a Hinox's loot reached the
 the 5 s a note was kept (the tester's Hinox play, 2026-11-20). A note waits while its dropper is there and 10 s after it
 has gone (4 min at most), for an object of its name made at run time within 20 m of the dropper's place at the ask or
 last. The mirror takes an object for one note only, keeps the note until the object is made, makes a noted drop past
-the new-objects gate of a load or warp, and never asks again for an object made for a note (`made_ring`). The lines:
+the new-objects gate of a load or warp, and never asks again for an object made for a note (`made_ring`). Every actor
+these tables keep is its address with its id (+0x10), as the game gives a gone actor's memory to the next one: until
+2026-11-29 `made_ring` held addresses alone, for good, and after a travel a map chest and a horse's create tag in old
+drops' memory were sent as drops and made twice in the other game (the tester's Talus play). The lines:
 "coop: en: loot: <dropper>'s drop asks for <item> (noted drop <n>)", "noted drop <n> ... is this game's object <id>",
 and "noted drop <n> ... given up ...: <why>". Each note, made or given up, goes to the audit record ("loot"), which
 `tools/coop/sync_audit.py` judges as `loot-missing`.
