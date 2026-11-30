@@ -7,7 +7,7 @@
 # at 20, the passenger and A's Link at the friend at 40 (TOTK_COOP_TEST_CARRY, TOTK_COOP_TEST_PUT); B at the friend from 20 on. Both
 # press A through the event's words from 42. The first save of build\profile-v143, as korok_test.ps1's.
 # VOID, not a FAIL: A's log has no "carry: ... cleared here" (the passenger did not reach its friend, or was not loaded).
-# FAIL: it has, and B's game played no event of the pair (no "story: this Link" line of B's after A's clear).
+# FAIL: it has, and B's game played no event of the pair (no "story: this Link's event" line of B's names one but the boot's).
 param([string]$Records = 'build\carry1', [int]$Seconds = 120, [string]$Name = 'carry-test', [string]$Profile = 'build\profile-v143')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
@@ -34,7 +34,6 @@ try {
 foreach ($g in 'A', 'B') { "=== $g"; Select-String -Path (Join-Path $Records "$g\totk.log") -Pattern 'coop: korok: carry|coop: test: (carry|travel|put)|coop: story: this Link|KorokCarry|coop: sess: a save|FATAL' | Select-Object -ExpandProperty Line }
 if ($rc -ge 10 -and $rc -le 19) { "VOID (run_pair.ps1 exit $rc)"; exit $rc }
 if (-not (Select-String -Quiet -Path (Join-Path $Records 'A\totk.log') -Pattern 'carry: .* cleared here')) { 'VOID: the passenger was not delivered in game A'; exit 11 }
-$b = @(Select-String -Path (Join-Path $Records 'B\totk.log') -Pattern 'carry: .*cleared in another game|coop: story: this Link|carry: .* cleared here')
-if (-not ($b | Where-Object { $_.Line -match 'story: this Link|cleared here' })) { 'FAIL: the pair''s event did not play in game B, whose Link stood at the friend'; exit 1 }
+if (-not (Select-String -Quiet -Path (Join-Path $Records 'B\totk.log') -Pattern "story: this Link's event: (a cutscene|another event) '(?!DefaultBootEvent)")) { 'FAIL: the pair''s event did not play in game B, whose Link stood at the friend'; exit 1 }
 'PASS'
 exit 0
