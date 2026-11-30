@@ -4224,6 +4224,7 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
     static struct { uint64_t actor; float pos[3], rot[9]; int64_t us; } last[128];
     float p[3], ar[9], r[9];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, ar, 36)) return;
+    if (fuse_busy(a)) return;   // (fused to an item here, or being fused: this game's own placed one, while another player moved it)
     // far from every player (coop_far.c): not moved, the game's own (a placed object is never deleted for it)
     if (coop_far_from_players(p)) {
         static int said;
