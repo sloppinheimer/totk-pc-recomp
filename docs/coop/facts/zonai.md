@@ -18,7 +18,7 @@ Fanboat, hand-glued fans, a lone spring and a three-wheeled car.
 | 10 | +0x50 | physics controller set | main body `[[comps+0x50]+0x20]+0x150` (engine.md) |
 | 11 | +0x58 | (device) | +0x348 bit 0x2000 follows "on"; **not** the latch (section 8.2) |
 | 28 | +0xe0 | (device) | +0x398: 10 while the device draws energy, 0 otherwise [measured 2026-11-05] |
-| 36 | +0x120 | (device) | +0x420 == 4 exempts a part from the broken-off kill and makes it inert; meaning open |
+| 36 | +0x120 | attachment | +0x420 is its Fuse state (4 attached to an item: player.md 9); 4 exempts a part from the broken-off kill and makes it inert |
 | 48 | +0x180 | chemical component | element list (section 9) |
 | 80 | +0x280 | (model look) | +0xb4 bit 0x80000 and +0x78 = 1.0 on autobuilt originals [measured 2026-11-05] |
 | 81 | +0x288 | per-body request table; also the part's body list (+0x20: count +0x58, array +0x60, stride 0x88) | requests live one frame (section 8.6) |
@@ -889,7 +889,7 @@ zonai/player-physics.
   the shake detector (part +0x17 bit 3); the glue tick's per-frame caller; the caller of the glue candidate search.
 - Autobuild: what keeps the part maker's parts from colliding before the confirm and what makes them solid; the
   within-frame order of the confirm, the bond reader, the graph job, the broken-off kill and the grace clear.
-- Meanings: comp 36 +0x420 == 4, SPR +0x2e6, the global `[[main+0x395f700]]+0x44` bit 0, the setters of SPR bits 53
+- Meanings: SPR +0x2e6, the global `[[main+0x395f700]]+0x44` bit 0, the setters of SPR bits 53
   and 55, group +0x878 bit 0, DeviceSwitch +0x8d bit 6, the writer of comp 11 +0x348; how the group's links at +0x60
   and +0x78 relate; what triggers a Set rebuild when nothing structural changed.
 - Energy: the writer of gauge manager +0x50; +0xe8 bit 1 and +0xe9; how node calls become the drain; what lowers a

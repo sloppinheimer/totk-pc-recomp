@@ -279,48 +279,119 @@ statement of them.
 
 ## A fused world object
 
-A player's Fuse takes a world object (a rock, a Zonai device, a shroom, a monster part on the ground) onto its weapon,
-shield or arrow (coop_players.c "A fused object").
-- **What the other game showed.** The fusing game makes its weapon again with the material's name (main+0xaf100c's 7th
-  argument) [read], and the other game's stand-in shows that weapon fused [seen: "owner's gear slot 0 is ... fused
-  with ..."]. The source object was not told. In build/sessions/20261120-192157, game 1 fused an
-  AsbObj_RockParts_C_S_01, and its log has neither a destroy notice nor a pick-up notice for it [seen]. So the other
-  game kept it lying there [inferred].
-- **What the Fuse does to its source: not read.** It may delete it or keep it as the attachment. The node,
-  ExecutePlayerOneTouchBond, sits in code Ghidra has made no functions of. The existing paths cover part of it:
-  - a copy of another player's object that goes away here is told to its owner whatever its name (the "went away here"
-    branch) [read];
-  - a placed object that goes within 20 m of the Link is told as destroyed, and the other game takes its life, which
-    breaks a rock rather than taking it away [read];
-  - neither path sees a source kept alive as the attachment.
-- **Built** (TOTK_COOP_FUSE_TAKE, on; =0 off; counted):
-  - When it runs: for up to a second after a fuse in play (not the save's gear at a load).
-  - The source: the object of the material's name within 6 m of this Link that went away, or that is now the attachment
-    of this Link's weapon, bow or shield ([[[W+0x228]+0x208]+0xb8]+0x40).
-  - A copy of another player's object is told to its owner as a pick-up (take_note) and no longer placed here.
-  - A placed or keyed object is told in OBJS kind 7. Each other game, from within 40 m of the sender, deletes its own of
-    that key, or of that name within 2 m of the place.
-  - This game's own made object (sent by number) is told by its listing. Every other game deletes the copy of a made
-    object its owner no longer lists, which takes it away the way a pick-up does. A destroy notice by number would set
-    the copy off instead (a fused bomb flower's blast) [read: arrow_copies, copy_set_off].
-    - One that went away was let go by the props report already.
-    - One kept as the attachment is let go then, and is not taken as made again.
-    - Logged as "went away" or "kept as the attachment", which also answers what the Fuse does to its source.
-  - Kind 7 gets at most 30 a second from each sender, with its own budget beside the destroy notices', counted.
-  - The pending fuse is handed from the gear hook (any guest thread) to the players tick under a lock with a sequence
-    number.
-  - A made object's death that may be the Fuse's: whether the Fuse ends its source with a death is not read.
-    - The one static path from the node's methods to a death request goes through main+0x1b74658, which is death kind
-      12 or a delete. It is reached only through a Player helper (main+0x6c54d0), not shown to be the Fuse's [read, a
-      direct-call search over the lifted C].
-    - No play log has this game's own made object fused.
-    - So destroy_watch holds back the destroy notice of a made object that matches the Fuse: the name this Link
-      fused within the last second, within 6 m of it. Its listing's end then takes the copies away. This is counted
-      ("died as this Link fused it").
-  - Not covered:
-    - a fused arrow's material (the arrow code's);
-    - a death that comes a frame before its weapon's create.
-  - Built, not run.
+A player's Fuse takes a world object (a weapon, a rock, a Zonai device, a monster part on the ground) onto its weapon or
+shield (coop_players.c "A Fuse, read from its source" and "A fused object"). What the game does is in
+[facts/player.md](facts/player.md) section 9: the source itself becomes the attachment, or is killed for a replacement;
+the weapon is not made again.
+
+Rewritten 2026-11-29 from the play of that day and the code of the game. **The code below is read and not run**: it was
+written while the tester was playing. Corrected: the page said that a Fuse makes the weapon again with the material's
+name, and called build/sessions/20261120-192157 a Fuse seen. That record has the menu open and the weapon changing: it is
+the equipping of a weapon fused before. The trigger built on it (the weapon create) was never reached by a Fuse, so
+nothing of this section ran in any play.
+
+### The failed Fuse of 2026-11-29
+
+Game 1's Link fused its copy of game 2's object 9 (`Weapon_Lsword_109`, an enemy's drop, the copy its own enemy copy's
+drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
+- **The Fuse went through.** In game 1's audit the copy's place is 1.7 to 1.8 m across from the Link at 43749, 43781,
+  43817, 43896, 43906 to 43914 and 43917, each time at the same place in the Link's frame for its pose and moving 1 to 2
+  cm with its breathing, while the Link stands still: the tip of its weapon [seen]. Only an attachment moves so [read].
+- **place_copy held it on the ground.** It wrote the owner's place into the actor, the body and the model matrix each
+  tick, so the weapon looked as before and the attachment lay there, with no prompt because it is an attachment [read].
+  Between those samples the audit reads the owner's place: the copy's own update ran in some frames and not in others
+  (asleep, its velocity put to 0 each tick) [guess].
+- **No weapon create** named a material [seen], and none is made by a Fuse [read], so fuse_tick never started.
+- **What was left: one item had become two.** Game 2's Link picked its own up (43944.6). Game 1's copy was asked to be
+  deleted 1.5 s after it left the listing (43946), and is not gone to the end of the record [seen: it has no "rm" line,
+  as the mirror's other deleted copy of that weapon has]. The delete call declines when some but not all of the eight
+  votes of its reason are set ([[actor+0x1a8]+0x50], main+0x63baa8) [read; that an attachment sets one is a guess]. No
+  longer driven, it stands on game 1's weapon: "the weapon on p1 showed as fused". Game 1's save has the fused weapon,
+  game 2's has the other.
+- **A second fault in the same second.** Game 2's stand-in in game 1 was given `Weapon_Lsword_109` fused with
+  `Obj_LiftRockWhite_A_01` [seen]. That material was of the Weapon_Sword_021 held 460 s before: my_fuse was set by the
+  weapon create alone, and a weapon picked up from the ground with the hand empty is not created. It may be what the
+  tester saw as fused, or the first; the records don't tell which.
+
+### How it works now
+
+- **A copy of another player's object.** fuse_take_copy is asked first on every path that places or deletes one. Once it
+  is on this Link's gear, its owner is told as of a pick-up (take_note), the slot is freed and the actor is left alone.
+  While it is being fused (states 2 and 3) it is neither moved, deleted, handed over nor frozen (copy_place: a frozen
+  copy runs no calc, and the Fuse's steps are in its calc, so a Fuse of a rock's copy could never end). A Fuse cancelled
+  leaves it loose: it is put back at its owner's place.
+- **The owner's side.** It deletes its own, as at a pick-up, unless its own Link holds it or has it fused.
+- **A lost notice** goes again each second while the owner still lists the object, for 30 s (take_again). Pick-ups too.
+- **A late or repeated one** finds nothing by that number, and does nothing.
+- **The owner gone**, or no longer listing it: the copy on this Link's gear is kept, the owner is told all the same.
+- **This game's made object:** no longer listed once it is the attachment (fuse_own); every other game's copy goes. One
+  killed for its replacement: its death is not told as a destroy (coop_players_death_seen), and its listing ends.
+- **A placed or keyed object:** told in OBJS kind 7, three times over 1.5 s, taken once. Each other game, within 40 m of
+  the sender, deletes its own of that key, or of that name within 2 m of the place, and never one a Link or a stand-in
+  holds or has fused. Kept in the gone log, for a late joiner.
+- **An entity this game owns** (a Zonai device, a part of a build): stated as gone (coop_ent_id.c ent_ring_events).
+- **An attachment let go of** and lying loose is sent as this game's made object.
+- **What the other games show on the stand-in** is the name the item's own link gives, read each tick (fuse_names),
+  sent with the gear; the stand-in's item is made again when it changes. The shield's was the nearest actor to it; the
+  records have CameraXLinkControl, a wolf, dropped ore and fields taken for it, and the loose ones told as destroyed.
+- **What is sent as a loose object** goes by the object's state, not by the fused material's name.
+- TOTK_COOP_FUSE_TAKE=0 turns the taking off (the names are then the weapon create's alone). Counts and changes of a
+  copy's state: the `coop: fuse:` lines.
+
+### Every fuse, and what both games show
+
+Marks: **read** in the code or the game, **seen** in a record, **guess**. "works" is read, not run, unless it says seen.
+
+| Source, onto a weapon or shield | Both games | Mark |
+|---|---|---|
+| This game's made object (dropped, thrown and lying, a capsule's) | works now: the copies go, the stand-in shows it. Was: kept lying in the other game | read |
+| A copy of another player's `Weapon_` or `Item_` object | works now; was the failed case | read; the fault seen |
+| A copy of another player's rock, plank or other object | works now: was frozen, so the Fuse stopped at "asked" | read |
+| A placed or keyed object | works now; not from over 40 m | read |
+| A placed one another player moved | works now: no longer pulled back (force_to) | read |
+| An enemy's dropped weapon, the enemy run here | works now (a made object) | read |
+| An enemy's dropped weapon, a copy enemy's own drop | works now; before its pairing too (adopt_for, adopt_sweep) | read |
+| A monster part or ore on the ground | works now (`Item_`) | read |
+| A material with a replacement (its parameters name another actor) | works now: the source's death is told as fused, not as a break | read |
+| A Zonai device or a part of a build, this game's entity | works now: stated as gone | read |
+| The same, another game's entity | **broken in part**: it is fused here and stays in its owner's game; the copy maker may make another here | read |
+| A chest's item | goes to the pouch, no world object of it is fused | read |
+| One an enemy holds or has fused | not a source | guess |
+| A shop's or a stand's item | unknown: which actor and key it has in each game is not read | - |
+
+| Target or moment | Both games | Mark |
+|---|---|---|
+| One-handed, two-handed, spear | the same path | read |
+| Shield | the same; the size is its owner's (proxy_fuse_scale), now written only to what is attached to that shield | read |
+| A bow's arrow, a material from the menu | the arrow code's (report_arrows): sent with the arrow, set off where it hits | seen earlier; unchanged here |
+| A material from the inventory | only onto arrows; for a weapon the game has it dropped first | guess |
+| A weapon that has a fusion | the game refuses a second (the press gives its "no good" state) | read in part |
+| Destroying a fusion, or it breaking | works now: the name goes 1 s after the link is empty, the stand-in's is made again. Was: kept until the next equip | read |
+| Taking it apart at Tarrey Town | works now by the same link; what is handed back is pouch items | guess |
+| Put away, taken out, swapped, equipped again | the create's name, then the link's | read; the create seen |
+| Picked up from the ground with the hand empty | works now: was the last weapon's material | read; the fault seen |
+| The weapon breaking | the gear follow | seen earlier |
+| **Dropped or thrown with its fusion** | **broken**: a listed object has no material, so the other game's copy has none, and its pick-up there deletes the fused one | read |
+| Element and effects of the stand-in's fused weapon | the element sync states this Link's weapon's element; the material's own effects are the attachment actor's here | read in part |
+| **A fused device switched on, and its battery** | **broken**: nothing states it for a Link (only for a captain construct), the stand-in's stays off | read |
+| Saved and reloaded, a travel | the game's own: the pouch has the material's name; the stand-in's comes with the gear | read |
+| A player joining late | the gear and its materials go in the states; a placed source by the gone log | read |
+| A material's name over 31 letters (`Obj_BalloonEnvelope_Capsule_A_01`) | **broken**: cut in the gear part, so the stand-in's create names nothing | read |
+| Two players fuse or take one source in the same moment | **both keep one**, counted ("so both have one") | read |
+
+### To decide (not built)
+
+1. **Both at once.** Settling it needs the fuser to ask the owner and wait, or the owner to take the fuser's attachment
+   away, which changes a save. Recommended: the owner's word is final; the notice gets an answer, and a fuser told "no"
+   gives the attachment the game's own detach. First read what a detach does to the pouch. The window is one way of the
+   link (under 0.1 s).
+2. **Another game's entity.** Recommended: a third REQ kind beside TOGGLE and EVENT (coop_ent_own.c own_req, req_in). The
+   owner states it dead by a plain delete and deletes its actor; the asker unbinds its copy and makes none for 5 s.
+3. **A fused item as a world object.** Recommended: the material's name in CoopObj (a new net version) and the create
+   parameter Equipment_Attachment on the copy, as an Autobuild record gives its parts.
+4. **A Link's fused device.** Recommended: its SpecialParts_IsOn with the states, put on the stand-in's by the device's own
+   message, as the captain's is (TOTK_COOP_EN_DEVON); no battery charged there.
+5. **The name's length:** 48 letters in the gear part, with 3's net version.
 
 ## A felled tree and a copy's blow on the world
 
