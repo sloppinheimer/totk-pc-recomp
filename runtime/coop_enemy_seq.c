@@ -1,7 +1,7 @@
 // Co-op: an enemy's Element_Sequential steps, stated by its owner, resumed at a take-over (research enemy/gaps R74).
 //
 // (Until 2026-11-30 a copy the action layer runs was also held at its owner's step at each update of such a node, and
-// moved one child on when its owner's was further on: TOTK_COOP_EN_SEQ, off, never judged, taken out.)
+// moved one child on when its owner's was further on: off, never judged, taken out.)
 //
 // The node object (R74 5): +0 its vtable, Element_Sequential's at main+0x3923910; +8 its graph instance, whose +8 holds
 // a pointer whose +0x1f8 is the actor [read: R74 5; logged at the first nodes seen]; +0x18 the flags and result (bits
@@ -15,7 +15,7 @@
 // running child, +0x1e; with none it picks Triggered, +0x38, while its input *[+0x30] is true, as its old owner's had),
 // whose Triggered child, node 5, is a Sequential: [0] node 48, the appear (BSA verb 129 till AS event 6), [1] node 7.
 // So the new owner's five hands played their Appear again at the take-over (24291.6 s there, none in the old owner's)
-// [read: the graph; seen: the census]. So, on by default (TOTK_COOP_EN_TAKE_SEQ=0 off):
+// [read: the graph; seen: the census]. So, on by default:
 //   - the owner states the Sequentials of every enemy it runs (the node, by its file and index, its running child's
 //     slot, the slot before it and the stamp of the change), on a change of step and once a second besides
 //     (the second tells a step that still holds from statements that stopped); not while its world stands, when its graphs stop updating and would read as left: the menu's take-over comes after 750 ms of
@@ -57,11 +57,6 @@ _Static_assert(sizeof(MSeqS) <= COOP_CTR_PAYLOAD, "the stated steps fit one payl
 
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 
-static int take_on(void) {   // (a take-over resumes its old owner's steps: above)
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_SEQ"); on = !(e && *e == '0'); }
-    return on && coop_enemy_new();
-}
 #define TAKE_FRAMES 60
 #define TAKE_STALE_NS 1500000000ll   // (a statement older than this at the last T shown: stale; the owner states at least once a second)
 
@@ -119,7 +114,7 @@ static void own_note(int cell, uint32_t file, uint16_t node, uint8_t slot) {
 
 // The owner, at phase 0 for each enemy it runs (coop_enemy_copy.c, beside en_arm_stream_owner): stepped and stated.
 void en_seq_stream_owner(int cell, Enid id) {
-    if (cell < 0 || cell >= 4096 || !take_on()) return;
+    if (cell < 0 || cell >= 4096) return;
     int coop_stood_for_ms(void);   // coop_players.c
     if (coop_stood_for_ms() >= 0) return;   // (its world stands: its graphs stop updating; its last statement holds, above)
     uint32_t f = coop_sess_frame_no();
@@ -176,7 +171,7 @@ void en_seq_cell_reset(int cell) {
 
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, beside en_arm_stream_copy, with its owner's T this frame).
 void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
-    if (cell < 0 || cell >= 4096 || !take_on()) return;
+    if (cell < 0 || cell >= 4096) return;
     MSeqS ms;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_SEQS, en_state_key(id) ^ SEQ_KEY, &ms, sizeof ms, &age);
@@ -198,7 +193,7 @@ static _Atomic uint32_t n_take_arm;
 // (coop_enemy_copy.c, at this game's take-over restart of the enemy's scheduler)
 // take[] is written by the actor threads that update the enemy's nodes, so it is read and written under own_lk.
 void en_seq_take_arm(int cell) {
-    if (cell < 0 || cell >= 4096 || !take_on()) return;
+    if (cell < 0 || cell >= 4096) return;
     plat_mutex_lock(&own_lk);
     take[cell].until = coop_sess_frame_no() + TAKE_FRAMES, take[cell].n = 0;
     plat_mutex_unlock(&own_lk);
@@ -240,7 +235,7 @@ static int paint_graph(uint32_t file) {   // ("Not a paint", above)
 }
 // (an owned node's update in its take-over's window: 1 when it was moved)
 static int take_step(Cpu *c, int cell, uint64_t actor, uint64_t node, uint32_t file, uint16_t idx, uint8_t slot) {
-    if (!take_on() || paint_graph(file)) return 0;
+    if (paint_graph(file)) return 0;
     {   // (each node once per take-over: its place in done[] taken under the lock, so two threads cannot both take it)
         int mine = 0;
         plat_mutex_lock(&own_lk);
@@ -316,7 +311,6 @@ static int child_result(uint64_t node, int slot) {
 
 // The Sequential's update entry (main+0xa82ffc, x0 the node), every Element_Sequential of every graph: hot. 0: it runs.
 int en_seq_hook(Cpu *c) {
-    if (!take_on()) return 0;
     uint64_t node = c->x[0];
     if (node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + SEQ_VT) return 0;
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
