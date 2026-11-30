@@ -555,7 +555,7 @@ void en_korok_phase0(Cpu *c) {
         int by_ck = ck == 1 && wasc == 0, by_fo = fo == 1 && wasf == 0 && ap == 0, by_ap = ap == 1 && was == 0;
         // (and only one its brain said was hidden for SETTLE_NS before: one found long ago streams in with Appear 0 and takes it
         // from the save's IsAppearKorok when its brain first runs, which is no find; the lead's review of f019f0d2a)
-        if ((by_ck || by_fo || by_ap) && ti < 0 && (!wasz || now_ns - wasz < SETTLE_NS)) {
+        if ((by_ck || by_fo || by_ap) && ti < 0 && !has(sent_h, nsent, h) && (!wasz || now_ns - wasz < SETTLE_NS)) {
             uint32_t n = atomic_fetch_add(&n_early, 1) + 1;
             if (n <= 20 || n % 100 == 0)
                 rt_log("coop: korok: %s %016llx turned found %.1f s after it loaded: taken as its saved state, not told (%u so far)",
