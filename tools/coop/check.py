@@ -5671,6 +5671,8 @@ USE_THROW_ARM_S = 2.0   # and a Talus's own arm's: it holds an arm 1.4 to 1.6 s 
 USE_ARM = re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')
 USE_TAKE_S = 2.0     # a wake this near a hand-over of the enemy it names pairs within USE_TAKE_PAIR_S
 USE_TAKE_PAIR_S = 1.5
+USE_LINK_S = 0.3     # a stand-in's thing wakes within this of its shot (0.04 to 0.07 s seen)
+USE_SHOWN_S = 1.5    # a stand-in's shot of a pooled thing shows it within this (0.2 to 0.4 s seen)
 
 
 SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
@@ -6027,10 +6029,17 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
       game's log, takeovers_of) two wakes pair within USE_TAKE_PAIR_S, not USE_PAIR_S: the same rock's wake 1.03 s apart in the two games at
       Octarock_D's take of its Stal Bokoblin (172789.7), 1.26 s at Horablin's.
     - one after both games' last sample (the run ended; each game's own last "s" line) is not judged, said apart: Lizalfos's A wake at 153153.63, both
-      games' last sample at 153153.0."""
+      games' last sample at 153153.0.
+    A Link's shot (its Shooter "L" and the player's number) has no place in its line, 0 0 0: it is where that player's Link is in
+    the game's own sample nearest it. So it is judged as any: its other game's stand-in's is to pair with it, and a wake near
+    it is its use, one wake a shot. And a stand-in's shot of a pooled thing is to show it there: a wake, a make or a going to
+    sleep of its name within USE_PAIR_M and USE_SHOWN_S (build/pose1130 Lynel, pose58b: each has a "sl" line 0.2 to 0.4 s on; the
+    first has no wake, its pool actor awake since its make), else it is a finding by itself. Until 2026-11-30 the place 0 0 0 was
+    taken: four stand-ins' wakes read "in one game only", and no Link's shot was ever judged."""
+    seen_at, unshown = [], []   # (each game's wakes, makes and sleeps of pooled names; stand-ins' shots with none)
     W, absorbed, last_s = [], [], []   # (absorbed: each game's wakes the shot filter took as their shot's; last_s: its last sample)
     for d in args[:2]:
-        w, live, ls = [], {}, None
+        w, live, ls, at, seen = [], {}, None, [], []
         path = logf(d, 'check.jsonl')
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
@@ -6039,7 +6048,17 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
                         mt = re.match(r'\{"k":"s","v":\d+,"t":([\d.]+)', line)
                         if mt:
                             ls = float(mt.group(1))
+                            ml = re.search(r'"me":(\d+).*?"links":(\[\[.*?\]\])', line)
+                            if ml:
+                                at.append((ls, int(ml.group(1)), json.loads(ml.group(2))))
                         continue
+                    if line.startswith(('{"k":"sl"', '{"k":"mk"', '{"k":"wk"')):
+                        try:
+                            q = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if q.get('p') is not None:
+                            seen.append((q['t'], q.get('n'), q['p'], q['k']))
                     if '"k":"wk"' in line or '"w":"u"' in line:
                         try:
                             r = json.loads(line)
@@ -6050,6 +6069,13 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
                                  'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
                         w.append(r)
         w.sort(key=lambda r: r['t'])
+        for r in w:   # (a Link's shot: where that Link is)
+            m = re.match(r'shooter:L(\d+)$', r.get('by', '')) if r.get('shot') else None
+            if not m or (r.get('p') and any(r['p'])):
+                continue
+            s = min(at, key=lambda s: abs(s[0] - r['t']), default=None)
+            k = None if s is None or abs(s[0] - r['t']) > 2.0 else 0 if int(m.group(1)) == s[1] else 1
+            r['p'], r['link'] = (s[2][k], 1) if k is not None and k < len(s[2]) else (None, 1)
         dd = []   # (a shoot logged twice within 10 ms, by the hook's own re-dispatch in records before 2026-11-24's fix: once)
         for r in w:
             if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
@@ -6068,17 +6094,28 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
         # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
         # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
-        # each other still share the window)
+        # each other still share the window. A Link's takes one wake, the nearest in time of those in its window)
         # (each wake taken so keeps the shot nearest it in time that took it, "ab": the throw rule below asks for that
         # throw's own wake, not any wake of its name a shot took)
-        keep = []
+        keep, took = [], set()
         for r in dd:
-            ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if -0.3 <= r['t'] - t <= 1.0 and
-                                                 (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)),
+            ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if (-0.1 <= r['t'] - t <= USE_LINK_S if s.get('link') else -0.3 <= r['t'] - t <= 1.0) and id(s) not in took and
+                                                 ((sp is None and not s.get('link')) or r.get('p') is None or sp is not None and dist(r['p'], sp) <= USE_PAIR_M)),
                                                 key=lambda s: abs(s['t'] - r['t']), default=None)
             if ab is not None:
                 r['ab'] = ab
+                if ab.get('link'):
+                    took.add(id(ab))
             keep.append(ab is None)
+        links = {r['n'] for r in dd if r.get('link')}
+        for r, k in zip(dd, keep):   # (a wake of what a Link shoots, at a Link and no shot's: one is a finding)
+            s = min(at, key=lambda s: abs(s[0] - r['t']), default=None) if k and r['n'] in links and not r.get('shot') and not r.get('by') else None
+            if s is not None and r.get('p') is not None and any(dist(p, r['p']) <= USE_PAIR_M for p in s[2]):
+                r['extra'] = 1
+        pooled = {n for _, n, _, k in seen if k != 'mk'}
+        unshown.append([r for r in dd if r.get('link') and str(r.get('byn', '')).startswith('PlayerPuppet') and r.get('p') is not None and
+                        not any(n == r['n'] and -0.3 <= t - r['t'] <= USE_SHOWN_S and dist(p, r['p']) <= USE_PAIR_M for t, n, p, _ in seen)])
+        seen_at.append(pooled)
         absorbed.append([r for r, k in zip(dd, keep) if not k])
         dd = [r for r, k in zip(dd, keep) if k]
         W.append(dd)
@@ -6109,6 +6146,12 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         k = bisect.bisect_left(ts, t)
         return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
 
+    for g in (0, 1):   # (a stand-in's shot of a pooled thing, and nothing of it seen there)
+        for r in unshown[g]:
+            if r['n'] not in seen_at[0] | seen_at[1] or (last_s[g] is not None and r['t'] + USE_SHOWN_S > last_s[g]):
+                continue
+            fail.append(f"uses: {r['n']} shot by the stand-in {r.get('by', '')[8:]} in game {game_names[g]} at {r['t']:.2f} and not seen there: no wake, make or sleep of it within {USE_PAIR_M:.0f} m")
+            print(f"  {fail[-1][6:]}")
     used = [set(), set()]
     pairs = []
     by = {}
@@ -6139,7 +6182,8 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
             n = r.get('n')
             tk = not r.get('shot') and at_take(r)
             cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and near_in_time(x['t'], r['t'], tk) and
-                    (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
+                    ((x.get('p') is None or r.get('p') is None or dist(x['p'], r['p']) <= USE_PAIR_M) if r.get('link') and x.get('by') == r.get('by') else
+                     x.get('p') is not None and r.get('p') is not None and dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
@@ -6227,14 +6271,14 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         if th:
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's paired throw at {W[g][th[0]]['t']:.2f}, but game {game_names[1 - g]}'s "
                         f"throw at {W[1 - g][throw_of[g][th[0]]]['t']:.2f} had no wake of its own: judged")
-        if not other_near(g, r['t'], r['p']):
+        if r.get('p') is None or not other_near(g, r['t'], r['p']):
             continue
         b_ = r.get('by', '')
         if reach('uses', copy_game(g, b_.split(':', 1)[1] if ':' in b_ else '', r['t']), maker_at(g, b_, r['t']), r['t'], maker_name(g, b_)):
             continue   # (the reach rule: its maker beyond MISS_NEAR of the other game's own Link)
         e[g] += 1
         b = r.get('by', '')
-        if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+        if r.get('extra') or b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
             e[4 + g] += 1
         if e[3] is None:
             bn = r.get('byn') or '?'
