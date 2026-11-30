@@ -71,8 +71,9 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   it off).
 - **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
   games (`TOTK_COOP_ELEM=0` turns it off).
-- **Korok puzzles.** A Korok one player finds is found in the other game too, and both players get its seed; a Korok
-  balloon popped in one game pops in the other.
+- **Korok puzzles.** A Korok one player finds is found for the other, with its seed, when they were there (within 200 m, in the
+  same map). Found without you, it stays to be found by you, its puzzle not done. A Korok balloon popped beside you pops in
+  both games.
 - **Shrines.** A player inside a shrine is hidden in the other game until they come out.
 
 Not yet: menus for remote players. The others' arrows get their trails in flight (built, not yet seen in play). Map chests stay each player's own. A chest an

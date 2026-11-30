@@ -2411,6 +2411,7 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
     return 0;
 }
 static int key_missing(uint32_t id);
+int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piece(const char *nm, const float p[3]);   // coop_korok.c
 // A copy set off where its owner's went off: a fused arrow material where its arrow hit (arrow_copies), a made object
 // its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
@@ -2560,6 +2561,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         const CoopObj *o = &s->objs_want[j];
         if (left_hold(s, o)) continue;
         if (!o->id || (o->flags & COOP_OBJ_ONENEMY) || ((o->id & COOP_OBJ_KEYED) && !key_missing(o->id))) continue;   // keyed: this game's own is moved (fixed to an enemy: fix_receive)
+        if (coop_korok_left(o->name, o->pos, !(o->id & COOP_OBJ_KEYED))) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
         if (was_taken(s->net_id, o->id)) {   // picked up here: the owner deletes its own
             // (a hand-over's old number: kept from being made again while its old owner still sends it, up to its cap;
             // 10 s alone was short for an owner in a menu, review 2 finding 14)
@@ -5070,6 +5072,7 @@ static int glog_fused_ok(uint64_t a, const char *nm) {
 static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
     if (!(o->id & COOP_OBJ_KEYED) || !o->name[0] || !strncmp(o->name, "FldObj_KorokTarget", 18)) return;   // (a Korok target's key moves with it)
     if (!obj_finite(o) || !glog_name_ok(o)) { atomic_fetch_add(&n_gl_refused, 1); return; }
+    if (coop_korok_piece(o->name, o->pos)) return;   // (a Korok's puzzle: what broke of it comes back by the game's own rule: coop_korok.c)
     uint32_t life = en_life_no();
     if (glog_from_life != life) glog_from_life = life, memset(glog_from_n, 0, sizeof glog_from_n);
     GLog *g = NULL, *old = NULL;
@@ -5261,7 +5264,7 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
                 if (coop_life_of(a) != 0) drop = 1, atomic_fetch_add(&n_gl_back, 1);
             } else if (coop_ent_is(a)) {   // (an actor the entity sync runs: a thing with a life of its own, never a live destroy's)
                 drop = 1, atomic_fetch_add(&n_gl_ent, 1);
-            } else if (placed_guard(a)) {
+            } else if (placed_guard(a) || coop_korok_piece(g->o.name, g->o.pos)) {
                 drop = 1, atomic_fetch_add(&n_gl_guard, 1);
             } else if (g->o.flags & COOP_OBJ_FUSED) {   // (deleted or left, whatever else it says: never set off, never cut)
                 if (!glog_fused_ok(a, g->o.name) || fuse_busy(a) || in_my_gear(a)) drop = 1, atomic_fetch_add(&n_gl_guard, 1);
@@ -6315,6 +6318,7 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
     static int took_n;
     for (int i = 0; i < 32; i++) if (took[i].id == o->id && took[i].from == from && took[i].at && taken_tick - took[i].at < 300) return;
     if (!(o->id & COOP_OBJ_KEYED) || deny_name(o->name) || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
+    if (coop_korok_left(o->name, o->pos, 0)) return;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
     KeyFind kf = {0};
     kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;
     void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
@@ -6426,6 +6430,11 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
             cut_make(c, o);
             return;
         }
+        return;
+    }
+    if (obj_finite(o) && coop_korok_left(o->name, o->pos, 0)) {   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
+        static int said_kl;
+        if (said_kl++ < 40) rt_log("coop: player %d destroyed %s (key %08x): a Korok's, this player not there: left", from, o->name, o->id & ~COOP_OBJ_KEYED);
         return;
     }
     KeyFind kf = {0};
@@ -6610,6 +6619,7 @@ static void props_receive(Cpu *c) {
                 !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
         }
         if (part_or_followed(a)) continue;   // (a build's part, or a followed device: the core's, plan 44.2 item 1)
+        if (coop_korok_left(want[i]->name, want[i]->pos, 0)) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
         { int coop_enemy_holds(uint64_t actor); if (coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
         for (int k = 0; k < 128; k++)   // the last place sent, for after the reports stop
             if (key_is(k, a))
@@ -8748,6 +8758,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         }
     fputs("]", f);
     { void coop_sage_audit(FILE *f, Cpu *c); coop_sage_audit(f, c); }   // coop_sage.c
+    { void coop_korok_audit(FILE *f); coop_korok_audit(f); }   // coop_korok.c
     fputs(",\"held\":[", f);
     first = 1;
     for (int k = 0; k < 128; k++) {

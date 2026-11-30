@@ -15,8 +15,8 @@ A joiner misses what is sent once and not kept. Each sync, read:
 
 - **Enemies, horses, animals:** the enemy sync's burst on a join, a return, or a load: claims, declarations,
   tombstones (enemies killed, kept for the Blood Moon's life number), resting records. Boss modes ride their STATE.
-- **Koroks found:** sent to the joiner in the same burst (`coop_korok.c coop_korok_burst`, 2026-11-25), and a heard
-  Korok is set only after it has read not-found for 2 s since it loaded, so one in the joiner's save is not given again.
+- **Koroks found:** none is given to a joiner ("Only if there", 2026-11-30). The burst names those found before only as not
+  theirs (`coop_korok.c coop_korok_burst`), so that what the others show of a solved puzzle is not done in the joiner's game.
 - **Entities (devices, glued or grabbed map objects):** every island owned here is stated at a join. DEAD and GONE rows
   last 10 s, so a joiner does not hear of a placed map entity destroyed earlier (as below).
 - **Destroyed placed objects and cut trees:** told once to the games there (OBJS kind 3), and kept for the session in

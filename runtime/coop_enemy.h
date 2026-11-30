@@ -407,8 +407,8 @@ enum {
 // ENM_ACTXL (112), latest-only: the AI's Act slot action of an enemy, from its owner to the copies' games, which give it
 // to the copy's XLink users (coop_enemy_fx.c "A copy's Skl and Act slots")
 #define ENM_ACTXL 112
-// ENM_KOROK (113), reliable: a hidden Korok found in the sender's game, by its placement hash (coop_korok.c); this game
-// sets its own of that placement found, so its own discovery event gives this player the seed.
+// ENM_KOROK (113), reliable: a hidden Korok found in the sender's game, by its placement hash, and where (coop_korok.c);
+// this game sets its own of that placement found when its player was there, so its own discovery event gives them the seed.
 #define ENM_KOROK 113
 // ENM_SAGE (115), latest-only: a player's Sages near its Link, for their copies in the other games (coop_sage.c).
 #define ENM_SAGE 115

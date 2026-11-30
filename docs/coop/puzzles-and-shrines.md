@@ -675,3 +675,46 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Not done:**
   - Plates: a stand-in's weight is not read, so it is on the tester's play list.
   - Ball switches: the shrine-ball run was held, so they are left to the mirror.
+
+## Koroks, only if there (2026-11-30; compiled, not run)
+
+The tester's decision ("Only if there"): a Korok another player finds is found for a player, with its seed, only when they were
+there when it happened. It replaces the "both" reward of 2026-11-25 and its catch-up list (G, above).
+
+- **There: within 200 m of the Korok, in its map, judged in the game that hears of it**, by its own Link as the word comes (in a
+  menu they are where they were; in a load they are nowhere). One number for every kind, and why 200 [read: 1.4.3's
+  RSDB/ActorInfo and Banc files, 808 Koroks and 100 pairs]:
+  - A hidden Korok loads within 170 m, its areas, answer checks and start blocks within 180 m. So beyond 200 m a game has no
+    Korok that could be found there, whatever its stand-ins, copies or moved objects do.
+  - A balloon lies up to 76 m from its Korok and is told from up to 120 m: 196 m.
+  - Every other part lies within 116 m of its Korok, but a flower chase's (161 m) and a race's start (median 77 m, nine in ten
+    within 167 m, the longest 288 m, a sky race's 185 m): a player who waits at the start of one of the few longest races is
+    not there.
+  - A carried friend: there is where it is delivered, the pair's Korok. The one who was there gets theirs by their own passenger's
+    contact with their own friend (as before). **Open:** a player who waits at the friend, whose own passenger stands unloaded at
+    its home up to 907 m off, has no passenger to be delivered: they get nothing. What is missing: how to clear a pair without its
+    passenger (ExecuteKorokCarryStartReceiver and its save write are not read).
+- **Not there: nothing, now or later.** No list at a join, a return or a load. One that was there and whose Korok is not loaded
+  yet still gets it when it loads.
+- **Its puzzle stays to be done.** What the world syncs carry of one [read: coop_players.c], and what is done:
+
+| What | Could it solve or spoil the puzzle of one who was not there? | Now |
+|---|---|---|
+| a moved rock, stone, plug, pot (the object mirror, by key) | yes: it is put where the finder's is, also at rest while either is within 20 m of it | not taken farther than 200 m from it; nor, after a find without this player, within 130 m of that Korok |
+| a copy of one whose own stands unloaded | yes: a second rock on the answer place | the same |
+| a roof over a statue, an offering on a plate | yes: the copy of any board or fruit counts | any placed thing or food within 12 m of a Korok found without this player is not taken |
+| a popped balloon, a broken rock (destroyed) | yes: balloons load from 300 m | as the moved rock |
+| the log of the session's destroys | yes: gone at every load, so never solvable again | a puzzle's things are not in it: they come back by the game's own rule |
+| a stone fused to a weapon | yes: taken away | as the moved rock |
+| a stand-in in a puzzle's area (its body has the Player's layer, as the areas ask) | only where the Korok is loaded: within 200 m, so by one who is there | nothing needed |
+| things glued or held with Ultrahand (the entity sync), fire on a balloon (the element sync) | yes, as the moved rock | asked of gaps-fuse (their files): the same question, `coop_korok_left` |
+
+  It is asked by `coop_korok_left`, and counted ("words on a puzzle's things not taken"). When this game finds the Korok itself it
+  ends.
+- **A joiner** hears which Koroks this game found before it came, as not theirs, so the same holds for them.
+- **Not covered:** a puzzle half done together, then finished after this player left: their half stays as it was until the game
+  makes the area anew (solvable, never worse than they left it). A Korok found in an earlier session is not told.
+- **Check:** `tools/coop/korok_check.py` (12 made records; it fails one given from afar, one not given to who was there, and one
+  solved under who comes later), on the audit's "koroks". **Run:** `tools/coop/korok_test.ps1` (its question is at its head).
+- **The one look:** one player finds a Korok with the other beside them, and one with the other far away: does the one beside get
+  the Korok's event and its seed, does the other get nothing, and is that puzzle still undone when they walk to it?
