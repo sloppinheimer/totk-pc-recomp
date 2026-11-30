@@ -212,6 +212,11 @@ Source: contraption-game-facts 34 (stick-head); horse-animal-sync-spec 4.6, 5; r
   rider's actor is `[x0+0x18]`. Every refusal returns before any write. The player's ride on a horse passes type 1,
   seat 0 (main+0xd3c160 re-seats a saved rider at a load). A stick ride starts from an event node (main+0x22ec6fc) or a
   Player selector candidate (main+0x590220); both pass mode 0.
+- Every seat a Link takes is claimed there: 17 callers (four of them the Player's contact candidates main+0x58fe90,
+  0x58fff0, 0x590220, 0x590380, for the RidableTypes 13 TelescopeBase, 10 Sled, 5 ControlStick and 9 Dragon). Type 1 binds the rider to the seat's bone, 2 is a stick's, 3 a towed ride's (it needs the link
+  at Rider +0x178 and writes no bind). The WagonSeat is the seat of 22 wagons, rafts and trains (AsbObj, DgnObj). **read**
+- The Player's get-off main+0x2787008: while main+0x592264 says riding, and the mount is no ControlStick, RaumiGolem or
+  Dragon, it calls main+0xc448c8(rider, 1, 1) and enters its next state; not riding, it goes straight to that state. **read**
 - main+0x592264 means "already riding" and cannot name a stick (corrects contraption-game-facts 49.6, which had it refuse a
   mount: C11).
 - A ride ends with main+0xc448c8(rider, 1, 1), as the Player's own controls do (an enemy rider is put off with

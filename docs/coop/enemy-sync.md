@@ -499,7 +499,8 @@ copy taken over at a pause ran its Run clip at rate 0, sliding over the ground, 
 back is logged ("plays at rate ... again"). Not built or run yet. After that the hold
 goes on for up to 600 frames, until the brain's own start has come and gone, no longer putting the verb and target back.
 In both forms only what the brain's own start asks is turned away, a verb or the target slots' reset made while the
-brain's root node is in its Enter part (`brain_starting`; facts/enemies.md 2.8). Any other verb asked (a module's of the
+brain's root node is in its Enter part, or a forest, snow or sand Octorok's root Sequential in its first child
+(`brain_starting`; facts/enemies.md 2.8). Any other verb asked (a module's of the
 verb in hand, or the root's Update, also in the start's own tick, with or without force) goes through and ends the hold,
 and any other reset goes through: a verb setter asks once, so one turned away leaves the enemy in its state for good.
 A start does more than ask: on the way it puts its enemy into the form it idles in (Sleep, Mimic, WallMimic, SleepMode,

@@ -3342,17 +3342,36 @@ static void mem_write(uint64_t actor, uint8_t want, const char *name) {
 // its Rodeo (26, forced, asked once by the root's Update) turned away [seen: the hand play of 2026-11-29]. The Wizzrobe
 // the hold was made for: its root is a SplitTiming, and no node of its LandBattle asks an idle verb, so the 18 that undid
 // its fights was the start's [read]. A start may ask with force (the Zonau_Golem's idle pick), so force does not tell
-// them apart. A root that is no SplitTiming (23 of the 65 enemy brains read, the Talus and the Gleeok among them) has
-// nothing turned away: the five looked at (those two, a Like Like, an Octorok, the cave master) ask an idle verb at their
-// root only from the part of the verb in hand.
+// them apart. Of the 23 of the 65 enemy brains whose root is no SplitTiming, 20 ask nothing at their start [read: every root
+// graph, 2026-11-30]: the Talus, Gleeok, Like Likes, cave master, sea and stone Octoroks, bone heads and bosses, whose root
+// enters the module of the verb they hold. The forest, snow and sand Octoroks do: a Sequential of their root, child 0 the
+// idle pick and child 1 the verb's part. FN_SET_CHILD writes its running child (+0x1e) before it enters it, so their start is
+// the time that byte reads 0. (An Octorok in its fight asked 18 and its targets' reset there at a take-over, build/night-moves
+// Octarock [seen].)
 #define BRAIN_HOLD 600
 #define SPLIT_TIMING_VT 0x3923b30
+#define SEQUENTIAL_VT 0x3923910
 static int brain_starting(uint64_t bsa) {   // (inside the brain's root's Enter part, on this thread)
     uint64_t un = coop_rd_ptr(bsa + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 5 * 8) : 0;
     uint64_t ctrl = unit ? coop_rd_ptr(unit + 0x18) : 0, list = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0, inst = list ? coop_rd_ptr(list) : 0;
     uint64_t root = inst ? coop_rd_ptr(inst + 0x18) : 0;
     uint8_t part = 0;
-    return root && coop_rd_ptr(root) == MOD_MAIN_BASE + SPLIT_TIMING_VT && coop_rd(root + 0x23, &part, 1) && part == 8;
+    if (!root) return 0;
+    if (coop_rd_ptr(root) == MOD_MAIN_BASE + SPLIT_TIMING_VT) return coop_rd(root + 0x23, &part, 1) && part == 8;
+    static const struct { const char *file; uint16_t node; } seq[] = {{"Octarock.brain.root", 9}, {"Octarock_Snow.brain.root", 12}, {"Octarock_Sand.brain.root", 4}};
+    uint32_t en_seq_file_of(uint64_t node);   // coop_enemy_seq.c: a node's file, the FNV-1a of its name
+    uint32_t file = en_seq_file_of(root), n = 0;
+    uint64_t tab = coop_rd_ptr(inst + 0x68);
+    coop_rd(inst + 0x60, &n, 4);
+    for (size_t k = 0; file && tab && k < sizeof seq / sizeof seq[0]; k++) {
+        uint32_t h = 2166136261u;
+        for (const char *p = seq[k].file; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+        if (h != file) continue;
+        uint64_t nd = seq[k].node < n ? coop_rd_ptr(tab + 8ull * seq[k].node) : 0;
+        uint8_t slot = 0xff;
+        return nd && coop_rd_ptr(nd) == MOD_MAIN_BASE + SEQUENTIAL_VT && coop_rd(nd + 0x1e, &slot, 1) && slot == 0;
+    }
+    return 0;
 }
 // (the asks and resets of held brains by what became of them, numbered: tools/coop/held_asks.py counts them, and a gap
 // in the numbers shows it what the cap cut)

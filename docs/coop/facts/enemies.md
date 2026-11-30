@@ -229,6 +229,11 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
 - The brain's instance: ctrl = [[[[BSA+0x1e0]+8]+0x28]+0x18], inst = [[ctrl+0x20]], as main+0xa12a48 walks it. **read**
   Of the 65 enemy brain roots, 42 are a SplitTiming; 23 are not (most dungeon bosses, the middle bosses, Octoroks, Like Likes, the
   Talus, the Gleeok, the bone heads among them). **read** (data)
+- The 23 other roots (a Simultaneous, a Stack, a Sequential or a bool selector; all read 2026-11-30): 20 ask no verb at
+  their start, their root enters the module of the verb the BSA holds. Octarock, Octarock_Snow and Octarock_Sand start with
+  a Sequential (node 9, 12, 4): child 0 `NearCreatableEnemy.nearcreate` and the idle pick, child 1 the verb's part. A
+  Sequential's running child is +0x1e, written before that child is entered (main+0x244be0). Ganondorf_Miasma's root puts
+  the form SecondHalf itself at half life. **read** (data)
 - OneShotBSABrainVerbSetter (its enter is main+0xad97c4 itself) and OneShotBSASetBrainVerbByPlug (main+0x2502fb0) ask when
   entered and mark themselves done; 617 of the 618 in the AI pack have ExecuteEveryFrame off. **read** The same call
   passes the node in x3. Force is no mark of a start: a module's fight, notice or ride asks with force or without, and the
