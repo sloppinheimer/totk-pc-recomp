@@ -1,24 +1,24 @@
 # Who has each row of docs/coop/PLAN.md "Known gaps", and what comes next: row | owner | next. "do:" is work, "play: <stop>"
 # is for the tester's eyes at that stop, "ask:" is a question to them, "run:" a run the lead makes. Check 10 reads this.
 W1 | tester | play: Giant
-W2 | gaps-world | do: name the stop where it is looked at
-W3 | gaps-world | do: name the stop where it is looked at
-W4 | gaps-world | do: name the stop where it is looked at
-W5 | gaps-world | do: name the stop where it is looked at
-W6 | gaps-world | do: name the stop where it is looked at
+W2 | tester | play: any: break, take and fuse a thing, the other beside it
+W3 | tester | play: any: fire and a bomb at a tree
+W4 | tester | play: Giant
+W5 | lead | ask: one bit in the cut notice (pulled up), then gaps-world writes it
+W6 | tester | play: any: a barrel blast 30 m off, both near
 W7 | tester | play: any: kill in game 2, close game 2
-W8 | gaps-world | do: look at what breaks before it rests
-W9 | gaps-world | do: what the first trunk struck
-W10 | gaps-world | do: name the stop where it is looked at
-W11 | gaps-world | do: name the stop where it is looked at
-W12 | gaps-world | do: name the stop where it is looked at
+W8 | tester | play: Giant
+W9 | tester | play: Giant
+W10 | tester | play: any
+W11 | tester | play: any: drop a weapon from the pouch with its like in hand
+W12 | tester | play: any camp
 W13 | tester | play: Giant
 W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
 W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
-W18 | tester | play: any Korok
-W19 | gaps-world | do: read build/star1130 and root-both
+W18 | lead | run: carry_test.ps1 -Records build/carry1, then gaps-world reads it; any Korok in a play
+W19 | gaps-enemies | do: the copy's first look acts at once
 F1 | tester | play: any: a flame emitter on a sword
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
@@ -55,10 +55,10 @@ E24 | tester | play: Lynel: a bow or a sword in one window alone
 E25 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Lynel
 E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
 E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
-E28 | gaps-world | do: read build/pose1130/Lynel
-E29 | gaps-world | do: read build/pose1130/Octarock
+E28 | lead | do: the held check changes (E30)
+E29 | lead | do: the held check changes (E30)
 E30 | lead | do: the held check changes (build/status/held: 954866c2d's; gaps-world 203de6d90, 502a29ff1) go in or stay out after the report checker's word; the cold reads
-E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
+E31 | lead | ask: the hash chain in the HELLO, then gaps-world writes it
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
 O3 | lead | do: read the findings against today's code
@@ -68,7 +68,7 @@ O6 | tester | ask: the go for it, after the enemies (rule 1)
 O7 | tester | ask: the go for it, after the enemies (rule 1)
 O8 | tester | ask: the go for it, after the enemies (rule 1)
 O9 | tester | ask: the go for it, after the enemies (rule 1)
-O10 | gaps-world | do: after its W rows
+O10 | tester | play: any: talk to a disguised Yiga traveller
 O11 | gaps-fuse | do: after its F rows
 O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
@@ -87,7 +87,7 @@ O25 | tester | play: a living horse by the other player
 O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
 O27 | animal2-builder | do: what sets bit 10 on a copy
 O28 | tester | play: a heron taking off, both windows
-W20 | gaps-world | do: read build/talus-bomb/Golem/audit.txt, 62.9 s
+W20 | lead | do: close it, the test's put
 D1 | lead | ask: the tester (a story area, rule 1)
 D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
@@ -188,7 +188,7 @@ D109 | tester | play: with S1
 D110 | tester | play: with W17
 D111 | gaps-world | do: read a play's log
 D112 | tester | play: a lift
-D113 | gaps-world | do: with O10
+D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | gaps-enemies | do: read, with E4
 D116 | gaps-enemies | do: with O1
 D117 | gaps-enemies | do: read
@@ -216,15 +216,15 @@ D145 | tester | play: a horse (with E7)
 D146 | gaps-world | do: keep in facts, read on need
 D147 | gaps-fuse | do: keep in facts, read with O12
 D148 | gaps-fuse | do: read on need
-D149 | gaps-world | do: with W4
+D149 | lead | do: close it with W4
 D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
 D153 | animal2-builder | do: the 10 rows not known; what the roll at 90 m and the 60 m edge show a player
 E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
-E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
+E33 | tester | play: any: the stand-in's body
 O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
 E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
 E35 | gaps-enemies | do: clamp the scale on the receiver, say what is cut off, a line when it is
-W21 | gaps-world | do: ask for a Korok near where it costs nothing a player must see
+W21 | tester | play: any: throw a rock 100 m from the other, who then comes

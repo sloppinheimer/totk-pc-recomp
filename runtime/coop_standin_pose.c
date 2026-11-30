@@ -200,6 +200,8 @@ static int pose_put_delayed(int id, uint64_t pose, uint64_t skel) {
                           2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
             for (int k = 0; k < 3; k++) rec[4 + k] = out.sc[i][k], rec[20 + k] = out.t[i][k];
             for (int c = 0; c < 3; c++) for (int k = 0; k < 3; k++) rec[8 + c * 4 + k] = R[k * 3 + c];
+            uint32_t w0;   // (word 0's bits of what the build leaves out, the turn and place, or the scale: cleared as the game clears them
+            memcpy(&w0, rec, 4), w0 &= 0xf0ffffffu, memcpy(rec, &w0, 4);   // when it sets a record by hand, main+0x289620: coop_enemy_pose.c BONE_STILL)
             continue;
         }
         float e[16] = {out.sc[i][0], out.sc[i][1], out.sc[i][2], 0, out.t[i][0], out.t[i][1], out.t[i][2], 0,
@@ -300,6 +302,11 @@ void coop_proxy_pack_mine(uint64_t me) {
     if (!recs || !wm || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > POSE_HIST_BONES || 4 + n * POSE_BONE > COOP_POSE_MAX ||
         !coop_rd(recs, rec, (size_t)n * 0x60) || !coop_rd(wm, w, (size_t)n * 0x40))
         return;
+    for (int i = 0; i < n; i++) {   // (a scale this game's build leaves out is none: it would be told, and drawn on the stand-in)
+        uint32_t w0;
+        memcpy(&w0, &rec[i][0], 4);
+        if ((w0 & 0x03000000u) == 0x03000000u) rec[i][4] = rec[i][5] = rec[i][6] = 1;
+    }
     if (parents_n != n) find_parents(n, (const float (*)[16])w, (const float (*)[24])rec);
     if (parents_n == n)   // each record from the final matrices: R = Ap^-1 Ai S^-1, t = Ap^-1 (ti - tp)
         for (int i = 1; i < n; i++) {

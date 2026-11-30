@@ -267,7 +267,7 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
 | 4 | engine-wide reset: scene-sequence delete-all nodes (4.4), "reset gimmick" | reset |
 | 5 | far variant: the far test gives 5 when P+0x98 bit 29 is set; one AI node (main+0x2519c2c) asks it | unload |
 | 6 | the actor's map unit unloaded (map actors only) | unload |
-| 7, 10 | far variants, not re-read | unload [inferred] |
+| 7, 10 | the placement's own logic takes it away (its presence or a logic's Delete: P+0x98 bit 1, judged by main+0x639f90): 10 where P+0x14 bit 2 is set, 7 else; in the actor's update main+0x245030, no far test [read 2026-11-30] | by its logic, no unload |
 | 8, 9 | a holder or reference deleting the actor it owns | destroy [inferred] |
 
 - The AI node OneShotGenericDeleteThisActor passes 0, not 3 (corrects re-notes "Leaving and time of day") [read].
@@ -368,9 +368,17 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   | main+0x65b710, for the placements of a request in its own list (tried for 90 s) | 0x840401 | clears bit 0 first, then 7 and 9, makes it |
 
   So a delete with reason 0 holds against the map's own making, and bit 0 against two of the three that look past it.
-  What puts placements in the list of main+0x65b710 is not read [open].
+  The list of main+0x65b710: one entry for each of the manager's areas (+0xc7e0, 69 of 0x58, beside the areas at +0x3d90): a far-off
+  stand-in actor and the placements that replace it as one comes near, put back before that actor goes (after 90 s at most), their
+  bit 0 cleared first whoever set it [read]; which areas have one is not read.
 - Bit 0 is set by main+0x195321c(actor, write the save), which a death's kill record calls (main+0x1b4f390) when the
-  death's row is a kill; a row that is none clears it (main+0x1953344) [read]. With the second argument it writes the
+  death's row says IsSetRespawnFlagToFalse; a row that does not clears it (main+0x1953344) [read]. The rows are data
+  (System/CombinationDataTableData/*DeathReasonProcedures in ResidentCommon, per kind; the row of a kind is main+0x1b4d1a0(table
+  [[D+0x78]+0x150], &name, &"Data"), the bool main+0x1b260e0(row)): the common table says true for PickedUp, Unequiped, LifeDepleted,
+  Burned, Electrified, Exploded, Frozen, Boiled, Eaten, Melt and AttachmentUseEffect, not for FallIntoAbyss, Crushed, LifeCondition;
+  Default_AlwaysRespawn and RespawnDungeonObject say false. A whole tree (Lumbered) ignores every kind but LifeDepleted, Exploded and
+  FallIntoAbyss [read]. What is fused is marked by the attachment's own update (main+0x473ac0, with the save), and a placed weapon taken
+  in hand by the equip (main+0xb586dc, its PickedUp row, the player's alone) [read]. With the second argument it writes the
   saved flag of the placement: the Bool64 of its hash (P+0x14 bit 3) and the Struct of P+8 (bit 5) [read]. When a record
   is tried, a saved flag that is set puts bit 0 on it (main+0x5f0cf0, main+0x66aa70) [read].
 - Measured 2026-11-30, both Hinox trees of one play: pulled up by the game's own enemy, 1008b2d1 and no actor on the
@@ -385,12 +393,15 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   but 3; +0x230 what it holds and wears the same; +0x280 for 0 alone, its models' fade switched off; the rest do the same
   for both. The drop component is not among them: drops are the death's.
 - **Does a reason-0 delete write the save? Its own thing: no.** The delete itself (main+0x63baa8, the handler main+0xb2d470,
-  the components' main+0xd180e4) calls neither writer of a placement's saved flag: main+0x195321c has seven callers, the death's
-  kill record (main+0x1b4f390, from main+0x1b4f348 alone) and AI nodes and messages; main+0x2ab6dcc eight [read: Ghidra,
-  2026-11-30]. What is fused to it (+0x208, main+0xd183c0) is deleted with the same reason, and dies only when the thing itself is in a
+  the components' main+0xd180e4) calls neither writer of a placement's saved flag: main+0x195321c has nine callers in the lifted code
+  (tools/coop/callers.py; Ghidra had seven): the kill record main+0x1b4f390 (from main+0x1b4f348, from main+0x1b4cad0 and 0x1b4cfac, the
+  death tick's), the equip main+0xb586dc, the attachment's update main+0x473ac0, the message 0x1fb00000's takers main+0x1953ccc,
+  0x1b4afc0, 0x2affa78, the sender main+0x2b772b0, and the AI nodes main+0x237b614, 0x2514e2c; main+0x2ab6dcc seven [read, 2026-11-30]. What is fused to it (+0x208, main+0xd183c0) is deleted with the same reason, and dies only when the thing itself is in a
   death of kind 16. **A child of component +0x118 (main+0x1b1f650): it could.** With reason 0 each child that has a death controller is
-  asked a death of kind 16, whose kill record writes the child's own placement's flag, if it is a placement with one. Which
-  classes have such children is not read. So before a delete on another game's word the child's controller gets bit 1 of +0x2c,
+  asked a death of kind 16, whose kill record writes the child's own placement's flag, if it is a placement with one. Such
+  children are what an ActorHolderParam holds (228 actor packs: a bee hive's bees, a signboard's supports, a wagon's wheels, a disguised
+  Yiga's Identity, the enemies' heads, arms and items), made at run time by the holder, so none is a placement of its own but a wild
+  thing held (IsWildActor: a Like Like's, a Mogurudo's, the enemies') [read: the packs]. So before a delete on another game's word the child's controller gets bit 1 of +0x2c,
   with which main+0x1b4f348 returns at once (coop_players.c gone_children) [written, not seen]. A thing set off by its life
   (placed_set_off) dies its own death in this game and is recorded as any death of its own is.
 
