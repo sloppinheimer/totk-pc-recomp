@@ -727,7 +727,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
-| `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
 | `TOTK_COOP_AN_NEARER` | on (`0` off) | an animal this game parks or leaves still goes only to a nearer player's game, or stays (`coop_enemy.c`, "To the nearer player's game" above) |
 | `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |

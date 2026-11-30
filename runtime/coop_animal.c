@@ -13,7 +13,7 @@
 // steps and their command the same in 71 to 93 % of their frames: between two sparse states a copy's clip runs on at
 // its pace and is caught up when the next comes. An enemy is stated every frame within 40 m, and the copies a player
 // looks at are within it: build/survey-animals Animals_Wolves, 2026-11-23, the lead's word.)
-// All the animals' sends share one budget, TOTK_COOP_AN_KBS (80 KB/s by default). Once a frame the owned animals are
+// All the animals' sends share one budget, 80 KB/s. Once a frame the owned animals are
 // put in order: first the kept ones, which never drop (within 40 m, aiming at a Link: its brain's target names a
 // player, or in a battle verb: EnemyDiscovered 6, Hunt 10, LandBattle 12, GiveOrders 22, research animals/C's enum;
 // or ridden; a near one standing idle at every third frame), then the rest nearest first. Each one's cost at its tier (the bytes it sent per send lately and its
@@ -55,16 +55,8 @@ static uint32_t sec_states, sec_bytes, sec_down, sec_half;
 static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
 static float s_dist[EN_N];
 
-static unsigned budget_bps(void) {
-    static unsigned b;
-    if (!b) {
-        const char *e = cfg_get("TOTK_COOP_AN_KBS");
-        int kb = e ? atoi(e) : 80;
-        b = (unsigned)(kb > 0 && kb < 100000 ? kb : 80) * 1024u;
-    }
-    return b;
-}
-int coop_an_entry(const En *e) { return coop_mounts_on() && e && en_kind_animal(e->kind); }
+static unsigned budget_bps(void) { return 80u * 1024u; }
+int coop_an_entry(const En *e) { return e && en_kind_animal(e->kind); }
 
 // Kept at its tier whatever the budget: aiming at a Link, in a battle verb, or ridden.
 static int keep_of(const En *e) {
@@ -103,7 +95,6 @@ int coop_an_near_link(const float p[3], float r) {
 }
 void coop_an_insect_seen(int in) { atomic_fetch_add_explicit(in ? &n_ins_in : &n_ins_far, 1, memory_order_relaxed); }   // (coop_enemy.c)
 void coop_an_plan(void) {
-    if (!coop_mounts_on()) return;
     {   // (the Links' places for the insects' admission)
         float lp2[COOP_MAX_PLAYERS + 1][3];
         int n = coop_player_positions(lp2, COOP_MAX_PLAYERS);
@@ -151,16 +142,14 @@ void coop_an_plan(void) {
         // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
         // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
         idle_near[i] = 0, flee_half[i] = 0;
-        // (30 Hz, on by default, TOTK_COOP_AN_FLEE30=0 off: a near one that only moves, no target, no battle verb, not
+        // (30 Hz: a near one that only moves, no target, no battle verb, not
         // ridden, goes every second frame, its copy carrying on along its velocity between them (coop_enemy_copy.c, the
         // animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing deer of game B were still
         // 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer. Judged at the deer place before it was made the
         // default, build/survey-animals-r10-Animals_Deer against r9b: about 30 states a second for each fleeing deer
         // in place of 60, its busiest second 6.8 KB an animal in place of 12.4; lag fitted at 82 to 83 ms (84 to 88
         // at every frame), stutter 0.42x to 1.03x, gait alike 96 %)
-        static int f30 = -1;
-        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = !(v && *v == '0'); }
-        if (t == 0 && !busy && f30) flee_half[i] = 1;
+        if (t == 0 && !busy) flee_half[i] = 1;
         if (t == 0 && !busy) {
             uint8_t v = e->cur.verb;
             const float *vel = e->cur.s.vel;
@@ -203,15 +192,11 @@ static uint32_t sec_dr, sec_dr_held;
 // tier's rate by more than 3 a second; the cap bounds the cases the records did not have: a carried animal, a flock's
 // turn, a velocity of 0 while it moves (each frame off by over 5 cm). Counted in the second's line as held.
 #define RUNOFF_PER_S 10
-// How far the copy's run-on may stray before its owner states it again (TOTK_COOP_AN_RUNOFF_CM, centimetres, default
-// 5; 0 off). 10 cm left two of the night records' insect copies at 1.46 and 1.47 times their owners' acceleration
+// How far the copy's run-on may stray before its owner states it again. 10 cm left two of the night records' insect
+// copies at 1.46 and 1.47 times their owners' acceleration
 // against the 1.5 the checker allows, 5 cm at 1.32 and 1.43 (the records' run-ons put back to their owners' path
 // within it, judged by check.py).
-static float run_off_m(void) {
-    static float m = -1;
-    if (m < 0) { const char *v = cfg_get("TOTK_COOP_AN_RUNOFF_CM"); int cm = v && *v ? atoi(v) : 5; m = cm > 0 && cm < 1000 ? cm / 100.f : 0; }
-    return m;
-}
+static float run_off_m(void) { return 5 / 100.f; }
 // Whether the copy's place now, by its own rule from the last state sent (coop_enemy_copy.c pass 2: on along that
 // state's velocity while it is over 0.1 m/s, for up to 0.25 s, then held at the state's place), is over run_off_m()
 // from this frame's.
@@ -280,7 +265,7 @@ static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late,
 static uint32_t down10, states10, bytes10;   // (the budget's drops and the animals' sends over the last ten seconds: "an: small")
 void coop_an_second(void) {
     down10 += sec_down, states10 += sec_states, bytes10 += sec_bytes;
-    {   // (the catches of birds and fish, TOTK_COOP_AN_SMALL, and how many of them the table holds now)
+    {   // (the catches of birds and fish, and how many of them the table holds now)
         uint32_t a = atomic_exchange(&n_catch_seen, 0), b = atomic_exchange(&n_catch_sent, 0), c = atomic_exchange(&n_catch_ended, 0),
                  d = atomic_exchange(&n_catch_late, 0), o = atomic_exchange(&n_caught_own, 0);
         if (a || b || c || d || o)
@@ -301,7 +286,7 @@ void coop_an_second(void) {
         if (hl) rt_log("coop: an: left: %u horses the owned-horse manager removed here (a stable's register-and-leave, a put-away), ended in every game", hl);
         int coop_an_small_on(void);   // coop_mount.c
         static uint32_t quiet;
-        if (coop_an_small_on() && quiet++ % 10 == 0) {
+        if (quiet++ % 10 == 0) {
             int own = 0, copy = 0;
             uint64_t me = coop_ctr_me();
             for (int i = 0; i < EN_N; i++)
@@ -317,7 +302,7 @@ void coop_an_second(void) {
         if ((k3 || quiet++ % 10 == 0) && coop_debug())
             rt_log("coop: an: driver: %u calls in the last second: %u not run (its name not its owner's command), %u run for an event, %u run as its name is its owner's, %u run as no copy with a stated command", k3, k0, k1, k2, k4);
     }
-    if (coop_mounts_on() && coop_debug()) {
+    if (coop_debug()) {
         uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
@@ -358,7 +343,7 @@ static _Atomic uint64_t left_q[AN_LEFT_Q], left_why[AN_LEFT_Q];
 // animal: noted for phase 0; the delete goes on.
 
 int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
-    if (!coop_mounts_on() || actor <= 0x10000) return 0;
+    if (actor <= 0x10000) return 0;
     // A horse the owned-horse manager removes, by its delete of reason 8: a wild horse registered and left at a stable
     // (IsLeaveRegisterHorse), the owned horse put away when another is taken out or entrusted [read: research side notes
     // horse-register-coat.md: main+0x63baa8(actor, 8) after main+0x1fbd6e8, main+0x1fbdb90, main+0x1fbf424 through
@@ -445,7 +430,7 @@ void coop_an_end_near(En *e, float d) {
 // unload, another manager's) is refused here and counted (the lead's review of b0704a548).
 static _Atomic uint32_t n_horse8_refused;
 int coop_an_horse_delete(uint64_t actor, uint64_t ret_off, uint64_t ret2_off) {
-    if (!coop_mounts_on() || actor <= 0x10000) return 0;
+    if (actor <= 0x10000) return 0;
     EnCell *hm = en_cell_of(actor);
     if (!hm || hm->kind != KIND_HORSE || atomic_load(&hm->state) != EM_OWNED) return 0;
     uint64_t site = ret_off == 0x2ae6d9c ? ret2_off : ret_off;
@@ -503,14 +488,12 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
 // did not flee the other player walking up). So in phase 0, each other player's stand-in here gives off terror as Link
 // does, level 1 (as the constant emitters, main+0x1c98b78), every other frame; a wolf in this game then turns on the
 // stand-in, its copy in that player's game plays the attack, and the blow lands there as a copy's armed blows do.
-// On by default since 2026-11-25 (TOTK_COOP_AN_STANDIN_TERROR=0 off): the wolf place's run of that day
+// On by default since 2026-11-25: the wolf place's run of that day
 // (build/survey-terror in this worktree, both games 59.8 and 59.9 fps) gave off 30 a second in each game with no crash
 // and no stand-in without an emitter. Counted, with the animals this game runs whose target names another player.
 
 void coop_an_standin_terror(Cpu *c) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_STANDIN_TERROR"); on = !(v && *v == '0'); }
-    if (!on || !coop_mounts_on() || (coop_sess_frame_no() & 1)) return;
+    if (coop_sess_frame_no() & 1) return;
     uint64_t coop_player_standin(int net_id);   // coop_players.c
     int me = coop_net_id();
     uint64_t x[31], sp = c->sp, pc = c->pc, nzcv = c->nzcv;
@@ -550,7 +533,7 @@ typedef struct { Enid id; uint32_t epoch; } MAnCatch;
 // (coop_life.c, at the death component's entry, the game's thread) a death request of cause 7 on actor a: noted when a
 // is a bird or fish copy here. The request goes on (refused by the copy's death component, as before).
 void coop_an_caught(uint64_t a) {
-    if (!coop_mounts_on() || a <= 0x10000) return;
+    if (a <= 0x10000) return;
     EnCell *m = en_cell_of(a);
     if (!m || m->kind != KIND_SMALL) return;
     int st = atomic_load(&m->state);
@@ -621,7 +604,7 @@ static int catch_msg(const CoopCtrMsg *msg) {
 // and deer's gaits: their copies' command was the same in every frame, build/survey-animals-r7/r8-Animals_Deer), and
 // returns at once elsewhere, as its own first test does when Q+0xac bit 3 is set (the registers as they came; it answers
 // nothing). That covers a ridden horse, deer, bear or Lynel, and an eat or death clip, by the same test. Counted by
-// reason once a second ("an: driver"). On by default since 2026-11-25 (TOTK_COOP_AN_DRIVER=0 off): it was off because it
+// reason once a second ("an: driver"). On by default since 2026-11-25: it was off because it
 // never acted on a deer copy (their calcs are held by the pause mask), and the move tour's Stal horses showed the
 // fault it is for, each copy's slot 0 empty while its owner played Move_Ridden, and its rein and spur effects
 // (ReinBridle, SpursWeak, TopGear) hundreds fewer than its owner's [inferred: played by that clip]
@@ -633,9 +616,6 @@ static uint32_t drv_fnv(const char *s) {
     return h ? h : 1;   // (as coop_enemy_copy.c fnv_str, the stated command's hash)
 }
 int coop_an_driver_hook(Cpu *c) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = !(v && *v == '0'); }   // (on unless 0: above)
-    if (!on || !coop_enemy_new()) return 0;
     atomic_fetch_add_explicit(&drv_n[3], 1, memory_order_relaxed);   // (every call, before any test: a 0 here means the hook is not reached)
     uint64_t qs = c->x[0];
     EnCell *m = c->x[1] > 0x10000 ? en_cell_of(c->x[1]) : NULL;
@@ -673,11 +653,8 @@ int coop_an_driver_hook(Cpu *c) {
 // game's Link is within that base range: it is marked leaving (no offer), put away here by the put-away delete
 // (coop_enemy_hit.c en_hit_precalc), and ENM_AN_LEFT, reason 3 as the far unload's, puts the copies away. The range's
 // size and per-name additions in main+0x265928 are not applied: the base alone, which they only widen [read]. Counted
-// in the log ("an: orphan"). TOTK_COOP_AN_ORPHAN=0 turns it off.
+// in the log ("an: orphan").
 static void orphans(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_ORPHAN"); on = !(v && *v == '0'); }
-    if (!on) return;
     int coop_spawn_made_here(uint32_t key);   // coop_spawn_sync.c
     float lp[COOP_MAX_PLAYERS + 1][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links)

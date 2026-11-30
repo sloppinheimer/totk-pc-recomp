@@ -1,13 +1,7 @@
 # The TOTK_COOP_* settings of 2026-11-30. None is added: a fix is on, with no setting (docs/coop/PLAN.md).
 # A name is taken out with its setting. tests/coop_static_check.py check 9 reads this.
-TOTK_COOP_AN_DRIVER
-TOTK_COOP_AN_FLEE30
-TOTK_COOP_AN_KBS
 TOTK_COOP_AN_NEARER
-TOTK_COOP_AN_ORPHAN
-TOTK_COOP_AN_RUNOFF_CM
 TOTK_COOP_AN_SMALL
-TOTK_COOP_AN_STANDIN_TERROR
 TOTK_COOP_AUDIT
 TOTK_COOP_AUTOBUILT
 TOTK_COOP_BLAST_BREAK
