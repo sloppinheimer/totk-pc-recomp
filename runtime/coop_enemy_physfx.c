@@ -378,6 +378,27 @@ static void phx_foot_landed(uint64_t actor) {
     uint32_t q = atomic_fetch_add_explicit(&n_foot_land, 1, memory_order_relaxed);
     if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a copy's own landing refused, kept for its feet: %llx's foot component's last step set to its clock %.2f (%u so far)", (unsigned long long)actor, clk, q + 1);
 }
+// Its owner's landing made on the copy (PLAN.md E40). No copy's own landing came in any kept record (the line above is in
+// none): its body is not a falling one, so its feet knew of no landing, and the two steps came all the same. The carried one
+// comes ahead of the copy's own touch-down by what the copy trails its owner (build/pose58b/Bokoblin, pb7e0b287bfe7c1d8,
+// copy in A: the owner's Land at 11741.77, made here at 11741.78, the copy's two FootSteps at 11741.86; the same at every
+// landing of six Bokoblins, all of the 5 to 13 % of effects their owners had not). A foot's step comes only when the clock
+// is more than 2.0 from +0x98, either side [read: the foot loop takes the absolute difference], the clock's units 30 a
+// second, so +0x98 is put at the clock of the touch-down, that much ahead.
+static _Atomic uint32_t n_foot_carried;
+static void phx_foot_carried(uint64_t actor, int cell) {
+    int64_t en_pose_T_of(int cell);   // coop_enemy_pose.c
+    uint64_t F = actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x468) : 0;
+    int64_t T = en_pose_T_of(cell), lag = T ? (int64_t)coop_sess_frame_ns() - T : 80000000ll;
+    float clk = 0;
+    if (lag < 0) lag = 0;
+    if (lag > 500000000ll) lag = 500000000ll;
+    if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
+    float at = clk + (float)(lag / 1e9 * 30.0);
+    mem_guest_write(F + 0x98, &at, 4);
+    uint32_t q = atomic_fetch_add_explicit(&n_foot_carried, 1, memory_order_relaxed);
+    if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a landing carried to a copy, its feet's last step put at its touch-down: %llx, clock %.2f, %.0f ms on (%u so far)", (unsigned long long)actor, clk, lag / 1e6, q + 1);
+}
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_physfx_emit(Cpu *c) {
     if (phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
@@ -747,6 +768,7 @@ static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
         phx_inside = 1, coop_check_quiet = 1;
         coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? 0xa98cf8 : 0xa98d00), m.kind == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[j].h + (m.kind == 1 ? 0 : 8)), 0);
         phx_inside = 0, coop_check_quiet = 0;
+        if (!strcmp(m.key, "FootStep_Land")) phx_foot_carried(actor, en_tab[i].cell);
         int16_t hix;
         memcpy(&hix, held[j].h + (m.kind == 1 ? 2 : 10), 2);
         if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; return -1; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)

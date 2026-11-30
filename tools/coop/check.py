@@ -4638,6 +4638,7 @@ CENSUS_MARKED = {}     # a record's folder -> its "mkby" header (census_lines): 
                        # fish and insects are synced ("an")
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
+CENSUS_MEAL_S = 0.6    # (the holder child's create, coop_enemy_rel.c)
 CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
 CENSUS_MAKER_M = 60.0  # time and place: a thrown rock flies, and the games load an area up to 27 s apart, the maker standing
                        # elsewhere then (build/moves-bokoblin1: each Bokoblin's two held rocks 30.6 m apart in the two games)
@@ -4771,8 +4772,14 @@ def census_lines(d):
         ts = re.findall(rb'"t":([\d.]+)', f.read())
         if ts:
             end = float(ts[-1])
+    # (and an address made again under another name is the old one's end too: its rm line is written when the reuse is seen.
+    # build/pose58b/Bokoblin: a meat made at 11728.54, its address a Rock_Weapon's at 11728.89, its rm line at 11729.07)
+    at_id = defaultdict(list)
+    for x in mk:
+        at_id[x.get('id')].append((x['t'], x.get('n')))
     for m in mk:
         ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
+        ts += [t for t, n in at_id[m.get('id')] if t > m['t'] and n != m.get('n')]
         if ts:
             m['gone'] = min(ts)
         m['end'] = end
@@ -5199,7 +5206,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
             # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
             if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
-                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']), r['t'],
+                                                              # (a child whose parent no game lists, an Evermean's tree, which is no enemy of the sync: the
+                                                              # child's own place, made inside it. build/pose58b/Animals_Horse_Mount: a Real made in B,
+                                                              # its tree 77 m from B's Link and 86 m from A's, each game's own tree making its own)
+                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']) or (pl(r) if mk_id.startswith('rel:') else None), r['t'],
                                                               C[g][4].get(mk_id.split(':', 1)[1], [None])[0]):
                 continue
             # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
@@ -5212,6 +5222,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 if fl is not None and fl > (r.get('gone') if r.get('gone') is not None else r['t']) + 1.0:
                     n_unloaded[g] += 1
                     continue
+            # (and a meal an enemy had in hand no longer than CENSUS_MEAL_S: the other game's create of it, asked when its
+            # owner's is told live, takes as long, and is let go of when it is told gone. build/pose58b/Bokoblin: both
+            # meats were gone 0.35 s after they were made, and game B's log has its own ask and its own delete of one)
+            if n.startswith('Item_') and mk_id.startswith('near:') and r.get('gone') is not None and r['gone'] - r['t'] <= CENSUS_MEAL_S:
+                left_out[(n, 'a meal in hand %.1f s or less: a create of it in the other game takes as long' % CENSUS_MEAL_S)] += 1
+                continue
             e[g] += 1
             if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
                 e[5 + g] += 1   # (its maker known: a single one is a finding)
@@ -8774,7 +8790,10 @@ def copy_overrun(cop, own, lag):
         held = len(play) > COPY_FROZEN_STEPS and all(abs(play[q][4] - play[q - 1][4]) < 1e-4 for q in range(len(play) - COPY_FROZEN_STEPS, len(play)))
         mov = sorted(play[q][4] - play[q - 1][4] for q in range(1, len(play)) if play[q][4] - play[q - 1][4] > 1e-4)
         if cmd != '00000000' and (nxt_other or held) and mov and len(play) > COPY_FROZEN_STEPS:
-            step, last, first = mov[len(mov) // 2], play[-1][4], play[0][4]
+            # (the step its faster tenth of frames make, not the median: a play its game slows for a blow's hit-stop has
+            # steps of 0.05 to 0.5, and a copy at its owner's pace past the newest state is as many frames over there as in
+            # any other play. build/pose58b/Bokoblin, p3bd8cbb6cc5f222c at 11770.67: 0.52 units over, one frame of 0.5)
+            step, last, first = mov[len(mov) * 9 // 10], play[-1][4], play[0][4]
             t0, t1 = play[0][0] + lag, play[-1][0] + lag + 0.15
             win = [x for x in cop if t0 <= x[0] <= t1 and x[3] == cmd]
             # (only a copy that was in this play: one of its frames there inside the owner's clock range, and after it a

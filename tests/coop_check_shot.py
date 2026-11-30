@@ -113,6 +113,24 @@ CASES += [
 ]
 
 
+def overrun(over, slow):
+    """an owner's play of 24 frames at half a unit, its last `slow` at a tenth of that, then another command; its copy over its end by `over`"""
+    t, c, own = 1000.0, 0.0, []
+    for k in range(24):
+        own.append((t, 0, 0, 'aa', c))
+        t, c = t + 1 / 60.0, c + (0.5 if k < 23 - slow else 0.05)
+    last = own[-1][4]
+    own += [(t + k / 60.0, 0, 0, 'bb', 0.5 * k) for k in range(5)]
+    cop = [(x[0] + 0.08, 0, 0, 'aa', x[4]) for x in own[:24]] + [(own[23][0] + 0.1, 0, 0, 'aa', last + over)]
+    return len(check.copy_overrun(cop, own, 0.08))
+
+
+CASES += [
+    ('a copy a frame over the end of a play its owner was slowed in', overrun(0.52, 13), 0),
+    ('the same by four frames', overrun(2.0, 13), 1),
+]
+
+
 def ended(shot, last):
     """an owner's shot at `shot`, the other game's last line at `last`: whether it is left out of the count"""
     own = ['[host] coop: en: shot: Enemy_Octarock_Forest c2e93ce6ce141fac shoots its projectile c28fdcad/0 (shooter 0, number 18, pc %.3f, at 1 2): stated (125 bytes; answered 1)' % shot]
