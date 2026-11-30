@@ -24,7 +24,7 @@
 #   -ClockB 3600000,100: game B's session stamp as another PC's counter would read it, 3,600,000 ms ahead and 100
 #    millionths fast (TOTK_COOP_TEST_CLOCK, runtime/coop_sess.c clock_skew); the record and the flip test stay on the PC's.
 #   -ExtraEnv 'A=1;B=2': settings for both games on top of each family's (a repro: TOTK_COOP_EN_TEST_POSE=1 for the
-#    drawn-pose record, a fix left out by TOTK_COOP_EN_TEST_SKIP).
+#    drawn-pose record).
 #   -ScriptB tools\coop\survey_b_lift.txt: game B's input script instead of survey_b.txt (a repro: the lift one taps A
 #    where survey_b.txt taps Y); -ScriptA tools\coop\survey_a_lift.txt likewise for game A.
 #   -Cases lynel-charge,talus-ore (or all): the special moves forced for certain (survey_places.ps1's $specials), each
@@ -41,14 +41,9 @@
 # memory.txt), and the family's largest lag, stutter and phase p95 (check.txt).
 # The settings of the enemy sync are left at their defaults: no TOTK_COOP_EN_* is set (any in this shell is removed
 # first), so the Bokoblin line runs on the action layer and every other family on its replays. A family with "env"
-# runs with that setting in both games, and its verdict says so: the Lynel and the Zonau_Robot constructs with the
-# distance hand-over off, as their blows push a Link 10 to 40 m from the other in the first seconds of the fight and the
-# hand-over then moves them to the nearer Link between the pauses, so a pause found the pausing game running none in
-# four runs and more. The pauses' own hand-over is judged there as everywhere; the distance hand-over is judged at the
-# other families' places, and at theirs by a second run of each such family with its setting left out, as the tester
-# plays (its line "<family>-handover", its records in build\survey\<family>-handover): the tester's Lynel play on
-# 0c71f55f, where the hand-over moved the Lynel 14 times and the game that took it over left it standing, was a fight
-# the survey had never run (PLAN.md, the Lynel's take-over stall). -Families Lynel-handover runs one alone.
+# runs with that setting in both games, and its verdict says so. (The Lynel and the Zonau_Robot constructs had the
+# distance hand-over off until 2026-11-30, as their blows push a Link 10 to 40 m from the other and it then moves them
+# between the scripted pauses: a pause that finds the pausing game running none of them is the place's, not a fault.)
 # Each family's records (both logs, audits, check.jsonl, the reports, the pictures and step6_run.ps1's output as
 # run.txt) are kept in build\survey\<family>; one line per family goes to build\survey\summary.txt:
 #   family | place | verdict (PASS, FAIL or NOT JUDGED, and why) | counted findings by kind | other families' findings
@@ -101,18 +96,6 @@ $Records = $Records.TrimEnd('\')
 
 # The places (each family's puts, names and settings) and the families left out: tools\coop\survey_places.ps1.
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
-# (each family run with the distance hand-over off gets a second run with it on, the play settings: its env without
-# that setting, after the family in the table)
-$families = @(foreach ($x in $families) {
-    $x
-    if ("$($x.env)" -match 'TOTK_COOP_EN_HANDOVER=0') {
-        $y = @{}; foreach ($k in $x.Keys) { $y[$k] = $x[$k] }
-        $y.env = (@("$($x.env)" -split ';' | Where-Object { $_ -and $_ -notmatch '^TOTK_COOP_EN_HANDOVER=' }) -join ';')
-        $y.f = "$($x.f)-handover"; $y.place = "$($x.place) [the play settings: the distance hand-over on]"
-        $y
-    }
-})
-
 $overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
 # (-Cases: each case as a family of its own (a parameter named -Specials would be the table's own variable), its place's fields with its own over them)
 if ($Cases) {
@@ -503,7 +486,7 @@ foreach ($x in $todo) {
         if ($ScriptA -like '*_moves.txt' -and $ScriptB -like '*_moves.txt') { $args6 += '-NoEarthwake' }   # (no cast, so no case of it)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
-        # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)
+        # TOTK_COOP_EN_TEST_POSE=1)
         $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' }), $ExtraEnv) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
         if ($genv) { $args6 += @('-GameEnv', $genv) }
         # (each Link put before each of its scripted swings beside the nearest of the family's enemies, facing it:

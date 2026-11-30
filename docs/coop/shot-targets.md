@@ -27,7 +27,7 @@
   - [guess: that the beam's +0x90 link is the record's target. The other link it could be, the shooter, the copy had.]
   - In the owner, the beam is in the held set under the Gleeok (held_shooter). So each icicle's FN_SHOOT reached
     en_shot_hook, which let it run and stated nothing (its Shooter is neither the enemy's nor its equipment's).
-- **Built** (coop_enemy_shot.c, "A shot's target"; TOTK_COOP_EN_SHOT_TARGET, on unless 0):
+- **Built** (coop_enemy_shot.c, "A shot's target"):
   - The owner reads each captured shot's target as a player (0 none, 1 + net id, 0xff another actor): before a shoot,
     after a prepare. MShot carries it in a byte that was padding.
   - The copy links its record to its own actor of that player before its shoot, and after its prepare, through the
@@ -37,10 +37,9 @@
   - The shots line counts: targets given on copies, had it, refused, not found here, no player, and shots of a
     projectile's own Shooter not stated. One line per projectile name, the first eight: "<enemy>'s projectile <name>
     shoots with its own Shooter: not stated".
-- **Since 2026-11-25** a projectile's own shots are the owner's alone (TOTK_COOP_EN_SUB_SHOT, on unless 0;
-  coop_enemy_shot.c "A projectile's own shots", settings row in enemy-sync.md). What follows is how it works with that
+- **Since 2026-11-25** a projectile's own shots are the owner's alone. What follows is how it works with that
   setting off.
-- **Built, with it** (coop_enemy_copy.c held_shooter_at; TOTK_COOP_EN_HELD_SUB, on unless 0):
+- **Built, with it** (coop_enemy_copy.c held_shooter_at):
   - A projectile's own Shooter's projectiles are held under the same enemy, one level down: at each rebuild of the
     held set, and at once when the projectile shoots (the shot dispatch).
   - The electric beam's own Shooter makes the Drake_Lightnings (its ShooterParam). Window 1's were sent to window 2 as

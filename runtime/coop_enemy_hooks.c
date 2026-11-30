@@ -9,7 +9,6 @@ int coop_enemy_calc(Cpu *c);   // coop_enemy.c
 
 // The actor's calc and the action request. Nonzero: the function is not run.
 int coop_enemy_shared(Cpu *c, uint64_t off) {
-    if (!coop_enemy_new()) return 0;
     if (off == 0x41bb20) {
         coop_enemy_calc(c);
         return 0;
@@ -21,6 +20,7 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (a shrine's hit switch: its root blackboard noted from its nodes' ticks, its own write of "Active" sent: coop_switch.c)
     if (off == 0x1920) { void coop_switch_node(uint64_t node); coop_switch_node(c->x[0]); }
+    if (off == 0x1920) { int coop_fuse_node_hook(Cpu *c); if (coop_fuse_node_hook(c)) return 1; }   // (a node of a device fused to what a stand-in holds, run so that it acts on nothing here: coop_ent_fuse.c)
     if (off == 0x625fc8) { int coop_switch_set_hook(Cpu *c); return coop_switch_set_hook(c); }
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
@@ -43,14 +43,14 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)
     if (off == 0x66aa70) { int en_placed_ask_hook(Cpu *c); return en_placed_ask_hook(c); }   // (the map-unit service's "make this placement?": coop_enemy_placed.c)
     if (off == 0x639f90) { int en_placed_rejudge_hook(Cpu *c); return en_placed_rejudge_hook(c); }   // (an actor's placement's Presence judged again by its delete check: coop_enemy_placed.c)
-    if (off == 0xa82ffc) { int en_seq_hook(Cpu *c); return en_seq_hook(c); }   // (an Element_Sequential's update: a copy's module kept at its owner's step, coop_enemy_seq.c; hot)
+    if (off == 0xa82ffc) { int en_seq_hook(Cpu *c); return en_seq_hook(c); }   // (an Element_Sequential's update: its step stated by its owner, resumed at a take-over, coop_enemy_seq.c; hot)
     if (off == 0xc448c8 || off == 0xc44508 || off == 0xe2f758) { void en_swarm_getoff_seen(Cpu *c, uint64_t off); en_swarm_getoff_seen(c, off); }   // (test: what takes a held stand-in off its hand, coop_enemy_swarm.c; the call runs)
     if (off == 0x2b6bb6c) { int en_swarm_rumble_hook(Cpu *c); return en_swarm_rumble_hook(c); }   // (a stand-in's hold's GrabEnd rumble, not played in the hand's owner's game: coop_enemy_swarm.c)
     if (off == 0x237326c) { int en_swarm_hold_hook(Cpu *c, uint64_t off); return en_swarm_hold_hook(c, off); }   // (a Gloom hand's hold: its stand-in seated and typed, coop_enemy_swarm.c)
     if (off == 0x883c3c) { int en_swarm_react_hook(Cpu *c); if (en_swarm_react_hook(c)) return 1; }   // (the Player's reaction selector: this Link put in its eaten reaction by a hand's owner's word, gate D, coop_enemy_swarm.c)
     if (off == 0x2785b7c) { int en_swarm_eaten_hook(Cpu *c); if (en_swarm_eaten_hook(c)) return 1; }   // (its Eaten decision: a copy hand's own catch refused, gate D)
     if (off == 0xd3c800) { void en_swarm_pick_seen(Cpu *c); en_swarm_pick_seen(c); }   // (test: its picks while this Link is held, gate D's log; the pick runs)
-    if (off == 0x2b7b308 || off == 0x28e8618) { void en_xlset_seen(Cpu *c, uint64_t off); en_xlset_seen(c, off); return 0; }   // (test: who names an XLink user's slots, coop_enemy_fx.c en_xlset_seen; the call runs)
+    if (off == 0x2b7b308 || off == 0x28e8618) return 0;   // (what names an XLink user's slots: in the list of hooks, nothing done)
     if (off == 0xabf024) { int en_view_calc(Cpu *c); if (en_view_calc(c)) return 1; }   // (QueryUserPerceptionIsInsideSphere's calc: any player's camera, coop_enemy_copy.c)
     if (off == 0xf58014 || off == 0xf6f240) { void en_nohit_calc(uint64_t node, int perception); en_nohit_calc(c->x[0], off == 0xf6f240); }   // (ForceNoHit's and perception's node calcs: stated to copies, coop_enemy_copy.c; the calc runs)
     if (off == 0x2545e18) { void en_ai_hide_calc(uint64_t node); en_ai_hide_calc(c->x[0]); }   // (OneShotModelSetVisible's calc: an ActionSeq's too, coop_enemy_copy.c "The AI's hide"; the calc runs)
@@ -60,9 +60,9 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")
     if (off == 0x1bfbaa4) { void coop_players_shot_seen(Cpu *c); coop_players_shot_seen(c); }
-    int r = coop_enemy_new() && en_copy_hook(c, off);
+    int r = en_copy_hook(c, off) != 0;
     if (off == 0x1bf20cc && !r) coop_check_arm(c);   // an attack armed, and the arm call runs: the mismatch checker's record (coop_check.c)
     if (off == 0x4f59ec && !r) { void coop_check_equip(Cpu *c); coop_check_equip(c); }   // a draw or put-away that runs (coop_check.c)
-    if (off == 0x4f59ec && !r && coop_enemy_new()) { void en_dp_owner(Cpu *c); en_dp_owner(c); }   // the AI's own of an enemy run here, stated to its copies (coop_enemy_copy.c)
+    if (off == 0x4f59ec && !r) { void en_dp_owner(Cpu *c); en_dp_owner(c); }   // the AI's own of an enemy run here, stated to its copies (coop_enemy_copy.c)
     return r;
 }

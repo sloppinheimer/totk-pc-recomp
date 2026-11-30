@@ -1,9 +1,5 @@
 // Co-op: a copy runs the action its owner is in (docs/coop/enemy-sync.md B.38, B.41; research R22). On by default for
-// the Bokoblins of act_default with every verb (PLAN.md step 5), off for every other enemy; TOTK_COOP_EN_ACT=0 turns it
-// off, TOTK_COOP_EN_ACT=1 on for every enemy (act_mode). Which actions: TOTK_COOP_EN_ACT_VERBS, a list of action verbs
-// or `all` (unset: every verb for act_default's names, else 131 JumpAttack and 145 OrderAttack, a Chuchu's attack; 108
-// Appear, a Yiga's); for which enemies: TOTK_COOP_EN_ACT_FAMILY, a list of actor name prefixes (unset: act_default's
-// names, or every enemy with TOTK_COOP_EN_ACT=1).
+// the Bokoblins of act_default with every verb (PLAN.md step 5), off for every other enemy.
 //
 // Why. A copy has no AI, and most of what a player sees an enemy do is done by nodes of its AI graphs, not by its
 // animation: effects, attacks armed by a node, lifting, commands on what it holds (research R19 counted about 9,700
@@ -49,8 +45,7 @@
 // are known from the audit of the AI graphs (coop_enemy_act_deny.inc); the tick of such a node is turned away and
 // the node left as one that succeeded. Whatever node makes it, a call into the engine functions those acts end in is
 // refused too (en_act_refuse, at the end of this file). (2) Its animation: the copy's slots play what its owner states (S 7.3), and a
-// play asked by a node of the action is answered "played" without being made (TOTK_COOP_EN_ACT_PLAYS=1 lets them
-// through). (3) Time: a request is made when this game shows its owner at the request's time, as a shot is.
+// play asked by a node of the action is answered "played" without being made. (3) Time: a request is made when this game shows its owner at the request's time, as a shot is.
 // What its nodes do do: effects, an attack armed by a node, the model's looks, physics on its own body. While a copy
 // runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
 // still written: they come from its brain, which a copy never runs), and an effect its own node started is not
@@ -105,24 +100,10 @@ static struct {
 __thread uint64_t tl_act_actor;   // the copy whose action request this file is making (read by en_copy_hook)
 __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
 __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
-__thread uint32_t tl_act_plays;   // plays asked by the action's nodes and not made (counted over the copy's life of the thread)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 extern __thread uint32_t tl_act_refused;
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
 
-// The layer's mode: 0 off (TOTK_COOP_EN_ACT=0); 1 the default, on for the enemies of act_default only; 2 on for every
-// enemy (TOTK_COOP_EN_ACT=1, as the step 2 to 4 runs had it). TOTK_COOP_EN_ACT_FAMILY, when set, names the enemies in
-// modes 1 and 2 alike. Every game of a session must have the same: the owner decides what is told, and the copy's game
-// decides by its own setting which of the mod's replays it leaves to the action.
-static int act_mode(void) {
-    static int mode = -1;
-    if (mode < 0) {   // ("off", "false" and "no" are off too, as a player may write them in totk.ini)
-        const char *e = cfg_get("TOTK_COOP_EN_ACT");
-        mode = !e || !*e ? 1 : *e == '0' || !strcasecmp(e, "off") || !strcasecmp(e, "false") || !strcasecmp(e, "no") ? 0 : *e == '1' ? 2 : 1;
-    }
-    return mode;
-}
-int en_act_on(void) { return act_mode() != 0; }
 static int family_listed(const char *name);
 // The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
 // graph families the camp fights of step 4 had (F01, Enemy/Bokoblin.action.root; F10, Enemy/BokoblinSenior.action.root;
@@ -148,23 +129,11 @@ static int act_default(const char *name) {
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) if (!strcmp(name, names[i])) return 1;
     return 0;
 }
-// Whether the owner tells verb v of an enemy of this name. TOTK_COOP_EN_ACT_VERBS, a list or `all`, holds for every
-// enemy; unset, an enemy of act_default is told every verb and any other 131 JumpAttack, 145 OrderAttack and 108 Appear
-// (the step 2 default), so TOTK_COOP_EN_ACT=1 alone never tells a Bokoblin less than the default does.
+// Whether the owner tells verb v of an enemy of this name: an enemy of act_default every verb, any other 131 JumpAttack,
+// 145 OrderAttack and 108 Appear.
 static int verb_listed(uint32_t v, const char *name) {
-    static uint32_t list[64];
-    static int n = -1, all, set;
-    if (n < 0) {
-        const char *e = cfg_get("TOTK_COOP_EN_ACT_VERBS");
-        int k = 0;
-        set = e && *e;
-        all = set && !strcmp(e, "all");
-        for (const char *p = set ? e : "131,145,108"; !all && p && *p && k < 64; p = strchr(p, ','), p = p ? p + 1 : NULL) list[k++] = (uint32_t)strtoul(p, NULL, 0);
-        n = k;
-    }
-    if (all || (!set && act_default(name))) return v < VERB_NONE;
-    for (int i = 0; i < n; i++) if (list[i] == v) return 1;
-    return 0;
+    if (act_default(name)) return v < VERB_NONE;
+    return v == 131 || v == 145 || v == 108;
 }
 // The interrupt reactions a copy may run (research R29 2.3 and 2.5): their roots act on nothing step 2 leaves open
 // (their knock-back and drops are denied, their plays answered "played"). 151 SmallHit, 152 MediumHit, 155 StealthHit,
@@ -175,57 +144,24 @@ static int light_interrupt(uint32_t v) {
     for (size_t i = 0; i < sizeof light / sizeof light[0]; i++) if (light[i] == v) return 1;
     return 0;
 }
-// Whether an enemy of this actor name is one whose copies run its action: TOTK_COOP_EN_ACT_FAMILY's name prefixes when
-// set; else every enemy in mode 2 and act_default's in mode 1. A name it lets in that is not one of act_default's
-// keeps every replay of the mod's (en_act_replaces): that is how PLAN.md step 6 runs a family's actions before its
-// replays come out (tools/coop/step6_run.ps1).
-static int family_n = -1;   // the number of TOTK_COOP_EN_ACT_FAMILY's prefixes (0 unset), once read
-static int family_listed(const char *name) {
-    static char buf[256];
-    static const char *pre[16];
-    int n = family_n;
-    if (n < 0) {
-        const char *e = cfg_get("TOTK_COOP_EN_ACT_FAMILY");
-        int k = 0;
-        if (e && *e) {
-            strncpy(buf, e, sizeof buf - 1);
-            for (char *q = buf; q && *q && k < 16;) { pre[k++] = q; q = strchr(q, ','); if (q) *q++ = 0; }
-        }
-        family_n = n = k;
-    }
-    if (!n) return act_mode() == 2 || act_default(name);
-    for (int i = 0; i < n; i++) if (!strncmp(name, pre[i], strlen(pre[i]))) return 1;
-    return 0;
-}
+// Whether an enemy of this actor name is one whose copies run its action.
+static int family_listed(const char *name) { return act_default(name); }
 // Whether a replay of the mod's is left out for this copy because its copies run their owner's actions (PLAN.md step
-// 5): the layer on, the copy's name one of act_default's and one this game's layer runs (family_listed), and the
-// replay's letter not in TOTK_COOP_EN_KEEP, which puts a replay back for a test. The letters: `a` the node-armed attack
-// queue (B.35a, coop_enemy_arm.c en_arm_precalc), `f` the effects started by key and the held effects (B.17a, B.23a,
-// coop_enemy_fx.c en_fx_precalc), `s` a slot's visible byte (B.34) and `d` the draw and put-away (B.11), both in
-// coop_enemy_copy.c en_copy_precalc. Only for
-// act_default's names: an enemy let in by TOTK_COOP_EN_ACT_FAMILY or TOTK_COOP_EN_ACT=1 keeps its replays, which carry
-// what its graphs do and its actions may not (step 6). Why each is left out, from research R19's node table (F01 and
-// F10 rows, shared modules included): `a` and `f`, those graphs have no node such a replay carries (no arm node, no
-// emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the byte,
-// the draw and the put-away, which the draw replay makes since the seventh survey and the copy's own Drawn and Sheathed
-// actions made before (their OneShotEquipmentUserRequestChangeState,
-// facts/enemies.md 10.1); `d`, that node made the draw and put-away call itself on the copy. Since the seventh survey
-// `d` is read only under TOTK_COOP_EN_TEST_SKIP=w: the node's draws and put-aways on a copy are refused (en_act_refuse)
-// and the replay makes them, as the node missed them (coop_enemy_copy.c en_copy_precalc says why). The replay's caller
-// logs each one it drops, so a run shows whether the gate changed anything.
-// Whether the layer runs this copy's owner's actions (on, and its name one this game's layer runs). Under
-// TOTK_COOP_EN_TEST_SKIP=w its own Drawn and Sheathed actions then draw and put away, and the draw replay is not made.
+// 5): the copy's name is one of act_default's. The letters: `a` the node-armed attack queue (B.35a, coop_enemy_arm.c
+// en_arm_precalc), `f` the effects started by key and the held effects (B.17a, B.23a, coop_enemy_fx.c en_fx_precalc),
+// `s` a slot's visible byte (B.34, coop_enemy_copy.c en_copy_precalc). Why each is left out, from research R19's node
+// table (F01 and F10 rows, shared modules included): `a` and `f`, those graphs have no node such a replay carries (no arm
+// node, no emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the
+// byte, the draw and the put-away, the draw replay makes since the seventh survey (the copy's own node's draws and
+// put-aways are refused, en_act_refuse, as the node missed them). The replay's caller logs each one it drops.
+// Whether the layer runs this copy's owner's actions (its name is one the layer runs).
 int en_act_runs(uint64_t actor) {
-    if (!en_act_on()) return 0;
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
     return family_listed(nm);
 }
 int en_act_replaces(uint64_t actor, char what) {
-    static const char *keep;
-    static int read;
-    if (!read) keep = cfg_get("TOTK_COOP_EN_KEEP"), read = 1;
-    if (!en_act_on() || (keep && strchr(keep, what))) return 0;
+    (void)what;
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
     return act_default(nm) && family_listed(nm);
@@ -234,22 +170,29 @@ int en_act_replaces(uint64_t actor, char what) {
 // the enemies' graphs; `Search` from the component mode change main+0x1c36fe8). Keys that come through a graph's link
 // were not read and are not here [guess: the Bokoblin's HorseRide and RideSeat may be among those, and are listed].
 // Empty: the default form.
+static const char *const form_names[] = {
+    "Sleep", "HorseRide", "RideSeat", "Down", "Battle", "Lynel_Battle", "HorseRideTarget", "specialAttackLife",
+    "Mimic", "WallMimic", "ConfuseUnderWater", "Hide", "SightDown", "BasicAttack", "WeakPointHit", "WeakPointWithTar",
+    "Chemical", "ChemicalSuperArmor", "SuperArmor", "SmallDamage", "Smash", "EscapeToCave", "IsFalling", "Eat",
+    "Ride", "SecondHalf", "Search",
+    "SleepMode", "SearchMode",   // (a Captain Construct's, OneShotZonauGolemChangeForm: stated and given at a take-over, carried by no request)
+};
+#define FORM_REQ_N 27   // the ones a request may carry
+_Static_assert(sizeof form_names / sizeof form_names[0] == FORM_REQ_N + 2, "form_names: FORM_REQ_N counts those a request may carry");
 static int form_known(const char *f) {
-    static const char *const known[] = {
-        "Sleep", "HorseRide", "RideSeat", "Down", "Battle", "Lynel_Battle", "HorseRideTarget", "specialAttackLife",
-        "Mimic", "WallMimic", "ConfuseUnderWater", "Hide", "SightDown", "BasicAttack", "WeakPointHit", "WeakPointWithTar",
-        "Chemical", "ChemicalSuperArmor", "SuperArmor", "SmallDamage", "Smash", "EscapeToCave", "IsFalling", "Eat",
-        "Ride", "SecondHalf", "Search",
-    };
     if (!*f) return 1;
-    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) if (!strcmp(f, known[i])) return 1;
+    for (size_t i = 0; i < FORM_REQ_N; i++) if (!strcmp(f, form_names[i])) return 1;
     return 0;
 }
-// Whether a play asked by a node of a copy's action is made (default: no, the copy's slots are its owner's).
-int en_act_plays(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT_PLAYS"); on = e && *e == '1'; }
-    return on;
+// A form as the state carries it (EnState mv; coop_enemy_copy.c, "The form and the senses at a take-over"): 0 the
+// default, 1 + its place in the list above, 31 one that is not in it; and back (NULL: none).
+int en_form_index(const char *f) {
+    if (!*f) return 0;
+    for (size_t i = 0; i < sizeof form_names / sizeof form_names[0]; i++) if (!strcmp(f, form_names[i])) return (int)i + 1;
+    return 31;
+}
+const char *en_form_name(int i) {
+    return !i ? "" : i > 0 && i <= (int)(sizeof form_names / sizeof form_names[0]) ? form_names[i - 1] : NULL;
 }
 // Whether this copy (cell + 1) has an action told for it, on any slot (coop_enemy_fx.c: an effect may then be its own
 // node's).
@@ -287,7 +230,7 @@ static void form_of(uint64_t bsa, char out[32]) {
     if (!strcmp(out, "cReservedDefaultFormChangeKey")) out[0] = 0;
 }
 
-// ---- Main's repeats streamed (TOTK_COOP_EN_ACT_STREAM, on by default) ----------------------------------------------
+// ---- Main's repeats streamed ----------------------------------------------
 // Main is told every frame its action sequence runs, and every one went as a reliable message on the enemies' one
 // reliable stream to each player. Over a simulated 100 ms link each way (PLAN.md, "The pose stream over an internet
 // link"; build/net-arms) the Bokoblin_Boss camp's owner told about 290 a second, and the stream, 64 messages in flight
@@ -303,11 +246,6 @@ static void form_of(uint64_t bsa, char out[32]) {
 typedef struct { uint64_t key; MAct a; } MActL;
 _Static_assert(sizeof(MActL) <= COOP_CTR_PAYLOAD, "an action repeat fits one payload");
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
-static int act_stream_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT_STREAM"); on = !(e && *e == '0'); }
-    return on;
-}
 int en_act_msg(const CoopCtrMsg *m);
 static _Atomic uint32_t n_stale_enter, n_stale_other;   // (told requests let go of as older than one put in: en_act_msg)
 // The copy's game at phase 0, under en_lock (coop_enemy_copy.c pass 2): its owner's newest repeat on Main, if not put.
@@ -316,7 +254,7 @@ void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
     static CoopCtrMsg m;   // (phase 0 only)
     MActL l;
     uint64_t age = 0;
-    if (cell < 0 || cell >= 4096 || !en_act_on()) return;
+    if (cell < 0 || cell >= 4096) return;
     int len = coop_ctr_latest(owner_peer, ENM_ACTL, en_state_key(id) ^ ACTL_KEY, &l, sizeof l, &age);
     if (len != (int)sizeof l || age > 1000000000ull || !enid_eq(l.a.id, id) || l.a.ns == put_ns[cell]) return;
     put_ns[cell] = l.a.ns;
@@ -334,7 +272,6 @@ void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
 static __thread uint32_t tl_act_verb;
 int en_act_tick_seen(uint64_t node);
 void en_act_owner(Cpu *c) {
-    if (!en_act_on()) return;
     uint64_t bsa = c->x[0], actor = coop_rd_ptr(bsa + 0x18);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return;
@@ -368,10 +305,8 @@ void en_act_owner(Cpu *c) {
             uint32_t k = atomic_load(&named[i]);
             if (k == h) break;
             if (!k && atomic_compare_exchange_strong(&named[i], &z, h)) {
-                // (which setting let it in, and whether the copies' game leaves the replays of step 5 to the actions
-                // or keeps them: tools/coop/step6_run.ps1 reads both)
                 rt_log("coop: en: act: the first action of a %s is told to its copies (the layer %s; %s)", an,
-                       family_n > 0 ? "on for TOTK_COOP_EN_ACT_FAMILY's names" : act_mode() == 2 ? "on with TOTK_COOP_EN_ACT=1" : "on by default",
+                       "on by default",
                        act_default(an) ? "the replays step 5 took out stay out" : "its replays kept");
                 break;
             }
@@ -402,7 +337,7 @@ void en_act_owner(Cpu *c) {
     int16_t ei = atomic_load(&m->en);
     if (ei >= 0 && en_tab[ei].used) {
         a.id = en_tab[ei].id;
-        if (act_stream_on() && slot == 0 && told && !changed && !a.stop && !a.mode) {   // (a repeat: latest-only, "Main's repeats streamed")
+        if (slot == 0 && told && !changed && !a.stop && !a.mode) {   // (a repeat: latest-only, "Main's repeats streamed")
             MActL l;
             l.key = en_state_key(a.id) ^ ACTL_KEY, l.a = a;
             coop_ctr_send(0, ENM_ACTL, 0, &l, sizeof l);
@@ -435,8 +370,7 @@ void en_act_owner(Cpu *c) {
             uint32_t f7c = 0, qn = 0;
             if (ct) coop_rd(ct + 0x19c, &rt, 4), coop_rd(sl + 0x7c, &f7c, 4);
             if (ino) coop_rd(ino + 0x90, &qn, 4);
-            int coop_enemy_log_all(uint64_t key);   // coop_enemy.c (TOTK_COOP_EN_LOG_KEY: every line of one enemy)
-            if (coop_enemy_log_all(en_tab[ei].id.a) || atomic_fetch_add(&n_told, 1) < 80) rt_log("coop: en: act: %s %016llx (run here) %s slot %u%s verb %u%s%s%s%s, mode %u: told to its copies (its slot before the call: root %d, +0x7c %x, queue %u; asked from main+%#llx)", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, a.stop ? "leaves the action of" : "asks", slot, a.intr ? " (an interrupt, told as a forced request)" : "", v, a.var[0] ? " variation " : "", a.var, a.form[0] ? " form " : "", a.form, a.mode, rt, f7c, qn, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+            if (atomic_fetch_add(&n_told, 1) < 80) rt_log("coop: en: act: %s %016llx (run here) %s slot %u%s verb %u%s%s%s%s, mode %u: told to its copies (its slot before the call: root %d, +0x7c %x, queue %u; asked from main+%#llx)", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, a.stop ? "leaves the action of" : "asks", slot, a.intr ? " (an interrupt, told as a forced request)" : "", v, a.var[0] ? " variation " : "", a.var, a.form[0] ? " form " : "", a.form, a.mode, rt, f7c, qn, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         }
     }
     plat_mutex_unlock(&en_lock);
@@ -616,9 +550,32 @@ static void cct_state_set(Cpu *c, uint64_t sm, uint32_t want) {
 // The copy's controller given its owner's move state and velocity, before its action is asked for.
 static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
 // (the same at a take-over, before the new owner's first step: coop_enemy_copy.c, "The take-over resumes the owner's step")
-void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) { cct_write(c, actor, m); }
+// (an owner's on the ground with a static body, 0x90 of EnState.cct: in the air here, so that it lands by itself:
+// coop_enemy_copy.c, "A static body at a take-over")
+void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) {
+    cct_write(c, actor, m);
+    if ((m->show_cct & 0x93) != 0x90) return;
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    if (!sm) return;
+    cct_state_set(c, sm, 1);
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: act: %s %llx taken over on the ground with its owner's body static: in the air's state here until it lands by itself", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor);
+}
+// What a controller's ground is made of, for the record (coop_check.c): the move state, the contact D+0x20 and the main
+// body's type (0 static). 0: no character controller read.
+int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
+    int coop_enemy_body_type(uint64_t body);   // coop_enemy_copy.c
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, d = k ? coop_rd_ptr(k + 0x20) : 0, body = cc ? coop_rd_ptr(cc + 0x150) : 0;
+    if (!sm || !d || !body || !coop_rd(sm + 0x50, &out[0], 4) || !coop_rd(d + 0x20, &out[1], 4)) return 0;
+    out[2] = (uint32_t)coop_enemy_body_type(body);
+    return 1;
+}
 // The owner's state is EnState.cct: bits 0 and 1 the move state, 0x80 stated, and its rotate type in bits 2 and 3 with
-// 0x40 stated, and 0x20 when its gravity (EnState.cgrav) was read (coop_enemy_copy.c, where the owner fills its state).
+// 0x40 stated, 0x20 when its gravity (EnState.cgrav) was read and 0x10 when its main body is static (coop_enemy_copy.c,
+// where the owner fills its state).
 // A controller in Free (state 2: no gravity, the flyers' and the clingers' state) held to a wall or a ceiling with a
 // rotate type other than the upright one is its enemy's cling (the tester's Like Like play, 2026-11-22: a wall Like Like
 // hangs tilted in Free). Given Free alone, as a bare index, the take-over's first step turned the Like Like upright
@@ -675,7 +632,7 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
 // copies made none of either in the recorder's runs while their owners made 517 and 321 (PLAN.md, the Ice Lizalfos's
 // ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
 // The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
-// velocity being the action's. TOTK_COOP_EN_TEST_SKIP=F: not written.
+// velocity being the action's.
 static _Atomic int n_cct_phases, n_phase_any;   // (copies' writes asked, at the calc or the job phase; and the job phase's hook entries, any actor: the foot line gives both)
 int en_act_cct_phases(void) { return atomic_load_explicit(&n_cct_phases, memory_order_relaxed); }
 int en_act_cct_phase_any(void) { return atomic_load_explicit(&n_phase_any, memory_order_relaxed); }
@@ -684,7 +641,7 @@ void en_act_cct_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
     atomic_fetch_add_explicit(&n_cct_phases, 1, memory_order_relaxed);
-    if (!(m->show_cct & 0x80) || en_test_skip('F')) return;
+    if (!(m->show_cct & 0x80)) return;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t own = 0, want = m->show_cct & 3;
@@ -706,12 +663,11 @@ void en_act_cct_phase(uint64_t actor) {
 //   stops under it. A copy is placed, its body static, so the place's own change per second is written there, as the
 //   stand-ins' and arrow copies' velocity is (coop_enemy_hit.c, coop_players.c). The tour's owners made GrassTrackLoop
 //   from that call 10 times, their copies none.
-// TOTK_COOP_EN_TEST_SKIP=F: neither (with the move state).
 static struct { uint64_t actor; uint32_t gen; uint8_t want, land; float pos[3]; uint64_t ns; } jp[4096];
 static _Atomic uint32_t n_land, n_vel;
 void en_act_job_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || en_test_skip('F')) return;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
     int cell = (int)(m - en_map) & 4095;
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (jp[cell].actor != actor || jp[cell].gen != agen) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].gen = agen, jp[cell].want = 0xff;
@@ -806,6 +762,11 @@ static void form_set(Cpu *c, uint64_t actor, uint64_t bsa, const char *want) {
     form_of(bsa, now_);
     if (atomic_fetch_add(&n_form, 1) < 40) rt_log("coop: en: act: the copy %llx is given its owner's form '%s' (it was '%s'; now '%s')", (unsigned long long)actor, want, was, now_);
 }
+// The same for an enemy taken over (coop_enemy_copy.c, "The form and the senses at a take-over").
+void en_form_give(Cpu *c, uint64_t actor, const char *want) {
+    uint64_t bsa = en_bsa(actor);
+    if (bsa) form_set(c, actor, bsa, want);
+}
 
 // A request of the game's own empty fill of slots 1 to 4 (the scheduler's fallback, main+0x46f020..0x46f0b0): verb 0
 // None, +0x24 4, +0x28 0x11c, no vectors (NaN), +0x34 0x12, no variation, flags 0; or Main's leave: Wait (40) with
@@ -858,19 +819,14 @@ static uint64_t act_call(Cpu *c, uint64_t actor, uint64_t bsa, int k, int stop, 
     if (ctrl) coop_rd(ctrl + 0x19c, &root1, 4);
     if (sl) coop_rd(sl + 0x7c, &s7c1, 4), coop_rd(sl + 0x78, &s781, 4);
     if (inst) coop_rd(inst + 0x90, &q1, 4);
-    // (the copy's key, for TOTK_COOP_EN_LOG_KEY: that one enemy's lines are not capped, coop_enemy.c coop_enemy_log_all)
-    int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b), coop_enemy_log_all(uint64_t key);
-    uint64_t ka = 0;
-    uint32_t kb = 0;
-    int all = coop_enemy_key(actor, &ka, &kb) && coop_enemy_log_all(ka);
     if (mode || stop || !actq[k].said || (uint32_t)ret) {
-        if (all || atomic_fetch_add(&n_made, 1) < 120) rt_log("coop: en: act: the copy %llx's slot %u is asked for %s verb %u, mode %u: the call answered %u, the slot's root %d -> %d; slot +0x7c %x -> %x, +0x78 %u -> %u, queue %u -> %u; under the call: the slot's graph run %u times, %u node ticks, %u other entries turned away (last main+%#llx from main+%#llx), %u engine calls refused", (unsigned long long)actor, s, stop ? (s ? "None, leaving" : "Wait, leaving") : "its owner's", v, (unsigned)mode, (unsigned)ret, root0, root1, s7c0, s7c1, s780, s781, q0, q1, tl_act_runs, tl_act_ticks, tl_act_other, (unsigned long long)(tl_act_lr >> 32), (unsigned long long)(tl_act_lr & 0xffffffffu), tl_act_refused);
+        if (atomic_fetch_add(&n_made, 1) < 120) rt_log("coop: en: act: the copy %llx's slot %u is asked for %s verb %u, mode %u: the call answered %u, the slot's root %d -> %d; slot +0x7c %x -> %x, +0x78 %u -> %u, queue %u -> %u; under the call: the slot's graph run %u times, %u node ticks, %u other entries turned away (last main+%#llx from main+%#llx), %u engine calls refused", (unsigned long long)actor, s, stop ? (s ? "None, leaving" : "Wait, leaving") : "its owner's", v, (unsigned)mode, (unsigned)ret, root0, root1, s7c0, s7c1, s780, s781, q0, q1, tl_act_runs, tl_act_ticks, tl_act_other, (unsigned long long)(tl_act_lr >> 32), (unsigned long long)(tl_act_lr & 0xffffffffu), tl_act_refused);
         actq[k].said = 1;
     }
     actq[k].sum_runs += tl_act_runs, actq[k].sum_ticks += tl_act_ticks, actq[k].sum_calls++;
     if (frame - actq[k].sum_frame >= 60) {
         static _Atomic int said;
-        if (all || atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: act: the copy %llx's slot %u in verb %u: %u calls, its graph run %u times, %u node ticks in the last second", (unsigned long long)actor, s, actq[k].verb, actq[k].sum_calls, actq[k].sum_runs, actq[k].sum_ticks);
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: act: the copy %llx's slot %u in verb %u: %u calls, its graph run %u times, %u node ticks in the last second", (unsigned long long)actor, s, actq[k].verb, actq[k].sum_calls, actq[k].sum_runs, actq[k].sum_ticks);
         actq[k].sum_runs = actq[k].sum_ticks = actq[k].sum_calls = 0, actq[k].sum_frame = frame;
     }
     return ret;
@@ -879,7 +835,6 @@ static uint64_t act_call(Cpu *c, uint64_t actor, uint64_t bsa, int k, int stop, 
 // The copy's pre-calc: its owner's requests asked of its own slots. 1 while the copy's Main slot runs an action (the
 // caller then leaves the arm replay and the held effects to the action's own nodes).
 int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!en_act_on()) return 0;
     int cell = (int)(m - en_map) + 1, ks[ACT_SLOTS], any = 0;
     for (int s = 0; s < ACT_SLOTS; s++) ks[s] = -1;
     for (int i = 0; i < ACTQ; i++)
@@ -1766,7 +1721,6 @@ void en_act_forget(int cell) {
 // hold the old owner's request. The other told marks are cleared, so the next request of each slot is told as an
 // enter. From en_copy_precalc, on the actor's thread.
 void en_act_leave(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!en_act_on()) return;
     int cell = (int)(m - en_map) + 1;
     en_act_forget(cell);
     m->act_told = 0;
@@ -1796,32 +1750,16 @@ void en_act_leave(Cpu *c, uint64_t actor, EnCell *m) {
 // territory, a teleport, a jump of its own). The node's tick main+0x1920 takes the node and returns nothing; a leaf
 // turned away with its result set to success leaves its parent a finished child, which is not the half-run tick of
 // B.37 (a parent ticked with a child never made). All of these classes are leaves (Execute and OneShot nodes).
-// TOTK_COOP_EN_ACT_ALLOW=<category>[,...] lets categories run (a trial); TOTK_COOP_EN_ACT_DENY=<vtable offset>[,...]
-// adds classes (category 11).
 static const struct { uint32_t vt; uint8_t cat; } deny_tab[] = {
 #include "coop_enemy_act_deny.inc"
 };
 static int deny_cat(uint64_t vt) {
-    static uint64_t extra[32];
-    static int n = -1;
-    static uint32_t allow;
-    if (n < 0) {
-        const char *e = cfg_get("TOTK_COOP_EN_ACT_DENY"), *al = cfg_get("TOTK_COOP_EN_ACT_ALLOW");
-        int k = 0;
-        for (const char *q = e; q && *q && k < 32; q = strchr(q, ','), q = q ? q + 1 : NULL) {
-            uint64_t v = strtoull(q, NULL, 0);
-            if (v) extra[k++] = MOD_MAIN_BASE + v;
-        }
-        for (const char *q = al; q && *q; q = strchr(q, ','), q = q ? q + 1 : NULL) { unsigned long v = strtoul(q, NULL, 0); if (v < 32) allow |= 1u << v; }
-        n = k;
-    }
-    for (int i = 0; i < n; i++) if (extra[i] == vt) return 11;
     if (vt < MOD_MAIN_BASE) return 0;
     uint64_t off = vt - MOD_MAIN_BASE;
     int lo = 0, hi = (int)(sizeof deny_tab / sizeof deny_tab[0]) - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
-        if (deny_tab[mid].vt == off) return allow >> deny_tab[mid].cat & 1 ? 0 : deny_tab[mid].cat;
+        if (deny_tab[mid].vt == off) return deny_tab[mid].cat;
         if (deny_tab[mid].vt < off) lo = mid + 1; else hi = mid - 1;
     }
     return 0;
@@ -1921,9 +1859,8 @@ int en_act_refuse(Cpu *c, uint64_t off) {
         // Drawn and Sheathed actions, making theirs only on a graph tick that sees the clip's one-frame trigger, missed
         // or made up to a second late (the seventh survey's Guard_Middle). The node uses nothing the call answers (after
         // it, only a put-away of slot 3 goes on to more of its own). Other callers' draws, part of something else, run.
-        // TOTK_COOP_EN_TEST_SKIP=w lets it run, as before.
         if ((uint32_t)c->x[2] != 0) {
-            if (c->x[30] - MOD_MAIN_BASE != 0x25260ac || en_test_skip('w')) return 0;
+            if (c->x[30] - MOD_MAIN_BASE != 0x25260ac) return 0;
             what = "OneShotEquipmentUserRequestChangeState's draw or put-away";
         }
         /* fall through */
@@ -2181,15 +2118,9 @@ int en_test_eat_hook(Cpu *c, uint64_t off) {
 // set as its own "no place" path sets them (the base and rotation outputs to their defaults, the found flag 0, the
 // index -1) and the calc is not run. Only this node: the enemies' targeting otherwise is left as it is. What the
 // ambusher does with no place is its own graph's (it waits and asks again; ExecuteSpringOutEnemyDelete may delete it)
-// [guess: not run yet]. TOTK_COOP_EN_AMBUSH_OWN=0 turns it off.
+// [guess: not run yet].
 #define APPEAR_CALC 0x25f0c1c
-static int ambush_own_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_AMBUSH_OWN"); v = !(e && *e == '0'); }
-    return v;
-}
 int en_appear_hook(Cpu *c) {
-    if (!ambush_own_on()) return 0;
     uint64_t node = c->x[0], bp = coop_rd_ptr(node + 0x68) & ~3ull;
     {   // (an ambush made at run time only, the director's: a placed hidden enemy, an Octorok, a buried Chuchu or Stal,
         // a sand Lizalfos of the map, still springs out at either player, as only the game that runs it decides. The

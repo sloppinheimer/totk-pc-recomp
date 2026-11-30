@@ -15,7 +15,7 @@
 // peer (ENM_MODE, reliable) when it changed, every 10 s, and before an offer of it (en_mode_offer), so a game that takes
 // it over holds its owner's last mode whether it was offered or its owner left. A take-over writes it into the new
 // owner's actor before its AI restarts (en_copy_precalc), the way the game's own setter writes one (a locked key is
-// left, its change counter goes up by one), and logs what it changed. TOTK_COOP_EN_TAKE_MODE=0: none of it.
+// left, its change counter goes up by one), and logs what it changed.
 //
 // The blackboard ([[[actor+0x228]+0]+0x10]): the bools' section at +0x198, the s32s' at +0xa8; each holds its count
 // (+0), values (+8), a hash table {u32 hash, s32 index} at +0x30 of the size at +0x3c, locks (+0x48) and change
@@ -44,9 +44,7 @@ typedef struct {
 #define MODE_HEAD ((int)offsetof(MMode, ints))
 
 int en_mode_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_MODE"); on = !(v && *v == '0'); }
-    return on && coop_mode_keys_n > 0;
+    return coop_mode_keys_n > 0;
 }
 static int nkeys(void) { return coop_mode_keys_n < MODE_KEYS ? coop_mode_keys_n : MODE_KEYS; }
 static uint32_t key_hash(int i) {

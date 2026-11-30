@@ -93,14 +93,8 @@ static void part_made(int c4, uint64_t actor, uint32_t gen, uint32_t fr) {
 typedef struct { Enid id; uint8_t p[ARM_SZ]; } MArm;
 static struct { _Atomic int cell; uint8_t p[ARM_SZ]; _Atomic uint32_t frame; } armq[ARMQ];   // cell + 1; 0 free, -1 being filled
 static _Atomic int n_told, n_made;
-static int arms_stream_on(void);                      // ("The node arms streamed", below)
 static void arms_note(int cell, const uint8_t *p);
 
-static int arm_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ARM"); on = !(e && *e == '0'); }
-    return on;
-}
 
 // The arm call's entry (x0 the SensorHit component, x1 the request). In the game that runs the enemy a call that is
 // not the animation's is told to the others. 0: the call goes on.
@@ -129,7 +123,6 @@ int en_arm_hook(Cpu *c, uint64_t off) {
         EnCell *m1 = a1 > 0x10000 ? en_cell_of(a1) : NULL;
         if (m1 && atomic_load_explicit(&m1->state, memory_order_relaxed) == EM_OWNED) atomic_store_explicit(&m1->atk_frame, coop_sess_frame_no(), memory_order_relaxed);
     }
-    if (!arm_on()) return 0;
     uint64_t ac = c->x[0], actor = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     // A thrown part's own flight state arms it: the state update main+0x1d2e0e8 (a vtable entry of seven classes)
@@ -219,7 +212,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
             rt_log("coop: en: arm: %llx (run here) at its node's arm call: armed now %02x, last frame %02x, flags %02x, layer %02x, +0x24 %02x %02x, tg-off %02x%02x; it is at %.2f %.2f %.2f, this Link at %.2f %.2f %.2f; request %s", (unsigned long long)actor, b[0], b[1], b[2], b[3], b[4], b[5], b[7], b[6], p[0], p[1], p[2], lp[0], lp[1], lp[2], hex);
         }
     }
-    if (arms_stream_on()) {   // (stated latest-only at phase 0 instead: "The node arms streamed")
+    {   // (stated latest-only at phase 0 instead: "The node arms streamed")
         arms_note((int)(m - en_map) & 4095, a.p);
         atomic_fetch_add(&n_told, 1);
         return 0;
@@ -239,7 +232,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     return 0;
 }
 
-// ---- The node arms streamed (TOTK_COOP_EN_ARM_STREAM, on by default; TOTK_COOP_EN_TEST_FLIP=arms,<s> by turns) ----
+// ---- The node arms streamed ----
 // A node arms its attack by calling again every frame, so the copy is told every frame. Told as reliable messages
 // (ENM_ARM above), one each frame for each armed request, they filled the enemies' one reliable stream to each player.
 // That stream keeps 64 messages in flight, so at a 200 ms round trip it carries about 300 a second, and a camp of
@@ -267,14 +260,7 @@ static struct { uint8_t used[ARMS_N]; uint32_t frame[ARMS_N]; ArmRun r[ARMS_N]; 
 static struct { _Atomic uint32_t frame; int n; uint8_t p[ARMS_N][ARM_SZ]; } arms_copy[4096];       // by cell: to make this frame
 static _Atomic uint32_t n_arms_sent, n_arms_made, n_arms_bad;
 
-int en_flip_arms(void);   // coop_enemy_pose.c
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
-static int arms_stream_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ARM_STREAM"); on = !(e && *e == '0'); }
-    int f = en_flip_arms();
-    return f >= 0 ? f : on;
-}
 // The owner, at the node's arm call (calc threads): the request is on in this frame.
 static void arms_note(int cell, const uint8_t *p) {
     uint32_t f = coop_sess_frame_no();
@@ -371,12 +357,9 @@ int en_arm_msg(const CoopCtrMsg *m) {
 // made here (0: not this frame, the copy runs its owner's action; -1: never for this copy, its family's actions
 // replace the queue, PLAN.md step 5, and each told request is logged and let go of). The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
 // that sets the layer (OneShotSensorHitRequestChangeAtLayer) is only in Enemycommon.brain.confusionbattle, a brain
-// graph a copy never runs (research R19's node table), so with the layer on nothing else would write it. Until PLAN.md
-// step 5 the whole of this was left out while a copy ran an action; TOTK_COOP_EN_TEST_SKIP=l leaves the held values out
-// again then.
+// graph a copy never runs (research R19's node table), so with the layer on nothing else would write it.
 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     static __thread _Alignas(16) uint8_t p[ARM_SZ + 12];
-    if (!arm_on()) return;
     {   // (once a frame: the copy parts' flights with no refusal in PART_RUN_GAP frames judged, en_arm_hook)
         static _Atomic uint32_t swept;
         uint32_t fr = coop_sess_frame_no(), was = atomic_load(&swept);
@@ -384,7 +367,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     }
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
     if (!ac) return;
-    if ((m->show_arm[1] & 0x80) && !(m->act_run && en_test_skip('l'))) {
+    if (m->show_arm[1] & 0x80) {
         uint8_t layer = m->show_arm[0], own = 0;
         if (coop_rd(ac + 0x23, &own, 1) && own != layer) {
             memcpy((void *)(uintptr_t)(ac + 0x23), &layer, 1);
@@ -434,7 +417,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
             memcpy(&type, armq[k].p + 4, 4);
             atomic_store(&armq[k].cell, 0);
             static _Atomic int said;   // (one no longer told, which the code below would have let go of, unsaid)
-            if (frame - atomic_load(&armq[k].frame) <= ARM_FRAMES && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=a makes it)", (unsigned long long)actor, type);
+            if (frame - atomic_load(&armq[k].frame) <= ARM_FRAMES && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions", (unsigned long long)actor, type);
             continue;
         }
         if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }
@@ -476,7 +459,7 @@ void en_arm_read(uint64_t actor, uint8_t out[2]) {
 // and a set its owner holds on for long (the brain's AntiOverlap) is not ended early (a first guard, ending any set after
 // 3 s, ended that one 11 times in a minute while its owner's stayed on [seen]). A hash the copy's table does not hold is not asked (another game's number).
 // Only for the Evermean (Enemy_Treant) so far, the one family tested; 225 sweep-out node instances are in the AI pack
-// (R19), and the action-layer Bokoblins' copies run their own action graphs. TOTK_COOP_EN_SWEEP=0 turns it off.
+// (R19), and the action-layer Bokoblins' copies run their own action graphs.
 static const uint32_t sw_fn[5] = {0x1c18260, 0x1c182cc, 0x1c17980, 0x1c18338, 0x1c183b8};
 typedef struct { Enid id; uint32_t hash; uint8_t which, pad[3]; } MSweep;
 #define SWQ 64
@@ -486,13 +469,8 @@ static _Atomic uint32_t sw_seq;
 static struct { uint64_t actor; uint32_t gen, hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
 static _Atomic int n_sw_told, n_sw_made, n_sw_drop, n_sw_forced, n_sw_unknown;
 static __thread int tl_sw_ours;
-static int sweep_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWEEP"); on = !(e && *e == '0'); }
-    return on;
-}
 int en_sweep_hook(Cpu *c, uint64_t off) {
-    if (!sweep_on() || tl_sw_ours) return 0;
+    if (tl_sw_ours) return 0;
     int which = -1;
     for (int k = 0; k < 5; k++) if (sw_fn[k] == (uint32_t)off) which = k;
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
@@ -590,7 +568,6 @@ void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
 }
 // The copy's pre-calc: its owner's requests, each made once, in the order they came
 void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!sweep_on()) return;
     int cell = (int)(m - en_map) + 1, c4 = (int)(m - en_map) & 4095;
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0);
     for (;;) {   // (oldest first)
@@ -634,7 +611,7 @@ void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // (the owner's state) its sweep-out sets that are on, up to four (the Evermean only, as the requests)
 void en_sweep_state(uint64_t actor, const char *name, EnState *s) {
     s->swn = 0;
-    if (!sweep_on() || strncmp(name, "Enemy_Treant", 12)) return;
+    if (strncmp(name, "Enemy_Treant", 12)) return;
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
     uint32_t cap = 0;
     if (!arr || !coop_rd(comp + 0x34, &cap, 4) || !cap || cap >= 4096) return;

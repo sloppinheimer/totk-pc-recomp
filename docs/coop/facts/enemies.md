@@ -229,10 +229,31 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
 - The brain's instance: ctrl = [[[[BSA+0x1e0]+8]+0x28]+0x18], inst = [[ctrl+0x20]], as main+0xa12a48 walks it. **read**
   Of the 65 enemy brain roots, 42 are a SplitTiming; 23 are not (most dungeon bosses, the middle bosses, Octoroks, Like Likes, the
   Talus, the Gleeok, the bone heads among them). **read** (data)
+- The 23 other roots (a Simultaneous, a Stack, a Sequential or a bool selector; all read 2026-11-30): 20 ask no verb at
+  their start, their root enters the module of the verb the BSA holds. Octarock, Octarock_Snow and Octarock_Sand start with
+  a Sequential (node 9, 12, 4): child 0 `NearCreatableEnemy.nearcreate` and the idle pick, child 1 the verb's part. A
+  Sequential's running child is +0x1e, written before that child is entered (main+0x244be0). Ganondorf_Miasma's root puts
+  the form SecondHalf itself at half life. **read** (data)
 - OneShotBSABrainVerbSetter (its enter is main+0xad97c4 itself) and OneShotBSASetBrainVerbByPlug (main+0x2502fb0) ask when
   entered and mark themselves done; 617 of the 618 in the AI pack have ExecuteEveryFrame off. **read** The same call
   passes the node in x3. Force is no mark of a start: a module's fight, notice or ride asks with force or without, and the
   Zonau_Golem's start picks its idle verb with force. **read** (data)
+- What a root's Enter chain does besides its idle ask (every `*.brain.root` graph and the modules it calls, walked
+  2026-11-30): **read** (data)
+  - the form Sleep, then verb 4: `EnemyCommon.QueryCheckIsTransitionToSleep` in 18 roots (Bokoblin, Bokoblin_Boss, Horablin,
+    Lizalfos and its two kin, Mogurudo, Wizzrobe, RiderSocialEnemyBase, SocialEnemyBase,
+    SwimSocialEnemyBase, ForestGiant, both StalForestGiants, Zombie, ZombieFlying, ZonauRobot, Zonau_Golem), behind a bool;
+  - sight scale 0, the form Sleep, verb 4, one after the other, for a Hinox placed as a sleeper (`ForestGiant.SelectIdleBrainVerb`);
+    a Stalnox's also shuts its hearing. No other node of any graph asks scale 0;
+  - Mimic or WallMimic before the ask (Lizalfos, its Bone and pop-up kin); `OneShotZonauGolemChangeForm` after it: 0 SleepMode,
+    1 SearchMode, 2 the default, with the key ZonauGolemForm; a ride form (Bokoblin, Bokoblin_Bone, Rider base, ZonauRobot).
+- A root of those kinds picks its Update by the form first (`SelectorBSAFormChangeUpdater`): in Sleep, a Hinox's runs
+  `brain.getup` for every verb but 4, not the verb's own module. Its form Sleep is left by the get-up's end, or by
+  EnemyCommonChangeBrainReturnDamage (main+0x24f03c8, which asks verb 36 through main+0x1861268) when the reaction in hand
+  has a certain attribute (main+0x1860ef0, main+0x25b2ab4); else verb 36 runs in the form Sleep: SleepEnd, Notice. **read**
+- The senses: [comps+0x380] + 0x40 + 8 k (0 to 5; 1 sight, 2 hearing): +0x30 bit 1 enabled, bit 3 scale locked, bit 4 scale set,
+  +0x24 the scale. main+0x1bc6cfc(scale, perception, k) sets it, main+0x1bc6d38 resets it to 1; OneShotPerceptionSetEnableSense
+  main+0x2552344 sets bit 1 and calls vt+0x38. **read**
 - Rodeo, verb 26: the Lynel's root Update asks it with force, once, when its seat is ridden by a Player and the verb is not
   26 already (_LocalModule_17916a1da0e2); Lynel.brain.rodeo leaves it for 12 or 7 when its action sequence ends. **read**
 
@@ -268,6 +289,26 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
   PutCarriedObject, 46 Throw, 47 ThrowWeapon, 55 PickUp, 57 Drawn, 58 Sheathed, 59 UseBow, 129 BasicAttack, 130
   LargeAttack, 136 ChargeAttack, 138 RangedAttack, 141 ThrustAttack. **read** (the strings, 2026-11-19, PLAN.md step
   6.2)
+
+### 3.1b The ground's texture on a Talus
+
+- ExecuteModelMimicGolem (class vtable main+0x3781790, update main+0x237d2c8) waits until the actor's ground component
+  ([comps+0x518]) has ground (+0xb0 bit 2) and a terrain texture (byte +0xd9, 0xff none), paints Mt_Rock, Mt_Rock_L and
+  Mt_Rock_R and succeeds; outputs: node+0x28 the texture's number ("TerrainTextureMaterial"), node+0x20 the terrain's kind
+  (main+0x2ac87d0; "TerrainTextureIndex"). Run once, by node 4 of `Golem.utility.nocalcskip` (every Talus but by ChemicalType
+  Normal alone, so no Fire or Ice one) and node 3 of `GolemLittle.utility` (the three Pebblits). **read**
+- main+0x1ee4518(s0 number, mgr, U, material) looks the number up ([[mgr+0x198]+8], a table of s32, where there is one) and sets
+  the six floats p_texture_array_index0..5; main+0x1ee44a4 does it to every material. mgr = [[[main+0x395dc78]]+0x120]; the
+  unit's virtuals: +0xc8 materials, +0xd0 a material by name, +0xe0 a parameter by name, +0x120 get, +0x128 set. The value
+  is at [M+0x48] + u16[[[[[M]+0x10]]+0x20] + parameter * 0x18 + 0x10], M = [U+0x120] + material * 0x80. **read**
+- Talus blackboard: TerrainMaterial the number, TerrainTextureIndex the kind, -1 at first; the arms' two are
+  Enemy_Golem_TerrainMaterial and Enemy_Golem_TerrainTextureIndex, given by `Golem.action.RangedAttack`'s prepare in its
+  block's cells (type 2, s32), and Enemy_Golem_Arm(_Chemical).root paints every material by them in Sleep and Prepare. A
+  Pebblit's has neither key. The kind is also the XLink property テクスチャタイプ (main+0xf8defc). **read**
+- The same nodes nowhere else but a treasure chest (`TreasureBox.module`: ExecuteModelExtensionSetModelMimicly, with a
+  ratio and ExecuteConvertTerrainTextureNameToIndex). The weak points have none. **read** (every enemy pack and AI.Global)
+- The word called a FOREIGN ADDRESS at +0xa0 of the arm's cell is past its s32 (+0x98, four bytes): the stack's, read by no one
+  by the cell's type. **read** (the cell's layout; the create's reader of type 2 not followed)
 
 ### 3.2 requestBrainVerb
 
@@ -665,6 +706,15 @@ physics controller set; the target slot's kind byte must keep matching its affil
   HangingBattleProhibitReason (main+0x2243d50, geometry of its own place and slot 0's kept place) is 0. **read**
 - With two player emitters, a nearer second sight entry is never tested, and equal distance or the 20-degree cone can
   make slot 0 swap back and forth between frames. **read** (inferred from the rule; research enemy/gaps/G2 7)
+- XLink speed properties: the component X = [comps+0x70] (vtable main+0x36745b8) sets them at the head of its update
+  (main+0x2526e4 -> main+0x25db04): handles {index s16, flags u16 1 effect, 2 sound} at X+0x88 speed, +0x8c horizontal,
+  +0x90 vertical, +0x94 angular, +0xe4 state; from actor+0x320 (effect) and +0x338 (sound), times a 30th; values at
+  [user+0x98] + 4 x index, changed bits at user+0x88. Triggers on a speed: the Molduga's and the Evermean's alone. **read**
+- A Molduga's `Sandworm.brain.EnemyDiscovered`: its Enter reads slot 6 as actor or place (node 13, 42); none there, it runs
+  ResetTargetsAndTracked (main+0x24f0a80) and asks 29; its Update writes slot 6 as a **place** each time (node 23), so
+  while it fights slot 6 is of type 1 and names no actor. OneShotTargetSetFromPosAndRot (main+0x153e04): reset
+  (main+0x153f50), slot +0xdc = 0, +0xe2 = 1, the place at +0x98, the turn at +0xa4 (+0xd8 bit 0), the velocity at +0xc8
+  (bit 1). **read** (2026-11-30)
 - LoseSightOfTarget (core main+0x185c65c): no timer, distance or ray; it reads the slot's time since seen, which rises
   only when the target link is invalid or its affiliation changed; it writes slot 6 and reports lost sight, and does
   not clear slot 0. **read**
@@ -794,6 +844,10 @@ earlier "no headshot or weak-point multiplier").
   head-shot list (a Hinox's Eyeball, a Lynel's and a Lizalfos's Head); the attack's own bit 11 only allows the test.
   **read** (research enemy/gaps/R41) A Talus's ore is an actor of its own (Enemy_Golem_WeakPoint on bone Point_A),
   whose hit list the Talus's damage step pulls in as a weak-point source; what then marks the hit is **open**.
+  How it pulls (bit 5 of dc+0x1148, main+0x1cd0bd8): for each WeakPointUser entry of [comps+0x500] (main+0x1cd4884, a
+  link with +0x14 0 and +0x15 set), and each child of [comps+0x528] (main+0x1cd4db8), main+0x1cd497c builds hits into the
+  enemy's own damage from the part's contact list (main+0x1cd0c80) and from its own **blast** list, [part comps+0x180]
+  (main+0x1cd16c4). So a blast on an ore is in no list of the Talus itself. **read** 2026-11-30
 - Reaction verb ids: 0x97 small, 0x98 medium, 0x99 huge, 0x9a smash, 0x9e helmet, 0x9f die, 0xa0 guard, 0xa2 guard
   break, 0xa4 just repelled, 0xa5 weapon drop, 0xa6 repelled, 0xb1 drown, 0xbc down. Conditions from the same selector:
   burn 0xa7, frozen 0xa8, frozen break 0xbd, paralyse 0xa9, wet 0xab. **read**
@@ -829,6 +883,12 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
 - Start main+0x1bddcb0(rag, request {subtype, list name, key, strength, impulse, ids, +0x32, +0x33 partial}): hands
   the controller's follow target to the ragdoll body. Recover main+0x1bdf2b4. The controller-follow byte is
   [C+0x38]+0x9d. **read**
+- Where a death asks it: ExecuteRagdollReactionProcess (main+0x2422dfc) calls main+0x187bfc4 and that the start. A
+  Hinox's `ForestGiant.action.interruptdie` runs it while its Die clip's hold event Ragdoll is on, with no recovery
+  and no velocity, beside ExecuteForestGiantRagdollAnimationRatio (15 frames). A full start writes state 3, frees the
+  bodies (main+0x1bdf214(rag, 0)), pauses and interrupts the look-at ([comps+0x318]) and sets bits 15 and 16 of
+  [[comps+0x288]+0x20]+0x88 (their readers are not read). Die is not stopped: it plays on under the ragdoll.
+  **read**; the last **measured** 2026-11-30 (a Hinox, frame 146 to 200 in both games)
 - main+0x1bdc9a0(rag, s) only writes s to rag+0x20, the state; it was named the end before, and it ends nothing of the
   bodies or the follow. Its callers: the Recover module's update main+0x187b88c (state 0 once its get-up clip is
   done, research enemy/gaps R2 1.13), main+0x256276c, main+0x2562904, and one at main+0x21f1eb4 outside a known
@@ -1384,6 +1444,18 @@ which no graph runner was entered.
   becomes velocity is **open**. **read** (research enemy/gaps/G4; corrects verify/08)
 - Move states: 0 ground, 1 air, 2 free (flyers). ChangeMoveState main+0x298f7a8. The move-state index is at [K+0x40]+0x50
   and the controller body's velocity at [K+0x18]+0xf8, with K = [controller+8]. **read**
+- The ground is the contact word D+0x20 (D = [K+0x20], 1 the ground): the result pass takes state 0 to 1 when it is 0, and
+  the contact search main+0x2415f4 that fills it returns at once while bit 15 of body+0x68 is clear (a settled or a static
+  body), leaving it as it was. The controller's +0xc0 (main+0x27820, place and turn, also the warp main+0x269b88's) calls
+  +0x248 (main+0x27860), which runs main+0x298e584: D+0x20 = 0 and the ground's fields empty. So a static body put or
+  warped is in the air's state until it is dynamic again. **read**; **measured** 2026-11-30 (four sleeping Pebblits:
+  static, state 1, the state before it 0, D+0x20 0)
+- A sleeping Pebblit (all three kinds): GolemLittle.action.Sleep makes the main body static (motion type 0) each frame its
+  controller is on the ground and dynamic again at its Leave; GolemLittle.brain.sleep looks for a target (sense 4, the
+  intuition, 10 m; or by ReturnFromExternalDamage the affiliation list) only while QueryPhysicsCctIsOnGround, the move
+  state's type 0. Of the 121 graphs that ask for the ground the one other sleeper's is a Gibdo's (`Zombie.brain.sleepwait`),
+  for its slope fit alone, and no node makes its body static. Static bodies by graph: a Pebblit's Sleep and InterruptFall, an
+  Evermean's WasteTime, an Octorok's utility. **read** (the graphs)
 - Knock-back and launches are an additive per-frame accumulator (main+0x2992618 on a controller sub-item). Jumps:
   OneShotPhysicsCctJump main+0x2554204 -> the jump module [body+0x208]. **read**
 - After the AI, slot 50 calls main+0x257310, which copies the physics body into actor+0x2b4 (position), +0x2c0

@@ -1,7 +1,7 @@
 # PLAN step 6's scripted run, game B (the guest, player 2), with step6_a.txt in game A (tools\coop\step6_run.ps1).
 # Both Links start on one spot of the camp save. This game's clock runs some 3 to 6 s behind A's. World seconds:
-#   8     R held 1 s and let go: the sword drawn (step4a_b.txt's 8 s; step6_a.txt says why)
-#   11    Y held 2 s: an Earthwake on the start spot, unnoticed, A watching (as step4a_b.txt's 11 s)
+#   8     R held 1 s and let go: the sword drawn (step6_a.txt says why)
+#   11    Y held 2 s: an Earthwake on the start spot, unnoticed, A watching
 #   (about 14 to 17: A's Earthwake there, its 20 s)
 #   21    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, some 5 m from A's spot (A is put at its 26 s, a second
 #         or two after)

@@ -40,7 +40,7 @@ a make for it.
 The Black Moblin that caught and threw at the same moment (its Moriblin_Catch and Moriblin_Throw events, 62618.8 to
 62626.5) threw a Bokoblin_Junior, which the lift sync logged. It is not the block.
 
-## What changes (coop_enemy_fx.c, "The sky drops"; `TOTK_COOP_SKY_SYNC`, on by default, `0` off)
+## What changes (coop_enemy_fx.c, "The sky drops")
 
 This follows the one roll ([one-roll.md](one-roll.md)): one game drops, and the others get its block.
 
@@ -98,7 +98,7 @@ their timer from world second 30, 18 s after the travel.
 
 - Passes when check.py prints "sky drops" with every block landed in both games, no "sky drop:" FAIL line, B's held
   lines above 0, and A's "drops ... noted".
-- The control (`TOTK_COOP_SKY_SYNC=0`, the old behaviour) must fail: each game drops its own, so a "sky drop:" FAIL
+- The control must fail: each game drops its own, so a "sky drop:" FAIL
   line.
 - Results so far (2026-11-28, build/sky-drop1 to sky-drop5 in the branch's worktree, one pair each, silent):
   - **The hold works.** In every run game B (player 2) held its drop at every update ("this game's sky drop is held:

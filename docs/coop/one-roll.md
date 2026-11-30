@@ -29,8 +29,7 @@ in game A only: parts-builder's read of build/survey-census2), and the object mi
   (AutoPlacementMaterial.module) names Item_Fruit_K, Item_Fruit_L, Obj_RockParts_C_L_01, Weapon_Sword_044 and
   Weapon_Sword_167 (a byte search of the RomFS graphs; names that come from the ecosystem tables are not listed).
 
-**What changes** (`TOTK_COOP_EN_ONE_ROLL`, on by default, `0` off; both halves together, since announcing alone doubles
-the items and holding alone leaves them missing):
+**What changes**:
 1. *The hold, per member, by the game's own rule.* At the confirm step, a game does not make a member of a record whose
    point is within that record's rec+0x14 (xz) of a lower-id Link whose game runs, and within 150 m in height of it
    (the height margin is mine, not a game value: a Link in the Depths or on a sky island makes its own). That Link's
@@ -39,7 +38,7 @@ the items and holding alone leaves them missing):
    of A Q3, which never pass the push, are held the same. A held record is offered again each frame (A (b) 10): it
    is counted once per record, and the line names the radius, so the tour settles what rec+0x14 is in metres.
 2. *What is held:* a name the other game gets: one the spawn sync announces (coop_enemy_spawn_synced: the enemies, and
-   the animals with TOTK_COOP_MOUNTS), or a material the object mirror announces (below: an Item_, Weapon_ or Obj_
+   the animals), or a material the object mirror announces (below: an Item_, Weapon_ or Obj_
    name the mirror sends, not prop_skip). Birds, fish and insects have no channel and stay each game's
    own, unheld.
 3. *The rolled items announced.* At the create call (x30 main+0x538ca8) a material's name and its slot's place are
@@ -83,7 +82,7 @@ the items and holding alone leaves them missing):
 **Test** (the tour, once the slot is cleared; the written question: at the Octarock place and the fauna place with the
 Links together, are an area-made item and animal shown in both games, made by one?): the census diff (each actor made
 in one game only within 150 m of a Link) has no auto-placed material or synced animal; the "one roll" count lines
-show members held with their radius; the control (TOTK_COOP_EN_ONE_ROLL=0) shows the Weapon_Sword_044 kind in one game
+show members held with their radius; the control shows the Weapon_Sword_044 kind in one game
 only. Then with the Links 400 m apart each game's count of held members stays 0. Also: the noted, bound and made counts
 of the items agree (a gap is a note given up, with its reason); and while the higher-id game holds records it still
 makes members outside the lower Link's radius (that a held record lets the executor go on to the next is inferred,
@@ -102,13 +101,13 @@ recorded stands only, 45 fps floor, the game logs kept):
   "auto placement makes ... noted" above 0, and its noted, bound and made counts agree or each gap has its "given up"
   reason; each item A made is a copy in B (the census pairs it). NOT JUDGED when neither game's auto placement made an
   item there in the run (no "makes" line and no held line).
-- *Run 2, animals, a deer or wolf place* (TOTK_COOP_MOUNTS on, its default): survey_places.ps1 "Animals_Wolves" (C-5,
+- *Run 2, animals, a deer or wolf place*: survey_places.ps1 "Animals_Wolves" (C-5,
   A at -2207.4 408.4 442.6, B 2.5 m beside it) or "Animals_Deer" (D-5, A at -1868.1 271.7 343.0, B at -1867.4 269.8
   345.6), each put 0.3 m above where the Links stood in animal-builder's runs (build/survey-animals-r2-Animals_Wolves,
   -r4-Animals_Deer in its worktree). 3 minutes. Passes when: the census lists no
   Animal_ land animal made in one game only (insects, birds and fish are each game's own and excused); B's held lines
   above 0 for an Animal_ name; each animal A's auto placement made is a copy in B by the spawn sync.
-- *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
+- *The control*: run 1 without the one roll (an older build), which must show an item or animal made in one game only (or
   in both, unpaired); else the pass says only that the setting changes nothing there.
 - Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
   run).
@@ -133,7 +132,7 @@ recorded stands only, 45 fps floor, the game logs kept):
   beside its STATE's (coop_animal.c coop_an_flock_sent). A swarm's cadaver birds are its holder children, keyed by the
   relation as a Keese swarm's (coop_enemy_rel.c). Counted in "an: small": insects taken in near a Link and asks far
   from every Link; the flock's own 10 s line.
-- *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL`, on by default, =0 off): the birds and fish made one
+- *Birds and fish* (2026-11-25, built, not run): the birds and fish made one
   by one (coop_mount.c small_animals: little birds, herons, crows, gulls, hawks, pigeons, fish; not the swarms) are
   animals of the sync (KIND_SMALL): one owner and a copy, the animals' rates and budget (coop_animal.c), and, as the spawn
   sync announces them, held by the one roll (roll_kind). A bird's take-off deletes it by its flee module

@@ -584,7 +584,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
                 if (judged && n_snap_said++ < 100)
                     rt_log("coop: follow: the camera, %.0f degrees off the leader's, turned there in one step: %s (now %.1f off; this camera's mode %u, the leader's %u)",
                            took_deg, judged > 0 ? "it stays" : "it did not stay, tried again later", err, (st->flags >> FL_CAM_SHIFT) & 15, (L.flags >> FL_CAM_SHIFT) & 15);
-            } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together (TOTK_COOP_EN_TWO_FIGHT / TOTK_COOP_EN_TWO_CAMERA off?)", last.yaw_ok ? "this game" : "the leader");
+            } else if (!said_cam++) rt_log("coop: follow: %s sends no camera direction: the cameras are not kept together", last.yaw_ok ? "this game" : "the leader");
         } else {
             say(why);
             atomic_store(&following_ns, by ? now : 0);   // (standing by it takes no hit: coop_follow_shields)

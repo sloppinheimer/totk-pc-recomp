@@ -89,7 +89,7 @@ What then takes slot 0 back to this game's Link, on the game that runs the enemy
 | --- | --- | --- | --- |
 | perception emitter | the Player's, resident, PerceptionPlayer | the same, resident (non-resident only with make_puppet_pack.py --target-fix, a test, off) | never in an ordinary enemy's sight list: never noticed, never a switch candidate **read** |
 | DefaultAffiliation (GameActorInfo) | Player | none (Player only with make_puppet_pack.py --game-fields DefaultAffiliation or --target-fix, tests, off; section 8) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
-| Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c TOTK_COOP_AN_STANDIN_TERROR gives off that terror for it (off, not run) |
+| Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c coop_an_standin_terror gives off that terror for it (off, not run) |
 | life / death components | yes | left out | reads as alive to the switch's death test (section 3) **read**; its hits are taken out in the owner's game (contacts_filter), so damage reaches the real player only through the copy's own attack in that player's game **read** (R21 3b) |
 | Rider, brain, camera | yes | left out | camera-reading enemy nodes and QueryGetResidentPlayerPos use the local player **read** (R21 2b) |
 
@@ -329,7 +329,7 @@ player is near"):
 
 ## 9. The built change and its one run (2026-11-25)
 
-Built on claude/enemy-survey-ab1684 as section 5 says, TOTK_COOP_EN_TWO_FIGHT (on; =0 off): coop_enemy_copy.c "One owner,
+Built on claude/enemy-survey-ab1684 as section 5 says: coop_enemy_copy.c "One owner,
 two targets" (two_choose in an owned enemy's pre-calc, margin 4 m, 3 s; en_two_adopt_hook at main+0x1866bf4's entry,
 registered in coop_hooks.h COOP_HOOKED_EN), B.22 taking the owner's choice as the last change, and coop_enemy.c
 handover holding back a nearness offer while slot 0 names a stand-in (a blow's offer stays). Counted on the reliable
@@ -435,7 +435,7 @@ stand-in is not **seen**: the camp script has no ride.
 ## 10. The struck flinch (coverage2, 2026-11-25, built, not run)
 
 - **The reaction is the owner's own already.** A blow of the other player's on a copy goes to the owner whole
-  (`coop_enemy_hit.c` "Blows whole", TOTK_COOP_EN_BLOW), and the owner adds it to its own enemy's hit list. Its own
+  (`coop_enemy_hit.c` "Blows whole"), and the owner adds it to its own enemy's hit list. Its own
   calculator and reaction selector then take it: damage, weak point, flinch and knock-back, both attacker handles naming
   the striker's stand-in. The flinch is the game's own automatic hit reaction (work-log.md "The whole blows' flinches are
   the game's own") **read**; the Hinox play's blows were added and took their life in the owner's game **seen**. So
@@ -443,7 +443,7 @@ stand-in is not **seen**: the camp script has no ride.
 - **What was missing: the turn.** A game alone turns a struck enemy on its attacker. With one owner and two targets the
   choice went by nearness, and the adopter refused the game's own switch to the striker, so only the struck hand-over
   (an offer to the striker's game while the owner's Link is past 15 m) made it turn, by an owner change. **read**
-- **Built** (TOTK_COOP_EN_TWO_STRUCK, on): the freshest blow of either player wins the choice (two_choose), each blow
+- **Built**: the freshest blow of either player wins the choice (two_choose), each blow
   weighed once, held 3 s like any choice, then nearness again. The other player's blow is the owner's `hit_by` (set
   when its forwarded blow lands). This game's own Link's blow on an enemy run here is noted by the contact filter
   (`coop_contact.c`, the kept contacts whose attacker is this Link, one blow per attack id;
@@ -477,21 +477,21 @@ Chuchus and Octoroks, are not in that count). **read** (data), unless marked.
 No Keese placement wires the force battle, and no Keese graph has another of these nodes; flee from a player goes
 through the enemy's own receiver (QueryPerceptionIsPlayerDiscoveredBySenseType, which a sensed stand-in satisfies).
 
-- **Built** (TOTK_COOP_EN_TWO_PLAYERPOS, on): QueryGetResidentPlayerPos (main+0x2661614) is hooked. For an enemy run
+- **Built**: QueryGetResidentPlayerPos (main+0x2661614) is hooked. For an enemy run
   here whose choice (or, with none, slot 0) is another player whose stand-in is here, the node's place output is that
   stand-in's place (actor +0x2b4) and its found bool true; anything else (no enemy the sync knows, a copy, this game's
   Link chosen) runs the game's own. The query reads ResidentActorMgr's last entry through main+0x1fc9f6c and writes
   [node+0x20 & ~3] and [node+0x28] through main+0xaecd98 **read** (Ghidra). Counted on the 5 s line ("two: player
   place": asks by enemies run here, answers with the other player's), read by the session table. A hook-list change
   regenerates every function.
-- **Built** (TOTK_COOP_EN_TWO_CAMERA, on; net version 50 widened before any play of it, so no new version): each game
+- **Built**: each game
   sends its own camera as its two camera queries answer it (coop_cam_pack, coop_enemy_copy.c: the queries run on nodes
   of its own; NetState cam_pos, cam_dirz, cam_look, cam_have), and both queries (main+0x2603630, +0x260327c) are hooked:
   for an enemy run here whose choice (or slot 0) is another player whose stand-in is here, they answer with that player's
   camera when its state is under 1 s old and in this game's map, through the game's own output setters; anything else
   runs the game's own. Counted on the 5 s line ("two: camera"), read by the session table. The pick of the player is
   the one the player-place hook uses (two_node_other, the node's actor read guarded).
-- **Built** (TOTK_COOP_EN_ANY_VIEW, widened): the Octorok's spring-out also asks whether its appear place is in view
+- **Built**: the Octorok's spring-out also asks whether its appear place is in view
   (QueryUserPerceptionIsInsideSphereAnyPos, vtable main+0x38d9460, feeding its delete condition). Its execute is a jump
   to the same calc as the plain class (main+0xabf024, already hooked), its sphere centred on its Vector input **read**
   (machine code). For an enemy run here, when this game's camera says no, each other player's sent camera is asked: the

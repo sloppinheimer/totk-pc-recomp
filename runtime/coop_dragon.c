@@ -31,7 +31,7 @@
 // placed once: research enemy/gaps/R3-data), is not taken. Its free flight (mode 2) is left as for the others.
 // Left out on purpose, each counted: a dragon in mode 2 (a free flight) or with its mover off in either game; a rail
 // whose point count, closed flag, direction or flag differ from the owner's. The parts and the back items: dr_items
-// below. On by default (the lead's word, 2026-11-25: the tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
+// below. On by default (the lead's word, 2026-11-25: the tester's play judges it by its counts).
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -97,7 +97,6 @@ typedef struct {
     uint64_t seen_inc[COOP_MAX_PLAYERS + 1];            // (phase 0) the incarnation whose count it is: another in that slot starts again
 } Dr;
 static Dr dr[DR_N];
-static int dragons_on(void);
 static _Atomic uint32_t n_sent, n_taken, n_trim, n_put, n_skip_mode, n_skip_rail, n_owner, n_bad;
 
 // For the shots (coop_enemy_shot.c): which dragon a is (-1 none); whether this game runs dragon i; the game it
@@ -107,16 +106,11 @@ int coop_dragon_index(uint64_t a) {
     return -1;
 }
 int coop_dragon_runs_here(int i) { return i >= 0 && i < DR_N && (!dr[i].owner || dr[i].owner == coop_ctr_me()); }
-int coop_dragon_copy_peer(int i) { return i >= 0 && i < DR_N && dragons_on() ? atomic_load(&dr[i].follow_id) : 0; }
+int coop_dragon_copy_peer(int i) { return i >= 0 && i < DR_N ? atomic_load(&dr[i].follow_id) : 0; }
 // Whether a is one of this game's dragons (coop_enemy_copy.c support_of: what this Link stands on).
 int coop_dragon_is(uint64_t a) {
     for (int i = 0; a && i < DR_N; i++) if (dr[i].actor == a) return 1;
     return 0;
-}
-static int dragons_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_DRAGONS"); on = !(e && *e == '0'); }   // (on unless 0: the lead's word, 2026-11-25)
-    return on;
 }
 
 // This game's dragon i: found again once a second from the live enemies (coop_world.c), each checked by its
@@ -262,7 +256,7 @@ static _Atomic uint32_t peer_drop_frame;   // (the frame another game's drop was
 
 // A name that is one of the dragons' back items (the object mirror sends none: each game has its own twelve).
 int coop_dragon_bind_name(const char *nm) {
-    if (!dragons_on() || !nm || strncmp(nm, "Item_Enemy_2", 12)) return 0;
+    if (!nm || strncmp(nm, "Item_Enemy_2", 12)) return 0;
     for (int i = 0; i < DR_N; i++) if (!strcmp(nm, bind_name[i])) return 1;
     return 0;
 }
@@ -390,7 +384,6 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
 // that is.
 void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int *have_t) {
     (void)c;
-    if (!dragons_on()) return;
     uint32_t frame = coop_sess_frame_no();
     static uint32_t last_find;
     if (frame - last_find >= 60 || !last_find) {
@@ -521,7 +514,6 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
 // touched by one thread at a time (the lead's review: not at phase 0, which was not read never to overlap the actors'
 // calcs). The registers are left as they came: the update runs next.
 void coop_dragon_precalc(Cpu *c) {
-    if (!dragons_on()) return;
     uint64_t comp = c->x[0], a = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
     int i = a ? coop_dragon_index(a) : -1;
     if (i < 0 || coop_rd_ptr(en_comps(a) + DR_COMP) != comp) return;
@@ -547,7 +539,6 @@ static int body_pose_rd(uint64_t body, float p[3], float r[9]) {   // its last t
 static _Atomic uint32_t n_ride_sent, n_ride_put, n_ride_miss, n_ride_nobody;
 // This Link on a dragon's body: its ride id, and the body's place and turn. 0: not on one.
 int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
-    if (!dragons_on()) return 0;
     uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb), en_touch_body(uint64_t now);   // coop_enemy_copy.c
     uint64_t now = en_now(), a = en_touch_raw(now, NULL, NULL), b = a ? en_touch_body(now) : 0;
     int i = a && b ? coop_dragon_index(a) : -1;
@@ -562,7 +553,7 @@ int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
 // no such dragon or body here.
 int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]) {
     int i = (int)(id >> 8) - 1, k = (int)(id & 0xff);
-    if (!dragons_on() || i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !dr[i].body[k] || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
+    if (i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !dr[i].body[k] || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
     uint32_t fr = coop_sess_frame_no();
     if (dr[i].pose_frame[k] != fr) {
         int fresh = dr[i].pose_frame[k] + 1 == fr;
@@ -577,7 +568,7 @@ int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]) {
 }
 // Once a second with the records (TOTK_COOP_DEBUG=1): how often it acted (the test-run rules' rule 10).
 void coop_dragon_second(void) {
-    if (!dragons_on() || !coop_debug()) return;
+    if (!coop_debug()) return;
     uint32_t s = atomic_exchange(&n_sent, 0), tk = atomic_exchange(&n_taken, 0), tr = atomic_exchange(&n_trim, 0), pu = atomic_exchange(&n_put, 0),
              sm = atomic_exchange(&n_skip_mode, 0), sr = atomic_exchange(&n_skip_rail, 0), ow = atomic_exchange(&n_owner, 0), bad = atomic_exchange(&n_bad, 0);
     int here = 0;

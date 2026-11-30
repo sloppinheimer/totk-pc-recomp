@@ -155,7 +155,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u,\"hm\":%u",
             role(m), pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6],
             en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1, hm);
-    {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
+    {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_bits, check.py's element generators)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
         uint32_t coop_enemy_cnd_bits(uint64_t actor);   // (its Condition slots' touch bits: coop_enemy_copy.c cnd_bits; check.py's element touches)
@@ -195,6 +195,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
         int coop_enemy_mat_shown(const EnCell *m);
         int mt = coop_enemy_mat_shown(m);
+        int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]);   // (the ground's texture a Talus's model shows; since 2026-11-30)
+        float tp[3];
+        int tn[3], nt = coop_enemy_tex_shown(m, tp, tn);
+        for (int k = 0; k < nt; k++) fprintf(f, "%s[%d,%.1f]", k ? "," : ",\"tx\":[", tn[k], isfinite(tp[k]) ? tp[k] : -1.f);
+        if (nt) fputc(']', f);   // (per material: the texture's number in this game's table, -1 none, and the value the model shows)
+        int en_act_ground_read(uint64_t actor, uint32_t out[3]);   // coop_enemy_act.c
+        uint32_t gr[3];
+        if (en_act_ground_read(a, gr) && gr[2] == 0 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) fprintf(f, ",\"grs\":[%u,%u]", gr[0], gr[1]);   // (run here with a static main body, a Pebblit asleep: its controller's move state and its contact, both 0 and 1 while its sleep graph can wake it: check.py sleeps_judged)
         if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
     {   // (its material animations' ids, frames, rates (frames a second) and loop lengths (0 not known), the Mat slots'
@@ -666,7 +674,8 @@ void coop_check_hits(uint64_t dc) {
     int vlink = link_ident(v, vid, sizeof vid);
     if (!vlink && !any_ident(v, vid, sizeof vid)) return;
     for (int k = 0; k < cnt; k++) {
-        uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+        uint64_t en_contact_attacker(uint64_t entry);   // coop_enemy_hitfx.c
+        uint64_t en = base + (uint64_t)k * 0x1c0, by = en_contact_attacker(en);
         uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
         char wid[24];
         int w_body = w && any_ident(w, wid, sizeof wid);   // (a Link, or an enemy of the record: a body, not a thing)
@@ -1382,17 +1391,13 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     if (coop_census_on()) census_frame(me, lp, nl);   // (the actors made near a Link: "The census", above)
     if (coop_census_on()) players_frame(me);   // (each Link's clips and commands: "The players' census", above)
     links_line(me);   // (this Link and each stand-in, place, turn and pose: "The Link line", above)
-    int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
-    int fs = coop_enemy_flip_state();
-    char fsx[16] = "";
-    if (fs >= 0) snprintf(fsx, sizeof fsx, ",\"fo\":%d", fs);
     // (and "ps", 1 while this game's world stands by its own state: its clock and its Link both still, coop_players.c
     // coop_runs_for_ms below 0; check.py game_pauses takes its pauses from this, not from what its copies did)
     int coop_runs_for_ms(void);   // coop_players.c
-    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"ps\":%d,\"a\":[", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no(), fsx,
+    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u,\"ps\":%d,\"a\":[", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no(),
                       coop_runs_for_ms() < 0), fn = 0;
     // (the frame's extras, a list of their own, "x", beside the rows, which other readers take by position: per enemy
-    // the values its owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: coop_enemy_bb_peek, empty when none), and
+    // the values its owner states for its kind's unit (coop_enemy_bb_peek, empty when none), and
     // with TOTK_COOP_EN_TEST_POSE=1 its character controller's move state (0x80 | index, 0 unread) and velocity's y
     // (coop_enemy_act.c en_act_cct_read), so a take-over's first frames show what moves the body; and a streamed copy's
     // owner instant shown, -1 none (coop_enemy_pose.c coop_enemy_pose_shown_at); check.py bb_judged)

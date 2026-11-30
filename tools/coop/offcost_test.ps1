@@ -1,7 +1,7 @@
-# What the Sequential hook costs with its setting off (docs/coop/PLAN.md, the Chuchu section's item 8, "What the hook
+# What the Sequential hook costs (docs/coop/PLAN.md, the Chuchu section's item 8, "What the hook
 # costs"): the survey's Bokoblin west camp (tools\coop\survey_places.ps1), -Perf, the same settings, twice back to back:
 # the same tree built without the hook (build\v143-nohook, made with --runtime build\rt-nohook\runtime, whose
-# coop_hooks.h alone lacks main+0xa82ffc), then with it (build\v143), TOTK_COOP_EN_SEQ unset in both. One slot claimed
+# coop_hooks.h alone lacks main+0xa82ffc), then with it (build\v143). One slot claimed
 # for both and released after. Both run as survey.ps1's pair 2 (build\v143c and build\v143d, linked from the build
 # under test through run_pair.ps1's COOP_RUN_SRC), so build\v143 itself is never relinked.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\offcost_test.ps1 [-Keep build\offcost]

@@ -37,8 +37,7 @@
 // effect's handle at +0, the sound's at +8) when its end comes, when it is kept past PHX_HELD_MAX_NS, when its place
 // in the table is needed (a free or ended place first, then the oldest short one; a loop only when every place holds
 // a live loop), or when the enemy is no longer a copy here. Not carried: where the effect is placed after its emit (a
-// contact's point): it is made at the copy's user's own place. The keys TOTK_COOP_EN_PHYSFX_LOCAL lists (comma
-// separated) are left to each game: not told, not refused, not made from a told one. Every drop is counted in the log
+// contact's point): it is made at the copy's user's own place. Every drop is counted in the log
 // lines.
 // The chemical element's emits (main+0x18d895c) are carried from the owner but a copy's own are not refused: the
 // element reads its handle after the emit (main+0x18d8bf4, main+0x18d8c9c: an invalid one marks the try failed in
@@ -48,7 +47,6 @@
 // copies' own are counted ("chemical kept"). The wing flap's caller main+0x1c00de0 gets its handle from main+0x342228,
 // which writes the invalid form before the emit, and stores it in its record (main+0x1c00e48, main+0x1c00e78) and
 // reads nothing else [ghidra]: a refused one leaves that record an invalid handle, as an emit that found nothing does.
-// TOTK_COOP_EN_PHYSFX=0 turns it off (on by default since build/phx-b1 and build/phx-b2 judged it).
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -79,20 +77,6 @@ typedef struct { Enid id; uint32_t ev; uint8_t kind, mode, pad[2]; char key[48];
 #define PHX_HELD_MAX_NS 30000000000ull     // (a held one heard no end for this long is stopped here)
 #define PHX_LOOP_NS 2000000000ull          // (a held one still alive this long after its make is taken as a loop)
 
-static int phx_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX"); v = !(e && *e == '0'); }
-    return v;
-}
-static int phx_local(const char *key) {   // (a key each game makes for itself: TOTK_COOP_EN_PHYSFX_LOCAL)
-    static char list[256];
-    static int got;
-    if (!got) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_LOCAL"); snprintf(list, sizeof list, ",%s,", e ? e : ""); got = 1; }
-    if (list[1] == ',') return 0;
-    char k[52];
-    snprintf(k, sizeof k, ",%s,", key);
-    return strstr(list, k) != NULL;
-}
 // The callers carried, by the emit's return (x30 at its entry) and its caller's ([x29 + 8]), main+ offsets: every emit
 // of the contact sound player main+0x7cb438 (body main+0x7cb438 to main+0x7cbd9b [ghidra]: its RagdollLand, Drag and
 // Roll at main+0x7cb600, main+0x7cb91c and main+0x7cbbbc), and every one the foot component main+0x3291a0 (to
@@ -157,7 +141,7 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // none, and 18 ReinBridle, 8 SpursWeak, 7 Vo_Breath_ShortWeak while B ran it, A's copy none of them; the copies' AS ran
 // every frame near (AS_update 60 a second, ours). [inferred: the horse's triggers follow its own horse control, its
 // gear and speed, which a copy's switched-off AI does not run.] An enemy's AS triggers and footsteps pair 98 % and more
-// and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
+// and stay each game's own (above).
 #define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
 // And a Zonai construct's ScraBuild_WaitEquipment, a held effect of its equipment user ([comps+0x230]): main+0x2ff1b0
 // emits it by key while that user's thing in build waits (its +0x3ee4 0 or 8 through the by-key helper main+0x4f4e40 on
@@ -176,11 +160,6 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // build/night-moves/Lynel and Lynel_D the owner B's Roar from this helper (155141.49, 165881.47) came on neither copy,
 // the Roar its slot's trigger makes paired in both.
 #define PHX_EMIT_NODE 0x231ef30
-static int phx_ride_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
-    return v;
-}
 static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's horses and ridden mounts: phx_cache_tick)
 static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
@@ -241,7 +220,7 @@ static int phx_out_n, phx_end_n;
 static struct { Enid id; uint32_t ev; uint8_t kind, used, told; uint8_t h[8]; char key[48]; } phx_live[PHX_LIVE];   // this game's held ones (told: its make queued to the players)
 static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
-static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused, n_gone_dropped, n_gone_other, n_peer_skipped, n_miss_kept, n_miss_sent, n_miss_dropped, n_drop_alone;
+static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused, n_gone_dropped, n_gone_other, n_peer_skipped, n_miss_kept, n_miss_sent, n_miss_dropped, n_drop_alone;
 static __thread int phx_inside;
 // One chemical event (survey's build/moves-r3, Bokoblin_D): a copy's own chemical element is let make its emits (above),
 // and its owner's were carried too, so a burning copy showed Chemical_Fire twice: its owner's carried one about 20 ms
@@ -327,7 +306,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
-        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && (coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
+        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)((coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -387,11 +366,11 @@ static int put(MPhysFx *q, int *n, int cap, _Atomic uint32_t *drops, Enid id, ui
 // copies' "effects made the owner had not" (FootStep 59 against 70, 77 against 87, 46 against 52, 41 against 47)
 // [seen]. So the refusal writes both as the live handle would. Not done: the rest of that path (BushTrack, carried
 // from the owner anyway, and main+0x1c011e0's call with 2.0, not read). The component is the copy's own
-// ([comps+0x468]), in the update that called this emit on its own thread. TOTK_COOP_EN_TEST_SKIP=T: not written.
+// ([comps+0x468]), in the update that called this emit on its own thread.
 #define PHX_FOOT_LAND 0x32b448
 static _Atomic uint32_t n_foot_land;
 static void phx_foot_landed(uint64_t actor) {
-    if (actor < 0x10000 || en_test_skip('T')) return;
+    if (actor < 0x10000) return;
     uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
     float clk = 0;
     if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
@@ -401,7 +380,7 @@ static void phx_foot_landed(uint64_t actor) {
 }
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_physfx_emit(Cpu *c) {
-    if (!phx_on() || phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
+    if (phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
     uint64_t u = c->x[0];
     if (u < 0x10000 || c->x[1] < 0x10000) return 0;
     uint32_t from = main_off(c->x[30]);
@@ -422,7 +401,6 @@ int coop_physfx_emit(Cpu *c) {
     key[sizeof key - 1] = 0;
     for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     if (!key[0]) return 0;
-    if (phx_local(key)) { atomic_fetch_add_explicit(&n_local, 1, memory_order_relaxed); return 0; }   // (each game's own)
     plat_mutex_lock(&phx_lk);
     int ok = k < atomic_load_explicit(&phx_c_n, memory_order_relaxed) && (kind == 1 ? phx_c_eu[k] : phx_c_su[k]) == u;   // (still the one compared)
     Enid id = phx_c[k].id;
@@ -503,7 +481,6 @@ int coop_physfx_emit(Cpu *c) {
 // From coop_enemy_fx.c en_fx_msg: one heard, kept for phase 0. 1: it was one.
 int coop_physfx_msg(const CoopCtrMsg *msg) {
     if (msg->type != ENM_PHYSFX) return 0;
-    if (!phx_on()) return 1;   // (off here: the other game's told ones are dropped, as nothing makes them)
     const MPhysFx *m = (const MPhysFx *)msg->d;
     if (msg->len != (int)sizeof *m || !memchr(m->key, 0, sizeof m->key) || (m->kind != 1 && m->kind != 2) || (m->mode != 1 && m->mode != 2)) return 1;
     uint32_t w = atomic_load(&phx_in_w);
@@ -581,7 +558,6 @@ static void phx_handover(Cpu *c) {
 static uint32_t snd_peak, snd_wait_frames, snd_ends_waited, snd_makes_waited;   // (the send budget's numbers: en_physfx_phase0's line)
 static int snd_budget;
 void en_physfx_phase0(Cpu *c) {
-    if (!phx_on()) return;
     phx_cache_tick();
     phx_handover(c);
     static MPhysFx out[PHX_SEND_MAX];
@@ -658,8 +634,8 @@ void en_physfx_phase0(Cpu *c) {
         for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (served[id]) for (int k = 0; k < n; k++) en_send(id, ENM_PHYSFX, &out[k], (int)sizeof out[k]);
         uint32_t s = atomic_fetch_add_explicit(&n_sent, (uint32_t)n, memory_order_relaxed);
         if (s < 5 || (s & ~0x3ffu) != ((s + (uint32_t)n) & ~0x3ffu))
-            rt_log("coop: en: physfx: this game's enemies' physics and contact effects told to the other games: %u so far (dropped: %u makes, %u ends held back, %u held ones untracked; %u kept local, %u of the copies' own chemical ones kept, %u copy hands' MiasmaGround asks refused)",
-                   s + (uint32_t)n, atomic_load(&n_drop_out), atomic_load(&n_drop_end), atomic_load(&n_untracked), atomic_load(&n_local), atomic_load(&n_chem_kept), atomic_load(&n_hand_asked));
+            rt_log("coop: en: physfx: this game's enemies' physics and contact effects told to the other games: %u so far (dropped: %u makes, %u ends held back, %u held ones untracked; %u of the copies' own chemical ones kept, %u copy hands' MiasmaGround asks refused)",
+                   s + (uint32_t)n, atomic_load(&n_drop_out), atomic_load(&n_drop_end), atomic_load(&n_untracked), atomic_load(&n_chem_kept), atomic_load(&n_hand_asked));
     }
 told:;
     {   // (the send budget's numbers, a line every 10 s while any changed: the most told in a frame, the frames that left
@@ -737,7 +713,6 @@ told:;
             }
             continue;
         }
-        if (phx_local(m.key)) { atomic_fetch_add_explicit(&n_local, 1, memory_order_relaxed); continue; }   // (the copy makes its own)
         if (m.pad[0] & PHX_F_CHEM) {   // (a chemical one: made only if the copy's own element makes none, "One chemical event")
             if (chem_own_take(m.id, m.kind, m.key, now - PHX_CHEM_PAIR_NS)) { atomic_fetch_add_explicit(&n_chem_paired, 1, memory_order_relaxed); continue; }
             int q = 0;
