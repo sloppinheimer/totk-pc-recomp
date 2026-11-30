@@ -237,6 +237,7 @@ typedef struct {
     uint32_t end_hold;                // (a copy freed at its owner's DEATH_END, its death here under way) the frame until which it stays a copy of no entry, as last shown (coop_enemy_hit.c, "A copy ends as its owner did"); 0 none
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
     _Atomic uint8_t ai_vis_app;       // (copy) its owner's request (as ai_vis) last applied to its drawn bit here, 0 none; cleared when its own AI's node runs
+    uint8_t ai_bit;                   // (copy) its drawn bit is clear by its AI's hide: cleared here by its owner's request, or by this game's own AI before it was given away
     _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
     uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
     uint8_t show_shark, shark_app, seen_sent, seen_or;
@@ -249,7 +250,8 @@ typedef struct {
     uint8_t slow_role;                 // 1 + (owner) the role the slow fields above were last used in: reset at a change of role
     uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
-    uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
+    uint8_t show_gauge, gauge_set, gauge_seed;   // (copy) its owner's battle-info word's bit 0; set here; its bit as this game's own AI left it is to be taken over (coop_enemy_copy.c "A hidden life gauge")
+    uint8_t show_bur, bur_set, bur_seed; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; 1: this game's own AI ran it until now, what it left off is to be put back; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many

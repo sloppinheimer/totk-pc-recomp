@@ -1146,6 +1146,15 @@ some; setter main+0xbb0dd0), the request byte +0x9d ("depth and shadow only", a 
 setter main+0x1b87b74), the model enabled +0x9c (0x100000), +0x9e (0x10000). **read** (research enemy/gaps/R7, R7b,
 R19). The ice look is not an animation.
 
+The actor's own word +0x444 decides whether the model is drawn at all: main+0x6562d4 applies the model controller, submits
+the model and updates the equipment user only when its bits 16 to 24 are all set and 12 to 15 clear, and some forty
+functions ask the same. Among them: 16 the Mucktorok shark's, 19 the hidden mask's result, 23 the AI's: OneShotModelSetVisible
+(main+0x2545e18) and ExecuteModelSetVisible (main+0x237da30) set or clear it, and nothing else. So bit 23 takes body and
+shadow, +0x9d the body alone. Its other writers are three special AI nodes, the shark's module (main+0x21f8200), a callback
+(main+0x1b82f28) and the setters' fallback for an actor with no model controller (main+0x253341c, 0xbb0bec, 0x1cf5848); the
+LOD manager is not one. **read** (the lifted code, 2026-11-29; corrects R62's "14 functions"). **Measured**: on copies it
+stayed cleared, 168 samples, up to 34 s on end (build/survey-bur1).
+
 ### 12.2 The attention sender (prompts)
 
 [comps+0x130] keeps per client type a "not offered for reason" mask at +0x24 + type (types up to 0x3f; +0x24..0x64).
@@ -1164,7 +1173,11 @@ not run offered a Sneakstrike while in battle.
 non-thinking one 0 or 0x200. The component puts its own value back every frame, so a written word does not hold; with
 the brain verb asked the game's way, the game's own procedures work it out. The battle manager's list
 ([*main+0x395e090]+0x4548) links a component at an offset of its own. **measured** 2026-11-16/17 (research
-enemy/gaps/R15; was: spec B.20, B.21). What draws the marks, the gauge and the name: **open**.
+enemy/gaps/R15; was: spec B.20, B.21). What draws the marks and the name: **open**. The gauge: bit 0 of +0x40 set keeps it off. ExecuteLifeSetPreventGaugeRequest
+sets it at its Enter and each Update (main+0x235835c, 0x23583ac) and clears it at its Leave (main+0x2358420), and the
+prepare-appearance module does with IsLifeGageOff; the component's update main+0x4f8328 makes flag 0x4000 of +0x38 of it,
+and the refresh main+0x1b28bf0 gives that flag to the gauge's listener (main+0x4f9404). A written bit holds: the component
+does not touch it. **read**. **Measured** 2026-11-29: a buried pop-up 0x1081 and 0x4000, its copy 0x1080 and 0.
 
 ### 12.4 Effects and sounds by key
 
@@ -1225,6 +1238,24 @@ enter and leave (research enemy/gaps/R9).
   (main+0x2b04114) keeps the hash and sets the slot to -1. **read** (research enemy/gaps/G3)
 - Scale of placed enemies with a BSA: 8,511. At most 15 within 50 m and 51 within 200 m on the surface; one cluster of
   61 in the depths; 44 in the castle. **read** (research enemy/gaps/R3)
+
+- Enemies that hide or go by the clock: GameActorInfo's DeleteTimes and InvalidTimes are bit masks of the day: 0 4:00 to
+  5:00, 1 to 7:00, 2 to 10:00, 3 to 13:00, 4 to 17:00, 5 to 19:00, 6 to 21:00, 7 to midnight, 8 midnight to 4:00; with bit
+  9 each period set runs five minutes over (main+0x53cad0 for Delete, main+0x552d50 for Invalid). QueryIsLifeValid (calc
+  main+0x2681c84) answers no in a Delete or Invalid time. The only Enemy rows with DeleteTimes are the Stal
+  that rise at night (3198), Enemy_Lizalfos_Fire_GerudoCanyon_PopUp (963: not valid 19:00 to 7:05) and
+  Enemy_Lizalfos_Ice_GerudoCanyon_Popup (572: not valid 7:00 to 19:05); the plain Keese have InvalidTimes 63. The pop-ups'
+  brain (Lizalfos_GerudpCanyonPopUp.brain.root) asks it in every idle verb: not valid, a placed one goes to verb 40
+  (Hiding, action Hide: drawn bit off, no Tgt sensor, perception off, gauge off) and stays there till it is valid again,
+  whoever stands on it; only a hit makes it play its reaction. Its Nest agrees (GerudoCanyon_Ice: TimeDivisionVisitNest
+  Morning_A to Night_A, tested at main+0x1bc2a8c). In a time that is valid it is an ordinary Lizalfos. Its Hide ends at once
+  and is started again every frame (its AI's "drawn" and "hidden" both asked each frame), so a sample taken inside the AI's
+  turn now and then reads it shown. **read** (RomFS, Ghidra, 2026-11-29). **Measured**: in all six records of the place
+  that have the clock (7.4 to 18.7 h) the Ice ones were hidden but for blows, take-overs and a test's forced moves, and
+  the Fire ones out. No record is of a night.
+- Of all enemy graphs, the Tgt sensor is removed and added by Lizalfos.action.appear and the two pop-ups' Hide and
+  Disappear only; OneShotPerceptionSetEnableOrDisable is in the pop-ups', the Lizalfos' sleep, the Stal roots, Ganondorf's
+  steps, the Keese swarm's and the event graphs (R76's "in none" is wrong). **read** (all packs, 2026-11-29)
 
 ### 13.2 The level sensor: the name at a placement
 
