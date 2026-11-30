@@ -616,6 +616,7 @@ void ent_creates(Cpu *c);
 void ent_status_line(void);
 
 static void ent_reader_open(void);
+void coop_lightroot_phase0(Cpu *c);   // coop_lightroot.c
 void coop_ent_phase0(Cpu *c) {
     ent_reader_open();
     coop_lock_wait(&ent_lock);
@@ -645,6 +646,7 @@ void coop_ent_phase0(Cpu *c) {
     publish(c);                                           // 10
     ent_status_line();
     plat_mutex_unlock(&ent_lock);
+    coop_lightroot_phase0(c);
 }
 void coop_ent_drive(Cpu *c) {
     if (ent_loading() || ent_paused()) return;

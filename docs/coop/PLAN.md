@@ -251,6 +251,14 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | F6 | Tarrey Town, the pouch menu, a build part's glue as it is fused | All read (facts/player.md 9, entity-sync.md "Every fuse"). Pouch: the material dies with kind 12, told as nothing, and its name goes a second later: right. Tarrey Town: the shop makes the two as world objects from the pouch, so each is the one player's made object, seen by the other once held: nothing doubled. Glue: cut by no step of the Fuse that was read; nothing of ours waits for it. Missing: the call that cuts it | read |
 | F7 | Zonai devices (and what is built of them) that stood in a world before the players met were in that player's game alone | One set now, nothing deleted: the second game's same things become the first's entities, its others are told, and what cannot be told apart stays until it is taken in hand (coop_ent_saved.c, entity-sync.md). Left: one not loaded at that time; one moved while its old copy was in the other player's save is there twice | written |
 
+### Shrines and lightroots (coop_lightroot.c)
+
+| # | What a player notices | What is known | State |
+|---|---|---|---|
+| S1 | A lightroot one player lights with the other at it is lit for both | Each game's own event is asked; nothing is sent of the save (puzzles-and-shrines.md "Shrines and lightroots, two players"). Compiled, not run: gamedata_test.ps1 | written |
+| S2 | A shrine with both players in it: each presses their own altar, one blessing each | Read: nothing to build, nothing is written for the other | read |
+| S3 | A Korok one player finds still reaches a player far off, and who joins | coop_korok.c, against "Only if there" | open |
+
 ### Enemies (coop_enemy*.c)
 
 | # | What a player sees | What is known | State |

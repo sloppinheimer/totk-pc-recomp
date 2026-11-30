@@ -1,0 +1,10 @@
+# For tools\coop\gamedata_test.ps1: the first save, then A pressed at the lightroot in front of this Link, from 30 s on.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@30000 A 150
+@31500 A 150
+@33000 A 150
+@34500 A 150
+@36000 A 150

@@ -673,3 +673,37 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Not done:**
   - Plates: a stand-in's weight is not read, so it is on the tester's play list.
   - Ball switches: the shrine-ball run was held, so they are left to the mirror.
+
+## Shrines and lightroots, two players (2026-11-30, "Only if there")
+
+Read from the game's data (Set_DungeonClear_Base, DungeonGoalTerminal, DmF_SY_SmallDungeonGoal, MinusFieldCheckPoint,
+DmF_SY_CheckPoint) and from 1.4.3's code; not run. No game data is sent between the games for either.
+
+- **A shrine: each player finishes it themselves, at their own altar; nothing is written for the other.**
+  - The altar's press, its event and what the event does are that game's alone: it asks that save whether the shrine is clear
+    (EventQueryIsClearDungeon: a clear one gives no second blessing), gives the seal, writes EventTriggerSetDungeonClear and
+    takes that Link out (EventReserveBancChangeExitSmallDungeon). So one blessing each, also both at once, also one who had it.
+  - The other game's shrine is its own map: nothing in it ends or unloads when the first player is taken out. The altar is
+    gated by its own press alone.
+  - The way to it is each game's own doors, opened by that game's own puzzle (what the syncs above carry). A door one game has
+    open and the other shut is a puzzle gap, not the altar's. What the first player held or stood on is gone when they leave
+    [inferred].
+  - A player who comes out without pressing theirs has not cleared it, by the rule.
+- **Story:** the altar's event has steps for the four shrines of the Great Sky Island (Dungeon060 to 063) and the last of all;
+  each asks its own save. A player inside is there by their own game, so none is pushed by the other's press.
+- **A lightroot: both at it get it, by each game's own event** (`coop_lightroot.c`).
+  - Until a game's own root is pressed it is dark there: its light, the map's mask and its travel point come from that save's
+    ArrivalPointState. So of two at one root the second saw it dark while the first saw it lit.
+  - The first player's press is told (its placement hash). In a game whose Link is within 30 m of that root (the light's own
+    radius in its file), in the same map, with the presser there too by that game's own view, the root is given the message a
+    press gives it (main+0x1b28234, the AttentionSender's receive); its brain and DmF_SY_CheckPoint do the rest: that player's
+    Link is put at the root, as for a press, and gets the map, the light and the travel point. One lit there already gets
+    nothing.
+  - Farther off, joining, coming back or loading: nothing. Coming nearer, that player sees a dark root and lights their own.
+  - The event's reward for every root lit, and its first-time words, ask that save.
+- **What can fail:** the handler is the AttentionSender's own message receive (its class's virtual +0x90) and the brain's question
+  reads what it writes: read, not seen. Whether a held event waits for a Link in the air or in a fight is the game's, not read.
+- **Koroks** have their own path (`coop_korok.c`), which still reaches everyone and who joins: not changed here.
+- **The check:** `tools/coop/gamedata_test.ps1` (its four questions are at its head) and `gamedata_check.py` (both games' whole
+  game data before and after). The shrine is for the eye: two players in one shrine, P1 at the altar first; P2, still inside,
+  sees P1 go, presses their own altar, gets one blessing, comes out; both maps show it cleared.

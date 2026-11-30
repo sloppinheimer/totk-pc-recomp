@@ -1,6 +1,7 @@
 // Co-op: the game data two players share. The story and the quests are each player's own (the tester, 2026-11-25): their
 // saves' flags, numbers and states are not shared. What is shared here is a boss fight's phase flags, below ("One fight, not
-// one story"); a found Korok has a path of its own (coop_korok.c). A shrine's Light of Blessing is got by each player alone.
+// one story"); a found Korok has a path of its own (coop_korok.c). A shrine's
+// Light of Blessing is got by each player at their own altar, a lightroot by each player's own event (coop_lightroot.c).
 //
 // Addresses (1.4.3 main; how each was found: docs/coop/facts/engine.md, section 10, and the hand-over note):
 //   main+0xa72b00  GameDataMgr::calc (x0 = the manager): 1.2.1 main+0xee9704, the same code (the same offsets 0xd0c,
@@ -20,13 +21,17 @@
 // word (bits 0..19 the slots claimed, 20..27 a commit counter, 28..31 a generation; calc clears the count and steps
 // the generation when it has written the queue). Per type:
 //   Bool    entries 0x18 bytes, the value the byte at +0x16;      queue 8 bytes {u8 value, u32 hash at +4}
+//   Int, Float entries 0x28 bytes, Enum 0x38, the value the u32 at +0x1c. Bool64bitKey: +0xc58 u32 count, +0xc60 entries of
+//   0x10 bytes {u64 key, u32 reset type, u8 value at +0xc}
 // The hash in a queue entry and in the map is the name's MurmurHash3. (The other types' entries and the sharing of a
 // whole save, out of the tree since 2026-11-30, are in this file's history.)
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "host.h"
@@ -34,7 +39,7 @@
 #include "platform/platform.h"
 
 // ---- the manager's per-type blocks
-enum { VT_BOOL = 0 };
+enum { VT_BOOL = 0, VT_INT = 2, VT_FLOAT = 4, VT_ENUM = 6 };
 #define TB(t) ((uint32_t)(t) * 0x60u)
 #define F_COUNT 0x10
 #define F_ENT 0x18
@@ -45,6 +50,11 @@ enum { VT_BOOL = 0 };
 #define F_QWORD 0x40
 #define B_STRIDE 0x18
 #define B_VALUE 0x16
+#define N_VALUE 0x1c          // Int, Float, Enum: the value
+#define K_COUNT 0xc58
+#define K_ENTRIES 0xc60
+#define K_STRIDE 0x10
+#define K_VALUE 0xc
 
 // ---- guest memory (guest addresses are host addresses; the game's own fields, valid while the manager lives)
 static inline uint8_t g8(uint64_t a) { return *(volatile uint8_t *)(uintptr_t)a; }
@@ -224,7 +234,9 @@ static void boss_send(uint64_t now) {   // each flag sent three times, at once, 
     plat_mutex_unlock(&boss_lock);
     if (p.n) coop_net_hit_send(&p, (int)offsetof(BossPacket, hash) + p.n * 4), atomic_fetch_add(&n_boss_sent, p.n);
 }
-int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c's packet loop: 1 when it was a boss packet
+int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c's packet loop: 1 when it was a boss packet, or a lightroot's
+    int coop_lightroot_take(const void *data, int n, int from);   // coop_lightroot.c
+    if (coop_lightroot_take(data, n, from)) return 1;
     const BossPacket *p = data;
     if (n < (int)offsetof(BossPacket, hash) || p->kind != BOSS_KIND) return 0;
     if (p->n > 8 || n != (int)offsetof(BossPacket, hash) + p->n * 4 || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
@@ -242,9 +254,49 @@ int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c'
     plat_mutex_unlock(&boss_lock);
     return 1;
 }
+// Test (TOTK_COOP_TEST_GAMEDATA=1; tools/coop/gamedata_check.py): every bool, number, state and flag key of this game's data,
+// written to logs/gamedata-first.bin 20 s after its Link is there and to logs/gamedata-last.bin every 20 s after: records of
+// {u32 type, u32 value, u64 the name's hash or the key}. Read only.
+static void dump_test(uint64_t gmd, uint64_t me, uint64_t now) {
+    static int on = -1, wrote;
+    static uint64_t since, next;
+    if (on < 0) on = cfg_get("TOTK_COOP_TEST_GAMEDATA") != NULL;
+    if (!on || !gmd) return;
+    if (!me) since = 0;
+    else if (!since) since = now, next = now + 20000000000ull;
+    if (!since || now < next) return;
+    next = now + 20000000000ull;
+    FILE *f = fopen(wrote ? "logs/gamedata-last.bin" : "logs/gamedata-first.bin", "wb");
+    if (!f) return;
+    wrote = 1;
+    static const struct { int vt; uint32_t stride; } T[4] = {{VT_BOOL, B_STRIDE}, {VT_INT, 0x28}, {VT_FLOAT, 0x28}, {VT_ENUM, 0x38}};
+    struct { uint32_t type, value; uint64_t id; } r;
+    uint32_t n = 0;
+    for (int k = 0; k < 4; k++) {
+        uint64_t b = gmd + TB(T[k].vt), map = g64(b + F_MAP), ents = g64(b + F_ENT);
+        uint32_t size = g32(b + F_MSIZE), count = g32(b + F_COUNT);
+        for (uint32_t i = 0; map && ents && i < size; i++) {
+            uint32_t h = g32(map + (uint64_t)i * 8), idx = g32(map + (uint64_t)i * 8 + 4);
+            if (!h || idx >= count) continue;
+            uint64_t e = ents + (uint64_t)idx * T[k].stride;
+            r.type = (uint32_t)T[k].vt, r.id = h, r.value = T[k].vt == VT_BOOL ? g8(e + B_VALUE) : g32(e + N_VALUE);
+            n += (uint32_t)fwrite(&r, sizeof r, 1, f);
+        }
+    }
+    uint64_t keys = g64(gmd + K_ENTRIES);
+    for (uint32_t i = 0, kn = g32(gmd + K_COUNT); keys && i < kn; i++) {
+        uint64_t e = keys + (uint64_t)i * K_STRIDE;
+        r.type = 0x20, r.id = g64(e), r.value = g8(e + K_VALUE);
+        n += (uint32_t)fwrite(&r, sizeof r, 1, f);
+    }
+    fclose(f);
+    rt_log("coop: gamedata: test: %u entries written at %.1f s", n, (double)(now - since) / 1e9);
+}
+
 // GameDataMgr::calc's entry (coop_spawn.c coop_hook), its thread; x0 = the manager; me: this game's Link (0 outside the world).
 void coop_gamedata_calc(uint64_t gmd, uint64_t me) {
     uint64_t now = plat_now_ns();
+    dump_test(gmd, me, now);
     if (!gmd || !me) return;
     {   // (the pending requests of this game)
         uint64_t b = gmd + TB(VT_BOOL);

@@ -72,7 +72,9 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   games.
 - **Korok puzzles.** A Korok one player finds is found in the other game too, and both players get its seed; a Korok
   balloon popped in one game pops in the other.
-- **Shrines.** A player inside a shrine is hidden in the other game until they come out.
+- **Shrines.** A player inside a shrine is hidden in the other game until they come out. With both inside, each presses their
+  own altar and gets their own blessing.
+- **Lightroots.** Lit by one player, it is lit for the other too when both stand at it (30 m). Farther off, each lights their own.
 
 Not yet: menus for remote players. The others' arrows get their trails in flight (built, not yet seen in play). Map chests stay each player's own. A chest an
 enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
