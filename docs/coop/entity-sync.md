@@ -397,22 +397,17 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | What the stand-in's fused material gives off (a ruby's heat) | not held back: it can light this world's things as any flame of this world | read |
 | Saved and reloaded, a travel | the game's own: the pouch has the material's name; the stand-in's comes with the gear | read |
 | A player joining late | the gear and its materials go in the states; a placed source by the gone log | read |
-| Two players fuse or take one source in the same moment | **both keep one**, counted ("so both have one"): below | read |
+| Two players fuse or take one source in the same moment | **both keep one**, by the user's decision (2026-11-29): below | read |
 
-### To decide (not built)
+### Decided: both at once
 
-**Both at once.** Today both players keep one when they take or fuse the same thing within the time a message needs (under
-a tenth of a second on a good link). Nothing is lost or half fused; it is logged.
+**Decided by the user on 2026-11-29: both keep one, left as it is.** Two players who take or fuse the same thing within the
+time a message needs (under a tenth of a second on a good link) each keep one. Nothing is lost or half fused; it is logged.
 
-To settle it the owner's word would have to take the material back off the other player's weapon. The game has a detach
-(main+0x1b23a78, which its node OneShotAttachmentRequestDetach calls in state 4): it frees the material at once. What it
-does to the pouch could not be read to the end: the equipment user's handlers that clear a material's name in the pouch
-(main+0x1b7057c, main+0x1b715a0) are the item's own breaking and the bow's, and neither is shown to be reached from a
-detach. If the name stays in the pouch, the weapon would be made fused again at its next equip, and the item would be two
-after all; if the wrong entry is cleared, a player loses a fusion. So it is not built.
-
-What it would take: one test in the game of that call on a weapon's material, then a look at the pouch and at a save made
-after it. Recommended: leave it as it is; a doubled stone once in a long while costs less than a lost fusion.
+Why not settled by the owner's word: the material would have to come back off the other player's weapon. The game has a
+detach (main+0x1b23a78, in state 4), but what it does to the pouch could not be read to the end (the handlers that clear a
+material's name, main+0x1b7057c and main+0x1b715a0, are the item's own breaking and the bow's). A name left in the pouch
+would fuse the weapon again at its next equip; a wrong entry cleared loses a player's fusion.
 
 ## A felled tree and a copy's blow on the world
 
