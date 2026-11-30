@@ -184,7 +184,7 @@ Counted in the "coop: sage:" line every 10 s:
   manager lives through its first calcs at all. No line of it ever ran with a copy there.
 - **The run's question:** "with P1's Sage out, is it in P2's window, beside P1's stand-in, with no A prompt on it, for 5
   minutes without a crash?" TOTK_COOP_TEST_SAGE makes the vow but no avatar (below), so it needs a Sage summoned by hand from
-  the pouch. `python tools/coop/sage_check.py A B` judges the record; "coop: sage:" every 10 s has the counts.
+  the pouch: `tools/coop/sage_test.ps1` starts the pair, says the step, keeps the record and judges it (`sage_check.py`); "coop: sage:" every 10 s has the counts.
 
 **After the review of 136381b93** (the lead, 2026-11-25):
 - **Each state on its own latest-only slot.** Each Sage's state goes as its own latest-only message, and its first 8
