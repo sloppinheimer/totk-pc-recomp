@@ -317,6 +317,7 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
         if (mr[k].green) e->flags |= ENT_GREEN;
         if (mr[k].mir_id && !e->mir_id) e->mir_owner = mr[k].mir_owner, e->mir_id = mr[k].mir_id;
         e->mir_known = 1, e->named = 1, e->stated_ms = now;
+        if (mr[k].life == LIFE_LIVE && e->life != LIFE_LIVE && now < e->fused_until) { mem[n++] = e; continue; }   // (this Link fused its copy: REQ_FUSED)
         if (mr[k].life == LIFE_LIVE && e->life != LIFE_LIVE) e->life = LIFE_LIVE, e->death_due = 0, e->death_ms = 0;   // (claimed again, or made again there)
         if (mr[k].life != LIFE_LIVE && e->life == LIFE_LIVE) {
             e->life = mr[k].life, e->death_kind = mr[k].death_kind, e->dead_ms = now, e->death_due = e->actor != 0;
@@ -526,6 +527,36 @@ void own_req(Ent *e, uint8_t kind, uint32_t value) {
     a->used = 1, a->id = req_next++, a->e = e->id, a->kind = kind, a->value = value, a->opened = ent_ms(), a->sent = 0;
     if (!req_next) req_next = 1;
 }
+// REQ_FUSED (coop_players.c "A fused object"): another player's Link has fused its copy of an entity this game owns. It is
+// its attachment now, so it goes here: stated dead by a plain delete, its actor deleted, whatever it was glued to left to
+// the island rules (its edges go with it, and the rest is stated again). Refused when this game's Link has fused its own
+// meanwhile (both keep one). A delete the game refuses (a lock held) is asked again for 5 s.
+static struct { uint64_t actor; uint32_t gen; int64_t ms; } fused_del[8];
+static int own_fused_away(Cpu *c, Ent *e) {
+    int coop_fuse_mine(uint64_t actor);   // coop_players.c
+    char b[24];
+    if (e->life != LIFE_LIVE) return 1;
+    if (e->actor && coop_fuse_mine(e->actor)) {
+        rt_log("coop: ent: %lld %s (%s): fused by another player as by this Link: mine is kept, so both have one", (long long)ent_ms(), ent_eid_str(e->id, b), e->name);
+        return 0;
+    }
+    rt_log("coop: ent: %lld %s (%s) is fused to another player's gear: deleted here", (long long)ent_ms(), ent_eid_str(e->id, b), e->name);
+    uint64_t actor = e->actor;
+    uint32_t gen = e->gen;
+    e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = ent_ms();
+    own_owe_ent(e, -1);
+    ent_mark_due(e);
+    ent_unbind(e);
+    if (actor && ctn_alive_as(actor, gen) && !ctn_part_delete(c, actor))
+        for (int i = 0; i < 8; i++) if (!fused_del[i].actor) { fused_del[i].actor = actor, fused_del[i].gen = gen, fused_del[i].ms = ent_ms(); break; }
+    return 1;
+}
+void own_fused_tick(Cpu *c) {   // (phase 0, ent_ring_events)
+    for (int i = 0; i < 8; i++) {
+        if (!fused_del[i].actor) continue;
+        if (!ctn_alive_as(fused_del[i].actor, fused_del[i].gen) || ent_ms() - fused_del[i].ms > 5000 || ctn_part_delete(c, fused_del[i].actor)) fused_del[i].actor = 0;
+    }
+}
 static void req_in(Cpu *c, const CoopCtrMsg *m) {
     ReqMsg q;
     if (m->len < (int)sizeof q) return;
@@ -534,7 +565,9 @@ static void req_in(Cpu *c, const CoopCtrMsg *m) {
     if (a) { ans_send(a); return; }
     Ent *e = ent_by_id(q.e);
     a = ans_new(m->from, q.id, ANS_REQ), a->type = ENT_REQ_ANS, a->reason = REQ_REFUSED;
-    if (e && e->owner == coop_ctr_me() && e->actor) {
+    if (q.kind == REQ_FUSED) {   // (done also for one that is dead here: a REQ that comes late or again)
+        if (e && e->owner == coop_ctr_me() && own_fused_away(c, e)) a->reason = REQ_DONE;
+    } else if (e && e->owner == coop_ctr_me() && e->actor) {
         extern uint64_t ctn_payer_hint;   // (the asker pays for what it switches on)
         ctn_payer_hint = m->from;
         if (q.kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)q.value);
@@ -547,7 +580,22 @@ static void req_ans_in(const CoopCtrMsg *m) {
     ReqAns r;
     if (m->len < (int)sizeof r) return;
     memcpy(&r, m->d, sizeof r);
-    for (int i = 0; i < ASK_N; i++) if (asks[i].used && asks[i].id == r.id) asks[i].used = 0;
+    for (int i = 0; i < ASK_N; i++) {
+        if (!asks[i].used || asks[i].id != r.id) continue;
+        // (a FUSED refused by a game that does not own it any more goes to its owner of now, under a new number: a refused
+        // one is remembered by its number there)
+        Ent *e = ent_by_id(asks[i].e);
+        if (asks[i].kind == REQ_FUSED && r.ans == REQ_REFUSED && e && e->owner != m->from && e->owner && ent_ms() - asks[i].opened < 8000) {
+            asks[i].id = req_next++;
+            if (!req_next) req_next = 1;
+            continue;
+        }
+        if (asks[i].kind == REQ_FUSED && r.ans == REQ_REFUSED) {
+            static int said;
+            if (said++ < 20) rt_log("coop: ent: a fused copy's owner keeps its own: both have one");
+        }
+        asks[i].used = 0;
+    }
 }
 
 // ---- DEATH, NEED, INDEX_END, OFFER_ALL ----------------------------------------------------------------------------------------------
@@ -847,6 +895,26 @@ void own_timers(Cpu *c) {
         Ask *a = &asks[i];
         if (!a->used) continue;
         Ent *e = ent_by_id(a->e);
+        if (a->kind == REQ_FUSED) {   // (its copy is the attachment: the row has no actor here)
+            if (!e) { a->used = 0; continue; }
+            if (e->owner == me) {   // (claimed, or handed over meanwhile: stated as gone by this game)
+                e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = now;
+                own_owe_ent(e, -1), ent_mark_due(e);
+                a->used = 0;
+                continue;
+            }
+            if (now - a->opened > 1000 && (ent_peer_loading(e->owner) || ent_peer_paused(e->owner) || !ent_peer_here(e->owner))) {
+                Ent *one[1] = {e};
+                own_claim(one, 1, "this Link fused it, and its owner is paused, loading or gone");
+                continue;
+            }
+            if (now - a->opened > 10000) { a->used = 0; continue; }
+            if (now - a->sent > 500) {
+                ReqMsg q = {a->id, a->e, a->kind, a->value};
+                own_send_to(e->owner, ENT_REQ, COOP_CTR_RELIABLE, &q, sizeof q), a->sent = now;
+            }
+            continue;
+        }
         if (!e || !e->actor) { a->used = 0; continue; }
         if (e->owner == me) { if (a->kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)a->value); else ctn_event_put(e->actor, e->gen, (uint8_t)a->value); a->used = 0; continue; }
         Stated *st = e->st >= 0 ? &stated[e->st] : NULL;

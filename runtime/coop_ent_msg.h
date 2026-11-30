@@ -13,7 +13,7 @@ enum {
 enum { POSE_OFFER = 1, POSE_VEL = 2 };   // VEL: `v` was read from the root's body
 enum { REF_NOT_OWNER = 1, REF_STALE, REF_HELD, REF_RIDDEN };
 enum { NAK_NOT_OWNER = 1, NAK_GONE, NAK_FULL, NAK_NOT_HERE, NAK_POSE };
-enum { REQ_TOGGLE = 1, REQ_EVENT };
+enum { REQ_TOGGLE = 1, REQ_EVENT, REQ_FUSED };   // FUSED: the asker's Link has fused its copy of it (net version 56)
 enum { REQ_DONE = 1, REQ_REFUSED };
 
 #pragma pack(push, 4)

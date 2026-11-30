@@ -535,10 +535,22 @@ void ent_ring_events(Cpu *c) {
         own_owe_ent(e, -1);
         ent_mark_due(e);
     }
-    // An entity of this game's that this Link has fused (coop_players.c "A fused object"): its actor is the attachment of
-    // this Link's weapon or shield now, not a thing in the world. Stated as gone by a plain delete, and let go of without
-    // one here. Kept, the other games went on showing it, at the weapon's place. One another game owns is not taken from
-    // it here (its owner is not told: docs/coop/entity-sync.md "A fused world object"), only no longer driven (publish).
+    // An entity that this Link has fused (coop_players.c "A fused object"): its actor is the attachment of this Link's weapon
+    // or shield now, not a thing in the world. One of this game's is stated as gone by a plain delete, and let go of without
+    // one here. Kept, the other games went on showing it, at the weapon's place. One another game owns: that game is asked
+    // (REQ_FUSED) to let its own go; here it is let go of at once, and for 12 s no statement of its owner brings a copy of
+    // it back (stmt_apply), after which an owner that never answered is followed again.
+    void own_fused_tick(Cpu *c);   // coop_ent_own.c
+    own_fused_tick(c);
+    for (int i = 0; i < ENT_N; i++) {
+        Ent *e = &ents[i];
+        if (!e->used || !e->owner || e->owner == me || !e->actor || e->life != LIFE_LIVE || !coop_fuse_mine(e->actor)) continue;
+        rt_log("coop: ent: %lld %s (%s), another game's, is fused to this Link's gear: its owner is asked to let its own go", (long long)now, ent_eid_str(e->id, b), e->name);
+        e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = now, e->fused_until = now + 12000;
+        own_req(e, REQ_FUSED, 0);
+        ent_unbind(e);
+        ent_mark_due(e);
+    }
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !coop_fuse_mine(e->actor)) continue;
