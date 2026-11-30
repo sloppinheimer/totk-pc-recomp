@@ -37,7 +37,23 @@ static float dist3(const float a[3], const float b[3]) {
 // Without it an animal made at a freed animal's address, of its name and before keyed_prune's next second, took that
 // one's key and was never sent: in the records of 2026-11-26 and build/pose1130, 48 of 712 animals with a key had one
 // first given 106 m to 5.6 km away, 46 of them at the very address that one's actor had.
-static struct { _Atomic uint64_t actor; _Atomic uint32_t key; uint32_t nh; _Atomic uint32_t id; } keyed[KEYED_N];
+// Threads: coop_spawn_key_child runs in coop_enemy_phase0, the rest in coop_tick. An entry of keyed, spawned_mine and
+// made_held is taken by its used going 0 to 1 (entry_take), filled, then published by its actor (spawned_mine: its key),
+// and let go of by the one whose exchange clears that: two threads never fill one entry, and neither clears what the
+// other has put there since it looked.
+static struct { _Atomic uint64_t actor; _Atomic uint32_t key; uint32_t nh; _Atomic uint32_t id, used; } keyed[KEYED_N];
+static int entry_take(_Atomic uint32_t *used) {
+    uint32_t z = 0;
+    return !atomic_load_explicit(used, memory_order_relaxed) && atomic_compare_exchange_strong(used, &z, 1u);
+}
+static int entry_drop(_Atomic uint64_t *actor, _Atomic uint32_t *used, uint64_t a) {   // (1: it was a's and is free now)
+    if (!a || atomic_load(actor) != a || !atomic_compare_exchange_strong(actor, &a, 0ull)) return 0;
+    atomic_store(used, 0u);
+    return 1;
+}
+static void keyed_drop(uint64_t a) {
+    for (int i = 0; i < KEYED_N; i++) entry_drop(&keyed[i].actor, &keyed[i].used, a);
+}
 static uint32_t actor_id(uint64_t a) {   // (0: not known: it did not read, or the constructor's -1)
     uint32_t id = 0;
     return a && coop_rd(a + 0x10, &id, 4) && id != ~0u ? id : 0;
@@ -124,16 +140,22 @@ static void arm_held_tick(uint64_t now) {
 }
 static void keyed_set(uint64_t a, uint32_t key) {
     arm_held_release(key);
+    if (!a) return;
     int f = -1;
-    for (int i = 0; i < KEYED_N; i++) {
-        uint64_t x = atomic_load(&keyed[i].actor);
-        if (x == a) { f = i; break; }
-        if (f < 0 && !x) f = i;
+    for (int i = 0; i < KEYED_N && f < 0; i++) {   // (its own entry, taken back: no other fills or clears it meanwhile)
+        uint64_t x = a;
+        if (atomic_load(&keyed[i].actor) == a && atomic_compare_exchange_strong(&keyed[i].actor, &x, 0ull)) f = i;
     }
+    for (int i = 0; i < KEYED_N && f < 0; i++) if (entry_take(&keyed[i].used)) f = i;
     if (f < 0) { rt_log("coop: spawn sync: no room to key %08x", key); return; }
-    atomic_store_explicit(&keyed[f].actor, 0, memory_order_release);
     keyed[f].nh = coop_world_name_hash(a), atomic_store_explicit(&keyed[f].id, actor_id(a), memory_order_relaxed), atomic_store_explicit(&keyed[f].key, key, memory_order_relaxed);
-    atomic_store_explicit(&keyed[f].actor, a, memory_order_release);
+    atomic_store(&keyed[f].actor, a);
+    for (int i = 0; i < KEYED_N; i++) {   // (the other thread keyed the same actor meanwhile: the lower entry stays, the one keyed_of reads)
+        if (i == f || atomic_load(&keyed[i].actor) != a) continue;
+        int hi = i > f ? i : f;
+        entry_drop(&keyed[hi].actor, &keyed[hi].used, a);
+        if (hi == f) break;
+    }
 }
 // Entries of actors gone (or another actor at the address) let go of, once a second (spawn_tick).
 static void keyed_prune(void) {
@@ -152,7 +174,7 @@ static void keyed_prune(void) {
                        coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, actor_id(a), atomic_load(&keyed[i].key), kept, n);
             }
         }
-        atomic_store(&keyed[i].actor, 0);
+        entry_drop(&keyed[i].actor, &keyed[i].used, a);   // (not one put there since)
     }
 }
 
@@ -280,7 +302,7 @@ static void made_link_say(int k, const char *when) {
            !ra ? "0" : ra == a ? "the copy" : "another actor", ard ? "" : "(unread)", st, ag,
            made[k].gone ? " (its GONE came while it was made)" : "");
 }
-static struct { uint32_t key; uint64_t actor; uint32_t id; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // (id: actor_id then)
+static struct { _Atomic uint32_t key, used; uint64_t actor; uint32_t id; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // (id: actor_id then)
 // Whether this game made the enemy of that key at run time and still keeps its making (coop_animal.c: an area-made
 // animal another game made is not its sequence's here). A read of keys only: a torn read at worst answers a frame late.
 int coop_spawn_made_here(uint32_t key) {
@@ -292,7 +314,8 @@ static void sp_resend(void);
 static void sp_acked(const SpawnPacket *a, int from);
 // The copies made here for another game, after made[] let go of them: deleted once far from every player (coop_far.c),
 // as TotK Online's server disposes of an actor 1000 m from every player and its client deletes a runtime-made one.
-static struct { uint32_t key; uint64_t actor; uint32_t id; int from; char name[48]; } made_held[64];   // (id: actor_id then)
+static struct { _Atomic uint64_t actor; _Atomic uint32_t used; uint32_t key, id; int from; char name[48]; } made_held[64];   // (id: actor_id then)
+static void made_held_drop(int k, uint64_t a) { entry_drop(&made_held[k].actor, &made_held[k].used, a); }
 // The key of the enemy TOTK_COOP_TEST_SPAWN made (coop_spawn.c), in the game that made it (set when it is announced)
 // and in the others (its SPAWN carries a mark: SpawnPacket.pad 1). coop_life.c keeps that enemy from its own AI's far
 // delete in every game, so the session test does not bounce it between games (PLAN.md step 3 part 5).
@@ -311,14 +334,13 @@ int coop_spawn_made_for_other(uint64_t actor) {
     return 0;
 }
 static void made_held_add(uint32_t key, uint64_t a, int from, const char *name) {
+    for (int k = 0; k < 64; k++) made_held_drop(k, a);   // (an entry of one freed at this address)
     int f = -1;
-    for (int k = 0; k < 64; k++) {
-        if (made_held[k].actor == a) { f = k; break; }
-        if (f < 0 && !made_held[k].actor) f = k;
-    }
+    for (int k = 0; k < 64 && f < 0; k++) if (entry_take(&made_held[k].used)) f = k;
     if (f < 0) return;   // (full: not swept)
-    made_held[f].id = actor_id(a), made_held[f].key = key, made_held[f].actor = a, made_held[f].from = from;   // (the id first: coop_spawn_key_child reads these on another thread)
+    made_held[f].id = actor_id(a), made_held[f].key = key, made_held[f].from = from;
     snprintf(made_held[f].name, sizeof made_held[f].name, "%s", name);
+    atomic_store(&made_held[f].actor, a);   // (last: coop_spawn_key_child reads these on another thread)
 }
 // The actor's parent by the game's update dependencies, as main+0x281168 walks them (docs/coop/facts/engine.md 2.3):
 // the actor's ring at +0x1c0 holds u16 indices (capacity +0x1c8, first +0x1cc, count +0x1d0) into the edge table at
@@ -371,17 +393,16 @@ static void far_sweep(Cpu *c) {
         char nm[48];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || strcmp(coop_actor_name(a, nm, sizeof nm), made_held[k].name) ||
             keyed_of(a) != made_held[k].key) {
-            made_held[k].actor = 0;
+            made_held_drop(k, a);
             continue;
         }
         float d = 0;
         if (!coop_far_actor(a, &d)) continue;
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-        for (int i = 0; i < KEYED_N; i++)
-            if (atomic_load(&keyed[i].actor) == a) atomic_store(&keyed[i].actor, 0);
+        keyed_drop(a);
         rt_log("coop: far: %s %08x made here for player %d is %.0f m from every player: deleted", made_held[k].name,
                made_held[k].key, made_held[k].from, d);
-        made_held[k].actor = 0;
+        made_held_drop(k, a);
     }
 }
 // Test (TOTK_COOP_TEST_FAR_COPY=<s>[,name]): at that world time, a SPAWN as if the other player had sent one, of a
@@ -613,9 +634,8 @@ static int spawn_send(uint64_t a, const char *nm) {
         if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;   // (sp.key is still the place key here: the salt below comes after this match)
         uint32_t key = made_held[k].key;
         int from = made_held[k].from;
-        for (int i = 0; i < KEYED_N; i++)
-            if (atomic_load(&keyed[i].actor) == b) atomic_store(&keyed[i].actor, 0);
-        made_held[k].actor = 0;
+        keyed_drop(b);
+        made_held_drop(k, b);
         for (int i = 0; i < 8; i++) {
             uint64_t z = 0;
             if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
@@ -688,8 +708,11 @@ static int spawn_send(uint64_t a, const char *nm) {
         }
     }
     int f = -1;
-    for (int k = 0; k < 64 && f < 0; k++) if (!spawned_mine[k].key) f = k;
-    if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].test_gone = 0;   // (full: its going away is not told)
+    for (int k = 0; k < 64 && f < 0; k++) if (entry_take(&spawned_mine[k].used)) f = k;
+    if (f >= 0) {   // (full: its going away is not told; the key last: spawn_tick reads an entry that has one)
+        spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].dead = spawned_mine[f].test_gone = 0;
+        atomic_store(&spawned_mine[f].key, sp.key);
+    }
     sp_send(&sp);   // (kept until answered: sp_out)
     rt_log("coop: spawn sync: %s %08x made here at %.1f %.1f %.1f: sent to the others", nm, sp.key, p[0], p[1], p[2]);
     return 1;
@@ -828,7 +851,7 @@ static void summon_late_tick(void) {
         int mine = 0, free_slot = 0, no = 0;
         for (int k = 0; k < 64; k++) {
             if (spawned_mine[k].key && spawned_mine[k].actor == a && !id_other(spawned_mine[k].id, a)) mine = 1;
-            if (!spawned_mine[k].key) free_slot = 1;
+            if (!atomic_load(&spawned_mine[k].used)) free_slot = 1;
         }
         for (int j = 0; j < 32; j++) if (late_no[j].a == a && late_no[j].key == ks[i]) no = 1;
         if (mine || no) continue;
@@ -945,9 +968,8 @@ void spawn_tick(Cpu *c) {
             }
             if (ours && st >= 2 && st <= 6) {
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-                for (int i = 0; i < KEYED_N; i++)
-                    if (atomic_load(&keyed[i].actor) == a) atomic_store(&keyed[i].actor, 0);
-                for (int i = 0; i < 64; i++) if (made_held[i].actor == a) made_held[i].actor = 0;
+                keyed_drop(a);
+                for (int i = 0; i < 64; i++) made_held_drop(i, a);
                 made_link_say(k, "at its delete");
                 rt_log("coop: spawn sync: %s %08x for player %d: deleted as made (its owner's game had let it go)", made[k].name, made[k].key, made[k].from);
                 made_clear(c, k);
@@ -1014,7 +1036,7 @@ void spawn_tick(Cpu *c) {
                 rt_log("coop: spawn sync: %08x gone here: the others go too", sp.key);
             }
         }
-        spawned_mine[k].key = 0, spawned_mine[k].actor = 0, spawned_mine[k].dead = 0;
+        atomic_store(&spawned_mine[k].key, 0u), atomic_store(&spawned_mine[k].used, 0u);   // (free last: the rest is the next one's to write)
     }
 }
 // (coop_enemy_rel.c) a holder or reserve child keyed by its relation: an actor of another key here is keyed again (its
@@ -1034,9 +1056,8 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         uint32_t bk = k < 64 ? made_held[k].key : made[k - 64].key;
         int32_t st = 0;
         if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || keyed_of(b) != key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
-        for (int i = 0; i < KEYED_N; i++)
-            if (atomic_load(&keyed[i].actor) == b) atomic_store(&keyed[i].actor, 0);
-        if (k < 64) made_held[k].actor = 0;
+        keyed_drop(b);
+        if (k < 64) made_held_drop(k, b);
         else atomic_store(&made[k - 64].drop, bk);   // (cleared by spawn_tick, on its own thread, if still that key's: made_clear)
         for (int i = 0; i < 8; i++) {
             uint64_t z = 0;
@@ -1212,12 +1233,11 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
             continue;
         }
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-        for (int j = 0; j < KEYED_N; j++)
-            if (atomic_load(&keyed[j].actor) == a) atomic_store(&keyed[j].actor, 0);
+        keyed_drop(a);
         for (int k = 0; k < 32; k++)
             if (made[k].state && made[k].key == key && made[k].actor == a) made_clear(c, k);
         for (int k = 0; k < 64; k++)
-            if (made_held[k].actor == a) made_held[k].actor = 0;
+            made_held_drop(k, a);
         static _Atomic uint32_t n_stale;
         uint32_t n = atomic_fetch_add(&n_stale, 1) + 1;
         if (n <= 40 || !(n % 200))
@@ -1465,7 +1485,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
                 int32_t st = 0;
                 if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) break;   // (not ready: made[] below)
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-                atomic_store(&keyed[i].actor, 0);
+                entry_drop(&keyed[i].actor, &keyed[i].used, a);
                 rt_log("coop: spawn sync: %08x gone in player %d game: deleted here", sp->key, from);
                 return;
             }
