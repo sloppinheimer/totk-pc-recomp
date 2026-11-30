@@ -1153,6 +1153,15 @@ static int copy_place(Cpu *c, uint64_t actor, uint64_t addr, int calc);
 // tells the owner (an OBJS packet with header word 1: the entries' ids, each with its owner's player id in flags),
 // which deletes its own, and does not make the copy again while the owner still reports it (5 s).
 static int pickable(const char *nm) { return !strncmp(nm, "Item_", 5) || !strncmp(nm, "Weapon_", 7); }
+// What a player puts down out of the pouch and would pick up again [read: the actors with a PouchContentParam]: pickable's, and
+// the fruits and seeds named otherwise. None of them goes off by lying there: a bomb flower goes off by a blow or fire, or at
+// what it is thrown against, and one that has been is no longer alive.
+static int put_item(const char *nm) {
+    static const char *const other[] = {"BombFruit", "FireFruit", "IceFruit", "WaterFruit", "ElectricalFruit", "LightFruit", "ConfusionFruit", "SmokeFruit",
+                                        "LightBall_Small", "LightBall_Large", "BoarMeat", "FldObj_Pinecone_A_01"};
+    for (size_t i = 0; i < sizeof other / sizeof *other; i++) if (!strcmp(nm, other[i])) return 1;
+    return pickable(nm);
+}
 // cap: a hand-over's entry is kept while reported, up to this (0 a pick-up's). first, told: when a pick-up's notice was
 // first and last sent; it goes again each second while the owner still lists the object, for 30 s (take_again): the
 // OBJS packets are not on the reliable channel, and one lost notice left the item in both games.
@@ -2409,7 +2418,7 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
     return 0;
 }
 static int key_missing(uint32_t id);
-int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piece(const char *nm, const float p[3]);   // coop_korok.c
+int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piece(const char *nm, const float p[3]), coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int made);   // coop_korok.c
 // A copy set off where its owner's went off: a fused arrow material where its arrow hit (arrow_copies), a made object
 // its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
@@ -4315,7 +4324,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         }
         o->flags = is_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (its copy taken apart by accident is made again: arrow_copies)
         if (props[e].made && props[e].drop) o->flags |= COOP_OBJ_DROP;
-        else if (props[e].made && !props[e].loot && pickable(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !strstr(o->name, "Arrow")) o->flags |= COOP_OBJ_STAYS;
+        else if (props[e].made && !props[e].loot && put_item(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !strstr(o->name, "Arrow")) o->flags |= COOP_OBJ_STAYS;
         // The paraglider: sent in its Link's frame, so the other games hold it over the proxy as they show it (sent as
         // a world place it would trail the proxy, as a nocked arrow did).
         float lp[3], lr[9];
@@ -4783,7 +4792,7 @@ static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
     setoff_put(a);
     gone_children(a, nm);
     int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy") || !strcmp(why, "carry");
-    int dead = tree_whole(nm) || gone_marks_dead(c, a, took ? 7 : 16);
+    int dead = tree_whole(nm) || !strncmp(why, "fused", 5) || gone_marks_dead(c, a, took ? 7 : 16);   // (what is fused, the attachment marks itself, whatever its class: main+0x473ac0)
     if (dead) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
     static int said_dead;
     if (said_dead++ < 40) rt_log("coop: gone: %s (%s): its placement %s", nm, why, dead ? "marked dead, as its own death marks it" : "not marked dead: its death does not either");
@@ -6663,7 +6672,7 @@ static void props_receive(Cpu *c) {
                 !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
         }
         if (part_or_followed(a)) continue;   // (a build's part, or a followed device: the core's, plan 44.2 item 1)
-        if (coop_korok_left(want[i]->name, want[i]->pos, 0)) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
+        if (coop_korok_left_of(a, want[i]->name, want[i]->pos, 0)) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
         { int coop_enemy_holds(uint64_t actor); if (coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
         for (int k = 0; k < 128; k++)   // the last place sent, for after the reports stop
             if (key_is(k, a))
@@ -7376,9 +7385,8 @@ static void left_send(int what, uint32_t id, uint32_t n, uint64_t w) {   // (id 
 // - In follow mode the two Links travel together, the follower some seconds later (7 s in play-20261129-hinox): a player
 //   whose game follows this one's, or whom this game follows, is never asked, nor takes (away_with; not with F9 on).
 // - A copy this game unloaded (its own Link's travel) is wanted again, with no word of a pick-up or a destroy to its owner.
-// - Not these: what is no item and no weapon and was no drop (a bomb flower, a carried box, a felled thing a player moved,
-//   a Zonai device, an autobuilt part): an explosive would be its taker's own, armed anew [guess, so left], the rest are driven by what holds or
-//   built them. Arrows, whose number is the arrow code's. What the auto placement made: each game makes its own.
+// - Not these: what is no item and no weapon and was no drop (a felled thing a player moved, a Zonai device, an autobuilt
+//   part): driven by what holds or built them. A carried box is the map's, so every game has its own, where it was left. Arrows, whose number is the arrow code's. What the auto placement made: each game makes its own.
 #define AWAY_M 100.0f     // (as far as a drop at rest is sent, LOOT_SEND_M)
 #define AWAY_N 256        // (an area's objects all at once, with the tick stopped in the load)
 #define AWAY_TICKS 600
@@ -7572,7 +7580,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (left_in_use(a) || copy_fuse_busy(s, k) || !me || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
     // (by this game's own rule, not the sender's mark: what may be another game's to run)
     int thrown = !(s->mir[k].flags & COOP_OBJ_DROP);
-    if (strstr(nm, "Arrow") || is_beam(nm) || is_shot_effect(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !pickable(nm))) return;
+    if (strstr(nm, "Arrow") || is_beam(nm) || is_shot_effect(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !put_item(nm))) return;
     for (int j = 0; j < 3; j++) d2 += (p[j] - q[j]) * (p[j] - q[j]);
     if (d2 > AWAY_M * AWAY_M * 1.44f) return;
     for (int w = 0; w < 32; w++) {   // (this game unloaded it itself a moment ago: only if its Link is near it again)

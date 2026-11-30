@@ -5,6 +5,7 @@
 //  2. after a save was loaded in which it is hidden again, its next find is told again;
 //  3. another player's find of it makes its event come here (IsChecked set), the Korok loaded or not at the time;
 //  4. not after this game loaded a save meanwhile;
+//  6. a rock that also stands elsewhere is a Korok's by the records of its map unit's page (W21);
 //  5. what another player found without this player is forgotten with their session, and named anew is kept.
 #include <math.h>
 #include <stdarg.h>
@@ -29,7 +30,8 @@ static int loading, loaded = 1, tells, sets, loud;
 #define P(x) ((uint64_t)(uintptr_t)(x))
 static void put8(uint8_t *m, int off, uint64_t v) { memcpy(m + off, &v, 8); }
 uint32_t en_bb_hash(const char *s) { uint32_t h = 5381; while (*s) h = h * 33 + (uint8_t)*s++; return h << 4; }
-uint64_t en_hash_of(uint64_t a) { return a == P(act) ? 0x1234567890abcdefull : 0; }
+static uint32_t rock_id_now(void);
+uint64_t en_hash_of(uint64_t a) { return a == P(act) ? 0x1234567890abcdefull : 0x7000ull + rock_id_now(); }
 uint64_t plat_now_ns(void) { return t_ns; }
 void plat_mutex_lock(PlatMutex *m) { (void)m; }
 void plat_mutex_unlock(PlatMutex *m) { (void)m; }
@@ -39,7 +41,34 @@ int64_t frame_step_world_us(void) { return (int64_t)(t_ns / 1000); }
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "Npc_HiddenKorokGround"); return b; }
-void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg) { (void)lo; if (loaded) fn(P(act), "Npc_HiddenKorokGround", 0, 4, arg); }
+#define RN 64
+static uint8_t page[(RN + 8) * 0x100], infos[3][0x40], rock_act[0x400];
+static int rocks_on;
+void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg) {
+    (void)lo;
+    if (loaded) fn(P(act), "Npc_HiddenKorokGround", 0, 4, arg);
+    if (rocks_on) fn(P(rock_act), "Obj_LiftRockWhite_A_01", 0, 4, arg);
+}
+static void page_make(float korok_at) {   // (records 4 to 4 + RN: the rock's in the middle, a Korok's beside it that far off, 0 none)
+    memset(page, 0, sizeof page);
+    snprintf((char *)infos[0] + 0x14, 24, "Obj_LiftRockWhite_A_01"), snprintf((char *)infos[1] + 0x14, 24, "Npc_HiddenKorokGround"), snprintf((char *)infos[2] + 0x14, 24, "Obj_TreeApple_A_L_01");
+    for (int i = 4; i < 4 + RN; i++) {
+        float q[3] = {0, 0, 100};
+        int k = i == 4 + RN / 2 ? 0 : i == 8 && korok_at ? 1 : 2;
+        if (k == 1) q[0] = korok_at;
+        put8(page, i * 0x100 + 0x18, P(infos[k])), memcpy(page + i * 0x100 + 0x40, q, 12);
+    }
+}
+static uint32_t rock_id = 50;
+static uint32_t rock_id_now(void) { return rock_id; }
+static void rock_make(float korok_at) {
+    float q[3] = {0, 0, 100};
+    int32_t st = 4;
+    page_make(korok_at);
+    rock_id++;
+    memcpy(rock_act + 0x10, &rock_id, 4), memcpy(rock_act + COOP_ACTOR_STATE, &st, 4), memcpy(rock_act + COOP_ACTOR_POS, q, 12);
+    put8(rock_act, 0x370, P(page + (4 + RN / 2) * 0x100));
+}
 uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
     (void)c, (void)a0, (void)a3;
     if (fn - MOD_MAIN_BASE == BB_SET_BOOL) vals[a1] = *(uint8_t *)(uintptr_t)a2, sets++;
@@ -103,6 +132,14 @@ int main(int argc, char **argv) {
     want_ok(left_here() == 0 && !coop_korok_left("KorokStatue", (float[3]){2, 0, 0}, 0), "another session: forgotten");
     heard(2), run(1);
     want_ok(left_here() == 1, "named anew there: kept");
+    float at[3] = {0, 0, 100};
+    session++, loaded = 0, rocks_on = 1;
+    rock_make(60), run(1);
+    want_ok(coop_korok_left("Obj_LiftRockWhite_A_01", at, 0), "a rock 100 m off, a Korok 60 m from it: not taken");
+    rock_make(400), run(1);
+    want_ok(!coop_korok_left("Obj_LiftRockWhite_A_01", at, 0), "a rock 100 m off, its unit's Koroks all elsewhere: taken");
+    rock_make(0), run(1);
+    want_ok(coop_korok_left("Obj_LiftRockWhite_A_01", at, 0), "a rock 100 m off, no Korok found in its unit: kept for one's");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }

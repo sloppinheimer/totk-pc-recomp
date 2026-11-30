@@ -217,6 +217,86 @@ static int piece_name(const char *nm) {   // 1 a Korok's always, 2 a Korok's nea
     if (strstr(nm, "Korok")) return 1;
     return !strncmp(nm, "Obj_LiftRock", 12) || !strncmp(nm, "FldObj_PushRock_A_M", 19) || !strncmp(nm, "AsbObj_HyliaWoodRuinShelter", 27) ? 2 : 0;
 }
+// Which of the three kinds that also stand elsewhere (piece_name 2) is a Korok's [read: 293 of the surface's 847 are in a Korok's
+// AiGroup and lie within PART_M of it; of the other 554, 4 do]. A placement's record P stays in its map unit's page while the unit is
+// loaded, made or not, 0x100 after the one before it (coop_enemy_placed.c): so the records before and after the thing's own are
+// looked through for a hidden Korok's (its name at [P+0x18]+0x14, its place at P+0x40) within PART_M. None of it, in a page that has
+// Koroks: no Korok's. A page in which none was found says nothing (-1): the thing is kept for a Korok's, as before. Once a thing,
+// one a look at most (a unit's page is some thousands of records).
+#define ROCK_N 256
+#define PAGE_N 24000
+static struct { uint64_t actor, hash; uint32_t gen; int8_t piece; uint8_t seen; float p[3]; } rock[ROCK_N];   // (lk) piece: 1, 0, -1 not known, -2 not looked at yet
+static struct { uint64_t hash; int8_t piece; } rock_was[ROCK_N];
+static int rock_was_n;
+static uint32_t n_rock_free, n_rock_piece, n_rock_unknown;
+static int place_at(uint64_t r, char nm[16], float p[3]) {
+    uint64_t info = coop_rd_ptr(r + 0x18);
+    if (info < 0x10000 || !coop_rd(info + 0x14, nm, 16) || !coop_rd(r + 0x40, p, 12)) return 0;
+    return nm[0] >= 'A' && nm[0] <= 'Z' && isfinite(p[0]) && fabsf(p[0]) < 20000.0f && isfinite(p[2]) && fabsf(p[2]) < 20000.0f;
+}
+static int rock_piece(uint64_t a, const float at[3], int *walked, int *koroks) {
+    uint64_t P = coop_rd_ptr(a + 0x370);
+    char nm[16];
+    float p[3];
+    *walked = *koroks = 0;
+    if (!P || !place_at(P, nm, p)) return -1;
+    for (int d = -1; d <= 1; d += 2)
+        for (int k = 1, miss = 0; k < PAGE_N && miss < 4; k++) {
+            if (!place_at(P + (uint64_t)(int64_t)(d * k * 0x100), nm, p)) { miss++; continue; }
+            miss = 0, ++*walked;
+            if (memcmp(nm, "Npc_HiddenKorok", 15)) continue;
+            ++*koroks;
+            if (far3(p, at) <= PART_M) return 1;
+        }
+    return *koroks ? 0 : -1;
+}
+static void rock_seen(uint64_t a, uint32_t gen, const char *nm) {   // (scan_one)
+    float p[3];
+    int f = -1;
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < ROCK_N && f < 0; i++) if (rock[i].actor == a && rock[i].gen == gen) f = i;
+    for (int i = 0; i < ROCK_N && f < 0; i++) if (!rock[i].actor) f = i, rock[i].actor = a, rock[i].gen = gen, rock[i].hash = en_hash_of(a), rock[i].piece = -2;
+    if (f >= 0) rock[f].seen = 2, memcpy(rock[f].p, p, 12);
+    plat_mutex_unlock(&lk);
+    (void)nm;
+}
+static void rocks_tick(void) {   // (each look, after the scan)
+    int due = -1;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < ROCK_N; i++) {
+        if (!rock[i].actor) continue;
+        if (!rock[i].seen) { rock[i].actor = 0; continue; }
+        rock[i].seen--;
+        if (rock[i].piece != -2) continue;
+        if (!rock[i].hash) rock[i].piece = -1;
+        for (int k = 0; k < ROCK_N && rock[i].piece == -2; k++) if (rock_was[k].hash == rock[i].hash) rock[i].piece = rock_was[k].piece;
+        if (rock[i].piece == -2 && due < 0) due = i;
+    }
+    plat_mutex_unlock(&lk);
+    if (due < 0) return;
+    int walked, koroks, v = rock_piece(rock[due].actor, rock[due].p, &walked, &koroks);   // (the table is this thread's to write)
+    char nm[48];
+    plat_mutex_lock(&lk);
+    rock[due].piece = (int8_t)v;
+    rock_was[rock_was_n % ROCK_N].hash = rock[due].hash, rock_was[rock_was_n++ % ROCK_N].piece = (int8_t)v;
+    plat_mutex_unlock(&lk);
+    uint32_t n = ++*(v == 1 ? &n_rock_piece : v ? &n_rock_unknown : &n_rock_free);
+    if (n <= 20 || n % 100 == 0)
+        rt_log("coop: korok: %s %016llx is %s (%d records of its unit looked through, %d of them Koroks; %u a Korok's, %u not, %u not known so far)", coop_actor_name(rock[due].actor, nm, sizeof nm),
+               (unsigned long long)rock[due].hash, v == 1 ? "a Korok's" : v ? "not known to be one's" : "no Korok's", walked, koroks, n_rock_piece, n_rock_free, n_rock_unknown);
+}
+static int rock_free(uint64_t a, const float p[3]) {   // (lk held) 1: no Korok's. By its actor, else the one nearest that place, within 5 m
+    int b = -1;
+    float bd = 5.0f;
+    for (int i = 0; i < ROCK_N; i++) {
+        if (!rock[i].actor) continue;
+        if (a && rock[i].actor == a) return rock[i].piece == 0;
+        float d = far3(rock[i].p, p);
+        if (!a && d < bd) bd = d, b = i;
+    }
+    return b >= 0 && rock[b].piece == 0;
+}
 // 1: a thing at that place is part of a Korok's puzzle: never in the session's log of what was destroyed (coop_players.c)
 int coop_korok_piece(const char *nm, const float p[3]) {
     int k = piece_name(nm), near = k == 1;
@@ -230,7 +310,7 @@ int coop_korok_piece(const char *nm, const float p[3]) {
 // 1: what another game says of this thing (moved, broken, glued, offered) is not taken here: it is part of a Korok's puzzle
 // this player is not at (TAKE_M), or of one found without this player and not found here yet. kind 0 a placed thing, 1 one made in
 // play (only food at the spot of one found without this player, its offering). Any thread.
-int coop_korok_left(const char *nm, const float p[3], int made) {
+int coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int made) {   // (actor: this game's own of it, 0 not at hand)
     int k = piece_name(nm), no = 0;
     if (made && strncmp(nm, "Item_", 5) && k != 1) return 0;
     plat_mutex_lock(&lk);
@@ -240,11 +320,12 @@ int coop_korok_left(const char *nm, const float p[3], int made) {
         float d = far3(left[i].p, p);
         no = left[i].carry ? d <= PART_M && !strncmp(nm, "KorokCarry", 10) : (d <= SPOT_M && strncmp(nm, "Obj_Tree", 8)) || (d <= PART_M && k && !made);
     }
-    if (!no && k && !made && me_at.have) no = !(far3(me_at.p, p) <= (k == 1 ? TAKE_M : TAKE_ROCK_M));
+    if (!no && k && !made && me_at.have && !(k == 2 && rock_free(actor, p))) no = !(far3(me_at.p, p) <= (k == 1 ? TAKE_M : TAKE_ROCK_M));
     if (no) atomic_fetch_add_explicit(&n_left_moves, 1, memory_order_relaxed);
     plat_mutex_unlock(&lk);
     return no;
 }
+int coop_korok_left(const char *nm, const float p[3], int made) { return coop_korok_left_of(0, nm, p, made); }
 static int korok_event_plays(void) {
     int coop_story_event_name(char *name, int n);   // coop_story.c
     char ev[64];
@@ -277,6 +358,12 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
         int32_t cst = 0;
         uint64_t ch = coop_rd(a + COOP_ACTOR_STATE, &cst, 4) && cst >= 1 && cst <= 6 ? en_hash_of(a) : 0;
         if (ch && nkc < KC) kc[nkc].actor = a, kc[nkc].hash = ch, kc[nkc].prog = kc[nkc].clear = -2, nkc++;
+        return;
+    }
+    if (piece_name(nm) == 2) {
+        int32_t rst = 0;
+        uint32_t rg = 0;
+        if (coop_rd(a + COOP_ACTOR_STATE, &rst, 4) && rst >= 1 && rst <= 6 && coop_rd(a + 0x10, &rg, 4)) rock_seen(a, rg, nm);
         return;
     }
     if (nkr >= KN || strncmp(nm, "Npc_HiddenKorok", 15)) return;
@@ -574,6 +661,7 @@ void en_korok_phase0(Cpu *c) {
     static uint64_t prev_z[KN];   // (since when its brain has said hidden, in every look; 0: not)
     uint64_t now_ns = plat_now_ns(), zs[KN];
     scan();
+    rocks_tick();
     carry_phase(now_ns);
     uint16_t coop_map_here(void);   // coop_notices.c
     static uint32_t id_found, id_appear;
