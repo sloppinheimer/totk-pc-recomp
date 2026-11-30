@@ -437,7 +437,49 @@ is not in the 127 body bones, and no object of the Havok cloth wind class TthclS
 main+0x35c4888; base wind +0x20, gust +0x40 made by main+0x150dcb4) exists in the scene. What sets the cloth's wind
 is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
 
-## 9. Not read
+## 9. Fuse
+
+[read, Ghidra and the code of 1.4.3, 2026-11-29, unless marked]
+- **The press** is the node ExecutePlayerOneTouchBond (vtable main+0x3797590, update main+0x23f7e1c, enter main+0x23f7cb0, leave
+  main+0x23f8260). It has no functions in Ghidra. Its button test main+0x23f837c takes interaction 0x34 of the Link's
+  interactor [comps+0x128] with a target, writes the slot asked for into the equipment user (+0x3ee4: 0 weapon, 4
+  shield, 8 none; setter main+0x1b73668) and runs that interaction on the target (main+0x1b27264). Its answers
+  in the Player's work (main+0xbd3698), +0x11a0 (weapon) and +0x1198 (shield), are written at main+0x4b3c74..0x4b3c98: 2
+  with no item in the slot; 0 when main+0x1d0b550 (the shield's main+0x1d0b5d0) says it can: an item, no attachment on it
+  (main+0x4da0b8), one that takes them (main+0x1b757fc), and the pouch's main+0x20aed20; else 1.
+- **The source's attachment component** is comp 36, C = [comps+0x120], on everything that can be fused. State C+0x420:
+  - 0 loose; 1 an effect step (not read);
+  - 2 asked for: main+0x1b240fc, which also sets C+0x320, the link of who asks (a Player);
+  - 3 being attached: main+0x1b22a7c, which sets C+0x2f0, the link of the item (from C+0x41c or the asker's +0x3ee4);
+  - 4 attached: main+0x4fd1bc, the next update unless the item or the asker is gone;
+  - 5 killed while attached; 6 let go of and growing back to its size.
+  - A source taken into someone's hands while in 2 or 3 is let go of (main+0x1b22a04, main+0xb299bc).
+  - Nothing in the steps waits for the source's place or body: moving it does not stop a Fuse.
+- **The component's update** is main+0x473ac0, from the source's own calc, so a source whose calc does not run stays in 2.
+- **Replacement.** When its attachment parameters name one (main+0x1b22e18, not empty), the same update also kills the
+  source, death kind 7 (PickedUp), and the named actor is what is fused. Else the source itself is the attachment.
+- **The item's side.** The holder's equipment user gets message 0x75e90007 and sets bit 0x1000 of its slot's command word;
+  the item's update then writes its own link to the attachment, [item comps+0x208]+0xb0 (main+0x456674), a frame or two
+  after. Who writes the pouch's entry of the material (names 0x42a18401 / 0x25efa387, life 0x0355c603) is not read.
+- **The weapon is not created again.** Of the 19 callers of main+0xaf100c none is on this path, and a Fuse of the play of
+  2026-11-29 has no create [seen]. A create with a material is the equipping of an item fused before, whose attachment
+  is made new with it.
+- **An item made with a material.** The instance parameters Equipment_Attachment (a string) and, for a material with a life,
+  Equipment_AttachmentLife (an int, handed on as the material's Life_InitLife): read from the item's blackboard by its
+  equipment component's create step main+0xaaa240, which makes the material. The slot build, an Autobuild and an enemy's
+  pick-up (main+0x238fd48, from the item's own link) pass them.
+- **The detach** is main+0x1b23a78(C): state 0, the links cleared, C+0x428 bit 0 set. Callers: the node
+  OneShotAttachmentRequestDetach (main+0x24fd654, in state 4), main+0x1b4cf8c, 0x1ba588c, 0x2230100. What it does to the
+  pouch is not read.
+- **A press on a thing with an Ultrahand or other ability lock** (main+0x9fb7fc(SPR, 2)) is refused with that lock's
+  feedback message.
+- **How a material ends on its item**: death kind 16 (main+0x480fe8, main+0x1b7150c: its life, or used up), 8 or 1 for what
+  goes off, 12 when it is taken off with its item (main+0x1b70bd8, main+0x1b70c18).
+- **A delete may be declined.** main+0x63baa8 with reason 0, 3, 4, 6 or 8 does nothing but call vtable +0xe8 while some
+  and not all of eight bits of [[actor+0x1a8]+0x50] are set (a byte of it per reason: table main+0x2d88b98). An
+  attachment asked to be deleted with reason 3 lived on [seen once]; who sets the bits is not read.
+
+## 10. Not read
 
 - Where Link's hearts are kept, if not in the Life cell (C23); the setter of the invincibility bit P+0xae8 bit 19.
 - The writer of EquipmentUser +0x4600 bits 10-13 (guard, just guard).

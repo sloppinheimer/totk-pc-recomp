@@ -249,9 +249,23 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
 int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
     if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
+    // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
+    // material gives off")
+    if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
+        int coop_fuse_held_att(uint64_t a);
+        uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+        if (coop_fuse_held_att(a)) {
+            static _Atomic uint32_t n;
+            uint32_t k = atomic_fetch_add(&n, 1) + 1;
+            char nm[48];
+            if (k <= 20 || !(k & (k - 1))) rt_log("coop: fuse: a stand-in's fused %s would go off or break here (death kind %u): refused, its owner's word decides (%u so far)", coop_actor_name(a, nm, sizeof nm), (uint32_t)c->x[1], k);
+            c->x[0] = 0;
+            return 1;
+        }
+    }
     if (off == DEATH_REQUEST || off == DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
-        void coop_players_death_seen(uint64_t a);
-        coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0]);
+        void coop_players_death_seen(uint64_t a, uint32_t kind);
+        coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
     }
     if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { void coop_an_caught(uint64_t a); coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { void en_test_death_seen(Cpu *c); en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
@@ -639,7 +653,16 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         // (the Shooter's prepare asked by a copy's action: refused with -1, coop_enemy_act.c; the owner's comes by the shot replay)
         { void en_eu_force(Cpu *c); en_eu_force(c); }   // (the copy's replay of an EU arrow prepare: its owner's index, coop_enemy_shot.c)
         if (tl_act_actor && en_act_refuse(c, off)) return 1;
-        if (!in_follow_cannon) return 0;
+        if (!in_follow_cannon) {   // (the Shooter of what a stand-in has fused: coop_players.c, as the deaths above)
+            int coop_fuse_held_att(uint64_t a);
+            uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
+            if (!a || !coop_fuse_held_att(a)) return 0;
+            static _Atomic int said;
+            char nm[48];
+            if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: fuse: a stand-in's fused %s would shoot here: nothing to shoot", coop_actor_name(a, nm, sizeof nm));
+            c->x[0] = 0xffffffffull;
+            return 1;
+        }
         atomic_fetch_add(&shots_kept, 1);
         c->x[0] = 0xffffffffull;   // (the 32-bit -1 the function answers, zero-extended: finding 88)
         return 1;

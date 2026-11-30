@@ -71,6 +71,7 @@ typedef struct {
     uint8_t named;                       // an ISLAND, GRANT or POSE named it since the last NEED(0, 0) to its owner
     uint8_t far_seen;                    // listed as a far end by a statement this pass
     int64_t stated_ms, dead_ms, entered_ms;
+    int64_t fused_until;                 // (a copy this Link fused) its owner's statement does not bring it back here before then
     uint8_t asked;                       // a request of this game is open on it (S 5.2)
     uint8_t bond_wanted;                 // out of the drive: a bond is being made (S 7.3 step 1)
 } Ent;

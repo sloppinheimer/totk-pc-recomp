@@ -116,6 +116,7 @@ static int wrap_call(Cpu *c, uint64_t addr, int *flag, int on) {   // run the fu
     *flag = was;
     return 1;
 }
+int coop_fuse_standin_dev(uint64_t actor);   // coop_players.c: fused to what a stand-in holds
 int coop_phase0_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
     static __thread int inner;   // (the hooked function's own entry, reached again through rt_dispatch)
@@ -174,7 +175,7 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
             // can pay, and the device is in range of this game's Link" into +0x8d bit 0, and the on/off node forces
             // a device off and refuses on while it is clear: a watcher's empty gauge or distance would switch its
             // copy off. The bit is set again after every update (research notes sync-v3/m2/p5/energy, section 0).
-            if (coop_ctn_no_charge(actor)) {
+            if (coop_ctn_no_charge(actor) || coop_fuse_standin_dev(actor)) {
                 static __thread int dummy;
                 inner = 1;
                 wrap_call(c, addr, &dummy, 1);
@@ -184,7 +185,8 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
             return 0;
         }
     }
-    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_ctn_core() && coop_ctn_no_charge(node_actor(c->x[0]))) {   // (another player pays)
+    // (another player pays: for its build's device, and for one fused to what its stand-in holds here)
+    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_ctn_core() && (coop_ctn_no_charge(node_actor(c->x[0])) || coop_fuse_standin_dev(node_actor(c->x[0])))) {
         inner = 1;
         return wrap_call(c, addr, &in_copy_node, 1);
     }

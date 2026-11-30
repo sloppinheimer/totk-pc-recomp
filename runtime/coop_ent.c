@@ -465,6 +465,7 @@ int ent_set_list(int which, uint64_t *out, int max) {
 
 // The group views (S 12.1) and the sets, from the table. A view is the members of one connected set that have one
 // owner and an actor here; the kept code (coop_ctn.c) drives and reads devices from them.
+int coop_fuse_mine(uint64_t actor);   // coop_players.c: fused to this Link's gear
 static Grp *grp_for(uint64_t key64, uint64_t owner) {
     Grp *free = NULL;
     for (int i = 0; i < GRP_N; i++) {
@@ -502,6 +503,7 @@ static void publish(Cpu *c) {
         int mine = e->owner == me, asked = 0, wanted = 0, riding = 0;
         for (int k = 0; k < nm; k++) asked |= mem[k]->asked, wanted |= mem[k]->bond_wanted;
         asked |= !mine && (rec_op_open_for(e) || ent_this_link_holds(e) || ent_this_link_rides(e));
+        for (int k = 0; k < nm && !mine; k++) asked |= coop_fuse_mine(mem[k]->actor);   // (fused to this Link's gear here: not driven off it)
         riding = ent_this_link_rides(e);
         (void)riding;
         uint64_t key = eid_hash(mem[0]->id);

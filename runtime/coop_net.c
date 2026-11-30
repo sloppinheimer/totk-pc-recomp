@@ -125,13 +125,13 @@ static int state_clean(NetState *st) {
     if (!isfinite(st->blur_frame) || !isfinite(st->blur_start) || !isfinite(st->blur_param)) st->blur_on = 0, st->blur_frame = st->blur_start = st->blur_param = 0;
     if (st->world_us < -1 || st->world_us > (int64_t)1 << 50) st->world_us = -1;
     for (int k = 0; k < 6; k++) st->gear[k][31] = 0;
-    for (int k = 0; k < 3; k++) st->fuse[k][31] = 0;
+    for (int k = 0; k < 3; k++) st->fuse[k][COOP_FUSE_NAME - 1] = 0;
     st->character[sizeof st->character - 1] = 0;
     return 1;
 }
 
 // The STATE packet (net version 51; coop_net.h, "The STATE packet"). A state was 1208 bytes sent whole every 16 ms:
-// its gear part (names, fuses, character, dyes, 352 bytes) changes only on an equip, and of its 16 animation slots
+// its gear part (names, fuses, character, dyes, 400 bytes) changes only on an equip, and of its 16 animation slots
 // and 4 masks (608 bytes) a few are used (the net read of 2026-11-25: 72 KB/s a game, a quarter of all it sent).
 // Packs st into out (room for sizeof(NetState) + 4); with_gear: the gear part goes too. Returns the length.
 static int state_pack(const NetState *st, uint8_t *out, int with_gear) {

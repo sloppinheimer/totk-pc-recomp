@@ -111,6 +111,30 @@ static void contacts_filter(uint64_t dc) {
             if (by && ct_is_link(by) == 1) { coop_contact_link_blow(); break; }
         }
     }
+    {   // What a stand-in has fused, or a shot of it, striking anything here by itself: taken out (coop_players.c "What a
+        // stand-in's fused material gives off"). Never a blow of this Link's; one whose attacker is the stand-in only when
+        // it struck with a shot of the material.
+        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
+        int keep = 0;
+        for (int k = 0; k < cnt; k++) {
+            uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
+            int lk = by ? ct_is_link(by) : 0;
+            int drop = lk != 1 && ((w && coop_fuse_held_shot(w)) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))) || (w && lk != 2 && coop_fuse_held_att(w)));
+            if (drop) {
+                static _Atomic uint32_t n;
+                uint32_t q = atomic_fetch_add(&n, 1) + 1;
+                char an[48], bn[48], wn[48];
+                if (q <= 20 || !(q & (q - 1)))
+                    rt_log("coop: contact on %s by what a stand-in has fused (%s with %s): taken out (%u so far)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",
+                           w ? coop_actor_name(w, wn, sizeof wn) : "-", q);
+                continue;
+            }
+            if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
+            keep++;
+        }
+        if (keep != cnt) { int32_t nc = keep; memcpy((void *)(uintptr_t)(l + 0x18), &nc, 4); cnt = keep; }
+        if (!cnt) return;
+    }
     // A PlayerPuppet stand-in takes no hit here at all (TotK Online deletes every contact with an actor another game
     // owns): its owner's game has the attack on the real Link from its copy of the enemy. Hit here, it played its own
     // reaction, ended in a T pose and put its sword on its back (pair test, attack_enemy_3rd.txt, 2026-11-07).
