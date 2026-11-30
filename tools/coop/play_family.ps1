@@ -20,8 +20,7 @@
 #   save's load, then nothing) and the session ends after N seconds: a scripted check of the hand play's start.
 # The next family without a restart: tools\coop\play_next.ps1 -Family <name> moves both Links to that family's place
 # while the games run (each game logs the move, so the session's records split by family there).
-# Otherwise the defaults: no TOTK_COOP_EN_* reaches the games (any in this shell is removed), and TOTK_COOP_ELEM=1, the
-# element sync, as the survey's runs have it (tools\coop\step6_run.ps1). play_two.ps1 sets TOTK_COOP_DEBUG=1 for the
+# Otherwise the defaults: no TOTK_COOP_EN_* reaches the games (any in this shell is removed). play_two.ps1 sets TOTK_COOP_DEBUG=1 for the
 # records. The play copies of the camp profile (build\prof-play-camp-1 and -2) get the camp save's saves again at each
 # start (play_two.ps1 -FrozenSaves), so every play starts from the save the survey uses; the saves those copies held at
 # the first such start are kept in build\prof-play-camp-N-saves-kept.
@@ -51,7 +50,7 @@ $try = @{
 }
 
 Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the play runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
-$settings = 'TOTK_COOP_ELEM=1'
+$settings = ''
 if ($SurveySettings -and $x.env) { $settings += ";$($x.env)" }
 if ($Extra) { $settings += ";$Extra" }   # (-Extra "NAME=value;NAME=value": options under trial, for both games)
 $env1 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$($x.a)"
@@ -60,7 +59,7 @@ $env2 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$(if ($Follow) { $x.a } else { $
 
 "Hand play of $($x.f): $($x.place)"
 "  game 1 (left) is put at $($x.a), game 2 (right) at $(if ($Follow) { "the same place (follow mode: game 2 keeps with game 1)" } else { $x.b }), at world second $PutAt in each game: load the camp save in both windows at once"
-"  settings: $settings$(if ($x.env -and -not $SurveySettings) { " (the survey's own $($x.env) left off; -SurveySettings adds it)" })"
+"  settings: $(if ($settings) { $settings } else { 'none' })$(if ($x.env -and -not $SurveySettings) { " (the survey's own $($x.env) left off; -SurveySettings adds it)" })"
 "  what to try: $(if ($try[$x.f]) { $try[$x.f] } else { 'no notes for this family; fight it as the survey does' })"
 "  records: build\sessions\<start time>\1 and \2 (logs, audit.jsonl, check.jsonl, marks), build\audit_report.txt, build\check_report.txt"
 if ($Plan) { exit 0 }

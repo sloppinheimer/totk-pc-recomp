@@ -152,7 +152,7 @@ if ($Moblin) {
 }
 $counted = if ($Counted) { $Counted } else { $family }
 $logKey = if ($pl.key) { ";TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { '' }
-$both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all$logKey" } else { 'TOTK_COOP_ELEM=1' }
+$both = if ($Layered) { "TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all$logKey" } else { '' }
 if ($GameEnv) { $both += ";$GameEnv" }   # (-GameEnv: settings for both games, as tools\coop\survey.ps1 gives a family that needs one)
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)

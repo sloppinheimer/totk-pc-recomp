@@ -27,9 +27,9 @@ $aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
 $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\totk.log') }
 $mode = if ($Broken) { 'broken' } else { 'fixed' }
 
-# The element sync as in the first play. The action layer at its default since PLAN step 5 (on for three Bokoblin
+# The action layer at its default since PLAN step 5 (on for three Bokoblin
 # names); -AllFamilies as the camp plays of step 4 were started (on for every enemy, every verb).
-$both = 'TOTK_COOP_ELEM=1'
+$both = ''
 if ($AllFamilies) { $both += ';TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all' }
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
 # (the lookout's every action line, past the told line's cap of 80; and the two puts before it. The spots are where the

@@ -69,7 +69,7 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   dragons fly the same in every game (`TOTK_COOP_MOUNTS`, `TOTK_COOP_AN_SMALL`, `TOTK_COOP_DRAGONS`, each `0` to turn
   it off).
 - **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
-  games (`TOTK_COOP_ELEM=0` turns it off).
+  games.
 - **Korok puzzles.** A Korok one player finds is found in the other game too, and both players get its seed; a Korok
   balloon popped in one game pops in the other.
 - **Shrines.** A player inside a shrine is hidden in the other game until they come out.

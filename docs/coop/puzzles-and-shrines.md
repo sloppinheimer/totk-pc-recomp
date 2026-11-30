@@ -416,7 +416,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 
 ## I, read (2026-11-25, built, not run)
 
-- **The element sync has been on by default since 2026-11-24** (141306aac, `TOTK_COOP_ELEM=0` turns it off). The table
+- **The element sync has been on by default since 2026-11-24** (141306aac; with no setting since 2026-11-30). The table
   above said otherwise, wrongly.
 - **What it states:**
   - Placed objects with a chemical component (ivy, wood, candles, torches) and the enemy sync's enemies, each named by
@@ -434,7 +434,6 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - A strike from another map is not shown.
   - All of these are counted in the sync's line ("not taken: cells from another map, from another layer, strikes from
     another map") and logged.
-  - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
 - **Each cell's own height (built after the lead's yes, same day) [read].**
   - The cell's set-up, main+0x1f100e8 (FN_CELL_INIT), writes its centre: x at +0x2c, y at +0x30, z at +0x34. The y is
     taken from the ground's heights there (+0x14, +0x18), and the state byte +0xa (R_STATE) is not 0 once set up: the set-up writes it 1, and burning (2) and burnt (3) follow. (The first build of this, ee079db04, tested for 1 and so sent no height for a burning cell; fixed the same day.)

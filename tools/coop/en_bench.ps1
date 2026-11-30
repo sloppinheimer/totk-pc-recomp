@@ -26,7 +26,7 @@ function Run-Pair([string]$tag, [int]$seconds, [string]$scriptA, [string]$script
     if ($Judge) { return }
     # (run_pair clears only the settings it is given: a case's settings stayed for the cases after it, in this process)
     foreach ($k in 'TOTK_COOP_TEST_SPAWN', 'TOTK_COOP_EN_HANDOVER', 'TOTK_COOP_TEST_LINKHIT') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
-    $e = 'TOTK_COOP_ENEMY=1;TOTK_COOP_ELEM=1'
+    $e = 'TOTK_COOP_ENEMY=1'
     & (Join-Path $root 'tools\coop\run_pair.ps1') -Seconds $seconds -ScriptA $scriptA -ScriptB $scriptB -Profile build\profile-v143-camp `
         -EnvA "$e;$envA" -EnvB "$e;$envB" -QuitBAfter $quitB | ForEach-Object { "$_" } | Set-Content (Join-Path $Out "$tag-run.txt")
     Copy-Item build\v143\logs\totk.log (Join-Path $Out "$tag-A.log") -Force

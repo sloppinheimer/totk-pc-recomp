@@ -8,7 +8,7 @@
 //   - things: placed actors with a chemical component, named by their placement hash, and enemies of the enemy sync.
 //     Per element the status (burning, frozen, burnt out), electrified and wet. A copy is given its state with the
 //     requests the game's own behaviour nodes use, before its component's update, and takes no reaction of its own.
-// TotK 1.4.3 main offsets. On by default; with TOTK_COOP_ELEM=0 every hook passes through.
+// TotK 1.4.3 main offsets.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -63,36 +63,17 @@
 // the same ground, so the same cell's heights agree.
 #define CELL_LAYER_M 20.0f
 
-// On by default, TOTK_COOP_ELEM=0 turns it off: the tester's play of 2026-11-24 (main dbb4af9e) was started without
-// TOTK_COOP_ELEM=1, which only play_family.ps1 and the test scripts set, and a frozen Link's stand-in showed its frozen
-// pose without its ice (the ice look is this sync's: ice_write); the plays of 2026-11-22, started by play_family.ps1, had
-// it. Nothing in the code had changed.
-static int elem_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM"); v = !(e && *e == '0'); }
-    return v;
-}
 // ---- another player's place: its map, and its layer (sky, surface, Depths) ------------------------------------------
 // A ground cell is named by x and z alone (cell_id) and a strike by a place, so neither may come from another map, whose
 // frame is its own: a shrine's or a temple stage's placements stand within a few hundred metres of the world's origin
 // (coop_notices.c coop_map_here), and a fire on a shrine's grass would light the world's grass near its origin in the
-// other game. TOTK_COOP_ELEM_MAP=0: taken from every map, as before 2026-11-25.
-static int elem_map_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_MAP"); v = !(e && *e == '0'); }
-    return v;
-}
+// other game.
 // And a cell, named by x and z, from a Link more than ELM_LAYER_M above or below this one is another layer's ground: a
 // sky island's grass over the surface's, the surface's over the Depths' (the Depths' floor is several hundred metres
 // below the surface, the sky islands over a thousand above). [estimate] The cells a game states lie in its chemical
 // grid's window around its own Link, so its Link's height stands for theirs; a cliff over 300 m inside one window
-// would be taken as another layer and its fire not shown. TOTK_COOP_ELEM_LAYER=0: off.
+// would be taken as another layer and its fire not shown.
 #define ELM_LAYER_M 300.0f
-static int elem_layer_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_LAYER"); v = !(e && *e == '0'); }
-    return v;
-}
 static _Atomic uint32_t n_cells_other_map, n_cells_other_layer, n_strikes_other_map;
 // 1: player id is in another map than this game's; *dy its Link's height less this Link's (0 when not known).
 static int peer_elsewhere(int id, float *dy) {
@@ -105,7 +86,7 @@ static int peer_elsewhere(int id, float *dy) {
     uint64_t me = coop_player_actor();
     float p[3];
     if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && isfinite(st.pos[1]) && isfinite(p[1])) *dy = st.pos[1] - p[1];
-    return elem_map_on() && coop_map_on() && st.map != coop_map_here();
+    return coop_map_on() && st.map != coop_map_here();
 }
 static int wr(uint64_t a, const void *v, size_t n) {
     uint8_t probe;
@@ -160,7 +141,7 @@ static int want_n;
 static _Atomic uint64_t copy_rec[CELLS_MAX];   // the records written as copies in this frame's driver call
 static float copy_at[CELLS_MAX][2];       // their centres (x, z), written before copy_n says how many
 static _Atomic int copy_n;
-static _Atomic uint32_t n_mirrors, n_not_shown, n_contact_drop, n_react_drop, n_req, n_cell_copies, n_spread_undone;
+static _Atomic uint32_t n_not_shown, n_contact_drop, n_react_drop, n_req, n_cell_copies, n_spread_undone;
 static uint64_t sys_seen;                 // the chemical system of the last driver call (a new one: a new world)
 static _Atomic int world_new;             // the driver saw a new system: phase 0 empties its tables
 // Test (TOTK_COOP_ELEM_TEST_IGNITE): a place the driver hook heats as a fire contact does, for some frames
@@ -454,18 +435,12 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 // 4. The guard: if STORM_STARVE held storm strikes pass with no strike of another game shown here since the hold began
 //    (the roller's announce lost, its storm ended where this one goes on), this game makes and sends its own again until
 //    one comes. Counted in held strikes, which only a storm here makes, not in time.
-// TOTK_COOP_STORM_SYNC=0: neither the hold nor the echo rule.
 #define STORM_SHARE_M 150.0f   // (my margin, not a game value: the roller's strikes fall within about 30 + 15 m of its Link, 3 s ahead)
 #define STORM_DY 150.0f
 #define STORM_OWN_M 2.0f
 #define STRIKE_ECHO_M 3.0f
 #define STRIKE_ECHO_FR 120u    // (2 s at 60 frames)
 #define STORM_STARVE 8u
-static int storm_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STORM_SYNC"); on = !(e && *e == '0'); }
-    return on && elem_on();
-}
 // The heartbeat's COOP_CTR_HB_STORM (coop_sess.c coop_sess_caps): this game rolls the storm for the others only while the
 // weather at its own Link is a thunderstorm, so a roller in another weather area, or anywhere its sky is not a storm's,
 // never holds a game whose own storm strikes (the lead's review of 92ab4b608). The types: the weather enum's names at
@@ -477,7 +452,7 @@ static int storm_on(void) {
 int coop_storm_on(void) {
     int coop_weather_now(void);   // coop_players.c
     int w = coop_weather_now();
-    return storm_on() && (w == 6 || w == 7);
+    return w == 6 || w == 7;
 }
 static _Atomic uint32_t n_storm_held, n_storm_own_metal, n_storm_starved, n_strike_echo, storm_held_since;
 static int storm_lower(const float me[3], float *d_out) {   // the lower-id player whose game rolls the storm for this one, 0 none
@@ -500,7 +475,7 @@ static int storm_lower(const float me[3], float *d_out) {   // the lower-id play
 }
 // Whether a strike of this game's own at p is held for the roller (1), with its log; 0 made here as before.
 static int storm_hold(uint64_t lr, const float p[3]) {
-    if (!storm_on() || (lr != MOD_MAIN_BASE + 0x21c3fdc && lr != MOD_MAIN_BASE + 0x21c40d0)) return 0;
+    if (lr != MOD_MAIN_BASE + 0x21c3fdc && lr != MOD_MAIN_BASE + 0x21c40d0) return 0;
     uint64_t link = atomic_load_explicit(&my_link, memory_order_relaxed);
     float me[3], d = 0;
     if (!link || !coop_rd(link + COOP_ACTOR_POS, me, 12)) return 0;
@@ -528,7 +503,7 @@ static int storm_hold(uint64_t lr, const float p[3]) {
 // Whether a strike of this game's own at p is the echo of one shown here (rule 3)
 static int strike_echo(const float p[3]) {
     uint32_t frame = coop_sess_frame_no(), last = atomic_load_explicit(&strike_shown_frame, memory_order_relaxed);
-    if (!storm_on() || !last || frame - last > STRIKE_ECHO_FR) return 0;
+    if (!last || frame - last > STRIKE_ECHO_FR) return 0;
     for (int i = 0; i < STRIKES; i++)
         if (strike_shown[i].frame && frame - strike_shown[i].frame <= STRIKE_ECHO_FR && hypotf(p[0] - strike_shown[i].pos[0], p[2] - strike_shown[i].pos[2]) < STRIKE_ECHO_M) return 1;
     return 0;
@@ -833,27 +808,11 @@ static int comp_hook(Cpu *c) {
             }
         }
     }
-    {   // The game's own "does not interact with the world" bit is NOT set on a mirror's component (enemy-sync.md
-        // B.1): the component's update turns it into the bit the element step reads to skip its whole contact step, this
-        // game's Link included, and a copy's flame or fireball then burned no player in any game (a play session,
-        // 2026-11-16). A mirror is kept from the world by the reaction hook (it reaches this game's Link alone) and the
-        // ground contact hook. TOTK_COOP_ELEM_TEST_MIRRORBIT=1 sets the bit as before, to compare. A bit set earlier
-        // is taken off when the actor is no mirror any more: projectiles are made once and used again.
-        static _Atomic uint64_t marked[64];
-        static int bit = -1;
-        if (bit < 0) bit = cfg_get("TOTK_COOP_ELEM_TEST_MIRRORBIT") != NULL;
-        uint64_t word;
-        uint32_t k = (uint32_t)((comp >> 4) * 0x9e3779b1u) & 63;
-        int mine = atomic_load_explicit(&marked[k], memory_order_relaxed) == comp;
-        if (bit && mirror && coop_rd(comp + 0x20, &word, 8) && !(word >> 32 & 1)) {
-            atomic_fetch_or((_Atomic uint64_t *)(uintptr_t)(comp + 0x20), 1ull << 32);
-            atomic_store_explicit(&marked[k], comp, memory_order_relaxed);
-            atomic_fetch_add(&n_mirrors, 1);
-        } else if (!mirror && mine && !is_inert(actor)) {
-            atomic_fetch_and((_Atomic uint64_t *)(uintptr_t)(comp + 0x20), ~(1ull << 32));
-            atomic_store_explicit(&marked[k], 0, memory_order_relaxed);
-        }
-    }
+    // The game's own "does not interact with the world" bit is NOT set on a mirror's component (enemy-sync.md
+    // B.1): the component's update turns it into the bit the element step reads to skip its whole contact step, this
+    // game's Link included, and a copy's flame or fireball then burned no player in any game (a play session,
+    // 2026-11-16). A mirror is kept from the world by the reaction hook (it reaches this game's Link alone) and the
+    // ground contact hook.
     plat_mutex_lock(&lk);
     Thing *t = thing_row(comp, actor, frame);
     if (t) {
@@ -946,16 +905,12 @@ static int comp_hook(Cpu *c) {
 // field is not read]. Not told: a source that is shown only (a mirrored shot, a stand-in or what it holds, a shown
 // strike's blast), a copy, or one with no actor found (a burning ground cell, warm air: what this player's fire on
 // the ground does to another game's enemy is the cells' sync's, and not read) [the gap is written in PLAN]. Each
-// (enemy, element, request) at most once a second. TOTK_COOP_ELEM_ASK=0 leaves the forward out (the hit sync's
-// rule for a hot copy has a setting of its own, TOTK_COOP_EN_HOT_SEND).
+// (enemy, element, request) at most once a second.
 #define ASKS 8
 static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; char src[32]; } ask_out[16];
 static int ask_out_n;
 static struct { uint64_t hash; uint8_t i, what; uint32_t frame; } ask_recent[32];
 static void react_forward(Cpu *c) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_ASK"); on = !(e && *e == '0'); }
-    if (!on) return;
     int coop_standin_item(uint64_t actor), en_owner_id_of(uint64_t actor);
     uint64_t to = coop_rd_ptr(c->x[0] + 0x60), tc = to ? coop_rd_ptr(to + 0x10) : 0, ta = tc ? coop_rd_ptr(tc + 0x18) : 0;
     if (!ta || comp_of(ta) != tc || en_cell_state(ta) != EM_COPY) return;
@@ -1013,7 +968,7 @@ static void react_forward(Cpu *c) {
 // Whether a copy's element burned, froze or was charged, or its condition said so, in the last second (coop_enemy_hit.c:
 // life it then lost with no blow of this player's is its owner's element damage, not sent).
 int coop_elem_hot_recently(uint64_t actor) {
-    if (!actor || !elem_on()) return 0;
+    if (!actor) return 0;
     uint32_t frame = coop_sess_frame_no();
     int hot = 0;
     plat_mutex_lock(&lk);
@@ -1078,7 +1033,6 @@ static void asks_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
 }
 
 int coop_elem_hook(Cpu *c, uint64_t off) {
-    if (!elem_on()) return 0;
     if (off == FN_REACT) {
         if (eset_has(c->x[0])) { atomic_fetch_add_explicit(&n_react_drop, 1, memory_order_relaxed); react_forward(c); return 1; }
         // A reaction FROM an actor that is shown only (a mirrored projectile, a shown strike's blast, an inert actor)
@@ -1685,7 +1639,6 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
 }
 
 void coop_elem_phase0(Cpu *c) {
-    if (!elem_on()) return;
     static uint32_t round, last_any, again_at;   // (again_at: a round sent again at that frame, "A burn of a frame")
     static int said_on;
     uint32_t frame = coop_sess_frame_no();
@@ -1755,7 +1708,7 @@ void coop_elem_phase0(Cpu *c) {
         // (another map's cells: not this game's ground, peer_elsewhere. Another layer's: by each cell's own height in
         // cells_pre; by the Links' heights, more than ELM_LAYER_M apart, only for a cell stated without its height)
         float dy = 0;
-        int other_map = cell_list[id]->n && peer_elsewhere(id, &dy), other_layer = !other_map && elem_layer_on() && fabsf(dy) > ELM_LAYER_M;
+        int other_map = cell_list[id]->n && peer_elsewhere(id, &dy), other_layer = !other_map && fabsf(dy) > ELM_LAYER_M;
         if (other_map) {
             static uint32_t said;
             uint32_t n = atomic_fetch_add(&n_cells_other_map, (uint32_t)cell_list[id]->n) + (uint32_t)cell_list[id]->n;
@@ -1903,9 +1856,9 @@ void coop_elem_phase0(Cpu *c) {
     static uint32_t said;
     if (frame - said >= 30 && (cn || tn || wn || n_copy)) {
         said = frame;
-        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, at another height %u, from another layer (no height) %u, strikes from another map %u",
+        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, at another height %u, from another layer (no height) %u, strikes from another map %u",
                cn, atomic_load(&n_cell_copies), atomic_load(&n_not_shown), tn, n_copy, atomic_load(&n_req), atomic_load(&n_react_drop),
-               atomic_load(&n_contact_drop), atomic_load(&n_spread_undone), atomic_load(&n_mirrors), atomic_load(&n_strikes_mine), atomic_load(&n_strikes_shown),
+               atomic_load(&n_contact_drop), atomic_load(&n_spread_undone), atomic_load(&n_strikes_mine), atomic_load(&n_strikes_shown),
                atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop), atomic_load(&n_cells_other_map), atomic_load(&n_cells_height_apart), atomic_load(&n_cells_other_layer),
                atomic_load(&n_strikes_other_map));
     }

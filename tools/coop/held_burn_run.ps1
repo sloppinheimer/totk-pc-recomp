@@ -21,8 +21,8 @@ $slot = @(0, 7, 8)[$Kind]
 $what = @('weapon', 'bow', 'shield')[$Kind]
 $stop = "A:my gear slot $slot is now -||B:owner's gear slot $slot is -"
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-    -ScriptA 'tools\coop\idle.txt' -ScriptB 'tools\coop\idle.txt' -EnvA "TOTK_COOP_ELEM=1;TOTK_COOP_ELEM_TEST_HELD=$At,$Kind,ignite" `
-    -EnvB 'TOTK_COOP_ELEM=1' -StopWhen $stop | ForEach-Object { "$_" } | Set-Content 'build\held_burn_run.txt'
+    -ScriptA 'tools\coop\idle.txt' -ScriptB 'tools\coop\idle.txt' -EnvA "TOTK_COOP_ELEM_TEST_HELD=$At,$Kind,ignite" `
+    -StopWhen $stop | ForEach-Object { "$_" } | Set-Content 'build\held_burn_run.txt'
 $rc = $LASTEXITCODE
 $logs = @{ A = 'build\v143\logs\totk.log'; B = 'build\v143b\logs\totk.log' }
 function Lines($g, $p) { @(Select-String -Path $logs[$g] -Pattern $p -ErrorAction SilentlyContinue) }

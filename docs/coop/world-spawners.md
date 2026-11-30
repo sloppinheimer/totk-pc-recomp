@@ -140,7 +140,7 @@ others hold their own roll.
    weather is a thunderstorm), this game rolls its own again until one comes, so a lost roller never leaves a storm
    without bolts.
 
-**Built (2026-11-28, coop_elem.c "The storm rolled once", `TOTK_COOP_STORM_SYNC`, on by default, `0` off).** It
+**Built (2026-11-28, coop_elem.c "The storm rolled once").** It
 differs from the shape above in one way: the hold is at the strike's own hook, main+0x21c43b4, already one of the element
 sync's, by its caller's return address (main+0x21c3fdc for main+0x21c3a6c, main+0x21c40d0 for main+0x21c4074). Two new
 hook addresses would have meant a new test in the generated code (coop_hooks.h) for the same choice. Arrows and nodes
@@ -167,7 +167,7 @@ world second 20, 120 s each):**
   37 m off") and made none. check.py: "lightning strikes: 2 in A (2 of its own storm), 2 in B (0 of its own storm); 2 made
   in both", with no "lightning strike:" FAIL line. The run's other FAIL lines are the camp's Bokoblins fighting the
   Links, not the storm.
-- **build/storm-ctl1, TOTK_COOP_STORM_SYNC=0: FAILs, as the control must.** There were 13 strikes in each game: 7 of
+- **build/storm-ctl1, with it off (a setting that is gone): FAILs, as the control must.** There were 13 strikes in each game: 7 of
   A's storm and 6 of B's, each also shown in the other. The FAIL line: "both games' storms rolled strikes near each
   other, 28 pair(s)".
 - Not shown by these runs:
