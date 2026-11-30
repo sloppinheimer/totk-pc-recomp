@@ -36,7 +36,7 @@ E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
 E6 | gaps-enemies | do: read the Player node that leaves a ride
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
-E9 | gaps-enemies | do: the missing half named in the row
+E9 | gaps-enemies | do: the six callers of main+0x502e60 nobody read
 E10 | gaps-enemies | do: the missing half named in the row
 E11 | gaps-enemies | do: the missing half named in the row
 E12 | tester | play: Zonau_Robot: a Construct's death
@@ -78,7 +78,7 @@ O16 | gaps-enemies | do: a check that does not leave it out
 O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
-O20 | lead | ask: the tester, that the smoother animal copies stay out
+O20 | animal2-builder | do: measure what the ease does to the recorded paths
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
@@ -224,3 +224,4 @@ D154 | lead | do: read, or drop with the old check
 D153 | animal2-builder | do: read it with O24; the write is gaps-enemies'
 E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
 E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
+O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
