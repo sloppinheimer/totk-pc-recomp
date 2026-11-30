@@ -6145,8 +6145,7 @@ static void fuse_names(uint64_t eq) {
 // Read are these nodes; what the one that holds a fused device makes of it being on is not.
 // That either shows on a stand-in is a guess (the same device, in the same state, shows on this Link). Which kinds are
 // shown is coop_ent_fuse.c coop_fuse_dev_shown (entity-sync.md "A fused device on the stand-in").
-// Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev). TOTK_COOP_FUSE_DEV=0: none is switched; =2:
-// every kind is, for the test that page names.
+// Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev).
 int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
 void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
 int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-in holds
@@ -6197,9 +6196,7 @@ static uint32_t fuse_dev_flags(uint64_t my_eq) {
     return f;
 }
 static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_DEV"); on = !e ? 1 : *e == '0' ? 0 : *e == '2' ? 2 : 1; }
-    if (!on || !fuse_take_on()) return;
+    if (!fuse_take_on()) return;
     for (int k = 0; k < 2; k++) {
         uint64_t d = gear_attachment(eq_item(eq, k * 2));
         char nm[48], why[200] = "";
@@ -6207,8 +6204,8 @@ static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
         int show = 0;
         if (d) {
             coop_actor_name(d, nm, sizeof nm);
-            int coop_fuse_dev_shown(const char *nm, int all);   // coop_ent_fuse.c: the kinds whose every way of acting here is held back
-            show = coop_fuse_dev_shown(nm, on == 2);
+            int coop_fuse_dev_shown(const char *nm);   // coop_ent_fuse.c: the kinds whose every way of acting here is held back
+            show = coop_fuse_dev_shown(nm);
         }
         if (!show) { s->dev[k].d = 0; continue; }
         if (s->dev[k].d != d || s->dev[k].gen != act_id(d) || s->dev[k].want != want)

@@ -313,7 +313,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 | TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
-the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
+the same graphs and were never seen. Fused devices on a stand-in: by kind ([entity-sync.md](entity-sync.md)).
 
 **Tried, no better or worse, kept off:** TOTK_COOP_EN_BONE_REQ (moved nothing drawn), TOTK_COOP_EN_NODES (worse: 1,586
 frames off became 3,096), TOTK_COOP_EN_CHEM (its bit always read 0; the element touch that works is on),
