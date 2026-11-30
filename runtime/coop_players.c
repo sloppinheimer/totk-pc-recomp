@@ -154,10 +154,9 @@ typedef struct {
     uint64_t wave_actor;
     uint32_t wave_key, wave_type;
     float wave_pos[3], wave_scale;
-    // Its owner's world clock as last heard (NetState.world_us), and when it last went back by over 2 s (plat_now_ns;
-    // 0 never): a world begun again, as a save load begins one [guess: that a load restarts the clock is not read]. An
-    // old item it held is kept up to a second only in the 10 s after that (old_items_tick); else it goes at once.
-    int64_t owner_world_last;
+    // When its owner was last in a load by its heartbeat (plat_now_ns; 0 never): its gear is made again after one. An
+    // old item it held is kept up to a second only in the 10 s after that (old_items_tick); else it goes at once. (Until
+    // 2026-11-30 told by its world clock going back, which it never does: frame_rate.c.)
     _Atomic uint64_t owner_reload_ns;
     _Alignas(16) uint8_t gear_str[COOP_GEAR_SLOTS][0x60];   // the names handed to the creates, kept while they run
     int give_tick[3];                  // (a stand-in) live_ticks when its weapon, bow or shield was last given (item_kept)
@@ -1006,7 +1005,7 @@ static Slot *slot_new(int source, int net_id) {
             s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
             s->ew_as_want = s->ew_as_have = 0, s->ew_fx_slot = -1;
             s->wave_seen = 0, s->wave_actor = 0;
-            s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
+            atomic_store(&s->owner_reload_ns, 0);   // (another owner's load is not this one's)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
             s->map = 0, s->away = 0, s->ev_kind = 0;
@@ -3306,9 +3305,11 @@ int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tic
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
 }
-// Whether this stand-in's owner began its world again in the last 10 s (Slot.owner_reload_ns): a save load, for
+// Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): a save load, for
 // which an old item is kept up to a second in hand, as the 2026-11-05 fix had it.
+static void owner_load_watch(Slot *s) { if (s->net_id && coop_sess_peer(s->net_id) == COOP_SESS_LOADING) atomic_store(&s->owner_reload_ns, plat_now_ns()); }   // (each tick, players_tick's, and here)
 static int owner_reloaded(Slot *s) {
+    owner_load_watch(s);
     uint64_t at = atomic_load(&s->owner_reload_ns);
     return at && plat_now_ns() - at < 10000000000ull;
 }
@@ -3469,6 +3470,7 @@ static int old_item(uint64_t a) {
     return 0;
 }
 static void old_items_tick(Cpu *c) {
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].source == SRC_NET && slots[i].state != FREE) owner_load_watch(&slots[i]);
     for (int i = 0; i < OLD_N; i++) {
         if (!old_items[i].actor) continue;
         // Its fused material come loose while it is watched (emptying a slot knocked a stand-in's horn off its spear,
@@ -4686,15 +4688,19 @@ int coop_players_set_off_by(uint64_t a, uint64_t *tag) {
 // record 1008b2d1 with no actor, the other game's 5008b050 with a new tree on its stump). So a placed thing another game
 // destroyed, cut, fused or took goes with reason 0.
 // - Three paths look past 7 and 9 (main+0x2b046f0, main+0x2b04838, and the list in main+0x65b710); the first two stop at
-//   bit 0, the dead mark main+0x195321c puts there as a tree dies. The owner's tree has it, so a tree here is given it
-//   too (flag 0: no save written). Other things get what the delete itself marks: which of their deaths the game counts
-//   as kills is not read.
+//   bit 0, the dead mark main+0x195321c puts there as a thing dies whose death's row says so (IsSetRespawnFlagToFalse of its
+//   class's DeathReasonProcedures: true for what is picked up, broken, burned or blown up by the common table, false for
+//   the AlwaysRespawn and RespawnDungeonObject ones) [read: ResidentCommon, main+0x1b4f390]. The third clears bit 0 itself.
+//   So what goes here is given bit 0 by its own class's row for the same end (picked up, or its life taken; flag 0: no save
+//   written), and a whole tree always, whose owner's has it.
 // - An area made again (a travel, a save load) reads its records anew. A thing with a saved flag stays gone: nearly every
 //   weapon and item (coop_gamedata.c shares the flag, unless its reset type is 0x50, each player's own). One without
 //   stands again, in single play too: 31096 of the map's 31314 trees, both Hinox trees among them [read: GameDataList].
 // - A thing made at run time has no record: reason 3, as before. Reason 0 takes its fused material, what it holds and its
 //   linked children with it, the last by a death that drops (main+0xd183c0, main+0x1b6d8fc, main+0x1b1f650) [read];
-//   the callers do that themselves where they want it. The entity sync reads the reason: its actors keep 3.
+//   the callers do that themselves where they want it. A placed thing the entity sync runs goes as the others (until
+//   2026-11-30 with 3: the map made it again, and where this game ran it the unload offered it on); where this game runs it,
+//   its going is told by the entity sync as the destroy it is (coop_ent_id.c EV_DELETE).
 // - The tree hook (coop_players_tree_delete) tells a reason-0 delete of a cut tree to the others: set_off is put first, so
 //   this one is never told again. A thing's drops come from its death, never from its delete [read: main+0x1b4cad0,
 //   main+0x1b4cfac].
@@ -4757,10 +4763,30 @@ static void gone_children(uint64_t a, const char *nm) {
         if (said++ < 20) rt_log("coop: gone: %s's child %s goes with it, its kill not recorded%s", nm, coop_actor_name(ch, cn, sizeof cn), pf & 0x28 ? " (its placement has a saved flag)" : "");
     }
 }
-static int gone_request(Cpu *c, uint64_t a, const char *nm) {
+// 1: the game marks a's placement dead at that end (a kind of facts/engine.md 5): the row of its class's table, as RequestDeath
+// main+0x1b4b738 takes it (the table [[D+0x78]+0x150], D = [comps+0x1c8]; the row's name the kind's, the column "Data"), and the
+// row's IsSetRespawnFlagToFalse (main+0x1b260e0 finds the byte through its parents).
+#define ROW_OF 0x1b4d1a0
+#define ROW_DEAD 0x1b260e0
+#define KIND_NAMES 0x366f8b0
+#define COLUMN_DATA 0x2bfaf12
+static int gone_marks_dead(Cpu *c, uint64_t a, int kind) {
+    uint64_t D = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x1c8), h = D ? coop_rd_ptr(D + 0x78) : 0, tab = h ? coop_rd_ptr(h + 0x150) : 0;
+    uint64_t row_name = coop_rd_ptr(MOD_MAIN_BASE + KIND_NAMES + 8ull * (uint64_t)kind), col = MOD_MAIN_BASE + COLUMN_DATA;
+    uint8_t b = 0;
+    if (!tab || !row_name) return 0;
+    uint64_t row = coop_guest_call(c, MOD_MAIN_BASE + ROW_OF, tab, (uint64_t)(uintptr_t)&row_name, (uint64_t)(uintptr_t)&col, 0);
+    uint64_t p = row > 0x10000 ? coop_guest_call(c, MOD_MAIN_BASE + ROW_DEAD, row, 0, 0, 0) : 0;
+    return p > 0x10000 && coop_rd(p, &b, 1) && b;
+}
+static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
     setoff_put(a);
     gone_children(a, nm);
-    if (tree_whole(nm)) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
+    int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy") || !strcmp(why, "carry");
+    int dead = tree_whole(nm) || gone_marks_dead(c, a, took ? 7 : 16);
+    if (dead) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
+    static int said_dead;
+    if (said_dead++ < 40) rt_log("coop: gone: %s (%s): its placement %s", nm, why, dead ? "marked dead, as its own death marks it" : "not marked dead: its death does not either");
     return (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
 }
 // (game thread) a goes here; `why` names it in the record. The request's answer (0: refused, or going already).
@@ -4768,12 +4794,12 @@ static int gone_delete(Cpu *c, uint64_t a, const char *why) {
     char nm[48];
     float p[3] = {0};
     uint64_t coop_actor_place_hash(uint64_t a), h = a ? coop_actor_place_hash(a) : 0;   // coop_world.c
-    if (!h || coop_ent_is(a)) return a ? (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0) & 1) : 0;
+    if (!h) return a ? (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0) & 1) : 0;
     coop_actor_name(a, nm, sizeof nm), coop_rd(a + COOP_ACTOR_POS, p, 12);
     dkilled_put(a);
     atomic_fetch_add(&n_gone_asked, 1);
     gone_watch(a, act_no(a), coop_rd_ptr(a + 0x370), h, nm, p, why, 1);
-    return gone_request(c, a, nm);
+    return gone_request(c, a, nm, why);
 }
 int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { return gone_delete(c, a, why); }   // (coop_enemy_carry.c)
 static void gone_tick(Cpu *c) {   // (once a tick, game thread)
@@ -4787,7 +4813,7 @@ static void gone_tick(Cpu *c) {   // (once a tick, game thread)
         int s = gone_state(i, &rec, &occ), due = dt >= (gonew[i].said ? 300 : 60);
         if (s == 1 && gonew[i].ask && gonew[i].tries < 5) {   // (asked again each second, its verdict put off)
             if (dt >= 60 * (gonew[i].tries + 1)) {
-                int r = gone_request(c, gonew[i].a, gonew[i].name);
+                int r = gone_request(c, gonew[i].a, gonew[i].name, gonew[i].why);
                 gonew[i].tries++, dkilled_put(gonew[i].a);
                 gone_row(i, "asked again", r, rec, occ);
                 rt_log("coop: gone: %s (%s) still stands %.1f s after its delete was asked: asked again (answer %d, record %08x)", gonew[i].name, gonew[i].why, dt / 60.0f, r, rec);
@@ -7051,6 +7077,7 @@ static void drop_gone_put(uint32_t n) {
 static void unload_seen(uint64_t a, uint32_t reason, int ours);   // ("A drop whose owner goes away", below)
 void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours) {   // (a delete request's entry: reason 0 is a pick-up's or a break's, 3 to 6 an unload's; ours: this code's call, which passes 3 as well)
     if (a) unload_seen(a, reason, ours);
+    { void coop_star_deleted(uint64_t a, uint32_t reason, int ours); coop_star_deleted(a, reason, ours); }   // coop_star.c
     if (reason || !a) return;
     for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].drop && props[e].gen == act_id(a)) drop_gone_put(props[e].id);
 }
@@ -9974,10 +10001,6 @@ void coop_players_tick(Cpu *c) {
             s->hist[w].ns = at, s->hist[w].f_ns = st.frame_ns;
             int64_t lw = frame_step_world_us();
             s->hist[w].w_us = st.world_us >= 0 && lw >= 0 ? st.world_us : -1;
-            if (st.world_us >= 0) {
-                if (s->owner_world_last > 0 && st.world_us + 2000000 < s->owner_world_last) atomic_store(&s->owner_reload_ns, plat_now_ns());
-                s->owner_world_last = st.world_us;
-            }
             if (s->hist[w].w_us >= 0) {
                 // The offset: toward the smallest sample of this second and the one before, by at most 0.5 ms a report;
                 // set at once at first and when 2 s off. It went down at once to any less delayed sample and up by a

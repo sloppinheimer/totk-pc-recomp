@@ -605,7 +605,7 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
 // (coop_left_make), named alike in every game that refused it when the thing set off names it. Refused by a game whose
 // word was never to come (it had left already): not refused at all.
 #define REF_N 16
-static struct { uint32_t frame; int from, n; uint64_t tag; float at[3]; char name[8][48]; uint8_t cnt[8]; } refused[REF_N];
+static struct { uint32_t frame; int from, n; uint64_t tag; float at[3]; char name[8][48]; uint8_t cnt[8], seen[8]; } refused[REF_N];   // (seen: how many of it that player has listed at once; plock)
 int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks);   // coop_players.c
 static int drop_owner(uint64_t d, uint64_t h, uint64_t *tag) {   // (the player whose drop it is, 0 not known)
     int coop_players_set_off_by(uint64_t a, uint64_t *tag), ent_peer_i(uint64_t inc);
@@ -639,22 +639,34 @@ static void refused_tick(void) {   // (phase 0)
     void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner);   // coop_players.c
     uint32_t frame = coop_sess_frame_no();
     for (int k = 0; k < REF_N; k++) {
-        if (!refused[k].frame) continue;
+        static typeof(refused[0]) r;   // (a copy: refuse_note fills a place from another thread)
+        plock();
+        r = refused[k];
+        punlock();
+        if (!r.frame) continue;
         NetState st;
         uint64_t age = 0;
-        int here = refused[k].from ? coop_net_remote(refused[k].from, &st, &age) : 0;
-        if (!refused[k].from) for (int id = 1; id <= COOP_MAX_PLAYERS && !here; id++) here = coop_net_remote(id, &st, &age);
-        int all = refused[k].n > 0;   // (first listed since 2 s before the refusal: it came. Of a player who just left too, whose list stands while its Link goes)
-        for (int i = 0; i < refused[k].n; i++) all &= coop_left_listed(refused[k].from, refused[k].name[i], refused[k].at, 25.0f, (int)(frame - refused[k].frame) + 120) >= refused[k].cnt[i];
-        if (all) { refused[k].frame = 0; continue; }
-        if (here) { if (frame - refused[k].frame > 600) refused[k].frame = 0; continue; }
-        for (int i = 0; i < refused[k].n; i++)
-            for (int j = 0; j < refused[k].cnt[i]; j++) {
-                float p[3] = {refused[k].at[0] + 0.3f * (float)j, refused[k].at[1] + 0.5f, refused[k].at[2] + 0.3f * (float)i};
-                coop_left_make(refused[k].name[i], p, refused[k].tag ? refused[k].tag * 0x9e3779b97f4a7c15ull | 1 : 0, 0x40000000u + (uint32_t)(i * 16 + j), refused[k].from);
+        int here = r.from ? coop_net_remote(r.from, &st, &age) : 0;
+        if (!r.from) for (int id = 1; id <= COOP_MAX_PLAYERS && !here; id++) here = coop_net_remote(id, &st, &age);
+        int all = r.n > 0;   // (first listed since 2 s before the refusal: it came. Of a player who just left too, whose list stands while its Link goes)
+        for (int i = 0; i < r.n; i++) {
+            int n = coop_left_listed(r.from, r.name[i], r.at, 25.0f, (int)(frame - r.frame) + 120);
+            if (n > r.seen[i]) r.seen[i] = (uint8_t)(n < 255 ? n : 255);
+            all &= r.seen[i] >= r.cnt[i];
+        }
+        int done = all || (here && frame - r.frame > 600) || !here, made = 0;
+        for (int i = 0; i < r.n && !here && !all; i++)
+            for (int j = r.seen[i]; j < r.cnt[i]; j++) {   // (what was listed is W7's to take over, or was picked up since)
+                float p[3] = {r.at[0] + 0.3f * (float)j, r.at[1] + 0.5f, r.at[2] + 0.3f * (float)i};
+                coop_left_make(r.name[i], p, r.tag ? r.tag * 0x9e3779b97f4a7c15ull | 1 : 0, 0x40000000u + (uint32_t)(i * 16 + j), r.from), made++;
             }
-        rt_log("coop: en: loot: a drop of %d kinds refused here for player %d, who left before it was listed: made here", refused[k].n, refused[k].from);
-        refused[k].frame = 0;
+        if (made) rt_log("coop: en: loot: a drop of %d kinds refused here for player %d, who left before all of it was listed: %d made here", r.n, r.from, made);
+        plock();
+        if (refused[k].frame == r.frame && refused[k].tag == r.tag) {   // (not another's place meanwhile)
+            memcpy(refused[k].seen, r.seen, sizeof r.seen);
+            if (done) refused[k].frame = 0;
+        }
+        punlock();
     }
 }
 // 0: made here. Else why not, for the log.

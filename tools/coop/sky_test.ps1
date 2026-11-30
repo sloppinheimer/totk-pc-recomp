@@ -15,8 +15,11 @@
 # released here; both games' check.jsonl, totk.log and audit.jsonl are kept in -Records\A and \B. -Kind star tests the
 # shooting stars (coop_star.c): game A's star is forced at world second 30 (TOTK_COOP_TEST_STAR; the host's clock set to
 # 23:00 at world second 8), A's Link stands at the camp, and B's alone is put where it came to rest
-# (TOTK_COOP_TEST_STAR_GO). Judged by star_check.py. Neither walks (idle.txt).
-param([string]$Records = 'build\sky-drop1', [int]$Seconds = 110, [string]$Name = 'sky-test', [string]$ScriptA = 'tools\coop\sky_walk.txt', [string]$Profile = 'build\profile-v143-camp', [ValidateSet('sky', 'star')][string]$Kind = 'sky')
+# (TOTK_COOP_TEST_STAR_GO). Judged by star_check.py. Neither walks (idle.txt). -Wait <s>: B's only that many seconds after it
+# landed. The question of `-Kind star -Wait 180 -Seconds 360`: does a landed star stand for 3 minutes with both Links over 350 m
+# off, the tower on the copy, and give one Star Fragment to the one who then comes? (The game ends one whose ground it does not
+# find for 90 s.) Void: A's log says only "not seen enough" (the star flew out of A's view), or the star fell within 350 m.
+param([string]$Records = 'build\sky-drop1', [int]$Seconds = 110, [string]$Name = 'sky-test', [string]$ScriptA = 'tools\coop\sky_walk.txt', [string]$Profile = 'build\profile-v143-camp', [ValidateSet('sky', 'star')][string]$Kind = 'sky', [int]$Wait = 0, [string]$Python = '.venv\Scripts\python.exe')
 $env:TOTK_AUDIO = 'none'
 if ($Kind -eq 'star') { $ScriptA = 'tools\coop\idle.txt' }
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
@@ -34,7 +37,8 @@ try {
     if ($Kind -eq 'star') {   # (B's Link is put where the star ended, as a player walks to its fragment: TOTK_COOP_TEST_STAR_GO)
         $tf = Join-Path (Get-Location) 'build\star-travel-b.txt'
         Remove-Item $tf -ErrorAction SilentlyContinue
-        $envB += ";TOTK_COOP_TEST_STAR_GO=1;TOTK_COOP_TRAVEL_FILE=$tf"
+        $go = if ($Wait -gt 1) { $Wait } else { 1 }
+        $envB += ";TOTK_COOP_TEST_STAR_GO=$go;TOTK_COOP_TRAVEL_FILE=$tf"
     }
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA $ScriptA -ScriptB tools\coop\idle.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     "pair exit: $LASTEXITCODE"
@@ -49,4 +53,9 @@ try {
     }
 } finally {
     & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
+}
+if ($Kind -eq 'star') {
+    $more = if ($Wait -gt 1) { '--wait', ($Wait - 10) } else { @() }
+    & $Python tools\coop\star_check.py (Join-Path $Records 'A') (Join-Path $Records 'B') @more
+    exit $LASTEXITCODE
 }

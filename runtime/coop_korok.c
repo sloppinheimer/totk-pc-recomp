@@ -416,6 +416,7 @@ void coop_korok_burst(int id) {
 // set at each look while the brain says hidden and nothing is asked for; ASK_S after the first set, the event is asked for by
 // name, once. (Found true: its own puzzle is solved here, so the brain asks by itself and nothing is written.)
 typedef struct { uint64_t hash, set_ns; uint8_t asked; } Want;
+static Want want[TOLD_N];   // (told[]'s)
 static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
     uint64_t a = kr[i].actor, t = coop_rd_ptr(a + 0x228), E = t ? coop_rd_ptr(t + EVMEMBER) : 0;
     if (kr[i].req == 1 && !w->set_ns) w->set_ns = now_ns | 1;   // (its own brain has asked already)
@@ -511,13 +512,31 @@ void en_korok_phase0(Cpu *c) {
             else atomic_fetch_add(&n_full, 1);
         }
     }
+    static int nprev;
+    {   // (another save: what was found, told and waited for was another time's. It is found again, told again, and nobody gets an event
+        // for a find of the time before. What others found without this player stays theirs. Another session: what its players told
+        // goes; those of the new one name theirs, coop_korok_burst)
+        uint32_t coop_net_session(void);   // coop_net.c
+        static uint32_t saves, sess;
+        int save = saves != coop_sess_saves_loaded(), other = sess != coop_net_session();
+        if ((save && saves) || (other && sess)) {
+            int ns = nsent, nt = ntold, nf = nfh, nl = 0;
+            ntold = nctold = nprev = 0;
+            memset(want, 0, sizeof want), memset(told_done, 0, sizeof told_done), memset(told_set_ns, 0, sizeof told_set_ns);
+            plat_mutex_lock(&lk);
+            if (save) nsent = nfh = 0;
+            for (int i = 0; i < LEFT_N && other; i++) nl += left[i].hash != 0, left[i].hash = 0;
+            plat_mutex_unlock(&lk);
+            rt_log("coop: korok: %s: %d heard, %d told and %d found here before, %d found without this player, forgotten", save ? "another save" : "another session", nt, save ? ns : 0, save ? nf : 0, nl);
+        }
+        saves = coop_sess_saves_loaded(), sess = coop_net_session();
+    }
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];
     static int8_t prev_f[KN];
     static uint64_t prev_z[KN];   // (since when its brain has said hidden, in every look; 0: not)
     uint64_t now_ns = plat_now_ns(), zs[KN];
-    static int nprev;
     scan();
     carry_phase(now_ns);
     uint16_t coop_map_here(void);   // coop_notices.c
@@ -578,7 +597,6 @@ void en_korok_phase0(Cpu *c) {
                    (unsigned long long)h, by_fo ? "its puzzle solved" : by_ck ? "looked at" : "appeared", n);
         }
         if (ti >= 0 && !told_done[ti]) {   // (found in another game, this player there: its own event here)
-            static Want want[TOLD_N];
             float kp[3] = {0};
             coop_rd(a + COOP_ACTOR_POS, kp, 12);
             if (ap == 1) {

@@ -1,0 +1,73 @@
+"""Host tests of co-op files with the game and the net stubbed: each tests/coop_<x>_test.c below includes its runtime file
+whole (or the functions named of it), is built with MSYS2's clang and run.
+
+    python tests/coop_units_check.py              (today's files: every case must hold)
+    python tests/coop_units_check.py --rev <rev>  (the runtime files as of that commit: says which cases then fail)
+
+Exit 1 when one fails, 2 when the compiler is not there.
+"""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+clang = Path('C:/msys64/ucrt64/bin/clang.exe')
+# test: its file, and the functions taken out of it by name (none: the whole file is included)
+TESTS = {
+    'coop_star_test': ('coop_star.c', []),
+    'coop_korok_test': ('coop_korok.c', []),
+    'coop_players_parts_test': ('coop_players.c', ['left_find', 'left_slot', 'left_msg', 'gone_children', 'objs_kind_known']),
+}
+
+
+def functions(src, names):
+    """The named functions' text, each from its line at the margin to the brace that ends it there."""
+    out, missing = [], []
+    for n in names:
+        m = re.search(r'^(?:static )?[\w \*]*\b' + n + r'\([^;{]*\) \{.*?(?:^\}|\}$)', src, re.S | re.M)
+        if not m:
+            missing.append(n)
+            continue
+        one = src[m.start():src.find('\n', m.start())]
+        out.append(one if one.rstrip().endswith('}') and one.count('{') == one.count('}') else m.group())
+    return '\n'.join(out), missing
+
+
+def main():
+    rev = sys.argv[sys.argv.index('--rev') + 1] if '--rev' in sys.argv else ''
+    if not clang.exists():
+        print('no clang at', clang)
+        return 2
+    bad = 0
+    with tempfile.TemporaryDirectory() as d:
+        for t, (name, parts) in TESTS.items():
+            if not (root / 'tests' / (t + '.c')).exists():
+                continue
+            src = subprocess.run(['git', 'show', f'{rev}:runtime/{name}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / name).read_text(encoding='utf-8')
+            src = src.replace('\r\n', '\n')
+            missing = []
+            if parts:
+                src, missing = functions(src, parts)
+            p = Path(d) / (t + '_src.c')
+            p.write_text(src, encoding='utf-8')
+            exe = Path(d) / (t + '.exe')
+            defs = ['-DOLD'] if rev else []
+            defs += [f'-DNO_{m}' for m in missing]
+            r = subprocess.run([str(clang), '-std=gnu11', '-O1', '-w', '-I', str(root / 'runtime'), '-I', 'C:/Dev/totkCoop/generated/v143', f'-DSRC="{p.as_posix()}"', *defs,
+                                str(root / 'tests' / (t + '.c')), '-o', str(exe)], capture_output=True, text=True, env={'PATH': str(clang.parent), 'TEMP': d, 'TMP': d, 'SYSTEMROOT': 'C:/Windows'})
+            if r.returncode:
+                print('FAIL', t, 'does not build:', r.stderr[:1500])
+                bad = 1
+                continue
+            o = subprocess.run([str(exe), *(["loud"] if "--loud" in sys.argv else [])], capture_output=True, text=True, timeout=60)
+            print(f'== {t}' + (f' ({rev})' if rev else ''))
+            print(o.stdout.rstrip(), o.stderr.rstrip()[:400])
+            if o.returncode:
+                bad = 1
+    return bad
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -11,6 +11,7 @@ int coop_debug(void);                     // TOTK_COOP_DEBUG=1: the records and 
 int coop_sess_paused(void);               // phase 0 has not run for 0.3 s
 int coop_sess_loading(void);              // the game's teardown flag, or no Link yet
 void coop_sess_net(void);                 // the net tick
+uint32_t coop_sess_saves_loaded(void);    // how many saves this game has loaded: the world is another time's when it changes
 
 enum { COOP_SESS_RUNS, COOP_SESS_PAUSED, COOP_SESS_LOADING, COOP_SESS_SILENT, COOP_SESS_GONE };
 int coop_sess_peer(int id);               // a peer by relay id, from its heartbeat: silent 1 s is paused, 3 s gone
