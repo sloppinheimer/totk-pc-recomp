@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|span|hoease|poseall|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -164,13 +164,6 @@ int coop_enemy_flip_state(void) {
     double per;
     if (flip_which(&per) == FLIP_NONE) return -1;
     return (int)((uint64_t)(coop_sess_frame_pc_ns() / 1e9 / per) & 1);   // (the PC's counter: both games turn together under TOTK_COOP_TEST_CLOCK)
-}
-// (the take-over's resume, TOTK_COOP_EN_TAKE_RESUME=1, or by the flip test's turns with TOTK_COOP_EN_TEST_FLIP=resume:
-// coop_enemy_copy.c, "The take-over resumes the owner's step")
-int coop_enemy_resume_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_RESUME"); on = e && *e == '1'; }
-    return flip_which(NULL) == FLIP_RESUME ? coop_enemy_flip_state() : on;
 }
 // (the old owner's ease, on by default since 2026-11-26 (TOTK_COOP_EN_HO_EASE=0: off), or by the flip test's turns with
 // TOTK_COOP_EN_TEST_FLIP=hoease: coop_enemy_copy.c, "The old owner's ease". The lead's decision after night-moves' Lynel
@@ -1698,7 +1691,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     uint64_t tm_s0 = plat_now_ns();

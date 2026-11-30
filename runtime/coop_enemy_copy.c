@@ -3601,7 +3601,7 @@ static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
 // state and velocity are written (cct_write: what sets the fall's speed is native and not read, R73's addendum; with
 // the owner's the controller does not start from a copy's standstill). The record's own graph starts at its root, so
 // its local state restarts [read: R73 3]. For a container that tests conditions the scan starts there, so it moves on,
-// never back. Off by default: TOTK_COOP_EN_TAKE_RESUME=1, or TOTK_COOP_EN_TEST_FLIP=resume,<s>.
+// never back. It had a setting, off, until 2026-11-30.
 static int8_t sidx_of(uint64_t actor) {
     uint64_t bsa = brain_bsa(actor), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
     uint32_t vb = 0;
@@ -3610,7 +3610,6 @@ static int8_t sidx_of(uint64_t actor) {
     if (!rec || !coop_rd(bsa + 0x58, &vb, 4) || !coop_rd(rec + 0x11a, &rv, 1) || rv != (uint8_t)vb || !coop_rd(rec + 0x118, &ix, 1)) return -1;
     return ix;
 }
-int coop_enemy_resume_on(void);   // coop_enemy_pose.c
 // Its character controller's gravity, by the controller's own getter: K = [cct wrapper+8] (the chain of
 // coop_enemy_act.c en_act_cct_read), its vtable +0x1f8 returning the vector's address, which the node
 // QueryPhysicsCctGetGravity reads (main+0x26daf74); OneShotPhysicsCctSetGravity gives a new one to +0x200 (main+0x2554e30)
@@ -3689,9 +3688,9 @@ void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s
 // copy gives it, ForceSetMatrix (main+0x45ce70) calling K's vtable +0xc0 with the put's matrix where the controller's
 // body is the main body [read 2026-11-30], and giving it once more before the first calc (TOTK_COOP_EN_TAKE_PLACE,
 // until then) did that again and cleared its ground contact once more. What it lacks is its owner's state. So the
-// controller is given its owner's move state and velocity (TOTK_COOP_EN_TAKE_STATE, on by
-// default; TOTK_COOP_EN_TEST_FLIP=takestate,<s>). They came only in resume_arm: placed while still in the copy's air state, an enemy taken over mid-move stepped about 1 m
-// in its first own calc (survey build/gate6: a Chuchu_Electric in its Jump 0.97 m, its controller at vy -6.62; a
+// controller is given its owner's move state and velocity (TOTK_COOP_EN_TAKE_STATE, on by default;
+// TOTK_COOP_EN_TEST_FLIP=takestate,<s>). They came only in resume_arm: placed while still in the copy's air state, an
+// enemy taken over mid-move stepped about 1 m in its first own calc (survey build/gate6: a Chuchu_Electric in its Jump 0.97 m, its controller at vy -6.62; a
 // Zonau_Golem_Dark in AttackBeamSwingB 0.99 m, (-0.8, -17, -57) m/s, its controller then vy -16.12, the speed that closes
 // a 1 m gap in a frame), while every take-over placed in the ground's or the hover's state stood (PLAN.md, "The
 // take-over pops"). The controller's block around both writes is logged for the first take-overs from the air's
@@ -3702,7 +3701,7 @@ static uint64_t cct_k(uint64_t actor);
 // only one-shot that sets it, and the only gravity node, the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale,
 // is an Execute node of their smash module [read: research enemy/gaps/R19-data/nodes_all_families.tsv]. The write
 // built for it, TOTK_COOP_EN_TAKE_GRAV, was removed as code that never acts; the gravity is read and stated only for
-// the resume's air write, TOTK_COOP_EN_TAKE_RESUME.)
+// the resume's air write.)
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]);
 static void cct_say(const char *when, uint64_t actor) {
     uint64_t k = cct_k(actor), d = k ? coop_rd_ptr(k + 0x18) : 0;
@@ -3718,7 +3717,7 @@ static void cct_say(const char *when, uint64_t actor) {
 static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     uint8_t ci = 0;
-    float v[3], pos[3], r[9];
+    float v[3];
     int say = 0;
     { uint8_t c0 = 0; float v0[3]; if (!en_act_cct_read(actor, &c0, v0)) cct_none_note(actor); }   // (counted by name: cct_vt_report)
     // (its owner's move state and velocity first; with the mode (coop_enemy_mode.c), whatever TOTK_COOP_EN_TAKE_STATE
@@ -3807,7 +3806,7 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
     uint32_t vb = 0;
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
     en_act_cct_put(c, actor, m);
-    if ((m->show_cct & 0xa3) == 0xa1)   // (its owner's in the air: written again after the first tick, below)
+    if ((m->show_cct & 0xb3) == 0xa1)   // (its owner's in the air, its body not static: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
     else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
         static _Atomic int said_air;
@@ -7708,7 +7707,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int tl_brain_same_was = tl_brain_same;
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
-            if (restarted && coop_enemy_resume_on()) resume_arm(c, actor, m, bsa);
+            if (restarted) resume_arm(c, actor, m, bsa);
             if (restarted) { void en_seq_take_arm(int cell); en_seq_take_arm((int)(m - en_map) & 4095); }   // (its Sequentials resume their old owner's steps: coop_enemy_seq.c)
             { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
@@ -8848,7 +8847,7 @@ void en_copy_phase0(Cpu *c) {
                         }
                     }
                     {   // (its controller's gravity for the resume's air write (resume_arm), read once a second and kept,
-                        // only with TOTK_COOP_EN_TAKE_RESUME; kept per entry slot and keyed by the entry's id and epoch, so a new entry in a freed slot, or the
+                        // kept per entry slot and keyed by the entry's id and epoch, so a new entry in a freed slot, or the
                         // same enemy back after a change of owner, reads its own at once and never states the old one's;
                         // cct bit 0x20: the gravity was read, so a real 0 0 0 is stated and a failed read is not taken
                         // for one: the lead's review of e6424dc7f)
@@ -8862,7 +8861,7 @@ void en_copy_phase0(Cpu *c) {
                         if (g_ida[gi] != e->id.a || g_idb[gi] != idb) g_ida[gi] = e->id.a, g_idb[gi] = idb, g_frame[gi] = 0;
                         if (!g_frame[gi] || fr - g_frame[gi] >= 60) {
                             g_frame[gi] = fr | 1;
-                            g_ok[gi] = ci && coop_enemy_resume_on() && cct_gravity(c, e->actor, g_keep[gi]);
+                            g_ok[gi] = ci && cct_gravity(c, e->actor, g_keep[gi]);
                             if (!g_ok[gi]) memset(g_keep[gi], 0, 12);
                         }
                         memcpy(s->cgrav, g_keep[gi], 12);
