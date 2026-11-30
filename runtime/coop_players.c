@@ -5664,8 +5664,10 @@ static void fuse_tell_keyed(uint32_t key, const char *name, const float pos[3], 
     uint32_t n = atomic_fetch_add(&n_fuse_keyed, 1) + 1;
     rt_log("coop: fuse: %s (key %08x) fused here: every game is told to take its own away (%u so far)", o.name, o.id & ~COOP_OBJ_KEYED, n);
 }
+static void fused_own_note(uint64_t a, const char *nm);
 static void fuse_tell(int i) {   // a placed or keyed object noted near this Link (dwatch): its place is where it was last seen loose
-    if (dkilled_has(dwatch[i].actor)) return;
+    if (fused_own_has(dwatch[i].actor, dwatch[i].name)) return;
+    fused_own_note(dwatch[i].actor, dwatch[i].name);
     fuse_tell_keyed(dwatch[i].key, dwatch[i].name, dwatch[i].pos, dwatch[i].actor);
 }
 static void fused_own_note(uint64_t a, const char *nm) {
@@ -5675,12 +5677,13 @@ static void fused_own_note(uint64_t a, const char *nm) {
     fused_own_n++;
 }
 static void fuse_own(int e) {   // an object this game sends, kept as the attachment of this Link's gear
+    int had = fused_own_has(props[e].actor, props[e].name);
     fused_own_note(props[e].actor, props[e].name);
     if (props[e].made) {
         uint32_t n = atomic_fetch_add(&n_fuse_made_att, 1) + 1;
         rt_log("coop: fuse: my made %s (number %u) fused here is kept as the attachment: no longer listed, so every other game's copy goes (%u so far; %u went away)",
                props[e].name, props[e].id, n, atomic_load(&n_fuse_made_gone));
-    } else if (!dkilled_has(props[e].actor))   // (a placed one this Link moved, sent by key)
+    } else if (!had)   // (a placed one this Link moved, sent by key)
         fuse_tell_keyed(props[e].key, props[e].name, props[e].last, props[e].actor);
     for (int i = 0; i < 512; i++) if (dwatch[i].actor == props[e].actor) dwatch[i].actor = 0;
     props[e].actor = 0, props[e].touched = 0;
@@ -5734,7 +5737,13 @@ int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-
     uint64_t w = att_link(att_comp(a) + 0x2f0);
     return w && coop_standin_item(w);
 }
-int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !dkilled_has(a); }   // (coop_elem.c: no reaction of this world's into it)
+static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } fuse_set_off[8];   // set off here on their owner's word (fuse_off_apply)
+static int fuse_set_off_n;
+static int fuse_is_set_off(uint64_t a) {
+    for (int i = 0; i < 8; i++) if (atomic_load(&fuse_set_off[i].actor) == a && atomic_load(&fuse_set_off[i].gen) == act_id(a)) return 1;
+    return 0;
+}
+int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_is_set_off(a); }   // (coop_elem.c: no reaction of this world's into it)
 static uint32_t fuse_dev_flags(uint64_t my_eq) {
     uint32_t f = 0;
     for (int k = 0; my_eq && k < 2; k++) {
@@ -5776,10 +5785,9 @@ static void fuse_tick(Cpu *c) {
         if (a == last[k] && act_id(a) == last_gen[k]) continue;
         last[k] = a, last_gen[k] = act_id(a);
         if (!a || !coop_actor_name(a, nm, sizeof nm)[0]) continue;
-        int told = dkilled_has(a);
+        int told = fused_own_has(a, nm);
         for (int i = 0; i < 512 && !told; i++) {   // (a placed or keyed object noted near this Link before it was fused)
             if (dwatch[i].actor != a || dwatch[i].worn || strcmp(dwatch[i].name, nm) || coop_obj_made_here(a)) continue;
-            fused_own_note(a, nm);
             fuse_tell(i);
             dwatch[i].actor = 0;
             told = 1;
@@ -5897,6 +5905,7 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     void coop_set_life(uint64_t a, int v);
     if (d) {
         int life = coop_life_of(d);
+        atomic_store(&fuse_set_off[fuse_set_off_n % 8].gen, act_id(d)), atomic_store(&fuse_set_off[fuse_set_off_n++ % 8].actor, d);
         dkilled[dkilled_n++ % 64] = d;   // (not told back, and its blast is the other game's)
         if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 8, 0, 0);
         else if (life >= 0) coop_set_life(d, 0);
