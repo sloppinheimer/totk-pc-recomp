@@ -110,7 +110,7 @@ void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
 // they are made fresh when none were reserved, facts/enemies.md 9.4), and, as no Die action ends here, the signal after
 // ORPHAN_SIG_FRAMES. A copy whose own death had not begun is asked it as an enemy whose last life another game took.
 #define ORPHAN_SIG_FRAMES 240
-void en_orphan_take(En *e) {   // (own_pass, before the take)
+void en_orphan_take(En *e) {   // (own_pass, after the take, before the actor's calc as this game's)
     EnCell *m = &en_map[e->cell];
     uint64_t dc = dc_of(e->actor);
     uint32_t w = 0;

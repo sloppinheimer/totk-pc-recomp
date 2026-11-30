@@ -2162,10 +2162,13 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
         }
-        if (e->life == EN_DYING && e->cell >= 0 && e->actor && coop_sess_peer(en_peer_id(e->owner)) == COOP_SESS_GONE) {   // (its owner's game left as it lay dying: coop_enemy_hit.c)
+        if (e->life == EN_DYING && r && e->cell >= 0 && e->actor) {   // (its owner's game left as it lay dying: coop_enemy_hit.c)
             void en_orphan_take(En *e);
-            en_orphan_take(e);
-            take(e, "its owner left as it lay dying", now);
+            int oid = en_peer_id(e->owner);
+            if (!oid || coop_sess_peer(oid) == COOP_SESS_GONE) {
+                take(e, "its owner left as it lay dying", now);
+                if (e->owner == me) en_orphan_take(e);   // (the take stood)
+            }
             continue;
         }
         if (e->life != EN_LIVE || !r) continue;

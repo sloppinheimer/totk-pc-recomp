@@ -6363,7 +6363,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // state's clock under the earlier's stamp. A take-over's start (c0 NULL) has no stated clocks: the shown ones.
         float sc = c0 ? c0->sclk[i] : owc, swas = c0 ? m->was_sclk[i] : owas;
         // (and a fall of any size over a unit to a play's first two frames, in what its owner stated: its AI played it again
-        // before 6 units had run. A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
+        // before 6 units had run (whatever controller: one that starts at its first frames is a play from the start [guess: a cross-fade by phase starts elsewhere]). A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
         // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, PLAN.md E40)
         int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
         int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
@@ -7368,7 +7368,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller given its owner's state, before its first calc as this game's: "The controller's state at a take-over")
         if (st == EM_OWNED) { void en_take_warp_arm(EnCell *m); en_take_warp_arm(m); }   // ("A take-over throws no one")
         if (st == EM_OWNED) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "taken over: its action starts afresh"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
-        if (st == EM_OWNED && m->show_verb) {   // this game runs it from here: its brain goes on where its owner's was
+        // (not of one taken over in its death, its owner gone: no brain of a dying enemy is started again, coop_enemy_hit.c)
+        if (st == EM_OWNED && m->show_verb && !atomic_load_explicit(&m->orphan_frame, memory_order_relaxed)) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
             discovered_give(c, actor, m);
