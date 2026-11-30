@@ -6039,13 +6039,15 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
         # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
         # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
-        # each other still share the window)
+        # each other still share the window. A Link's own shot has no place in its line, 0 0 0: build/pose1130 Lynel, all six
+        # PlayerShockWave shots of the two Links shot again by their stand-ins within 0.03 s, and the four wakes of the stand-ins'
+        # pool actors read "in one game only", 1,500 m from 0 0 0)
         # (each wake taken so keeps the shot nearest it in time that took it, "ab": the throw rule below asks for that
         # throw's own wake, not any wake of its name a shot took)
         keep = []
         for r in dd:
             ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if -0.3 <= r['t'] - t <= 1.0 and
-                                                 (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)),
+                                                 (sp is None or not any(sp) or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)),
                                                 key=lambda s: abs(s['t'] - r['t']), default=None)
             if ab is not None:
                 r['ab'] = ab

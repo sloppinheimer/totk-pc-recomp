@@ -33,9 +33,9 @@ def game(d, wakes=(), throws=(), makes=()):
             line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': 1, 'world': t, 'links': [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
         for w in wakes:
             line(wake(w))
-        for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known))
-            t, a = (t, ENEMY[1:]) if isinstance(t, float) else t
-            line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': 'Enemy_X', 'p': P})
+        for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known[, its place]))
+            t, a, p = (t, ENEMY[1:], P) if isinstance(t, float) else (t + (P,))[:3]
+            line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': 'Enemy_X', 'p': p})
         for i, (t, gone) in enumerate(makes):   # (a no-maker make of PLACED at Q, and its rm when it went)
             line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 4})
             if gone is not None:
@@ -92,6 +92,9 @@ CASES = [
     ("the evidence near the throw's own shooter, unabsorbed", T(wakes=[(1010.6, '')], throws=[1011.0]), T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), '', 0),
     # (census: a map-placed thing loaded again and again in one game, one live at a time, is left out; five live at once
     # in one game against one in the other fail)
+    ("a Link's shot, no place in its line, and its stand-in's pool actor woken (pose1130 Lynel)", T(throws=[(1010.0, 'L1', [0.0, 0.0, 0.0])]), T(wakes=[(1010.06, '')], throws=[(1010.03, 'L1', [0.0, 0.0, 0.0])]), '', 0),
+    ("a Link's shot its stand-in does not shoot", T(throws=[(1010.0, 'L1', [0.0, 0.0, 0.0])]), T(), 'A', 0),
+    ("a stand-in's pool actor woken twice, 3 and 6 s after the shot", T(throws=[(1010.0, 'L1', [0.0, 0.0, 0.0])]), T(wakes=[(1013.0, ''), (1016.0, '')], throws=[(1010.03, 'L1', [0.0, 0.0, 0.0])]), 'B', 0),
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),
     ('map-placed count mismatch: five at once in A, one in B', T(makes=[(1001.0 + i / 10, None) for i in range(5)]), T(makes=[(1030.0, None)]), 'A', 1),
 ]

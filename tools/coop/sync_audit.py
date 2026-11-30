@@ -303,6 +303,13 @@ def check_pair(a, a_prev, b, b_prev, report):
                " (an older record: the guest's set not recorded)")
 
 
+_fx_stood = []
+
+
+def stands(a):   # (its world stands: a menu or a load)
+    return bool(a.get('menu') or a.get('loading'))
+
+
 def attack_effects(A, B, add):
     """each game's own Link's attack effects ("fx") against what the other game showed about that Link's stand-in
     ("fx_near"), within FX_MATCH_S"""
@@ -324,6 +331,15 @@ def attack_effects(A, B, add):
                     continue   # (that game has not loaded the world about this Link)
                 if any(o == xid and n == e['name'] and abs(tn - t) <= FX_MATCH_S for tn, o, n in near):
                     continue
+                # (the showing game in a menu or a load meanwhile: its world stands, and it shows it when it runs again. build/pose1130
+                # Octorok: player 2's grave at 18.42, game A in its scripted pause from about then, its stand-in's grave asked for and
+                # waiting at state 3, seen at 20.82, A's first snapshot out of the menu at 21.00)
+                stood = [ts[i] for i in range(len(Y)) if stands(Y[i]) and t - FX_MATCH_S - 1 <= ts[i] <= t + FX_MATCH_S + 1]
+                if stood:
+                    end = next((ts[i] for i in range(len(Y)) if ts[i] > stood[0] and not stands(Y[i])), None)
+                    if end is None or any(o == xid and n == e['name'] and t - FX_MATCH_S <= tn <= end + FX_MATCH_S for tn, o, n in near):
+                        _fx_stood.append(t)
+                        continue
                 add('attack-effect-missing', f"{xid}/{e['name']}/{t:.3f}", t,
                     f"player {xid}'s {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f} is not shown about its "
                     f"stand-in in player {y['id']}'s game")
@@ -565,6 +581,8 @@ def main():
               "runs)")
     for vid, n in sorted(_in_menu.items()):
         print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
+    if _fx_stood:
+        print(f"attack-effect-missing: {len(_fx_stood)} shown only once the other game's world ran again (its menu or a load), not counted")
     if not _has['st']:
         # (a record whose games sent no object at all says so: the eleventh survey's six runs with this line, Giant,
         # Golem, Golem_Fort, Golem_Little, LikeLike and Sandworm, sent none, and "an older record" was read as ghosts)
