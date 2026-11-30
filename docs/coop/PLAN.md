@@ -129,9 +129,14 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-30: **progress only if you were there** ("Only if there"): a shrine cleared, a lightroot lit or a Korok found by
+  another player counts for a player who was in that shrine or at that place when it happened, by their own game's event;
+  nothing from afar, nothing at a join or a load. Koroks change with it (since 2026-11-25 they reached everyone, and who
+  joined). The shared world progress of 2026-11-07 (off since 2026-11-08) goes: quests, flags, shops, counts.
+- 2026-11-30: what a leaving or far-travelling player's enemies dropped stays ("They stay", "It stays").
 - 2026-11-30: **no settings on fixes** ("If I tell you to fix something, and you fix it, why are you gating it behind a
-  setting that you leave off?"). No fix gets a setting any more; every one that is off is turned on with its setting
-  taken out, or its code is taken out ("Left off" says which).
+  setting that you leave off?"). No fix gets a setting any more, and every setting there is goes: what was left off is
+  finished, shown to work and built in ("Left off").
 
 - 2026-11-28: in follow mode the follower's Link takes no hit ([follow-mode.md](follow-mode.md)), so the tester can play the
   enemy run-through alone. Until that plays well nothing else is worked on.
@@ -282,14 +287,20 @@ that's been left off. Are there any other toggles left off?"). `tests/coop_stati
 has one that is not here, or a row's setting is not off any more. A row leaves when it is turned on, or taken out of
 the code. A hand play sets none of them (`play_family.ps1` removes every one of the shell's and sets the element sync).
 
-**To empty this section** (the tester, 2026-11-30, "No settings on fixes"), at the next build:
+**To empty this section, and every other setting** (the tester, 2026-11-30: "We need to resolve them now, make sure they
+work, then remove their 'toggles' so they're just built into the game without toggles. I want to be rid of that garbage
+for good."). All 241 settings of `tests/coop_settings.txt` go, but for what starts a play or feeds a tool (NAME, RELAY,
+JOIN, HOST_CODE, HIDE_CONSOLE, FOLLOW, CHARTOOL, CHARFETCH_FILE, CHAR_LINK, PYTHON, SPAWN_FILE, TRAVEL_FILE, AUDIT, CHECK,
+CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
-- On, the setting taken out, unless the play of 2026-11-30 (02:47 on, all five on) shows harm, then the code out:
-  TOTK_COOP_EN_POSE_ALL, _POSE_MODELROOT, _POSE_PREPUSH, _SLOT0_STOP, _EQ_SLOTS.
-- Code out: every row under "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE.
-- Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC,
-  TOTK_COOP_SAVED_DEVICES.
-- An option of play, no fix, to ask the tester about: TOTK_COOP_SHARE_WORLD.
+- **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
+  every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
+- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, the shared world progress of 2026-11-07.
+- **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
+  before and after with the switch at its default.
+- **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
+  that can fail; then one look by the tester or one scripted run whose question is written first. Not shown: a row in
+  Known gaps that says so.
 
 **Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
 
