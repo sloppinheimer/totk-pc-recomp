@@ -149,7 +149,7 @@ thing that one game's quest makes and the other game's story never makes, and a 
   coop_spawn_sync.c, the made_held rule]**. Announced while this game plays an event, it is counted and named ("made
   while this game plays an event") **[built]**.
 - **A quest enemy that is a flag-gated placement**, present in one game only because the players' flags differ: placed
-  in the other game as a copy (TOTK_COOP_EN_PLACED_COPY) **[built]**. One saved as gone there (a player who already won
+  in the other game as a copy **[built]**. One saved as gone there (a player who already won
   it) is left out and counted.
 - **A Yiga revealed in one game**: its Identity child is an `Enemy_` made at run time, so it is announced and copied as
   above **[read]**. Its NPC is no enemy of the sync, so the relation keying (`coop_enemy_rel.c`, which walks enemy

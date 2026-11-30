@@ -72,16 +72,14 @@ real bugs before merge, several of them crashes or security holes).
   overworld, sky and Depths families; the ones it can't reach go to hand play.
   - An Octorok's hiding grass (slot 7) is given to its copy since 2026-11-30; no run has met the case yet.
   - Since net 48: a projectile's own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) are the
-    owner's only (TOTK_COOP_EN_SUB_SHOT); a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
-    a copy's own Shooter sleep-all is refused (TOTK_COOP_EN_COPY_SHS); a copy's ride is cleared at every change of owner.
-  - Since net 49: a placed enemy present in one game only (world flags differ) is shown there as its copy
-    (TOTK_COOP_EN_PLACED_COPY); a copy's AI runners are turned away from its first frame (TOTK_COOP_EN_WARM_INERT,
-    with a fallback for a kind whose interrupt graph doesn't start); drops and pick-ups on again; a rider is not a
+    owner's only; a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
+    a copy's own Shooter sleep-all is refused; a copy's ride is cleared at every change of owner.
+  - Since net 49: a placed enemy present in one game only (world flags differ) is shown there as its copy; a copy's AI runners are turned away from its first frame; drops and pick-ups on again; a rider is not a
     part of its mount (no more owner flapping).
   - Since net 50: slow motion travels with the enemy (its owner states its time rate; a copy slowed here asks its
     owner, ENM_SLOW); Recall on an enemy's thrown rock or shot is followed in every game (ENM_RECALL); a copy plays its
-    part in its own game's story event (TOTK_COOP_EN_EVENT_COPY); a boss's linked minions and the Phantom Ganon army
-    are owned with their boss (TOTK_COOP_EN_LINK_GROUPS); a boss's broken weak points are broken in both games; the
+    part in its own game's story event; a boss's linked minions and the Phantom Ganon army
+    are owned with their boss; a boss's broken weak points are broken in both games; the
     Demon Dragon is synced; a boss fight's phase flags are shared while both players are in its arena
     (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
@@ -97,12 +95,12 @@ real bugs before merge, several of them crashes or security holes).
   a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
   off by default (TOTK_COOP_SAGES=1) until whether the other player can interact with a copy is read.
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
-  their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
-  ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
+  their parts and back items, on by default since 2026-11-25
+  ([dragons.md](dragons.md)). Birds and fish are one world too, area-made animals sent at their
   create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders;
   insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail. Since net 50: a
   wild horse tamed from the other game's herd, a player's own horse kept in its game, a horse left at a stable gone
-  from both; animals notice the other player's stand-in (TOTK_COOP_AN_STANDIN_TERROR, on after a clean run).
+  from both; animals notice the other player's stand-in.
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
@@ -179,7 +177,7 @@ Owned by a builder unless marked.
   2026-11-25).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
 - A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
-  battle switch's one adopter (TOTK_COOP_EN_TWO_FIGHT, on; [two-player-fight.md](two-player-fight.md)); two camp runs
+  battle switch's one adopter ([two-player-fight.md](two-player-fight.md)); two camp runs
   had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
   struck flinch, camera-reading enemies.
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
@@ -263,7 +261,7 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | E8 | A stand-in held by a Gloom Hand jerks on its hand; a rider follows its mount's bounce one frame late | The held one's seat bone is taken at phase 0 now, as a mount's (coop_mount_bind_matrix; not compiled). The late frame is left: its fix needs the stand-in ordered after its mount's model phase | written |
 | E9 | Donkey, sand seals, the wagon's seat | Read: every seat a Link takes goes through main+0x502e60 with type 1 (a stick's 2; a towed seal's 3, inferred), which is hooked; its 17 callers differ only in how they find the mount. So the donkey, bear and deer are ridden as a horse; a seal's rider has no seat bone (type 3 writes no bind) and is shown at its place in the seal's frame. A wagon's, raft's or train's seat (WagonSeat, 22 AsbObj and DgnObj actors) is on no enemy entry: whether a Link can take it is not read (the claim mask 0x101b leaves it out) | read |
 | E10 | A copy with a charged bow bends and plays its draw; three Bokoblin kinds may draw twice | Read: the bend is the bow's own, from the same rate as its owner's, so it is right. Eight Bokoblin kinds run their own nodes too (the rate's nodes are not on the deny list); a draw those began is left alone. Two only if the copy's action begins after its owner's draw is told: rangedattack sets the rate 0 as it begins. The record shows it: two "on" of one draw in the copy's "ac" rows (check.py judges the sparks) | read |
-| E11 | Settings the survey has on and a play has off | Judged, none turned on: HANDOVER=0 is the survey's only, to keep a run's owner (a play must keep it on; survey.ps1 runs each again with it on). POSE_ALL with MODELROOT and PREPUSH: drawn bones nearer their owner's by 2 to 10 times where measured (2026-11-21: Lynel 2.2 % of frames off against 8.8, Bone Moblin 4.0 against 39.7), under 0.6 ms of thread time, up to 180 KB/s; MODELROOT needs POSE_ALL, PREPUSH changes sensors, not the picture. The best candidates, but measured before the node clocks and the Act carry: they need one play on and off at one stop. EASE: off (a pop of 0.7 to 1 m as the copy leaves its own clips, cause unread). SCALE: the Gloom Hands only, as now (worse elsewhere) | read |
+| E11 | Settings the survey had on and a play had off | None is left: every switch of the enemy files is out (2026-11-30). The distance hand-over, which the survey turned off for a Lynel's and the Constructs' scripted pauses, is always on: a pause that finds the pausing game running none of them says nothing | read |
 | E12 | A Construct's copy does not fall apart as it dies (likely others) | Its pieces are carried since ENM_DYNBODY, never run. Missing: one Construct's death in a play ("en: dynbody:" in both logs). A Hinox's was seen right by the tester (2026-11-30, build 858789c9d) | blocked |
 | E13 | A Stone Talus is brown in the game that runs it and gray in the other | Cause read 2026-11-30: one node of its AI (ExecuteModelMimicGolem) paints it with the ground's texture, in a unit a copy never runs; its arms and the Pebblits the same way. Seen: the plays of 2026-11-20 and 2026-11-30. Its owner states the texture and the copy is painted by the game's calls, kept over a change of owner; check.py "texture" reads both models (enemy-sync.md; net version 57's EnState `tex`, no length changed). Not compiled Measured for Pebblits, both running games, 2026-11-30: 59 in the owner's model, 4 (its default) in the copy's; one taken over asleep stayed 4, its take-over having resumed its utility graph past the paint (a new owner starts those graphs at their start now, and paints what its old owner stated) | written |
 | E14 | A Link meets a ragdolled enemy's copy where it is not drawn | By the code: the put comes after the model phase, so the copy's bodies stay on its own clip (a Hinox's Die, up to 2 m off, the 1.8 s it lies there). Not seen in a play or a record | read |
@@ -274,6 +272,7 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | E19 | Pebblits do not wake | Cause read 2026-11-30 and seen live (`build/play-20261130-pebblit`): asleep, a Pebblit's body is static and its graph looks for a Link only while its controller is on the ground; the take-over's warp (2026-11-23, made at a first claim too) clears the controller's contact, which a static body never finds again, so it is in the air for good. Since: no warp while the main body is static; the owner states a static body (EnState.cct 0x10) and its copy is taken over in the air, to land by itself; a saved static type goes back dynamic. Not the Link's gear: nothing is looked for at all in that state. check.py "asleep" fails the play (three of four; in `build/play-20261130-pebblit2` all four, the last one taken over) and passes the plays of 2026-11-20. Other sleepers: the one other sleep graph that asks for the ground, a Gibdo's, asks it for its slope fit alone, and its body is not static. Not compiled, not run: what is open is whether the warp of a dynamic Pebblit's first frame leaves it a contact A Link on top cannot wake it either: the module looks for no one in that state (how a blow of 0 life would wake one is not read). The one that "stands" is in its sleep clip, upright, where its body slid 1.2 m as its take-over made it dynamic on the slope; its paint was skipped (E13) | written |
 | E20 | A Molduga taken over in its leap gives its fight up in the air | Read and seen (build/play-20261130-molduga 60125, -molduga-six 60782): its fight's module reads slot 6 once, at its Enter; its owner's is a place (what it heard), stated as no one, so the new owner's was empty: a reset and verb 29, the brain's own ask, rightly let through by the hold. Since: a new owner in verb 6 with an empty slot 6 names whom the old one fought, else its own Link. held_asks.py fails both plays (an ask of 29, 46 or 47 within 1.5 s of a take-over in a fight); no other family gives up so in the plays of 2026-11-28 to 30. Open: a touch take by a Link thrown up by the leap | written |
 | E21 | A Molduga's sand particles along its body as it swims are missing on a copy | Read and seen (the tester's marks of 2026-11-30 02:50:56, build/play-20261130-six): the key Move is a trigger on the XLink users' horizontal speed (the sound's on speed), set from the actor's velocity, which a put copy has none of: 24 by its owner and 2 on the copy. Since: a Molduga's and an Evermean's copy has its owner's speed on its users (coop_enemy_fx.c en_speed_give), so its own game makes the effect, with the body, ends it, makes it for a copy first shown in the middle, and goes on at a change of owner; nothing is carried. No other enemy has a trigger on a speed. Not covered: the state property that ends it while a Molduga is stunned. check.py fails on it | written |
+| E22 | Built in from "Left off" on 2026-11-30, not yet shown on enough kinds: every near enemy's body drawn as its owner's, the empty slot 0, an Octorok's slot 7, the resumed step | Seen: the tester's play at the Molduga's place (build/play-20261130-six): 185,600 poses put, 99.2 % before the push, none of another number of bones, 49 KB/s at most, under 0.02 ms a frame; attacks armed on the copy in 100 % of the owner's frames and never without it; no pop seen; slot 0 stopped once in each game (an Electric Chuchu's Wait), at once. Only a Molduga, herons, small birds, a Desert Octorok and a few camp enemies were near. By reading: an enemy past 100 m or the 180 KB/s draws its own clips and steps between the two; from 40 m its owner's LOD may thin its poses. Missing: one scripted run (survey.ps1 -Families Bokoblin,Lynel,Giant,Octarock,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1): is the streamed copies' drawn pose within 0.15 m at p95 in every family, is their largest step's p99 no larger than their owner's, and is an Octorok's copy given its second grass ("is given OctObj_" in slot 7) | written |
 
 ### Decided: left as it is
 
@@ -295,6 +294,8 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
   every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
 - **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, the shared world progress of 2026-11-07.
+- **Done in the enemy files** (claude/gaps-enemies-92bdda): every one but TOTK_COOP_STAR_SYNC, whose fragment is another branch's, and
+  FOLLOW and NAME.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
 - **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check

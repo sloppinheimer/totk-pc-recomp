@@ -29,7 +29,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Moriblin (moriblin3) | NormalArrow woken 2/9 unmatched (67 paired) | net, not the Zonau_Robot's case: 69 and 76 wakes, none slept at once; not read further |
 | Lynel_D | NormalArrow woken 1 in A only | net, not read: 66 and 61 wakes, both games' arrows sleep at once alike (40 and 26) |
 | Keese_D (void run) | a Chuchu's shot (3893906e) shot 1, replayed 0; NormalArrow 2/3 unmatched | net, not read (a void run; 7 and 8 arrow wakes) |
-| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net, not fixed: no stated shot names it (the census has makes and sleeps only, maker not known). Gloom-hands: the 7 are in the copy's game (A took 122 shots and made 122), so the copy's own Shooter calls, now refused and counted by the copy-shot refusal and 6944937c's refusal of a copy's own sleeps (TOTK_COOP_EN_COPY_SHS), are the likely source [guess: which Shooter wakes it not read]. Gloom (b4): the 1 is in the owner's game while A dropped 120 of 122 shots for want of a copy: a missing copy, not a shot; net. cov2 (2026-11-25, read): in b4, game B (the owner) stated 120 shots, and game A dropped all 120 because it had no enemy entry for their shooter (coop_enemy_shot.c en_shot_phase0's miss, not "its copy not placed"). A had the MiasmaSwarm's copy, so the shooter is another enemy B ran. The run never named it. Now the owner names each shooter at its first stated shot and the copy's game names each id it drops ("states its first shot", "dropped: no copy of it here"), so the tester's play names it; the fix follows from that name. The tour ran on the exe of 2026-11-24 17:11 (no SPAWN_AT_MARK) |
+| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net, not fixed: no stated shot names it (the census has makes and sleeps only, maker not known). Gloom-hands: the 7 are in the copy's game (A took 122 shots and made 122), so the copy's own Shooter calls, now refused and counted by the copy-shot refusal and 6944937c's refusal of a copy's own sleeps, are the likely source [guess: which Shooter wakes it not read]. Gloom (b4): the 1 is in the owner's game while A dropped 120 of 122 shots for want of a copy: a missing copy, not a shot; net. cov2 (2026-11-25, read): in b4, game B (the owner) stated 120 shots, and game A dropped all 120 because it had no enemy entry for their shooter (coop_enemy_shot.c en_shot_phase0's miss, not "its copy not placed"). A had the MiasmaSwarm's copy, so the shooter is another enemy B ran. The run never named it. Now the owner names each shooter at its first stated shot and the copy's game names each id it drops ("states its first shot", "dropped: no copy of it here"), so the tester's play names it; the fix follows from that name. The tour ran on the exe of 2026-11-24 17:11 (no SPAWN_AT_MARK) |
 | Gerudo_Underground | DungeonBoss_Gerudo_Beam woken 5 in A only (38 paired) | net: ruled out as a desync. One beam actor sleeps and wakes about every frame in both games (b14: A 47 sleeps and 46 wakes, B 40 and 39, in the same seconds), the Lynel flame's sleep-then-prepare; the census, one look in 3 frames, catches a different share of the toggles in each game. All 139 shots were made on the copy. The order fixes c5f1b564 and 6944937c apply; nothing more built |
 | DungeonBoss_Underground | Mucktorok SharkFin bullets woken 1/2, Shark 0/1 unmatched | moblin (sub-shot carry) |
 | Golem_D | Talus arm shots 3 against 2 replayed (two keys); arm wakes 10 in A only, 2 in B only | parts: **the 3 against 2 and the left arms' 2 in B only fixed, built, not rerun** (ac106b6e9, in main since the 2026-11-25 batch). The cause (read, b10 logs): in A, the copy's game, part_sleep_follow put the thrown left arms to sleep for reason 0 (A 1961, 1980: "put to sleep"; the tour exe was older than ac106b6e9). B's next prepare of edeb16aa/f6612558 was replayed in A and answered 0 (A 3163, 3167), so A's shoot flew nothing, while B's arms lived again (B 3190). That is the Stalnox Rib's case: a Shooter's prepare wakes its reserve for reason 5 only, and since ac106b6e9 a reserve copy sleeps for reason 5. The right arms' 10 in A only: A ran them, and their shots paired 11 of 11 (d9a5192b, fae1a74c). The 10 are wakes the relation names with no shot; not read further |
@@ -156,7 +156,7 @@ Read in the records and Ghidra; built, self-test passed, not run.
   slot's frame whenever the slot's command is not new [read], so in the frames copy_as_make waits for a played slot it
   wrote the new clip's frames under the old name [guess: that this write is the one; the counts below say]. **Fixed**
   (coop_enemy_fx.c "A copy's own AS bridge"): the bridge runs, and the frames it writes on the records copy_as_make
-  gives are put back, so those have one writer (TOTK_COOP_EN_ASBRIDGE=0 leaves them). The "given its AS slots" line
+  gives are put back, so those have one writer. The "given its AS slots" line
   counts the bridge's calls on copies, its watched runs, its frames put back and the records it named, and a
   read-back: a record's frame found other than the one given last (any other writer). If the bridge wrote every
   frame, copy_as_make's holds (the Gleeok's Tongue, ENM_ASBACK) never held before this, which the r3 Tongue extras (7
@@ -315,7 +315,7 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   FootSteps in one frame; the owners' own Lands never were. The foot component main+0x3291a0 sets +0x98 (its last
   step's clock) and +0xac to its clock only when its FootStep_Land emit gives back a live handle, and a foot steps only
   more than 2.0 past +0x98 [read]. A copy's own Land is refused (physfx), so its feet stepped at the touch-down. Fixed:
-  the refusal writes both, as the live handle would (coop_enemy_physfx.c phx_foot_landed; TOTK_COOP_EN_TEST_SKIP=T off).
+  the refusal writes both, as the live handle would (coop_enemy_physfx.c phx_foot_landed).
   Not run. Junior 5cb495b6's 83 % (run by A) is 5 of 6 keys: its one unpaired pawing, at 149460.69, came as A took
   it over from B (the hand-over to the nearer player at 149460); every pawing before it paired. Not read further.
 - **Bokoblin_Guard_Junior's 2a396ed0 and 1979ee35 "not on the copy"** (chase step 72, swap-nearer step 238): the
@@ -346,7 +346,7 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   frame-0 trigger: named in step (0.1 s), but the loop's wraps run on each game's own phase (1.8 s and about 10 s
   apart), the Mat slot's frame not carried. ENM_MATPH (coop_enemy_fx.c, "A copy's material animations") moves a copy's
   material-animation frame to its owner's phase at the time its copy is shown, once a loop is seen to close twice at
-  the same length; off by default (TOTK_COOP_EN_MATPH=1) until a pair shows the float it writes steps and wraps as a
+  the same length; off by default until a pair shows the float it writes steps and wraps as a
   frame. The record's "mph" carries each entry's id, frame, rate and loop in both games, and check.py mph_judged fails a
   copy over 0.3 s from its owner's phase (tests/mph_judge_test.py). Built, not run. The equip line's "(2)" and "(0)"
   are the in-hand state byte +0x4620 + slot (2 drawn, 4 put away), which holds only for a moment (enemy-sync.md).
@@ -402,8 +402,7 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   2 frames or less for 6 frames after it (EnState pcmd0 with a change count, net version 55), and a copy that missed it
   plays it for a frame first. Built, not run.
 - **The Stalnox's carried part pops 0.5 m for one frame on the copy** (parts, 2026-11-27; the "stutter over 1.5x" of rib-arm2,
-  giantbone-replay1 and four more): **parked, writer not named**, after six Giant_Bone pairs with the grab test log
-  (TOTK_COOP_TEST_GRABLOG=1, coop_enemy_copy.c grab_sample; claude/rib-arm-fix). The pops, each one frame on a copy part
+  giantbone-replay1 and four more): **parked, writer not named**, after six Giant_Bone pairs with the grab test log. The pops, each one frame on a copy part
   only, the owner's smooth:
   - grab-pop1: six, 0.49 to 0.64 m up or down and back, 1.25 to 1.4 s after a prepare (A's copy Rib 58756864 at frame 3362).
   - grab-pop2: A's copy Rib 58756864, frame 3435, +0.63 m.

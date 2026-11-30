@@ -143,8 +143,8 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    still keeps the owner and the game it follows, and states its distance alone.
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
    On by default since 2026-11-25 (the lead's word under the tester's rule, more building and less running: the
-   tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
-8. **The Light Dragon** (2026-11-25, built, not run; under TOTK_COOP_DRAGONS):
+   tester's play judges it by its counts).
+8. **The Light Dragon** (2026-11-25, built, not run):
    - Enemy_Dragon_Light_001, the flying one with parts (Fang 160, Claw 159, Horn 214, Scale 158) and twelve back items
      (Item_Enemy_231), and no Shooter, so no shots [read: research enemy/gaps/R3-data q1_child_actors.tsv]. Its parts
      and back items go by design 5 as the others'.

@@ -4288,7 +4288,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
         if cnt.get('owner'):
             fail.append(f'animals ({c}): {cnt["owner"]} animal-seconds not run for all by exactly one game')
         if not g or not g[1]:
-            fail.append(f'animals ({c}): no gait compared in both games (the record\'s "gq": TOTK_COOP_MOUNTS off, or no quadruped synced)')
+            fail.append(f'animals ({c}): no gait compared in both games (the record\'s "gq": an older build, or no quadruped synced)')
         elif g[0] < GAIT_SHARE * g[1]:
             fail.append(f'animals ({c}): gait alike in {100.0 * g[0] / g[1]:.1f} % of the seconds both read it (the bar {100 * GAIT_SHARE:.0f} %)')
     # deaths: an animal dead in one game is dead in the other within AN_DEAD_S
