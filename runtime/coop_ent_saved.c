@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
 #include "coop_ent.h"
@@ -67,10 +68,40 @@ static void stood_fn(uint64_t a, void *arg) {
     int dev = !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && !coop_obj_made_here(a);
     stood[stood_n++] = (Stood){a, ctn_gen_of(a), (uint8_t)dev};
 }
+// Test (TOTK_COOP_TEST_SAVED=<name>,<x>,<y>,<z>[/<name>,...]; tools/coop/saved_test.ps1): at 14 s of this save's world the things
+// are made there as a save's come, with no identity and told to nobody, and only at 20 s is it looked what stood here: the
+// players meet then. (Before 20 s of world time, and within 10 s of a warp, the object mirror takes no new thing for one made
+// in play.) 1: the look may go on.
+static int test_made(Cpu *c) {
+    static struct { char name[48]; float p[3]; int st; uint64_t actor; _Alignas(16) uint8_t handle[0x40], link[0x40]; } th[8];
+    static int n = -1, said;
+    if (n < 0) {
+        const char *e = cfg_get("TOTK_COOP_TEST_SAVED");
+        n = 0;
+        while (e && *e && n < 8 && sscanf(e, "%47[^,],%f,%f,%f", th[n].name, &th[n].p[0], &th[n].p[1], &th[n].p[2]) == 4) {
+            n++;
+            e = strchr(e, '/');
+            if (e) e++;
+        }
+    }
+    if (!n) return 1;
+    int64_t us = frame_step_world_us();
+    int made = 0;
+    if (us < 14000000) return 0;
+    for (int i = 0; i < n; i++) {
+        static const float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        uint64_t ref;
+        if (th[i].st == 0) th[i].st = coop_request_create(c, th[i].name, th[i].p, rot, th[i].handle) ? 1 : 9;
+        if (th[i].st == 1 && coop_handle_status(th[i].handle) == 3) th[i].actor = coop_claim(c, th[i].handle, th[i].link, &ref), th[i].st = th[i].actor ? 2 : 9;
+        made += th[i].st == 2;
+    }
+    if (us < 20000000) return 0;
+    if (!said) said = 1, rt_log("coop: ent: saved: test: %d of %d things made here; looked at what stood from t %.2f", made, n, plat_now_ns() / 1e9);
+    return 1;
+}
 void coop_ent_saved_tick(Cpu *c) {   // (runs only with another player there)
-    (void)c;
     static int took;
-    if (ent_loading() || coop_runs_for_ms() < 1000) return;
+    if (ent_loading() || coop_runs_for_ms() < 1000 || !test_made(c)) return;
     if (took && !atomic_exchange(&stood_again, 0)) return;
     took = 1;
     plat_mutex_lock(&stood_lock);

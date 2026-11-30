@@ -1,0 +1,12 @@
+# For tools\coop\gamedata_test.ps1 (done, still3): the third save (the 100% save), then A pressed from 30 s on, through the
+# cutscene its travel plays.
+480 A 4
+700 DOWN 4
+760 DOWN 4
+820 A 4
+980 A 4
+@30000 A 150
+@31500 A 150
+@33000 A 150
+@34500 A 150
+@36000 A 150

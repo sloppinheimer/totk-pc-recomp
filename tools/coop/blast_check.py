@@ -6,7 +6,7 @@
 Each bomb set off here on its owner's word ("... went off in its owner's game: set off here"): every enemy this game runs
 within NEAR_M of the place, standing a second before, has less life a second after (by the blast here, or by the life its
 copy lost in the other game: the log's "another player's hits take" is printed beside it). Exit 1 when one kept all its life, 2 with
-nothing to judge. Farther than NEAR_M is printed and not judged: a small body at 2.5 m or more may be out of the blast.
+nothing to judge. Farther than NEAR_M is printed and not judged: a bomb's blast reaches 4.6 m (build/bomb1130: 25 to 22), less with what stands between.
 
 The run that asks it (one pair; its question: does game A's bomb, made 1.5 m above its copy of a Bokoblin, hurt game B's own?):
   tools/coop/step6_run.ps1 -Place west -ScriptA tools/coop/survey_a_bomb.txt -ScriptB tools/coop/survey_b_bomb.txt
