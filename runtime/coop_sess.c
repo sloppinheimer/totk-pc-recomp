@@ -146,9 +146,7 @@ void coop_sess_phase0(void) {
     int64_t sk = clock_skew(pc);
     uint64_t now = pc + (uint64_t)sk;   // (the counter the stamp follows: the PC's own, or the skewed one under test)
     static uint64_t stamp;
-    static int skip = -1;
-    if (skip < 0) { const char *e = cfg_get("TOTK_COOP_WALL_STAMP"); skip = e && *e == '1'; }   // TOTK_COOP_WALL_STAMP=1: the counter, as before
-    if (skip || !stamp || !step || step > 250000) stamp = now;
+    if (!stamp || !step || step > 250000) stamp = now;
     else {
         stamp += step * 1000;
         int64_t off = (int64_t)(now - stamp);
