@@ -392,7 +392,7 @@ static void scan(void) {   // (every hidden Korok actor live here, its own state
 // [read 2026-11-30: the packs' AI, the flows KorokCarryPassenger_Pair and KorokCarry_Destination, KorokCarry_EventStarter.event.root]
 // - A talk clears it, no touch: the player talks to either of the two (events KorokCarryPassenger_Pair_D_T and
 //   KorokCarry_Destination_D_T, one name for every talk with them) while the one talked to reads IsInClearDist. The passenger's own AI
-//   keeps that in both (main+0x2352790): set within 10 m of the point 4 m in front of the friend, taken back past 13 m, the friend's
+//   keeps that in both (main+0x2352790), once the player has talked with it: set within 10 m of the point 4 m in front of the friend, taken back past 13 m, the friend's
 //   by the messages 0x52790007 and 8 (main+0x2351440).
 // - The flow then sends 0x52790001 to the pair's KorokCarryProgressKeeper, which writes the save and sets its logic's output IsClear
 //   (main+0x2351914, main+0x23519c0), and to the passenger, if it is there; nothing waits for it. Then it gives the seed. The actors
@@ -402,8 +402,8 @@ static void scan(void) {   // (every hidden Korok actor live here, its own state
 //   and get nothing.
 // So a clear heard from another game whose player this one was with sets IsInClearDist on this game's own friend of that pair (by the
 // friend's link to the passenger's placement, so no other friend's), until the pair is clear here: they talk to it and get theirs, by
-// the game's own event. Where their own passenger is loaded the mirror brings it (by its key), its AI does that by itself, and this
-// changes nothing. A clear here is the keeper's IsClear turning 1, or the passenger's blackboard IsClear, 3 s or more after the pair
+// the game's own event. Where their own passenger is loaded and they have talked with it (IsAlreadyGetGoalPos), the mirror brings it
+// (by its key) and its AI does that by itself. A clear here is the keeper's IsClear turning 1, or the passenger's blackboard IsClear, 3 s or more after the pair
 // was first seen (a loaded save's clear is none).
 #define KEEPER_IS_CLEAR "IsClear"
 #define CARRY_LOAD_NS 3000000000ull

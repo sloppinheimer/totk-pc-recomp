@@ -3082,6 +3082,7 @@ static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) &&
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // actors this game forces to another's report
 static int prop_tick;
 static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
+static int blast_theirs(uint64_t a, const char *nm, const float p[3]);   // ("A blast made here", below)
 // Keys another game moves that this game does not update (an object at rest runs no per-actor calc, so it is not in
 // the live list: only about 70 actors were, none of the placed ones around the Link, 2026-11-05). Those are shown
 // as a copy instead; this game's own one stays where it was, so the object can show twice.
@@ -3334,8 +3335,8 @@ int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tic
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
 }
-// Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): a save load, for
-// which an old item is kept up to a second in hand, as the 2026-11-05 fix had it.
+// Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): an old item is then kept up to a second in
+// hand, as the 2026-11-05 fix had it for a save load. Any load: a travel's and a map change's too, the heartbeat does not say which.
 static void owner_load_watch(Slot *s) { if (s->net_id && coop_sess_peer(s->net_id) == COOP_SESS_LOADING) atomic_store(&s->owner_reload_ns, plat_now_ns()); }   // (each tick, players_tick's, and here)
 static int owner_reloaded(Slot *s) {
     owner_load_watch(s);
@@ -3732,7 +3733,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
                           // its shown blast and the mirror's copy: three makes for two strikes)
                           : !strncmp(nm, "LightningStrike", 15) ? (coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync" : "a lightning strike's blast, made in each game by the element sync")
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
-                          : coop_ent_is(a) ? "the device sync's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
+                          : coop_ent_is(a) ? "the device sync's" : blast_theirs(a, nm, NULL) ? "made here to go off for another game's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
     }
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a && my_arrows[i].gen == act_id(a)) return;   // an arrow's fused material
@@ -5888,7 +5889,7 @@ void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const floa
 // so the other games make their copy of it and its death is told to them (coop_players_death_seen): the test of the
 // whole path. One at a time per slot; a request not claimed in 3 s is released.
 #define BMK_N 4
-static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; char name[48]; float pos[3]; } bmk[BMK_N];
+static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; uint32_t gen; char name[48]; float pos[3]; } bmk[BMK_N];
 // Whether a blast's source actor goes off here on another game's word, so that game decides what the blast breaks
 // (coop_contact.c blasts_filter, the lead, 2026-11-25). That covers four cases:
 //   - a copy of another player's object, or a placed one held at another game's report (coop_players_others_object);
@@ -5901,6 +5902,19 @@ int coop_players_blast_others(uint64_t src) {   // (the hit update's thread: rea
     if (!src) return 0;
     if (coop_players_others_object(src) || dkilled_has(src) || coop_enemy_shot_mirror(src)) return 1;
     for (int k = 0; k < BMK_N; k++) if (bmk[k].actor == src && !bmk[k].made) return 1;
+    return 0;
+}
+// One made here to go off for another game's is none of this Link's: taken as made within 6 m of it, its death was told, and the
+// other game would set off another. By the actor, or, not claimed yet, by its name within 1 m of where it was asked.
+static int blast_theirs(uint64_t a, const char *nm, const float p[3]) {
+    float q[3];
+    if (!p) { if (!coop_rd(a + COOP_ACTOR_POS, q, 12)) return 0; p = q; }
+    for (int k = 0; k < BMK_N; k++) {
+        if (bmk[k].made || !bmk[k].name[0]) continue;
+        if (bmk[k].actor == a && bmk[k].gen == act_id(a)) return 1;   // (the actor itself: a later one at its address is this Link's own)
+        float x = p[0] - bmk[k].pos[0], y = p[1] - bmk[k].pos[1], z = p[2] - bmk[k].pos[2];
+        if (bmk[k].state == 1 && !strcmp(bmk[k].name, nm) && x * x + y * y + z * z < 1) return 1;
+    }
     return 0;
 }
 static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay) {
@@ -5930,7 +5944,7 @@ static void blast_tick(Cpu *c) {
                     coop_handle_release(c, bmk[k].handle), bmk[k].state = 0;
                     continue;
                 }
-                bmk[k].state = 2, bmk[k].frames = 0;
+                bmk[k].state = 2, bmk[k].frames = 0, bmk[k].gen = act_id(bmk[k].actor);
                 // (a Zonai device: an entity of the device sync, as one this player put out from a capsule; the sync
                 // makes its copies and sends its death, coop_ctn.c deaths_put. A create of this code's own gets no
                 // identity otherwise: coop_ent_id.c coop_ent_create_hook, "ours")
@@ -5969,7 +5983,11 @@ static void blast_tick(Cpu *c) {
             // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
             // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
             if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
-            else if (life >= 0) coop_set_life(bmk[k].actor, 0);
+            else if (!strcmp(bmk[k].name, "Obj_CannonBall_A_01")) {   // ("A cannon's ball", below)
+                static const float none[3] = {NAN, NAN, NAN};
+                uint64_t t = coop_rd_ptr(bmk[k].actor + 0x228), ch = t ? coop_rd_ptr(t + 0x180) : 0;
+                if (ch) coop_guest_call(c, MOD_MAIN_BASE + 0x1b34b0c, ch, 2, 0xffffffffull, (uint64_t)(uintptr_t)none);
+            } else if (life >= 0) coop_set_life(bmk[k].actor, 0);
             else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 16, 0, 0);
             rt_log("coop: blast: %s set off (life %d)", bmk[k].name, life);
         }
@@ -6421,8 +6439,23 @@ static void fuse_tick(Cpu *c) {
 static PlatMutex fuse_off_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor; uint32_t gen, id; uint64_t ns; CoopObj o; int left, at; } fuse_off[8];
 static int fuse_off_n;
+#define CANNON_BALL "Obj_CannonBall_A_01"
+// A cannon's ball goes the same way: a ball shot by a cannon fused to this Link's gear, or by one of a build this game runs, is in
+// this game alone (the stand-in's cannon does not shoot, a followed one gives none), and its blast comes to nothing on an enemy's
+// copy (coop_contact.c): so where it went off one is made in each other game and set off, by the call the ball itself makes when
+// it is shot into a wall (main+0x2207440: main+0x1b34b0c(its chemical component, 2, -1, no place)). One told as a made object
+// already goes by its own death.
+static int own_ball(uint64_t a) {
+    int coop_ctn_runs_part(uint64_t a);
+    char nm[48];
+    if (strcmp(coop_actor_name(a, nm, sizeof nm), CANNON_BALL)) return 0;
+    uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? att_link(sb + 0x70) : 0;
+    if (!d || (!fused_by_me(d) && !coop_ctn_runs_part(d))) return 0;
+    for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].gen == act_id(a)) return 0;
+    return 1;
+}
 static void fuse_off_seen(uint64_t a, uint32_t kind) {   // (any thread)
-    if (!fused_by_me(a)) return;
+    if (!fused_by_me(a) && !(kind == 8 && own_ball(a))) return;
     uint32_t g = act_id(a);
     uint64_t now = plat_now_ns();
     plat_mutex_lock(&fuse_off_lk);
@@ -6462,7 +6495,9 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     static int n[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
     if (from < 1 || from > COOP_MAX_PLAYERS || !o->name[0] || deny_prefix(o->name)) return;
-    if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2]) || !near_sender(from, o->pos, 40.0f)) return;
+    if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
+    int ball = !strcmp(o->name, CANNON_BALL);   // (it flies far: 80 m/s)
+    if (!near_sender(from, o->pos, ball ? 150.0f : 40.0f)) return;
     for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
     if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
     if (n[from]++ >= 30) return;
@@ -6483,14 +6518,15 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
         if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 8, 0, 0);
         else if (life >= 0) coop_set_life(d, 0);
         else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 16, 0, 0);
-    } else if (strstr(o->name, "Bomb")) {
+    } else if (ball || strstr(o->name, "Bomb")) {
         uint64_t me = coop_player_actor();
         float mp[3];
-        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f) blast_make(c, o->name, o->pos, 0, 0);
+        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f && blast_make(c, o->name, o->pos, 0, 0) && ball)
+            rt_log("coop: fuse: the made %s (%u) went off in its owner's game: set off here (one is made, at %.2f %.2f %.2f; wall %lld ms)", o->name, o->id, o->pos[0], o->pos[1], o->pos[2], (long long)(now / 1000000));
     }
     static int said;
     if (said++ < 40) rt_log("coop: fuse: player %d's fused %s went off (death kind %u): %s", from, o->name, o->flags,
-                            d ? "its stand-in's set off here" : strstr(o->name, "Bomb") ? "none on its stand-in, one made here to go off" : "none on its stand-in here");
+                            d ? "its stand-in's set off here" : ball || strstr(o->name, "Bomb") ? "none on its stand-in, one made here to go off" : "none on its stand-in here");
 }
 static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: another player fused a placed or keyed object)
     atomic_fetch_add(&n_fuse_seen, 1);
