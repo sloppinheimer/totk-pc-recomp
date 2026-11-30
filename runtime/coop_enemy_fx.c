@@ -68,14 +68,8 @@ static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_
 // inhale began at 46409.9 and A's from 46410.5 (frox-read-2026-11-23.md 2) [guess: that the inhale's look is such a
 // held effect; not read]. So the owner notes each held emit's node at its enter, drops it at its leave, and phase 0
 // makes the node's own leave call for each still noted of an enemy no longer this game's, the same actor's.
-// TOTK_COOP_EN_FX_SWITCH_STOP=0: off.
 static struct { _Atomic int cell; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled)
 static _Atomic uint32_t n_fx_switch_stop;
-static int fx_switch_stop_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_FX_SWITCH_STOP"); v = !(e && *e == '0'); }
-    return v;
-}
 static void own_held_enter(int cell, uint64_t actor, uint64_t node) {
     for (int j = 0; j < 16; j++) if (atomic_load(&own_held[j].cell) == cell + 1 && own_held[j].node == node) return;   // (entered again)
     for (int j = 0; j < 16; j++) {
@@ -128,11 +122,6 @@ static int node_key(uint64_t cellp, char *out, size_t n) {
     return out[0] != 0;
 }
 
-static int fx_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_FX"); v = !(e && *e == '0'); }
-    return v;
-}
 
 // ---- One roll for the players together (docs/coop/one-roll.md "The one roll by the member's own radius, and the rolled items
 // announced"; research animals/A-one-roll.md Q2, Q5) ------------------------------------------------------------------
@@ -153,15 +142,9 @@ static int fx_on(void) {
 // announces, noted at its create below; birds, fish and insects have no channel and stay each game's own. A held
 // record is offered again every frame (A (b) 10): it is counted once. (The first one-roll, 6b97c8a4 to 8e87aa71, held
 // a whole push for a lower-id Link within 100 m and was off by default: the push's point can be 300 m off, and its 50 m
-// was the test of a locator point only, main+0x2d026d0.) On by default; TOTK_COOP_EN_ONE_ROLL=0 off, which also stops
-// the items' notes, since announcing without holding doubles them.
+// was the test of a locator point only, main+0x2d026d0.) On by default.
 #define ROLL_DY 150.0f   // (my margin, not a game value: a Link in the Depths or on a sky island rolls its own)
-static int roll_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = !(e && *e == '0'); }
-    return on && coop_enemy_new();
-}
-int coop_enemy_roll_on(void) { return roll_on(); }   // (its heartbeat's COOP_CTR_HB_ROLL: coop_sess.c coop_sess_caps)
+int coop_enemy_roll_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_ROLL: coop_sess.c coop_sess_caps)
 static int roll_name(uint64_t np, char *nm, size_t n) {   // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
     nm[0] = 0;
     if (np < 0x10000 || n < 32 || !coop_rd(np, nm, 24)) return 0;
@@ -217,7 +200,6 @@ static int roll_lower(const float p[3], float r, float *d_out) {
 }
 // The confirm step main+0x53c7f0 (x0 the controller). 1: not run (no member made now).
 int en_roll_confirm(Cpu *c) {
-    if (!roll_on()) return 0;
     uint64_t M = c->x[0];
     int16_t i = -1;
     if (M < 0x10000 || !coop_rd(M + 0x62, &i, 2) || i < 0 || i >= 0x100) return 0;
@@ -258,7 +240,7 @@ int en_roll_confirm(Cpu *c) {
 // came near (that run's Weapon_Sword_044, held in B 108 m from A's Link, made in A 4054 255 -2942 and not noted).
 #define ROLL_REACH_M 300.0f
 void coop_enemy_roll_create(Cpu *c) {
-    if (c->x[30] != MOD_MAIN_BASE + 0x538ca8 || !roll_on()) return;
+    if (c->x[30] != MOD_MAIN_BASE + 0x538ca8) return;
     char nm[64];
     float p[3];
     uint64_t slot = c->x[3] - 0x28;
@@ -312,17 +294,12 @@ void coop_enemy_roll_create(Cpu *c) {
 // mgr+0x45c and the state 1; state 1 goes on only with +0x45c and +0x460 set, +0x45f clear (both written from the player
 // by main+0x7216f0, with the place at +0x464) and main+0x1fafe7c false, to state 2; state 2 makes the block once
 // main+0x1fafedc (an area query), main+0x1faff80 (the place), main+0x1fb01d4 (a cast 500 m up), main+0x1fb02dc (the ground
-// there) and main+0x1fb0378 (the bank test: the ground's slope) agree. Else it picks again.
-// TOTK_COOP_SKY_SYNC=0: neither. Test hook TOTK_COOP_TEST_SKYDROP=<s>: from the save's world second s on (the clock
+// there) and main+0x1fb0378 (the bank test: the ground's slope) agree. Else it picks again. Test hook
+// TOTK_COOP_TEST_SKYDROP=<s>: from the save's world second s on (the clock
 // TOTK_COOP_TEST_TRAVEL reads), the timer and the wait of state 0 are set to 0, again every 3 s until the manager makes a block (at most 20 tries), so a test need not wait minutes for the fall mode's own timer. A forced try is held like
 // the game's own expiry, so a test that forces both games shows the hold too.
 #define SKY_SHARE_M 400.0f
-static int sky_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_SKY_SYNC"); on = !(e && *e == '0'); }
-    return on && coop_enemy_new();
-}
-int coop_sky_on(void) { return sky_on(); }   // (its heartbeat's COOP_CTR_HB_SKY: coop_sess.c coop_sess_caps)
+int coop_sky_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_SKY: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced, n_sky_starved, n_sky_sent_back;
 // The hold's guard, in held manager updates, not wall time (a menu or a load stops the updates, so it never counts toward
 // it; the lead's review of 557ecb0cc): 600 s at 60 updates a second, 2.5 times Rarely's 240 s, the longest fall mode with
@@ -397,7 +374,6 @@ int coop_sky_mgr_hook(Cpu *c) {
         ST32(mgr + 0x34, 0u);   // (and the wait of state 0, which counts in game time and stood still after a test's travel: build/sky-drop6)
         t = 0;   // (then held as any expiry is: in a game the hold covers, the try makes nothing, which is what the test asks)
     }
-    if (!sky_on()) return 0;
     uint64_t me_a = coop_player_actor();
     float me[3], d = 0;
     if (!me_a || !coop_rd(me_a + COOP_ACTOR_POS, me, 12)) return 0;
@@ -456,14 +432,14 @@ void coop_sky_create(Cpu *c) {
         rt_log("coop: sky: the manager asks for a block, and its name or place could not be read (%u so far)", k + 1);
         return;
     }
-    int sent = sky_on() && c->x[3] > 0x10000 && !strncmp(nm, "Obj_SkyFallenBox", 16);
+    int sent = c->x[3] > 0x10000 && !strncmp(nm, "Obj_SkyFallenBox", 16);
     if (sent) {
         void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell);   // coop_enemy_loot.c
         coop_enemy_loot_note_auto(nm, p, c->x[3]);
         atomic_fetch_add(&n_sky_noted, 1);
     }
     rt_log("coop: sky: this game drops %s at %.1f %.1f %.1f: %s (%u drops, %u noted, %u forced tries, %u updates held, %u holds, %u armed drops sent back)", nm, p[0], p[1], p[2],
-           sent ? "noted, sent to the others by the object mirror" : !sky_on() ? "not sent (TOTK_COOP_SKY_SYNC=0)" : "not sent (not a sky block's name)",
+           sent ? "noted, sent to the others by the object mirror" : "not sent (not a sky block's name)",
            k + 1, atomic_load(&n_sky_noted), atomic_load(&n_sky_forced), atomic_load(&n_sky_held_upd), atomic_load(&n_sky_hold), atomic_load(&n_sky_sent_back));
 }
 
@@ -499,7 +475,7 @@ static int star_on(void) {
     // (off by default until the Star Fragment is shown in both games: held, the other game would never get one of its
     // own, the lead's ruling of 2026-11-28; TOTK_COOP_STAR_SYNC=1 on)
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = e && *e == '1'; }
-    return on && coop_enemy_new();
+    return on != 0;
 }
 int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
@@ -597,7 +573,6 @@ void coop_star_create(Cpu *c) {
 
 // From en_copy_hook, at the function's entry. Always 0: the function runs.
 int en_fx_hook(Cpu *c, uint64_t off) {
-    if (!fx_on()) return 0;
     switch (off) {
     case 0x25aafec: {   // a node's emit by key
         uint64_t node = c->x[0], inst = node > 0x10000 ? coop_rd_ptr(node + 8) : 0, own = inst ? coop_rd_ptr(inst + 8) : 0, actor = own ? coop_rd_ptr(own + 0x1f8) : 0;
@@ -684,7 +659,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         }
         if (m && off == 0x24902e0) own_held_leave((int)(m - en_map), node);   // (its own leave: no longer held, whoever runs it)
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-        if (off == 0x24901b0 && fx_switch_stop_on()) own_held_enter((int)(m - en_map), actor, node);   // (this game's own node holds it now)
+        if (off == 0x24901b0) own_held_enter((int)(m - en_map), actor, node);   // (this game's own node holds it now)
         uint64_t kc = coop_rd_ptr(node + 0x40) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x50), sc = coop_rd_ptr(node + 0x58);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -1132,7 +1107,7 @@ void en_fx_owned(uint64_t actor, EnCell *m) {
     en_holdkid_owned(actor, m);
     void en_zstuck_owned(uint64_t actor, EnCell *m);   // coop_enemy_zstuck.c: a Gibdo's stuck items, told
     en_zstuck_owned(actor, m);
-    if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), xlreq_send(actor, m), matph_send(actor, m);
+    xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m), xlreq_send(actor, m), matph_send(actor, m);
 }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
 // object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
@@ -1144,7 +1119,7 @@ void en_fx_owned(uint64_t actor, EnCell *m) {
 // Horn_Attack_Ice (build/survey-fx5, -fx6; PLAN.md, "The copies' action-trigger effects"). The poll object is the AI
 // action holder's listener: the setup writes poll + 0x10 at the holder's +0x58, the holder being main+0x2af5190(actor),
 // [[[comps+0x48]+0x28]+8 + 8 [[comps+0x48]+0x10]]+0x18. Its AS part, main+0x2b7ffcc, is called once a frame for a copy;
-// its Act part (the AI's own slots) is not. TOTK_COOP_EN_TEST_SKIP=X: not called.
+// its Act part (the AI's own slots) is not.
 // Each way out is counted (the lead's rule for a fix's second run), and the count line gives them.
 // When the poll object is not found (a copy whose AI never set it up, the likely case: build/survey-fx8 saw no call),
 // the poll's AS part is made here as main+0x2b7ffcc makes it [read]: for each AS slot k its command name (the slot
@@ -1180,7 +1155,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // starts late (100 to 60), or one past a clock written forward across its end, goes on; a clock written back, or
 // another controller lower (a play's), is held. (A first rule, the frame in the lower half of the last given, held a
 // late-starting loop for a whole lap: the reviewer, 2026-11-25.) Counted ("waited for their update", "frames held
-// back"). TOTK_COOP_EN_TEST_SKIP=B: neither.
+// back").
 // AS_FROM_START (coop_enemy.h): a new name's frame at or under it is a play from its start
 // (told, told_at: its owner's step backs on slot k told by ENM_ASBACK and not used yet, and when the last came;
 // pend_u, pend_at: the frame a step back of the copy's own was held at, and when, waiting ASB_WIN frames for its
@@ -1222,7 +1197,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // nor Moriblin_NoWeaponAttack); the Hinox's 7baf43ae, Move_Normal (Vo_Run1 at 0 by its naming), 7baf43ae (moves-oneframe
 // Giant, 145676.65); the Lizalfos' SideStep, Run (Vo_PreAttack at 0), SideStep (Vo_Jump at 2: beh-night-lizalfos-one-hand
 // steps 24, 114, 116). So such a wait's end is a name change: B is given at 0 and A named after it, from 0 when its play
-// is from its start (counted, "commands played again"). Guarded (TOTK_COOP_EN_TEST_SKIP=B: as before).
+// is from its start (counted, "commands played again"). Guarded.
 // A step back on a command's last frame (the same read; the Hinox's 145722.21): the Hinox's Move_Normal, a 45-unit loop,
 // made Vo_Run1 at 0 each lap from the pass, and its 20th wrap came on its last frame (clock 900.0), the next command's
 // first frame following. The owner's users read the wrap (frame 44 to 0 under Move_Normal) and told it (ENM_ASBACK). The
@@ -1337,9 +1312,8 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     }
     // (slots slots_apply played: their frames are the old clips' until the animation updates, as_stale above)
     uint32_t fno = coop_sess_frame_no();
-    int guard = !en_test_skip('B');
     uint8_t stale = 0;
-    if (m->as_stale && guard) {
+    if (m->as_stale) {
         uint64_t d8 = 0;
         coop_rd(AS + 0xd8, &d8, 8);
         if (d8 != m->as_play_d8 || fno - m->as_play_at > 30) m->as_stale = 0;   // (from the last play: slots_apply sets as_play_at at each)
@@ -1390,7 +1364,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         uint64_t u = (uint64_t)(fr > 0 ? (uint32_t)fr : 0u);
         char nt[40] = "";
         if (!coop_rd(name, nt, sizeof nt - 1)) continue;
-        if (guard && asp[cell].last[k][0] && !strcmp(nt, asp[cell].last[k])) {   // (read back: the frame given last still there)
+        if (asp[cell].last[k][0] && !strcmp(nt, asp[cell].last[k])) {   // (read back: the frame given last still there)
             for (int w = 0; w < 2; w++) {
                 uint64_t rec = xl_rec(w ? su : eu, r);
                 int32_t rf = 0;
@@ -1409,10 +1383,10 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         if (!ctx || !coop_rd(ctx + 0x68, &clk, 4) || !isfinite(clk)) ctx = 0, clk = -1;
         // (the wait ended on the name given last, another command held between: "A command left and played again". Only
         // while the kept name still reads as kept, as it is given first: else naming the same name again would be nothing)
-        int again = guard && asp[cell].missp[k] && asp[cell].last[k][0] && !strcmp(nt, asp[cell].last[k]) && strcmp(asp[cell].missn[k], nt)
+        int again = asp[cell].missp[k] && asp[cell].last[k][0] && !strcmp(nt, asp[cell].last[k]) && strcmp(asp[cell].missn[k], nt)
                     && as_name_reads(asp[cell].missp[k], asp[cell].missn[k]);
         if (again || strcmp(nt, asp[cell].last[k])) {
-            if (guard && !again && asp[cell].told[k] && asp[cell].last[k][0] && !asp[cell].tail[k]) {
+            if (!again && asp[cell].told[k] && asp[cell].last[k][0] && !asp[cell].tail[k]) {
                 // (its owner's step back under the name it leaves, which the copy's slot never showed: "A step back on a
                 // command's last frame". Given alone this pre-calc, the new name at the next, as the tail below)
                 int32_t tf = asp[cell].told_fr[k], tw = asp[cell].told_was[k], lu = asp[cell].lastu[k];
@@ -1443,7 +1417,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 if (len > 0 && to_f >= len) to_f = len - 1e-3f;   // (within the clip: a frame its owner wrapped past is not given)
                 int32_t to = (int32_t)to_f;
                 uint8_t yield = 0;
-                if (guard && !asp[cell].tail[k] && same && len > 0 && d > 0 && d <= AS_TAIL_MAX && to > asp[cell].lastu[k] && xl_frame_ok(actor, xl, r, asp[cell].lastu[k], &yield, "AS")) {
+                if (!asp[cell].tail[k] && same && len > 0 && d > 0 && d <= AS_TAIL_MAX && to > asp[cell].lastu[k] && xl_frame_ok(actor, xl, r, asp[cell].lastu[k], &yield, "AS")) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)to, (uint64_t)(uint32_t)r, 0);
                     asp[cell].lastu[k] = to, asp[cell].lastf[k] = (float)to, asp[cell].tail[k] = 1;
                     atomic_fetch_add_explicit(&n_as_tail, 1, memory_order_relaxed);
@@ -1461,7 +1435,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             // (the move after it fires 0 < start <= u, as the pass reads the frame named against the frame moved to
             // [read: main+0x390670, last seen < start <= frame < end]; moved only while the record still holds the 0
             // named, xl_frame_ok)
-            int from0 = guard && u <= AS_FROM_START;
+            int from0 = u <= AS_FROM_START;
             if (asp[cell].missp[k] && strcmp(asp[cell].missn[k], nt) && strcmp(asp[cell].missn[k], asp[cell].last[k])) {
                 // (a command that left its slot while it waited: given at 0 first, its frame-0 triggers by the naming.
                 // The pointer kept is the slot's name as the AS gave it, held up to 30 frames (as_stale's cap); where
@@ -1505,7 +1479,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             // slots_apply's again_start)
             uint8_t np = m->as_nplay[k];
             int renamed = 0;
-            if (guard && back && !owners && np != asp[cell].lastnplay[k] && u <= AS_FROM_START) {
+            if (back && !owners && np != asp[cell].lastnplay[k] && u <= AS_FROM_START) {
                 char want[8];
                 snprintf(want, sizeof want, "AS[%d]", k);
                 if (eu && xl_slot_rec(eu, want) == r) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
@@ -1523,7 +1497,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 back = 0, renamed = 1;
             }
             int wrap = ctx && ctx == asp[cell].lastctx[k] && clk >= asp[cell].lastclk[k];
-            if (back && guard && !wrap && !owners) {   // (held at the last frame given until the clip passes it)
+            if (back && !wrap && !owners) {   // (held at the last frame given until the clip passes it)
                 atomic_fetch_add_explicit(&n_as_held, 1, memory_order_relaxed);
                 asp[cell].held[k] = 1;   // (its last frame given is from before the hold: no command's last frames after it)
                 if (!asp[cell].pend[k]) asp[cell].pend[k] = 1, asp[cell].pend_u[k] = (int32_t)u, asp[cell].pend_at[k] = fno;   // (kept for its owner's word)
@@ -1534,7 +1508,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 asb_say(actor, k, "the word first: the copy's own step back let through", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k], (int32_t)u, eu, su, r);
                 asp[cell].told[k]--, asp[cell].pend[k] = 0;
                 atomic_fetch_add_explicit(&n_asb_first, 1, memory_order_relaxed);
-            } else if (!back && owners && asp[cell].pend[k] && guard) {
+            } else if (!back && owners && asp[cell].pend[k]) {
                 asb_say(actor, k, "the copy's own first, held, given its held frame", nt, asp[cell].told_fr[k], asp[cell].told_was[k], asp[cell].lastu[k], asp[cell].pend_u[k], eu, su, r);
                 // (the copy's step back came first and its hold ended before the word: the users are given it now, the
                 // frame it was held at and nothing more in this pre-calc, so the pass reads it below the frame it last saw
@@ -1549,13 +1523,13 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 made = 1;
                 continue;
             }
-            if (back && !owners && guard) asb_say(actor, k, "no word: let through as its loop's wrap", nt, -1, -1, asp[cell].lastu[k], (int32_t)u, eu, su, r);
+            if (back && !owners) asb_say(actor, k, "no word: let through as its loop's wrap", nt, -1, -1, asp[cell].lastu[k], (int32_t)u, eu, su, r);
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
             if (!renamed) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
         asp[cell].lastci[k] = ci, asp[cell].lastocur[k] = scur[k], asp[cell].lastplay[k] = splay[k], asp[cell].lastok[k] = sok[k], asp[cell].held[k] = 0;
         asp[cell].lastnplay[k] = m->as_nplay[k];   // (the plays up to this frame given: "A command played again unseen")
-        { float en_slot_clip_len(uint64_t actor, int slot); asp[cell].lastlen[k] = guard ? en_slot_clip_len(actor, k) : 0; }   // coop_enemy_copy.c
+        { float en_slot_clip_len(uint64_t actor, int slot); asp[cell].lastlen[k] = en_slot_clip_len(actor, k); }   // coop_enemy_copy.c
         asp[cell].lastu[k] = (int32_t)u, asp[cell].lastf[k] = fr > 0 ? fr : 0, asp[cell].lastctx[k] = ctx, asp[cell].lastclk[k] = clk;   // (not while held: the wrap test reads the controller's clock against the frame given last)
         asp[cell].lastp[k] = name;
         made = 1;
@@ -1591,8 +1565,8 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
 //   serial moved where that part names it) and states it to the other games (ENM_ACTXL, latest-only, on a change and
 //   once a second); a copy's game names the users' "Act" record on a new serial (main+0x2b7b308, at the frame its owner
 //   named; the same action again ended first, main+0x2b93fc, as main+0x253998 does) and moves its frame by its owner's AI frame's step each pre-calc (main+0x2b7b374; MActXl, below).
-// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is on by default (TOTK_COOP_EN_ACTXL=0
-// off): counted in the owner's and the copy's game over the seconds one runs the enemy and the other shows it, the Stal
+// Each is counted. The Act part: counted in the owner's and the copy's game over the seconds one runs the enemy and the
+// other shows it, the Stal
 // Bokoblins' Roar_Blow_Allways (Act Wait) came 43 and 20, 30 and 15 times in build/act-stal, where coverage2's run had
 // about 340 by the owner and 8 to 16 on the copy; the Treants' GetUp and Water_InOut 2 and 2, 1 and 1 in
 // build/act-treant. A copy's own XLink component's Act part (main+0x253998) ran only a few times in build/act2-stal (3
@@ -1695,11 +1669,6 @@ static int xl_frame_ok(uint64_t actor, uint64_t xl, int r, int32_t last, uint8_t
     }
     return 1;
 }
-static int actxl_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = !(e && *e == '0'); }
-    return on;
-}
 static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Skl[0..3] records: the first's index and how many follow it)
     int n = 0;
     *first = -1;
@@ -1766,7 +1735,6 @@ static int act_say(int kind, uint64_t actor) {
 static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: a new action at once, else once a second)
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
-    if (!actxl_on() || en_test_skip('Q')) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     if (act_own[cell].actor != actor || act_own[cell].gen != en_tab[i].gen) {   // (a new enemy on this cell: not its last one's action)
@@ -1805,7 +1773,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         act_copy[cell].nskl = (int8_t)skl_count(eu, su, &first), act_copy[cell].skl_rec = (int8_t)first;
         act_copy[cell].rec = -1, act_copy[cell].wrote = -1;   // (wrote: the frame this game last wrote, -1 none)
     }
-    if (act_copy[cell].nskl > 0 && !en_test_skip('K')) {
+    if (act_copy[cell].nskl > 0) {
         _Alignas(16) uint8_t fp[0x90] = {0};   // (our poll: what main+0x2b80194 reads of one, above)
         uint32_t base = (uint32_t)act_copy[cell].skl_rec, cnt = (uint32_t)act_copy[cell].nskl;
         uint64_t last = (uint64_t)(uintptr_t)act_copy[cell].skl_last;
@@ -1814,7 +1782,6 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         uint32_t k = atomic_fetch_add_explicit(&n_skl, 1, memory_order_relaxed);
         if (k < 3 || !((k + 1) % 0x4000)) rt_log("coop: en: fx: a copy's XLink users given its Skl slots (%u so far)", k + 1);
     }
-    if (en_test_skip('Q') || !actxl_on()) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint32_t fr = coop_sess_frame_no();
@@ -1938,8 +1905,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // wrap, as its own would make). With no loop known it is only moved forward: a frame lower than the record's last is
 // the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
 // On by default since build/matph-zr (Zonau_Robot_D, 2026-11-26): the four Construct copies owned in A at -0.14 to
-// -0.27 s from their owner's glow phase over 35 pairs each, against +4.63 to +4.69 s with it off (build/zr-fan):
-// TOTK_COOP_EN_MATPH=0 off; TOTK_COOP_EN_TEST_SKIP=M: not written.
+// -0.27 s from their owner's glow phase over 35 pairs each, against +4.63 to +4.69 s without it (build/zr-fan).
 #define MATPH_N 4
 #define MATPH_KEY 0x4d41545000000000ull
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64_t ns; uint32_t mid[MATPH_N]; float frame[MATPH_N], rate[MATPH_N], loop[MATPH_N]; } MMatPh;
@@ -1947,11 +1913,6 @@ static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]
 static struct { uint64_t actor; uint32_t sent_at; } mat_own[4096];
 static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
 static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_loops, n_mat_forgot;
-static int matph_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_MATPH"); on = !(e && *e == '0'); }
-    return on;
-}
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
     uint64_t c8 = en_comps(actor) ? coop_rd_ptr(en_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
     // (main+0x2be374 returns the unit's +0x28 when its +0xf0 virtual is the plain one, main+0xb2d7c0; any other is not read)
@@ -1975,7 +1936,6 @@ static int mat_read(uint64_t arr, int k, uint32_t *id, float *f, uint64_t *fa) {
 }
 // Once a pre-calc, owner's and copy's (its own frames, before any move): each entry's rate and loop.
 static void mat_track(uint64_t actor, int cell, uint32_t gen) {
-    if (!matph_on() && !coop_debug()) return;
     uint64_t now = coop_sess_frame_ns();
     if (mat_trk[cell].actor != actor || mat_trk[cell].gen != gen)
         memset(&mat_trk[cell], 0, sizeof mat_trk[cell]), mat_trk[cell].actor = actor, mat_trk[cell].gen = gen;
@@ -2025,7 +1985,6 @@ static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     mat_track(actor, cell, en_tab[i].gen);
-    if (!matph_on()) return;
     uint32_t fr = coop_sess_frame_no();
     if (mat_own[cell].actor == actor && fr - mat_own[cell].sent_at < 10) return;
     uint64_t arr = 0, fa;
@@ -2049,7 +2008,6 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     mat_track(actor, cell, en_tab[i].gen);
-    if (!matph_on() || en_test_skip('M')) return;
     uint32_t fr = coop_sess_frame_no();
     if (mat_copy[cell].actor == actor && fr - mat_copy[cell].look < 6) return;   // (every 6 frames: the latest slot takes its lock)
     mat_copy[cell].actor = actor, mat_copy[cell].look = fr;
@@ -2120,7 +2078,6 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
 // the game's own code names it at frame 0 and moves its frame as the owner's does. The same action told again is
 // nothing (the setter's own test), as on the owner. The action names are kept for good in a pool of their own (the
 // component keeps the pointer it is given). Its effects come by the word's delay, as the Act slot's do. Counted.
-// TOTK_COOP_EN_XLREQ=0: off.
 #define XL_COMP_OFF 0x298       // (the actor's components: its XLink component, main+0x194fa44)
 #define FN_XLREQ_SET 0x1b95a58  // (component, {slot name, action name}): main+0x1b95a58
 #define XLREQ_KEY 0x584c524500000000ull
@@ -2136,11 +2093,6 @@ static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slot
 // is the owner's standing action, which a copy made later, or one just handed over, takes as it is and does not ask:
 // its owner's game made that action's triggers long before this copy was there)
 #define XLREQ_FRESH 45
-static int xlreq_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_XLREQ"); on = !(e && *e == '0'); }
-    return on;
-}
 // (the actor's XLink component and its request slots: the first index and how many, up to XLREQ_N; 0 none. Its +0x70
 // is the actor and its +0x80 the users' holder the rest of this file reads, else it is not taken)
 static uint64_t xlreq_comp(uint64_t actor, int *first, int *n) {
@@ -2179,7 +2131,6 @@ static int xlreq_say(int kind, uint64_t actor) {   // (the first three of each k
     return say;
 }
 static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    if (!xlreq_on()) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
@@ -2244,7 +2195,6 @@ static const char *xlreq_pool(const char *s, int peer) {
     return r;
 }
 static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
-    if (!xlreq_on()) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     if (xr_copy[cell].actor != actor || xr_copy[cell].gen != en_tab[i].gen || !enid_eq(xr_copy[cell].id, en_tab[i].id) || xr_copy[cell].epoch != en_tab[i].epoch) {
@@ -2328,8 +2278,8 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 //   user's actions ("no action") [read], so an ended reaction reads as an end, not as its old name again.
 // - A start without a name is refused (counted), and an end always finds room: with the queue full it takes the place
 //   of that enemy's own start still waiting, else of the oldest start waiting (whose voice is lost, counted as full),
-//   so a dropped end never leaves a copy holding its reaction, its frame moved, until the next start.
-// TOTK_COOP_EN_RAGXL=0: off (the copy's own then runs). Counted in the "ragdoll reaction" lines.
+//   so a dropped end never leaves a copy holding its reaction, its frame moved, until the next start. Counted in the
+// "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
 static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
@@ -2337,11 +2287,6 @@ static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; u
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
 static const char rag_none[] = "no action";
-static int rag_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_RAGXL"); on = !(e && *e == '0'); }
-    return on;
-}
 static uint64_t xl_rec(uint64_t U, int r) {   // (a user's record r, as xl_slots reads them; 0 none)
     uint32_t ix = 0, cnt = 0;
     if (U < 0x10000 || r < 0 || !coop_rd(U + 0xb0, &ix, 4)) return 0;
@@ -2364,7 +2309,6 @@ static void rag_line(const char *what, const char *name, uint64_t actor, const c
                atomic_load(&n_rag_full), atomic_load(&n_rag_endput), atomic_load(&n_rag_norec), atomic_load(&n_rag_noname), k);
 }
 static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    if (!rag_on()) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
@@ -2468,7 +2412,7 @@ static int rag_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
 // Liftable stayed off, its slot was never named Thrown, and every throw's v_Attack_l_a was its owner's alone (seven in
 // beh-p4-unarmed-bokoblin; the Vo_Fall of its AS Fall was shown). So on a copy those two calls name the slot by its
 // owner's stated Liftable (EnState.lift, en_copy_phase0's show_lift; off is 0) and count from the naming as the game
-// does; the copy's own Liftable no longer names it. TOTK_COOP_EN_LIFTXL=0 leaves the game's.
+// does; the copy's own Liftable no longer names it.
 // Every state is named, not Thrown alone, as the part names each. In the ELink2 and SLink2 data (read 2026-11-25, every
 // user's slots, actions and triggers listed) two SLink users have a LiftableState slot, Enemy_Bokoblin_Armor_Junior's
 // and one whose name is not known, each with one action, Thrown, and one trigger, v_Attack_l_a at frame 5; no ELink user
@@ -2489,16 +2433,11 @@ static void lx_counts(void) {   // (once in 30 s when one changed)
     rt_log("coop: en: lift: LiftableState slots named by state 0 to 8: on enemies run here %u %u %u %u %u %u %u %u %u; on copies, by their owners' %u %u %u %u %u %u %u %u %u; copies' frames moved %u, in all",
            o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8], k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], atomic_load(&n_lx_moved));
 }
-static int lx_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_LIFTXL"); on = !(e && *e == '0'); }
-    return on;
-}
 // From en_copy_hook at main+0x1b94504 (name 1) or main+0x1b945ac (name 0): x0 the XLink component, its actor at +0x70.
 // 1: done here, the game's call skipped.
 int en_liftxl_hook(Cpu *c, int name) {
     uint64_t ret = c->x[30] - MOD_MAIN_BASE;
-    if (ret != (name ? 0x253890ull : 0x2530a4ull) || lx_inside || !lx_on()) return 0;
+    if (ret != (name ? 0x253890ull : 0x2530a4ull) || lx_inside) return 0;
     uint64_t xl = c->x[0], actor = xl > 0x10000 ? coop_rd_ptr(xl + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return 0;
@@ -2546,7 +2485,6 @@ int en_liftxl_hook(Cpu *c, int name) {
 // +0x34 and +0x38, its records at +0x48), its actor at +0x70 (main+0x254d10 reads +0x70's +0x228, the actor's component
 // table) [read]. The part returns nothing. 1: refused, a copy's.
 int en_rag_hook(Cpu *c) {
-    if (!rag_on() || !fx_on()) return 0;
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
@@ -2632,7 +2570,7 @@ void en_speed_give(uint64_t x, uint64_t actor) {
 // it runs as before, its other slots its own and its first left to xl_frame_ok: the SLink2 users with more than one
 // Act slot are the Gleeoks' (Enemy_Drake, _Ice, _Electric, _Mix: Act, ActSp, ActSp2, ActSp3, ActSub) and the Queen
 // Gibdo's (Enemy_DungeonBoss_Gerudo: Act, ActSub); no ELink2 user has more than one [read: every user's slot table,
-// 1662 and 1730 users]. It returns nothing. Off with ACTXL (TOTK_COOP_EN_ACTXL=0, TOTK_COOP_EN_TEST_SKIP=Q). 1: refused.
+// 1662 and 1730 users]. It returns nothing. 1: refused.
 static _Atomic uint32_t n_actpart_own, n_actpart_many;
 // (test: which way each side's users hear their AS slots. The XLink component's update main+0x2526e4 names the AS
 // records itself, from each slot's playing node, only when its +0x18 has bits 13 and 14 (main+0x252790: renamed when
@@ -2673,7 +2611,6 @@ int en_actpart_hook(Cpu *c) {
         int r = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
         if (ci >= 0 && ci < EN_MAP_N && said_xlc[ci][r] != actor) said_xlc[ci][r] = actor, xlc_say(c->x[0], actor, m);
     }
-    if (!actxl_on() || en_test_skip('Q')) return 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     // (the part's slots past the first, base +0x20 plus 1 to +0x21 less 1, are named or moved only on a user whose slot
     // mask (+0x34 the effect user's, +0x38 the sound user's) has that slot's bit [read: main+0x253998]. A group of two
@@ -2700,7 +2637,6 @@ int en_actpart_hook(Cpu *c) {
     return 1;
 }
 static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-calc; cell 0-based)
-    if (!rag_on()) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
@@ -2760,21 +2696,14 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
 // for each, within ASB_WIN frames; slots_apply no longer guesses it. Either may come first: a step back of the copy's
 // held before its word is kept ASB_WIN frames, and given then when the word comes after its hold ended (the
 // reviewer's point, 2026-11-25); both orders, a word with no step back and a step back with no word are counted on
-// the "given its AS slots" line. The slot index and frame are bounded before use. TOTK_COOP_EN_ASBACK=0: off (no step back is let
-// through but a loop's wrap).
+// the "given its AS slots" line. The slot index and frame are bounded before use.
 typedef struct { Enid id; uint32_t seq; uint8_t k, pad[3]; int32_t frame, was; uint32_t crc; } MAsBack;   // (crc: the record's +0x20, the CRC of the name it stepped back under)
 static struct { uint64_t actor; uint32_t gen, tried, seq; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[4096];
 static _Atomic uint8_t asb_in[4096][4];          // (per copy's cell and slot: the step backs told and not taken; two on one slot stay two)
 static _Atomic uint64_t asb_ida[4096];           // (the enemy they were told for: id.a, and id.b below)
 static _Atomic uint32_t asb_idb[4096];
 static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other;
-static int asb_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ASBACK"); on = !(e && *e == '0'); }
-    return on;
-}
 static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    if (!asb_on()) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
@@ -2854,7 +2783,6 @@ static void asb_take(EnCell *m, uint8_t n[4]) {   // (the copy's pre-calc: the s
     atomic_fetch_add(&n_asb_used, (uint32_t)(n[0] + n[1] + n[2] + n[3]));
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
-    if (en_test_skip('X')) return;
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
     __uint128_t v[2];
@@ -2905,14 +2833,8 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
 // So the bridge runs on a copy as before (its other slot group, from +0x2c, is left as it was), and the frames it wrote
 // on the records copy_as_make gives are put back, so copy_as_make is their one writer (counted; a record the bridge
 // named is counted and left). copy_as_make also reads each record back before it gives it a frame and counts one not
-// at the frame it gave last ("a record's frame found other than the one given last"). TOTK_COOP_EN_ASBRIDGE=0: the
-// bridge's frames are left (as before).
+// at the frame it gave last ("a record's frame found other than the one given last").
 static __thread int asbr_inside;
-static int asbr_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ASBRIDGE"); on = !(e && *e == '0'); }
-    return on;
-}
 // From en_copy_hook at main+0x253cb0's entry: x0 the XLink component (its actor at +0x70, the users' holder at +0x80,
 // as main+0x253cb0 reads them), x1 the AS, w2 0 from main+0x2526e4. Its one other caller, the node
 // OneShotXLinkRequestChangeAction (main+0x25aae54), passes the same: the actor's XLink component (main+0x194fa44, null
@@ -2920,7 +2842,7 @@ static int asbr_on(void) {
 // en_cell_of, a table search that reads no game memory, so a call on any other actor (a Link's bridge) is left at once.
 // 1: run here, its frames on copy_as_make's records put back.
 int en_asbridge_hook(Cpu *c) {
-    if (asbr_inside || !asbr_on() || !fx_on() || en_test_skip('X') || en_test_skip('B')) return 0;
+    if (asbr_inside) return 0;
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
@@ -2970,7 +2892,6 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t frame = coop_sess_frame_no();
     { void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
     { void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m); void en_zstuck_sweep(Cpu *c); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_copy(c, actor, m); en_zstuck_sweep(c); memcpy(c->v, v, sizeof v); }   // coop_enemy_zstuck.c: its owner's stuck items (a Gibdo), and those of Gibdos gone here
-    if (!fx_on()) return;
     copy_as_poll(c, actor, m, (cell - 1) & 4095);
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); copy_xlreq(c, actor, m, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
     copy_matph(actor, m, (cell - 1) & 4095);   // (its material animations' phase, its owner's)
@@ -2991,7 +2912,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (one too old to be made, the age the code below makes one at, is let go of unsaid: the cell may have
             // been another actor's when it was told, as the code below would have let it go of too)
             static _Atomic int said;
-            if (frame - fxq[k].frame < (fxq[k].mode ? 600u : 60u) && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: fx: step 5: the copy %llx's owner's graph %s '%.47s', not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=f makes it)", (unsigned long long)actor, fxq[k].mode == 2 ? "stopped the held" : fxq[k].mode ? "started the held" : "started", fxq[k].key);
+            if (frame - fxq[k].frame < (fxq[k].mode ? 600u : 60u) && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: fx: step 5: the copy %llx's owner's graph %s '%.47s', not made here: its family's copies run their owner's actions", (unsigned long long)actor, fxq[k].mode == 2 ? "stopped the held" : fxq[k].mode ? "started the held" : "started", fxq[k].key);
             atomic_store(&fxq[k].cell, 0);
             continue;
         }
@@ -3103,7 +3024,7 @@ static int held_by_anyone(uint64_t a) {
 // game's call in its pre-calc; 0 when there is no copy of it here
 static int pick_own(int cell, uint64_t a, uint32_t arg) {
     int coop_enemy_drop_own(void);
-    if (!coop_enemy_drop_own() || cell < 0 || cell >= EN_MAP_N) return 0;
+    if (cell < 0 || cell >= EN_MAP_N) return 0;
     EnCell *m = &en_map[cell];
     if (atomic_load(&m->state) != EM_COPY || atomic_load(&m->actor) <= 1) return 0;
     atomic_store(&m->pick_arg, arg);   // (before the actor: the pre-calc takes the actor, then its arg)
@@ -3143,9 +3064,9 @@ void en_fx_phase0(Cpu *c) {
         for (int i = 0; i < EN_N && pcell < 0; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, pickq[k].eid) && en_tab[i].owner == pickq[k].from) pcell = en_tab[i].cell >= 0 ? en_tab[i].cell : -2;
         if (pcell == -2) pcell = -1;
         int coop_enemy_drop_own(void);
-        // (by name and place also when the object is not found, only with drops on, TOTK_COOP_EN_DROP_OWN=1: off, any
-        // unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
-        if (pickq[k].owner < 0 || (!a && coop_enemy_drop_own())) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
+        // (by name and place also when the object is not found, only as drops are the owner's:
+        // otherwise any unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
+        if (pickq[k].owner < 0 || !a) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
             struct { const char *name; const float *pos; uint64_t hit; } q = {pickq[k].name, pickq[k].pos, 0};
             coop_actors_all(pick_find, &q);
             a = q.hit;

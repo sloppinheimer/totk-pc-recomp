@@ -11,7 +11,7 @@
 # build\ first). On run_pair's default 1.4.3 test profile and on prof-play-1 both games played the cutscene Dm_SY_0035
 # a second after the travel's landing, which a scripted game never skips: the clock and the drop stood for the rest of
 # the run (build/sky-sync1 to sky-sync3).
-# -Sync 0 is the control (TOTK_COOP_SKY_SYNC=0: each game drops its own, as before). The pair's slot is claimed and
+# -Sync 0 is the stars' control (TOTK_COOP_STAR_SYNC=0: each game drops its own). The pair's slot is claimed and
 # released here; both games' check.jsonl, totk.log and audit.jsonl are kept in -Records\A and \B. -Kind star tests the
 # shooting stars the same way (TOTK_COOP_TEST_STAR from world second 30, TOTK_COOP_STAR_SYNC; the host's clock set to
 # 23:00 at world second 8, TOTK_COOP_TEST_TIME).
@@ -23,7 +23,7 @@ $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\bu
 if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
 $t0 = Get-Date
 try {
-    $common = if ($Kind -eq 'star') { "TOTK_COOP_STAR_SYNC=$Sync" } else { "TOTK_COOP_TEST_SKYDROP=26;TOTK_COOP_SKY_SYNC=$Sync" }
+    $common = if ($Kind -eq 'star') { "TOTK_COOP_STAR_SYNC=$Sync" } else { "TOTK_COOP_TEST_SKYDROP=26" }
     $envA = "TOTK_COOP_TEST_TRAVEL=12,-443.0,132.5,609.2;$common"
     # (the host's night, 23:00, the guest following its clock; the star forced in A only: forced in B too, B's try made a
     # star of its own once the put took B 800 m from A, build/star-sync4)
