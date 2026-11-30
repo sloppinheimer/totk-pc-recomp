@@ -244,11 +244,8 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // (A 42 B 52) [read: both records and logs]. Such a loss is neither counted nor held: the copy's life is its
         // owner's again in this same frame, by the write below. (The game's tick still takes it for that one frame: what
         // applies element damage, L+0x1230 and the condition bits L+0x1780, is not read, so it is not stopped there.)
-        // TOTK_COOP_EN_HOT_SEND=1 counts it as before.
         uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
         int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
-        static int hot_send = -1;
-        if (hot_send < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOT_SEND"); hot_send = v && *v == '1'; }
         // (for a hot copy only a contact kept on this copy is this player's: this Link's blow on anything, which counts
         // for an enemy's part such as a weak point, is near every burn tick in a fight)
         uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
@@ -257,7 +254,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // the calc after the step that found it, 0.04 to 0.05 s after its contact in the survey's gate batch 1, while
         // the element's tick comes on its own beat. Within the 2 s window of any contact, a burning Bokoblin_Dark's own
         // ticks were held as this player's, its copy 3 below its owner for 5 s (A 699 B 696) as blows renewed it)
-        int hot = !hot_send && coop_elem_hot_recently(actor);
+        int hot = coop_elem_hot_recently(actor);
         int mine = kn && now >= kn && now - kn < (hot ? SEC / 4 : 2 * SEC);
         if (!mine && hot) {
             static _Atomic int said_own;
@@ -1163,7 +1160,7 @@ void en_hit_phase0(void) {
             // freeze"). This player's own fire, ice or shock reaches the owner as an element request instead
             // (coop_elem.c react_forward). This narrows the `k` question, it does not close it: a blast or a fire
             // with no kept contact on a copy that burns is now unsent too, and whether those make a contact is not
-            // read; check.py lists these lines against the owner's own loss. TOTK_COOP_EN_HOT_SEND=1 sends it as before.
+            // read; check.py lists these lines against the owner's own loss.
             // (the blow went whole: the life it took is sent all the same, with the blow's number in pad's upper bits, and
             // the owner takes it only when that blow never reached its hit list; "Blows whole" above)
             uint32_t whole = 0;
@@ -1172,9 +1169,7 @@ void en_hit_phase0(void) {
                 if (blow_on() && kept && bn && now >= bn && now - bn < 3 * SEC / 2) whole = atomic_load(&m->blow_serial);
             }
             int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
-            static int hot_send = -1;
-            if (hot_send < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOT_SEND"); hot_send = v && *v == '1'; }
-            if (!kept && !blow && !hot_send && e->actor && coop_elem_hot_recently(e->actor)) {
+            if (!kept && !blow && e->actor && coop_elem_hot_recently(e->actor)) {
                 static _Atomic int said_hot;
                 if (atomic_fetch_add(&said_hot, 1) < 60)
                     rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its owner's game takes that damage, not sent", e->name, (unsigned long long)e->id.a, d);

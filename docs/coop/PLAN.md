@@ -312,7 +312,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
 the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
 
-**Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND, TOTK_COOP_EN_HOT_SEND,
+**Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND,
 TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP, TOTK_COOP_EN_ACT_PLAYS; measuring: TOTK_COOP_CHECK_ANIMALS,
 TOTK_COOP_EN_XLSET_COUNT.
 
