@@ -835,6 +835,10 @@ earlier "no headshot or weak-point multiplier").
   head-shot list (a Hinox's Eyeball, a Lynel's and a Lizalfos's Head); the attack's own bit 11 only allows the test.
   **read** (research enemy/gaps/R41) A Talus's ore is an actor of its own (Enemy_Golem_WeakPoint on bone Point_A),
   whose hit list the Talus's damage step pulls in as a weak-point source; what then marks the hit is **open**.
+  How it pulls (bit 5 of dc+0x1148, main+0x1cd0bd8): for each WeakPointUser entry of [comps+0x500] (main+0x1cd4884, a
+  link with +0x14 0 and +0x15 set), and each child of [comps+0x528] (main+0x1cd4db8), main+0x1cd497c builds hits into the
+  enemy's own damage from the part's contact list (main+0x1cd0c80) and from its own **blast** list, [part comps+0x180]
+  (main+0x1cd16c4). So a blast on an ore is in no list of the Talus itself. **read** 2026-11-30
 - Reaction verb ids: 0x97 small, 0x98 medium, 0x99 huge, 0x9a smash, 0x9e helmet, 0x9f die, 0xa0 guard, 0xa2 guard
   break, 0xa4 just repelled, 0xa5 weapon drop, 0xa6 repelled, 0xb1 drown, 0xbc down. Conditions from the same selector:
   burn 0xa7, frozen 0xa8, frozen break 0xbd, paralyse 0xa9, wet 0xab. **read**

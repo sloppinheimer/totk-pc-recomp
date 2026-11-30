@@ -1,0 +1,60 @@
+r"""Cases for tools/coop/check.py shots_aim (an enemy's shot on its copy against its owner's) and flies_by_place, on made-up
+two-game records (no game data). A copy shot put by its owner's states has no body velocity: it flies by its places; one left
+lying where its owner's was thrown still fails.
+Run: .venv\Scripts\python.exe tests\coop_check_shot.py"""
+import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'coop'))
+sys.argv = ['check.py']
+import check  # noqa: E402
+
+
+def run(copy, frs=(1, 3, 10, 30), v=40.0, vel=(0.0, 0.0, 0.0), owner=None):
+    """the owner's shot flies along x at v m/s from frame 0; copy(fr) is the copy's place along x"""
+    own = owner or (lambda f: v * f / 60.0)
+    e = lambda f, p, c, vv, t: {'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 3, 'c': c, 'fr': f, 'p': [p, 0.0, 0.0],
+                                'aim': [0.0, 0.0, 0.0], 'vel': list(vv)}
+    A = [e(f, own(f), 0, (v, 0.0, 0.0), 1000.0) for f in frs]
+    B = [e(f, copy(f), 1, vel, 1000.05) for f in frs]
+    fail = []
+    check.shots_aim(A, B, {}, {'p1': 'Enemy_Golem_Junior'}, fail)
+    return len(fail)
+
+
+at = lambda f: 40.0 * f / 60.0
+CASES = [
+    ('put on its owner\'s path, body velocity 0 (the play)', run(at), 0),
+    ('the same, 30 ms behind', run(lambda f: max(0.0, at(f - 1.8))), 0),
+    ('left lying where it was thrown', run(lambda f: 0.0), 1),
+    ('left in the hand, carried a little', run(lambda f: 0.02 * f), 1),
+    ('flying by its body', run(at, vel=(40.0, 0.0, 0.0)), 0),
+    ('its owner\'s come to rest after 30 frames, the copy there', run(lambda f: at(min(f, 30)), frs=(1, 10, 30, 60, 90), owner=lambda f: at(min(f, 30))), 0),
+    ('one sample only, no velocity: judged by it', run(at, frs=(3,)), 1),
+]
+def rest(dead_s):
+    """a thrown part's copy that comes to rest at 1004.4 in a moment its owner's game stands; its owner's death word is in
+    the seconds' lines from second dead_s on (None: never)"""
+    row = lambda t: (t, (5.0, 0, 0), (0, 0, 0, 1), 'x', 0.0)
+    ser = [{'p1': [row(1004.4 + k / 60.0) for k in range(300)]}, {}]
+    S = [[], []]
+    for t in range(1000, 1012):
+        for g, r in ((0, 'c'), (1, 'o')):
+            ds = 37647 if dead_s is not None and t >= dead_s else 0
+            S[g].append({'k': 's', 't': float(t), 'links': [[0, 0, 0]],
+                         'a': [{'id': 'p1', 'n': 'Enemy_Golem_Upper_Arm_R', 'st': 6 if ds else 4, 'r': r, 'p': [5.0, 0, 0], 'ds': ds}]})
+    fail = []
+    return check.freezes(ser, S, {'p1': {t: 1 for t in range(1000, 1012)}}, [[], [(1004.0, 1004.5)]], [[], []], {}, [check.defaultdict(list), check.defaultdict(list)],
+                         {'p1': 'Enemy_Golem_Upper_Arm_R'}, fail)
+
+
+CASES += [
+    ('a copy that stands on after a stand of its owner, alive', rest(None), 1),
+    ('its owner dead and asleep in its reserve by the next line (the play)', rest(1005), 0),
+    ('its owner dead already', rest(1003), 0),
+    ('its owner dead seconds later', rest(1008), 1),
+]
+bad = [(n, got, want) for n, got, want in CASES if got != want]
+for n, got, want in bad:
+    print(f'FAIL {n}: {got}, not {want}')
+print(f'{len(CASES) - len(bad)} of {len(CASES)} cases')
+sys.exit(1 if bad else 0)

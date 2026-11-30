@@ -1092,7 +1092,12 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
     def owner_dying(g, i, t):   # its owner's seconds' line about t says its death has begun (the death word's valid bit)
         xs = snap_at[g].get(i, [])
         prev = [a for ts, a in xs if ts <= t + 0.5]
-        return bool(prev and prev[-1].get('r') == 'o' and (prev[-1].get('ds') or 0) & 1)
+        if prev and prev[-1].get('r') == 'o' and (prev[-1].get('ds') or 0) & 1:
+            return True
+        # (or the owner's next line: its death began within the second the copy came to stand in, a Talus's thrown arm
+        # that went to sleep in its reserve in both games, 59004.3 of build/play-20261130-talus)
+        nxt = next((a for ts, a in xs if t + 0.5 < ts <= t + 1.2), None)
+        return bool(nxt and nxt.get('r') == 'o' and (nxt.get('ds') or 0) & 1)
 
     def still(a, b, dt):   # two samples (place, turn, command, clock) of one actor dt apart that show it standing
         return (dist(a[0], b[0]) < 0.005 and qangle(a[1], b[1]) < 0.2 and a[2] == b[2] and b[3] - a[3] < 1e-3 + crate * dt / 10)
@@ -6752,6 +6757,7 @@ SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its a
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
 SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
 SHOT_VEL_MIN = 1.0    # m/s: a sample's body velocity this fast in both games judges the shot by its flight's direction
+SHOT_FLY_SHARE = 0.5  # of its owner's way between the same two samples: a copy with no body velocity that went this far flies
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
                       # degrees for 0.5 m of start lag)
@@ -7419,6 +7425,22 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
+def flies_by_place(copies, owners, x, o):
+    """the copy's shot sample x and its owner's o: whether the copy's shot went SHOT_FLY_SHARE of its owner's way or more
+    between x and its nearest other sample that both have (the same shot's, by its number, or by time in a record with none)"""
+    def of(S, e):
+        return {y['fr']: y for y in S if bool(y.get('c')) == bool(e.get('c')) and y['a'] == e['a'] and y['rec'] == e['rec']
+                and (y.get('no') == e.get('no') if e.get('no') is not None else True)
+                and abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0)) <= SHOT_PAIR_S}
+    cs, os_ = of(copies, x), of(owners, o)
+    frs = sorted((f for f in cs if f in os_ and f != x['fr']), key=lambda f: (abs(f - x['fr']), f))
+    for f in frs:
+        way = dist(os_[f]['p'], o['p'])
+        if way > 0.2:   # (the owner's itself moved: an arm that lies tells nothing)
+            return dist(cs[f]['p'], x['p']) >= SHOT_FLY_SHARE * way
+    return bool(frs)   # (its owner's hardly moved between them either: it lies, and the velocity is its last)
+
+
 def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     """shot-aim (the docstring above): each copy's shot sample against its owner's of the same enemy, record and frame"""
     samples = [[e for e in E if e.get('w') == 'j'] for E in (EA, EB)]
@@ -7468,7 +7490,11 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
                 # (its owner's flies and the copy's does not, both samples carrying a body velocity: a copy shot left
                 # lying or held where its owner's was thrown, which the place test above passes for a thrown shot whose
                 # "aim point" is its launch place; the lead's review of d40c8b1a5)
-                if va is not None and vb is not None and sa > SHOT_VEL_MIN:
+                # A copy that is an enemy of its own, a Talus's thrown arm, has a static body put where its owner's is, so
+                # its body velocity reads 0 all the way (both arms of build/play-20261130-talus, 30 of 30 samples): whether
+                # it flies is told by its places, between this sample and the nearest other of the same shot, against its
+                # owner's between the same two.
+                if va is not None and vb is not None and sa > SHOT_VEL_MIN and not flies_by_place(samples[1 - g], samples[g], x, o):
                     stillc += 1
                     why.append(f'it does not fly ({sb:.1f} m/s, its owner\'s {sa:.1f})')
             off = dist(o['p'], x['p'])
