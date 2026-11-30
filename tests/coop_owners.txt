@@ -31,7 +31,7 @@ S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
 E3 | gaps-enemies | do: the missing half named in the row
-E4 | lead | ask: the tester, whether gaps-enemies may make the edit its permission check refused (a hot hook, main+0x1920, that takes a refused switch off in time)
+E4 | gaps-enemies | do: the edit, in a commit of its own on its branch (the tester, 2026-11-30: "Yes, on its branch"); then a review and a run before it is merged
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
 E6 | gaps-enemies | do: read the Player node that leaves a ride
 E7 | tester | play: a horse, the leader mounts
