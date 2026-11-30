@@ -1981,6 +1981,7 @@ static int fused_by_me(uint64_t a) {   // a is on this Link's gear (a replaced s
     uint64_t me = st == 4 || st == 5 ? coop_player_actor() : 0;
     return me && att_link(att_comp(a) + 0x320) == me && att_on_item(a);
 }
+int coop_fuse_mine(uint64_t a) { return fused_by_me(a); }   // (coop_ent_id.c, coop_ent.c: an entity this Link has fused)
 static _Atomic uint32_t n_fuse_copy;
 static void fused_own_note(uint64_t a, const char *nm);   // ("A fused object", below)
 // A copy of another player's object that this Link has fused: its owner is told, as a pick-up, and the actor is no copy

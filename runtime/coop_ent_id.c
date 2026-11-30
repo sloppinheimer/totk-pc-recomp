@@ -376,6 +376,7 @@ static int died_kind(uint64_t actor, uint32_t *kind) {
     for (int i = 0; i < 64; i++) if (died[i].actor == actor && ent_ms() - died[i].ms < 10000) { *kind = died[i].kind; return 1; }
     return 0;
 }
+int coop_fuse_mine(uint64_t actor);   // coop_players.c: fused to this Link's gear
 static Ent *ent_by_actor_raw(uint64_t actor) {   // by pointer alone: the actor of a delete event may be past its states already
     for (int i = 0; actor && i < ENT_N; i++) if (ents[i].used && ents[i].actor == actor) return &ents[i];
     return NULL;
@@ -533,6 +534,19 @@ void ent_ring_events(Cpu *c) {
         rt_log("coop: ent: %lld %s reads as made from zonaite only now, after it was stated: stated again", (long long)now, ent_eid_str(e->id, b));
         own_owe_ent(e, -1);
         ent_mark_due(e);
+    }
+    // An entity of this game's that this Link has fused (coop_players.c "A fused object"): its actor is the attachment of
+    // this Link's weapon or shield now, not a thing in the world. Stated as gone by a plain delete, and let go of without
+    // one here. Kept, the other games went on showing it, at the weapon's place. One another game owns is not taken from
+    // it here (its owner is not told: docs/coop/entity-sync.md "A fused world object"), only no longer driven (publish).
+    for (int i = 0; i < ENT_N; i++) {
+        Ent *e = &ents[i];
+        if (!e->used || e->owner != me || !e->actor || e->life != LIFE_LIVE || (e->flags & ENT_PREVIEW) || !coop_fuse_mine(e->actor)) continue;
+        rt_log("coop: ent: %lld %s (%s) is fused to this Link's gear: stated as gone", (long long)now, ent_eid_str(e->id, b), e->name);
+        e->life = LIFE_DEAD, e->death_kind = 0xff, e->dead_ms = now;
+        own_owe_ent(e, -1);
+        ent_mark_due(e);
+        ent_unbind(e);
     }
 }
 
