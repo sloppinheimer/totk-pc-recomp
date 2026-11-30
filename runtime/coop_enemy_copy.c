@@ -6362,7 +6362,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // (149.5 to 0.0, 89 to 0, 172 to 0). Not the stamp: pass 2's "played it again between two states" shows the later
         // state's clock under the earlier's stamp. A take-over's start (c0 NULL) has no stated clocks: the shown ones.
         float sc = c0 ? c0->sclk[i] : owc, swas = c0 ? m->was_sclk[i] : owas;
-        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && sc < swas - 6.f;
+        // (and a fall of any size over a unit to a play's first two frames, in what its owner stated: its AI played it again
+        // before 6 units had run. A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
+        // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, PLAN.md E40)
+        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
         int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
         // change has no owner's clock before it to see a fall against, so a new owner that started the command again
@@ -8978,8 +8981,15 @@ void en_copy_phase0(Cpu *c) {
                     }
                 }
             }
-            if (!fell && !(k < 32 && stood >> k & 1))
-                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
+            if (!fell && !(k < 32 && stood >> k & 1)) {
+                // (between two states of one play never past what the later one states: the first frame of a slow motion, as
+                // an attacker's after its blow landed, is stated at the full rate by the state before it, so the copy ran half
+                // a unit ahead and armed 40 ms before its owner: build/pose58d/Bokoblin, 14747.53 and 14749.60, PLAN.md E40)
+                const EnSlot *x = &sl->sl[k], *y = a && b && sl == a && b->s.teleports == a->s.teleports && k < b->nslot ? &b->sl[k] : NULL;
+                float cap = y && x->cmd && x->cmd == y->cmd && x->cur == y->cur && x->cur < EN_CTRL_N && y->c[y->cur].clock >= x->c[x->cur].clock ? y->c[y->cur].clock - x->c[x->cur].clock : INFINITY;
+                float run = (float)(rate * ahead * 30.0);
+                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += run < cap ? run : cap;
+            }
         }
         m->show_on = 1;
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
