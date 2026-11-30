@@ -49,10 +49,10 @@ E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Reco
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
-E22 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1
-E23 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Octarock
+E22 | lead | run: Bokoblin of survey.ps1 with TOTK_COOP_EN_TEST_POSE=1 again (VOID for fps in pose58b), on the next build
+E23 | gaps-enemies | do: was a game in its menu across a change of owner in pose58b/Octarock? else the run again with that pause
 E24 | tester | play: Lynel: a bow or a sword in one window alone
-E25 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Lynel
+E25 | tester | play: an insect's wings in both windows
 E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
 E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
 E28 | gaps-world | do: read build/pose1130/Lynel
@@ -222,7 +222,7 @@ D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
 D153 | animal2-builder | do: the 10 rows not known; what the roll at 90 m and the 60 m edge show a player
-E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
+E32 | tester | play: Giant: a swing in both windows
 E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
 O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
 E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
@@ -231,3 +231,8 @@ W21 | gaps-world | do: ask for a Korok near where it costs nothing a player must
 D155 | tester | play: any: ZL in a fight in follow mode
 D156 | gaps-enemies | do: read night-moves Zombie, Zombie_D and Toby
 D157 | tester | play: any: a falling sky block
+E36 | gaps-enemies | do: read pose58b/Octarock
+E37 | gaps-enemies | do: read pose58b/Lynel
+E38 | animal2-builder | do: read pose58b/Lynel, 904
+E39 | animal2-builder | do: read pose58b/Animals_Horse_Mount
+E40 | gaps-enemies | do: read pose58b/Bokoblin; the lead runs it again
