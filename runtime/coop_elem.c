@@ -949,7 +949,8 @@ static void react_forward(Cpu *c) {
     uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
     uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, sc = o ? coop_rd_ptr(o + 0x10) : 0;
     uint64_t sa = sc ? coop_rd_ptr(sc + 0x18) : 0;
-    if (!sa || comp_of(sa) != sc || shown_only(sa) || en_cell_state(sa) == EM_COPY) return;
+    int coop_fuse_held_att(uint64_t a);   // (what a stand-in has fused: its owner's game has the same reaction)
+    if (!sa || comp_of(sa) != sc || shown_only(sa) || coop_fuse_held_att(sa) || en_cell_state(sa) == EM_COPY) return;
     // Only a source the owner's world lacks: this game's Link, what it holds, an arrow, bomb or thrown thing made at
     // run time (no placement hash) that is no enemy and no thing the element sync states. A placed campfire or brazier
     // stands in both worlds and reacts into the owner's own enemy there, where that game decides whether it lights:
