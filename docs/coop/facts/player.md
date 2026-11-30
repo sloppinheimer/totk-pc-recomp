@@ -491,8 +491,9 @@ is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
   weapon and the material as two world actors (main+0x599670, instance parameter PouchContent_IsCreatedByPlayer) at the anchors
   ScrapDst_Equipment and ScrapDst_Attachment, and takes the pouch's entry away (main+0x20a9a28).
 - **Glue.** None of main+0x1b240fc, 0x1b22a7c, 0x4fd1bc releases the source's bonds. The attachment's update does
-  (main+0x474040 -> main+0x455e10) only while the item's +0x3d4 is 2 (which state that is: not read). What cuts a part's glue as
-  it is fused: not read.
+  (main+0x474040 -> main+0x455e10) each tick while the item's +0x3d4 is 2, which also switches its chemistry off (put away
+  [inferred]). No other call of a Fuse's steps to what removes an edge was found (main+0x473ac0's callees, five deep), and no graph that
+  runs OneShotActorRemoveAllBonds is one of a Fuse: with the weapon in hand the glue goes by the strain [inferred].
 - **Fields** (Expand*): all 45 actors are Shootables; the 46 fusible actors with a ChemicalExpandParam each have a Shooter that has
   the field of their own element. OneShotShooterShootShockwave (main+0x258ecd8) shoots by
   main+0x1bfc008: main+0x1bf8df4, or a shared pool's (main+0x1bf9160, 0x1fcd6fc, given the Shooter's own actor, +0x18), which

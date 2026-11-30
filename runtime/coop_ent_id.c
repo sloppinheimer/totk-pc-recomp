@@ -252,6 +252,17 @@ void ent_enter_glued(Cpu *c, uint64_t actor) {
     if (!actor || !ctn_alive(actor) || !ctn_spr(actor) || ent_by_actor(actor)) return;
     coop_actor_name(actor, nm, sizeof nm);
     if (!strncmp(nm, "Player", 6)) return;
+    // (A part that is fused, or being fused (attachment state [comps+0x120]+0x420 2 to 5), was stated as gone. Its glue may be
+    // there still: of the steps of a Fuse only one breaks it, main+0x474040 (main+0x455e10), each tick while its item is put away;
+    // with the weapon in hand it goes by the strain. Entered again, the others made it again in the build and lost it again.)
+    uint64_t t = coop_rd_ptr(actor + 0x228), k = t ? coop_rd_ptr(t + 0x120) : 0;
+    int32_t fs = 0;
+    if (k && coop_rd(k + 0x420, &fs, 4) && fs >= 2 && fs <= 5) {
+        static uint64_t said;
+        static int64_t said_ms;
+        if (said != actor || ent_ms() - said_ms > 1000) said = actor, said_ms = ent_ms(), rt_log("coop: ent: %lld %s is fused (state %d) and its glue to the build is still there: no entity", (long long)ent_ms(), nm, fs);
+        return;
+    }
     enter_ask(actor, 1);
 }
 // On the co-op tick, where the mirror's tables live.

@@ -19,12 +19,12 @@ W16 | tester | play: any night
 W17 | tester | play: any: call a Sage by the pouch
 W18 | tester | play: any Korok
 W19 | gaps-world | do: read build/star1130 and root-both
-F1 | tester | play: any: a flame emitter on a sword
+F1 | gaps-fuse | do: the cannon once the lead says yes to the bits; then play: any: a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
-F6 | gaps-fuse | do: the call that cuts the glue
+F6 | tester | play: any: fuse a part of a build (log: coop: ent: ... its glue to the build is still there)
 F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine

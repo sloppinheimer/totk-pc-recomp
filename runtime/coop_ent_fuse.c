@@ -10,6 +10,7 @@
 //   emits making no ice. What that gives off reaches nothing (coop_elem.c: main+0x3628988 is its class).
 // A class's number here is what the node holds at +0: the name getter is its slot +0x88, the calc +0xd0, a one-shot's +0x110
 // (checked on OneShotModelSetVisible, 0x37f7c80, whose number the running game gave: coop_enemy_copy.c).
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -42,9 +43,16 @@ int coop_fuse_dev_shown(const char *nm) {
 
 #define VT_FIRE_PILLAR 0x37bbe80u   // FirePillarSwitchModule (flame and frost), calc main+0x249cf7c
 #define VT_FLAME_OBJ 0x3628988u     // what it emits (main+0x1b3c0ec; its device at +0x178)
+// Not among them, as they do nothing to the world while the device is fused (attachment state 4), in its holder's game either:
+// - ExecuteBeamDevice (main+0x2232ae0) makes no call but the Shooter's: the beam is a thing it shot (coop_fuse_held_shot), whose
+//   contacts and reactions go nowhere, and its second body, BeamCutting (main+0x1d30ebc, comps+0x358), takes a way off the
+//   enemies' map of where to walk;
+// - ExecuteChaserControl (homing cart, main+0x225c52c): inert, or on a shield (component +0x428 bit 2) it leaves before its motors;
+// - CaterpillarWheelModule (large wheel, main+0x21e589c): its motor is put off, and "AttachmentOn" and "AttachmentOff" are
+//   played (main+0x21e6704); its attack sensors' contacts are taken out (coop_contact.c);
+// - ExecuteGolemHeadControl and its off node (main+0x2322258, 0x2323650): its inert branch puts the motor off and its eye out.
 static const uint32_t skip_node[] = {
     0x37dbb80,   // OneShotChemicalSwitchGenerator (shock: electrifies its elements, main+0x1b2fcfc)
-    0x374b2c8,   // ExecuteBeamDevice (beam: shoots the BeamosBeam)
     0x37514a0,   // ExecuteCanonMotionPostCalc (cannon: shoots the ball, recoils)
     0x37c8820,   // _LocalModule_2540465cb619Module (fan: makes the wind, main+0x24e1230, and sends message 0x08e50014)
     0x3754420,   // ExecuteChemicalEmitWaterObj (hydrant)
@@ -53,10 +61,6 @@ static const uint32_t skip_node[] = {
     0x3745360,   // ExecuteActorSpringPistonSpringMotion (spring: the head's launch and its joint)
     0x37a6250,   // ExecuteSensorHitSetupAttack (spring on a shield: attack sensors)
     0x37a6370,   // ExecuteSensorHitSetupAttackInterval (homing cart on a shield: attack sensors)
-    0x3753968,   // ExecuteChaserControl (homing cart: motors, an impulse, attack sensors)
-    0x373d318,   // CaterpillarWheelModule (large wheel: a hinge's motor)
-    0x3772140,   // ExecuteGolemHeadControl (construct head: a joint, its look-target message)
-    0x37722a8,   // ExecuteGolemHeadOffControl
     0x376cea8,   // ExecuteFloorMagnet (construct head: a joint to the floor)
 };
 
@@ -76,10 +80,10 @@ static int held_slot(uint64_t a) {
         if (atomic_load_explicit(&held[i].actor, memory_order_relaxed) == a) return atomic_load_explicit(&held[i].gen, memory_order_relaxed) == id_of(a) ? i : -1;
     return -1;
 }
-static void rec_tick(uint64_t actor, uint64_t node);
-void coop_fuse_onoff_seen(uint64_t node, uint64_t actor) {   // (a device's on/off node's calc, any thread)
+static void rec_tick(Cpu *c, uint64_t actor, uint64_t node);
+void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a device's on/off node's calc, any thread)
     static PlatMutex lk = PLAT_MUTEX_INIT;
-    rec_tick(actor, node);
+    rec_tick(c, actor, node);
     if (!actor || !coop_fuse_held_att(actor)) return;
     uint32_t now = coop_sess_frame_no();
     int i = held_slot(actor);
@@ -96,6 +100,12 @@ void coop_fuse_onoff_seen(uint64_t node, uint64_t actor) {   // (a device's on/o
     plat_mutex_unlock(&lk);
     static _Atomic int said;
     if (i < 0 && !atomic_fetch_add(&said, 1)) rt_log("coop: fuse: the table of devices held on stand-ins is full (%d)", HELD_N);
+}
+
+// What a held device's Shooter may shoot here (coop_life.c): the beam, whose node is run.
+int coop_fuse_may_shoot(uint64_t actor) {
+    char nm[48];
+    return actor && !strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_Beamos_A_01");
 }
 
 // The emitter (component [comps+0x190]) of a flame or frost device.
@@ -213,7 +223,24 @@ static int whose(uint64_t link) {   // a Link's number in the session (this game
     for (int i = 0; i < n; i++) if (co[i] == link) return ids[i];
     return 0;
 }
-static void rec_tick(uint64_t actor, uint64_t node) {
+// A fused spring's head: how far its body is from its base's, as it changes. Whether the game moves it at all while the spring is
+// fused is what this is for (a stand-in's is not moved: skip_node).
+static void rec_spring(Cpu *c, uint64_t actor, int id, int own) {
+    static struct { _Atomic uint64_t actor, ns; _Atomic int cm; } said[8];
+    char nm[48];
+    if (strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_SpringPiston_A_01")) return;
+    uint64_t ctn_body_by_key(Cpu * c, uint64_t actor, uint8_t key);
+    uint64_t b = ctn_body_by_key(c, actor, 0), h = ctn_body_by_key(c, actor, 1), now = plat_now_ns();
+    float p[12], q[12];
+    if (!b || !h || b == h || !coop_rd(b + 0x98, p, 48) || !coop_rd(h + 0x98, q, 48)) return;
+    float x = p[3] - q[3], y = p[7] - q[7], z = p[11] - q[11];
+    int cm = (int)(sqrtf(x * x + y * y + z * z) * 100), k = (int)((uint32_t)(actor >> 5) * 0x9e3779b1u >> 29);
+    int was = atomic_load(&said[k].cm);
+    if (atomic_load(&said[k].actor) == actor && ((cm - was < 10 && was - cm < 10) || now - atomic_load(&said[k].ns) < 100000000ull)) return;
+    atomic_store(&said[k].actor, actor), atomic_store(&said[k].cm, cm), atomic_store(&said[k].ns, now);
+    rt_log("coop: fdev: t %.3f player %d %s a spring's head %d cm from its base", now / 1e9, id, own ? "own" : "standin", cm);
+}
+static void rec_tick(Cpu *c, uint64_t actor, uint64_t node) {
     static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; _Atomic int said; } rec[32];
     uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0, cmp = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t st = 0;
@@ -221,10 +248,14 @@ static void rec_tick(uint64_t actor, uint64_t node) {
     if (!cmp || !coop_rd(cmp + 0x420, &st, 4) || st != 4 || !coop_rd(node + 0x9a, &on, 1)) return;
     uint32_t k = ((uint32_t)(actor >> 5) * 0x9e3779b1u) >> 27;
     int now = (on & 1) + 1, same = atomic_load(&rec[k].actor) == actor && atomic_load(&rec[k].gen) == id_of(actor);
-    if (same && atomic_load(&rec[k].said) == now) return;
+    char sn[48];
+    int spring = !strcmp(coop_actor_name(actor, sn, sizeof sn), "SpObj_SpringPiston_A_01");
+    if (same && atomic_load(&rec[k].said) == now && !spring) return;
     uint64_t item = link_actor(cmp + 0x2f0), link = item ? owner_of(item, NULL) : 0;
     int id = link && link != item ? whose(link) : 0;
     if (!id) return;
+    if (spring) rec_spring(c, actor, id, link == coop_world_me);
+    if (same && atomic_load(&rec[k].said) == now) return;
     atomic_store(&rec[k].actor, actor), atomic_store(&rec[k].gen, id_of(actor)), atomic_store(&rec[k].said, now);
     char dn[48], in[48];
     rt_log("coop: fdev: t %.3f player %d %s %s on %s: %s", plat_now_ns() / 1e9, id, link == coop_world_me ? "own" : "standin", coop_actor_name(actor, dn, sizeof dn),

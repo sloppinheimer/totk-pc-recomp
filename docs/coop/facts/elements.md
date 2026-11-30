@@ -106,7 +106,9 @@ Enemy conditions and death causes are also in [enemies.md](enemies.md); a burnin
   ExecuteActingShockwave (a Lynel), 0x3628080 a sky dragon's wind (main+0x4ed370), 0x3628370 ExecuteDrakeWind, 0x3628cb8
   OneShotFlintSpark (no actor in it), 0x3628fa8 a shot's wind (main+0x1c94550), 0x36292b8 ExecuteTulinSageSkillWind (a link at
   +0xd0), 0x3629eb8 ExecuteChemicalActivateWindBox, 0x362a4a8 ...WindCumulonimbus, 0x36295d0 a cell's. main+0x36565f0
-  (main+0x1a503e0): **open**. **read**
+  (main+0x1a51518, from main+0x1a50a6c) is the fire of a field's flowers: its maker is a part of the game scene (vtable main+0x36568f8,
+  made in main+0x0ce762c; its update names "OrnamentalFlowerFire"), no actor's. A swing's wind (0x3628fa8) comes from a weapon's
+  attack (main+0x1d96264) or an arrow as it is shot (main+0x1d22a4c); it keeps no actor (init main+0x18f6528). **read**
 - Random or different per game: the spread's draw, a fire contact's draw, the wind, the rain. Two games that both
   simulate a fire spread it differently. **read**
 

@@ -518,9 +518,9 @@ static int shown_only(uint64_t actor) {
 // goes to. Not told by this, for they have no such field or no material makes them [read, against the graphs of every actor
 // that can be fused]: main+0x3627d88 a Lynel's acting shockwave, 0x3628080 a sky dragon's wind (main+0x4ed370), 0x3628370 a
 // Gleeok's, 0x3628cb8 a flint's spark (its node does not run: coop_ent_fuse.c), 0x36292b8 Tulin's, 0x3629eb8 a wind box,
-// 0x362a4a8 a storm cloud's, 0x36295d0 a burning cell's. Two are left: 0x3628fa8, a shot's own wind (main+0x1c94550, from the
-// shot's component), of which a material's shots that are none of a field's are refused at main+0x1bf8df4 (coop_life.c), and
-// main+0x36565f0 (main+0x1a503e0), whose maker was not read.
+// 0x362a4a8 a storm cloud's, 0x36295d0 a burning cell's, 0x36565f0 a field's flowers' (its maker is the scene's, no actor's).
+// 0x3628fa8, a swing's wind (main+0x1c94550), is not held: a weapon with a frond, or a Korok leaf, swung by a stand-in blows here
+// too. It acts on what this game runs, as its owner's does on what that one runs: an enemy is struck by the one its game has.
 static uint64_t free_actor(uint64_t obj) {
     static const struct { uint32_t vt; uint16_t at; } cls[] = {
         {VT_FREE, 0x50},      // a pool's one object (main+0x1b3bd28, init main+0x18f25ac)
