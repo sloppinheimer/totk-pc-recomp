@@ -294,7 +294,7 @@ static int targets(const VkExec *ex, const VkTexImage *img) {
 }
 
 void vk_tags_pass_begin(VkExec *ex) {
-    if (T.inside || !infra_on()) return;
+    if (T.inside) return;
     // the G-buffer: an R32F linear depth with a D32F depth at one size (vk_contact.c is_gbuffer)
     if (!ex->pass_noatt && ex->pass_w >= 640 && ex->depth.format == VK_FORMAT_D32_SFLOAT && !ex->depth.level)
         for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++) {
@@ -333,7 +333,7 @@ void vk_tags_frame(void) {
 static void record(VkExec *ex);
 
 void vk_tags_draw(VkExec *ex) {
-    if (T.inside || !infra_on()) return;
+    if (T.inside) return;
     if (T.zbuf && ex->depth.img == T.zbuf) {   // a scene draw: its camera blocks
         const p_bind_buf *b = &ex->ubo[0][1];
         if (b->addr && b->size == CAM_BLOCK) T.cam_vs = b->addr;
