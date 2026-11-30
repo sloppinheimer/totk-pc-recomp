@@ -45,6 +45,9 @@ both games:
               tears off to throw, Mt_Rib_1 to 4, Mt_Chin and Mt_Arm_L), of the materials both games found, differing: a
               Talus bare of its arms in one game and armed in the other, a head off in one and on in the other, a
               Stalnox's rib torn off in one and on its body in the other
+  texture     the ground's texture a Talus's body, its arm or a Pebblit shows, read from each game's model (the record's "tx",
+              since 2026-11-30), differing: a brown Talus in one game and a gray one in the other. NOT JUDGED for one
+              shown in both games with none in a record: neither a pass nor a fail
   mat-phase   a copy's looping material animation (the record's "mph", since 2026-11-26: the Zonai constructs' glow)
               over 0.3 s from its owner's phase, the median over its pairs of lines (mph_judged)
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
@@ -3848,6 +3851,32 @@ def wrap10(x):
 
 
 
+TEX_ACTOR = re.compile(r'^Enemy_Golem(?!.*WeakPoint)')
+
+
+def texture_check(SA, SB, names, report):
+    """texture (the docstring above), per paired second; returns {id: seconds} of those shown in both games with no
+    texture in one record or the other"""
+    by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
+    none = defaultdict(int)
+    for sec in sorted(set(by_sec[0]) & set(by_sec[1])):
+        acts = [{a['id']: a for a in by_sec[g][sec].get('a', []) if alive(a.get('st', 0)) and TEX_ACTOR.match(a['n'])} for g in (0, 1)]
+        for i in set(acts[0]) & set(acts[1]):
+            a, b = acts[0][i], acts[1][i]
+            if a.get('st') in (3, 6) or b.get('st') in (3, 6) or a.get('ds') or b.get('ds'):
+                continue   # (an arm asleep in its reserve: no one sees it, and it is painted when it is prepared)
+            names[i] = a['n']
+            ta, tb = a.get('tx'), b.get('tx')
+            if not ta or not tb:
+                none[i] += 1
+                continue
+            # (by the texture's number, the place in the array being each game's own; by the value where a number is not known)
+            same = len(ta) == len(tb) and all(x[0] == y[0] if x[0] >= 0 and y[0] >= 0 else x[1] == y[1] for x, y in zip(ta, tb))
+            if not same:
+                report('texture', i, sec, f"the ground's texture its model shows, per material (number, value): A {ta}, B {tb}")
+    return none
+
+
 def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
     """parts-count, parts-double, part-stuck and part-place (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
@@ -6271,6 +6300,8 @@ def main():
     # build/takes-lynel)
     framed = set.intersection(*[{(i, int(round(r[0]))) for i, rows in g.items() for r in rows if len(r) > 8 and r[8]} for g in ser])
     parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args], framed)
+    for i, n in sorted(texture_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text))).items()):
+        print(f"  texture  {names[i]} {i}: NOT JUDGED, no texture of its model in a record for {n} s (a record before 2026-11-30, or its model never looked up)")
     if part_sits_n[0]:
         print(f'Relation-keyed parts (a Talus ore, head marks, holder and Shooter children), the copy against its owner each second: {part_sits_n[0]} seconds compared')
     for k, occ in part_seen.items():
@@ -6297,7 +6328,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'gait', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'part-sits', 'drawn-pose']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'part-sits', 'texture', 'drawn-pose']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')

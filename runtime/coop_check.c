@@ -198,6 +198,11 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
         int coop_enemy_mat_shown(const EnCell *m);
         int mt = coop_enemy_mat_shown(m);
+        int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]);   // (the ground's texture a Talus's model shows; since 2026-11-30)
+        float tp[3];
+        int tn[3], nt = coop_enemy_tex_shown(m, tp, tn);
+        for (int k = 0; k < nt; k++) fprintf(f, "%s[%d,%.1f]", k ? "," : ",\"tx\":[", tn[k], isfinite(tp[k]) ? tp[k] : -1.f);
+        if (nt) fputc(']', f);   // (per material: the texture's number in this game's table, -1 none, and the value the model shows)
         if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
     {   // (its material animations' ids, frames, rates (frames a second) and loop lengths (0 not known), the Mat slots'

@@ -290,6 +290,26 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
   LargeAttack, 136 ChargeAttack, 138 RangedAttack, 141 ThrustAttack. **read** (the strings, 2026-11-19, PLAN.md step
   6.2)
 
+### 3.1b The ground's texture on a Talus
+
+- ExecuteModelMimicGolem (class vtable main+0x3781790, update main+0x237d2c8) waits until the actor's ground component
+  ([comps+0x518]) has ground (+0xb0 bit 2) and a terrain texture (byte +0xd9, 0xff none), paints Mt_Rock, Mt_Rock_L and
+  Mt_Rock_R and succeeds; outputs: node+0x28 the texture's number ("TerrainTextureMaterial"), node+0x20 the terrain's kind
+  (main+0x2ac87d0; "TerrainTextureIndex"). Run once, by node 4 of `Golem.utility.nocalcskip` (every Talus but by ChemicalType
+  Normal alone, so no Fire or Ice one) and node 3 of `GolemLittle.utility` (the three Pebblits). **read**
+- main+0x1ee4518(s0 number, mgr, U, material) looks the number up ([[mgr+0x198]+8], a table of s32, where there is one) and sets
+  the six floats p_texture_array_index0..5; main+0x1ee44a4 does it to every material. mgr = [[[main+0x395dc78]]+0x120]; the
+  unit's virtuals: +0xc8 materials, +0xd0 a material by name, +0xe0 a parameter by name, +0x120 get, +0x128 set. The value
+  is at [M+0x48] + u16[[[[[M]+0x10]]+0x20] + parameter * 0x18 + 0x10], M = [U+0x120] + material * 0x80. **read**
+- Talus blackboard: TerrainMaterial the number, TerrainTextureIndex the kind, -1 at first; the arms' two are
+  Enemy_Golem_TerrainMaterial and Enemy_Golem_TerrainTextureIndex, given by `Golem.action.RangedAttack`'s prepare in its
+  block's cells (type 2, s32), and Enemy_Golem_Arm(_Chemical).root paints every material by them in Sleep and Prepare. A
+  Pebblit's has neither key. The kind is also the XLink property テクスチャタイプ (main+0xf8defc). **read**
+- The same nodes nowhere else but a treasure chest (`TreasureBox.module`: ExecuteModelExtensionSetModelMimicly, with a
+  ratio and ExecuteConvertTerrainTextureNameToIndex). The weak points have none. **read** (every enemy pack and AI.Global)
+- The word called a FOREIGN ADDRESS at +0xa0 of the arm's cell is past its s32 (+0x98, four bytes): the stack's, read by no one
+  by the cell's type. **read** (the cell's layout; the create's reader of type 2 not followed)
+
 ### 3.2 requestBrainVerb
 
 main+0xad9844(BSA, verb, force, caller), 65 call sites. The same verb only clears the queued one; a different verb is

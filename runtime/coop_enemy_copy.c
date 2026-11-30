@@ -3387,6 +3387,213 @@ static __thread int tl_brain_same;       // brain_hold asks the verb with force 
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x158); }
 
+// ---- The ground's texture on a Talus (the tester's plays of 2026-11-20 and 2026-11-30: brown in the game that ran it,
+// gray and mossy in the other) ------------------------------------------------------------------------------------------
+// A Talus is painted with the texture of the ground it lies on, by one node run once. ExecuteModelMimicGolem (update
+// main+0x237d2c8; node 4 of Golem.utility.nocalcskip, unit 7, and node 3 of GolemLittle.utility, unit 6) waits until the
+// actor's ground component ([comps+0x518]) has ground (+0xb0 bit 2), takes the terrain texture's number under it (byte
+// +0xd9, 0xff none) and calls main+0x1ee4518(s0 the number, mgr, U, material) for Mt_Rock, Mt_Rock_L and Mt_Rock_R (mgr =
+// [[[main+0x395dc78]]+0x120], U the model unit): the six shader parameters p_texture_array_index0..5 become the number's
+// place in the game's texture array (the table [[mgr+0x198]+8], where there is one). Its two outputs go to the actor's
+// blackboard: TerrainMaterial the texture's number, TerrainTextureIndex the terrain's kind, which is also given to the
+// XLink users as the property TextureType (OneshotXLinkSetPropertyS32, calc main+0xf8defc). A Fire or an Ice Talus does
+// not run it (its ChemicalType). A Pebblit then sets every material so (main+0x1ee44a4). A thrown arm is given both
+// numbers by its prepare (Enemy_Golem_TerrainMaterial, Enemy_Golem_TerrainTextureIndex in the block's cells) and its
+// graph paints every material with them while it is asleep or prepared [read: Ghidra, the graphs, every Golem pack].
+// A copy runs none of these graphs, so it keeps its model's own texture until this game runs it: the one the tester saw
+// turn brown as they jumped on it.
+//
+// So the game that runs one states what it was painted with (EnState tex: 0 nothing, else the texture's number | (1 + the
+// terrain's kind) << 8), and the copy's game paints its copy by the game's own calls, with the blackboard's two numbers
+// and the XLink property. The number is stated, not the array's place: the table is each game's own. An arm's copy paints
+// itself from its own blackboard too, which the replayed prepare fills. A game that takes one over keeps what its old
+// owner stated (tex_keep): its own graph starts there, reads the ground under it then, and paints it anew, which the old
+// owner's graph never did again; the kept one is painted back whenever the model shows another. TOTK_COOP_EN_TEX=0: off.
+// What a model shows is read from the model, not from a call made: the parameter's value, as the unit's getter (vt+0x120,
+// main+0x151d08) reads it.
+#define TEX_P0 "p_texture_array_index0"
+#define FN_TEX_MAT 0x1ee4518
+#define FN_TEX_ALL 0x1ee44a4
+#define FN_XL_S32 0xf8defc
+#define VT_MIMIC_GOLEM 0x3781790
+static int tex_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEX"); on = !(e && *e == '0'); }
+    return on;
+}
+// 1 a Talus's body, 2 one of its arms, 3 a Pebblit; 0 none of them
+static int tex_kind(const char *n) {
+    if (strncmp(n, "Enemy_Golem", 11) || strstr(n, "WeakPoint")) return 0;
+    return strstr(n, "_Arm_") ? 2 : !strncmp(n, "Enemy_Golem_Little", 18) ? 3 : 1;
+}
+static uint64_t tex_mgr(void) {
+    uint64_t g = coop_rd_ptr(MOD_MAIN_BASE + 0x395dc78), o = g ? coop_rd_ptr(g) : 0;
+    return o ? coop_rd_ptr(o + 0x120) : 0;
+}
+// The table from a texture's number to its place in the array: its length (256 where it is not stated), 0 no table.
+static uint64_t tex_table(int *n) {
+    uint64_t mg = tex_mgr(), t = mg ? coop_rd_ptr(mg + 0x198) : 0, arr = t ? coop_rd_ptr(t + 8) : 0;
+    int32_t c = 0;
+    *n = arr ? coop_rd(t, &c, 4) && c > 0 && c <= 256 ? c : 256 : 0;
+    return arr;
+}
+static int tex_place(int num, float *out) {   // a number's place, as main+0x1ee4518 looks it up
+    int n;
+    uint64_t arr = tex_table(&n);
+    int32_t v = num;
+    if (arr && (num >= n || !coop_rd(arr + 4ull * (uint64_t)num, &v, 4))) return 0;
+    *out = (float)v;
+    return 1;
+}
+static int tex_number(float place) {   // and back: the first number with that place, -1 none
+    int n;
+    uint64_t arr = tex_table(&n);
+    int32_t t[256];
+    if (!(place >= 0 && place < 65536.f) || place != (float)(int)place) return -1;
+    if (!arr) return place < 256.f ? (int)place : -1;
+    if (!coop_rd(arr, t, 4 * (size_t)n)) return -1;
+    for (int i = 0; i < n; i++) if (t[i] == (int)place) return i;
+    return -1;
+}
+// The model unit and the materials that have the parameter (a Talus's three by name, else the first one found): looked up
+// again when the unit is another one.
+static int tex_look(Cpu *c, uint64_t actor, EnCell *m, int kind) {
+    uint64_t h = coop_guest_call(c, MOD_MAIN_BASE + 0xba8854, actor, 0, 0, 0), arr = h ? coop_rd_ptr(h + 0x28) : 0, u0 = arr ? coop_rd_ptr(arr) : 0, U = u0 ? coop_rd_ptr(u0) : 0, vt = U ? coop_rd_ptr(U) : 0;
+    if (!vt || !coop_rd_ptr(U + 0x120)) return 0;
+    if (m->tex_unit == U && m->tex_actor == actor) return m->tex_mat[0] >= 0;
+    static const char *const mats[3] = {"Mt_Rock", "Mt_Rock_L", "Mt_Rock_R"};
+    static __thread const char *nm;
+    int n = (int)(uint32_t)coop_guest_call(c, coop_rd_ptr(vt + 0xc8), U, 0, 0, 0);
+    if (n < 0 || n > 64) n = 0;
+    for (int k = 0; k < 3; k++) m->tex_mat[k] = m->tex_par[k] = -1;
+    for (int k = 0, at = 0; k < (kind == 1 ? 3 : n) && at < 3; k++) {
+        int ix = k;
+        if (kind == 1) nm = mats[k], ix = (int32_t)(uint32_t)coop_guest_call(c, coop_rd_ptr(vt + 0xd0), U, (uint64_t)(uintptr_t)&nm, 0, 0);
+        if (ix < 0 || ix >= n) continue;
+        nm = TEX_P0;
+        int p = (int32_t)(uint32_t)coop_guest_call(c, coop_rd_ptr(vt + 0xe0), U, (uint64_t)(uint32_t)ix, (uint64_t)(uintptr_t)&nm, 0);
+        if (p < 0 || p > 4095) continue;
+        m->tex_mat[at] = (int16_t)ix, m->tex_par[at] = (int16_t)p, at++;
+    }
+    m->tex_unit = U, m->tex_actor = actor;
+    static _Atomic int said;
+    char an[48];
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: tex: %s %llx: unit %llx, %d materials, those with the parameter %d %d %d", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U, n, m->tex_mat[0], m->tex_mat[1], m->tex_mat[2]);
+    return m->tex_mat[0] >= 0;
+}
+static int tex_shown(const EnCell *m, int k, float *out) {   // what material k of those shows (no call: the getter's reads)
+    if (k < 0 || k > 2 || !m->tex_unit || m->tex_mat[k] < 0) return 0;
+    uint64_t mats = coop_rd_ptr(m->tex_unit + 0x120), e = mats ? mats + 0x80ull * (uint64_t)m->tex_mat[k] : 0;
+    uint64_t r = e ? coop_rd_ptr(e) : 0, vals = e ? coop_rd_ptr(e + 0x48) : 0, a = r ? coop_rd_ptr(r + 0x10) : 0, b = a ? coop_rd_ptr(a) : 0, defs = b ? coop_rd_ptr(b + 0x20) : 0;
+    uint16_t off = 0;
+    return defs && vals && coop_rd(defs + 0x18ull * (uint64_t)m->tex_par[k] + 0x10, &off, 2) && coop_rd(vals + off, out, 4);
+}
+// (the mismatch checker's record "tx", coop_check.c) how many of its materials have a texture, and of each the value its
+// model shows and the texture's number that is in this game's table (-1 none). Nothing for an enemy not looked up.
+int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]) {
+    int n = 0;
+    for (; m && n < 3 && tex_shown(m, n, &place[n]); n++) num[n] = tex_number(place[n]);
+    return n;
+}
+static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t *lock, uint64_t *count, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
+    static const char *const keys[2][2] = {{"TerrainMaterial", "TerrainTextureIndex"}, {"Enemy_Golem_TerrainMaterial", "Enemy_Golem_TerrainTextureIndex"}};
+    uint64_t bb = mem_bb(actor), sec = bb_sec(BBT_S32);
+    int ix = bb ? bb_idx(bb, (uint32_t)sec, murmur3(keys[kind == 2][which])) : -1;
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, lk = ix >= 0 ? coop_rd_ptr(bb + sec + 0x48) : 0, cn = ix >= 0 ? coop_rd_ptr(bb + sec + 0x58) : 0;
+    *cell = vals ? vals + 4ull * (uint64_t)ix : 0, *lock = lk ? lk + (uint64_t)ix : 0, *count = cn ? cn + (uint64_t)ix : 0;
+    return *cell && coop_rd(*cell, v, 4);
+}
+// A Pebblit's blackboard has neither key [read: its pack]: the node's own two outputs (node+0x20 the kind, +0x28 the
+// number, each a pointer with flags in its low two bits), where its model shows that number.
+static int tex_node(uint64_t actor, int32_t *num, int32_t *kind) {
+    uint64_t un = coop_rd_ptr(brain_bsa(actor) + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 6 * 8) : 0;
+    uint64_t ctrl = unit ? coop_rd_ptr(unit + 0x18) : 0, list = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0, inst = list ? coop_rd_ptr(list) : 0, tab = inst ? coop_rd_ptr(inst + 0x68) : 0;
+    uint32_t n = 0;
+    if (!tab || !coop_rd(inst + 0x60, &n, 4) || n <= 3) return 0;
+    uint64_t nd = coop_rd_ptr(tab + 8ull * 3);
+    if (!nd || coop_rd_ptr(nd) != MOD_MAIN_BASE + VT_MIMIC_GOLEM) return 0;
+    uint64_t pk = coop_rd_ptr(nd + 0x20) & ~3ull, pn = coop_rd_ptr(nd + 0x28) & ~3ull;
+    return pk && pn && coop_rd(pk, kind, 4) && coop_rd(pn, num, 4);
+}
+static uint16_t tex_word(int32_t num, int32_t kind) { return num < 0 || num > 254 || kind < 0 || kind > 253 ? 0 : (uint16_t)(num | (1 + kind) << 8); }
+// (the game that runs it, phase 0) what it was painted with
+static uint16_t tex_of(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
+    int k = tex_on() ? tex_kind(name) : 0;
+    int32_t st = 0;
+    if (!k || !coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !tex_look(c, actor, m, k)) return 0;   // (an arm asleep in its reserve states nothing)
+    if (m->tex_keep) return m->tex_keep;
+    uint64_t a, b, d;
+    int32_t num = -1, kind = -1;
+    float at = -1, sh = -2;
+    if (k == 3) return tex_node(actor, &num, &kind) && num >= 0 && num <= 254 && tex_place(num, &at) && tex_shown(m, 0, &sh) && at == sh ? tex_word(num, kind) : 0;
+    if (!tex_bb(actor, k, 0, &a, &b, &d, &num) || !tex_bb(actor, k, 1, &a, &b, &d, &kind)) return 0;
+    return tex_word(num, kind);
+}
+// (its own thread, before its calc) painted with that word, by the calls its own graph makes, when its model shows another
+static void tex_paint(Cpu *c, uint64_t actor, EnCell *m, const char *name, uint16_t w, const char *why) {
+    int k = tex_kind(name), num = w & 0xff, kind = (w >> 8) - 1;
+    float at = 0, sh = 0;
+    uint64_t mgr = tex_mgr();
+    if (!w || kind < 0 || !mgr || !tex_look(c, actor, m, k) || !tex_place(num, &at)) return;
+    int off = 0, n = 0;
+    float first = -1;
+    for (; n < 3 && tex_shown(m, n, &sh); n++) { if (!n) first = sh; if (sh != at) off = 1; }
+    for (int i = 0; i < 2; i++) {   // (its blackboard's two numbers, as its graph's setter writes one: a locked key is left)
+        uint64_t cell, lock, count;
+        int32_t is = 0, want = i ? kind : num;
+        uint8_t lk = 0, cn = 0;
+        if (!tex_bb(actor, k, i, &cell, &lock, &count, &is) || is == want || (lock && coop_rd(lock, &lk, 1) && (lk & 1))) continue;
+        memcpy((void *)(uintptr_t)cell, &want, 4);
+        if (count && coop_rd(count, &cn, 1)) cn++, memcpy((void *)(uintptr_t)count, &cn, 1);
+    }
+    if (!n || (!off && m->tex_put == w)) return;
+    m->tex_put = w;
+    if (off) {
+        __uint128_t v0 = c->v[0];
+        float f = (float)num;
+        uint32_t bits;
+        memcpy(&bits, &f, 4);
+        for (int i = 0; i < (k == 1 ? n : 1); i++) {
+            c->v[0] = bits;
+            if (k == 1) coop_guest_call(c, MOD_MAIN_BASE + FN_TEX_MAT, mgr, m->tex_unit, (uint64_t)(uint32_t)m->tex_mat[i], 0);
+            else coop_guest_call(c, MOD_MAIN_BASE + FN_TEX_ALL, mgr, m->tex_unit, 0, 0);
+        }
+        c->v[0] = v0;
+    }
+    {   // (the node OneshotXLinkSetPropertyS32's calc, of a node with that actor, key and value: it reads nothing else of it)
+        static __thread uint64_t node[8], inst[2], ip[0x40];
+        static __thread int32_t val;
+        static const char key[] = "\xe3\x83\x86\xe3\x82\xaf\xe3\x82\xb9\xe3\x83\x81\xe3\x83\xa3\xe3\x82\xbf\xe3\x82\xa4\xe3\x83\x97";   // ("TextureType", as the graphs name it)
+        static __thread const char *kp;
+        kp = key, val = kind;
+        memset(node, 0, sizeof node);
+        ip[0x1f8 / 8] = actor, inst[1] = (uint64_t)(uintptr_t)ip, node[1] = (uint64_t)(uintptr_t)inst;
+        node[4] = (uint64_t)(uintptr_t)&kp, node[6] = (uint64_t)(uintptr_t)&val;
+        coop_guest_call(c, MOD_MAIN_BASE + FN_XL_S32, (uint64_t)(uintptr_t)node, 0, 0, 0);
+    }
+    float now = -1;
+    tex_shown(m, 0, &now);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 200)
+        rt_log("coop: en: tex: %s %llx (%s): texture %d, kind %d: its model showed %.0f, shows %.0f (the place of that texture here %.0f)", name, (unsigned long long)actor, why, num, kind, first, now, at);
+}
+// Every frame a copy has not been given what its owner states, else and for what this game runs each 8th frame.
+static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
+    if (!tex_on()) return;
+    char nm[48];
+    int k = tex_kind(coop_actor_name(actor, nm, sizeof nm));
+    uint16_t w = k ? copy ? m->show_tex : m->tex_keep : 0;
+    if (k && copy && (!m->tex_unit || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_look(c, actor, m, k);   // (for the record, painted or not)
+    if (k == 2 && copy && !w) {   // (an arm just prepared: its own blackboard, before its owner's state comes)
+        uint64_t a, b, d;
+        int32_t num = -1, kind = -1;
+        if (tex_bb(actor, k, 0, &a, &b, &d, &num) && tex_bb(actor, k, 1, &a, &b, &d, &kind)) w = tex_word(num, kind);
+    }
+    if (w && (m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
+}
+
+
 // ---- The take-over resumes the owner's step (cause D, every family; research enemy/gaps/R73) -------------------------
 // An enemy's brain verb runs a container of action sequences (S = BSA+0x1a88, the scheduler; its running record
 // [S+0xb80], a 0x120-byte sequence object whose +0x118 (s8) is its index in the container and +0x11a the brain verb it
@@ -7302,6 +7509,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (st != EM_OWNED || !ai_hidden(m)) __atomic_fetch_or((uint32_t *)(uintptr_t)(actor + 0x444), 0x800000u, __ATOMIC_SEQ_CST);
         }
         if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
+        if (st == EM_OWNED && m->tex_keep) tex_step(c, actor, m, 0);   // (the ground's texture on a Talus taken over)
         else atomic_store(&m->two_choice, 0);   // (a choice is the owner's only, and none is kept past a change of role)
         en_hit_precalc(c, actor, m, 0);
         return;
@@ -7504,6 +7712,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         bur_release(c, actor, m);   // ("A buried enemy")
         gauge_apply(actor, m, 1);   // ("A hidden life gauge")
+        if (st == EM_OWNED && m->show_tex) m->tex_keep = m->show_tex, m->tex_put = 0;   // ("The ground's texture on a Talus")
         m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
@@ -7512,6 +7721,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (m->end_hold && atomic_load(&m->en) < 0) { void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_hit_end_hold(c, actor, m); }   // (ended as its owner did: its death's signal, coop_enemy_hit.c)
     if (!m->sw_on && st == EM_COPY) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "become a copy: its own action stops"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
     m->sw_on = 1;
+    if (st == EM_COPY) m->tex_keep = 0;
     four_writes(actor, m);
     int perf_now = ev_copy_on() && ev_performing(actor);
     if (perf_now && m->ev_perf == 1 && coop_sess_frame_no() - m->ev_since > EV_CAP) {   // (performed EV_CAP: its owner's again until it stops)
@@ -7572,6 +7782,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
+        tex_step(c, actor, m, 1);   // (the ground's texture on a Talus)
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
@@ -8670,6 +8881,9 @@ void en_copy_phase0(Cpu *c) {
                     if (s->mat && mt) rt_log("coop: en: part materials: %s %016llx (run here) %02x -> %02x", e->name, (unsigned long long)e->id.a, s->mat, mt);
                 }
                 s->mat = mt;
+                uint16_t tx = tex_of(c, e->actor, e->name, m);   // (the ground's texture on a Talus, its arms, a Pebblit)
+                if (tx != s->tex) e->send_burst = 3;
+                s->tex = tx;
                 {   // (asleep or awake: part_sleep_follow)
                     int32_t ast = 0;
                     uint8_t sl = coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) ? (uint8_t)(0x80 | (ast == 6 || ast == 3)) : 0;
@@ -8921,7 +9135,7 @@ void en_copy_phase0(Cpu *c) {
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;
-        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
         // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)
