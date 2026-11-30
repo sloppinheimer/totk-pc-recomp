@@ -106,9 +106,7 @@ static void enemy_blow_log(uint64_t e) {
 }
 
 static void contacts_filter(uint64_t dc) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_CONTACT_FILTER"); on = !(e && *e == '0'); }
-    if (!on || !coop_net_on()) return;
+    if (!coop_net_on()) return;
     uint64_t a = coop_rd_ptr(dc + 0x198), l, base;
     int32_t cnt = 0, cap = 0;
     // (the list first: it is empty in most hit updates, and the copy check reads more; the count clamped to the
@@ -208,9 +206,7 @@ static void contacts_filter(uint64_t dc) {
         // attacker is a copy ([entry+0x80]+0x40, coop_enemy_role 2), or its striking object ([entry+0x68]+0x40) is held
         // by a copy or is a copy's shot mirrored here. Never one whose attacker is this game's Link. The victim is a
         // placed actor (the map's, the same in every game) that the enemy sync does not know. A made one and an enemy
-        // keep their own rules. TOTK_COOP_COPY_BREAK=1: kept, as before.
-        static int on = -1;
-        if (on < 0) { const char *e = cfg_get("TOTK_COOP_COPY_BREAK"); on = !(e && *e == '1'); }
+        // keep their own rules.
         int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_enemy_role(uint64_t actor), coop_enemy_shot_mirror(uint64_t proj);
         uint64_t coop_enemy_holder(uint64_t actor);
         int coop_obj_breakable(const char *nm);   // coop_players.c: a tree, crate, barrel, ore deposit or breakable boulder
@@ -231,7 +227,7 @@ static void contacts_filter(uint64_t dc) {
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
                 // loaded, coop_players.c "A placed object this game's enemy breaks")
                 if (!copys && ((by && coop_enemy_role(by) == 1) || (h && coop_enemy_role(h) == 1))) { void coop_players_struck_by_mine(uint64_t a); coop_players_struck_by_mine(a); }
-                if (copys && on) {
+                if (copys) {
                     uint32_t n = atomic_fetch_add(&n_out, 1) + 1;
                     char an[48], bn[48], wn[48];
                     if (n <= 20 || n % 100 == 0)
@@ -383,13 +379,14 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // the game marks one: the copy loses no life to a blast, and nothing of a blast is ever sent. The first ones are logged
 // with their source (blast_source).
 // Which of the two ways a blast's loss goes counts: the owner's own blast, for an enemy that is one actor. On its copy a
-// blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in the
-// kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy made of parts is not so yet (PLAN E17): its
-// parts' lists are read by the enemy's own step, no test here knows a part, and of a Talus's ore only the shooter's game
-// counts. Records of the bombs set off here on their owner's word within 5 m of an enemy this game ran: on 2026-11-22 they
-// cost life (349 to 285, 912 to 882, 223 to 162, 42 to 0); on 2026-11-29 and 30 six cost none (a Bokoblin at 25 twice, 3.0
-// and 3.9 m; a buried Lizalfos at 160 four times, 2.5 and 3.8 m) and no clear case cost any. So whether the owner's copy
-// of a blast still strikes is the open question, for every enemy and not for a Talus alone.
+// blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in
+// the kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy
+// made of parts is not so yet (PLAN E17): its parts' lists are read by the enemy's own step, no test here knows a part, and
+// of a Talus's ore only the shooter's game counts. Records of the bombs set off here on their owner's word within 5 m of an
+// enemy this game ran: on 2026-11-22 they cost life (349 to 285, 912 to 882, 223 to 162, 42 to 0); on 2026-11-29 and 30 six
+// cost none (a Bokoblin at 25 twice, 3.0 and 3.9 m; a buried Lizalfos at 160 four times, 2.5 and 3.8 m) and no clear case
+// cost any. So whether the owner's copy of a blast still strikes is the open question, for every enemy and not for a Talus
+// alone.
 // A blast on a placed breakable (the lead, 2026-11-25: one game decides what its blast breaks). Every explosive goes
 // off in every game, so each game's blast broke that game's crates, barrels and trees, and the two worlds parted where
 // the blasts did not land alike (a blast made here for a far one, or a copy a little off its owner's place). The list
@@ -397,7 +394,7 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // blast acts in both games as before. A blast whose source goes off here on another game's word
 // (coop_players_blast_others) is marked skipped on a placed breakable (coop_obj_breakable, not an enemy the sync knows).
 // That game breaks its own and tells it. This game's own blast on one is noted for the struck path
-// (coop_players_struck_by_mine), so its break is told from anywhere loaded. TOTK_COOP_BLAST_BREAK=1: the old way.
+// (coop_players_struck_by_mine), so its break is told from anywhere loaded.
 // A blast node's source actor. main+0x18ddbc4 stores the source object at node+0x48; the game (main+0x1cd16c4,
 // main+0x1b35b70) casts it through its vtable entry 0 with the type tag of main+0x18d0a2c and, when that gives
 // non-null, takes the actor at +0x270 [read]. The only function answering that tag is main+0x18d50f4 (reached by the
@@ -410,9 +407,6 @@ static uint64_t blast_source(uint64_t node) {
     return coop_rd_ptr(h + 0x270);
 }
 static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t off) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_BLAST_BREAK"); on = !(v && *v == '1'); }
-    if (!on) return;
     int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_obj_breakable(const char *nm), coop_players_blast_others(uint64_t src);
     void coop_players_struck_by_mine(uint64_t a);
     uint64_t a = coop_rd_ptr(dc + 0x198);

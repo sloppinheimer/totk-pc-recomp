@@ -105,7 +105,6 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_contraption` | `0` turns the contraption (entity) sync off (`docs/coop/entity-sync.md`). | Zonai devices and builds are no longer shared. | Caution |
 | `coop_spawn_sync` | `0`: enemies made at run time are not made in the other games. | Such enemies exist in one game only. | Caution |
 | `coop_en_handover` | `0`: an enemy is not handed to a nearer player's game. | The first game to run an enemy keeps it. | Safe |
-| `coop_contact_filter` | `0`: every contact of a blow counts in every game. | Blows may count twice. | Caution |
 | `coop_en_fx` | `0`: effects, weather and pick-ups an enemy's AI starts are not shown on its copies. | Copies show less. | Safe |
 | `coop_en_arm` | `0`: attacks an enemy's AI arms are not made on its copies. | Some copies' blows do not hurt. | Safe |
 | `coop_en_pose` | `0`: ragdoll poses are not sent. | Copies do not fall as their owner's enemy does. | Safe |

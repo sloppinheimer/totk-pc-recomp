@@ -513,7 +513,7 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     is touched, so it was "new" then, and the other game was sent a second one.
   - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
     there); a tree back in one game while another game's gone log still has it cut.
-- **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
+- **A copy's blow on a placed object** (coop_contact.c contacts_filter):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
     mirrored shot. The owner's game breaks its own and tells it.
@@ -540,7 +540,7 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     (those found going at the drain included), more than 4 near objects going, or destroy_watch's quiet after a
     warp or a load.
   - Counted: told, of them gone at the drain, gone over 10 s after the blow, struck, lost.
-- **A blast on a placed breakable** (coop_contact.c blast_breakables; TOTK_COOP_BLAST_BREAK=1 keeps the old way):
+- **A blast on a placed breakable** (coop_contact.c blast_breakables):
   - Why: every explosive goes off in every game, so each game's blast broke that game's breakables, and the worlds
     parted where the blasts did not land alike.
   - A blast does not come through the contact list. It is the second list [dc+0x1900] of the hit update.

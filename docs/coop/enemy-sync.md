@@ -349,7 +349,6 @@ passed on, at most twice.
   object (`coop_players_standin_grave`; its owner's game counts its own grave's).
 - On a **copy**: contacts of other enemies, what they hold, their shots, and devices of another player's contraption
   are removed too. The game that runs the struck enemy counts those.
-- `TOTK_COOP_CONTACT_FILTER=0` turns all of this off.
 
 **A copy's blow on this game's Link.** It is built in this game from this game's copy, as any enemy's blow, from
 an attack armed by the copy's clip, by the ARM replay, or by the action layer when it is on. How it ended (hit, guarded, guarded at the right moment, avoided) is
@@ -650,7 +649,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BONE_REQ` | off (`1` on) | with the unit on (`TOTK_COOP_EN_BB_UNIT=1`): the bone modifier's request applied after the copy's model phase (`coop_enemy_pose.c bm_apply`); it did not move what is drawn |
 | `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
-| `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
 | `TOTK_COOP_EN_SEQ` | off (`1` on) | a copy the action layer runs keeps each Element_Sequential node of its graphs at its owner's running child at T: moved one child on when its owner's is further, held (flag bit 13, bit 27 clear) when its own finished first (`coop_enemy_seq.c`; PLAN.md step 6.3 item 8) |
