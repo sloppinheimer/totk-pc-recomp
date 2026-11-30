@@ -850,6 +850,12 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
 - Start main+0x1bddcb0(rag, request {subtype, list name, key, strength, impulse, ids, +0x32, +0x33 partial}): hands
   the controller's follow target to the ragdoll body. Recover main+0x1bdf2b4. The controller-follow byte is
   [C+0x38]+0x9d. **read**
+- Where a death asks it: ExecuteRagdollReactionProcess (main+0x2422dfc) calls main+0x187bfc4 and that the start. A
+  Hinox's `ForestGiant.action.interruptdie` runs it while its Die clip's hold event Ragdoll is on, with no recovery
+  and no velocity, beside ExecuteForestGiantRagdollAnimationRatio (15 frames). A full start writes state 3, frees the
+  bodies (main+0x1bdf214(rag, 0)), pauses and interrupts the look-at ([comps+0x318]) and sets bits 15 and 16 of
+  [[comps+0x288]+0x20]+0x88 (their readers are not read). Die is not stopped: it plays on under the ragdoll.
+  **read**; the last **measured** 2026-11-30 (a Hinox, frame 146 to 200 in both games)
 - main+0x1bdc9a0(rag, s) only writes s to rag+0x20, the state; it was named the end before, and it ends nothing of the
   bodies or the follow. Its callers: the Recover module's update main+0x187b88c (state 0 once its get-up clip is
   done, research enemy/gaps R2 1.13), main+0x256276c, main+0x2562904, and one at main+0x21f1eb4 outside a known
