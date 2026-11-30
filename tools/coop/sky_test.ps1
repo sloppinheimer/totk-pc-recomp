@@ -55,7 +55,7 @@ try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -Release | Out-Null
 }
 if ($Kind -eq 'star') {
-    $more = if ($Wait -gt 1) { '--untouched', '--wait', ($Wait - 10) } else { @('--untouched') }
+    $more = if ($Wait -gt 1) { '--wait', ($Wait - 10) } else { @() }
     & $Python tools\coop\star_check.py (Join-Path $Records 'A') (Join-Path $Records 'B') @more
     exit $LASTEXITCODE
 }

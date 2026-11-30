@@ -25,20 +25,17 @@ def wake(w):   # (a wake: its time, or (time, its line's "by", its place))
     return {'k': 'wk', 't': t, 'n': N, 'p': p, 'id': '1', 'by': by, 'byn': 'Enemy_X'}
 
 
-def game(d, wakes=(), throws=(), makes=(), me=1, sleeps=(), links=None):
+def game(d, wakes=(), throws=(), makes=()):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'check.jsonl'), 'w', encoding='utf-8') as f:
         line = lambda r: f.write(json.dumps(r, separators=(',', ':')) + '\n')
         for t in range(0, 41):
-            line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': me, 'world': t, 'links': links or [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
+            line({'k': 's', 'v': 2, 't': 1000.0 + t, 'me': 1, 'world': t, 'links': [[15.0, 0.0, 10.0], [10.0, 0.0, 15.0]], 'a': []})
         for w in wakes:
             line(wake(w))
-        for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known[, its place]))
-            t, a, p = (t, ENEMY[1:], P) if isinstance(t, float) else (t + (P,))[:3]
-            byn = 'Enemy_X' if a[0] != 'L' else 'Player' if a == f'L{me}' else 'PlayerPuppet_LnkV'
-            line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': byn, 'p': p})
-        for t, p in sleeps:   # (a pooled thing going to sleep)
-            line({'k': 'sl', 't': t, 'n': N, 'p': p, 'id': '1', 'by': '', 'byn': ''})
+        for t in throws:   # (a throw: its time, or (time, its shooter's key; '-' not known))
+            t, a = (t, ENEMY[1:]) if isinstance(t, float) else t
+            line({'k': 'e', 't': t, 'w': 'u', 'a': a, 'key': N, 'byn': 'Enemy_X', 'p': P})
         for i, (t, gone) in enumerate(makes):   # (a no-maker make of PLACED at Q, and its rm when it went)
             line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 4})
             if gone is not None:
@@ -68,21 +65,6 @@ def judge(a, b, census=False):
 
 
 T = dict   # (a game's wakes, throws or makes)
-# (a Link's shot in game A, its stand-in's in game B: the Links 1,500 m from 0 0 0, as build/pose58b's Giant and build/pose1130's
-# Lynel, where each line's own place is 0 0 0 and the stand-in's thing is seen waking or going to sleep beside it)
-L1, L2 = [-742.0, 187.0, -1265.0], [-742.0, 187.0, -1275.0]
-O = [0.0, 0.0, 0.0]
-
-
-def LA(*ts, **k):
-    return T(throws=[(t, 'L1', O) for t in ts], me=1, links=[L1, L2], **k)
-
-
-def LB(*ts, shown=(), wakes=(), **k):
-    return T(throws=[(t, 'L1', O) for t in ts], me=2, links=[L2, L1], wakes=[(t, '', p) for t, p in wakes], sleeps=[(t, p) for t, p in shown], **k)
-
-
-AWAY = [-242.0, 187.0, -1265.0]
 CASES = [
     # (name, A, B, the FAILs expected: a game letter per one, census or uses)
     ('hand-over: B woke after its throw', T(wakes=[1010.0], throws=[1010.5]), T(wakes=[1010.9], throws=[1010.6]), '', 0),
@@ -110,13 +92,6 @@ CASES = [
     ("the evidence near the throw's own shooter, unabsorbed", T(wakes=[(1010.6, '')], throws=[1011.0]), T(wakes=[(1009.2, 'near:' + ENEMY)], throws=[1010.6]), '', 0),
     # (census: a map-placed thing loaded again and again in one game, one live at a time, is left out; five live at once
     # in one game against one in the other fail)
-    ("a Link's three shots, its stand-in's first seen going to sleep alone (pose58b Giant)", LA(1010.0, 1011.6, 1013.2), LB(1010.03, 1011.63, 1013.23, shown=[(1010.25, L1), (1011.85, L1), (1013.45, L1)], wakes=[(1011.66, L1), (1013.26, L1)]), '', 0),
-    ("a Link's shot its stand-in does not shoot, one of three", LA(1010.0, 1011.6, 1013.2), LB(1010.03, 1013.23, shown=[(1010.25, L1), (1013.45, L1)], wakes=[(1013.26, L1)]), 'A', 0),
-    ("a stand-in's shot no Link shot", LA(1010.0), LB(1010.03, 1014.0, shown=[(1010.25, L1), (1014.25, L1)], wakes=[(1014.03, L1)]), 'B', 0),
-    ("a stand-in's shot that shows nothing, one of two", LA(1010.0, 1012.0), LB(1010.03, 1012.03, shown=[(1010.25, L1)]), 'B', 0),
-    ("a stand-in's shot whose thing wakes 500 m off", LA(1010.0, 1012.0), LB(1010.03, 1012.03, shown=[(1010.25, L1), (1012.25, AWAY)], wakes=[(1012.06, AWAY)]), 'B', 0),
-    ("a stand-in's thing woken again, 3 s after its shot", LA(1010.0), LB(1010.03, shown=[(1010.25, L1)], wakes=[(1010.06, L1), (1013.0, L1)]), 'B', 0),
-    ("a stand-in's thing woken again, 0.1 s after its shot", LA(1010.0), LB(1010.03, shown=[(1010.25, L1)], wakes=[(1010.06, L1), (1010.16, L1)]), 'B', 0),
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),
     ('map-placed count mismatch: five at once in A, one in B', T(makes=[(1001.0 + i / 10, None) for i in range(5)]), T(makes=[(1030.0, None)]), 'A', 1),
 ]

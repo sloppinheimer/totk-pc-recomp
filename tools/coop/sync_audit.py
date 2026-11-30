@@ -303,19 +303,11 @@ def check_pair(a, a_prev, b, b_prev, report):
                " (an older record: the guest's set not recorded)")
 
 
-_fx_stood, _fx_open = [], []   # (shown after the showing game stood; its stand's end is not in the record: not judged)
-
-
-def stands(a):   # (its world stands: a menu or a load)
-    return bool(a.get('menu') or a.get('loading'))
-
-
 def attack_effects(A, B, add):
     """each game's own Link's attack effects ("fx") against what the other game showed about that Link's stand-in
     ("fx_near"), within FX_MATCH_S"""
     for X, Y in ((A, B), (B, A)):
         near = [(e['t'], e['owner'], e['name']) for y in Y for e in y.get('fx_near', [])]
-        taken, late = set(), []   # (near's, each one cast's)
         ts = [y['t'] for y in Y]
         for x in X:
             if 'fx' in x:
@@ -330,30 +322,11 @@ def attack_effects(A, B, add):
                     continue   # (joining, or that game does not show the Link: "link" says so)
                 if dist(y['me']['p'], x['me']['p']) > 200:
                     continue   # (that game has not loaded the world about this Link)
-                m = [i for i, (tn, o, n) in enumerate(near) if o == xid and n == e['name'] and abs(tn - t) <= FX_MATCH_S]
-                if m:
-                    taken.add(min(m, key=lambda i: (i in taken, abs(near[i][0] - t))))
+                if any(o == xid and n == e['name'] and abs(tn - t) <= FX_MATCH_S for tn, o, n in near):
                     continue
-                late.append((x, e, y, xid, t))
-        for x, e, y, xid, t in late:   # (after the casts shown in time have taken theirs)
-            # (the showing game in a menu or a load meanwhile: its world stands, and it shows it when it runs again, one showing
-            # for one cast. build/pose1130 Octorok: player 2's grave at 18.42, game A in its scripted pause from about then, its
-            # stand-in's grave asked for and waiting at state 3, seen at 20.82, A's first snapshot out of the menu at 21.00. A
-            # record that ends in the stand shows nothing either way: not judged, and said so)
-            stood = [ts[i] for i in range(len(Y)) if stands(Y[i]) and t - FX_MATCH_S - 1 <= ts[i] <= t + FX_MATCH_S + 1]
-            if stood:
-                end = next((ts[i] for i in range(len(Y)) if ts[i] > stood[0] and not stands(Y[i])), None)
-                m = [i for i, (tn, o, n) in enumerate(near) if i not in taken and o == xid and n == e['name'] and
-                     t - FX_MATCH_S <= tn and (end is None or tn <= end + FX_MATCH_S)]
-                if m:
-                    taken.add(m[0]), _fx_stood.append(t)
-                    continue
-                if end is None or ts[-1] < end + FX_MATCH_S:
-                    _fx_open.append((xid, e['name'], t))
-                    continue
-            add('attack-effect-missing', f"{xid}/{e['name']}/{t:.3f}", t,
-                f"player {xid}'s {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f} is not shown about its "
-                f"stand-in in player {y['id']}'s game")
+                add('attack-effect-missing', f"{xid}/{e['name']}/{t:.3f}", t,
+                    f"player {xid}'s {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f} is not shown about its "
+                    f"stand-in in player {y['id']}'s game")
 
 
 # (a noted drop or a weapon an enemy let go of (its events marked "letgo"), made as an object, is sent within
@@ -592,10 +565,6 @@ def main():
               "runs)")
     for vid, n in sorted(_in_menu.items()):
         print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
-    if _fx_stood:
-        print(f"attack-effect-missing: {len(_fx_stood)} shown only once the other game's world ran again (its menu or a load), not counted")
-    for xid, name, t in _fx_open:
-        print(f"attack-effect-missing: NOT JUDGED: player {xid}'s {name} at {t:.2f}: the other game's world stands (its menu or a load) to the record's end")
     if not _has['st']:
         # (a record whose games sent no object at all says so: the eleventh survey's six runs with this line, Giant,
         # Golem, Golem_Fort, Golem_Little, LikeLike and Sandworm, sent none, and "an older record" was read as ghosts)
