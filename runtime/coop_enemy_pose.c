@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
+enum { FLIP_NONE, FLIP_PICKPLACE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_SPAN, FLIP_HOEASE, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_TAKESTATE, FLIP_RIDEPOSE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
+            which = !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|modelroot|pickplace|pack|ragt|pickhyst|span|hoease|poseall|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <pickplace|pack|ragt|pickhyst|span|hoease|budget|hold|state|arms|range|keyack|takestate|ridepose>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -181,17 +181,12 @@ int coop_enemy_hoease_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HO_EASE"); on = !(e && *e == '0'); }
     return flip_which(NULL) == FLIP_HOEASE ? coop_enemy_flip_state() : on;
 }
-// TOTK_COOP_EN_POSE_MODELROOT=1: a streamed copy's model matrix is its own actor's times its owner's model against its
-// owner's actor, instead of its own actor's alone. In the owner's game the model phase sets model+0x1f8 from the main
-// body (main+0x257310 at 0x245654, R69 3), and finals built from the stream's records on the actor's matrix missed the
-// owner's drawn ones from bone 0 on, 0.1 to 0.18 m there and up to 0.6 m down the chain, while built on the owner's
-// own matrix they matched to 0.000 m (the rebuild test, build/survey-rebuild2, 2026-11-21): a Lynel's body turns off
-// its actor's turn, which the copy drew as its actor's.
-static int modelroot_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_MODELROOT"); on = e && *e == '1'; }
-    return flip_which(NULL) == FLIP_MODELROOT ? coop_enemy_flip_state() : on;
-}
+// A streamed copy's model matrix is its own actor's times its owner's model against its owner's actor, instead of its own
+// actor's alone. In the owner's game the model phase sets model+0x1f8 from the main body (main+0x257310 at 0x245654, R69
+// 3), and finals built from the stream's records on the actor's matrix missed the owner's drawn ones from bone 0 on, 0.1
+// to 0.18 m there and up to 0.6 m down the chain, while built on the owner's own matrix they matched to 0.000 m (the
+// rebuild test, build/survey-rebuild2, 2026-11-21): a Lynel's body turns off its actor's turn, which the copy drew as its
+// actor's. (A ridden mount's leaves its actor in a jump: build/survey-horse-mount3, 66579.8.)
 // TOTK_COOP_EN_POSE_RAGT (on by default; 0 off): a streamed copy (pose_stream_in) shows the two poses around its T while its
 // owner states a ragdoll too, as it does at any other time. The ragdoll's branch shows its two newest poses by arrival,
 // one interval late, while the copy's root stands at its T, 70 to 80 ms behind: in the tester's Lynel play
@@ -250,8 +245,8 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         }
         mat_quat(rel, rlq);
         memcpy(out + 30, rt, 12), memcpy(out + 42, rlq, 16);   // (bytes 30..41 and 42..57: POSE_ROOT 58)
-        static _Atomic int said;   // (test: the model's matrix against the actor's, as the owner packs them; TOTK_COOP_EN_POSE_MODELROOT's first runs)
-        if (modelroot_on() && atomic_fetch_add(&said, 1) < 8)
+        static _Atomic int said;   // (test: the model's matrix against the actor's, as the owner packs them)
+        if (atomic_fetch_add(&said, 1) < 8)
             rt_log("coop: en: pose: model root (owner) %llx: actor at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; model at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; sent place %.2f %.2f %.2f",
                    (unsigned long long)a, rp[0], rp[1], rp[2], rr[0], rr[1], rr[2], rr[3], rr[4], rr[5], rr[6], rr[7], rr[8], mm[3], mm[7], mm[11], mm[0], mm[1], mm[2], mm[4], mm[5], mm[6], mm[8], mm[9], mm[10], rt[0], rt[1], rt[2]);
     }
@@ -311,17 +306,6 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     atomic_fetch_add(&tm_ns[TM_PUT], plat_now_ns() - t0);
     return r;
 }
-// A mount a player rides is put on its owner's model matrix against its actor, as TOTK_COOP_EN_POSE_MODELROOT puts every
-// streamed copy: a horse's body leaves its actor in a jump, so its streamed bones drawn on the copy's actor stood off it,
-// and the rider's stand-in on its seat bone 2.5 m up in its mount's root frame where its owner's Link was 1.0 m
-// (build/survey-horse-mount3, 66579.8). coop_mount.c coop_mount_player_ridden.
-static int mroot_for(uint64_t a) {
-    if (modelroot_on()) return 1;
-    int coop_mount_player_ridden(int i);
-    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
-    int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : (int16_t)-1;
-    return ei >= 0 && coop_mount_player_ridden(ei);
-}
 static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
@@ -364,7 +348,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
             coop_rd(a + COOP_ACTOR_POS, ap, 12), coop_rd(a + COOP_ACTOR_ROT, ar, 36);
             float R2[9], t2[3];
             memcpy(R2, ar, sizeof R2), memcpy(t2, ap, sizeof t2);
-            if (mroot_for(a)) {   // (times the owner's model against its actor, blended: TOTK_COOP_EN_POSE_MODELROOT, or a ridden mount)
+            {   // (times the owner's model against its actor, blended)
                 float tA[3], tB[3], qa2[4], qb2[4], qr[4], Rr[9], tr[3];
                 memcpy(tA, pa + 30, 12), memcpy(qa2, pa + 42, 16), memcpy(tB, pb + 30, 12), memcpy(qb2, pb + 42, 16);
                 for (int k = 0; k < 3; k++) tr[k] = tA[k] + (tB[k] - tA[k]) * f;
@@ -381,7 +365,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
             {
                 static _Atomic int said2;   // (test: what the copy's model matrix was before and is made)
                 float was[12];
-                if (modelroot_on() && coop_rd(model + 0x1f8, was, sizeof was) && atomic_fetch_add(&said2, 1) < 8)
+                if (coop_rd(model + 0x1f8, was, sizeof was) && atomic_fetch_add(&said2, 1) < 8)
                     rt_log("coop: en: pose: model root (copy) %llx: actor at %.2f %.2f %.2f; the model was at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f, now at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f",
                            (unsigned long long)a, ap[0], ap[1], ap[2], was[3], was[7], was[11], was[0], was[1], was[2], was[4], was[5], was[6], was[8], was[9], was[10],
                            am[3], am[7], am[11], am[0], am[1], am[2], am[4], am[5], am[6], am[8], am[9], am[10]);
@@ -1052,9 +1036,11 @@ static int pose_stream_molduga(EnCell *m) {
 }
 // ---- Every family's pose, for the enemies another player sees (PLAN.md "The owner's pose for every family") ---------
 // The survey gate of 2026-11-21 failed drawn-pose in every family whose copy samples its own clips and passed it where
-// the owner's pose is streamed (the Molduga). OFF by default (TOTK_COOP_EN_POSE_ALL=1): the owner streams, as the
-// Molduga's, the enemies it runs within POSE_ALL_M of another player's stand-in here, the nearest first, at most
-// TOTK_COOP_EN_POSE_ALL_N of them (6); chosen twice a second at phase 0. A copy puts any fresh pose it is sent. The clip
+// the owner's pose is streamed (the Molduga). So the owner streams, as the Molduga's, the enemies it runs within POSE_ALL_M
+// of another player's stand-in here, the nearest first, at most 32 and 180 KB/s of them; chosen twice a second at phase 0.
+// (A setting, off, until 2026-11-30: the tester's play of that day with it on, build/play-20261130-six, put 184,000 poses
+// at 12 KB/s and 49 KB/s at most, none of another number of bones, under 0.02 ms a frame, and saw no pop.) An enemy past
+// the range or the bytes draws its own clips; it steps from one to the other. A copy puts any fresh pose it is sent. The clip
 // sync is left as it is: the copy's clips still play its owner's commands and clocks, so its events, arming, effects and
 // sensors come from them; the stream sets only what is drawn, after the model phase. A pose not fresh (none in 0.3 s)
 // leaves the copy its own clip's pose.
@@ -1073,11 +1059,6 @@ static int pickhyst_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_PICKHYST"); on = !(e && *e == '0'); }
     return flip_which(NULL) == FLIP_PICKHYST ? coop_enemy_flip_state() : on;
-}
-static int pose_all_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL"); on = e && *e == '1'; }
-    return flip_which(NULL) == FLIP_POSEALL ? coop_enemy_flip_state() : on;   // (the flip test: the whole stream on and off by turns, for its frame time)
 }
 static _Atomic uint8_t pose_pick[4096];   // (owner) per cell: chosen for the stream this half second
 int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
@@ -1221,13 +1202,12 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
 }
 // (the owner) whether this enemy's pose is sent: the Molduga always, another when chosen (pose_all_pick)
 static int pose_stream(EnCell *m) {
-    return pose_stream_molduga(m) || (pose_all_on() && m && atomic_load_explicit(&pose_pick[(m - en_map) & 4095], memory_order_relaxed));
+    return pose_stream_molduga(m) || (m && atomic_load_explicit(&pose_pick[(m - en_map) & 4095], memory_order_relaxed));
 }
-// (a copy) whether a pose it is sent is put: the Molduga's, or any with TOTK_COOP_EN_POSE_ALL=1
-static int pose_stream_in(EnCell *m) { return pose_stream_molduga(m) || (pose_all_on() && m); }
+// (a copy) whether a pose it is sent is put: any
+static int pose_stream_in(EnCell *m) { return m != NULL; }
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
-static int prepush_on(void);   // (the streamed pose before the phase's own push: below, en_pose_push)
 static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
 // ---- Keys the copies hold (PLAN.md "The fix: deltas told against a key the copy holds") -----------------------------
 // Each copy tells its owner's game, latest-only (ENM_KACK), the pose and state keys it holds of each enemy that game
@@ -1456,7 +1436,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         }
         if (len && pose_test()) atomic_fetch_add(&pk_sent[(m - en_map) & 4095], 1);
         if (len) pose_say("sent", actor, s->out_seq, m);
-        if (len && prepush_on()) {   // (R69 5's suspects in the game that runs it, against its copy's: en_pose_push)
+        if (len) {   // (R69 5's suspects in the game that runs it, against its copy's: en_pose_push)
             static _Atomic uint8_t said[4096];
             if (atomic_load(&said[(m - en_map) & 4095]) < 2 && atomic_fetch_add(&said[(m - en_map) & 4095], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
         }
@@ -1539,11 +1519,11 @@ void en_pose_phase0(void) {
         // hand-overs held most of the unstreamed copy frames left in build/flip-pick)
         static uint32_t last_pick, own_sig;
         uint32_t fr = coop_sess_frame_no(), sig = 0;
-        if (pose_all_on()) {
+        {
             uint64_t me2 = coop_ctr_me();
             for (int i = 0; i < EN_N; i++) if (en_tab[i].used && en_tab[i].owner == me2 && en_tab[i].cell >= 0) sig = sig * 31u + (uint32_t)en_tab[i].cell + 1u;
         }
-        if (pose_all_on() && (fr - last_pick >= 30 || sig != own_sig)) {
+        if (fr - last_pick >= 30 || sig != own_sig) {
             static uint32_t said;
             if (sig != own_sig && fr - last_pick < 30 && said++ < 40) rt_log("coop: en: pose: pick: the enemies run here changed: picked at once, %u frames after the last", fr - last_pick);
             uint64_t t0 = plat_now_ns();
@@ -1551,7 +1531,7 @@ void en_pose_phase0(void) {
             atomic_fetch_add(&tm_ns[TM_PICK], plat_now_ns() - t0);
         }
     }
-    if (pose_all_on() && pose_test()) {   // (the pick's own count, and once in 5 s the line per enemy it chose)
+    if (pose_test()) {   // (the pick's own count, and once in 5 s the line per enemy it chose)
         for (int i = 0; i < 4096; i++) if (atomic_load_explicit(&pose_pick[i], memory_order_relaxed)) atomic_fetch_add(&pk_frames[i], 1);
         static uint32_t said_frame;
         uint32_t fr = coop_sess_frame_no();
@@ -1645,7 +1625,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ridepose", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : w == FLIP_KEYACK ? "keyack" : w == FLIP_TAKESTATE ? "takestate" : "ridepose", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     uint64_t tm_s0 = plat_now_ns();
@@ -2208,14 +2188,9 @@ int en_pose_phys_hook(Cpu *c) {
 // (main+0x29ac838, main+0x29ad5a4) and the sensors' (main+0x24fee0, or on a put copy the warp main+0x267504 ->
 // main+0x2a4148) aim at those finals, each through main+0x469ba0 [read: R69 1 and 3]. Put after the phase, the stream
 // was drawn but its blows, bodies and held weapon followed the copy's own clips: the stream's records go in at the
-// entry of that push instead (TOTK_COOP_EN_POSE_PREPUSH=1), so everything after it in the phase follows the owner's pose
+// entry of that push instead, so everything after it in the phase follows the owner's pose
 // in the same frame, and no second push is made. A phase that skips its push (no model, or R69 4's gate) leaves the
 // put to the old way, after the phase, counted as missed.
-static int prepush_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_PREPUSH"); on = e && *e == '1'; }
-    return flip_which(NULL) == FLIP_PREPUSH ? coop_enemy_flip_state() : on;
-}
 // (the thread running a streamed copy's phase: the pose its push takes; the targets its trackers read after that push)
 static __thread struct { uint64_t actor, model; const uint8_t *pa, *pb; float f; EnCell *m; int done; } pre;
 #define TRK_N 48
@@ -3086,7 +3061,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     }
     plat_mutex_unlock(&pose_lk);
     if (!have) return 0;
-    int pre_on = strm && prepush_on();
+    int pre_on = strm;
     if (pre_on) pre.actor = actor, pre.model = enemy_model(actor), pre.pa = pa, pre.pb = pb, pre.f = f, pre.m = m, pre.done = 0, trk.model = 0;
     // (the put after the phase, measured too, TOTK_COOP_EN_TEST_POSE=1: the sensors aim at the copy's own finals in the
     // phase, and what is drawn is the stream put after it; the gap between them is what the pre-push removes)

@@ -17,7 +17,7 @@ param([string]$Records = 'build\held-test', [string]$Name = 'held-test', [string
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
-$base = 'TOTK_COOP_EN_TEST_POSE=1;TOTK_COOP_EN_POSE_ALL=1;TOTK_COOP_EN_POSE_PREPUSH=1;TOTK_COOP_EN_POSE_MODELROOT=1;TOTK_COOP_EN_HO_EASE=1'
+$base = 'TOTK_COOP_EN_TEST_POSE=1;TOTK_COOP_EN_HO_EASE=1'
 if ($Extra) { $base = "$base;$Extra" }
 $tool = Join-Path $root 'build\gpu-slot.ps1'
 
