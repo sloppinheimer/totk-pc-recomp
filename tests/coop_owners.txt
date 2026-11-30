@@ -74,11 +74,11 @@ O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
 O14 | tester | ask: the go for it, after the enemies (rule 1)
 O15 | tester | ask: the go for it, after the enemies (rule 1)
-O16 | tester | play: any: an attack that was begun while a game sat in its menu
+O16 | lead | run: survey.ps1 -Families Treant_D and Bokoblin before it goes into a play build (the hand-over has the question and the check)
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | tester | play: any: nothing left to do
-O20 | lead | do: review and merge 9f90f0920: coop_enemy_copy.c pass 2 is free (gaps-enemies has nothing in it)
+O20 | lead | do: review and merge 9f90f0920: its places in coop_enemy_copy.c pass 2 are free (gaps-enemies changes the equipment look and st_latest there)
 O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault

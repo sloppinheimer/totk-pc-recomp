@@ -6035,6 +6035,13 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         uint64_t nd = nodes + (uint64_t)idx * 0x44;
         uint32_t nf = 0;
         float t = 0, tb = 0, sp = 0, len = 0, played = 0;
+        if (isnan(jump) && coop_rd(nd, &nf, 4) && coop_rd(nd + 4, &t, 4) && coop_rd(nd + 0xc, &sp, 4) && coop_rd(nd + 0x14, &len, 4)) {   // (a node behind its clock by ND_PUT_U or more that this follow leaves: which test leaves it, PLAN.md O16)
+            float dd = clock * sp - t;
+            const char *why = (nf & 0x808) ? "not stepped" : !(sp > 0) || !isfinite(t) ? "no speed" : (nf & 2) ? NULL : len > 0 && t + dd >= len ? "past its length" : NULL;
+            static _Atomic int said;
+            if (why && isfinite(dd) && dd > 3.f * (sp > 0 ? sp : 1) && atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: clip: a copy's slot %d after a play: a node %.1f behind its clock (%.1f, its time %.2f, speed %.2f, length %.2f, flags %x) is left: %s", slot, dd, clock, t, sp, len, nf, why);
+        }
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0xc, &sp, 4) ||
             !coop_rd(nd + 0x14, &len, 4) || !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
         float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
@@ -7112,6 +7119,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED) m->eq_seen = 1;   // (what it holds is this game's own doing: no first look at it as a copy later)
     if (st == EM_OWNED) { void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_fx_owned_late(c, actor, m); memcpy(c->v, v, sizeof v); }   // (its old owner's last emits: coop_enemy_fx.c)
     if (st == EM_OWNED) { void en_fx_owned(uint64_t actor, EnCell *m); en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
@@ -9043,7 +9051,7 @@ void en_copy_phase0(Cpu *c) {
                 } else rt_log("coop: en: equip: %s %016llx slot %d is still empty 10 s after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
             }
             int eq_first = !m->eq_seen;   // (the copy's first look at what it holds: below)
-            m->eq_seen = 1;
+            m->eq_seen = 1;   // (and while this game runs it: en_copy_precalc)
             if (memcmp(eq, sl->eq, sizeof eq)) {
                 if (!e->eq_off++ || rec)
                     for (int k = 0; k < EN_EQ_N; k++)
@@ -9059,10 +9067,18 @@ void en_copy_phase0(Cpu *c) {
                 // owner's game saying its enemy picked up a weapon, ENM_PICK in coop_enemy_fx.c, which it then holds)
                 uint32_t pf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
                 int picked = pf && frame - pf < 120;
-                // (and at the copy's first look: nothing is on its way then. A camp's Bokoblins had let their weapons go
-                // before the other player came, and that game's own copies came with them in hand and let them go 0.9 to
-                // 1.6 s later, the dropped ones on the ground beside them: build/star1130, PLAN.md W19)
-                if (e->eq_off >= 3 || picked || eq_first) {
+                // (and at the first look at an actor this game has never run, what its owner's holds nothing of: a camp's
+                // Bokoblins had let their weapons go before the other player came, and that game's own copies came with
+                // them in hand and let them go 0.9 to 1.6 s later, the dropped ones on the ground beside them:
+                // build/star1130, PLAN.md W19. The let-go alone: a slot it holds empty may have its create on its way)
+                if (eq_first && e->eq_off < 3 && !picked) {
+                    uint8_t drop = 0;
+                    for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && !sl->eq[k]) drop |= (uint8_t)(1u << k);
+                    static _Atomic int said_f;
+                    if (drop) atomic_store(&m->eq_drop, drop);
+                    if (drop && atomic_fetch_add(&said_f, 1) < 60) rt_log("coop: en: equip: %s %016llx: slots %02x held at its first look, its owner's nothing there: let go", e->name, (unsigned long long)e->id.a, drop);
+                }
+                if (e->eq_off >= 3 || picked) {
                     uint8_t drop = 0;
                     // (another thing than its owner's in the slot is let go of as well: a swap was never made good, since
                     // neither "holds and the owner does not" nor "holds nothing" fitted)
