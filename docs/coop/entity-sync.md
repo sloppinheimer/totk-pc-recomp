@@ -373,6 +373,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. "works
 | The weapon breaking | the gear follow | seen earlier |
 | **Dropped or thrown with its fusion** | **broken**: a listed object has no material, so the other game's copy has none, and its pick-up there deletes the fused one | read |
 | Element and effects of the stand-in's fused weapon | the element sync states this Link's weapon's element; the material's own effects are the attachment actor's here | read in part |
+| **A fused bomb flower or barrel going off** | **broken**: the blast is the fusing game's alone; its hits on enemies and players are sent as any hit, its look is not | read in part |
 | **A fused device switched on, and its battery** | **broken**: nothing states it for a Link (only for a captain construct), the stand-in's stays off | read |
 | Saved and reloaded, a travel | the game's own: the pouch has the material's name; the stand-in's comes with the gear | read |
 | A player joining late | the gear and its materials go in the states; a placed source by the gone log | read |
