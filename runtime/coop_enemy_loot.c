@@ -726,6 +726,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
             if (k <= 40 || !(k & (k - 1))) rt_log("coop: en: loot: %s's drop is not made here: it is %s, whose drop is sent (%u so far)", coop_actor_name(c->x[1], on, sizeof on), others, k);
             return 1;
         }
+        { void coop_players_broke(uint64_t a); coop_players_broke(c->x[1]); }   // (a placed thing that breaks here: told, whatever the watch of them makes of it)
         uint64_t was = tl_dropper;
         deep = 1, tl_in_drop = 1, tl_dropper = c->x[1] > 0x10000 ? c->x[1] : 0, c->pc = MOD_MAIN_BASE + off;   // (x1: the dropper)
         rt_dispatch(c);

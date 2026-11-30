@@ -3261,6 +3261,26 @@ static int old_item(uint64_t a);
 static int gear_loose(uint64_t a, const char *nm) {
     return gear_name(nm) && !prop_skip_fixed(nm) && !in_my_gear(a) && !coop_standin_item(a) && !old_item(a);
 }
+// A weapon of that name a player drops from the pouch while they hold its like: a new actor, as the one for a hand is, which is
+// in its slot a moment later. So one first seen new, still in nobody's gear LOOSE_TICKS on, is new here as any other thing is (1).
+#define LOOSE_TICKS 45
+static int gear_loose_long(uint64_t a, const char *nm, int first) {
+    int coop_actor_placed(uint64_t a);   // coop_world.c
+    static struct { uint64_t a; uint32_t id; int tick; } t[32];
+    static int tn;
+    int f = -1;
+    if (!gear_name(nm)) return 0;
+    uint32_t id = act_id(a);
+    for (int i = 0; i < 32 && f < 0; i++) if (t[i].a == a && t[i].id == id) f = i;
+    if (f < 0) {
+        if (first && !coop_actor_placed(a)) f = tn++ % 32, t[f].a = a, t[f].id = id, t[f].tick = prop_tick;
+        return 0;
+    }
+    if (!gear_loose(a, nm)) { t[f].a = 0; return 0; }   // (in a hand: never again)
+    if (prop_tick - t[f].tick < LOOSE_TICKS) return 0;
+    t[f].a = 0;
+    return prop_tick - t[f].tick < LOOSE_TICKS + 120;
+}
 
 // (what is sent: the fused ones go by their state, not by name)
 static int prop_skip_send(const char *nm) { return prop_skip_base(nm); }
@@ -3703,7 +3723,9 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
         int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         int coop_enemy_loot_ours(uint64_t a, const char *nm);    // coop_enemy_loot.c
-        const char *why = prop_skip_send(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) && !(coop_enemy_loot_ours(a, nm) && gear_loose(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+        int late = gear_loose_long(a, nm, first);
+        if (late) first = 1;
+        const char *why = prop_skip_send(nm) && !late && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) && !(coop_enemy_loot_ours(a, nm) && gear_loose(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
                           // (any strike's blast, this game's own too: the element sync makes every strike in each game,
                           // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
                           // strike's blast, made beside a Bokoblin, was sent as "I made LightningStrike" and game B had
@@ -5454,8 +5476,61 @@ static void tree_tell(uint64_t me) {
                    f[k].low ? "it has none" : f[k].pulled ? "in the enemy's hand" : trunk ? "this game's made object" : "none found, or noted already");
     }
 }
+// A crate, barrel, ore deposit or boulder whose death makes its drops here (coop_enemy_loot.c, main+0x1c78060): a break for
+// sure, however far off and however many at once, which the watch cannot know (it tells none when more than four go in one
+// scan, and none past 20 m but what this game's enemies struck). So it is told: both games' drops of one that went in both are
+// then settled (coop_enemy_loot_yield), and it goes in the other game too.
+#define BROKE_N 64
+typedef struct { CoopObj o; uint64_t a, place, hash; uint32_t no; } Broke;
+static Broke broke_in[BROKE_N];
+static int broke_n;
+static PlatMutex broke_lk = PLAT_MUTEX_INIT;
+static _Atomic uint32_t n_broke, n_broke_lost;
+void coop_players_broke(uint64_t a) {   // (any thread: the drop's)
+    uint32_t coop_actor_world_key(uint64_t a);         // coop_world.c
+    uint64_t coop_actor_place_hash(uint64_t a);        // coop_world.c
+    Broke b;
+    memset(&b, 0, sizeof b);
+    uint32_t key;
+    char nm[48];
+    if (a < 0x10000 || !coop_obj_breakable(coop_actor_name(a, nm, sizeof nm)) || tree_whole(nm) || !(b.hash = coop_actor_place_hash(a)) || !(key = coop_actor_world_key(a)) ||
+        coop_ent_is(a) || dkilled_has(a) || !coop_rd(a + COOP_ACTOR_POS, b.o.pos, 12) || !isfinite(b.o.pos[0])) return;
+    b.o.id = COOP_OBJ_KEYED | (key & ~COOP_OBJ_KEYED), b.a = a, b.no = act_no(a), b.place = coop_rd_ptr(a + 0x370);
+    snprintf(b.o.name, sizeof b.o.name, "%s", nm);
+    plat_mutex_lock(&broke_lk);
+    if (broke_n < BROKE_N) broke_in[broke_n++] = b;
+    else atomic_fetch_add(&n_broke_lost, 1);
+    plat_mutex_unlock(&broke_lk);
+}
+static void broke_tell(void) {   // (each tick, game thread)
+    static Broke b[BROKE_N];
+    plat_mutex_lock(&broke_lk);
+    int n = broke_n;
+    memcpy(b, broke_in, sizeof b[0] * (size_t)n), broke_n = 0;
+    plat_mutex_unlock(&broke_lk);
+    for (int i = 0; i < n;) {
+        uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+        uint16_t h[2] = {0, 3};
+        for (; i < n && h[0] < COOP_OBJS_PER_PACKET; i++) {
+            Slot *cs;
+            int ck, dup = 0;
+            uint32_t key = b[i].o.id & ~COOP_OBJ_KEYED;
+            for (int k = 0; k < 32; k++) dup |= dsent[k].key == key && dsent[k].at && dtick - dsent[k].at < 120;
+            if (dup || copy_of(b[i].a, &cs, &ck)) continue;
+            dsent[dsent_n % 32].key = key, dsent[dsent_n % 32].at = dtick ? dtick : 1, dsent_n++;
+            memcpy(pk + 4 + h[0]++ * sizeof(CoopObj), &b[i].o, sizeof(CoopObj));
+            glog_add(&b[i].o, 1, 0), atomic_fetch_add(&n_gl_own, 1);
+            gone_watch(b[i].a, b[i].no, b[i].place, b[i].hash, b[i].o.name, b[i].o.pos, "broke here", 0);
+            uint32_t k = atomic_fetch_add(&n_broke, 1) + 1;
+            if (k <= 40 || k % 50 == 0) rt_log("coop: %s (key %08x) broke here with its drops: the others are told (%u so far, %u lost)", b[i].o.name, key, k, atomic_load(&n_broke_lost));
+        }
+        memcpy(pk, h, 4);
+        if (h[0]) coop_net_objs_send(pk, 4 + h[0] * (int)sizeof(CoopObj));
+    }
+}
 static void destroy_watch(uint64_t me) {
     tree_tell(me);
+    broke_tell();
     {   // (the made objects killed since the last tick: told at once, whatever the scan's own beat or quiet)
         CoopObj gone[COOP_OBJS_PER_PACKET];
         plat_mutex_lock(&mdied_lk);
