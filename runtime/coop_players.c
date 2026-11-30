@@ -2223,6 +2223,7 @@ static int key_missing(uint32_t id);
 // its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
 // Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
 // "going off" branch lets it go after 3 s).
+static void setoff_put(uint64_t a);   // ("A tree's cut", below)
 static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     int coop_life_of(uint64_t a);
     void coop_set_life(uint64_t a, int v);
@@ -2239,6 +2240,7 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(s->mir[k].actor);
+    setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
     if (life >= 0) coop_set_life(s->mir[k].actor, 0);
     else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
     static int said;
@@ -4726,6 +4728,7 @@ int coop_gone_msg(const CoopCtrMsg *m) {
     plat_mutex_unlock(&glog_lk);
     return 1;
 }
+int coop_obj_name_sent(const char *nm) { return !prop_skip(nm); }   // a made object of this name is sent to the others (coop_enemy_loot.c "A drop once")
 static struct { uint64_t a; uint32_t no; int tick; } lowfell[16];   // (trees whose life another game's word took: lowfell_tick)
 static unsigned lowfell_n;
 static int placed_guard(uint64_t a);                       // (below, destroy_apply's guards)
@@ -5791,7 +5794,9 @@ static void placed_set_off(Cpu *c, uint64_t a) {   // (its life taken when it ha
     void coop_set_life(uint64_t a, int v);
     char nm[48];
     int tree = tree_whole(coop_actor_name(a, nm, sizeof nm)), stand = tree && tree_stands(a);
-    if (tree) setoff_put(a);
+    uint64_t coop_enemy_hand_holder(uint64_t actor), hh = coop_enemy_hand_holder(a);   // coop_enemy_copy.c
+    int coop_enemy_role(uint64_t actor);                                                // coop_enemy.c
+    if (!hh || coop_enemy_role(hh) != 1) setoff_put(a);   // (its drop is the other game's: "A drop once"; not for what an enemy run here holds, whose copy's drop is not made)
     if (coop_life_of(a) > 0 && !stand) {
         coop_set_life(a, 0);
         if (tree) lowfell[lowfell_n % 16].a = a, lowfell[lowfell_n % 16].no = act_no(a), lowfell[lowfell_n++ % 16].tick = prop_tick;

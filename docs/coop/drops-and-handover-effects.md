@@ -55,6 +55,41 @@ coop_enemy_fx.c `pick_own`):
 - **To check:** the census of a Bokoblin camp move tour (`survey.ps1 -Families Bokoblin -Moves`). The sword should
   pair in both games, and the counts should show drops, pairings and pick-ups.
 
+## What a broken thing leaves, left once (2026-11-30)
+
+**Seen** (the tester's Hinox play, 2026-11-29, `build/play-20261129-hinox`): one thrown trunk left four bundles of firewood
+in each game.
+- Game 1, which ran the Hinox, broke its trunk and made two (objects 52 and 53, sent).
+- Game 2's copy had the trunk break in its hand as it threw it, and made one (object 49, sent).
+- Game 1's thrown trunk was taken as resting 0.5 s after the throw, in the air (object 51). Game 2 made a copy of it, was
+  told it had gone off, set it off, and made one more (object 50, sent).
+
+**The cause** [read, seen]: main+0x1c78060 makes the drop of anything that dies, in every game it dies in, and its hook
+noted and sent each. Enemies' copies drop nothing; things had no such rule.
+
+**The fix** (coop_enemy_loot.c "A drop once"): at main+0x1c78060 a drop is not made here when it is another game's to
+leave, by its dropper: in the hand of an enemy's copy, or thrown by one; or set off here on another game's word
+(coop_players.c `setoff`, by actor and id: a made object's copy, a placed thing). Only when every item of it is of a name
+the mirror sends: arrows, chests and animals are not, so each game keeps its own of those. A copy of another game's
+object that breaks here by itself still drops here, since its owner deletes its own.
+A thrown thing is at rest after 20 frames without a move (the mirror looks twice at one world time, so one look without a
+move said nothing).
+
+**What enemies throw or hold that breaks into drops** [read: the actor packs' drop tables]:
+| Thing | Who | Covered |
+|---|---|---|
+| a pulled tree's trunk (Obj_Tree*_Trunk_Aligned: firewood) | Hinox, Stalnox, Moblin | yes: held or thrown by a copy, or set off |
+| a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; not when both break it by themselves in the same moment, nor when both burn it out |
+| a lifted rock (AsbObj_RockParts_C_S_01, _05) | carried | the same |
+| an ore deposit, a breakable boulder (Obj_Mineral*, Obj_RockBroken*) | struck by any of them | the same |
+| a shot rock or bomb (Giant_Rock_Weapon, Giant_Bomb_Weapon, Horablin_Rock_Weapon, Bokoblin_Boss_Rock_Weapon) | Hinox, Horriblin, Boss Bokoblin | has no drop table |
+
+**Not covered:** a thing both games break by themselves before either hears of the other's break. Seen: two crates at
+43387 and 43399 of `build/play-20261129-fuse`, the second burnt out in both by the element sync.
+
+**The check:** `python tools/coop/once_check.py <game 1> <game 2>` (the two record folders). On this play it fails: the
+tree, the firewood and a tree sent as made.
+
 ## An effect at a change of owner
 
 **Seen** (`build/moves-gleeok2`, Drake_Mix): the King Gleeok's ice beam start, its pre-burst and its voice were "made in
