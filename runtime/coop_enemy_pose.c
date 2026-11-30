@@ -147,6 +147,12 @@ static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "re
 // (build/pose1130/Octarock). Streamed without the bits it was worse in its one run (build/survey-scale, 2026-11-21).
 #define BONE_STILL 0x0c000000u
 #define BONE_ONE 0x03000000u
+// A scale between two poses': never past either, so the run-on (f over 1) does not take it through 0, and never 0, which the
+// build of its children divides by (another game's numbers; a scale is told in steps of 1/4096).
+static float scale_at(float a, float b, float f) {
+    float s = a + (b - a) * (f > 1 ? 1 : f < 0 ? 0 : f);
+    return fabsf(s) < 1 / 4096.0f ? (s < 0 ? -1 / 4096.0f : 1 / 4096.0f) : s;
+}
 // (a pose's scaled bones, read: each bone's scale, 1 where it is not listed; 0 when the list does not fit the pose)
 static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
     for (int b = 0; b < n; b++) sc[b][0] = sc[b][1] = sc[b][2] = 1;
@@ -193,7 +199,10 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     }
     for (int b = 0; b < n; b++) {
         const float *f = rec[b];
-        float R[9] = {f[8], f[12], f[16], f[9], f[13], f[17], f[10], f[14], f[18]}, q[4];
+        float R[9] = {f[8], f[12], f[16], f[9], f[13], f[17], f[10], f[14], f[18]}, q[4], tr[3] = {f[20], f[21], f[22]};
+        uint32_t w0;
+        memcpy(&w0, f, 4);
+        if ((w0 & BONE_STILL) == BONE_STILL) memset(tr, 0, sizeof tr), memset(R, 0, sizeof R), R[0] = R[4] = R[8] = 1;   // (its turn and place are not looked at: it is its parent's final, so it goes as no turn and no place)
         mat_quat(R, q);
         float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         int big = 0;
@@ -202,7 +211,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         int16_t v[6];
         for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = q16(q[k] * sign, 32767.0f);
         v[0] = (int16_t)((v[0] & ~3) | big);
-        v[3] = q16(f[20], POSE_TSCALE), v[4] = q16(f[21], POSE_TSCALE), v[5] = q16(f[22], POSE_TSCALE);
+        v[3] = q16(tr[0], POSE_TSCALE), v[4] = q16(tr[1], POSE_TSCALE), v[5] = q16(tr[2], POSE_TSCALE);
         memcpy(out + POSE_ROOT + b * POSE_BONE, v, POSE_BONE);
     }
     // (then the bones whose scale is not 1: u16 count, then u16 bone and the three scale floats
@@ -211,12 +220,18 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     // build/survey-prepush, 2026-11-21]; most bones stay at 1, so only those are sent)
     int at = POSE_ROOT + n * POSE_BONE, cnt = 0, cap = (max - at - 2) / POSE_SCALE_E;
     if (at + 2 > max) return 0;   // (no room for the count: integer division would not show it)
-    for (int b = 0; b < n && cnt < cap; b++) {
+    for (int b = 0; b < n; b++) {
         const float *f = rec[b];
         uint32_t w;
         memcpy(&w, f, 4);
         if ((w & BONE_ONE) == BONE_ONE) continue;   // (its scale is not looked at)
         if (fabsf(f[4] - 1) <= 0.002f && fabsf(f[5] - 1) <= 0.002f && fabsf(f[6] - 1) <= 0.002f) continue;
+        if (cnt >= cap) {   // (no room in a pose for this one and those after it: they are drawn with no scale, and it is said)
+            static _Atomic int said;
+            char nm[48];
+            if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: pose: %s: %d scaled bones fill its pose, bone %d of %u and any after it go without", coop_actor_name(a, nm, sizeof nm), cnt, b, n);
+            break;
+        }
         uint16_t bi = (uint16_t)b;
         int16_t v[3] = {q16(f[4], 4096.0f), q16(f[5], 4096.0f), q16(f[6], 4096.0f)};
         for (int k = 0; k < 3; k++) if (!v[k] && f[4 + k] != 0) v[k] = f[4 + k] < 0 ? -1 : 1;   // (a child's build divides by it)
@@ -268,7 +283,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         quat_mat(q, R);
         for (int k = 0; k < 3; k++) rec[20 + k] = tt[k];
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
-        if (scl) for (int k = 0; k < 3; k++) rec[4 + k] = sca[b][k] + (scb[b][k] - sca[b][k]) * f;   // (the owner's scale; 1 where it sent none)
+        if (scl) for (int k = 0; k < 3; k++) rec[4 + k] = scale_at(sca[b][k], scb[b][k], f);   // (the owner's scale; 1 where it sent none)
         uint64_t w0 = recs + (uint64_t)b * 0x60;
         ST32(w0, LD32(w0) & ~(scl ? BONE_STILL | BONE_ONE : BONE_STILL));   // (what was written is looked at)
     }
@@ -2860,7 +2875,7 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
             for (int k = 0; k < 3; k++) M[r * 3 + k] = L[r * 3] * R[k] + L[r * 3 + 1] * R[3 + k] + L[r * 3 + 2] * R[6 + k];
         }
         for (int k = 0; k < 3; k++) {
-            ps[k] = sca[b][k] + (scb[b][k] - sca[b][k]) * f;
+            ps[k] = scale_at(sca[b][k], scb[b][k], f);
             for (int r = 0; r < 3; r++) W[r * 3 + k] = M[r * 3 + k] * ps[k];
         }
     }
