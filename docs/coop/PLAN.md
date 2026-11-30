@@ -257,7 +257,6 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 |---|---|---|---|
 | S1 | A lightroot one player lights with the other at it is lit for both | Each game's own event is asked; nothing is sent of the save (puzzles-and-shrines.md "Shrines and lightroots, two players"). Compiled, not run: gamedata_test.ps1 | written |
 | S2 | A shrine with both players in it: each presses their own altar, one blessing each | Read: nothing to build, nothing is written for the other | read |
-| S3 | A Korok one player finds still reaches a player far off, and who joins | coop_korok.c, against "Only if there" | open |
 
 ### Enemies (coop_enemy*.c)
 

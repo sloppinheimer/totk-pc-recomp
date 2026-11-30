@@ -75,6 +75,7 @@ typedef struct {
     int64_t fused_until;                 // (a copy this Link fused) its owner's statement does not bring it back here before then
     uint8_t asked;                       // a request of this game is open on it (S 5.2)
     uint8_t bond_wanted;                 // out of the drive: a bond is being made (S 7.3 step 1)
+    int64_t left_ms;                     // when its owner's word of it was last left (a Korok's puzzle this player is not at: coop_ent_rec.c rec_left)
     uint8_t saved_left;                  // ENT_HELD and looked at: it stays in this game (coop_ent_saved.c)
 } Ent;
 

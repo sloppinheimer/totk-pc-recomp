@@ -1761,6 +1761,13 @@ void coop_elem_phase0(Cpu *c) {
             for (int k = 0; k < thing_list[id]->n && !st; k++)
                 if (thing_list[id]->t[k].hash == t->hash) st = &thing_list[id]->t[k], from = id;
         }
+        // (a Korok's puzzle this player is not at, or one solved without them: its fire there is not this game's, coop_korok.c)
+        if (st && !t->enemy) {
+            int coop_korok_left(const char *nm, const float p[3], int made);
+            char kn[48];
+            float kp[3];
+            if (coop_rd(t->actor + COOP_ACTOR_POS, kp, 12) && coop_korok_left(coop_actor_name(t->actor, kn, sizeof kn), kp, 0)) st = NULL, from = 0;
+        }
         // (both claim it: the lower player id states it. A thing that is a copy already has no claim of this game's:
         // what differs from its rest state there is what it was made to be)
         if (st && !t->enemy && !t->want_from && mine_claim && me < from) st = NULL, from = 0;

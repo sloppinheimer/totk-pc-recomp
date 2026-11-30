@@ -703,7 +703,8 @@ DmF_SY_CheckPoint) and from 1.4.3's code; not run. No game data is sent between 
   - The event's reward for every root lit, and its first-time words, ask that save.
 - **What can fail:** the handler is the AttentionSender's own message receive (its class's virtual +0x90) and the brain's question
   reads what it writes: read, not seen. Whether a held event waits for a Link in the air or in a fight is the game's, not read.
-- **Koroks** have their own path (`coop_korok.c`), which still reaches everyone and who joins: not changed here.
+- **Koroks** have their own path (`coop_korok.c`, PLAN W18). Their puzzles' things in the entity and element syncs are left when
+  `coop_korok_left` says so: an island whole (`coop_ent_rec.c rec_left`), fire stated on a placed thing (`coop_elem.c`).
 - **The check:** `tools/coop/gamedata_test.ps1` (its four questions are at its head) and `gamedata_check.py` (both games' whole
   game data before and after). The shrine is for the eye: two players in one shrine, P1 at the altar first; P2, still inside,
   sees P1 go, presses their own altar, gets one blessing, comes out; both maps show it cleared.

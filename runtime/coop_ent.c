@@ -500,7 +500,7 @@ static void publish(Cpu *c) {
             if (set[k]->owner == e->owner && set[k]->actor && set[k]->life == LIFE_LIVE && nm < ENT_MEMBERS) mem[nm++] = set[k], seen[ent_i(set[k])] = 1;
         if (!nm) continue;
         int mine = e->owner == me, asked = 0, wanted = 0, riding = 0;
-        for (int k = 0; k < nm; k++) asked |= mem[k]->asked, wanted |= mem[k]->bond_wanted;
+        for (int k = 0; k < nm; k++) asked |= mem[k]->asked, wanted |= mem[k]->bond_wanted || (!mine && mem[k]->left_ms && now - mem[k]->left_ms < 1000);   // (its word left: not driven)
         asked |= !mine && (rec_op_open_for(e) || ent_this_link_holds(e) || ent_this_link_rides(e));
         for (int k = 0; k < nm && !mine; k++) asked |= coop_fuse_mine(mem[k]->actor);   // (fused to this Link's gear here: not driven off it)
         riding = ent_this_link_rides(e);

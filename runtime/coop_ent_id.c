@@ -268,7 +268,7 @@ void coop_ent_mirror_tick(void) {
     }
     for (int i = 0; i < ENT_N; i++) {   // a pair received: the actor the mirror has for it
         Ent *e = &ents[i];
-        if (!e->used || !e->mir_id || e->mir_resolved || e->actor) continue;
+        if (!e->used || !e->mir_id || e->mir_resolved || e->actor || (e->left_ms && ent_ms() - e->left_ms < 1000)) continue;
         uint64_t a = coop_obj_find(e->mir_owner, e->mir_id, e->name);
         if (!a && ent_ms() - e->entered_ms < 1000) continue;   // (asked again until 1 s has passed: a keyed scan runs once a second)
         e->mir_actor = a, e->mir_copy = (uint8_t)(a && coop_is_copy(a)), e->mir_resolved = 1;

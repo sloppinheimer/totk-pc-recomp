@@ -207,6 +207,47 @@ static void backoff(Stated *st, uint8_t why) {
     rt_log("coop: ent: %lld the island %s of %04x is not shown here (reason %u): tried again in %lld s", (long long)now, ent_eid_str(st->root, b),
            (unsigned)(st->from & 0xffff), why, (long long)(st->backoff / 1000));
 }
+// A Korok's puzzle this player is not at, or one solved without them ("Only if there", coop_korok.c coop_korok_left): the
+// island is left whole. Nothing of it is replayed, made, bound, glued or driven here; what this game had glued by its
+// statement is undone, a copy deleted, and a placed thing of this game's own let go of, never deleted. Asked again each pass:
+// when it answers no the statement makes it so again. Not while this Link has it in hand.
+static int rec_left(Cpu *c, Stated *st, Ent **m, int n) {
+    int coop_korok_left(const char *nm, const float p[3], int made);
+    static _Atomic uint32_t n_left;
+    int left = 0;
+    for (int k = 0; k < st->n && !left; k++) {
+        Ent *e = ent_by_id(st->m[k].id);
+        float w[12];
+        if (!e || e->owner != st->from || !e->name[0]) continue;
+        ctn_m34_mul(w, st->root_m, st->m[k].rel_root);
+        float p[3] = {w[3], w[7], w[11]};
+        left = coop_korok_left(e->name, p, 0);
+    }
+    if (!left) return 0;
+    int64_t now = ent_ms();
+    for (int k = 0; k < n; k++) if (ent_this_link_holds(m[k]) || ent_this_link_rides(m[k])) return 1;
+    static Bond b[ENT_BONDS];
+    int nb = ent_island_bonds(m, n, b, ENT_BONDS), had = 0;
+    for (int i = 0; i < nb; i++) {
+        Ent *x = ent_by_id(b[i].a), *y = ent_by_id(b[i].b);
+        if (x && y && x->owner == st->from && y->owner == st->from) rec_break(c, &b[i]);
+    }
+    for (int k = 0; k < n; k++) {
+        m[k]->left_ms = now;
+        if (m[k]->mir_id) m[k]->mir_resolved = 0, m[k]->mir_actor = 0, m[k]->entered_ms = now + 1000;   // (its actor is looked up again when it is no longer left)
+        if (!m[k]->actor || m[k]->making) continue;
+        had++;
+        if (m[k]->flags & ENT_COPY) ent_delete_actor(c, m[k]);
+        else ent_unbind(m[k]);
+    }
+    st->bond_step = 0;
+    if (had) {
+        char wb[24];
+        uint32_t q = atomic_fetch_add(&n_left, 1) + 1;
+        if (q <= 40 || q % 100 == 0) rt_log("coop: ent: %lld the island %s is part of a Korok's puzzle this player is not at: left as this game has it (%d here; %u so far)", (long long)now, ent_eid_str(st->root, wb), had, q);
+    }
+    return 1;
+}
 static void rec_one(Cpu *c, Stated *st, int st_i) {
     int64_t now = ent_ms();
     uint64_t me = coop_ctr_me();
@@ -226,6 +267,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
     }
     if (!n) return;
     for (int k = 0; k < n; k++) if (rec_op_open_for(m[k])) return;   // (an operation of this game is open on it: S 8.2)
+    if (rec_left(c, st, m, n)) { st->state = ST_FAR, st->why = WHY_NONE, st->passes = 0; return; }
     // this game's digest of it: the members that are here, and the bonds of this world with an end among them
     {
         Eid id[ENT_MEMBERS];
@@ -415,6 +457,11 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
     rt_log("coop: ent: %lld the island %s still differs after three passes: its copy here is deleted and made whole again", (long long)now, ent_eid_str(st->root, b));
 }
 
+static int left_now(const Ent *e) {   // (a DEATH comes before the pass that would leave it)
+    int coop_korok_left(const char *nm, const float p[3], int made);
+    float p[3];
+    return coop_rd(e->actor + COOP_ACTOR_POS, p, 12) && coop_korok_left(e->name, p, 0);
+}
 // A foreign island of one: the same passes on a statement built from the entity's row.
 static void rec_single(Cpu *c, Ent *e) {
     static Stated tmp;
@@ -461,7 +508,7 @@ void rec_pass(Cpu *c) {
         Ent *e = &ents[i];
         if (!e->used || e->death_due != 1 || e->owner == me) continue;
         e->death_due = 0;
-        if (e->actor && e->life == LIFE_LIVE && e->death_kind != 0xff) ctn_death_put(e->actor, e->gen, e->death_kind);
+        if (e->actor && e->life == LIFE_LIVE && e->death_kind != 0xff && !left_now(e)) ctn_death_put(e->actor, e->gen, e->death_kind);
     }
     for (int i = 0; i < STATED_N; i++) {
         Stated *st = &stated[i];
