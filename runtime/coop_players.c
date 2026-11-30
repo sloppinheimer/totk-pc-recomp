@@ -3172,12 +3172,19 @@ static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
 // alone left lying in the world, where it could be picked up in that game only (a Silver Moblin Horn off a stand-in's
 // stick when its owner went unarmed). Its fused part is the actor of that material's name
 // within 1 m of the item.
-typedef struct { float at[3]; const char *name; uint64_t found[4]; int n; float r2; } FuseFind;
+typedef struct { float at[3]; const char *name; uint64_t found[4]; int n; float r2; uint64_t item; } FuseFind;   // item: the old item
 static void fuse_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
     FuseFind *f = arg;
     float q[3];
     if (f->n >= 4 || strcmp(nm, f->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
+    // (never one fused to another item, nor an object of the world that only has the name and lies there: this game's
+    // made one, another player's copy, a placed one. By name and 1 m alone, a Link's own fused material and a stone
+    // lying by were deleted with the stand-in's old item)
+    Slot *cs;
+    int ck, coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a);   // (below; coop_world.c)
+    uint64_t on = att_state(a) == 4 ? att_link(att_comp(a) + 0x2f0) : 0;
+    if ((on && on != f->item) || fused_own_has(a, nm) || copy_of(a, &cs, &ck) || coop_obj_made_here(a) || (!on && coop_actor_placed(a))) return;
     float dx = q[0] - f->at[0], dy = q[1] - f->at[1], dz = q[2] - f->at[2];
     if (dx * dx + dy * dy + dz * dz < (f->r2 > 0 ? f->r2 : 1.0f)) f->found[f->n++] = a;
 }
@@ -3213,7 +3220,7 @@ static int fuse_on_held(uint64_t a) {
     return 0;
 }
 static void delete_old_item(Cpu *c, int i) {
-    FuseFind ff = {.name = old_items[i].fuse};
+    FuseFind ff = {.name = old_items[i].fuse, .item = old_items[i].actor};
     int have = old_items[i].fuse[0] && coop_rd(old_items[i].actor + COOP_ACTOR_POS, ff.at, 12);
     if (have) {
         void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
@@ -3322,7 +3329,7 @@ static void old_items_tick(Cpu *c) {
         // and the horn lay there and was sent as a world object: A play session, 2026-11-08): deleted, within 1.5 m
         // of the item, unless it is on an item a co-op Link holds now. Checked every 10 ticks.
         if (old_items[i].fuse[0] && prop_tick % 10 == 0) {
-            FuseFind ff = {.name = old_items[i].fuse};
+            FuseFind ff = {.name = old_items[i].fuse, .item = old_items[i].actor};
             if (coop_rd(old_items[i].actor + COOP_ACTOR_POS, ff.at, 12)) {
                 void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
                 ff.r2 = 1.5f * 1.5f;
