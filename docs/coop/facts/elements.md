@@ -102,7 +102,11 @@ Enemy conditions and death causes are also in [enemies.md](enemies.md); a burnin
   0x18f47fc -> the queue main+0x1fb1e30 of manager 0x19, its one caller; the actor is made by main+0x599670. **read**
 - A new object waits in the ring at S+0x100 (main+0x18d53c8); main+0x1902568 takes it out and sets its +8 bit 1, without which
   its step does nothing. A wind is main+0x362a1b0 (actor +0x98), water main+0x3629bc0 (+0x100); both answer 0 at slot +0xc0, as
-  main+0x1906768 wants. The actor fields of the other makers' classes are **open**. **read**
+  main+0x1906768 wants. The other makers: main+0x3627d88
+  ExecuteActingShockwave (a Lynel), 0x3628080 a sky dragon's wind (main+0x4ed370), 0x3628370 ExecuteDrakeWind, 0x3628cb8
+  OneShotFlintSpark (no actor in it), 0x3628fa8 a shot's wind (main+0x1c94550), 0x36292b8 ExecuteTulinSageSkillWind (a link at
+  +0xd0), 0x3629eb8 ExecuteChemicalActivateWindBox, 0x362a4a8 ...WindCumulonimbus, 0x36295d0 a cell's. main+0x36565f0
+  (main+0x1a503e0): **open**. **read**
 - Random or different per game: the spread's draw, a fire contact's draw, the wind, the rain. Two games that both
   simulate a fire spread it differently. **read**
 

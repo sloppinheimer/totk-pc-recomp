@@ -355,9 +355,10 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
   here while it is not set off on its owner's word: its reactions reach neither this world nor this Link and it touches no
   ground (coop_elem.c), its Shooter has nothing to shoot and it does not break or go off by itself (coop_life.c: death kinds
   1, 8 and 16 refused), a contact it made itself, or by a shot, is taken out (coop_contact.c), and lightning aimed at it is
-  its player's. Its look stays. TOTK_COOP_FUSE_HOLD=0 turns it off. A field (Expand*) is held by the link to its shooter when
-  that leads to the material; one whose link leads elsewhere, or that has none, is not. Not told by coop_elem.c: an object of a
-  chemical class whose maker's field was not read (the ten named at free_actor). A blow of the stand-in's own weapon keeps the
+  its player's. Its look stays. TOTK_COOP_FUSE_HOLD=0 turns it off. A field (Expand*) is a
+  Shootable of the material's own Shooter, so the link to its shooter holds it [read: every one, player.md 9]. A flint's spark and
+  a wind capsule have nodes of their own: not run (coop_ent_fuse.c skip_material). Left: an object of class main+0x36565f0, whose
+  maker was not read, and a shot's own wind, which has no actor in it. A blow of the stand-in's own weapon keeps the
   rules of a stand-in's blows.
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
@@ -378,8 +379,8 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | A placed one another player moved | works: no longer pulled back (force_to) | read |
 | An enemy's dropped weapon, the enemy run here, or a copy enemy's own drop | works | read |
 | A monster part, ore or fruit on the ground | works (`Item_`) | read |
-| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break | read |
-| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again | read; that the game cuts the part's glue as it is fused, guess |
+| A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break. A placed one is seen only by the watch's scan each 10 ticks: freed between two, nobody is told (PLAN F4) | read |
+| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again from the game's own graph, whenever it cuts the part's glue (no step of the Fuse that was read does) | read; what cuts it not found |
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
@@ -388,11 +389,11 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | Target or moment | Both games | Mark |
 |---|---|---|
 | One-handed, two-handed, spear, shield | the same path; a shield's material has its owner's size | read |
-| A bow's arrow, a material from the menu | the arrow code's (report_arrows): sent with the arrow, set off where it hits. The entries are by actor and id now | seen earlier |
+| A bow's arrow, a material from the menu | the arrow code's (report_arrows): sent with the arrow, set off where it hits. The copy is asleep, its body out of reach: nothing of it acts before that, and a device on it shows off. The entries are by actor and id now | seen earlier; the device read |
 | A material from the pouch, for a weapon | dropped first: this Link's made object, as the first row | read (ours); that there is no other way, guess |
 | A weapon that has a fusion, or takes none | the game refuses the press: an item that has an attachment, or takes none, answers 1, an empty slot 2 (main+0x4b3c7c, main+0x1d0b550) | read |
-| Destroying a fusion, or it breaking | works: the name goes 1 s after the link is empty | read |
-| Taking it apart at Tarrey Town | the link empties, so the name goes; what is handed over is the pouch's, or a new object, which is this Link's made one | read (ours); the game's part a guess |
+| Destroying a fusion from the pouch menu, or it breaking | works: the name goes 1 s after the link is empty. From the menu it dies with kind 12, so it is not told as going off | read |
+| Taking it apart at Tarrey Town | the pouch entry goes and the two are made as world objects beside the counter, in this game alone (made in an event: kept here until a player holds one). The other player sees them once one is picked up; nothing is doubled | read |
 | Put away, taken out, swapped, equipped again, picked up with the hand empty | works | read; the create seen |
 | The weapon breaking | the gear follow | seen earlier |
 | Dropped or thrown with its fusion, either player picking it up | works: the copy is fused, with its lives | read; that the pick-up reads the copy's link, as an enemy's does (main+0x238fd20), guess |

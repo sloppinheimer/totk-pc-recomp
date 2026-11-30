@@ -129,8 +129,24 @@ static void emitter_no_ice(uint64_t e) {
 }
 
 // A node's tick (coop_enemy_hooks.c, main+0x1920; hot). 1: run here, or not to run.
+// A material that is no device has no on/off node, so none of it is in the table: the nodes of its graph that make a
+// chemical object with no actor in it, or with one, are told by their class alone. Of the makers of every such class
+// (main+0x18d53c8's callers), read against the graphs of all 990 actors that can be fused, two are on one of them: the
+// flint's spark (Item_Ore_I) and the capsule of wind of DgnObj_PropellerAndWind.
+static const uint32_t skip_material[] = {
+    0x37ec478,   // OneShotFlintSpark (its spark has no actor in it: main+0x25302b4, main+0x18f5f28)
+    0x3753de8,   // ExecuteChemicalActivateWindCapsule
+};
 int coop_fuse_node_hook(Cpu *c) {
     if (!atomic_load_explicit(&node_seen, memory_order_relaxed)) atomic_store(&node_seen, 1);
+    if (c->x[0] > 0x10000 && coop_net_on()) {
+        uint32_t v = (uint32_t)(coop_rd_ptr(c->x[0]) - MOD_MAIN_BASE);
+        for (unsigned k = 0; k < sizeof skip_material / sizeof *skip_material; k++) {
+            if (v != skip_material[k]) continue;
+            uint64_t ct = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8), a = ct ? coop_rd_ptr(ct + 0x1f8) : 0;
+            if (a && coop_fuse_held_att(a)) return 1;
+        }
+    }
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
     static __thread int inner;
     if (inner) { inner = 0; return 0; }

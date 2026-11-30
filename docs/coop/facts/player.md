@@ -475,6 +475,21 @@ is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
   feedback message.
 - **How a material ends on its item**: death kind 16 (main+0x480fe8, main+0x1b7150c: its life, or used up), 8 or 1 for what
   goes off, 12 when it is taken off with its item (main+0x1b70bd8, main+0x1b70c18).
+- **A source with a replacement** (AttachmentParam ReplacementActorName, 158 kinds) dies in the call that attaches it: main+0x475c78
+  main+0x4fd1bc (state 4, the item's link written), then main+0x475ccc main+0x1953184 kind 7, then main+0x1b22ea0.
+- **A material broken from the pouch menu** (main+0x20c2d10) or by OneShotEquipmentUserRequestDeathAttachment (main+0x25274bc):
+  main+0x1b743c8 sets bit 0x80 of the slot's command word, and 0x2000000 when the second byte it is given is not 0 (both give 0);
+  the item's update main+0x45a460 makes of them bits 4 and 14 of its +0x500, and the attachment's update (main+0x474740,
+  main+0x476240) dies with kind 12, or 16 with bit 14.
+- **Taken apart at Tarrey Town** (Npc_Goron025): OneShotScrapFromPouch (main+0x2571ffc) calls main+0x20b109c, which makes the
+  weapon and the material as two world actors (main+0x599670, instance parameter PouchContent_IsCreatedByPlayer) at the anchors
+  ScrapDst_Equipment and ScrapDst_Attachment, and takes the pouch's entry away (main+0x20a9a28).
+- **Glue.** None of main+0x1b240fc, 0x1b22a7c, 0x4fd1bc releases the source's bonds. The attachment's update does
+  (main+0x474040 -> main+0x455e10) only while the item's +0x3d4 is 2 (which state that is: not read). What cuts a part's glue as
+  it is fused: not read.
+- **Fields** (Expand*): all 45 actors are Shootables; the 46 fusible actors with a ChemicalExpandParam each have a Shooter that has
+  the field of their own element. OneShotShooterShootShockwave (main+0x258ecd8) shoots by main+0x1bfbaa4 and 0x1bfc008, not by
+  main+0x1bf8df4.
 - **A delete may be declined.** main+0x63baa8 with reason 0, 3, 4, 6 or 8 does nothing but call vtable +0xe8 while some
   and not all of eight bits of [[actor+0x1a8]+0x50] are set (a byte of it per reason: table main+0x2d88b98). An
   attachment asked to be deleted with reason 3 lived on [seen once]; who sets the bits is not read.
