@@ -714,10 +714,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         { void coop_elem_phase0(Cpu *c); coop_elem_phase0(c); }   // the element sync's pass (coop_elem.c)
         // the contraption sync's pass, which needs every actor link to resolve: GameDataMgr::calc runs each frame at
         // actor phase 0, outside the parallel actor update
-        static int seq = -1;
-        int coop_ctn_core(void);   // coop_ctn.c: on unless TOTK_COOP_CONTRAPTION=0
-        if (seq < 0) seq = coop_ctn_core();
-        if (seq) {
+        {
             void coop_ent_seq_calc(Cpu *c);   // coop_ent_hooks.c
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);

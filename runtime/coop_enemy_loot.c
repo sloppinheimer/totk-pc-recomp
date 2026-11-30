@@ -663,7 +663,7 @@ static const char *drop_others(uint64_t d, uint64_t items) {
     int coop_players_set_off_here(uint64_t a);         // coop_players.c
     int coop_enemy_loot_thrown(uint64_t a);            // (below)
     int coop_obj_name_sent(const char *nm);            // coop_players.c
-    if (d < 0x10000 || items < 0x10000 || !coop_enemy_new()) return 0;
+    if (d < 0x10000 || items < 0x10000) return 0;
     const char *why = coop_players_set_off_here(d) ? "set off here on another game's word" : coop_enemy_loot_thrown(d) ? "thrown here by an enemy's copy" : 0;
     uint64_t h = why ? 0 : coop_enemy_hand_holder(d), e = coop_rd_ptr(items + 8);
     if (h && coop_enemy_role(h) == 2) why = "in the hand of an enemy's copy";
@@ -817,7 +817,6 @@ void en_loot_phase0(Cpu *c) {
 // of), taken for its note until the mirror makes it (coop_enemy_loot_made), and 1 again for it after.
 int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     uint32_t frame = coop_sess_frame_no();
-    if (!coop_enemy_new()) return 0;
     if (made_has(a, nm)) {   // (made for a note: not asked again)
         // A weapon made already that an enemy picked up and let go of again has a new note: it is this same object, under
         // its number, so the note is done (it was "given up" in the record 10 s later, though the object was sent).
@@ -882,14 +881,13 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
 // A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
 int coop_enemy_loot_noted(uint64_t a, const char *nm);
 int coop_enemy_loot_ours(uint64_t a, const char *nm) {
-    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return coop_enemy_new();
+    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return 1;
     return coop_enemy_loot_noted(a, nm);
 }
 // Whether coop_enemy_loot_take would take a, without taking it: an object made for a note, or one of a noted name
 // near its dropper. For a name the mirror never sends of itself (a chest, coop_chest.c), so that its noted drop is let
 // through to the take.
 int coop_enemy_loot_noted(uint64_t a, const char *nm) {
-    if (!coop_enemy_new()) return 0;
     float p[3];
     int coop_actor_placed(uint64_t a);   // coop_world.c
     if (coop_actor_placed(a)) return 0;   // (the map's, in every game: never a drop)

@@ -1128,7 +1128,6 @@ static void set_driven(uint64_t a);
 // An actor the entity sync has (coop_ent*.c) is none of this file's objects (coop_ent_is): no copy of this file's is a
 // contraption's part.
 int coop_ent_is(uint64_t a);                             // coop_ctn.c: an entity's actor
-int coop_ctn_core(void);
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);    // coop_ent.c: an entity as the riders name it
 #define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
 #define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
@@ -2468,7 +2467,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // A thing that became an entity in its owner's game (it was glued) stops being listed a moment before its
         // statement arrives, and the entity sync then takes this copy over (coop_obj_entity). So a copy of something
         // that can be glued is kept a second after its owner stops listing it. Arrows, beams and fused gear go at once.
-        if (s->mir[k].state == 3 && coop_ctn_core() && !strstr(s->mir[k].name, "Arrow") && strcmp(s->mir[k].name, "PlayerBeam") &&
+        if (s->mir[k].state == 3 && !strstr(s->mir[k].name, "Arrow") && strcmp(s->mir[k].name, "PlayerBeam") &&
             !pickable(s->mir[k].name) && !strstr(s->mir[k].name, "Capsule") &&   // (a thing its owner picked up goes at once: no second pick-up)
             !(s->mir[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_LOCAL | COOP_OBJ_ONLINK))) {
             static struct { int owner; uint32_t id; int since; } hold[512];
@@ -2516,8 +2515,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // a bomb that could go off there.
         {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
             uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
-            int coop_enemy_drop_own(void);   // (drops on, TOTK_COOP_EN_DROP_OWN; 0 is the behaviour before them)
-            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(s->mir[k].actor)) {
+            if (s->mir[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(s->mir[k].actor)) {
                 if (s->mir[k].pick_wait) atomic_fetch_add(&n_pick_wait_hand, 1);
                 ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0;
                 continue;
@@ -2527,7 +2525,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
             // as holding it at the held set's next rebuild (four times a second). Kept 1.5 s for that, not deleted at
             // once; then deleted as before. (The Shooter's list misread of before, mended in 5c677a972, covered this gap
             // by chance.) Counted: waits ended in a hand here, waits run out.
-            if (coop_enemy_drop_own() && s->mir[k].adopted && s->mir[k].state == 3 && copy_alive(s, k)) {
+            if (s->mir[k].adopted && s->mir[k].state == 3 && copy_alive(s, k)) {
                 if (!s->mir[k].pick_wait) s->mir[k].pick_wait = taken_tick + 90;
                 {   // This Link picked it up meanwhile, while its owner's enemy holds the owner's: two in two hands. The
                     // pick-up itself is not refused (what keeps a lying item from a Link's pick-up is not read); it is
@@ -2570,8 +2568,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 if (taken[t].owner == s->net_id && taken[t].id == o->id && taken[t].cap > taken_tick && taken[t].until < taken_tick + 90) taken[t].until = taken_tick + 90;
             continue;
         }
-        int coop_enemy_drop_own(void);
-        if (coop_enemy_drop_own() && ehold_skip(s->net_id, o->id)) {   // in a copy enemy's hand here (ehold; drops on only)
+        if (ehold_skip(s->net_id, o->id)) {   // in a copy enemy's hand here (ehold)
             static int said_eh;
             if (said_eh++ < 20) rt_log("coop: slot %d: object %u (%s) is still in a copy enemy's hand here: not made", (int)(s - slots), o->id, o->name);
             continue;
@@ -2702,8 +2699,7 @@ int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync: these reaches onl
             {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
                 uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
                 void coop_enemy_drop_count(int k);
-                int coop_enemy_drop_own(void);   // (drops on, TOTK_COOP_EN_DROP_OWN)
-                if (coop_enemy_drop_own() && coop_enemy_hand_holder(s->mir[k].actor)) {
+                if (coop_enemy_hand_holder(s->mir[k].actor)) {
                     rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", (int)(s - slots), s->mir[k].id, s->mir[k].name);
                     ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name);
                     s->mir[k].state = 0, s->mir[k].actor = 0;
@@ -4246,8 +4242,8 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         {   // A part of a build, or a device followed here, is the contraption core's: sent as the build (plan 44.2 item 1;
             // sent as an object too, the other game moved its part to this game's place while running the build, and the
             // two games chased each other's places: plan 43, note 15). Sent again once it is a plain object.
-            int coop_ctn_core(void), coop_ctn_part(uint64_t a), coop_ctn_follows(uint64_t a);
-            if (coop_ctn_core() && (coop_ctn_part(props[e].actor) || coop_ctn_follows(props[e].actor))) {
+            int coop_ctn_part(uint64_t a), coop_ctn_follows(uint64_t a);
+            if (coop_ctn_part(props[e].actor) || coop_ctn_follows(props[e].actor)) {
                 if (!props[e].made) props[e].touched = 0;
                 continue;
             }
@@ -4294,11 +4290,10 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // game made a copy of the dying part and made it again each time it went: a live fan flying off (plan 37,
         // note 13).
         {
-            int coop_ctn_core(void);
-            if (coop_ctn_core() && is_imaginary(props[e].actor)) continue;
+            if (is_imaginary(props[e].actor)) continue;
             // (nor a device's own beam: every game's copy of the device fires its own, and the copy of the owner's
             // beam, made and destroyed beside it, is a candidate for the emitters that stayed dark, plan 37 note 14)
-            if (coop_ctn_core() && !strcmp(props[e].name, "BeamosBeam")) continue;
+            if (!strcmp(props[e].name, "BeamosBeam")) continue;
         }
         o->id = id;
         coop_actor_name(props[e].actor, o->name, sizeof o->name);
@@ -4442,8 +4437,8 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
 }
 static void props_hold(Cpu *c);
 static int part_or_followed(uint64_t a) {
-    int coop_ctn_core(void), coop_ctn_part(uint64_t a), coop_ctn_follows(uint64_t a);
-    return coop_ctn_core() && (coop_ent_is(a) || coop_ctn_part(a) || coop_ctn_follows(a));
+    int coop_ctn_part(uint64_t a), coop_ctn_follows(uint64_t a);
+    return coop_ent_is(a) || coop_ctn_part(a) || coop_ctn_follows(a);
 }
 static int my_report(uint64_t a) {   // this game sends a as moved
     for (int e = 0; e < PROPS_N; e++) if (prop_is(e, a)) return props[e].touched && !props[e].made;
