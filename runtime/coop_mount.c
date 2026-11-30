@@ -642,6 +642,35 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
         t[s] = fnv(nm), tname_add(t[s], nm);
     }
 }
+// A Lynel this game's Link sits on is kept in its ridden state (the endless ride of 2026-11-29: the Link seated, the
+// Lynel in verb 12, LandBattle, fighting for 95 s to the record's end). Lynel.brain.root's first child asks the rodeo
+// verb, 26, with force, once, when a Player is found on its back (research enemy/gaps/R42 1.3 [read]); that one ask came
+// in the first frames after a take-over, where the brain's hold turned it away, and no other came [seen: "a verb asked of
+// a held brain: 26 (force 1) ... turned away", in both games]. So once the hold's strict frames are over, a seated
+// Lynel in any other verb for half a second is asked it again, as that node asks it, at most once a second and five
+// times a sitting. What ends the ride stays the game's: the throw, the rider's get-off, either one's death [read: R42
+// 1.4]; the seat empty, nothing is asked. TOTK_COOP_RIDE_RODEO=0: off.
+#define LYNEL_RODEO_VERB 26
+#define FN_VERB_ASK 0xad9844   // (the brain, the verb, 1 force): coop_enemy_copy.c FN_BRAIN_VERB
+static void lynel_rodeo(Cpu *c, const En *e, uint8_t rider) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_RIDE_RODEO"); on = !(v && *v == '0'); }
+    int i = (int)(e - en_tab);
+    if (!on || rider != 1 + coop_net_id() || sit.i != i || strncmp(e->name, "Enemy_Lynel", 11)) return;
+    uint64_t now = en_now(), bsa = coop_rd_ptr(en_comps(e->actor) + 0x158);
+    uint32_t v = 0;
+    EnCell *m = &en_map[e->cell];
+    int ok = e->life == EN_LIVE && bsa && coop_rd(bsa + 0x58, &v, 4) && v && v != LYNEL_RODEO_VERB && en_hp_of(e->actor) > 0 &&
+             !m->grace_frame && coop_sess_frame_no() - atomic_load(&m->run_frame) < 4 && now - e->owner_ns >= SEC / 2 && now - sit.ns >= SEC / 2;
+    if (!ok) { sit.verb_ns = 0; return; }
+    if (!sit.verb_ns) sit.verb_ns = now;
+    if (now - sit.verb_ns < SEC / 2 || sit.asks >= 5 || (sit.ask_ns && now - sit.ask_ns < SEC)) return;
+    sit.asks++, sit.ask_ns = now;
+    coop_guest_call(c, MOD_MAIN_BASE + FN_VERB_ASK, bsa, LYNEL_RODEO_VERB, 1, 0);
+    uint32_t is = 0;
+    coop_rd(bsa + 0x58, &is, 4);
+    rt_log("coop: mount: %s %016llx: this game's Link sits on it and its brain is in verb %u: its rodeo verb asked again, now %u (%d of 5)", e->name, (unsigned long long)e->id.a, v, is, sit.asks);
+}
 // An entry this game runs: what MOUNT says of it, sent when its STATE is (due), and at once when a rider or what it
 // rides changes. Called for every owned entry; an enemy that rides nothing and never did sends none.
 void coop_mount_owner(Cpu *c, En *e, int due) {
@@ -661,6 +690,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     en_pose_of(e->actor, pose);
     m.sunit = m.sbone = 0xffff;
     if (seated) m.rider = sitter_of(e->actor, m.roff, pose);
+    if (m.rider && e->cell >= 0) lynel_rodeo(c, e, m.rider);
     if (seated && m.rider == 1 + coop_net_id() && ride_seat_on()) {   // (this Link: its matrix in its seat bone's frame, seat_rel)
         uint64_t link = coop_player_actor();
         if (link && !seat_rel(link, e->actor, &m.sunit, &m.sbone, m.roff, m.rq)) m.sunit = m.sbone = 0xffff, sitter_of(e->actor, m.roff, pose);
