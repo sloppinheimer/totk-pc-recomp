@@ -18,7 +18,7 @@ Fanboat, hand-glued fans, a lone spring and a three-wheeled car.
 | 10 | +0x50 | physics controller set | main body `[[comps+0x50]+0x20]+0x150` (engine.md) |
 | 11 | +0x58 | (device) | +0x348 bit 0x2000 follows "on"; **not** the latch (section 8.2) |
 | 28 | +0xe0 | (device) | +0x398: 10 while the device draws energy, 0 otherwise [measured 2026-11-05] |
-| 36 | +0x120 | attachment | +0x420 is its Fuse state (4 attached to an item: player.md 9); 4 exempts a part from the broken-off kill and makes it inert |
+| 36 | +0x120 | attachment | null or that class in every actor: the actor update hands it to the attachment's update with a null check alone (main+0x41bbc0, main+0x420dc8 -> 0x473ac0) [read]. +0x420 is its Fuse state (4 attached to an item: player.md 9); 4 exempts a part from the broken-off kill and makes it inert |
 | 48 | +0x180 | chemical component | element list (section 9) |
 | 80 | +0x280 | (model look) | +0xb4 bit 0x80000 and +0x78 = 1.0 on autobuilt originals [measured 2026-11-05] |
 | 81 | +0x288 | per-body request table; also the part's body list (+0x20: count +0x58, array +0x60, stride 0x88) | requests live one frame (section 8.6) |

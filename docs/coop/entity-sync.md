@@ -317,7 +317,7 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 
 - **A copy of another player's object.** fuse_take_copy is asked first on every path that places or deletes one. Once it
   is on this Link's gear, its owner is told as of a pick-up (take_note), the slot is freed and the actor is left alone.
-  While it is being fused (states 2 and 3) it is neither moved, deleted, handed over nor frozen (copy_place: a frozen
+  While it is being fused (states 2 and 3, 5 s at most) it is neither moved, deleted, handed over nor frozen (copy_place: a frozen
   copy runs no calc, and the Fuse's steps are in its calc, so a Fuse of a rock's copy could never end). A Fuse cancelled
   leaves it loose: it is put back at its owner's place.
 - **The owner's side.** It deletes its own, as at a pick-up, unless its own Link holds it or has it fused.
