@@ -347,7 +347,7 @@ int en_arm_msg(const CoopCtrMsg *m) {
     uint32_t frame = coop_sess_frame_no();
     if (m->len != (int)sizeof *a) return 1;
     for (int i = 0; i < EN_N; i++) {
-        if (!en_tab[i].used || !enid_eq(en_tab[i].id, a->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+        if (!en_tab[i].used || !enid_eq(en_tab[i].id, a->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0) continue;   // (its owner's word alone: PLAN.md A16)
         int cell = en_tab[i].cell + 1, f = -1;
         for (int k = 0; k < ARMQ; k++) {   // the same request again: it stays on
             if (atomic_load(&armq[k].cell) == cell && !memcmp(armq[k].p, a->p, ARM_SZ)) { atomic_store(&armq[k].frame, frame); return 1; }
@@ -510,7 +510,7 @@ int en_sweep_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
     if (m->len != (int)sizeof *w || w->which >= 5 || !w->hash) return 1;
     for (int i = 0; i < EN_N; i++) {
-        if (!en_tab[i].used || !enid_eq(en_tab[i].id, w->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+        if (!en_tab[i].used || !enid_eq(en_tab[i].id, w->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0) continue;   // (the same)
         int put = 0;
         for (int k = 0; k < SWQ && !put; k++) {
             int z = 0;

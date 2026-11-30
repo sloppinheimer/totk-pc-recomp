@@ -5278,30 +5278,32 @@ static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 
 #define RIDE_HOLD_NS 300000000ull
 static void quat_slerp(const float a[4], const float b[4], float t, float out[4]);   // (below)
 static PlatMutex bc_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor; uint32_t frame; int n; uint64_t b[64]; } bcache[16];
+static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, PLAN.md A8)
 static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an actor's bodies, read again each second)
     int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
     uint32_t fr = coop_sess_frame_no();
     int k = -1, old = 0;
+    uint32_t ag = 0;
+    coop_rd(a + 0x10, &ag, 4);
     plat_mutex_lock(&bc_lk);
     for (int i = 0; i < 16; i++) {
         if (bcache[i].actor == a) { k = i; break; }
         if (fr - bcache[i].frame > fr - bcache[old].frame) old = i;
     }
-    int fresh = k >= 0 && fr - bcache[k].frame < 60;
+    int fresh = k >= 0 && bcache[k].gen == ag && fr - bcache[k].frame < 60;
     plat_mutex_unlock(&bc_lk);
     if (!fresh && c) {
         uint64_t b[64];
         int n = coop_life_bodies(c, a, b, 64);
         plat_mutex_lock(&bc_lk);
         if (k < 0) k = old;
-        bcache[k].actor = a, bcache[k].frame = fr, bcache[k].n = n;
+        bcache[k].actor = a, bcache[k].gen = ag, bcache[k].frame = fr, bcache[k].n = n;
         memcpy(bcache[k].b, b, sizeof(uint64_t) * (size_t)n);
         plat_mutex_unlock(&bc_lk);
     }
     if (k < 0) return 0;
     plat_mutex_lock(&bc_lk);
-    int n = bcache[k].actor == a ? bcache[k].n : 0;
+    int n = bcache[k].actor == a && bcache[k].gen == ag ? bcache[k].n : 0;
     if (n > max) n = max;
     memcpy(out, bcache[k].b, sizeof(uint64_t) * (size_t)n);
     plat_mutex_unlock(&bc_lk);
@@ -7997,8 +7999,10 @@ _Static_assert(ST_PARTS * (ST_PART - ST_HDR) >= (ST_BODY_MAX + 3) / 4 / 8 + 1 + 
 // old, coop_enemy_pose.c "Keys the copies hold")
 #define ST_HELD 4
 typedef struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; } StKey;
-static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch, kept_since; uint64_t ns, epoch_ns; } st_tx[EN_N];
-static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
+// (by the enemy's id too: a table row used again for another enemy, at the same epoch and with a key of the same number,
+// had the first one's keys told against and read against; PLAN.md A18)
+static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch, kept_since; uint64_t ns, epoch_ns; Enid id; } st_tx[EN_N];
+static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; Enid id; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
 static uint32_t st_rx_refused[EN_N], st_rx_took[EN_N];
 static uint16_t st_rx_refused_key[EN_N];   // (the key the last refused state named, and when: its late arrival is said)
 static uint64_t st_rx_refused_ns[EN_N];   // (the copy's: the last state refused, and taken, by its number: counted once a state, not once a read)
@@ -8010,11 +8014,11 @@ int en_kack_say(int ei, uint32_t epoch, char *out, int max);
 // (the copy's state keys of an entry from player peer, of its newest key's epoch: their ids in ids, that epoch in *epoch;
 // how many, for its answer to the owner)
 int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch) {
-    if (ix < 0 || ix >= EN_N || !st_rx[ix][0].used || st_rx[ix][0].peer != peer) return 0;
+    if (ix < 0 || ix >= EN_N || !st_rx[ix][0].used || st_rx[ix][0].peer != peer || !enid_eq(st_rx[ix][0].id, en_tab[ix].id)) return 0;
     int n = 0;
     *epoch = st_rx[ix][0].epoch;
     for (int j = 0; j < ST_HELD; j++)
-        if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch) ids[n++] = st_rx[ix][j].keyid;
+        if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch && enid_eq(st_rx[ix][j].id, en_tab[ix].id)) ids[n++] = st_rx[ix][j].keyid;
     return n;
 }
 void en_st_counts(uint64_t *taken, uint64_t *refused) { *taken = atomic_load(&st_n_taken), *refused = atomic_load(&st_n_refused); }
@@ -8104,6 +8108,8 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     // (a new epoch: never told against a key of an earlier ownership; and every state of its first ST_KEY_FIRST_NS a key,
     // as the other game's copy entry may come a few frames after the change of owner: a new copy waited up to 0.25 s for
     // its first key, 2 to 8 states refused at each claim and take-over at the Horablin place, build/horab)
+    if (st_tx[ix].used && !enid_eq(st_tx[ix].id, e->id)) st_tx[ix].used = 0;   // (the row is another enemy's now)
+    st_tx[ix].id = e->id;
     if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) {   // (a new epoch's keys only: those kept of an earlier are let go)
         st_tx[ix].epoch_ns = now;
         for (int j = 0; j < ST_HELD; j++) st_tx[ix].k[j].used = 0;
@@ -8209,7 +8215,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         if (blen > 0 && blen <= ST_BODY_MAX && st_unstream(stream, sl, blen, NULL, (uint8_t *)&km.st)) {
             memcpy(&km, &h, offsetof(MState, st)), memset(km.pad, 0, sizeof km.pad), km.key = base, klen = h.len;
             int held = 0;
-            for (int j = 0; j < ST_HELD; j++) if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch) held = 1;
+            for (int j = 0; j < ST_HELD; j++) if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && enid_eq(st_rx[ix][j].id, e->id)) held = 1;
             if (!held && st_rx_refused_ns[ix] && st_rx_refused_key[ix] == h.keyid) {   // (the refused state's key, late)
                 static _Atomic uint32_t said;
                 if (atomic_fetch_add(&said, 1) < 300)
@@ -8219,7 +8225,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
             }
             if (!held && !(h.flags & ST_F_UNKEPT)) {   // (a key its owner does not keep: a state only)
                 memmove(&st_rx[ix][1], &st_rx[ix][0], sizeof st_rx[ix][0] * (ST_HELD - 1));
-                st_rx[ix][0].used = 1, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
+                st_rx[ix][0].used = 1, st_rx[ix][0].id = e->id, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
                 memcpy(st_rx[ix][0].body, &km.st, (size_t)blen);
                 atomic_fetch_add(&st_n_kept, 1);
             }
@@ -8251,7 +8257,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
             // owner's last delta, seconds old under the newer keys, was counted refused once each, build/kack-refuse)
             if (klen && kage < 2 * SEC && (int32_t)(h.seq - kseq) < 0) blen = -1;
             for (int j = 0; j < ST_HELD && k < 0 && blen > 0; j++)
-                if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen) k = j;
+                if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen && enid_eq(st_rx[ix][j].id, e->id)) k = j;
             if (blen < 0) atomic_fetch_add(&st_n_older_left, 1);
             else if (k < 0) {   // (each state once, however often it is read)
                 if (st_rx_refused[ix] != h.seq) {
@@ -9032,6 +9038,8 @@ void en_copy_phase0(Cpu *c) {
                     rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
                 } else rt_log("coop: en: equip: %s %016llx slot %d is still empty 10 s after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
             }
+            int eq_first = !m->eq_seen;   // (the copy's first look at what it holds: below)
+            m->eq_seen = 1;
             if (memcmp(eq, sl->eq, sizeof eq)) {
                 if (!e->eq_off++ || rec)
                     for (int k = 0; k < EN_EQ_N; k++)
@@ -9047,7 +9055,10 @@ void en_copy_phase0(Cpu *c) {
                 // owner's game saying its enemy picked up a weapon, ENM_PICK in coop_enemy_fx.c, which it then holds)
                 uint32_t pf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
                 int picked = pf && frame - pf < 120;
-                if (e->eq_off >= 3 || picked) {
+                // (and at the copy's first look: nothing is on its way then. A camp's Bokoblins had let their weapons go
+                // before the other player came, and that game's own copies came with them in hand and let them go 0.9 to
+                // 1.6 s later, the dropped ones on the ground beside them: build/star1130, PLAN.md W19)
+                if (e->eq_off >= 3 || picked || eq_first) {
                     uint8_t drop = 0;
                     // (another thing than its owner's in the slot is let go of as well: a swap was never made good, since
                     // neither "holds and the owner does not" nor "holds nothing" fitted)

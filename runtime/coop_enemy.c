@@ -445,6 +445,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
+        m->eq_seen = 0;
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
         { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (nor its parts' flight counts: coop_enemy_arm.c)
         { void en_arms_cell_reset(int cell); en_arms_cell_reset((int)(m - en_map)); }   // (nor the arms it stated or was to make: coop_enemy_arm.c)

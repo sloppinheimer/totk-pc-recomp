@@ -68,14 +68,15 @@ static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_
 // inhale began at 46409.9 and A's from 46410.5 (frox-read-2026-11-23.md 2) [guess: that the inhale's look is such a
 // held effect; not read]. So the owner notes each held emit's node at its enter, drops it at its leave, and phase 0
 // makes the node's own leave call for each still noted of an enemy no longer this game's, the same actor's.
-static struct { _Atomic int cell; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled)
+static struct { _Atomic int cell; uint32_t gen; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled; gen: the actor's number, PLAN.md A9: another made at its address is not its holder)
 static _Atomic uint32_t n_fx_switch_stop;
 static void own_held_enter(int cell, uint64_t actor, uint64_t node) {
-    for (int j = 0; j < 16; j++) if (atomic_load(&own_held[j].cell) == cell + 1 && own_held[j].node == node) return;   // (entered again)
+    uint32_t g = atomic_load_explicit(&en_map[cell].gen, memory_order_relaxed);
+    for (int j = 0; j < 16; j++) if (atomic_load(&own_held[j].cell) == cell + 1 && own_held[j].node == node && own_held[j].gen == g) return;   // (entered again)
     for (int j = 0; j < 16; j++) {
         int z = 0;
         if (!atomic_compare_exchange_strong(&own_held[j].cell, &z, -1)) continue;
-        own_held[j].actor = actor, own_held[j].node = node;
+        own_held[j].actor = actor, own_held[j].node = node, own_held[j].gen = g;
         atomic_store(&own_held[j].cell, cell + 1);
         return;
     }
@@ -775,13 +776,15 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
     int give[1], ngive = 0;
     plat_mutex_lock(&jav_lk);
     int at = -1, fr0 = -1;
+    uint32_t ag = 0;
+    coop_rd(actor + 0x10, &ag, 4);
     for (int i = 0; i < 32 && at < 0; i++) {
-        if (jav_copy[i].st && jav_copy[i].actor == actor) at = i;
+        if (jav_copy[i].st && jav_copy[i].actor == actor && jav_copy[i].gen == ag) at = i;   // (its number too: PLAN.md A9; one of a gone actor is freed by en_jav_sweep)
         else if (!jav_copy[i].st && fr0 < 0) fr0 = i;
     }
     int ask = -1;
     if (!want && at >= 0 && jav_copy[at].st == 2) jav_copy[at].st = 3, give[ngive++] = at;
-    else if (want && at < 0 && fr0 >= 0) jav_copy[fr0].st = 1, jav_copy[fr0].actor = actor, ask = fr0;
+    else if (want && at < 0 && fr0 >= 0) jav_copy[fr0].st = 1, jav_copy[fr0].actor = actor, jav_copy[fr0].gen = ag, ask = fr0;
     plat_mutex_unlock(&jav_lk);
     jav_give_all(c, give, ngive);   // (this copy's own actor: live, its client its own)
     if (ask < 0) return;
@@ -3067,11 +3070,12 @@ void en_fx_phase0(Cpu *c) {
         int cell = atomic_load(&own_held[j].cell);
         if (cell <= 0) continue;
         EnCell *m = &en_map[cell - 1];
-        if (atomic_load(&m->state) == EM_OWNED && atomic_load(&m->actor) == own_held[j].actor) continue;
+        int same = atomic_load(&m->actor) == own_held[j].actor && atomic_load(&m->gen) == own_held[j].gen;
+        if (atomic_load(&m->state) == EM_OWNED && same) continue;
         uint64_t node = own_held[j].node;
         int w = cell;
         if (!atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) continue;
-        if (atomic_load(&m->actor) == own_held[j].actor && node > 0x10000) {   // (the same actor still there: its graph's node lives)
+        if (same && node > 0x10000) {   // (the same actor still there: its graph's node lives)
             coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, node + 0x20, (uint64_t)(uint32_t)-1, 0, 0);
             uint32_t k = atomic_fetch_add(&n_fx_switch_stop, 1);
             if (k < 40) rt_log("coop: en: fx: %llx is no longer this game's: the held effect its own node %llx started is stopped by that node's leave (%u so far)", (unsigned long long)own_held[j].actor, (unsigned long long)node, k + 1);

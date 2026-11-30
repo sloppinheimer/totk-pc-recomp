@@ -336,7 +336,10 @@ void coop_an_second(void) {
 //   left with reason 0), and the entry is freed everywhere with no rest record, so no game claims it again.
 // Only the game that runs the animal states it (checked where it is received: coop_an_msg).
 #define AN_LEFT_Q 16
-static _Atomic uint64_t left_q[AN_LEFT_Q], left_why[AN_LEFT_Q];
+// (a place's actor with its delete's reason in the top byte, one word: kept apart, a reader between the two stores took
+// the reason of the place's delete before, PLAN.md A3. A guest address stays under 2^56)
+#define LEFT_OF(actor, why) ((actor) | (uint64_t)((why) & 0xff) << 56)
+static _Atomic uint64_t left_q[AN_LEFT_Q];
 // (coop_life.c, the delete request and its deferring form, any thread) 1: it was an AI node's own delete of an
 // animal: noted for phase 0; the delete goes on.
 
@@ -357,7 +360,7 @@ int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     if (!m || (m->kind != KIND_ANIMAL && m->kind != KIND_SMALL) || atomic_load(&m->state) != EM_OWNED) return 0;
     for (int i = 0; i < AN_LEFT_Q; i++) {
         uint64_t z = 0;
-        if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], reason & 0xff); return 1; }
+        if (atomic_compare_exchange_strong(&left_q[i], &z, LEFT_OF(actor, reason))) return 1;
     }
     return 0;
 }
@@ -377,7 +380,8 @@ int coop_an_leaving(const En *e) {
 static void left_phase0(void) {
     uint64_t me = coop_ctr_me(), now = plat_now_ns();
     for (int q = 0; q < AN_LEFT_Q; q++) {   // (1) the AI's delete: the entry is leaving
-        uint64_t a = atomic_exchange(&left_q[q], 0), why = atomic_load(&left_why[q]);
+        uint64_t a = atomic_exchange(&left_q[q], 0), why = a >> 56;
+        a &= ~(0xffull << 56);
         if (!a) continue;
         EnCell *m = en_cell_of(a);
         int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
@@ -440,7 +444,7 @@ int coop_an_horse_delete(uint64_t actor, uint64_t ret_off, uint64_t ret2_off) {
     }
     for (int i = 0; i < AN_LEFT_Q; i++) {
         uint64_t z = 0;
-        if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], 2); atomic_fetch_add(&n_horse_left, 1); return 1; }
+        if (atomic_compare_exchange_strong(&left_q[i], &z, LEFT_OF(actor, 2))) { atomic_fetch_add(&n_horse_left, 1); return 1; }
     }
     return 0;
 }
