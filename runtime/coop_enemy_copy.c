@@ -5121,9 +5121,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         if (off == FN_PLAY && coop_rd_ptr(c->x[0]) == tl_act_actor) {
             // A play asked by a node of the copy's action (the request's actor at +0): the copy's slots play what its
             // owner states (slots_apply), so this one is answered "played" and not made (B.41).
-            int en_act_plays(void);
-            extern __thread uint32_t tl_act_plays;
-            if (!en_act_plays()) { tl_act_plays++; c->x[0] = 1; return 1; }
+            c->x[0] = 1;
+            return 1;
         }
     } else if (off == 0x50ad74) {   // (of an enemy this game runs: the test's rewrite of its own request, then told)
         void en_test_verb_req(Cpu *c), en_act_owner(Cpu *c);

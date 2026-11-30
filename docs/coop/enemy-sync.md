@@ -877,7 +877,7 @@ taken. Under that call (`tl_act_actor`) `en_copy_hook` lets the one call tree th
 node tick of the copy's own (the node's actor, [[[node+8]+8]+0x1f8], is the marked one) whose class is in
 `coop_enemy_act_deny.inc` (276 classes in 10 categories) is turned away and marked succeeded (`en_act_tick_seen`); a
 node of another actor under the mark, were one calc ever run inside another's, is judged as outside it. A play the action asks for is answered "played" and not made, since the copy's slots
-already play the owner's commands (`TOTK_COOP_EN_ACT_PLAYS=1` lets them through). A stop, or for Main nothing for
+already play the owner's commands. A stop, or for Main nothing for
 half a second, asks Main for Wait (verb 40) with mode 1 once, and a slot 1 to 4 for None with mode 0, as the game's
 own fill (main+0x46f020); slots 1 to 4 keep their request until told and ask it again each frame with mode 0. A copy
 that thinks again (`en_act_leave`, from `en_copy_precalc`) drops its queues and asks None of each slot 1 to 4 that

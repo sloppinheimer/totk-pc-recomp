@@ -49,8 +49,7 @@
 // are known from the audit of the AI graphs (coop_enemy_act_deny.inc); the tick of such a node is turned away and
 // the node left as one that succeeded. Whatever node makes it, a call into the engine functions those acts end in is
 // refused too (en_act_refuse, at the end of this file). (2) Its animation: the copy's slots play what its owner states (S 7.3), and a
-// play asked by a node of the action is answered "played" without being made (TOTK_COOP_EN_ACT_PLAYS=1 lets them
-// through). (3) Time: a request is made when this game shows its owner at the request's time, as a shot is.
+// play asked by a node of the action is answered "played" without being made. (3) Time: a request is made when this game shows its owner at the request's time, as a shot is.
 // What its nodes do do: effects, an attack armed by a node, the model's looks, physics on its own body. While a copy
 // runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
 // still written: they come from its brain, which a copy never runs), and an effect its own node started is not
@@ -105,7 +104,6 @@ static struct {
 __thread uint64_t tl_act_actor;   // the copy whose action request this file is making (read by en_copy_hook)
 __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
 __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
-__thread uint32_t tl_act_plays;   // plays asked by the action's nodes and not made (counted over the copy's life of the thread)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 extern __thread uint32_t tl_act_refused;
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
@@ -257,12 +255,6 @@ int en_form_index(const char *f) {
 }
 const char *en_form_name(int i) {
     return !i ? "" : i > 0 && i <= (int)(sizeof form_names / sizeof form_names[0]) ? form_names[i - 1] : NULL;
-}
-// Whether a play asked by a node of a copy's action is made (default: no, the copy's slots are its owner's).
-int en_act_plays(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT_PLAYS"); on = e && *e == '1'; }
-    return on;
 }
 // Whether this copy (cell + 1) has an action told for it, on any slot (coop_enemy_fx.c: an effect may then be its own
 // node's).
