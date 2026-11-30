@@ -8,8 +8,9 @@
 #   The first Korok is 5584497f14f4ccd0 (-1130.9 144.7 -18.5), the second 12266920cd6dd9d4 (-664.3 133.6 1222.4), each under a rock
 # to lift (HiddenKorok_LiftUpRock) [read: the Banc files]. A Link put there faces +z, so A is put 1.3 m south of the rock and B
 # 3 m beside it; the ground there is taken to be the rock's height, not seen. A presses A 1 s apart from world second 34 (lift,
-# then the event's words); B from 40 to 78 only (its event's words), never at the second, where it would lift the rock itself.
-#   Not lifted by 60 (150), the run's hook asks for the Korok's own event in A (TOTK_COOP_TEST_KOROK; "is still hidden" in A's
+# then the event's words); B from 40 to 78 (its event's words), never at the second, where it would lift the rock itself.
+#   This save plays the cutscene Dm_SY_0035 after its first travel and waits for A (build/root-both-void): B presses from 22 to 33,
+# 3 m from the rock, A from 34, when B stands there. Not lifted by 75 (150), the run's hook asks for the Korok's own event in A (TOTK_COOP_TEST_KOROK; "is still hidden" in A's
 # log): the sync is then tested all the same, the lift is not. "none hidden" there: solved by the lift, as it should be.
 # VOID, not a FAIL, when A has not both "found here" (a put missed, a Korok asleep: the audit's "koroks" has each one's state).
 # Judged by korok_check.py --idle: 1 find with the other player there, 1 with them away.
@@ -21,7 +22,7 @@ $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\bu
 if ($LASTEXITCODE -ne 0) { 'no slot'; exit 3 }
 $t0 = Get-Date
 try {
-    $envA = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-1130.9,145.2,-19.8;TOTK_COOP_TEST_PUT=95,-664.3,134.1,1221.1;TOTK_COOP_TEST_KOROK=60,150'
+    $envA = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-1130.9,145.2,-19.8;TOTK_COOP_TEST_PUT=95,-664.3,134.1,1221.1;TOTK_COOP_TEST_KOROK=75,150'
     $envB = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_TRAVEL=20,-1127.9,145.2,-18.5;TOTK_COOP_TEST_PUT=190,-661.3,134.1,1222.4'
     & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\korok_press.txt -ScriptB tools\coop\korok_press_b.txt -EnvA $envA -EnvB $envB -Profile $Profile -FpsFloor 45 -LedgerName $Name
     $rc = $LASTEXITCODE

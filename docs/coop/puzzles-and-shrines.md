@@ -695,7 +695,8 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   the discovery event while Found OR IsChecked, but only while its logic outputs say Hide, not Appear; Appear it takes from the
   save. So a Korok the save has found asks for nothing, whatever is written. korok1 was played on the camp save, which has every
   Korok found (its pouch holds Obj_ProofKorok), and our code could not tell: an output's id in the logic's tree is its name's
-  hash ^ 7 (main+0x2367670), and Appear was read by the plain hash, so every Korok read "no such plug". Both are read now.
+  hash ^ 7 (main+0x2367670), and Appear was read by the plain hash, so every Korok read "no such plug". Both are read now. [Seen: in 129 records on that save
+  a Korok's Found reads 1; on the early save of profile-v143 it reads 0, build/root-both-void.]
   - IsChecked is written only while the brain says Hide and the actor is calculated (state 4, within about 70 m), and again at
     each look until the event is asked for ([event member]+0x24 is 1). ASK_S (20 s) on with nothing asked for, the event is
     asked for by name through the game's own request (main+0x2b231cc), once.
