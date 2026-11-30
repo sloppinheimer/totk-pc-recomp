@@ -173,18 +173,13 @@ static void x3_message(Cpu *c) {
 // rules: every death request on it (main+0x1953184, and the death component main+0x1b4b738 the inlined lapse calls
 // directly) is refused, and so are the deletes the green kill and the lapse fall back to (from main+0x272178,
 // main+0x2f9264, main+0x2f7528). The game that runs the contraption decides its parts' deaths (P4 replays them here).
-// TOTK_COOP_G4=0: off (a test). Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
+// Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
 int coop_contraption_follower(uint64_t a);
-static int g4_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_G4"); on = !(e && *e == '0'); }
-    return on;
-}
 static _Atomic uint32_t g4_refused;   // all refusals since the start (coop_life_refused, the clean-run line)
 static __thread int death_allowed;   // (coop_ctn.c asks a copy the death its part had where the build runs)
 void coop_life_death_allow(int on) { death_allowed = on; }
 static int g4_refuse(Cpu *c, const char *what, uint64_t actor, uint64_t arg) {
-    if (death_allowed || !g4_on() || !coop_contraption_follower(actor)) return 0;
+    if (death_allowed || !coop_contraption_follower(actor)) return 0;
     uint64_t lr[4];
     lr_chain(c, lr);
     static struct { uint64_t lr; uint64_t arg; uint32_t n; } seen[64];
@@ -694,7 +689,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
 // here, on physics job threads, without a lock: two buffers and an index, each with a small bit filter in front so
 // that the predicate, which runs for every pair the engine considers, costs two bit tests when neither body is a
 // stand-in's. A remote player's weight on a build is not given by its stand-in's body (plan 9: an explicit force, P6).
-// TOTK_COOP_I16=0: off.
 #define VETO_S 384
 #define VETO_P 2560
 // d: the record holders of the copies this game drives (followers not asked for). Two of them never collide here:
@@ -894,9 +888,6 @@ static int actor_holders(Cpu *c, uint64_t a, uint64_t *out, int n, int max, uint
     return n;
 }
 void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uint64_t *driven, int ndriven, const uint64_t *moving, int nmoving) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_I16"); on = !(e && *e == '0'); }
-    if (!on) return;
     static int64_t last;
     int64_t now = frame_step_world_us();
     // (the caller's 0.1 s is the period; this one, on the world clock, only keeps a paused game from rebuilding. Two
