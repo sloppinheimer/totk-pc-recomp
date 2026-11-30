@@ -363,7 +363,7 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
 - What is kept is an actor with its id (+0x10): fused_own, the copies' Fuse fields, the arrows, the names' items.
-- TOTK_COOP_FUSE_TAKE=0 turns it off (the names are then the weapon create's alone); TOTK_COOP_FUSE_DEV=0 the devices.
+- TOTK_COOP_FUSE_TAKE=0 turns it off (the names are then the weapon create's alone). The devices' look has no setting.
   Counts and changes of a copy's state: the `coop: fuse:` lines. Net version 56.
 
 ### Every fuse, and what both games show
@@ -425,8 +425,7 @@ device fused to what a stand-in holds:
   such a contact was let through.
 
 Corrected: the page said a flame's objects are of class main+0x3628678 with the actor at +0x50. That is the pool's one-object
-way; a device's stream makes class main+0x3628988 (main+0x1b3bfa4), which nothing held: **TOTK_COOP_FUSE_DEV=2 would have
-let the stand-in's flame act here.** "The one check for the flame" that stood here is gone with it.
+way; a device's stream makes class main+0x3628988 (main+0x1b3bfa4), which nothing held.
 
 Which kinds are shown: coop_fuse_dev_shown. "Lit" is the device's own glow and sound of being on (its animation follows its on
 bool); the last column is what of the holder's look is missing and the exact fact that blocks it. **All read; none of it

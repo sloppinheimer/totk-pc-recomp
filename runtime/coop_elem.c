@@ -796,8 +796,7 @@ static int comp_hook(Cpu *c) {
     // the end [read: both games' logs and audits; that the fire reaches a held item by a reaction into its element, which
     // this drops as it does a copy's, is a guess: the burn itself is not logged]. The stand-in itself still burns as its
     // owner does (the flame put on it); only what it holds is kept out of this world's reactions, and shows what its
-    // owner's item does by its owner's statement instead (links_phase0). TOTK_COOP_STANDIN_ITEM_BURN=1 lets it burn by
-    // this world as before.
+    // owner's item does by its owner's statement instead (links_phase0).
     int coop_standin_item(uint64_t actor);   // coop_players.c
     // (and what is fused to it: lit or set off by this world's fire, a stand-in's fused bomb went off in this game alone. Not
     // one set off here on its owner's word, coop_players.c "A fused material going off")

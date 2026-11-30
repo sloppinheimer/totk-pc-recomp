@@ -28,16 +28,15 @@ uint32_t coop_sess_frame_no(void);                             // coop_sess.c
 __thread int coop_fuse_in_node;   // (this thread is inside a node of a held device: coop_ent_hooks.c refuses its body writes)
 
 // The kinds shown on a stand-in. Every way a kind on this list acts on the world is read and held back, or its node does
-// not run; what of its look goes with that node is in entity-sync.md's table. all: TOTK_COOP_FUSE_DEV=2, every kind.
+// not run; what of its look goes with that node is in entity-sync.md's table. A kind that is not here is blocked: it stays off.
 static _Atomic int node_seen;   // (a node's tick came here: without that line in coop_enemy_hooks.c nothing is held, so nothing is shown)
-int coop_fuse_dev_shown(const char *nm, int all) {
+int coop_fuse_dev_shown(const char *nm) {
     static const char *const always[] = {"SpObj_FlashLight_A_01", "SpObj_FloatingStone_A_01"};
     static const char *const when_held[] = {
         "SpObj_FlameThrower_A_01", "SpObj_SnowMachine_A_01", "SpObj_ElectricBoxGenerator", "SpObj_Beamos_A_01", "SpObj_Cannon_A_01",
         "SpObj_WindGenerator_A_01", "SpObj_WaterPump_A_01", "SpObj_Rocket_A_01", "SpObj_SpringPiston_A_01", "SpObj_FastWheel_A_01",
         "SpObj_SwitchWheel_B_01", "SpObj_Chaser_A_01", "SpObj_GolemHead_A_01"};
     for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!strcmp(nm, always[i])) return 1;
-    if (all && !strncmp(nm, "SpObj_", 6)) return 1;
     for (unsigned i = 0; coop_fuse_hold_on() && atomic_load(&node_seen) && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
     return 0;
 }
