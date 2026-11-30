@@ -21,7 +21,8 @@
 //   of its own (the lowest player number, when two are near), and holds it.
 // - LIES: its holder's game has the fragment as its made object; the others have the mirror's copies. Taken over by
 //   another game (its owner left or travelled off: coop_players.c; lifted there): that game holds it from then on. Gone
-//   with no pick-up and taken over by nobody: DUE again, so it is there for whoever comes, all the session.
+//   with no pick-up and taken over by nobody: DUE again, so it is there for whoever comes, all the session. Picked up or
+//   broken is told by the fragment's own delete (coop_star_deleted), whatever the object mirror knows of it.
 // - GONE: picked up, fused, broken, or the star's time was over. No game makes it again.
 // A change is told with a number one higher than the last (rev); the higher counts, of two alike the further state, then
 // the lower holder. A game whose own fragment a change leaves without its holding deletes it: one at a time.
@@ -29,7 +30,9 @@
 // A record is named by its maker's world (a number a process draws, coop_players.c) and a count, so a rejoin's player
 // number means nothing here. What is received is checked: sender, size, state, holder, a finite place, NEW_MAX new ones a
 // sender; a record only says where this game makes one Star Fragment, at most MAKES_MAX times.
-// Not covered: a star still waiting when its holder loads a save comes back by the game's own kept landing, as a new star.
+// A waiting star whose actor is gone (its holder travelled or loaded) waits on while the game still keeps its landing
+// (main+0xc193fc), since the game makes it again from that; whoever comes to it then gets the fragment.
+// Another session: what another game held is forgotten (the players met there tell theirs); this game's own stays its own.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -58,13 +61,14 @@
 #define STAR_NAME "FldObj_ShootingStar"
 #define FRAG_NAME "Item_Ore_J"
 #define CLEAR_LANDING 0x21c288c
+#define KEPT_LANDING 0xc193fc   // (O, its place, its direction: 1 with a landing kept in game data)
 #define EMIT_BY_KEY 0x6d24a4   // (XLink component [comps+0x68], &key, two handles, 2: effect and sound)
 enum { S_NONE, S_WAITS, S_DUE, S_LIES, S_GONE };
 static const char *const state_name[] = {"-", "waits", "due", "lies", "gone"};
 typedef struct { uint64_t w; uint32_t n, rev; uint8_t state, holder, pad[2]; float pos[3]; } MStar;
 typedef struct {
     MStar m;                    // what every game knows
-    uint64_t actor;             // this game's own: the waiting star, or the fragment it holds
+    uint64_t actor;             // this game's own: the waiting star, or the fragment it holds (own_at for the fragment)
     uint32_t gen, num;          // its id, and its number as this game's made object
     uint64_t gone_ns, near_ns, left_ns, due_ns;
     uint64_t tower;             // (a copy's) the star this game shows the tower on
@@ -89,6 +93,7 @@ uint64_t coop_mirror_named(const char *nm, const float p[3], float m);     // co
 int coop_drop_taken(uint32_t n);                                           // coop_players.c: this game's drop n was picked up or broken
 int coop_away_has(uint32_t id);                                            // coop_players.c: unloaded here, not yet another's
 uint64_t coop_left_world(void);                                            // coop_players.c
+uint32_t coop_net_session(void);                                           // coop_net.c: another number, another session
 int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);                  // coop_players.c
 int coop_fuse_mine(uint64_t a);
 void coop_deleted_here(uint64_t a);
@@ -103,6 +108,20 @@ static int alive(uint64_t a, uint32_t gen, const char *nm) {
     int32_t st = 0;
     char n[48];
     return a && id_of(a) == gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n, sizeof n), nm);
+}
+// This game's own fragments, for the delete request's hook (any thread): reason 0, not this code's, is a pick-up's or a
+// break's. A fragment this game took over, or made and not numbered yet, is in no list of drops (coop_drop_taken).
+static struct { _Atomic uint64_t a; _Atomic uint32_t id; _Atomic uint8_t went; } own_at[STAR_N];
+static void own_put(Star *s, uint64_t a) {
+    int i = (int)(s - star);
+    s->actor = a, s->gen = id_of(a);
+    atomic_store(&own_at[i].went, 0), atomic_store(&own_at[i].id, s->gen), atomic_store(&own_at[i].a, a);
+}
+static int own_went(const Star *s) { return atomic_load(&own_at[s - star].went); }
+void coop_star_deleted(uint64_t a, uint32_t reason, int ours) {   // (coop_players.c coop_players_drop_deleted)
+    if (reason || ours || !a) return;
+    for (int i = 0; i < STAR_N; i++)
+        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) == a && atomic_load(&own_at[i].id) == id_of(a)) atomic_store(&own_at[i].went, 1);
 }
 static Star *find(uint64_t w, uint32_t n) {
     for (int i = 0; i < STAR_N; i++) if (star[i].m.state && star[i].m.w == w && star[i].m.n == n) return &star[i];
@@ -165,7 +184,7 @@ void coop_star_dropped(uint64_t a, uint32_t n) {
     if (s && s->m.holder != coop_net_id()) s = NULL;
     if (s || (s = fresh(coop_left_world(), count++))) {
         memcpy(s->m.pos, p, 12);
-        s->actor = a, s->gen = id_of(a), s->num = n;
+        own_put(s, a), s->num = n;
         tell(s, S_LIES, coop_net_id(), "this game's star was reached, its fragment lies here");
     }
     plat_mutex_unlock(&slk);
@@ -178,7 +197,7 @@ void coop_star_taken_over(uint64_t a) {
     plat_mutex_lock(&slk);
     Star *s = near_one(p, HERE_M, S_LIES);
     if (s) {
-        s->actor = a, s->gen = id_of(a), s->num = 0;
+        own_put(s, a), s->num = 0;
         memcpy(s->m.pos, p, 12);
         tell(s, S_LIES, coop_net_id(), "taken over with its game's object");
     }
@@ -270,6 +289,23 @@ static void own_star(Cpu *c, const float me[3], const Others *o) {
         return;
     }
     if (!s) return;
+    if (st != 5 && st != 9) {   // (its actor is gone and its landing still kept: the game makes it again from it)
+        static _Alignas(16) float kp[4], kd[4];
+        kp[0] = NAN;
+        if ((coop_guest_call(c, MOD_MAIN_BASE + KEPT_LANDING, O, (uint64_t)(uintptr_t)kp, (uint64_t)(uintptr_t)kd, 0) & 1) && isfinite(kp[0]) && xz2(kp, s->m.pos) < 25.0f) {
+            s->gone_ns = 0;
+            if (xz2(me, s->m.pos) <= REACH_M * REACH_M) return;
+            for (int k = 0; k < o->n; k++) {
+                if (xz2(o->pos[k], s->m.pos) > REACH_M * REACH_M || fabsf(o->pos[k][1] - s->m.pos[1]) > 50.0f) continue;
+                coop_guest_call(c, MOD_MAIN_BASE + CLEAR_LANDING, O, 0, 0, 0);
+                s->actor = 0;
+                atomic_fetch_add(&n_ended, 1);
+                tell(s, S_DUE, o->id[k], "another player reached this game's star, not loaded here: its fragment is theirs to make");
+                return;
+            }
+            return;
+        }
+    }
     if (!s->gone_ns) s->gone_ns = plat_now_ns();
     else if (plat_now_ns() - s->gone_ns > LOST_NS) tell(s, S_GONE, coop_net_id(), "this game's star ended with no fragment");   // (reached: coop_star_dropped came first)
 }
@@ -302,7 +338,7 @@ static void fragment(Cpu *c, Star *s) {   // (S_LIES, this game's own)
         }
         return;
     }
-    if (s->num && coop_drop_taken(s->num)) { s->actor = 0, tell(s, S_GONE, coop_net_id(), "picked up or broken"); return; }
+    if (own_went(s) || (s->num && coop_drop_taken(s->num))) { s->actor = 0, tell(s, S_GONE, coop_net_id(), "picked up or broken"); return; }
     if (s->num && coop_away_has(s->num)) { s->gone_ns = 0; return; }   // (unloaded: another player beside it is being asked)
     if (!s->gone_ns) s->gone_ns = plat_now_ns();
     else if (plat_now_ns() - s->gone_ns > LOST_NS) s->actor = 0, tell(s, S_DUE, coop_net_id(), "unloaded here, taken over by nobody");
@@ -322,7 +358,7 @@ static void star_tick(Cpu *c) {
             uint64_t ref = 0, a = coop_claim(c, handle, link, &ref);
             if (a && !mine) coop_deleted_here(a), coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);   // (another game's word came first)
             else if (a) {
-                making->actor = a, making->gen = id_of(a), making->num = 0;
+                own_put(making, a), making->num = 0;
                 atomic_fetch_add(&n_made, 1);
                 tell(making, S_LIES, coop_net_id(), "made here: this Link came to it and nobody had it");
             }
@@ -334,6 +370,21 @@ static void star_tick(Cpu *c) {
         }
     }
     if (++tick % 6) return;   // (ten times a second)
+    {
+        static uint32_t in_sess;
+        static int was_id;
+        if (in_sess != coop_net_session()) {
+            int gone = 0;
+            for (int i = 0; i < STAR_N && in_sess; i++) {
+                if (!star[i].m.state) continue;
+                if (star[i].m.holder == was_id && star[i].m.state != S_GONE && star[i].m.w) star[i].m.holder = (uint8_t)coop_net_id(), star[i].m.rev++, en_send_all(ENM_STARFRAG, &star[i].m, sizeof star[i].m);
+                else memset(&star[i], 0, sizeof star[i]), atomic_store(&own_at[i].a, 0), gone++;
+            }
+            if (gone) rt_log("coop: star: another session: %d records of the one before are forgotten", gone);
+            memset(from_n, 0, sizeof from_n);
+            in_sess = coop_net_session(), was_id = coop_net_id();
+        }
+    }
     take_in(c);
     Others o;
     others(&o);

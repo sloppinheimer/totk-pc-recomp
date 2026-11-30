@@ -218,8 +218,29 @@ int64_t coop_test_script_us(int64_t w) {
     return w - b;
 }
 
+// A save's load, which a travel's load is not [read: SeqExecuteLoadSaveData (vtable main+0x36dd320) and main+0x1f8efa0 ask the
+// save component M, the 11th of [[[main+0x395dc70]]+0x1e8]'s list (count +0x50, array +0x58); its loader L = [M+0x140] has the
+// state at +8 (main+0x881e1c: 1, 2 the file's size, 3, 4 its read, 5, 6 the game data's take of it, 7 done, 8 failed) and the
+// file's type at +0xc (0 the game's own data; 2 a caption, 6 another). Done: bit 0 of M+0x14c, L+8 back to 0 (main+0x880824)].
+// So: L at 3 to 6 with type 0, then no more and the bit set. Asked each net tick, which goes on through a load.
+static _Atomic uint32_t saves_loaded;
+uint32_t coop_sess_saves_loaded(void) { return atomic_load_explicit(&saves_loaded, memory_order_relaxed); }
+static void saves_watch(void) {
+    static int reading;
+    uint64_t S = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc70)), list = S ? coop_rd_ptr(S + 0x1e8) : 0, arr = list ? coop_rd_ptr(list + 0x58) : 0;
+    int32_t n = 0, st = 0, type = -1;
+    uint32_t w = 0;
+    if (!arr || !coop_rd(list + 0x50, &n, 4) || n < 11) return;
+    uint64_t M = coop_rd_ptr(arr + 0x50), L = M ? coop_rd_ptr(M + 0x140) : 0;
+    if (!L || !coop_rd(L + 8, &st, 4) || !coop_rd(L + 0xc, &type, 4) || !coop_rd(M + 0x14c, &w, 4)) return;
+    if (st >= 3 && st <= 6 && type == 0) { reading = 1; return; }
+    if (!reading || (st >= 1 && st <= 8)) return;
+    reading = 0;
+    if (w & 1) rt_log("coop: sess: a save was loaded (%u so far)", atomic_fetch_add(&saves_loaded, 1) + 1);
+}
 // The net tick. (This game's paused and loading flags are stated by the entity sync, coop_ent.c coop_ent_net.)
 void coop_sess_net(void) {
+    saves_watch();
     if (!coop_ctr_me()) return;
     if (script_sync_on() && !atomic_load(&script_zero_pc)) script_sync_tick();
 }
