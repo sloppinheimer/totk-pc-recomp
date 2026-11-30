@@ -349,14 +349,9 @@ static void nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate)
 // whether B's generator was off then is not recorded]. So the game that runs it states which generators are on, and
 // the copy's game switches its own to match, by the same call, before the copy's calc. The Condition slots' switch
 // (OneShotEnemyAllChemicalSwitch, main+0x25224dc) only sets request bytes (+0x54 on, +0x55 off, from -1 to 0 [read]),
-// whose resulting state is not read: not stated. Off by default (TOTK_COOP_EN_CHEM=1 on): the Chuchu test run of
+// whose resulting state is not read: not stated. The whole of it is out (TOTK_COOP_EN_CHEM, until 2026-11-30): the Chuchu test run of
 // 2026-11-21 read every Chuchu's and Keese's generator bit 0 in every second, owner and copy, so this bit is not what
 // gates a touch, or not what this reads [seen].
-static int chg_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = e && *e == '1'; }   // (off: the run of 2026-11-21 found every generator bit 0, a touch's gate elsewhere)
-    return v;
-}
 // (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none. *cnt: how many it walked (the
 // game's call takes an index under the list's count only: past it, it reads through a null node)
 static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt);
@@ -758,63 +753,6 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     }
     c->x[0] = r0;
     return 1;
-}
-// Test (TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<name prefix>]): that long after this game first ran such an enemy, it turns
-// that enemy's element generators off for d seconds by the game's call, then back as they were; so the run shows
-// whether the copy's touches on the other Link stop and come back with its owner's (and, with TOTK_COOP_EN_CHEM=0, not)
-static void chg_test(Cpu *c, uint64_t actor, const char *name) {
-    static int at = -2, dur;
-    static char pre[40];
-    static uint64_t first_ns, done_actor;
-    static int phase, was;
-    if (at == -2) {
-        const char *v = cfg_get("TOTK_COOP_EN_TEST_CHEM_OFF");
-        at = v ? atoi(v) : -1;
-        const char *k = v ? strchr(v, ',') : NULL, *k2 = k ? strchr(k + 1, ',') : NULL;
-        dur = k ? atoi(k + 1) : 5;
-        snprintf(pre, sizeof pre, "%s", k2 ? k2 + 1 : "Enemy_Chuchu");
-    }
-    if (at < 0 || phase == 3 || strncmp(name, pre, strlen(pre)) || (done_actor && done_actor != actor)) return;
-    uint64_t now = plat_now_ns(), ch;
-    if (!first_ns) first_ns = now;
-    int n = 0, b = chg_bits_n(actor, &ch, &n);
-    if (b < 0 || !n) return;
-    if (phase == 0 && now - first_ns >= (uint64_t)at * 1000000000ull) {
-        done_actor = actor, was = b, phase = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 0, (uint64_t)(int64_t)-1, 0);
-        rt_log("coop: en: test: %s %llx's element generators %02x turned off for %d s", name, (unsigned long long)actor, b, dur);
-    } else if (phase == 1 && now - first_ns >= (uint64_t)(at + dur) * 1000000000ull) {
-        phase = 3;
-        for (int k = 0; k < n; k++) if (was >> k & 1) coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 1, (uint64_t)k, 0);
-        rt_log("coop: en: test: %s %llx's element generators back to %02x", name, (unsigned long long)actor, was);
-    }
-}
-static void chg_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner)
-    uint64_t ch;
-    chg_test(c, actor, name);
-    int b = chg_on() ? chg_bits(actor, &ch) : -1;
-    s->chg = b < 0 ? 0 : (uint8_t)(0x80 | b);
-}
-static _Atomic uint32_t n_chg_set, n_chg_copies;   // (switches made on copies, and copies switched, since the summary line)
-static void chg_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
-    if (!chg_on() || !(m->show_chg & 0x80)) return;
-    uint64_t ch;
-    int n = 0, b = chg_bits_n(actor, &ch, &n), want = m->show_chg & 0x7f, mask = (1 << n) - 1;
-    if (b < 0 || !n || (b & mask) == (want & mask)) return;   // (only the copy's own elements: an owner with more lists more)
-    for (int k = 0; k < n; k++) {
-        if (((b ^ want) >> k & 1) == 0) continue;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, (uint64_t)(want >> k & 1), (uint64_t)k, 0);
-        atomic_fetch_add_explicit(&n_chg_set, 1, memory_order_relaxed);
-    }
-    atomic_fetch_add_explicit(&n_chg_copies, 1, memory_order_relaxed);
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: chem: the copy %llx's element generators %02x -> %02x, its owner's", (unsigned long long)actor, b & mask, want & mask);
-    static uint64_t said_ns;   // (once in 10 s: a fight with another writer would show as a count, not a capped log)
-    uint64_t now = plat_now_ns();
-    if (now - said_ns > 10000000000ull) {
-        said_ns = now;
-        rt_log("coop: en: chem: %u generator switches on copies, %u times a copy was switched, in 10 s", atomic_exchange(&n_chg_set, 0), atomic_exchange(&n_chg_copies, 0));
-    }
 }
 static void slots_read(uint64_t actor, EnState *st, int learn) {
     uint64_t g = anim_g(actor);
@@ -7801,7 +7739,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         seen_tick(c, actor, m);    // (this game's camera seeing it, to its owner: "Any player's camera")
         slow_tick(actor, m);       // (this game's slow motion on it, to its owner: "A slow asked of the owner")
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
-        chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
         slots_apply(c, actor, m, slot, nslot, hold, sns, coop_sess_frame_no(), &c0);
         coop_mount_precalc(c, actor, m);
@@ -8678,7 +8615,7 @@ void en_copy_phase0(Cpu *c) {
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
-                chg_of(c, e->actor, e->name, s);   // (its element generators: chg_write)
+                s->chg = 0;   // (not used)
                 cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
                 s->kst = swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
@@ -9146,7 +9083,7 @@ void en_copy_phase0(Cpu *c) {
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;
-        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (show_teleport bit 0: shown as a jump, a teleport or two states over half a second apart; bit 1: a teleport
         // alone, its owner's clock or its stream's (e->teleports, a move over 1.5 m in a frame) jumping between a and b:
         // the old owner's ease (ho_ease) snaps there, as a standing enemy's two states a second apart are no teleport)

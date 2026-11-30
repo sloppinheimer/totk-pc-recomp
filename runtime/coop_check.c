@@ -158,7 +158,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u,\"hm\":%u",
             role(m), pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6],
             en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1, hm);
-    {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
+    {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_bits, check.py's element generators)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
         uint32_t coop_enemy_cnd_bits(uint64_t actor);   // (its Condition slots' touch bits: coop_enemy_copy.c cnd_bits; check.py's element touches)

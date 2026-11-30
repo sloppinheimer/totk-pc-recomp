@@ -6569,7 +6569,7 @@ def main():
             for t, g, en, a_, b_ in sorted(dl)[:8]:
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} armed {a_:#x}, its owner {b_:#x}")
     # (its element generators by second, a copy's against its owner's, both read (-1: none): an element enemy's glow and
-    # loop, ElectricLoop on an Electric Lizalfos, are its generators' (coop_enemy_copy.c chg_write, TOTK_COOP_EN_CHEM))
+    # loop, ElectricLoop on an Electric Lizalfos, are its generators' (coop_enemy_copy.c chg_bits))
     if any(chg_by):
         same = diff = 0
         dl = []
