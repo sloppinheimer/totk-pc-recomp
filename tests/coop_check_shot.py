@@ -112,6 +112,24 @@ CASES += [
     ("the same with no frames of it in its owner's game", late(1001.0, False), None),
 ]
 
+
+def nodes(errs, name='Enemy_Treant_E', stood=()):
+    """a copy's motion lines, one a second, with its nodes' largest error and how many were within half a unit"""
+    L = []
+    for k, (e, w) in enumerate(errs):
+        L += ['[host] coop: clock: 22:14:13 t %.3f world 1.0 ms 1' % (1000 + k),
+              '[host] coop: en: motion: 000000004898f97a %s: delay 51 ms, x; nodes 0 put on and 0 back, 120 paired (%d within half a unit), 0 with none or another length, the largest node error %.2f units (measured only)' % (name, w, e)]
+    return len(check.nodes_off(L, list(stood)))
+
+
+CASES += [
+    ('a copy whose clip nodes stood 44 units off for two seconds', nodes([(44.5, 4)] * 2), 1),
+    ('the same for one', nodes([(44.5, 4)]), 0),
+    ('three seconds with one of two nodes on its place', nodes([(44.5, 60)] * 3), 0),
+    ('three seconds while its game sat in a menu', nodes([(44.5, 4)] * 3, stood=[(999, 1003)]), 0),
+    ('an animal', nodes([(44.5, 4)] * 3, name='Animal_Fox_A'), 0),
+]
+
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')

@@ -218,9 +218,15 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // weapon and hold state its owner's in all but 0.2 %. So the owner states its slots' active nodes (index, own time,
 // length; slot 0's first, EN_ND_N in all) and the copy, before its AS update, compares each of its own active nodes of
 // the same slot and index with its owner's time at T: the stated time plus the node's speed x (the slot's clock at T less
-// the clock stated with it), wrapped by its length when it loops. Measured only, in the motion line: putting the nodes
-// there and steering the slot's catch-up by them drew a copy worse, 1,586 frames
-// off became 3,096, and is out; the clock is steered, and nodes_follow moves its nodes. Paired by the
+// the clock stated with it), wrapped by its length when it loops. Putting every node over a
+// quarter unit off there each frame and steering the slot's catch-up by them drew a copy worse, 1,586 frames
+// off became 3,096, and is out; the clock is steered, and nodes_follow moves its nodes. Only a slot whose nodes stood
+// ND_PUT_U units or more off their owner's for ND_PUT_FR frames running is put there (PLAN.md O16): what a copy's clip arms
+// comes at its nodes' times (facts/enemies.md 5.3), and the windows of nodes_follow miss some. A command its game played
+// while it stood left the copy of a Treant_E 44.5 units behind for its whole clip, its clock its owner's all the while,
+// and it armed at clock 92.5 what its owner armed at 48, 1.4 s late, and struck a Link (build/night-moves/Treant_D B,
+// 201307.33); 734 copies of 316 logs since 2026-11-26 stood more than 5 units off for two motion lines or more. At most
+// ND_PUTS times in one command: a node its own graph puts back each frame (a synchronised one) is left to it. Paired by the
 // node's definition, not its record: a node that enters takes the lowest free record of its slot's fixed pool (the clip node's enter main+0x8e0fe4 scans S+0x178 for the first record with flag bit
 // 0 clear and puts its index in the instance's +0x96, which the clip calc copies into the entry's +0x1a [read]), so in a
 // cross-fade the records hang on what played before; the entry's instance (+0x20) holds its definition at +0 (the
@@ -297,8 +303,16 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the rate its calc will step it at. Each paired node's error is in clock units (the node's own over its speed), against
 // where its step would put it; with put, each paired node over a quarter unit off is put at its owner's time (its time
 // before the step one step behind, its time played moved with it). Returns how many paired; *med their median error.
-static void nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate) {
+#define ND_PUT_U 3.f
+#define ND_PUT_FR 10
+#define ND_PUTS 4
+static _Atomic uint32_t n_nd_put, n_nd_gave;   // (slots whose nodes were put at their owner's; those off again after ND_PUTS)
+static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate) {
     uint64_t arr = 0;
+    int off = 0, put = 0, moved = 0;
+    float worst = 0;
+    if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = 0;
+    put = m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
     uint32_t n = node_list(g, &arr);
     float dc = clock - m->show_ndc[slot < EN_SLOT_N ? slot : 0];
     for (uint32_t k = 0; k < n; k++) {
@@ -327,7 +341,25 @@ static void nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate)
         atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
         if (fabsf(eu) <= 0.5f) atomic_fetch_add_explicit(&m->n_nd_in, 1, memory_order_relaxed);
         if (fabsf(eu) > m->nd_err_max) m->nd_err_max = fabsf(eu);
+        if (fabsf(eu) < ND_PUT_U) continue;
+        off = 1;
+        float nt = t + err, tb = 0, np = 0;
+        int loops = (nf & 2) && len > 0;
+        if (loops) nt = node_wrap(nt, len, 1);
+        if (!put || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) continue;   // (its owner's at the clip's end: the end's own handling is not ours to write)
+        tb = tb + err > 0 ? tb + err : 0, np = np + err > 0 ? np + err : 0;
+        memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        moved++, worst = fabsf(eu) > fabsf(worst) ? eu : worst;
     }
+    if (put && off) {
+        m->nd_off[slot] = 0, m->nd_puts[slot] = (uint8_t)(m->nd_puts[slot] + (moved > 0));
+        uint32_t n2 = moved ? atomic_fetch_add(&n_nd_put, 1) + 1 : 0;
+        if (moved && m->nd_puts[slot] == ND_PUTS) atomic_fetch_add(&n_nd_gave, 1);
+        if (moved && (n2 <= 60 || !(n2 % 200)))
+            rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s put at its owner's, %+.1f units, after %d frames off (%u such, %u slots given up after %d)", (unsigned long long)actor, slot, moved,
+                   moved == 1 ? "" : "s", (double)worst, ND_PUT_FR, n2, atomic_load(&n_nd_gave), ND_PUTS);
+    } else if (!off) m->nd_off[slot] = 0;
+    else if (m->nd_off[slot] < 255) m->nd_off[slot]++;
 }
 // ---- An enemy's element generators (the survey gate's batch 4, its ice Chuchu) -----------------------------------------
 // An element enemy's touch gives a Link its element: contacts of type 10 (fire), 11 (ice) or 12 (electric) at power 0
@@ -6436,7 +6468,8 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
-        if (stated && !hold) nodes_meet(m, g, i, wantc, rate);   // (compared, for the motion line)
+        if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
+        else m->nd_off[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
