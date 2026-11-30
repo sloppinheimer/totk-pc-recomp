@@ -57,7 +57,7 @@ E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
 E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
 E28 | gaps-world | do: read build/pose1130/Lynel
 E29 | gaps-world | do: read build/pose1130/Octarock
-E30 | lead | do: the held check changes (build/status/held: 954866c2d's; gaps-world 203de6d90, 502a29ff1) go in or stay out after the report checker's word; the cold reads
+E30 | lead | do: the held check changes (build/status/held) in or out after the report checker's word; not read by any reviewer: en_pose_push and coop_enemy_pose.c 2335 to 2800, most of coop_enemy_copy.c, the rest of coop_spawn_sync.c
 E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
@@ -82,7 +82,7 @@ O20 | lead | do: review and merge 9f90f0920 once gaps-enemies says pass 2 is fre
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
-O24 | lead | run: one pair with many animals; spawnkey_check.py, and that the other game gets the animal
+O24 | animal2-builder | do: when the game writes an actor's id, and that one not read loses nothing (the reviewer, 2026-11-30); no build has it before; then the lead's run
 O25 | tester | play: a living horse by the other player
 O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
 O27 | animal2-builder | do: what sets bit 10 on a copy
