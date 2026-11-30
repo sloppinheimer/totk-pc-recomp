@@ -488,8 +488,9 @@ is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
   (main+0x474040 -> main+0x455e10) only while the item's +0x3d4 is 2 (which state that is: not read). What cuts a part's glue as
   it is fused: not read.
 - **Fields** (Expand*): all 45 actors are Shootables; the 46 fusible actors with a ChemicalExpandParam each have a Shooter that has
-  the field of their own element. OneShotShooterShootShockwave (main+0x258ecd8) shoots by main+0x1bfbaa4 and 0x1bfc008, not by
-  main+0x1bf8df4.
+  the field of their own element. OneShotShooterShootShockwave (main+0x258ecd8) shoots by
+  main+0x1bfc008: main+0x1bf8df4, or a shared pool's (main+0x1bf9160, 0x1fcd6fc, given the Shooter's own actor, +0x18), which
+  writes that actor into the Shootable's link to its shooter (main+0x1d1c0f0, main+0x1b0e7c4: its component's +0x70).
 - **A delete may be declined.** main+0x63baa8 with reason 0, 3, 4, 6 or 8 does nothing but call vtable +0xe8 while some
   and not all of eight bits of [[actor+0x1a8]+0x50] are set (a byte of it per reason: table main+0x2d88b98). An
   attachment asked to be deleted with reason 3 lived on [seen once]; who sets the bits is not read.
