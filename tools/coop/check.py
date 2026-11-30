@@ -285,6 +285,7 @@ NET_LINE = re.compile(r'coop net: test link: every datagram sent ([\d.]+) ms lat
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
 SHAPE_GAP = 0.01         # a streamed copy's shapes' bone targets against its drawn bones, p95, metres (R69: the same finals, so 0 but float noise)
+STEP_OVER, STEP_OVER_M = 1.1, 0.05   # a streamed copy's bones' step p99 over its owner's between the same moments (times, and metres)
 POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
 POSE_CLOCK_APART = 1.0   # clip clock units (a frame is about 0.5 at 30 a second): the tail's frames are split by it
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
@@ -426,6 +427,24 @@ def through_stand(rows, stood, t):
         k -= 1
     t0 = rows[k][0]
     return any(a <= t and b >= t0 for a, b in stood)
+
+
+def stood_late(rows, t):
+    """a blow at t of a copy whose clip ran through its own game's stand, against its owner's frames of the enemy (series):
+    0 its owner had an attack armed from 0.4 s before it to 0.1 s after, as a copy's blow must have; else how long after
+    the last armed frame it landed; None with no frames, or no arm record, of it then, or none armed in the 5 s before"""
+    ts = [r[0] for r in rows]
+    j0, j1 = bisect.bisect_left(ts, t - 0.4), bisect.bisect_right(ts, t + 0.1)
+    if j0 >= j1 or rows[j0][5] is None:
+        return None
+    if any(rows[j][5] for j in range(j0, j1)):
+        return 0
+    for j in range(j0 - 1, -1, -1):
+        if rows[j][0] < t - 5:
+            break
+        if rows[j][5]:
+            return t - rows[j][0]
+    return None
 
 
 def takeovers_of(lines, out):
@@ -2556,7 +2575,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
     the owner's step", cause D; judged in every run, cause E):
     - the copy, now in the game that ran the enemy: its drawn pose (the frame rows' probe, TOTK_COOP_EN_TEST_POSE=1)
       against its owner's frames at the instant it shows (the frame line's "x", coop_enemy_pose_shown_at) or, without
-      one, at NOMINAL_LAG; p95 over TAKE_POSE_P95 a FAIL;
+      one, at NOMINAL_LAG, p95 over TAKE_POSE_P95 a FAIL;
     - that game's view: its root's largest step against the motion of its 5 frames before, from 1.2 s before the second
       the role changed to 1 s after (the old owner's ease), over TAKE_BACK_M a FAIL; and the
       frames it held (under a fifth of its median step while it had been moving), shown;
@@ -3766,7 +3785,10 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res['pose_b0'] = (len(pb0), pct(pb0, 0.5), pct(pb0, 0.95)) if len(pb0) >= 30 else None
     # (pops: the copy's largest step of its three probe bones from one frame to the next, in its root frame, split by the
     # frame's kind: streamed or not)
+    # (and, of the streamed steps whose two root moments T are in its owner's record, the owner's step between the same two
+    # moments, blended as the drawn pose's pairing is: the copy's p99 is to be no larger than that, PLAN.md E22)
     steps = {'streamed': [], 'unstreamed': []}
+    own_steps, mine = [], []
     prev = None
     for r in cop:
         if len(r) < 9 or not r[8] or len(r[8]) < 14 or (len(r[8]) > 9 and r[8][9] != 3):
@@ -3776,8 +3798,15 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             a = r[8]
             kind = 'streamed' if 1 <= a[13] <= 2 else 'unstreamed'
             steps[kind].append(st)
+            p = prev[8]
+            if kind == 'streamed' and len(a) >= 22 and len(p) >= 22 and 1 <= p[13] <= 2 and a[20] >= 0 and p[20] >= 0:
+                o1, o0 = own_blend(r[0] - a[20] / 1000.0), own_blend(prev[0] - p[20] / 1000.0)
+                if o1 and o0:
+                    own_steps.append(max(math.dist(o1[0][k:k + 3], o0[0][k:k + 3]) for k in (0, 3, 6)))
+                    mine.append(st)
         prev = r
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
+    res['pose_steps_own'] = (len(mine), pct(mine, 0.99), pct(own_steps, 0.99), max(mine), max(own_steps)) if len(mine) >= 30 else None
     res['pose_flip_u'] = (pd_fu[1], pd_fu[0]) if pd_fu[0][0] or pd_fu[1][0] else None
     res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
@@ -7887,6 +7916,18 @@ def loop_ends(E, owner_at, shown, stood, names, fail, subj_spells=0):
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): its copy's {k} ended {STOP_S:g} s or more before its owner's, {b1} of {n1} ends judged (the first at {t1:.2f})")
 
 
+def given_up(E, e, copies):
+    """whether e, a game's own draw or put-away, was undone by that game's own sync within GIVE_S (the same slot's other
+    action), that game having become the copy about then (copies: its moments, by the last position line before the log's,
+    so up to a second early)"""
+    other = {'d': 'p', 'p': 'd'}.get(e['w'])
+    return other is not None and not e.get('src') and any(e['t'] - 1.0 <= t <= e['t'] + GIVE_S for t in copies) and any(
+        x['w'] == other and x['a'] == e['a'] and x['key'] == e['key'] and x.get('src') == 'sync' and 0 <= x['t'] - e['t'] <= GIVE_S for x in E)
+
+
+GIVE_S = 0.15
+
+
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
                    takes=({}, {}), takes_at=({}, {}), chg_by=({}, {}), cnd_by=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
@@ -7903,6 +7944,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     in_stand = [0]
     by_ai = [0]
     at_take = [0]
+    at_give = [0]
 
     def owner_at(g, e):
         # Whose the enemy was at the event: the seconds' lines say it by the whole second. But a draw or put-away
@@ -8057,6 +8099,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         and not any(not x.get('used') and x['w'] == 'p' and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     at_take[0] += 1
                     e['used'] = 1
+                    continue
+                # (a draw or put-away by a game's own AI in the last moment before it heard the other game's claim, which its
+                # own sync undid at once as the copy it then was: nothing for the other game to make. build/pose1130/Lynel: B
+                # claimed, A put the bow away at 68332.579, heard it at 68332.591 and drew the bow again at 68332.612)
+                if g == ow and given_up(E[g], e, COPY_AT[g].get(i[1:], []))                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
+                    at_give[0] += 1
+                    e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
                     continue
                 # (an owner's effect or sound from before the copy's first frame in the other game: no copy there yet to
                 # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
@@ -8277,7 +8326,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
           f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing; {in_stand[0]} while the copy's game stood"
           f"; {by_ai[0]} by a game's own AI in a second its line gave the other game (a take-over in that second), judged as that game's"
-          f"; {at_take[0]} put-aways by a new owner within {TAKE_S} s of its take-over that the copy did not make (its graph starting)")
+          f"; {at_take[0]} put-aways by a new owner within {TAKE_S} s of its take-over that the copy did not make (its graph starting)"
+          f"; {at_give[0]} by an owner about to hear the other game's claim, undone by its own sync within {GIVE_S} s")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed
@@ -8390,10 +8440,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # (a copy's swing on a clip that ran through its own game's stand, a menu or a load: its events came late
             # by about how long that game stood, facts/enemies.md 5.3, so its blow may land after its owner's ended.
             # In the third step 4a run game B's arrow strip stood its world 2 s; a Bokoblin Junior copy's swing begun
-            # then armed 1 s after its owner's and struck B's Link. Left out, as the arming judgement leaves it out,
-            # and listed)
+            # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (PLAN.md O16): a blow of
+            # such a clip while its owner had an attack armed, as any blow, is right; one its owner's attack was over for
+            # landed late, and fails. Left out only where its owner's frames do not say)
             if through_stand(ser[g].get(en, []), stood[g], e['t']):
-                stood_out.append((g, e, ow))
+                stood_out.append((g, e, ow, stood_late(ser[ow].get(en, []), e['t'])))
                 continue
             # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): an attack the
             # enemy's Condition component arms while a slot's state bit for that element is on (research R68). Judged
@@ -8421,7 +8472,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 phantom.append((g, e, ow))
     print(f"  enemy (a copy) on a Link: {backed} while its owner had an attack armed, {len(phantom)} with none armed there, "
           f'{unjudged} not judged (no owner then)'
-          + (f', {len(stood_out)} left out (a copy\'s clip through its own game\'s stand)' if stood_out else '')
+          + (f', {len(stood_out)} by a copy\'s clip that ran through its own game\'s stand ({sum(x[3] == 0 for x in stood_out)} with its owner\'s attack armed, '
+             f'{sum(bool(x[3]) for x in stood_out)} late, {sum(x[3] is None for x in stood_out)} its owner\'s frames do not say)' if stood_out else '')
           + '; blows in the owner\'s own game are not judged')
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
@@ -8434,9 +8486,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
               f"its owner ({'AB'[ow]}) had that element's Condition bit off")
     if elem_off:
         fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner had that element\'s Condition bit off')
-    for g, e, ow in stood_out[:12]:
-        print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
-              f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")
+    for g, e, ow, late in stood_out[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
+              f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]}): "
+              + ("its owner's frames do not say" if late is None else 'its owner had an attack armed' if not late else f"{late:.2f} s after its owner's attack ended"))
+    n_late = [x for x in stood_out if x[3]]
+    if n_late:
+        fail.append(f"{len(n_late)} blows of a copy on a Link landed after its owner's attack had ended, its clip having run through its game's stand (up to {max(x[3] for x in n_late):.2f} s)")
     # (every shot on a Link in either game: a copy's, and an enemy's in the game that runs it)
     nlog = sum(1 for x in shots if x[3] == 'log')
     whose = [owner.get(e['by'], {}).get(int(e['t'])) for g, e, _, _ in shots]
@@ -8701,6 +8757,11 @@ def report_motion(i, who, r, names, fail):
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
         if r.get('pose_steps'):
             print('        its probe bones\' largest step from one frame to the next, p99: ' + '; '.join(f'{k} {v[1]:.3f} m over {v[0]} frames' for k, v in r['pose_steps'].items()))
+            if r.get('pose_steps_own'):
+                n, pm, po, mm, mo = r['pose_steps_own']
+                print(f"        the streamed of them with their owner's steps between the same two moments: {n}, the copy's p99 {pm:.3f} m (max {mm:.2f}), its owner's {po:.3f} m (max {mo:.2f})")
+                if n >= 300 and pm > STEP_OVER * po and pm - po > STEP_OVER_M:
+                    fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's largest step from one frame to the next, p99 {pm:.2f} m, over {STEP_OVER:g} times its owner's {po:.2f} between the same moments")
         if r.get('pose_flip'):
             print('        the flip test, streamed frames: ' + '; '.join(
                 f"option {w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
