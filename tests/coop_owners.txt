@@ -45,7 +45,7 @@ E14 | tester | play: Giant: strike one as it falls
 E15 | tester | play: any
 E16 | tester | play: Golem
 E17 | tester | play: Golem
-E18 | gaps-fuse | do: read build/ore-bomb: a blast on the owner's own ore that takes no life
+E18 | gaps-fuse | do: why the owner's blast took 40 in build/ore-bomb and nothing in the play of 2026-11-30 (a change of owner, a made bomb); 8e0344e91 only with that
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
