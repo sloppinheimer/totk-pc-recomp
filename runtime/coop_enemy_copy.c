@@ -1568,15 +1568,26 @@ int coop_enemy_mat_shown(const EnCell *m) {
 // hid the thrown one, while every enemy on screen read bit 23 set in both games (the parts-hang builder's talus-throw
 // run, PLAN.md "The survey's forced moves"). A copy, running no node, never has it asked: a Chuchu hidden in the ground
 // for its spring-out stood drawn in the other game. The owner keeps the last request (the node's tick, main+0x1920,
-// sees the node in x0; its actor [[[node+8]+8]+0x1f8]) and states it as bit 1 of EnState.hide; the copy ORs it into
-// the model controller's "not drawn" byte it already writes from bit 0 (show_hide). The bare drawn bit is not followed on a copy: 14 of the game's functions write it
-// too (LOD, draw), and it would be fought [read: R62]. A show is stated too, as bit 2, and a copy sets its drawn bit
-// once at each new one, as the node itself does: a Talus arm is prepared hidden in both games (the copy's own game
+// sees the node in x0; its actor [[[node+8]+8]+0x1f8]) and states it as bit 1 of EnState.hide, a show as bit 2, and a
+// copy does to its own drawn bit what the node does, once at each new request. Until 2026-11-29 a hide went into the model
+// controller's "not drawn" byte +0x9d instead (show_hide bit 0's), which is depth and shadow only (R7b): a buried
+// Lizalfos's copy drew a shadow with no body, its owner neither (build/play-20261129-shadow). The bit holds on a copy.
+// An actor is drawn when the word's bits 16 to 24 are all set and 12 to 15 clear (main+0x6562d4, which applies the model
+// controller, submits the model and then updates what the equipment user holds (main+0x31f548); some forty other places
+// ask the same) [read], so a cleared bit 23 takes body and shadow, and what it holds shows as in the owner's game, whose
+// node writes nothing else. Its writers are AI nodes (this one, ExecuteModelSetVisible main+0x237da30, the Mucktorok fin's and the backseat
+// Korok's, the parasail action's), the Mucktorok shark's module (main+0x21f8200), a component callback no code calls
+// directly (main+0x1b82f28) and the setters' fallback for an actor with no model controller (main+0x253341c, 0xbb0bec,
+// 0x1cf5848); the LOD manager is not one (the "14 functions" of R62 were those holding the mask for any word) [read: the
+// lifted code]. Copies that came to have it cleared kept it so in every one of 168 samples, 34 s on end, with players near
+// and their own games running (build/survey-bur1) [seen]. A Talus arm is prepared hidden in both games (the copy's own game
 // cleared its bit at its prepare: "own mask 00 bit 1", then "bit 0", in build/moves-talus1 B), its owner's flight
 // asks it drawn, and the copy's arm stood undrawn for 49 s while its owner's lay drawn (survey's Talus run on
 // 612e2a2bf). The copy's own node running clears what was applied, and its owner's request is applied again at the
 // next state. At a take-over the new owner's request is its old owner's (coop_enemy.c, the change of owner), not the
-// one its own AI made when it last ran it (that game stated "hidden" for a thrown arm its old owner had shown).
+// one its own AI made when it last ran it (that game stated "hidden" for a thrown arm its old owner had shown). A copy
+// this code hid (ai_bit), or that this game's own AI had hidden when it gave the enemy away, is drawn again when its owner
+// states neither request and its own bit set, and when it stops being a copy without its owner's AI hiding it.
 // TOTK_COOP_EN_AI_HIDE=0 turns it off.
 static int ai_hide_on(void) {
     static int on = -1;
@@ -1592,7 +1603,9 @@ static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the r
         uint8_t app = atomic_exchange(&m->ai_vis_app, 0);
         static _Atomic int said_c;
         char cn[48];
-        if (in && coop_rd(in, &v, 1) && atomic_fetch_add(&said_c, 1) < 40)
+        int got = in && coop_rd(in, &v, 1);
+        if (got) m->ai_bit = !(v & 1);
+        if (got && atomic_fetch_add(&said_c, 1) < 40)
             rt_log("coop: en: ai hide: the copy %s %llx's own node asks it %s (its owner's request %02x, applied again at its next state)", coop_actor_name(a, cn, sizeof cn), (unsigned long long)a, v & 1 ? "drawn" : "hidden", app);
         return;
     }
@@ -2027,7 +2040,7 @@ static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
 }
 static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x80; }
 static uint8_t ai_shown(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x81; }
-int coop_enemy_ai_hidden(EnCell *m) { return ai_hidden(m); }   // (coop_check.c: what the owner's model shows)
+int coop_enemy_ai_hidden(EnCell *m) { return atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED ? ai_hidden(m) : atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && m->ai_bit; }   // (coop_check.c: its AI's hide, the owner's or as its copy shows it)
 
 // ---- The Aerocuda's hit bodies (research enemy/gaps R62, R64 2) ----------------------------------------------------------
 // Its graph adds and removes the bodies TgtArm, TgtTail and TgtArmWait of its sensor controller Tgt by whether it stands
@@ -7041,6 +7054,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
             if (back && st == EM_OWNED) { uint8_t gv = m->grace_verb; m->grace_verb = 0, m->grace_tgt = back; brain_hold(c, actor, m, "its target put back"); m->grace_verb = gv; }
         }
+        if (m->ai_bit && !is_off(st)) {   // (hidden here as a copy that got no calc: its AI's hide has no one else to end it, "The AI's hide")
+            m->ai_bit = 0;
+            if (st != EM_OWNED || !ai_hidden(m)) __atomic_fetch_or((uint32_t *)(uintptr_t)(actor + 0x444), 0x800000u, __ATOMIC_SEQ_CST);
+        }
         if (st == EM_OWNED) two_choose(c, actor, m);   // (one owner, two targets: above)
         else atomic_store(&m->two_choice, 0);   // (a choice is the owner's only, and none is kept past a change of role)
         en_hit_precalc(c, actor, m, 0);
@@ -7235,8 +7252,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
             // (its AI had hidden it: it stays hidden as its AI's own node left it, by bit 23, until its AI shows it; or shown.
             // The bit was set here until this, drawing a hidden one; its request is taken at the change of owner, coop_enemy.c)
-            if (ai_hidden(m)) ST32(actor + 0x444, LD32(actor + 0x444) & ~0x800000u);
-            else if (ai_shown(m)) ST32(actor + 0x444, LD32(actor + 0x444) | 0x800000u);
+            uint32_t *dw = (uint32_t *)(uintptr_t)(actor + 0x444);
+            if (st == EM_OWNED && ai_hidden(m)) __atomic_fetch_and(dw, ~0x800000u, __ATOMIC_SEQ_CST);
+            else if (ai_shown(m) || m->ai_bit) __atomic_fetch_or(dw, 0x800000u, __ATOMIC_SEQ_CST);
+            m->ai_bit = 0;
         }
         bur_release(c, actor, m);   // ("A buried enemy")
         m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
@@ -7669,7 +7688,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     if (atomic_fetch_add(&said_l, 1) < 60) rt_log("coop: en: look: the copy %llx takes its owner's model looks (dirty %08x: ice %.2f, fade %.2f, hidden mask %02x, enabled %u)", (unsigned long long)actor, dirty, m->show_look[0], m->show_look[3], m->show_lk[0], m->show_lk[1]);
                 }
             }
-            uint8_t want = (uint8_t)((m->show_hide & 1) | (m->show_hide >> 1 & 1));   // (its owner's mask, or its AI's hide: "The AI's hide")
+            uint8_t want = m->show_hide & 1;   // (its owner's mask alone: its AI's hide is the drawn bit's, "The AI's hide")
             uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(en_comps(actor) + 0x230);
             int nw = 0;
             who[nw++] = actor;
@@ -8736,14 +8755,18 @@ void en_copy_phase0(Cpu *c) {
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
         e->hp = sl->hp;
         gmc_log(e->actor, "copy");
-        if (ai_hide_on()) {   // (its owner's AI's last request, once on its drawn bit as the node would: "The AI's hide"; a hide is the mask's)
+        if (ai_hide_on()) {   // (its owner's AI's last request, once on its drawn bit as the node would: "The AI's hide")
             uint8_t req = sl->hide & 2 ? 0x80 : sl->hide & 4 ? 0x81 : 0;
-            if (req && atomic_exchange(&m->ai_vis_app, req) != req && (req & 1)) {
-                uint32_t fl = 0;
-                coop_rd(e->actor + 0x444, &fl, 4);
-                __atomic_fetch_or((uint32_t *)(uintptr_t)(e->actor + 0x444), 0x800000u, __ATOMIC_SEQ_CST);
+            uint32_t *dw = (uint32_t *)(uintptr_t)(e->actor + 0x444), fl = 0;
+            int had = coop_rd(e->actor + 0x444, &fl, 4) ? (int)(fl >> 23 & 1) : -1, to = -1;
+            if (had >= 0 && req && atomic_exchange(&m->ai_vis_app, req) != req) to = req & 1;
+            else if (!req && m->ai_bit && sl->vis) to = 1;   // (hidden here, and its owner, asked nothing of late, is drawn)
+            if (had >= 0 && to >= 0) {
+                if (to) __atomic_fetch_or(dw, 0x800000u, __ATOMIC_SEQ_CST);
+                else __atomic_fetch_and(dw, ~0x800000u, __ATOMIC_SEQ_CST);
+                m->ai_bit = !to;
                 static int said_s;
-                if (said_s++ < 60) rt_log("coop: en: ai hide: the copy %s %016llx drawn as its owner's AI asked (its drawn bit was %u)", e->name, (unsigned long long)e->id.a, fl >> 23 & 1);
+                if (said_s++ < 80) rt_log("coop: en: ai hide: the copy %s %016llx %s as its owner's %s (its drawn bit was %d)", e->name, (unsigned long long)e->id.a, to ? "drawn" : "hidden", req ? "AI asked" : "is", had);
             }
         }
         if (coop_debug()) {   // (record) the copy's own hidden mask and bit against its owner's

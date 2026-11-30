@@ -885,11 +885,10 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             def drawn_cmp(a, b, roles):
                 lka, lkb = own_link
                 near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-                # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
-                # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
-                # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
-                # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
-                # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+                # (an AI's hide clears the drawn bit in both games since 2026-11-29 (coop_enemy_copy.c "The AI's hide"), and
+                # both games' "hide" has bit 0 for it. In older records the copy was given it as its model controller's
+                # +0x9d with its own drawn bit left set: the Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask
+                # 0x1 bit 0 for 240 s. So for a pair, what is compared is hidden by either route)
                 pair = roles.count('o') == 1 and roles.count('c') == 1
                 hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
                 vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
@@ -2666,8 +2665,8 @@ def held_judged(SA, SB, fail, stood=None, logs=None):
     same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
     matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field.
     A projectile's hidden mask in "pj" is its model's raw +0x9d byte, while a projectile is hidden by its mask or by its
-    drawn bit: the owner's AI hides it by the bit alone (OneShotModelSetVisible), its copy by the mask (coop_enemy_copy.c
-    "The AI's hide"), and a copy's own node at its replayed prepare clears the bit too. So where both games have the
+    drawn bit: an AI hides it by the bit alone (OneShotModelSetVisible), and so does its copy (coop_enemy_copy.c "The AI's
+    hide"; in records before 2026-11-29 by the mask). So where both games have the
     projectile's own row that second (by name, within HELD_M of the place "pj" gives), the two are compared by whether
     each is drawn, as the drawn rows judge it: its "hide" (coop_check.c snap_actor: the raw mask, with bit 0 for its
     owner's AI hide) 0 and its drawn bit "vis" 1. Without both rows, by the mask, the owner's with its AI's hide when its
@@ -2741,7 +2740,7 @@ def held_judged(SA, SB, fail, stood=None, logs=None):
         ro, rc = own_row(og, sec, p), own_row(1 - og, sec, q)
         if ro and rc:
             return (ro[0] == 0 and ro[1] == 1) == (rc[0] == 0 and rc[1] == 1)
-        return q[5] == (p[5] | (ro[0] & 1) if ro else p[5])
+        return q[5] == p[5] or bool(ro) and q[5] == p[5] | (ro[0] & 1)   # (the second: a record before 2026-11-29)
     # (each prepared projectile's hash to its name: the names its owner holds newly (state 1) in its first sample after
     # the prepare, against the sample before, by vote over the record)
     votes = defaultdict(lambda: defaultdict(int))
