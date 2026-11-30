@@ -79,16 +79,22 @@ move said nothing).
 | Thing | Who | Covered |
 |---|---|---|
 | a pulled tree's trunk (Obj_Tree*_Trunk_Aligned: firewood) | Hinox, Stalnox, Moblin | yes: held or thrown by a copy, or set off |
-| a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; not when both break it by themselves in the same moment, nor when both burn it out |
+| a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; when both break it by themselves, the drops of the higher player number's game are taken back |
 | a lifted rock (AsbObj_RockParts_C_S_01, _05) | carried | the same |
 | an ore deposit, a breakable boulder (Obj_Mineral*, Obj_RockBroken*) | struck by any of them | the same |
 | a shot rock or bomb (Giant_Rock_Weapon, Giant_Bomb_Weapon, Horablin_Rock_Weapon, Bokoblin_Boss_Rock_Weapon) | Hinox, Horriblin, Boss Bokoblin | has no drop table |
 
-**Not covered:** a thing both games break by themselves before either hears of the other's break. Seen: two crates at
-43387 and 43399 of `build/play-20261129-fuse`, the second burnt out in both by the element sync.
+**A thing both games break by themselves** before either hears of the other's break. Seen: two crates at 43387 and 43399
+of `build/play-20261129-fuse`, the second burnt out in both by the element sync. Each game tells the other, which has none
+standing. The one with the higher player number then takes back its own drops of it (coop_enemy_loot.c
+coop_enemy_loot_yield): those noted or made within the last 5 s, of a dropper of that name within 6 m, when the thing of
+that key went here by this game's own doing (coop_players.c own_gone), unless one is held. Written 2026-11-30, not run.
+Two players cutting one tree in the same moment: the same with the trunks (trunk_yield).
 
 **The check:** `python tools/coop/once_check.py <game 1> <game 2>` (the two record folders). On this play it fails: the
-tree, the firewood and a tree sent as made.
+tree, the firewood and a tree sent as made. Since 2026-11-30 it also wants, of every placed thing that went or was taken
+away, the "pg" rows that say it is gone a second and five seconds later in each game (coop_players.c "A thing taken away
+here on another game's word"; facts/engine.md 4.6): a record without them does not pass.
 
 ## An effect at a change of owner
 

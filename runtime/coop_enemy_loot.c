@@ -69,11 +69,15 @@ typedef struct {
     uint32_t frame, alive, serial, refused;   // the ask's frame, the last frame its dropper was there, its number, the mirror's refusals
     float at[3], last[3];       // where its dropper was at the ask, and last
     const char *why;            // the mirror's last reason not to take an object of its name near it
+    uint8_t yield;              // the thing broke in another game too, whose drop stays (coop_enemy_loot_yield)
 } Pend;
 static Pend pend[PEND_N];
 static atomic_flag pend_lock = ATOMIC_FLAG_INIT;
 static _Atomic int n_pend, n_letgo;   // (the noted drops and the let-go weapons pending: 0, nothing to look up)
 static uint32_t pend_serial;
+// The drops made lately (coop_enemy_loot_made frees their notes), for coop_enemy_loot_yield. Under pend_lock.
+static struct { uint64_t actor; uint32_t id, frame, serial; uint8_t yield; float at[3]; char name[48], by[48]; } recent[32];
+static unsigned recent_n;
 static uint32_t id_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 static int is_still(uint64_t a, uint32_t id) { return id && id_of(a) == id; }   // still the actor that had that id, not another in its memory
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
@@ -316,6 +320,55 @@ static void pend_free(Pend *e) {   // (under pend_lock)
     e->state = 0;
     atomic_fetch_sub(&n_pend, 1);
 }
+// Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_players.c destroy_apply;
+// the sender's number is the lower one): when it broke here by itself too within the last 5 s, both games dropped. This
+// game's drops of it go: those made, those taken, and those still to come once they are there (yield_tick). Things that
+// fell or were pushed lie apart in the two games: 6 m. What is never sent (an arrow bundle) is each game's own and stays.
+#define YIELD_M 6.0f
+#define YIELD_FRAMES 300
+static const char yield_why[] = "both games broke it: the lower player number's drop stays";
+static int yield_near(const char *name, const char *by, const float at[3], const char *want, const float q[3]) {
+    int coop_obj_name_sent(const char *nm);   // coop_players.c
+    float dx = at[0] - q[0], dy = at[1] - q[1], dz = at[2] - q[2];
+    return !strcmp(by, want) && strncmp(by, "Enemy_", 6) && dx * dx + dy * dy + dz * dz <= YIELD_M * YIELD_M && coop_obj_name_sent(name);
+}
+void coop_enemy_loot_yield(const char *by, const float at[3], int from) {
+    uint32_t frame = coop_sess_frame_no();
+    int n = 0;
+    plock();
+    for (int i = 0; i < PEND_N; i++)
+        if (pend[i].state && !pend[i].autop && pend[i].has_at && !pend[i].yield && frame - pend[i].frame <= YIELD_FRAMES && yield_near(pend[i].name, pend[i].by, pend[i].at, by, at))
+            pend[i].yield = 1, n++, ev_push(3, &pend[i], 0, yield_why);
+    for (int i = 0; i < 32; i++)
+        if (recent[i].actor && !recent[i].yield && frame - recent[i].frame <= YIELD_FRAMES && yield_near(recent[i].name, recent[i].by, recent[i].at, by, at))
+            recent[i].yield = 1, n++, ev_put(3, 0, recent[i].name, recent[i].by, recent[i].serial, recent[i].at, 0, yield_why);
+    punlock();
+    if (n) rt_log("coop: en: loot: player %d's %s broke there in the same moment as this game's: this game's %d drops of it go, theirs stay", from, by, n);
+}
+static void yield_tick(Cpu *c) {   // (phase 0)
+    int coop_held_here(uint64_t a);            // coop_ctn.c
+    void coop_deleted_here(uint64_t a);        // coop_players.c
+    uint64_t go[16];
+    int n = 0;
+    plock();
+    for (int i = 0; i < PEND_N && n < 16 && atomic_load(&n_pend); i++)
+        if (pend[i].state == 3 && pend[i].yield && is_still(pend[i].taken, pend[i].taken_id)) go[n++] = pend[i].taken, pend_free(&pend[i]);
+    for (int i = 0; i < 32 && n < 16; i++) {
+        if (!recent[i].actor || !recent[i].yield) continue;
+        if (is_still(recent[i].actor, recent[i].id)) go[n++] = recent[i].actor;
+        recent[i].actor = 0;
+    }
+    punlock();
+    for (int i = 0; i < n; i++) {
+        int32_t st = 0;
+        char an[48];
+        if (!coop_rd(go[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_held_here(go[i]) || coop_enemy_holder(go[i])) continue;   // (gone, or held by somebody: left)
+        coop_actor_name(go[i], an, sizeof an);
+        coop_deleted_here(go[i]);
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, go[i], 0, 0, 0);
+        rt_log("coop: en: loot: %s, a drop both games made, deleted here (the answer %llu)", an, (unsigned long long)(r & 1));
+    }
+}
 // Phase 0: each note's dropper, while it is there, and the notes that are over.
 static void pend_tick(uint32_t frame) {
     if (!atomic_load(&n_pend)) return;
@@ -344,6 +397,7 @@ static void pend_tick(uint32_t frame) {
             if (coop_rd(e->dropper + COOP_ACTOR_POS, p, 12)) memcpy(e->last, p, 12);
         }
         if (frame - e->alive <= PEND_GRACE && frame - e->frame <= PEND_MAX) continue;
+        if (e->yield) { pend_free(e); continue; }
         const char *why = e->state == 3 ? "taken by the object mirror and never made"
                           : e->refused ? e->why
                           : e->autop ? (atomic_load(&e->bound) ? "its actor was never taken by the object mirror" : "the game never marked its actor created (by its pool record)")
@@ -424,6 +478,9 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
         Pend *e = &pend[i];
         if (!taken_is(e, a)) continue;
         ev_push(2, e, id, NULL);
+        unsigned rk = recent_n++ % 32;
+        recent[rk].actor = a, recent[rk].id = id_of(a), recent[rk].frame = e->frame, recent[rk].serial = e->serial, recent[rk].yield = e->yield;
+        memcpy(recent[rk].at, e->at, 12), memcpy(recent[rk].name, e->name, sizeof e->name), memcpy(recent[rk].by, e->by, sizeof e->by);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) is this game's object %u, %.1f s after its ask", e->serial, e->name, e->by, id, (coop_sess_frame_no() - e->frame) / 60.0);
         pend_free(e);
@@ -618,6 +675,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 void en_loot_phase0(Cpu *c) {
     uint32_t frame = coop_sess_frame_no();
     pend_tick(frame);   // (the noted drops)
+    yield_tick(c);
     plock();
     for (int k = 0; k < MADE_N; k++) {   // (an object made for a note has gone: its entry with it)
         uint64_t a = atomic_load(&made_ring[k].actor);
@@ -661,7 +719,25 @@ void en_loot_phase0(Cpu *c) {
 int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     uint32_t frame = coop_sess_frame_no();
     if (!coop_enemy_new()) return 0;
-    if (made_has(a, nm)) return 1;   // (made for a note: not asked again)
+    if (made_has(a, nm)) {   // (made for a note: not asked again)
+        // A weapon made already that an enemy picked up and let go of again has a new note: it is this same object, under
+        // its number, so the note is done (it was "given up" in the record 10 s later, though the object was sent).
+        for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
+            int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
+            int own = 0;
+            uint32_t oid = 0;
+            float p[3];
+            if (!letgo_is(i, a) || coop_enemy_holder(a) || !coop_obj_ident(a, &own, &oid) || own != coop_net_id()) continue;
+            if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);
+            plock();
+            if (letgo_is(i, a)) {
+                ev_put(2, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, oid, NULL);
+                atomic_store(&let_go[i].actor, 0), atomic_fetch_sub(&n_letgo, 1);
+            }
+            punlock();
+        }
+        return 1;
+    }
     for (int i = 0; i < LOOT_N; i++) {
         if (!letgo_is(i, a)) continue;
         uint32_t f = atomic_load(&let_go[i].frame);
@@ -703,6 +779,12 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     punlock();
     if (got == 2) atomic_fetch_add(&n_taken, 1);
     return got != 0;
+}
+// A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
+int coop_enemy_loot_noted(uint64_t a, const char *nm);
+int coop_enemy_loot_ours(uint64_t a, const char *nm) {
+    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return coop_enemy_new();
+    return coop_enemy_loot_noted(a, nm);
 }
 // Whether coop_enemy_loot_take would take a, without taking it: an object made for a note, or one of a noted name
 // near its dropper. For a name the mirror never sends of itself (a chest, coop_chest.c), so that its noted drop is let

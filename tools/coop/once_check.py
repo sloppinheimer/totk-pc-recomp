@@ -49,6 +49,11 @@ class Game:
             for e in a.get('loot', []):
                 if e.get('ev') == 'noted' and not e.get('letgo') and not e.get('by', '').startswith('Enemy_') and 'Arrow' not in e['name']:
                     s.loot.setdefault(e['n'], e)
+        # (the drop of a thing both games broke that this game took back: the lower player number's stays)
+        for a in s.audit:
+            for e in a.get('loot', []):
+                if e.get('ev') == 'lost' and e.get('why', '').startswith('both games broke it'):
+                    s.loot.pop(e['n'], None)
 
     def link_near(s, t, p):
         at = [a['me']['p'] for a in s.audit if abs(a['t'] - t) < 3]
