@@ -122,7 +122,10 @@ so a run shows every lift and throw in the game that made it. It is sent every f
 else once a second. A jump of over 1.5 m in a frame counts as a teleport and is not smoothed.
 
 The target is kept from flickering (`en_copy_phase0`, B.22): a change from one player to another less than 3 s after
-the last change is put back.
+the last change is put back, at most every 30 frames together with the owner's choice (`two_choose`). Not between two
+players within 2 m of each other (`two_side`): they are one place to the enemy, and the game's own choice stands and is
+stated. The battle switch's adopter (main+0x1866bf4) is refused a player who is not the choice (`en_two_adopt_hook`), or,
+between players standing together, makes that player the choice (two-player-fight.md section 12).
 
 ### 4. Copied
 

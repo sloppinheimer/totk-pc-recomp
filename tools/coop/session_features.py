@@ -32,7 +32,9 @@ FEATURES = [
          "back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here "
          "with a player parked), in all",
          ['act:choicechanges', 'ref:adopterrefused', 'ref:offersheld', 'act:slot0writes', 'act:noticedbyother',
-          'info:adoptercalls', 'info:adoptercallsparked'])]),
+          'info:adoptercalls', 'info:adoptercallsparked']),
+        ("coop: en: two: together: %u of the game's switches taken as the choice (the two players within 2 m of each "
+         "other), in all", ['info:takentogether'])]),
     ('The struck turn (two-player fight)', 'TOTK_COOP_EN_TWO_STRUCK', [
         ('coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game\'s Link that '
          'struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all',
