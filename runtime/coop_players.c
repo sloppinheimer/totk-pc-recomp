@@ -2030,7 +2030,7 @@ static void orphan_note(uint64_t a) {
     orphans[f].actor = a, orphans[f].gen = act_id(a), orphans[f].until = taken_tick + 180;
 }
 static void copy_delete(Cpu *c, Slot *s, int k) {   // a live copy, and what is fused to it
-    uint64_t at = s->mir[k].att_name[0] ? gear_attachment(s->mir[k].actor) : 0;
+    uint64_t at = strncmp(s->mir[k].name, "Weapon_", 7) ? 0 : gear_attachment(s->mir[k].actor);   // (a copy enemy's own drop has its own)
     coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0);
     orphan_note(at);
 }

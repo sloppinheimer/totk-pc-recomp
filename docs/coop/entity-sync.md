@@ -495,7 +495,7 @@ Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the la
 | 45 | OFFER_ALL | reliable | this game is loading: take what you can |
 | 46 | NEED | reliable | ask for one statement, or everything |
 | 47-49 | BOND_REQ, BOND_ACK, BOND_NAK | reliable | glue across owners |
-| 50 | REQ | reliable | a toggle or a switch event asked of the owner |
+| 50 | REQ | reliable | a toggle or a switch event asked of the owner, or that the asker's Link has fused its copy of it |
 | 51 | DEATH | reliable | an owned part died, with its kind |
 | 52 | INDEX | latest | count and hash of what a game owns |
 | 53 | APPLIED | latest per island | a copy's digest and state |
