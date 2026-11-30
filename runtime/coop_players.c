@@ -5743,7 +5743,35 @@ static int fuse_is_set_off(uint64_t a) {
     for (int i = 0; i < 8; i++) if (atomic_load(&fuse_set_off[i].actor) == a && atomic_load(&fuse_set_off[i].gen) == act_id(a)) return 1;
     return 0;
 }
-int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_is_set_off(a); }   // (coop_elem.c: no reaction of this world's into it)
+int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_is_set_off(a); }
+// ---- What a stand-in's fused material gives off -----------------------------------------------------------------------
+// A ruby's heat, a frost gem's cold, a device's flame: the owner's acts in its owner's game, which states what it did to a
+// shared thing. The stand-in's is for the eye. While coop_fuse_shown_att says so (fused to what a stand-in holds, and not
+// set off here on its owner's word, whose blast is every game's):
+// - no reaction of this world's reaches it, and none of its own reaches anything, this Link too (coop_elem.c FN_REACT,
+//   held); it heats, wets or blows on no ground (FN_CONTACT); lightning aimed at it is its player's (strike_theirs);
+// - it does not break or go off by this world: a death request of kind 1, 8 or 16 is refused (coop_life.c);
+// - its Shooter has nothing to shoot (coop_life.c, main+0x1bf8df4, which the beam's and the cannon's shots go through);
+// - a contact it made itself, or a shot of its own did, is taken out of whatever it struck (coop_contact.c). A blow whose
+//   attacker is the stand-in is left to the rules of the stand-in's blows.
+// Not held, since it is not read: what a field or effect actor (Expand*) does that it made by a way other than its Shooter;
+// an emission of a chemical class other than the two coop_elem.c knows. TOTK_COOP_FUSE_HOLD=0: none of it but the reactions
+// into it.
+int coop_fuse_hold_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_HOLD"); on = !(e && *e == '0'); }
+    return on && fuse_take_on();
+}
+int coop_fuse_held_att(uint64_t a) { return coop_fuse_hold_on() && coop_fuse_shown_att(a); }   // (any thread)
+int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the projectile's link to its shooter (as coop_ctn_emitter_of_followed)
+    if (!coop_fuse_hold_on()) return 0;
+    for (int hop = 0; a && hop < 2; hop++) {
+        uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
+        a = sb ? att_link(sb + 0x70) : 0;
+        if (a && coop_fuse_shown_att(a)) return 1;
+    }
+    return 0;
+}
 static uint32_t fuse_dev_flags(uint64_t my_eq) {
     uint32_t f = 0;
     for (int k = 0; my_eq && k < 2; k++) {
@@ -6868,12 +6896,16 @@ int coop_player_standin_vel(int net_id, float out[3]) {
 // lightning section): another player's Link and what it holds are struck only in that player's own game.
 int coop_standin_holds(uint64_t actor) {
     if (!actor) return 0;
+    uint64_t on = att_state(actor) == 4 ? att_link(att_comp(actor) + 0x2f0) : 0;   // (fused to this: as it)
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
         if (s->state != LIVE || s->source != SRC_NET || !s->actor) continue;
         if (s->actor == actor) return s->net_id;
         uint64_t eq = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x230);
-        for (int row = 0; eq && row < 24; row++) if (gear_row_actor(eq, row) == actor) return s->net_id;
+        for (int row = 0; eq && row < 24; row++) {
+            uint64_t g = gear_row_actor(eq, row);
+            if (g == actor || (on && g == on)) return s->net_id;
+        }
     }
     return 0;
 }
