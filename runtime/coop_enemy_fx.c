@@ -56,7 +56,7 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want);   // (below: the perf
 // and phase 0 stops and frees one whose cell is no longer a copy (taken over or let go: it was kept, still running,
 // and after eight no held effect showed; code review, 2026-11-17).
 static struct { _Atomic int cell; char key[48]; _Alignas(16) uint8_t pair[16]; } held[8];
-static struct { _Atomic int cell; uint8_t elink, slink, mode, at; char key[48]; uint32_t frame; float pos[3], aux[3], mtx[12]; } fxq[FXQ];       // emits waiting for their copy's pre-calc (cell + 1; 0 free); at, pos, aux, mtx: MFxAt's
+static struct { _Atomic int cell; uint8_t elink, slink, mode, at, late; char key[48]; uint32_t frame; float pos[3], aux[3], mtx[12]; } fxq[FXQ];       // emits waiting for their copy's pre-calc (cell + 1; 0 free); at, pos, aux, mtx: MFxAt's
 static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; Enid eid; uint64_t from; uint32_t arg; } pickq[8];         // ground weapons to delete here (eid, from: the picking enemy and its owner, its cell found when it is done)
 static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
 
@@ -87,6 +87,8 @@ static void own_held_leave(int cell, uint64_t node) {
     }
 }
 
+#define FX_LATE_NS 400000000ull   // (D29, en_fx_owned_late)
+static _Atomic uint32_t fx_late_until, n_fx_late, n_fx_late_own;   // the frame until which one is kept; made here, made by its own graph
 // What a copy's own node started (a copy that runs its owner's action, B.41): the stated emit of the same key is then
 // not made a second time. One entry an emit, used up by the stated one it answers; an entry not asked for in three
 // seconds is forgotten.
@@ -574,6 +576,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add((int)(m - en_map) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
         uint64_t kc = coop_rd_ptr(node + 0x30) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x40), sc = coop_rd_ptr(node + 0x48);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -607,6 +610,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add((int)(m - en_map) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
         uint64_t kc = coop_rd_ptr(node + 0x30) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x40), sc = coop_rd_ptr(node + 0x48);
         uint64_t pc = coop_rd_ptr(node + 0x20), mc = coop_rd_ptr(node + 0x28);
         MFxAt f;
@@ -826,12 +830,20 @@ int en_fx_msg(const CoopCtrMsg *m) {
             // pre-burst and its voice were missing in game A just after A gave the Gleeok away, build/moves-gleeok2 at
             // 8299: the census's "made in game B only")
             int to_new_owner = en_tab[i].owner == me && en_tab[i].offered && (en_tab[i].offer_to == m->from || !en_tab[i].offer_to);   // (offer_to 0: offered to any game, a pause's hand-over)
-            if (en_tab[i].owner == me && !to_new_owner) continue;
+            // (and from the game this one has just taken it from: its graph's last emits, en_fx_owned_late)
+            int late = en_tab[i].owner == me && !to_new_owner && !f->mode && en_tab[i].take_ns && en_now() - en_tab[i].take_ns < FX_LATE_NS && en_tab[i].take_from == en_peer_id(m->from);
+            if (en_tab[i].owner == me && !to_new_owner && !late) continue;
             if (to_new_owner) { static _Atomic int said_no; if (atomic_fetch_add(&said_no, 1) < 40) rt_log("coop: en: fx: '%.47s' from player %d, offered %s: kept for the copy this game's actor is about to be", f->key, en_peer_id(m->from), en_tab[i].name); }
             for (int k = 0; k < FXQ; k++) {
                 int z = 0;
                 if (!atomic_compare_exchange_strong(&fxq[k].cell, &z, -1)) continue;
                 fxq[k].elink = f->elink, fxq[k].slink = f->slink, fxq[k].mode = f->mode, fxq[k].frame = coop_sess_frame_no();
+                fxq[k].late = (uint8_t)late;
+                if (late) {
+                    static _Atomic int said_l;
+                    atomic_store(&fx_late_until, coop_sess_frame_no() + 70);
+                    if (atomic_fetch_add(&said_l, 1) < 40) rt_log("coop: en: fx: '%.47s' from player %d, %s's owner until now: kept for this game's own (%u made so far, %u its own graph's)", f->key, en_peer_id(m->from), en_tab[i].name, atomic_load(&n_fx_late), atomic_load(&n_fx_late_own));
+                }
                 memcpy(fxq[k].key, f->key, sizeof f->key);
                 fxq[k].at = fa && fa->at <= 2 && !f->mode ? fa->at : 0;
                 if (fxq[k].at) memcpy(fxq[k].pos, fa->pos, sizeof fa->pos), memcpy(fxq[k].aux, fa->aux, sizeof fa->aux), memcpy(fxq[k].mtx, fa->mtx, sizeof fa->mtx);
@@ -2877,9 +2889,61 @@ int en_asbridge_hook(Cpu *c) {
     atomic_store(&asp_busy[cell], 0);   // (held through the call: copy_as_make wrote nothing meanwhile, so fr is still its frame)
     return 1;
 }
+// One told one-shot emit made on this game's actor (fxq k): the copy's, and the new owner's of its old owner's last.
+static void fx_make_once(Cpu *c, uint64_t actor, int k, char *key, uint64_t eu, uint64_t su, const char *who, const char *why) {
+    static __thread _Alignas(16) uint8_t handle[16];
+    // (each handle read back: one the emit left as set here was not made, the user refusing it or finding no key)
+    static const uint8_t blank[16] = {0xff, 0, 0xff, 0xff};
+    int e_made = -1, s_made = -1;
+    // (a placing node's emit is put where its owner's was, by the node's own calls: the effect at the position
+    // with its second vector (main+0x24382c4) or at the matrix (main+0x18fd7bc), the sound at the position or
+    // the matrix's translations (main+0x2b859c); case 0x25216a4 above)
+    static __thread _Alignas(16) float at_pos[4], at_aux[4], at_mtx[12];
+    if (fxq[k].at) {
+        memcpy(at_aux, fxq[k].aux, 12), memcpy(at_mtx, fxq[k].mtx, sizeof at_mtx);
+        if (fxq[k].at == 2) at_pos[0] = at_mtx[3], at_pos[1] = at_mtx[7], at_pos[2] = at_mtx[11];
+        else memcpy(at_pos, fxq[k].pos, 12);
+    }
+    if (fxq[k].elink && eu) {
+        memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
+        coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
+        e_made = memcmp(handle, blank, 16) != 0;
+        if (e_made && fxq[k].at == 1) coop_guest_call(c, MOD_MAIN_BASE + 0x24382c4, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, (uint64_t)(uintptr_t)at_aux, 0);
+        if (e_made && fxq[k].at == 2) coop_guest_call(c, MOD_MAIN_BASE + 0x18fd7bc, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_mtx, (uint64_t)(uintptr_t)at_aux, 0);
+    }
+    if (fxq[k].slink && su) {
+        memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
+        coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
+        s_made = memcmp(handle, blank, 16) != 0;
+        if (s_made && fxq[k].at) coop_guest_call(c, MOD_MAIN_BASE + 0x2b859c, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, 0, 0);
+    }
+    if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the %s %llx starts '%s' (effect %d, sound %d: 1 made, 0 not, -1 not asked), %s", who, (unsigned long long)actor, key, e_made, s_made, why);
+}
+// D29: an emit its old owner's graph made in its last frames before a change of owner reaches this game after it took
+// the enemy over, when no copy is left to make it (King Gleeok's pre-burst, build/moves-gleeok2 at 8330). Kept (en_fx_msg)
+// when it comes from the game it was taken from within FX_LATE_NS of the take, and made in this game's own calc of the
+// enemy, unless its own graph, going on from its old owner's step, started that key itself (noted as a copy's own nodes
+// are, within the 6 frames it waits). A held one is not: its leave would come from no node here.
+void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m) {
+    if ((int32_t)(atomic_load_explicit(&fx_late_until, memory_order_relaxed) - coop_sess_frame_no()) <= 0) return;
+    static __thread _Alignas(16) char key[48];
+    int cell = (int)(m - en_map) + 1;
+    uint32_t frame = coop_sess_frame_no();
+    for (int k = 0; k < FXQ; k++) {
+        if (atomic_load_explicit(&fxq[k].cell, memory_order_relaxed) != cell || !fxq[k].late) continue;
+        memcpy(key, fxq[k].key, sizeof key);
+        if (own_take(cell, key, 0)) { atomic_fetch_add(&n_fx_late_own, 1), fxq[k].late = 0, atomic_store(&fxq[k].cell, 0); continue; }
+        if (frame - fxq[k].frame < 6) continue;
+        uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+        if (frame - fxq[k].frame < 60) {
+            fx_make_once(c, actor, k, key, eu, su, "enemy taken over", "its old owner's last");
+            atomic_fetch_add(&n_fx_late, 1);
+        }
+        fxq[k].late = 0, atomic_store(&fxq[k].cell, 0);
+    }
+}
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
-    static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     { void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
@@ -2932,32 +2996,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: fx: the copy %llx stops the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             }
         } else if (frame - fxq[k].frame < 60) {
-            // (each handle read back: one the emit left as set here was not made, the user refusing it or finding no key)
-            static const uint8_t blank[16] = {0xff, 0, 0xff, 0xff};
-            int e_made = -1, s_made = -1;
-            // (a placing node's emit is put where its owner's was, by the node's own calls: the effect at the position
-            // with its second vector (main+0x24382c4) or at the matrix (main+0x18fd7bc), the sound at the position or
-            // the matrix's translations (main+0x2b859c); case 0x25216a4 above)
-            static __thread _Alignas(16) float at_pos[4], at_aux[4], at_mtx[12];
-            if (fxq[k].at) {
-                memcpy(at_aux, fxq[k].aux, 12), memcpy(at_mtx, fxq[k].mtx, sizeof at_mtx);
-                if (fxq[k].at == 2) at_pos[0] = at_mtx[3], at_pos[1] = at_mtx[7], at_pos[2] = at_mtx[11];
-                else memcpy(at_pos, fxq[k].pos, 12);
-            }
-            if (fxq[k].elink && eu) {
-                memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
-                coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
-                e_made = memcmp(handle, blank, 16) != 0;
-                if (e_made && fxq[k].at == 1) coop_guest_call(c, MOD_MAIN_BASE + 0x24382c4, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, (uint64_t)(uintptr_t)at_aux, 0);
-                if (e_made && fxq[k].at == 2) coop_guest_call(c, MOD_MAIN_BASE + 0x18fd7bc, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_mtx, (uint64_t)(uintptr_t)at_aux, 0);
-            }
-            if (fxq[k].slink && su) {
-                memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff;
-                coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0);
-                s_made = memcmp(handle, blank, 16) != 0;
-                if (s_made && fxq[k].at) coop_guest_call(c, MOD_MAIN_BASE + 0x2b859c, (uint64_t)(uintptr_t)handle, (uint64_t)(uintptr_t)at_pos, 0, 0);
-            }
-            if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the copy %llx starts '%s' (effect %d, sound %d: 1 made, 0 not, -1 not asked), as its owner's graph did", (unsigned long long)actor, key, e_made, s_made);
+            fx_make_once(c, actor, k, key, eu, su, "copy", "as its owner's graph did");
         }
         atomic_store(&fxq[k].cell, 0);
     }
