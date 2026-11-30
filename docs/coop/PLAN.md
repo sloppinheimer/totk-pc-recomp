@@ -292,10 +292,15 @@ They stood under "Open items", "Parked" and "Open risks", which nobody worked fr
 | O17 | What slots_apply and the copy's look writes leave in an enemy that changes games | Named as a risk (B.39); one left-over mended, the others not searched | open |
 | O18 | Hits "inconsistent" in a play | The tester, B.39: never explained | open |
 | O19 | A copy's AI reads its own game's target and ground | Named as a risk: what of it a player sees is not read | open |
-| O20 | The smoother animal copies | Branch claude/animals2-slot0, 2026-11-27, never merged | open |
+| O20 | The smoother animal copies | Branch claude/animals2-slot0, 2026-11-27, never merged. 9c29864df does not go in as it is (its builder, 2026-11-30): its two changes make check.py looser (a second live copy of one key pairs; an animal gone with life left in one game alone is no death) and were not shown still failing on a real miss | open |
 | O21 | The big audit commit | Branch task/coop-audit-fixes, 2026-11-29: which of it is a fault still in main is not read | open |
 | O22 | Checks and test tools never merged | claude/rib-arm-fix, check-uses-fix, test-spawn-device, zealous-ritchie-124ef4, parts-hang-3ea00e, take-mode, animals-gate1-mine, coop-arrow-tail-wip | open |
 | O23 | What the other documents hold as not run, not read, not covered or parked | Over 400 mentions in docs/coop/*.md and facts/, none of them a row here: each is to be a row, or found settled | open |
+| O24 | A fox made in one game alone | Three times in the behaviour runs of 2026-11-26; left out of its builder's list, found by them 2026-11-30 | open |
+| O25 | A horse's effects missing on its copy | Two of them in the same runs; left out of the same list | open |
+| O26 | Insects, herons and hawks stutter on their copies | Told 2026-11-26 as one shared cause: that was three insects' copies before the run-on's bound (coop_animal.c run_off); no bird's spikes were looked at. The chase set-up's insects and a heron (r91bcf973) were left as "not mine unless asked" | open |
+| O27 | A horse's slot 0 runs empty at a take-over | build/horse-reset, recounted 2026-11-30: all 19 owner-empty lines come right after that horse's copy-empty line, so "owners show it too" (told 2026-11-26, and in the run ledger) is wrong; 48 of 80, not 47; the word reads 638 at the onset where the reset-all would leave 200. The log has changes alone, so "copies only" fits and is not proved. The stop since refused for a copy (799d0d4d5) rests on build/horse-slot1, not on this | open |
+| O28 | A bird's effect word told late to a copy made late (ENM_XLREQ) | Never shown: both runs void, the herons never fled | open |
 
 ## Left off
 

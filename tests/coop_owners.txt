@@ -82,3 +82,8 @@ O20 | animal2-builder | do: bring it onto main
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: each mention a row or settled
+O24 | animal2-builder | do: read the records
+O25 | animal2-builder | do: read the records
+O26 | animal2-builder | do: look at the birds' own spikes
+O27 | animal2-builder | do: prove or drop copies only
+O28 | animal2-builder | do: read it, or write its run
