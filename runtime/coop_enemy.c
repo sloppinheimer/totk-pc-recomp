@@ -901,6 +901,12 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
         // "The AI's hide")
         if (owner == me && was && was != me) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
         atomic_store(&gm->ai_vis_app, 0);
+        // (and its AI's no-hit and perception the same: kept from when this game last ran it, the new owner stated its own old
+        // "no-hit" to the copies, which no Link of theirs could strike until its AI asked again; and a copy applies its
+        // owner's again, this game's AI having asked others since it last did: coop_enemy_copy.c nohit_apply)
+        if (owner == me && was && was != me)
+            atomic_store(&gm->ai_nohit, !gm->take_slots ? 0 : gm->show_nohit & 0x81), atomic_store(&gm->ai_percept, !gm->take_slots ? 0 : gm->show_percept & 0x81);
+        gm->nohit_app = gm->percept_app = 0;
         if (was == me && owner != me) gm->ai_bit = (atomic_load(&gm->ai_vis) & 0x81) == 0x80;   // (its own AI had it hidden)
         gm->gauge_seed = was == me && owner != me;   // ("A hidden life gauge")
         gm->show_bur = 0, gm->bur_seed = was == me && owner != me;   // (coop_enemy_copy.c "A buried enemy")

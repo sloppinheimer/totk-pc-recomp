@@ -430,6 +430,24 @@ def through_stand(rows, stood, t):
     return any(a <= t and b >= t0 for a, b in stood)
 
 
+def stood_late(rows, t):
+    """a blow at t of a copy whose clip ran through its own game's stand, against its owner's frames of the enemy (series):
+    0 its owner had an attack armed from 0.4 s before it to 0.1 s after, as a copy's blow must have; else how long after
+    the last armed frame it landed; None with no frames, or no arm record, of it then, or none armed in the 5 s before"""
+    ts = [r[0] for r in rows]
+    j0, j1 = bisect.bisect_left(ts, t - 0.4), bisect.bisect_right(ts, t + 0.1)
+    if j0 >= j1 or rows[j0][5] is None:
+        return None
+    if any(rows[j][5] for j in range(j0, j1)):
+        return 0
+    for j in range(j0 - 1, -1, -1):
+        if rows[j][0] < t - 5:
+            break
+        if rows[j][5]:
+            return t - rows[j][0]
+    return None
+
+
 def takeovers_of(lines, out):
     """when each owner change was logged in one game's log, into out[key]: the stamp of that game's last "en: pos:" line
     of an enemy it ran (stamped with the PC clock, in ns) before the change's line, so never later than the change. (A
@@ -8414,10 +8432,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # (a copy's swing on a clip that ran through its own game's stand, a menu or a load: its events came late
             # by about how long that game stood, facts/enemies.md 5.3, so its blow may land after its owner's ended.
             # In the third step 4a run game B's arrow strip stood its world 2 s; a Bokoblin Junior copy's swing begun
-            # then armed 1 s after its owner's and struck B's Link. Left out, as the arming judgement leaves it out,
-            # and listed)
+            # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (PLAN.md O16): a blow of
+            # such a clip while its owner had an attack armed, as any blow, is right; one its owner's attack was over for
+            # landed late, and fails. Left out only where its owner's frames do not say)
             if through_stand(ser[g].get(en, []), stood[g], e['t']):
-                stood_out.append((g, e, ow))
+                stood_out.append((g, e, ow, stood_late(ser[ow].get(en, []), e['t'])))
                 continue
             # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): an attack the
             # enemy's Condition component arms while a slot's state bit for that element is on (research R68). Judged
@@ -8445,7 +8464,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 phantom.append((g, e, ow))
     print(f"  enemy (a copy) on a Link: {backed} while its owner had an attack armed, {len(phantom)} with none armed there, "
           f'{unjudged} not judged (no owner then)'
-          + (f', {len(stood_out)} left out (a copy\'s clip through its own game\'s stand)' if stood_out else '')
+          + (f', {len(stood_out)} by a copy\'s clip that ran through its own game\'s stand ({sum(x[3] == 0 for x in stood_out)} with its owner\'s attack armed, '
+             f'{sum(bool(x[3]) for x in stood_out)} late, {sum(x[3] is None for x in stood_out)} its owner\'s frames do not say)' if stood_out else '')
           + '; blows in the owner\'s own game are not judged')
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
@@ -8458,9 +8478,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
               f"its owner ({'AB'[ow]}) had that element's Condition bit off")
     if elem_off:
         fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner had that element\'s Condition bit off')
-    for g, e, ow in stood_out[:12]:
-        print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
-              f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")
+    for g, e, ow, late in stood_out[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
+              f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]}): "
+              + ("its owner's frames do not say" if late is None else 'its owner had an attack armed' if not late else f"{late:.2f} s after its owner's attack ended"))
+    n_late = [x for x in stood_out if x[3]]
+    if n_late:
+        fail.append(f"{len(n_late)} blows of a copy on a Link landed after its owner's attack had ended, its clip having run through its game's stand (up to {max(x[3] for x in n_late):.2f} s)")
     # (every shot on a Link in either game: a copy's, and an enemy's in the game that runs it)
     nlog = sum(1 for x in shots if x[3] == 'log')
     whose = [owner.get(e['by'], {}).get(int(e['t'])) for g, e, _, _ in shots]

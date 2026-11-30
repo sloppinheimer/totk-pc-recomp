@@ -762,7 +762,9 @@ static void seat_mount(int i, MMount *out) {
 //   with its owner's all the while (0.01 to 0.11 m in its fire breath on a 7 degree slope, the rider 0.30 to 0.38 m off).
 // - A horse's (build/survey-horse-mount5): at the resting seat for the whole of the first five seconds, its streamed
 //   poses put every frame, and for a frame or two at a time in 175 of its 1668 frames, up to 1.15 m.
-// The rider follows the mount's bounce a frame late, its run not at all.
+// Taken so, the rider followed the mount's bounce a frame late, its run not at all. A streamed mount, which a ridden one is,
+// has its bone computed from the poses it shows this frame instead (coop_enemy_pose.c en_pose_bone_at), whatever order the
+// two updates come in; the noted one is for a mount with no fresh pose.
 static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint64_t actor; float rel[12]; } seat_bone[EN_N];   // (under its own sequence, odd while written)
 // A bone against its actor as both stand now (1 read), and that bone's matrix from it and where the actor is now.
 static int bone_rel(uint64_t actor, uint16_t unit, uint16_t bone, float rel[12]) {
@@ -801,7 +803,32 @@ static void seat_bone_note(const En *e) {
     atomic_store_explicit(&s->seq, q + 2, memory_order_release);
 }
 // (the stand-in's update, under no lock) the bone's matrix now; 0: none noted this frame or the one before
+static _Atomic uint32_t n_seat_pose, n_seat_noted;   // (seats from this frame's pose; from the bone noted at phase 0)
 static int seat_bone_now(int i, uint64_t actor, uint16_t unit, uint16_t bone, float F[12]) {
+    {
+        int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]);
+        float now_rel[12];
+        if (!unit && en_tab[i].cell >= 0 && en_pose_bone_at(en_tab[i].cell, actor, bone, now_rel)) {
+            atomic_fetch_add_explicit(&n_seat_pose, 1, memory_order_relaxed);
+            {   // (how far the bone as drawn a frame before was from it, the largest of a second: what the late frame cost)
+                typeof(seat_bone[0]) *o = &seat_bone[i];
+                static float worst;
+                static uint32_t said_fr;
+                uint32_t fr = coop_sess_frame_no();
+                if (o->unit == unit && o->bone == bone && o->actor == actor) {
+                    float d[3] = {o->rel[3] - now_rel[3], o->rel[7] - now_rel[7], o->rel[11] - now_rel[11]}, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    if (l > worst) worst = l;
+                }
+                if (fr - said_fr >= 60) {
+                    if (said_fr) rt_log("coop: mount: seat: %s's seat bone from this frame's pose, the one drawn a frame before up to %.3f m from it in the last second (%u seats so far, %u from the bone noted)",
+                                        en_tab[i].name, worst, atomic_load(&n_seat_pose), atomic_load(&n_seat_noted));
+                    said_fr = fr, worst = 0;
+                }
+            }
+            return bone_from_rel(actor, now_rel, F);
+        }
+        atomic_fetch_add_explicit(&n_seat_noted, 1, memory_order_relaxed);
+    }
     typeof(seat_bone[0]) *s = &seat_bone[i];
     uint32_t q0 = atomic_load_explicit(&s->seq, memory_order_acquire), fr = s->frame;
     float rel[12];
