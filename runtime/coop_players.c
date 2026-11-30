@@ -6512,13 +6512,13 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
 // what an enemy here holds or drives and does not run here; see destroy_apply)
 static int placed_guard(uint64_t a) {
     char nm[48];
-    int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor), coop_carry_held_run_here(uint64_t a);
+    int coop_enemy_arrow_fruit(uint64_t a), coop_enemy_holds(uint64_t actor), coop_carry_held_run_here(uint64_t a);
     coop_actor_name(a, nm, sizeof nm);
     int coop_actor_placed(uint64_t a);   // coop_world.c
     // (by name and nearness, fuse_on_held; a placed one, which no gear is, by itself)
     int held = coop_actor_placed(a) ? in_my_gear(a) || coop_standin_item(a) || fuse_busy(a) : fuse_on_held(a);
     return coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || held || coop_enemy_arrow_fruit(a) ||
-           (carry_on() && coop_enemy_holds(a) && !coop_carry_held_run_here(a));
+           (coop_enemy_holds(a) && !coop_carry_held_run_here(a));
 }
 static void placed_set_off(Cpu *c, uint64_t a) {   // (its life taken when it has one, so it breaks with its own effect; else deleted)
     int coop_life_of(uint64_t a);
@@ -6610,7 +6610,7 @@ static void props_receive(Cpu *c) {
                 !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
         }
         if (part_or_followed(a)) continue;   // (a build's part, or a followed device: the core's, plan 44.2 item 1)
-        { int carry_on(void), coop_enemy_holds(uint64_t actor); if (carry_on() && coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
+        { int coop_enemy_holds(uint64_t actor); if (coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
         for (int k = 0; k < 128; k++)   // the last place sent, for after the reports stop
             if (key_is(k, a))
                 memcpy(key_found[k].pos, want[i]->pos, 12), memcpy(key_found[k].q, want[i]->q, 16), key_found[k].last = prop_tick,
@@ -6631,7 +6631,7 @@ static void props_hold(Cpu *c) {
         // (nor one this Link holds or rewinds: held at the other game's last place for 5 s, a grab or a Recall of it in
         // that time was pulled back every tick)
         if (coop_hand_has(key_found[k].actor, RECALL_SITE_HOLD)) continue;
-        { int carry_on(void), coop_enemy_holds(uint64_t actor); if (carry_on() && coop_enemy_holds(key_found[k].actor)) continue; }
+        { int coop_enemy_holds(uint64_t actor); if (coop_enemy_holds(key_found[k].actor)) continue; }
         set_driven(key_found[k].actor);
         force_to(c, key_found[k].actor, key_found[k].pos, key_found[k].q);
     }
