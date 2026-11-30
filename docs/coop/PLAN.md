@@ -284,7 +284,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 
 **To empty this section** (the tester, 2026-11-30, "No settings on fixes"), at the next build:
 
-- On, the setting taken out: TOTK_COOP_EN_BB_UNIT (the tester saw it better; its values measured 97 to 100 %).
 - On, the setting taken out, unless the play of 2026-11-30 (02:47 on, all five on) shows harm, then the code out:
   TOTK_COOP_EN_POSE_ALL, _POSE_MODELROOT, _POSE_PREPUSH, _SLOT0_STOP, _EQ_SLOTS.
 - Settled by the take-over's fixes (E1, the Molduga), then on or out: TOTK_COOP_EN_TAKE_RESUME, _TAKE_PLACE.
@@ -298,7 +297,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 
 | Setting | What a player gets with it | Why it is off, and whether that holds |
 |---|---|---|
-| TOTK_COOP_EN_BB_UNIT | The Molduga's sand: its wake and the 50 m ground it carries, in the copy's game too | Off "until its drawn depth is fixed": the pose stream fixed that on 2026-11-21. Runs of 2026-11-22: a passes, b 98 to 100 % but the wake's place (90 to 98 %, asked 95), c passes. The reason is out of date |
 | TOTK_COOP_EN_TAKE_RESUME | An enemy taken over mid-attack goes on with that step instead of starting its sequence again (a Molduga in the air turned and shot down at 82 to 200 m/s) | Measured good on the Molduga, the Lynel and a Boss Bokoblin camp, 2026-11-22. One fault known: a Chuchu taken over in its high jump dropped 2.95 m. The sequence and state of a take-over (both on) came after it and do part: what it adds now is not measured |
 | TOTK_COOP_EN_TAKE_PLACE | No dip or step of up to 1 m in the first frame after an enemy changes games | Two pops in the air's state, 2026-11-22; giving it the owner's state (on since) fixed that: then 13 of 14 stood. The reason is mostly out of date |
 | TOTK_COOP_EN_POSE_ALL | Every near enemy's body is drawn as its owner's, where a copy now samples its own clips | Never judged on and off since the node clocks and the Act carry. Before them 2 to 10 times nearer; up to 180 KB/s. Needs one play on and off |

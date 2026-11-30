@@ -2425,7 +2425,7 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=N
 
 
 def bb_judged(SA, SB, FA, FB, fail):
-    """the values an owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: the Molduga's sand offset and wake), copy
+    """the values an owner states for its kind's unit (coop_enemy_copy.c bb_kinds: the Molduga's sand offset and wake), copy
     against owner, every frame the copy's game runs it as a copy and the other game as its own: the frame line's "x"
     (runtime coop_check.c coop_check_frame; coop_enemy_copy.c coop_enemy_bb_peek): the current, target and speed of its
     sand offset, its speed flag, its wake's type and valid flag, and the wake's base place from the root. A copy shows
@@ -2433,7 +2433,9 @@ def bb_judged(SA, SB, FA, FB, fail):
     swim, so each copy frame is judged against its owner's frames at the instant it shows (the extras' fourth field,
     with TOTK_COOP_EN_TEST_POSE=1), else against the owner's frame its root fits best over that second (2 to 12 frames
     back, as the drawn pose's local_lag), not the owner's frame at the same time. The fitted lag, in whole frames, read
-    the base place within 0.5 m in 90 % of a copy's frames where the instant read 99 % (build/mold-res, 2026-11-22)"""
+    the base place within 0.5 m in 90 % of a copy's frames where the instant read 99 % (build/mold-res, 2026-11-22).
+    A Molduga one game ran and the other showed for BB_SEEN_S seconds with no such values in a frame record is a FAIL: the
+    copy's game then keeps the wake and the 50 m of ground where it last put them (the tester's Molduga of 2026-11-30)"""
     role = []
     for S in (SA, SB):
         m = {}
@@ -2493,9 +2495,14 @@ def bb_judged(SA, SB, FA, FB, fail):
                 o = near(t - lg) if lg is not None else None
                 if o is not None:
                     pairs[(i, n, 'AB'[cg])].append((v, o[2], 0))
+    for cg in (0, 1):
+        secs = Counter(i for (i, sec), (r, n) in role[cg].items() if r == 'c' and n.startswith('Enemy_Sandworm') and (role[1 - cg].get((i, sec)) or ('',))[0] == 'o')
+        for i, k in sorted(secs.items()):
+            if k >= BB_SEEN_S and not rows[cg].get(i):
+                fail.append(f"Enemy_Sandworm {i} (a copy in {'AB'[cg]}): {k} s with no unit values of its owner's in its record: its sand's wake and ground are not its owner's")
     if not pairs:
         return
-    print('The owner-stated unit values on copies (TOTK_COOP_EN_BB_UNIT), every frame, copy against its owner at the copy\'s lag:')
+    print('The owner-stated unit values on copies, every frame, copy against its owner at the copy\'s lag:')
     for (i, n, g), ps in sorted(pairs.items()):
         k = len(ps)
         off = sum(1 for v, o, _ in ps if abs(v[0] - o[0]) <= BB_PLACE_M) / k
@@ -2513,6 +2520,7 @@ def bb_judged(SA, SB, FA, FB, fail):
             fail.append(f'{n} {i} (a copy in {g}): its stated unit values off its owner\'s (sand offset {off:.0%}, wake type {typ:.0%}, valid {val:.0%}, base {base:.0%}, under {BB_SHARE:.0%})')
 
 
+BB_SEEN_S = 10       # seconds
 TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
 WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)

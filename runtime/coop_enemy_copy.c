@@ -2770,7 +2770,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
 // minding its lock byte and bumping its change counter, as the game's sections hold them) [read], and lets that one unit
 // run on the copy: its runner and its nodes' ticks, by the unit's controller, [unit+0x18], with "nocalcskip" in the
 // unit's graph path at [unit+0x28] as the check [read; the path measured for a Bokoblin only]. Its decision unit stays
-// turned away. Off by default: TOTK_COOP_EN_BB_UNIT=1 turns it on.
+// turned away.
 #define BBT_F32 0
 #define BBT_BOOL 1
 #define BBT_S32 2
@@ -2784,10 +2784,7 @@ static const BbKind bb_kinds[] = {
       {0x8b010ee9u, BBT_S32}, {0xd5b6f3d3u, BBT_BOOL}, {0x2d501c36u, BBT_VEC3}}, 7},                    // TerrainUpdateType, IsValidTerrainDeformBasePos, TerrainDeformBasePos
 };
 static const BbKind *bb_kind(const char *n) {
-    static int on = -1;   // (OFF by default, TOTK_COOP_EN_BB_UNIT=1: its unit runs and its values match on the copy, but the
-                          // Molduga's drawn depth is not fixed by it, so it waits for that repro: PLAN.md, the Molduga)
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BB_UNIT"); on = e && *e == '1'; }
-    if (!on || !n) return NULL;
+    if (!n) return NULL;
     for (size_t i = 0; i < sizeof bb_kinds / sizeof *bb_kinds; i++) if (!strncmp(n, bb_kinds[i].prefix, strlen(bb_kinds[i].prefix))) return &bb_kinds[i];
     return NULL;
 }
@@ -3096,7 +3093,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
 }
 // (test, the mismatch checker's frame record, coop_check.c coop_check_frame) the values bb_read states, read without its log, in the game that
 // runs the enemy and in its copy's alike: the Molduga's sand offset, its wake's type, valid flag and base place (from
-// the actor's root); 0 when the kind has none or the setting is off (TOTK_COOP_EN_BB_UNIT=1)
+// the actor's root); 0 when the kind has none
 int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
     char nm[48];
     const BbKind *k = bb_kind(coop_actor_name(actor, nm, sizeof nm));

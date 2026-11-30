@@ -663,7 +663,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_PARTS` | on (`0` off) | an enemy's parts (a Talus's arms and weak point, a Stal head) go with their enemy's owner, never handed over by themselves (`coop_enemy.c en_part_of`) |
 | `TOTK_COOP_EN_PART_MATS` | on (`0` off) | a copy's model shows its owner's part materials: a Talus's arms (`Mt_Rock_R`, `Mt_Rock_L`), a Stal body's head (`Mt_Head`) (`coop_enemy_copy.c mat_read`, `mat_write`) |
 | `TOTK_COOP_EN_REL` | on (`0` off) | an enemy's holder and reserve children keyed and owned by the game's own relation (`coop_enemy_rel.c`) |
-| `TOTK_COOP_EN_BB_UNIT` | off (`1` on) | a copy Molduga is given the values its NoCalcSkip unit applies and runs that unit (`coop_enemy_copy.c` "Values its owner's AI sets"); off until its drawn-pose repro passes |
 | `TOTK_COOP_EN_BONE_REQ` | off (`1` on) | with the unit on (`TOTK_COOP_EN_BB_UNIT=1`): the bone modifier's request applied after the copy's model phase (`coop_enemy_pose.c bm_apply`); it did not move what is drawn |
 | `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
