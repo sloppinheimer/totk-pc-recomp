@@ -418,6 +418,7 @@ void coop_korok_burst(int id) {
 typedef struct { uint64_t hash, set_ns; uint8_t asked; } Want;
 static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
     uint64_t a = kr[i].actor, t = coop_rd_ptr(a + 0x228), E = t ? coop_rd_ptr(t + EVMEMBER) : 0;
+    if (kr[i].req == 1 && !w->set_ns) w->set_ns = now_ns | 1;   // (its own brain has asked already)
     if (kr[i].appear == 1 || kr[i].req == 1) return 1;
     if (kr[i].st != 4 || kr[i].hide != 1 || kr[i].appear != 0 || korok_event_plays()) return 0;
     if (kr[i].found != 1) {
@@ -582,9 +583,9 @@ void en_korok_phase0(Cpu *c) {
             coop_rd(a + COOP_ACTOR_POS, kp, 12);
             if (ap == 1) {
                 told_done[ti] = 1;
-                if (!want[ti].set_ns) { atomic_fetch_add(&n_already, 1); continue; }   // (it had appeared here before: found in this save)
+                if (!want[ti].set_ns && !(was == 0 && wasz)) { atomic_fetch_add(&n_already, 1); continue; }   // (it had appeared here before: found in this save)
                 found_here(h, kp, coop_map_here(), 0, 1);
-                rt_log("coop: korok: %s %016llx came out here by its own event, %.1f s after it was asked for", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, (double)(now_ns - want[ti].set_ns) / 1e9);
+                rt_log("coop: korok: %s %016llx came out here by its own event, %.1f s after it was asked for", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, want[ti].set_ns ? (double)(now_ns - want[ti].set_ns) / 1e9 : 0.0);
                 continue;
             }
             if (ck == PLUG_NONE) { atomic_fetch_add(&n_no_checked, 1); continue; }   // (no IsChecked to set: nothing this file can do; counted every scan)
