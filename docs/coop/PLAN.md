@@ -312,7 +312,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
 the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
 
-**Tried, no better or worse, kept off:** TOTK_COOP_EN_BONE_REQ (moved nothing drawn), TOTK_COOP_EN_NODES (worse: 1,586
+**Tried, no better or worse, kept off:** TOTK_COOP_EN_NODES (worse: 1,586
 frames off became 3,096), TOTK_COOP_EN_CHEM (its bit always read 0; the element touch that works is on),
 TOTK_COOP_EN_POSE_EASE (a pop of 0.7 to 1 m), TOTK_COOP_EN_POSE_SCALE (on for the Gloom Hands; worse for every other).
 

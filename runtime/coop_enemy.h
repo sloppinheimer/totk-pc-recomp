@@ -161,8 +161,7 @@ typedef struct {
     int16_t show_brn; float show_brv[16];       // its owner's EnState.brn and brv
     _Atomic uint64_t unit_ctrl;      // (a copy) the controller of the one AI unit of its kind let run (its NoCalcSkip unit), 0 none
     _Atomic uint32_t unit_runs, unit_ticks;   // its runner's and its nodes' calls let through since the last unit line
-    uint64_t bm_d8;                  // (a copy) its animation's update count when its bone modifier's requests were last applied (coop_enemy_pose.c)
-    _Atomic uint32_t bm_applied;     // the requests applied since the last unit line
+    _Atomic uint32_t bm_applied;     // (a copy) the owner's records of its request's bone put since the last unit line (coop_enemy_pose.c bone_req_put)
     uint8_t show_gq[4], show_rgear, show_gon; float show_g30, show_stx;   // its owner's EnState gear (gear_write)
     uint8_t show_qev, qev_asked;   // its owner's Quadruped event, and the last one asked of this copy (gear_write)
     uint32_t qev_frame;            // the frame an event was asked of this copy: its component starts slot 0's command (slots_apply)

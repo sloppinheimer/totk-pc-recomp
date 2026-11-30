@@ -3155,7 +3155,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
             if (vals) coop_rd(vals + 4ull * (uint64_t)ix, &cur, 4);
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 40)
-                rt_log("coop: en: unit: the copy %s %llx: runner %u and node %u calls let through in 2 s; bone modifier %llx requests %u, %u applied after its model phase; its CurrentSandOffset %.2f, its owner's %.2f (stated %02x)", name,
+                rt_log("coop: en: unit: the copy %s %llx: runner %u and node %u calls let through in 2 s; bone modifier %llx requests %u, its owner's record of their bone put %u times; its CurrentSandOffset %.2f, its owner's %.2f (stated %02x)", name,
                        (unsigned long long)actor, atomic_exchange(&m->unit_runs, 0), atomic_exchange(&m->unit_ticks, 0), (unsigned long long)M, n, atomic_exchange(&m->bm_applied, 0), cur, (want & 1) ? m->show_bbv[0][0] : -999.0f, want);
         }
     }
