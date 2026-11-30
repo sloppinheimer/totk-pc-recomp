@@ -344,16 +344,23 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 - **What the other games show on the stand-in** is the name the item's own link gives, read each tick (fuse_names), 47
   letters, sent with the gear; the stand-in's item is made again when it changes. The shield's was the nearest actor to
   it; the records have CameraXLinkControl, a wolf, dropped ore and fields taken for it, and loose ones told as destroyed.
-- **A fused device:** a light's on state is put on the stand-in's (fuse_dev_show). Any other stays off there: see the table.
+- **A fused device:** a light's and a hover stone's on state is put on the stand-in's (fuse_dev_show). Any other stays off
+  there: "A fused device on the stand-in", below.
   No device fused to what a stand-in holds charges this player (coop_fuse_standin_dev).
 - **One that goes off or breaks** on a Link's gear is told as it dies (OBJS kind 8, twice, taken once) and set off on the
   stand-in; with none there an explosive is made at the place. Every blast goes off in every game, and strikes an enemy
   only where it is run and a placed breakable only in the fusing game, by coop_contact.c's rules for a blast set off on
   another game's word. No reaction of this world reaches what a stand-in has fused (coop_elem.c).
+- **What a stand-in's fused material gives off** (a ruby's heat, a frost gem's cold, sparks, a field, a blow) acts on nothing
+  here while it is not set off on its owner's word: its reactions reach neither this world nor this Link and it touches no
+  ground (coop_elem.c), its Shooter has nothing to shoot and it does not break or go off by itself (coop_life.c: death kinds
+  1, 8 and 16 refused), a contact it made itself, or by a shot, is taken out (coop_contact.c), and lightning aimed at it is
+  its player's. Its look stays. TOTK_COOP_FUSE_HOLD=0 turns it off. Not held, not read: a field actor (Expand*) it makes by a
+  way other than its Shooter, and an emission of a chemical class other than main+0x3625660 and main+0x3628678.
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
 - What is kept is an actor with its id (+0x10): fused_own, the copies' Fuse fields, the arrows, the names' items.
-- TOTK_COOP_FUSE_TAKE=0 turns it off (the names are then the weapon create's alone); TOTK_COOP_FUSE_DEV=0 the light.
+- TOTK_COOP_FUSE_TAKE=0 turns it off (the names are then the weapon create's alone); TOTK_COOP_FUSE_DEV=0 the devices.
   Counts and changes of a copy's state: the `coop: fuse:` lines. Net version 56.
 
 ### Every fuse, and what both games show
@@ -389,15 +396,41 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | Dropped or thrown with its fusion, either player picking it up | works: the copy is fused, with its lives | read; that the pick-up reads the copy's link, as an enemy's does (main+0x238fd20), guess |
 | A save's weapon lying in the world | placed: each game's own | read |
 | An enemy's fused weapon dropped | listed as any drop: its material goes with it | read |
-| A fused light | on and off on the stand-in | read; that the message takes on a stand-in's, guess (a captain's took it: seen) |
-| Any other fused device (flame, ice, shock, beam, cannon, fan, rocket, spring, stake, hydrant, stone, head) | its on state is stated and **not shown**: the stand-in's stays off. On, it would hurt or push this game's world a second time, and nothing refuses that: a blow is taken out by its attacker, and which actor a device's own shot names is not read | read |
+| A fused light or hover stone | on and off on the stand-in | read that it acts on nothing; that the message takes and it shows there, guess (a captain's device took it: seen) |
+| Any other fused device | its on state is stated and **not shown**: the stand-in's stays off, for the step named below | read |
 | A fused device's battery | the owner's, in its own game; not shown, and never charged here | read |
 | A fused bomb, barrel, jelly or other thing going off | goes off once in each game | read; the look and the place, guess |
 | The stand-in's weapon's element | the element sync's (its item). The material's own glow is its actor's, as made here | read |
-| What the stand-in's fused material gives off (a ruby's heat) | not held back: it can light this world's things as any flame of this world | read |
+| What the stand-in's fused material gives off (a ruby's heat, frost, sparks, light, wind) | shown, and acts on nothing here; its owner's game states what its own did | read; a Muddle Bud's or a puffshroom's field made as it bursts comes with the going off, guess |
 | Saved and reloaded, a travel | the game's own: the pouch has the material's name; the stand-in's comes with the gear | read |
 | A player joining late | the gear and its materials go in the states; a placed source by the gone log | read |
 | Two players fuse or take one source in the same moment | **both keep one**, by the user's decision (2026-11-29): below | read |
+
+### A fused device on the stand-in
+
+While fused (attachment state 4) both inert tests (main+0x1c02914, main+0x1c02990) say yes, so a device's own push, thrust,
+lift and stabilizing do nothing in any game [read]. What it emits is another matter. Shown: the light and the hover stone.
+Off on the stand-in, each for what is not read:
+
+| Device | What is read | Not read: why it stays off |
+|---|---|---|
+| Flame, frost | one pool, in the device's component comps+0x190 (main+0x1b3882c, from the nodes main+0x23652f0 and main+0x249cf7c; that the second is frost's, inferred): chemical objects of class main+0x3628678 with the device at +0x50, and attack sensors by its attack component (main+0x1bf327c). The objects' reactions are held by that class now | whether a sensor's contact names the device or the stand-in (entry +0x68, +0x80); the second list at pool +0x98 (main+0x18f9c60, main+0x18fa25c); frost's ice on water (its maker was not found) |
+| Shock | its own element would be held by its component | what its node sends (kind 8; its calc was not found) |
+| Beam | it shoots through its Shooter (main+0x223357c), held: no shot is prepared, so nothing would show either | what the beam actor does besides its contact (its own chemistry, BeamosBeamHitBeam) |
+| Cannon | the same (main+0x224f534); the ball's blast is chemistry of the ball's own | the same: shown, its ball would be a blast of this game's |
+| Fan | its own push is past the inert test (main+0x2487174) | Chemical_WindCapsule (main+0x18fcb2c) and message 0x08e50014 (main+0x24e1548): whom they move |
+| Hydrant | pushes no part | its node's calc was not found: what its water is made of, and what that wets or pushes |
+| Rocket | launch is past the inert test | its flame and kick (main+0x25536d8) |
+| Spring, stake | act on their own bodies (main+0x221a7dc, main+0x221420c) | whether the head's own body strikes what stands in front of it while fused |
+| Construct head | applies no force, makes nothing | whom its look-target message 0x6b510007 reaches while fused |
+| Time bomb | ignores the on message; goes off on its owner's word | - |
+
+Wing, balloon, sled, cart, mirror, pot, stick, battery and stabilizer have no on state to show.
+
+**The one check for flame and frost:** TOTK_COOP_FUSE_DEV=2 in the watching game (every kind is switched), the other player's
+flame fused and burning, an enemy this game runs, dry grass and a crate in front of it. The question: does anything of the
+watching game change, and does its log say "contact on ... by what a stand-in has fused"? Nothing changed and the line there:
+they can be shown. It settles those two kinds, not the others.
 
 ### Decided: both at once
 

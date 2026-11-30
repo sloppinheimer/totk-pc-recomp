@@ -5725,11 +5725,15 @@ static void fuse_names(uint64_t eq) {
 // A Zonai device fused to a Link's weapon or shield is switched by that Link's game (a swing, a raised shield). Its on state
 // goes with the states (NetState.flags bits 20, 21), read as a build's is (coop_ctn.c part_on). On the stand-in's own device
 // it is put by the message a holder's node switches its fused device with (coop_ctn_dev_switch_from, as a captain
-// construct's copy: coop_enemy_copy.c "A captain's device"), for the light alone (SpObj_FlashLight_A_01): its beam only
-// shows. Every other device does something to the world while it is on (a flame, a beam, a shot, a push, a blast), which
-// the owner's game does and counts already, and what of it a stand-in's would do again here is not refused by anything
-// [read: coop_contact.c takes out a blow whose attacker is the stand-in, not one a device's own shot names]. So those stay
-// off on a stand-in, by this code. Whatever is on there charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev).
+// construct's copy: coop_enemy_copy.c "A captain's device"), for the kinds whose work while fused is read to act on nothing:
+// - the light: its node writes the pose of its beam alone (main+0x2309b88; fused, the inert test main+0x1c02990 says yes, and
+//   the beam follows the body, main+0x230a054);
+// - the hover stone: its node sets no velocity while its attachment state is 4 (main+0x230a498), and its servo is past its
+//   inert test by then (main+0x230a644).
+// That either shows on a stand-in is a guess (the same device, in the same state, shows on this Link). Every other kind has
+// a step that is not read (entity-sync.md "A fused device on the stand-in" names it), so it stays off here, by this code.
+// Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev). TOTK_COOP_FUSE_DEV=0: none is switched; =2:
+// every kind is, for the test that page names.
 int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
 void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
 int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-in holds
@@ -5782,14 +5786,19 @@ static uint32_t fuse_dev_flags(uint64_t my_eq) {
     return f;
 }
 static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
-    static int on = -1;   // TOTK_COOP_FUSE_DEV=0: a stand-in's fused light stays as it is
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_DEV"); on = !(e && *e == '0'); }
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FUSE_DEV"); on = !e ? 1 : *e == '0' ? 0 : *e == '2' ? 2 : 1; }
     if (!on || !fuse_take_on()) return;
     for (int k = 0; k < 2; k++) {
         uint64_t d = gear_attachment(eq_item(eq, k * 2));
         char nm[48], why[200] = "";
         int want = s->dev_on_want >> k & 1;
-        if (!d || strcmp(coop_actor_name(d, nm, sizeof nm), "SpObj_FlashLight_A_01")) { s->dev[k].d = 0; continue; }
+        int show = 0;
+        if (d) {
+            coop_actor_name(d, nm, sizeof nm);
+            show = !strcmp(nm, "SpObj_FlashLight_A_01") || !strcmp(nm, "SpObj_FloatingStone_A_01") || (on == 2 && !strncmp(nm, "SpObj_", 6));
+        }
+        if (!show) { s->dev[k].d = 0; continue; }
         if (s->dev[k].d != d || s->dev[k].gen != act_id(d) || s->dev[k].want != want)
             s->dev[k].d = d, s->dev[k].gen = act_id(d), s->dev[k].want = want, s->dev[k].tries = 0, s->dev[k].at = prop_tick - 15;
         if (coop_ctn_dev_on(d) == want || s->dev[k].tries >= 6 || prop_tick - s->dev[k].at < 15) continue;
