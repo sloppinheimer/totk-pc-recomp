@@ -3429,6 +3429,8 @@ static int link_lift_holds(uint64_t a) {
     }
     return 0;
 }
+static int tree_whole(const char *nm);   // ("A tree's cut", below)
+static int tree_stump(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 6 && !strcmp(nm + n - 6, "_Stump"); }
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
     attack_fx_scan(a, nm, ps->me);
@@ -3532,6 +3534,10 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // three fans P1 made, and the third was nobody's and never sent).
             int coop_actor_placed(uint64_t a);   // coop_world.c
             int mine = d2 < dco + 1 || (!strncmp(nm, "SpObj_", 6) && !coop_actor_placed(a));
+            // (a tree is the map's and every game has it, and it runs only once it is touched, so it is first seen then.
+            // Taken as made, the other game showed a second one on its own: "I made Obj_TreeBroadleaf_A_L", on that
+            // tree's map placement to 0.4 mm, the tester's Hinox play, 2026-11-29. A stump is told with its tree's cut)
+            if (tree_whole(nm) || tree_stump(nm)) mine = 0;
             // A thing made while this game plays an event (a quest's cart, a cutscene's prop) is its story's, made by the
             // game near this Link, not by this Link: left to this game unless a player holds it, when it becomes this
             // Link's made object as any held thing does (below). Before, one made within 6 m was taken as this Link's and

@@ -349,6 +349,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     nine Obj_TreeChemical_B_01 among them are low trees, which have none).
   - dwatch tells no standing tree by itself any more (one that goes uncut is logged). twatch still notes the far trees:
     more than 4 going in one scan is an area going away, for the struck objects below.
+  - A whole tree or a stump first seen near this Link is never taken as its made object (prop_fn): a tree runs only once it
+    is touched, so it was "new" then, and the other game was sent a second one.
   - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
     there); a tree back in one game while another game's gone log still has it cut.
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
