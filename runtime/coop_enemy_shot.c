@@ -558,13 +558,16 @@ static int fruit_on(void) {
 static _Atomic uint64_t fr_set[64], fr_ns[64], fr_by[64];
 static _Atomic uint8_t fr_used[64], fr_fly[64];   // (its own shot replayed on it; its arrow shot: fruit_of_arrow, fruit_flies)   // (fr_by: the enemy whose arrow carries it: coop_enemy_fruit_maker)
 static _Atomic uint32_t fr_n;
-static void fruit_mark(uint64_t actor) {
+static uint32_t fr_key[64]; static int32_t fr_idx[64]; static _Atomic uint8_t fr_say[64];   // (the arrow's record; 1 new to charge_rec, 2 watched by it: "An arrow's charge")
+static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0;
     uint32_t id = ~0u, rid = 0;
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
+    atomic_store(&fr_say[k], 0), fr_key[k] = key, fr_idx[k] = idx;
     atomic_store(&fr_used[k], 0), atomic_store(&fr_fly[k], 0), atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
+    atomic_store(&fr_say[k], 1);
 }
 int coop_enemy_arrow_fruit(uint64_t a) {
     uint64_t now = plat_now_ns();
@@ -670,7 +673,7 @@ int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
     int fr = (ret & 1) && strcmp(f, "-");
     if (tl_cap) tl_cap->fruit = (uint8_t)fr;
     if (ret & 1) fruit_note(m, key, idx, f);
-    if (fr) fruit_mark(actor);
+    if (fr) fruit_mark(actor, key, idx);
     if ((ret & 1) && atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: en: shot: fruit: %llx (run here) prepares %08x/%d with %s (bit 33 %d)%s", (unsigned long long)actor, key, (int)idx, f, b33, tl_cap ? "" : "; no prepare captured inside it");
     tl_cap = NULL;
@@ -743,7 +746,7 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
     int b33 = -1;
     const char *f = eu_ready(actor, nm, sizeof nm, &b33);
     if (*ret & 1) fruit_note(m, h->key, got, f);
-    if ((*ret & 1) && strcmp(f, "-")) fruit_mark(actor);
+    if ((*ret & 1) && strcmp(f, "-")) fruit_mark(actor, h->key, got);
     if (atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: en: shot: fruit: the copy %llx prepares %08x/%d by its equipment user (its owner's %d): %s, with %s", (unsigned long long)actor, h->key, (int)got, (int)h->idx, (*ret & 1) ? "made" : "refused", f);
     if ((*ret & 1) && got != h->idx) {   // (made, but another record: not prepared again by the bare prepare, which would leave two)
@@ -1241,6 +1244,12 @@ static void jw_phase0(void) {
 }
 
 static void aim_owner_scan(void);   // ("A held shot's aim", below)
+#define FN_CHARGE 0x1b7b808
+static void charge_owner_scan(void);   // ("An arrow's charge", below, these five)
+static void charge_rec(void);
+static void charge_take(const MShs *q, const CoopCtrMsg *m);
+static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m);
+static void charge_drop(Cpu *c, uint64_t actor, const char *why);
 // ---- A held shot's bone follow, for the record (parts-hang, 2026-11-25; the King Gleeok's beams at the root) -------------
 // A prepare with a track bone wakes its projectile at the shooter's root (main+0x1bf9af8: the place is the shooter's +0x2b4
 // when the block names a bone) [read]. The projectile's own Shootable state change binds its follower B ([proj+0x228]+0x18)
@@ -1555,6 +1564,7 @@ void en_shot_phase0(void) {
     aim_owner_scan();
     cnt_owner_scan();
     bf_phase0();
+    charge_owner_scan(), charge_rec();   // ("An arrow's charge")
     rcl_phase0();   // ("A recalled projectile")   // (its held shots' aims to its copies: "A held shot's aim" below; under the enemy lock already)
     for (int i = 0; i < SHOT_N; i++) {
         Shot *h = &shots[i];
@@ -2145,6 +2155,7 @@ int en_shs_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_SHS) return 0;
     const MShs *q = (const MShs *)m->d;
     uint64_t me = coop_ctr_me();
+    if (m->len == (int)sizeof *q && q->fn == FN_CHARGE) { charge_take(q, m); return 1; }   // (an enemy's bow charge: "An arrow's charge")
     if (m->len != (int)sizeof *q || (q->fn != 0x1bfa698 && q->fn != 0x1bfa87c && q->fn != 0x1bfa4e0 && q->fn != 0x1bfd6a8)) return 1;
     if (q->fn == 0x1bfd6a8) {   // (a slot's records in use: kept by cell, applied by en_shs_precalc, not queued)
         if (!q->a1 || !q->a2 || q->a2 > 64) return 1;
@@ -2222,6 +2233,7 @@ static int shs_make(Cpu *c, uint64_t actor, EnCell *m, uint16_t before_q, int be
 }
 void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     shs_make(c, actor, m, 0, 0);
+    charge_precalc(c, actor, m);   // ("An arrow's charge": after the frame's shots, which en_shot_precalc made)
     {   // (its owner's stated slot counts: "A copy's pool in step". Its own Shooter's; an equipment's is grown at its replays)
         int cl = (int)(m - en_map);
         int16_t ei = atomic_load(&m->en);
@@ -2256,6 +2268,309 @@ cnt_done:
         }
     }
     if (coop_sess_frame_no() - copy_prep_frame[m - en_map] < 60) prep_hist(actor, 1);
+}
+
+// ---- An arrow's charge (the tester's play of 2026-11-29: a Lizalfos's shock arrow sparked as it aimed in the game that
+// ran it, and its copy's was a plain fruit) ------------------------------------------------------------------------------
+// What starts the sparks [read: Ghidra, the lifted C, the RomFS graphs]. The equipment user keeps how far the bow is
+// drawn, EU+0x3f00 (0 to 1). On an enemy only AI nodes write it: OneShotEquipmentUserSetBowChargeRate (main+0x25298a0),
+// ExecuteEquipmentUserSetBowChargeRate (main+0x22d65d4; Common.action.setbowchargeratesyncas follows ArrowDraw's frame
+// with it) and ActorCommonActionSetbowchargeRatioModule (main+0x21d860c), through the setter main+0x1b7b808(s0 the rate,
+// x0 the EU). The setter also sets, in EU+0x4600, bit 7 when the rate leaves 0 and bit 8 when it goes from between 0 and
+// 1 to 1; the EU's update main+0x27f500 clears both in the actor's model phase. While an arrow is on the bow its
+// Shootable (main+0x1d1f7bc) copies the three to the arrow's blackboard (main+0x1d20508): ShootableArrow_ChargeRate,
+// _IsChargeEnterFrame and _IsChargeCompleteFrame. The fruit on it reads them there: its Attachment's update
+// (main+0x1b231ac, C = [comps+0x120]) emits the XLink key ArrowCharge on the enter frame (handle C+0x528), on the
+// complete frame ends that and emits ArrowCharge_Complete (C+0x538), and ends both at a rate of 0; and the fruit's graph
+// plays the command On in place of Wait while the rate is over 0 (QueryIsAttachedArrowCharging, main+0x2672e90). A
+// copy's graphs do not run, so its EU stayed at 0: its fruit was on its arrow and was never told to spark. Every fruit
+// and jelly a placement puts on an enemy's arrows has the two keys in its ELink user (BombFruit only the second).
+//
+// So the game that runs an enemy states its EU's rate, read at phase 0 after its AI ran, with what made it: the draws
+// counted (each time the rate left 0) and how far this one got (0 not drawn, 1 drawn, 2 drawn past 1). It goes as ENM_SHS
+// with fn the setter (a1 the rate's bits, a2 the count | stage << 16, seq its last stated shot), reliable, when the count
+// or the stage changes, when the rate moved by 0.1, and every half second while drawn. The copy gives its own EU the rate
+// by the game's setter before its calc, at the time it shows that owner at and after the shots the owner had made by
+// then, so the two frame bits, the arrow and the fruit are the game's own from there. Only the enter frame starts the
+// sparks, so a draw waits for the copy's fruit to be on its arrow, 45 frames at most; a draw whose end was not seen is
+// ended for a frame before the next begins. Nothing is struck by it: the field at the arrow's landing is the fruit's own
+// shot, as before.
+//
+// The rate goes back to 0 when its owner's does (the shot, a draw given up, its action ended by a blow or its death),
+// with no word for 2 s, and in both games at a change of owner (charge_drop, from en_shot_end_held), as the new owner
+// starts the action again. Three Bokoblin kinds run their actions on their copies (coop_enemy_act.c): a draw the copy's
+// own node has begun is left to it until the owner's is over (own). TOTK_COOP_EN_CHARGE=0: neither stated nor followed.
+// No new hook and no new message number; a game without this refuses the fn (en_shs_msg).
+#define CH_N 32
+#define CH_IN 32
+#define CH_STALE 120
+typedef struct { int64_t ns; float r; uint16_t n, seq; uint8_t st; uint32_t frame; } ChIn;
+static struct {
+    _Atomic int cell;      // cell + 1; 0 free
+    Enid id; uint64_t from; int owner;
+    ChIn in[CH_IN]; uint32_t rd, wr;   // taken, not yet due
+    uint32_t last;         // the frame the last word came
+    ChIn now; uint8_t have;            // the word followed (its frame: when this draw's first was taken up)
+    uint16_t n; uint8_t drawn, full, own;   // what this game's EU was given: draw n begun, its complete frame made; own: begun by its own node
+    float wrote;
+} chq[CH_N];
+static PlatMutex ch_lk = PLAT_MUTEX_INIT;   // (chq's cells, rings and words; the rest is the copy's own thread's)
+static _Atomic uint32_t n_ch_sent, n_ch_taken, n_ch_drawn, n_ch_full, n_ch_late, n_ch_drop;
+static int charge_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHARGE"); on = !(e && *e == '0'); }
+    return on;
+}
+static float charge_of(uint64_t actor) {   // (its EU's rate; 0 none)
+    uint64_t eu = actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
+    float r = 0;
+    return eu && coop_rd(eu + 0x3f00, &r, 4) && isfinite(r) && r > 0 && r <= 1000 ? r : 0;
+}
+// (owner, phase 0 under the enemy lock)
+static void charge_owner_scan(void) {
+    if (!charge_on()) return;
+    static struct { Enid id; float r, told_r; uint16_t n; uint8_t st, have; uint32_t told; } out[EN_N];
+    uint64_t me = coop_ctr_me();
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->owner != me || e->cell < 0 || e->cell >= EN_MAP_N) { out[i].have = 0; continue; }
+        int live = e->life == EN_LIVE && e->actor && en_alive(e->actor, e->gen);
+        float r = live ? charge_of(e->actor) : 0;
+        if (!out[i].have || !enid_eq(out[i].id, e->id)) memset(&out[i], 0, sizeof out[i]), out[i].id = e->id, out[i].have = 1, out[i].n = (uint16_t)fr;   // (its count begins anew each time this game runs it)
+        int was = out[i].st;
+        uint16_t n0 = out[i].n;
+        if (r <= 0) out[i].st = 0;
+        else if (out[i].r <= 0) out[i].n++, out[i].st = 1;
+        else if (out[i].r < 1 && r >= 1) out[i].st = 2;
+        out[i].r = r;
+        float d = r - out[i].told_r;
+        if (out[i].st == was && out[i].n == n0 && !(out[i].st && (d >= 0.1f || d <= -0.1f || fr - out[i].told >= 30))) continue;
+        out[i].told = fr, out[i].told_r = r;
+        MShs q;
+        memset(&q, 0, sizeof q);
+        q.id = e->id, q.fn = FN_CHARGE, memcpy(&q.a1, &r, 4), q.a2 = (uint32_t)out[i].n | (uint32_t)out[i].st << 16, q.seq = own_seq[e->cell], q.ns = (int64_t)coop_sess_frame_ns();
+        en_send_all(ENM_SHS, &q, sizeof q);
+        atomic_fetch_add(&n_ch_sent, 1);
+        static _Atomic int said;
+        if (out[i].st != was && atomic_fetch_add(&said, 1) < 40)
+            rt_log("coop: en: shot: charge: %s %016llx (run here) draw %u stage %u, rate %.2f: told to its copies", e->name, (unsigned long long)e->id.a, (unsigned)out[i].n, (unsigned)out[i].st, r);
+    }
+}
+// (a word of the owner's, from en_shs_msg under the enemy lock)
+static void charge_take(const MShs *q, const CoopCtrMsg *m) {
+    float r;
+    memcpy(&r, &q->a1, 4);
+    uint32_t st = q->a2 >> 16;
+    if (!charge_on() || !isfinite(r) || r < 0 || r > 1000 || st > 2 || (st != 0) != (r > 0)) return;
+    uint64_t me = coop_ctr_me();
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || !enid_eq(e->id, q->id) || e->owner == me || e->cell < 0 || e->cell >= EN_MAP_N) continue;
+        if (e->owner != m->from) break;   // (only the game that runs it draws its bow: README rule 7)
+        plat_mutex_lock(&ch_lk);
+        int k = -1, z = -1;
+        for (int j = 0; j < CH_N && k < 0; j++) {
+            int cl = atomic_load(&chq[j].cell);
+            if (cl == e->cell + 1) k = j;
+            else if (z < 0 && (!cl || fr - chq[j].last > 4 * CH_STALE)) z = j;
+        }
+        if (k >= 0 && !enid_eq(chq[k].id, q->id)) z = k, k = -1;   // (words of another enemy that had the cell)
+        if (k >= 0 && chq[k].from != m->from)   // (a new owner's first: the old one's are dropped; a draw of its begun here is ended before the next, as chq.drawn and n say)
+            chq[k].from = m->from, chq[k].owner = en_peer_id(e->owner), chq[k].rd = chq[k].wr = 0, chq[k].have = 0, chq[k].own = 0;
+        if (k < 0 && st && z >= 0) {
+            k = z;
+            atomic_store(&chq[k].cell, 0);
+            memset(chq[k].in, 0, sizeof chq[k].in), memset(&chq[k].now, 0, sizeof chq[k].now);
+            chq[k].id = q->id, chq[k].from = m->from, chq[k].owner = en_peer_id(e->owner), chq[k].rd = chq[k].wr = 0;
+            chq[k].have = chq[k].drawn = chq[k].full = chq[k].own = 0, chq[k].wrote = 0;
+        }
+        if (k >= 0) {
+            if (chq[k].wr - chq[k].rd >= CH_IN) chq[k].rd++;   // (full: the oldest goes; the newest says where it stands)
+            chq[k].in[chq[k].wr++ % CH_IN] = (ChIn){ .ns = q->ns, .r = r, .n = (uint16_t)q->a2, .seq = q->seq, .st = (uint8_t)st, .frame = fr };
+            chq[k].last = fr;
+            atomic_store(&chq[k].cell, e->cell + 1);
+            atomic_fetch_add(&n_ch_taken, 1);
+        }
+        plat_mutex_unlock(&ch_lk);
+        break;
+    }
+}
+static void charge_set(Cpu *c, uint64_t eu, float r) {   // main+0x1b7b808(s0 the rate, x0 the EU): it calls nothing
+    __uint128_t v0 = c->v[0];
+    uint64_t pc = c->pc;
+    uint32_t bits;
+    memcpy(&bits, &r, 4);
+    c->v[0] = bits;
+    coop_guest_call(c, MOD_MAIN_BASE + FN_CHARGE, eu, 0, 0, 0);
+    c->v[0] = v0, c->pc = pc;
+}
+// 1: nothing to wait for. The copy's last woken fruit not yet shot is on its arrow (its Attachment's state 4 and bit 1 of
+// C+0x428, as QueryAttachedToarrow main+0x25dcce0 reads it), or it has none and no arrow prepare of its is still to be made
+static int charge_fruit_ready(uint64_t actor, Enid id) {
+    uint64_t bns = 0, a = 0, now = plat_now_ns();
+    for (int k = 0; k < 64; k++) {
+        uint64_t ns = atomic_load(&fr_ns[k]);
+        if (atomic_load(&fr_by[k]) != actor || atomic_load(&fr_fly[k]) || now - ns > 20000000000ull || ns <= bns) continue;
+        bns = ns, a = atomic_load(&fr_set[k]);
+    }
+    int32_t st = 0, cs = 0;
+    uint32_t cf = 0;
+    if (a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 5) {
+        uint64_t C = coop_rd_ptr(en_comps(a) + 0x120);
+        return !C || !coop_rd(C + 0x420, &cs, 4) || !coop_rd(C + 0x428, &cf, 4) || (cs == 4 && (cf & 2));
+    }
+    for (int i = 0; i < SHOT_N; i++) {
+        int s = atomic_load_explicit(&shots[i].state, memory_order_acquire);
+        if ((s == 2 || s == 3) && !shots[i].actor && shots[i].kind == 1 && !shots[i].via && !shots[i].sub && enid_eq(shots[i].id, id)) return 0;
+    }
+    return 1;
+}
+// (the copy's own thread, before its calc)
+static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+    int cell = (int)(m - en_map) + 1, k = -1;
+    for (int j = 0; j < CH_N && k < 0; j++) if (atomic_load_explicit(&chq[j].cell, memory_order_acquire) == cell) k = j;
+    if (k < 0 || coop_runs_for_ms() < 0) return;   // (while the world stands its projectiles do not run either)
+    uint32_t fr = coop_sess_frame_no();
+    int16_t ei = atomic_load(&m->en);
+    plat_mutex_lock(&ch_lk);
+    if (atomic_load(&chq[k].cell) != cell || ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, chq[k].id)) {
+        if (atomic_load(&chq[k].cell) == cell) atomic_store(&chq[k].cell, 0);   // (words of another enemy that had the cell)
+        plat_mutex_unlock(&ch_lk);
+        return;
+    }
+    while (chq[k].rd != chq[k].wr) {   // (in its owner's order, a second late at most)
+        ChIn *q = &chq[k].in[chq[k].rd % CH_IN];
+        uint16_t taken = 0;
+        int id = chq[k].owner;
+        if (fr - q->frame < 60) {
+            if (id >= 1 && id <= COOP_MAX_PLAYERS && peer_T[id] && peer_T[id] < q->ns) break;
+            if (cseq_get(ei, chq[k].id, chq[k].from, &taken) && ((int16_t)(q->seq - taken) > 0 || seq_due(chq[k].id, q->seq))) break;   // (after the shots before it: the 0 a shot brings comes after that shot)
+        }
+        int fresh = !chq[k].have || chq[k].now.n != q->n;
+        uint32_t f0 = chq[k].now.frame;
+        chq[k].now = *q, chq[k].have = 1, chq[k].rd++;
+        chq[k].now.frame = fresh ? fr : f0;
+        if (fresh) break;   // (a new draw is begun before anything after it is taken up)
+    }
+    ChIn w = chq[k].now;
+    Enid eid = chq[k].id;
+    int have = chq[k].have, more = chq[k].rd != chq[k].wr, stale = fr - chq[k].last > CH_STALE;
+    plat_mutex_unlock(&ch_lk);
+    if (!have) return;
+    if (stale) w.st = 0, w.r = 0;
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    if (!eu) return;
+    float cur = charge_of(actor);
+    if (!w.st) {
+        if (cur > 0) charge_set(c, eu, 0);
+        chq[k].drawn = chq[k].full = chq[k].own = 0, chq[k].wrote = 0;
+        if (!more) {   // (let go, unless a word came meanwhile)
+            plat_mutex_lock(&ch_lk);
+            if (atomic_load(&chq[k].cell) == cell && chq[k].rd == chq[k].wr) atomic_store(&chq[k].cell, 0);
+            plat_mutex_unlock(&ch_lk);
+        }
+        return;
+    }
+    if (!held_of(actor, 3, 0)) return;   // (the nodes' own test: a bow in the hand)
+    if (!chq[k].drawn || chq[k].n != w.n) {
+        if (chq[k].drawn && !chq[k].own && cur > 0) { charge_set(c, eu, 0); chq[k].drawn = 0; return; }   // (the last draw's end was not seen)
+        if (cur > 0) { chq[k].drawn = 1, chq[k].full = 0, chq[k].n = w.n, chq[k].own = 1; return; }
+        int ready = charge_fruit_ready(actor, eid);
+        if (!ready) {
+            if (fr - w.frame < 45) return;
+            atomic_fetch_add(&n_ch_late, 1);
+        }
+        float r0 = w.st == 2 ? 0.02f : w.r;   // (past 1 already: begun below it, so that the complete frame follows)
+        charge_set(c, eu, r0);
+        chq[k].drawn = 1, chq[k].full = chq[k].own = 0, chq[k].n = w.n, chq[k].wrote = r0;
+        atomic_fetch_add(&n_ch_drawn, 1);
+        static _Atomic int said;
+        char nm[48];
+        if (atomic_fetch_add(&said, 1) < 40)
+            rt_log("coop: en: shot: charge: the copy %s %016llx's draw %u begun at %.2f, %u frames after its word came due (its fruit %s)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)eid.a, (unsigned)w.n, r0,
+                   (unsigned)(fr - w.frame), ready ? "on its arrow, or it has none" : "not on its arrow");
+        return;
+    }
+    if (chq[k].own) return;
+    if (w.st == 2 && !chq[k].full) {
+        float r1 = w.r < 1 ? 1.f : w.r;
+        if (cur <= 0 || cur >= 1) charge_set(c, eu, 0.02f);
+        charge_set(c, eu, r1);
+        chq[k].full = 1, chq[k].wrote = r1;
+        atomic_fetch_add(&n_ch_full, 1);
+    } else if (w.r != chq[k].wrote) charge_set(c, eu, w.r), chq[k].wrote = w.r;
+}
+// (a change of owner, in both games: the copy taken over, and the enemy become a copy)
+static void charge_drop(Cpu *c, uint64_t actor, const char *why) {
+    uint64_t eu = charge_on() && actor ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
+    float r = eu ? charge_of(actor) : 0;
+    if (r <= 0) return;
+    charge_set(c, eu, 0);
+    uint32_t n = atomic_fetch_add(&n_ch_drop, 1);
+    char nm[48];
+    if (n < 20) rt_log("coop: en: shot: charge: %s %llx %s: its bow's draw (%.2f) ended", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, why, r);
+}
+// For the record (check.jsonl "ac", coop_check.c coop_check_charge; tools/coop/check.py charges_judged): what each game's
+// own fruit emitted, read from its Attachment's handles, not from what was told. A handle (an ELink's at +0, an SLink's
+// at +8: pool byte, index s16 at +2, -1 none, serial u32 at +4) stands while its pool's event of that index has the
+// serial at +0x20 [read: main+0xb9b684]. "fruit" at its wake, "on" and "full" when a handle of ArrowCharge or of
+// ArrowCharge_Complete takes a new serial that stands, "off" when ArrowCharge stands no more.
+static int handle_live(uint64_t h, uint32_t *ser) {
+    uint8_t b[8];
+    int16_t ix;
+    *ser = 0;
+    if (!coop_rd(h, b, 8)) return 0;
+    memcpy(&ix, b + 2, 2), memcpy(ser, b + 4, 4);
+    if (ix < 0 || b[0] > 1) return 0;
+    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), sizes = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390), base = bases ? coop_rd_ptr(bases + 8u * b[0]) : 0;
+    int64_t sz = 0;
+    uint32_t v = 0;
+    if (!base || !sizes || !coop_rd(sizes + 8u * b[0], &sz, 8) || sz <= 0 || sz > 0x10000) return 0;
+    return coop_rd(base + (uint64_t)ix * (uint64_t)sz + 0x20, &v, 4) && v == *ser;
+}
+static void charge_rec(void) {
+    void coop_check_charge(uint64_t enemy, uint64_t fruit, uint32_t key, int32_t idx, int copy, const char *ev, float rate);   // coop_check.c
+    static struct { uint64_t a; uint32_t ser[4]; uint8_t on; } seen[64];
+    uint64_t now = plat_now_ns();
+    for (int k = 0; k < 64; k++) {
+        uint8_t w = atomic_load(&fr_say[k]);
+        if (!w) continue;
+        uint64_t a = atomic_load(&fr_set[k]), by = atomic_load(&fr_by[k]), age = now - atomic_load(&fr_ns[k]), C = coop_rd_ptr(en_comps(a) + 0x120);
+        int32_t st = 0;
+        int gone = age > 20 * SEC || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !C || coop_rd_ptr(C + 0x18) != a;
+        EnCell *m = en_cell_of(by);
+        int copy = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+        float rate = charge_of(by);
+        if (w == 1 || seen[k].a != a) {
+            if (gone && age < SEC) continue;   // (still waking)
+            atomic_store(&fr_say[k], gone ? 0 : 2);
+            if (gone) continue;
+            memset(&seen[k], 0, sizeof seen[k]), seen[k].a = a;
+            for (int j = 0; j < 4; j++) handle_live(C + 0x528 + 8u * (uint32_t)j, &seen[k].ser[j]);   // (its last use's serials: it is a pool's)
+            coop_check_charge(by, a, fr_key[k], fr_idx[k], copy, "fruit", rate);
+            continue;
+        }
+        int on = 0, full = 0, live = 0;
+        for (int j = 0; j < 4 && !gone; j++) {
+            uint32_t ser;
+            if (!handle_live(C + 0x528 + 8u * (uint32_t)j, &ser)) continue;
+            if (ser != seen[k].ser[j]) { if (j < 2) on = 1; else full = 1; }
+            seen[k].ser[j] = ser;
+            live |= j < 2;
+        }
+        if (on) seen[k].on = 1, coop_check_charge(by, a, fr_key[k], fr_idx[k], copy, "on", rate);
+        if (full) coop_check_charge(by, a, fr_key[k], fr_idx[k], copy, "full", rate);
+        if (seen[k].on && !live) seen[k].on = 0, coop_check_charge(by, a, fr_key[k], fr_idx[k], copy, "off", rate);
+        if (gone) atomic_store(&fr_say[k], 0), seen[k].a = 0;
+    }
+    static uint32_t said;
+    if (coop_sess_frame_no() - said >= 600 && (atomic_load(&n_ch_sent) || atomic_load(&n_ch_taken))) {
+        said = coop_sess_frame_no();
+        rt_log("coop: en: shots: charge: %u words sent, %u taken; on copies %u draws begun (%u with the fruit not yet on its arrow), %u past 1; %u ended at a change of owner",
+               atomic_load(&n_ch_sent), atomic_load(&n_ch_taken), atomic_load(&n_ch_drawn), atomic_load(&n_ch_late), atomic_load(&n_ch_full), atomic_load(&n_ch_drop));
+    }
 }
 
 // ---- For the record: the projectiles an enemy's Shooter holds or has shot (the Mucktorok's shark: PLAN.md "The tester's
@@ -2547,6 +2862,7 @@ int en_shot_held_n(uint64_t actor) {
     return held;
 }
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
+    charge_drop(c, actor, why);   // ("An arrow's charge")
     if (!aim_on() || !actor) return 0;
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0, ended = 0;
