@@ -11,7 +11,6 @@
 //   frozen puppet): not followed any more, the game's own again; never deleted;
 // - placed objects another player moves (coop_players.c force_to): not moved any more; never deleted;
 // - the stand-ins (co-op Link, PlayerPuppet): never, as TotK Online's puppets; they stand where their player is.
-// TOTK_COOP_FAR=0: none of it. TOTK_COOP_FAR_M=<m>: another distance (1000 by default).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,17 +26,6 @@
 #include "platform/platform.h"
 
 int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c: the remote Links here
-
-int coop_far_on(void) {
-    const char *v = cfg_get("TOTK_COOP_FAR");
-    return !(v && !strcmp(v, "0"));
-}
-
-float coop_far_m(void) {
-    const char *v = cfg_get("TOTK_COOP_FAR_M");
-    float m = v && *v ? (float)atof(v) : COOP_FAR_M;
-    return m >= 100.0f ? m : COOP_FAR_M;
-}
 
 // The players' places: this Link, each remote Link here, each other player's last reported place. Read again when
 // older than 100 ms. Game thread only: every caller runs under coop_spawn.c coop_tick (coop_players_tick, and
@@ -103,10 +91,10 @@ float coop_far_nearest(const float p[3]) {
 }
 
 int coop_far_from_players(const float p[3]) {
-    if (!coop_far_on() || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return 0;
+    if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return 0;
     places();
     // (this Link's place unknown, a load, or a player's place unknown: nothing is far)
-    return me_known && !unsure && coop_far_nearest(p) > coop_far_m();
+    return me_known && !unsure && coop_far_nearest(p) > COOP_FAR_M;
 }
 
 int coop_far_actor(uint64_t a, float *dist) {
