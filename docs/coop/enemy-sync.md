@@ -698,9 +698,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_GLOOM` | on (`0` off) | the Gloom Hands' MiasmaSwarm and MiasmaTentacle taken into the sync (no Enemy_ names), their pose always streamed as the Molduga's (PLAN.md "The Gloom Hands", step 5) |
 | `TOTK_COOP_EN_SWARM_HOLD` | on (`0` off) | a hand's hold of another player's stand-in, stated to that player's game (ENM_HOLD 99), kept through its game's menu (`coop_enemy_swarm.c`) |
 | `TOTK_COOP_EN_SWARM_HELD` | on (`0` off) | the held player's own Link in its own eaten reaction on its copy of the hand, by the owner's word (gate D) |
-| `TOTK_COOP_RIDE_SEAT` | on (`0` off) | a rider (a Lynel's, a horse's) on its mount's seat bone in the other game, not at its owner's place in the mount's frame (`coop_mount.c` coop_mount_seat) |
-| `TOTK_COOP_RIDE_BONE` | on (`0` off) | the seat bone as the frame before drew it, read at phase 0, for the rider's stand-in; off, as it stands when the stand-in is placed (`coop_mount.c` seat_bone_note) |
-| `TOTK_COOP_RIDE_RODEO` | on (`0` off) | a Lynel this game's Link sits on, out of its rodeo verb for 0.5 s, is asked it again (`coop_mount.c` lynel_rodeo) |
 | `TOTK_COOP_EN_TEST_FLIP` | off | `<pickplace\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
 | `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_TEST_CLOCK` | off | `<offset ms>,<ppm>`: this game's session stamp read as another PC's counter would, that far ahead and that many millionths fast (`coop_sess.c` clock_skew); the checker's record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`), so check.py still pairs the games. Set for one game (`survey.ps1 -ClockB`) |
@@ -726,7 +723,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
-| `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
 | `TOTK_COOP_AN_NEARER` | on (`0` off) | an animal this game parks or leaves still goes only to a nearer player's game, or stays (`coop_enemy.c`, "To the nearer player's game" above) |
 | `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
