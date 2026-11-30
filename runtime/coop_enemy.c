@@ -889,6 +889,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // that life at every change of owner)
     if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
+    if (e->cell >= 0) en_map[e->cell].lp_left = 0;   // (what is left of a take-over's air write is of that take-over: coop_enemy_copy.c leap_write)
     if (e->cell >= 0) en_map[e->cell].ev_perf = 0, en_map[e->cell].ev_ease = 0;   // (a copy's story event is its role's: coop_enemy_copy.c "A copy in a story event")
     if (e->cell >= 0) {   // (a copy again after this game ran it: its first states judge a new play against its own clip, coop_enemy_copy.c slots_apply)
         EnCell *gm = &en_map[e->cell];

@@ -15,9 +15,9 @@ W12 | gaps-world | do: name the stop where it is looked at
 W13 | tester | play: Giant
 W14 | tester | play: any: draw a bow, take a picture
 W15 | tester | play: any with F9: kill, travel away
-W16 | tester | play: any night
+W16 | lead | run: sky_test.ps1 -Kind star -Wait 180 -Seconds 360 -Records build/star-wait, once gaps-world has its hook in; star_check.py --wait 170
 W17 | tester | play: any: call a Sage by the pouch
-W18 | tester | play: any Korok
+W18 | lead | run: carry_test.ps1 -Records build/carry1, with gaps-world's next tip (one build with W16's); a FAIL goes back to gaps-world
 W19 | gaps-world | do: read build/star1130 and root-both
 F1 | gaps-fuse | do: the cannon once the lead says yes to the bits; then play: any: a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
@@ -31,12 +31,12 @@ S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
 E3 | gaps-enemies | do: the missing half named in the row
-E4 | gaps-enemies | do: read whether the attack ends at a refusal
+E4 | gaps-enemies | do: the edit, in a commit of its own on its branch (the tester, 2026-11-30: "Yes, on its branch"); then a review and a run before it is merged
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
 E6 | gaps-enemies | do: read the Player node that leaves a ride
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
-E9 | gaps-enemies | do: the missing half named in the row
+E9 | gaps-enemies | do: the six callers of main+0x502e60 nobody read
 E10 | gaps-enemies | do: the missing half named in the row
 E11 | gaps-enemies | do: the missing half named in the row
 E12 | tester | play: Zonau_Robot: a Construct's death
@@ -49,16 +49,16 @@ E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Reco
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
-E22 | tester | play: any
-E23 | gaps-enemies | do: read build/pose1130/Octarock
-E24 | gaps-enemies | do: read build/pose1130/Lynel
-E25 | gaps-enemies | do: read the wing bone
-E26 | gaps-enemies | do: read build/bomb1130
-E27 | gaps-enemies | do: read build/bomb1130
+E22 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1
+E23 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Octarock
+E24 | tester | play: Lynel: a bow or a sword in one window alone
+E25 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Lynel
+E26 | tester | play: Bokoblin: a body 1.6 m off at one limb
+E27 | gaps-enemies | do: the owner's start in the shot's message, on the lead's word
 E28 | gaps-world | do: read build/pose1130/Lynel
 E29 | gaps-world | do: read build/pose1130/Octarock
-E30 | lead | do: the cold reads by the sessions that did not write it
-E31 | gaps-world | do: refuse the kinds; read the children
+E30 | lead | do: the held check changes (build/status/held) in or out after the report checker's word; not read by any reviewer: en_pose_push and coop_enemy_pose.c 2335 to 2800, most of coop_enemy_copy.c, the rest of coop_spawn_sync.c
+E31 | lead | ask: the tester, whether a changed game in their own session that could end kept drops is worth a guard (a proof chain can cost an honest rejoiner their drops)
 O1 | gaps-enemies | do: after its E rows
 O2 | gaps-enemies | do: after its E rows
 O3 | lead | do: read the findings against today's code
@@ -78,15 +78,15 @@ O16 | gaps-enemies | do: a check that does not leave it out
 O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
-O20 | animal2-builder | do: bring it onto main
+O20 | lead | do: review and merge 9f90f0920 once gaps-enemies says pass 2 is free
 O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
-O23 | animal2-builder | do: each mention a row or settled
-O24 | animal2-builder | do: read the records
-O25 | animal2-builder | do: read the records
-O26 | animal2-builder | do: look at the birds' own spikes
-O27 | animal2-builder | do: prove or drop copies only
-O28 | animal2-builder | do: read it, or write its run
+O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
+O24 | animal2-builder | do: when the game writes an actor's id, and that one not read loses nothing (the reviewer, 2026-11-30); no build has it before; then the lead's run
+O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
+O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
+O27 | animal2-builder | do: what sets bit 10 on a copy
+O28 | tester | play: a heron taking off, both windows
 W20 | gaps-world | do: read build/talus-bomb/Golem/audit.txt, 62.9 s
 A1 | gaps-world | do: read the map before the return; what is to happen at a load
 A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
@@ -106,3 +106,146 @@ A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | gaps-enemies | do: read what a change of owner leaves on its way
 A17 | gaps-enemies | do: read for each which threads use it; those that two do, locked
 A18 | gaps-enemies | do: the id beside them
+D1 | lead | ask: the tester (a story area, rule 1)
+D2 | tester | play: when a story reaches it
+D3 | tester | play: a temple boss
+D4 | gaps-enemies | do: read
+D5 | lead | ask: the tester, whether the finale is wanted before the families are done
+D6 | gaps-enemies | do: read
+D7 | gaps-enemies | do: read the night-moves records
+D8 | gaps-world | do: read coop_story.c
+D9 | gaps-enemies | do: read the trio; tester: play
+D10 | lead | ask: who keeps check.py
+D11 | gaps-world | do: read a play record
+D12 | lead | do: drop, or read the newest tours
+D13 | gaps-enemies | do: read a play of 2026-11-30
+D14 | gaps-enemies | do: read; run by the lead if none has one
+D15 | lead | do: read en_bench.ps1
+D16 | lead | do: with O15
+D20 | lead | ask: the tester
+D21 | tester | do: play with a character mod
+D22 | lead | ask: the tester which are used
+D25 | tester | play: a dragon
+D26 | gaps-world | do: read coop_dragon.c's cases
+D28 | tester | ask: with W15
+D29 | gaps-enemies | do: read
+D30 | gaps-enemies | do: read
+D31 | gaps-fuse | do: read with E18
+D32 | gaps-enemies | do: read a play of 2026-11-30
+D33 | gaps-enemies | do: read a play of 2026-11-30
+D34 | gaps-enemies | do: read
+D35 | tester | play: Assassin_Rider
+D36 | gaps-enemies | do: read a play of 2026-11-30
+D37 | tester | play: an archer with fruit arrows
+D38 | tester | play: a horse and a Lynel
+D39 | tester | play: each
+D40 | animal2-builder | do: with O24
+D41 | tester | play: Drake_Mix
+D42 | tester | play: Drake_Mix
+D43 | gaps-fuse | do: read
+D45 | gaps-world | do: read
+D46 | gaps-fuse | do: read a play's log
+D47 | gaps-fuse | do: read with E18
+D48 | tester | play: a burning board
+D49 | gaps-fuse | do: read the votes; tester: play F3
+D50 | tester | ask: with F1
+D51 | gaps-fuse | do: read a play's log
+D52 | lead | do: drop or measure
+D53 | tester | do: ask, with O12
+D55 | gaps-enemies | do: write (coop_follow.c)
+D56 | gaps-enemies | do: write (coop_follow.c)
+D57 | gaps-enemies | do: read
+D58 | tester | play: any
+D59 | tester | play: with E5
+D60 | lead | do: fix or drop with the follow tests
+D61 | tester | do: play online
+D62 | gaps-world | do: read night-moves/Lizalfos_D
+D63 | tester | play: any
+D64 | tester | play: any: shoot an arrow
+D65 | lead | ask: the tester
+D70 | gaps-enemies | do: read night-moves
+D71 | tester | play: Gloom hands
+D72 | gaps-enemies | do: read night-moves/Zonau_Robot
+D73 | gaps-enemies | do: read night-moves
+D74 | gaps-enemies | do: read
+D75 | gaps-world | do: read night-moves/Giant_Bone_Night
+D76 | gaps-fuse | do: read a play of 2026-11-30
+D77 | gaps-enemies | do: read night-moves
+D78 | tester | play: Assassin_Rider
+D79 | gaps-enemies | do: read the plays' logs
+D80 | gaps-enemies | do: read
+D81 | gaps-enemies | do: read
+D82 | gaps-enemies | do: with E22
+D83 | gaps-enemies | do: read
+D84 | gaps-enemies | do: read
+D85 | gaps-enemies | do: read
+D86 | lead | do: list from night-moves' summary
+D87 | tester | play: each family
+D88 | lead | do: drop or give with O22
+D89 | lead | do: compare with the stop list
+D90 | tester | play: Golem
+D91 | lead | ask: the tester, with O13
+D92 | tester | play: any: an ambient weapon
+D93 | animal2-builder | do: read with O24
+D94 | gaps-world | do: read
+D95 | animal2-builder | do: read
+D96 | gaps-world | do: read
+D97 | tester | play: a thunderstorm (with O4)
+D98 | gaps-world | do: read the mirror's rule for it
+D99 | gaps-world | do: read
+D100 | tester | play: a shrine with a ball
+D101 | tester | play: with O4 and S2
+D102 | tester | play: a shrine with a target
+D103 | tester | play: a pinwheel Korok (with W18)
+D104 | tester | play: such a shrine
+D105 | gaps-world | do: read a play's log
+D106 | tester | play: any: Recall an enemy's rock
+D107 | tester | play: a temple boss
+D108 | tester | play: a temple
+D109 | tester | play: with S1
+D110 | tester | play: with W17
+D111 | gaps-world | do: read a play's log
+D112 | tester | play: a lift
+D113 | gaps-world | do: with O10
+D115 | gaps-enemies | do: read, with E4
+D116 | gaps-enemies | do: with O1
+D117 | gaps-enemies | do: read
+D118 | gaps-enemies | do: with O2
+D119 | tester | play: any: strike the other's enemy
+D120 | gaps-enemies | do: read
+D121 | gaps-enemies | do: read
+D122 | gaps-enemies | do: after D115
+D130 | gaps-enemies | do: keep in facts, read on need
+D131 | gaps-enemies | do: read whether the code rests on it
+D132 | gaps-enemies | do: with D116
+D133 | gaps-enemies | do: read on need
+D134 | gaps-enemies | do: read with E14
+D135 | gaps-world | do: read the camp chest; the rest on need
+D136 | gaps-world | do: read
+D137 | gaps-enemies | do: read
+D138 | gaps-enemies | do: read
+D139 | gaps-enemies | do: read
+D140 | tester | play: each family
+D141 | gaps-world | do: read on need
+D142 | gaps-world | do: read
+D143 | gaps-enemies | do: with E6
+D144 | animal2-builder | do: read what the code rests on
+D145 | tester | play: a horse (with E7)
+D146 | gaps-world | do: keep in facts, read on need
+D147 | gaps-fuse | do: keep in facts, read with O12
+D148 | gaps-fuse | do: read on need
+D149 | gaps-world | do: with W4
+D150 | gaps-world | do: read
+D151 | tester | play: any: catch a fish
+D152 | lead | do: drop, or read on need
+D154 | lead | do: read, or drop with the old check
+D153 | animal2-builder | do: the 10 rows not known; what the roll at 90 m and the 60 m edge show a player
+E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
+E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
+O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
+E34 | gaps-enemies | do: send the bits, or leave such a bone to the copy; the skeleton lines of every kind in a record
+E35 | gaps-enemies | do: clamp the scale on the receiver, say what is cut off, a line when it is
+W21 | gaps-world | do: ask for a Korok near where it costs nothing a player must see
+D155 | tester | play: any: ZL in a fight in follow mode
+D156 | gaps-enemies | do: read night-moves Zombie, Zombie_D and Toby
+D157 | tester | play: any: a falling sky block
