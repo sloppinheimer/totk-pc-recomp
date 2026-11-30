@@ -29,6 +29,7 @@ __thread int coop_fuse_in_node;   // (this thread is inside a node of a held dev
 
 // The kinds shown on a stand-in. Every way a kind on this list acts on the world is read and held back, or its node does
 // not run; what of its look goes with that node is in entity-sync.md's table. all: TOTK_COOP_FUSE_DEV=2, every kind.
+static _Atomic int node_seen;   // (a node's tick came here: without that line in coop_enemy_hooks.c nothing is held, so nothing is shown)
 int coop_fuse_dev_shown(const char *nm, int all) {
     static const char *const always[] = {"SpObj_FlashLight_A_01", "SpObj_FloatingStone_A_01"};
     static const char *const when_held[] = {
@@ -37,7 +38,7 @@ int coop_fuse_dev_shown(const char *nm, int all) {
         "SpObj_SwitchWheel_B_01", "SpObj_Chaser_A_01", "SpObj_GolemHead_A_01"};
     for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!strcmp(nm, always[i])) return 1;
     if (all && !strncmp(nm, "SpObj_", 6)) return 1;
-    for (unsigned i = 0; coop_fuse_hold_on() && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
+    for (unsigned i = 0; coop_fuse_hold_on() && atomic_load(&node_seen) && i < sizeof when_held / sizeof *when_held; i++) if (!strcmp(nm, when_held[i])) return 1;
     return 0;
 }
 
@@ -129,6 +130,7 @@ static void emitter_no_ice(uint64_t e) {
 
 // A node's tick (coop_enemy_hooks.c, main+0x1920; hot). 1: run here, or not to run.
 int coop_fuse_node_hook(Cpu *c) {
+    if (!atomic_load_explicit(&node_seen, memory_order_relaxed)) atomic_store(&node_seen, 1);
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
