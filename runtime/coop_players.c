@@ -2214,6 +2214,20 @@ static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
 // Item_Enemy_211 to 214; the next is 1.478 m). At 1.5 m the step 4a run missed a Farosh horn seen 1.53 m off and took the
 // revival fairy instead.
 #define FUSE_REACH2 (1.75f * 1.75f)
+// What a stand-in's weapon, bow or shield has fused to it: by the item's own link, and by the material's. A material
+// made with a stand-in's bow is an actor of this game that moves with that bow: with both Links on one spot it was new
+// within FUSE_REACH2 of this Link's nocked arrow, and went out as that arrow's second BombFruit (four times in the play of
+// 2026-11-30, each just after the owner's bow was told as fused and its stand-in's was made again; none went off).
+static int standin_material(uint64_t a) {
+    int coop_fuse_standin_dev(uint64_t a);   // ("A Link's fused Zonai device", below)
+    if (coop_fuse_standin_dev(a)) return 1;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        uint64_t eq = slots[i].actor ? eq_of_actor(slots[i].actor) : 0;
+        if (!eq || !eq_points_to(eq, slots[i].actor)) continue;   // (its own, never this Link's)
+        for (int k = 0; k < 3; k++) if (gear_attachment(eq_item(eq, k)) == a) return 1;
+    }
+    return 0;
+}
 static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], float d2) {
     if (!coop_debug() || zr_tick != arrow_tick || (strncmp(nm, "Item_", 5) && strncmp(nm, "Obj_", 4))) return;
     float na2 = 1e18f;   // the nearest nocked arrow of this Link with no material yet
@@ -2229,8 +2243,8 @@ static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], floa
     for (int i = 0; i < 64; i++) seen_before |= near_actors[i].actor == a && arrow_tick - near_actors[i].seen <= 30;
     static const char *const whys[] = {"beyond 3 m of this Link", "not new: already seen within 3 m of this Link",
                                        "more than 90 ticks after ZR", "in the first 30 ticks",
-                                       "no nocked arrow without a material within 1.75 m", "taken"};
-    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= FUSE_REACH2 ? 4 : 5;
+                                       "no nocked arrow without a material within 1.75 m", "of a name no game copies, or a stand-in's fused material", "taken"};
+    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= FUSE_REACH2 ? 4 : deny_name(nm) || standin_material(a) ? 5 : 6;
     // (once per actor and reason: an actor first seen beyond 3 m and then within it gives both lines; the low bits of
     // an actor's address are 0, so the reason goes there)
     static uint64_t said_a[32];
@@ -2282,7 +2296,11 @@ static void arrow_track_fn(uint64_t a, void *arg) {
             // (nor a fused material's own field or the element system's product (shot_effect_name, below): a Farosh
             // horn's ExpandItemEnemyElectricField and ExpandFruitElectricWaterField, which woke by the next nocked
             // arrow, were taken for its material in the step 4a run, 2026-11-18)
-            shot_effect_name(nm)) return;
+            // (nor a name every receiver refuses (arrow_copies): PlayerCamera, EventCamera and CameraXLinkControl, coming
+            // near a Link that had an arrow nocked, were sent as its arrow's materials to the end of the
+            // record, 2026-11-30. Not prop_skip: its fused_name is this Link's own bow's material, the very thing looked for,
+            // and its prop_skip_fixed has the dragons' back items, which can be on an arrow.)
+            shot_effect_name(nm) || deny_name(nm) || standin_material(a)) return;
         int by = 0;
         for (int i = 0; i < 32 && !by; i++) {
             float r[3];
@@ -2361,6 +2379,12 @@ static int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
         int alive = coop_rd(my_arrows[i].actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6;
         if (!alive) { my_arrows[i].gone = 1, my_arrows[i].mine = 0; continue; }
         if (my_arrows[i].gone) { my_arrows[i].actor = 0; continue; }
+        // (taken before its stand-in's item had its link to it: let go of. near_actors has it, so it is not new again)
+        if (my_arrows[i].mine && my_arrows[i].fused_to && standin_material(my_arrows[i].actor)) {
+            rt_log("coop: my arrow %d's %s (%u) is what a stand-in's item has fused: not sent any more", my_arrows[i].fused_to, my_arrows[i].name, my_arrows[i].id);
+            my_arrows[i].actor = 0;
+            continue;
+        }
         if (!my_arrows[i].mine || n >= COOP_OBJS) continue;
         CoopObj *o = &out[n];
         float r[9];
@@ -5007,9 +5031,35 @@ static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
 static CoopObj mdied[COOP_OBJS_PER_PACKET];
 static int mdied_n;
 static void fuse_off_seen(uint64_t a, uint32_t kind);   // ("A fused material going off", below)
+// A placed source this Link's Fuse killed for its replacement (death kind 7, right as its links are set, so fused_by_me is
+// true at the hook): destroy_watch sees it only at its scan each 10 ticks, if it is still there then, and the weapon's own
+// link gives the replacement. Freed between two scans, nobody was told and the other game kept its bomb flower. Noted at
+// the death itself; fuse_tick tells it, once (gaps-fuse's reading, 2026-11-30: main+0x1953184 from main+0x475ccc). Under mdied_lk.
+static struct { uint64_t actor; uint32_t gen, key; char name[48]; } fdied[8];
+static int fdied_n;
+static void fuse_source_died(uint64_t a) {
+    static struct { uint64_t actor; uint32_t gen; } seen[16];   // (the request's hook and the component's both come)
+    static int seen_n;
+    int coop_actor_placed(uint64_t a), coop_obj_made_here(uint64_t actor);
+    uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c
+    if (!fused_by_me(a) || coop_obj_made_here(a) || !coop_actor_placed(a)) return;
+    char nm[48];
+    uint32_t key = coop_actor_world_key(a), gen = act_id(a);
+    if (!key || !coop_actor_name(a, nm, sizeof nm)[0]) return;
+    plat_mutex_lock(&mdied_lk);
+    int dup = 0;
+    for (int i = 0; i < 16; i++) dup |= seen[i].actor == a && seen[i].gen == gen;
+    if (!dup && fdied_n < 8) {
+        seen[seen_n % 16].actor = a, seen[seen_n++ % 16].gen = gen;
+        fdied[fdied_n].actor = a, fdied[fdied_n].gen = gen, fdied[fdied_n].key = key;
+        snprintf(fdied[fdied_n++].name, sizeof fdied[0].name, "%s", nm);
+    }
+    plat_mutex_unlock(&mdied_lk);
+}
 void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a death request's or a death component's hook)
     if (!a) return;
     if (kind == 1 || kind == 8 || kind == 16) fuse_off_seen(a, kind);
+    if (kind == 7) fuse_source_died(a);
     for (int e = 0; e < PROPS_N; e++) {
         if (props[e].actor != a || !props[e].made || !props[e].id || props[e].gen != act_id(a)) continue;
         if (fused_by_me(a)) {   // (this Link's Fuse ends it, its replacement is what is fused: a destroy notice would set the copies off)
@@ -5995,7 +6045,7 @@ static void hold_test(Cpu *c) {
 //   name within 2 m of the place, from within 40 m of the sender (rule 7), so it vanishes rather than breaks. Told three
 //   times over 1.5 s (the packets are not on the reliable channel; the receiver takes it once), and put in the session's
 //   gone log for a game that joins later or had not loaded it. Found by the attachment link of this Link's weapon and
-//   shield, or, killed for its replacement, as destroy_watch sees it go;
+//   shield, or, killed for its replacement, at its death (fuse_source_died) or as destroy_watch sees it go;
 // - an entity (a Zonai device, a part of a build): coop_ent_id.c.
 // Each kind 7 sender gets at most 30 a second here, as destroy_apply's notices (a Fuse sends three; a flood would cost two
 // actor scans each). An attachment let go of again (its item gone, the material left lying) is this game's made object
@@ -6192,10 +6242,35 @@ static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
     }
 }
 static void fuse_off_tick(void);   // ("A fused material going off", below)
+// What fuse_source_died noted: told by the key and place the watch saw it loose with, else by its key alone (as fuse_tick's).
+// The actor may be freed already, another's memory: so by the id noted, never by what is there now.
+static void fuse_died_tick(void) {
+    typeof(fdied[0]) d[8];
+    plat_mutex_lock(&mdied_lk);
+    int n = fdied_n;
+    memcpy(d, fdied, sizeof d), fdied_n = 0;
+    plat_mutex_unlock(&mdied_lk);
+    for (int i = 0; i < n; i++) {
+        float p[3] = {0};
+        coop_rd(coop_player_actor() + COOP_ACTOR_POS, p, 12), p[1] -= 1000.0f;   // (a place nothing lies near)
+        int told = 0, live = act_id(d[i].actor) == d[i].gen;
+        for (int k = 0; k < 8; k++) told |= fused_own[k].actor == d[i].actor && fused_own[k].gen == d[i].gen && !strcmp(fused_own[k].name, d[i].name);
+        if (told) continue;   // (destroy_watch's fuse_tell had it)
+        for (int k = 0; k < 512; k++)
+            if (dwatch[k].actor == d[i].actor && dwatch[k].gen == d[i].gen && !dwatch[k].worn && !strcmp(dwatch[k].name, d[i].name)) {
+                memcpy(p, dwatch[k].pos, 12), d[i].key = dwatch[k].key, dwatch[k].actor = 0;
+                break;
+            }
+        fused_own[fused_own_n % 8].actor = d[i].actor, fused_own[fused_own_n % 8].gen = d[i].gen;
+        snprintf(fused_own[fused_own_n++ % 8].name, sizeof fused_own[0].name, "%s", d[i].name);
+        fuse_tell_keyed(d[i].key, d[i].name, p, live ? d[i].actor : 0);
+    }
+}
 static void fuse_tick(Cpu *c) {
     static uint64_t last[2];
     static uint32_t last_gen[2];
     if (!fuse_take_on()) return;
+    fuse_died_tick();
     uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
     if (eq && eq_points_to(eq, me)) fuse_names(eq);
     fuse_off_tick();

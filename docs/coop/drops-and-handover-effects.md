@@ -117,7 +117,7 @@ weapon an enemy let go of, a felled tree's trunk, a chest an enemy dropped.
 **How each end is seen** [read]: a clean leave sends BYE and the relay tells LEAVE at once; a crash or a lost link is 6 s
 without a state (the relay's 5 s); a session this game ends or loses itself ends with every other player gone. All come to
 mir_release_all. Before, an unheard object's listing ended after 1.25 s, so a crash had deleted every copy before it was
-known. A drop of a silent player is now kept listed until it is heard or gone. A travel is no leave: PLAN.md W14.
+known. A drop of a silent player is now kept listed until it is heard or gone. A travel is no leave: PLAN.md W15.
 
 **What it is:** every copy of a weapon is now made with its durability and its modifier, as it already was with its fused
 material ([facts/player.md](facts/player.md) 9.1): this also mends a pick-up of a copy, which gave a plain weapon. A chest is
