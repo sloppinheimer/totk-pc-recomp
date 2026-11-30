@@ -3456,9 +3456,7 @@ static struct { _Atomic uint64_t actor; _Atomic uint32_t frame; } standin_items[
 // row): for the element sync, which states this game's Link's and shows each stand-in's (coop_elem.c links_phase0).
 uint64_t coop_link_held(uint64_t actor, int k) { return actor && k >= 0 && k < 3 ? eq_item(eq_field(actor), k) : 0; }
 int coop_standin_item(uint64_t actor) {
-    static int burn = -1;
-    if (burn < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ITEM_BURN"); burn = e && *e == '1'; }
-    if (!actor || burn) return 0;
+    if (!actor) return 0;
     uint32_t now = coop_sess_frame_no();
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         for (int k = 0; k < 3; k++)
