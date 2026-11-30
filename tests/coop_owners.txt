@@ -254,3 +254,8 @@ A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | gaps-enemies | do: read what a change of owner leaves on its way
 A17 | gaps-enemies | do: read for each which threads use it; those that two do, locked
 A18 | gaps-enemies | do: the id beside them
+F8 | gaps-world | do: take fuse-beam-shoot.patch in, read; gaps-fuse: the beam's second body (comps+0x358)
+F9 | gaps-fuse | do: run them in state 4 alone, or read every state
+W22 | gaps-world | do: the bit only with a delete that was taken, and back if it stands
+W23 | gaps-world | do: read each caller with an entity
+W24 | gaps-world | do: what each sees at a travel, a respawn, a joiner; a line when the offsets read nothing
