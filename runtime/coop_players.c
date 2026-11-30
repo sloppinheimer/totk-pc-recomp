@@ -5929,18 +5929,29 @@ static void blast_tick(Cpu *c) {
         bmk[k].state = 0;
     }
 }
-// Test (TOTK_COOP_TEST_BOMB=<at s>,<name>[,<prefix>]): from that world second, <name> (BombFruit) is made 1.5 m above
+// Test (TOTK_COOP_TEST_BOMB=<at s>,<name>[,<prefix>[,<part>[,own]]]; with <part>, 0.8 m above the nearest actor of that name within
+// 8 m of the enemy (a Talus's ore, Enemy_Golem_WeakPoint), set off 0.2 s later; with own, an enemy this game runs): from that world second, <name> (BombFruit) is made 1.5 m above
 // the nearest enemy whose name begins with the prefix (Enemy_ without it) that this game holds a copy of, another game
 // running it (within 25 m; asked again each tick for 60 s till one is), taken as this Link's made object, and set off 1.5 s later: the other games make its copy, its death is told
 // to them, and their copy goes off where this one did (made_died_apply). Once.
+static struct { const char *name; float p[3], at[3], best; } bomb_part;
+static void bomb_part_fn(uint64_t a, void *arg) {
+    (void)arg;
+    char nm[48];
+    float q[3];
+    if (strcmp(coop_actor_name(a, nm, sizeof nm), bomb_part.name) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
+    float x = q[0] - bomb_part.p[0], y = q[1] - bomb_part.p[1], z = q[2] - bomb_part.p[2], d = x * x + y * y + z * z;
+    if (d < bomb_part.best) bomb_part.best = d, memcpy(bomb_part.at, q, 12);
+}
 static void bomb_test(Cpu *c) {
-    static int parsed, done;
+    static int parsed, done, own;
     static double at_s = -1;
-    static char name[48], pfx[128];
+    static char name[48], pfx[128], part[48], whose[8];
     if (!parsed) {
         parsed = 1;
         const char *v = cfg_get("TOTK_COOP_TEST_BOMB");
-        if (v && sscanf(v, "%lf,%47[^,],%127s", &at_s, name, pfx) < 2) at_s = -1;
+        if (v && sscanf(v, "%lf,%47[^,],%127[^,],%47[^,],%7s", &at_s, name, pfx, part, whose) < 2) at_s = -1;
+        own = !strcmp(whose, "own");
     }
     if (done || at_s < 0 || frame_step_world_us() / 1e6 < at_s) return;
     done = 1;
@@ -5953,7 +5964,7 @@ static void bomb_test(Cpu *c) {
     int found = 0;
     for (int i = 0; i < n; i++) {   // (the nearest copy: an enemy another game runs)
         float q[3];
-        if (!coop_enemy_is_copy(list[i]) || !coop_rd(list[i] + COOP_ACTOR_POS, q, 12)) continue;
+        if ((coop_enemy_is_copy(list[i]) != 0) == own || !coop_rd(list[i] + COOP_ACTOR_POS, q, 12)) continue;
         float d = (q[0] - mp[0]) * (q[0] - mp[0]) + (q[2] - mp[2]) * (q[2] - mp[2]);
         if (d < best) best = d, memcpy(ep, q, 12), found = 1;
     }
@@ -5963,11 +5974,17 @@ static void bomb_test(Cpu *c) {
         if (!done ? !said++ : 1) rt_log("coop: test: bomb: no copy of an enemy within 25 m of this Link: none made%s", done ? " (given up after 60 s)" : " yet");
         return;
     }
-    ep[1] += 1.5f;
-    rt_log("coop: test: bomb: %s asked 1.5 m above the nearest enemy, at %.1f %.1f %.1f", name, ep[0], ep[1], ep[2]);
+    int delay = 90;
+    if (part[0]) {
+        bomb_part.name = part, bomb_part.best = 64.0f, memcpy(bomb_part.p, ep, 12);
+        coop_actors_live(bomb_part_fn, NULL);
+        if (bomb_part.best >= 64.0f) { rt_log("coop: test: bomb: no %s within 8 m of it: none made", part); return; }
+        memcpy(ep, bomb_part.at, 12), ep[1] += 0.8f, delay = 12;
+    } else ep[1] += 1.5f;
+    rt_log("coop: test: bomb: %s asked %s the nearest enemy%s, at %.2f %.2f %.2f, t %.2f", name, part[0] ? "0.8 m above the part of" : "1.5 m above", own ? " run here" : "", ep[0], ep[1], ep[2], plat_now_ns() / 1e9);
     // (a Zonai device, SpObj_: left to the device sync, coop_ctn.c, which sends it and its death; the rest as this
     // Link's made object)
-    blast_make(c, name, ep, strncmp(name, "SpObj_", 6) != 0, 90);
+    blast_make(c, name, ep, strncmp(name, "SpObj_", 6) != 0, delay);
 }
 // Test (TOTK_COOP_TEST_HOLD=<at s>,<pouch name>): at that world second, the material of that name (BombFruit, the Bomb
 // Flower) is held from the pouch as the inventory's "Hold" holds it, so an input script can throw it with R: the real
