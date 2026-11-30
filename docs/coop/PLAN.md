@@ -291,7 +291,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
   every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
-- **Taken out:** the rows under "Tried" and "Not fixes", the shared world progress of 2026-11-07.
+- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, the shared world progress of 2026-11-07.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
 - **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
