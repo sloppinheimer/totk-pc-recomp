@@ -233,6 +233,22 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
   entered and mark themselves done; 617 of the 618 in the AI pack have ExecuteEveryFrame off. **read** The same call
   passes the node in x3. Force is no mark of a start: a module's fight, notice or ride asks with force or without, and the
   Zonau_Golem's start picks its idle verb with force. **read** (data)
+- What a root's Enter chain does besides its idle ask (every `*.brain.root` graph and the modules it calls, walked
+  2026-11-30): **read** (data)
+  - the form Sleep, then verb 4: `EnemyCommon.QueryCheckIsTransitionToSleep` in 18 roots (Bokoblin, Bokoblin_Boss, Horablin,
+    Lizalfos and its two kin, Mogurudo, Wizzrobe, RiderSocialEnemyBase, SocialEnemyBase,
+    SwimSocialEnemyBase, ForestGiant, both StalForestGiants, Zombie, ZombieFlying, ZonauRobot, Zonau_Golem), behind a bool;
+  - sight scale 0, the form Sleep, verb 4, one after the other, for a Hinox placed as a sleeper (`ForestGiant.SelectIdleBrainVerb`);
+    a Stalnox's also shuts its hearing. No other node of any graph asks scale 0;
+  - Mimic or WallMimic before the ask (Lizalfos, its Bone and pop-up kin); `OneShotZonauGolemChangeForm` after it: 0 SleepMode,
+    1 SearchMode, 2 the default, with the key ZonauGolemForm; a ride form (Bokoblin, Bokoblin_Bone, Rider base, ZonauRobot).
+- A root of those kinds picks its Update by the form first (`SelectorBSAFormChangeUpdater`): in Sleep, a Hinox's runs
+  `brain.getup` for every verb but 4, not the verb's own module. Its form Sleep is left by the get-up's end, or by
+  EnemyCommonChangeBrainReturnDamage (main+0x24f03c8, which asks verb 36 through main+0x1861268) when the reaction in hand
+  has a certain attribute (main+0x1860ef0, main+0x25b2ab4); else verb 36 runs in the form Sleep: SleepEnd, Notice. **read**
+- The senses: [comps+0x380] + 0x40 + 8 k (0 to 5; 1 sight, 2 hearing): +0x30 bit 1 enabled, bit 3 scale locked, bit 4 scale set,
+  +0x24 the scale. main+0x1bc6cfc(scale, perception, k) sets it, main+0x1bc6d38 resets it to 1; OneShotPerceptionSetEnableSense
+  main+0x2552344 sets bit 1 and calls vt+0x38. **read**
 - Rodeo, verb 26: the Lynel's root Update asks it with force, once, when its seat is ridden by a Player and the verb is not
   26 already (_LocalModule_17916a1da0e2); Lynel.brain.rodeo leaves it for 12 or 7 when its action sequence ends. **read**
 

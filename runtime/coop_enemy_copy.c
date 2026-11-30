@@ -1189,13 +1189,102 @@ static uint64_t mem_bb(uint64_t actor) {
 // two runs]. So the game that runs a Horriblin states the value (EnState.mv, read back from the form the same node sets),
 // and the copy's game gives it to its copy with the node's own setter before its clips are played, and to an enemy it
 // takes over (mv_write). Not read: whether the tree reads it only as a command starts or every frame.
+//
+// ---- The form and the senses at a take-over (the tester's Hinox play of 2026-11-30: taken over in its fight, it sat) ----
+// A brain's start does more than ask an idle verb. Before that ask it puts the enemy into the form it idles in, and for
+// three kinds shuts its senses: the Hinox's ForestGiant.SelectIdleBrainVerb is one sequence of "sight scale 0", "form
+// Sleep" and "verb Sleep"; a Stalnox's the same; CheckIsTransitionToSleep in 18 brains is "form Sleep", "verb Sleep"; a
+// Lizalfos's start puts Mimic or WallMimic, a Captain Construct's SleepMode or SearchMode [read: the graphs]. The hold
+// turned only the verb away, so a Hinox taken over in its fight was left in verb 12 in the form Sleep, where its root runs
+// the get-up module in the place of the fight's. A blow there asks verb 36 (the node EnemyCommonChangeBrainReturnDamage,
+// main+0x24f03c8), whose sequence in that form is the waking one: SleepEnd, Notice [seen: the start's sequence entered
+// before the ask turned away, "asleep 01" of its attention after, the clips; its owner never asked 36 in 237 s of fight.
+// Likely: that the form was Sleep, which no record of that play says; it is logged since]. And a copy keeps the form and
+// senses it had when its game last ran it, so a Hinox woken under the other game and taken back was asleep here the same
+// way [read].
+// So the game that runs an enemy states its form and whether its sight and hearing are open (EnState mv): for every
+// enemy but a Horriblin 0x40 | 0x20 senses shut | the form's number (coop_enemy_act.c en_form_index; 31 not listed); for
+// a Horriblin 0x80 | 4 in the form Sleep | its way of moving, which says its other forms. A take-over gives the enemy
+// both before its first own calc (form_take), and where the hold turns the start's verb away, what that start put is put back: a form
+// only a start or a sleep puts (idle_form), and senses shut that its owner's are not. An ask of the owner's own verb is
+// not turned away, so a sleeper taken over stays asleep. TOTK_COOP_EN_TEST_SKIP=S: none of it.
+// The senses: [comps+0x380] + 0x40 + 8 k, k 1 sight and 2 hearing: +0x30 bit 1 enabled (OneShotPerceptionSetEnableSense,
+// main+0x2552344, which calls vt+0x38 after), bit 4 and the float +0x24 its scale (main+0x1bc6cfc; reset main+0x1bc6d38)
+// [read]. Scale 0 is put by those three starts alone; sight is disabled by a Hinox's sleep and crouch and a Gibdo's sleep
+// [read: every graph].
+int en_form_text(uint64_t actor, char out[32]);            // coop_enemy_act.c, as the next three
+int en_form_index(const char *f);
+const char *en_form_name(int i);
+void en_form_give(Cpu *c, uint64_t actor, const char *want);
+static uint64_t sense_of(uint64_t actor, int k) {
+    uint64_t pc = coop_rd_ptr(en_comps(actor) + 0x380);
+    return pc ? coop_rd_ptr(pc + 0x40 + 8 * (uint64_t)k) : 0;
+}
+static int sense_shut(uint64_t sense, int *off, int *zero) {
+    uint16_t f = 0;
+    float sc = 1;
+    *off = *zero = 0;
+    if (!sense || !coop_rd(sense + 0x30, &f, 2) || !coop_rd(sense + 0x24, &sc, 4)) return 0;
+    *off = !(f & 2), *zero = (f & 0x10) && sc == 0;
+    return *off || *zero;
+}
+static int senses_shut(uint64_t actor) {
+    int a, b;
+    for (int k = 1; k <= 2; k++) if (sense_shut(sense_of(actor, k), &a, &b)) return 1;
+    return 0;
+}
+static int senses_open(Cpu *c, uint64_t actor) {
+    int done = 0;
+    for (int k = 1; k <= 2; k++) {
+        uint64_t s = sense_of(actor, k);
+        int off, zero;
+        if (!sense_shut(s, &off, &zero)) continue;
+        if (zero) coop_guest_call(c, MOD_MAIN_BASE + 0x1bc6d38, coop_rd_ptr(en_comps(actor) + 0x380), (uint64_t)k, 0, 0), done = 1;
+        uint64_t fn = off ? coop_rd_ptr(coop_rd_ptr(s) + 0x38) : 0;
+        if (fn) {
+            uint16_t f = 0;
+            coop_rd(s + 0x30, &f, 2);
+            f |= 2;
+            memcpy((void *)(uintptr_t)(s + 0x30), &f, 2);
+            coop_guest_call(c, fn, s, 0, 0, 0), done = 1;
+        }
+    }
+    return done;
+}
+static int idle_form(const char *f) {   // (the forms only a brain's start, or its own sleep or search, puts)
+    return !strcmp(f, "Sleep") || !strcmp(f, "Mimic") || !strcmp(f, "WallMimic") || !strcmp(f, "SleepMode") || !strcmp(f, "SearchMode");
+}
 static uint8_t mv_of(uint64_t actor, const char *name) {
-    if (strncmp(name, "Enemy_Horablin", 14)) return 0;
-    int en_form_text(uint64_t actor, char out[32]);   // coop_enemy_act.c
     char f[32];
     if (!en_form_text(actor, f)) return 0;
-    uint8_t v = !strcmp(f, "Hanging") ? 1 : !strcmp(f, "Creeping") ? 2 : !strcmp(f, "HangingUpsideDown") ? 3 : 0;
-    return (uint8_t)(0x80 | v);
+    if (!strncmp(name, "Enemy_Horablin", 14)) {
+        uint8_t v = !strcmp(f, "Hanging") ? 1 : !strcmp(f, "Creeping") ? 2 : !strcmp(f, "HangingUpsideDown") ? 3 : !strcmp(f, "Sleep") ? 4 : 0;
+        return (uint8_t)(0x80 | v);
+    }
+    return (uint8_t)(0x40 | (senses_shut(actor) ? 0x20 : 0) | en_form_index(f));
+}
+// The form its owner stated, NULL where it stated none this gives (a Horriblin's hanging forms come with its way of moving).
+static const char *mv_form(uint8_t mv) {
+    if (mv & 0x80) return (mv & 7) == 4 ? "Sleep" : (mv & 7) == 0 ? "" : NULL;
+    return mv & 0x40 ? en_form_name(mv & 0x1f) : NULL;
+}
+// before: a take-over, its owner's form and senses given before its brain runs. Else: what its brain's start put, whose
+// verb the hold turned away, put back.
+static void form_take(Cpu *c, uint64_t actor, EnCell *m, int before) {
+    if (en_test_skip('S')) return;
+    const char *want = mv_form(m->show_mv);
+    char was[32], now[32], an[48] = "";
+    if (!en_form_text(actor, was)) return;
+    // (at a take-over the default and the idle forms only, or any in an idle one's place: a reaction's or a ride's form
+    // belongs to what its action or its seat does, which the brain enters afresh)
+    if (want && strcmp(was, want) && ((idle_form(was) && !idle_form(want)) || (before && (!*want || idle_form(want))))) en_form_give(c, actor, want);
+    int shut = senses_shut(actor), opened = 0;
+    if (shut && ((m->show_mv & 0x80) || ((m->show_mv & 0x40) && !(m->show_mv & 0x20)))) opened = senses_open(c, actor);
+    en_form_text(actor, now);
+    static _Atomic int said;
+    if ((before || strcmp(was, now) || opened) && atomic_fetch_add(&said, 1) < 400)
+        rt_log("coop: en: form: %s %llx %s: form '%s' -> '%s' (its owner's '%s'), senses %s%s (stated %02x)", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
+               before ? "taken over" : "its start turned away", was, now, want ? want : "?", shut ? "shut" : "open", opened ? ", opened" : "", m->show_mv);
 }
 // ---- A quadruped's gear and turn (the tester's Hinox play on 0c71f55f: "right window, walking", the copy slid) -------
 // Read by a research reader (research enemy/gaps/R45-move-blend-input.md) [read unless marked]: a Hinox's (and a Lynel's)
@@ -1439,10 +1528,10 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     if (!set) return;
     static __thread const char *nm;
     nm = "HorablinMovingType";
-    coop_guest_call(c, set, b, (uint64_t)(uintptr_t)&nm, (uint64_t)(want & 0x7f), 0);
+    coop_guest_call(c, set, b, (uint64_t)(uintptr_t)&nm, (uint64_t)(want & 3), 0);   // (4: asleep, on the ground)
     m->mv_done = want;
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 0x7f), why);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 3), why);
 }
 // ---- What an enemy's model shows of its parts (the tester's Talus and Stalkoblin plays, 2026-11-20: a Talus bare of
 // its arms in one game and armed in the other; a Stalkoblin's head off in one game and on in the other). A Talus's arm
@@ -4978,14 +5067,16 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         if (tl_brain_mine || !tl_grace_bsa || c->x[0] != tl_grace_bsa) return 0;
         uint32_t v = (uint32_t)c->x[1], cur = 0, n = atomic_fetch_add(&n_held_asks, 1);
         int same = v == tl_grace_verb, drop = !same && brain_starting(tl_grace_bsa);
-        char an[48] = "";
+        char an[48] = "", form[32] = "";
         coop_rd(tl_grace_bsa + 0x58, &cur, 4);
+        en_form_text(tl_grace_actor, form);
         if (n < HELD_SAY)
-            rt_log("coop: en: held: ask %u: %s %llx in verb %u asks verb %u (force %llu) from main+%#llx: %s", n + 1, coop_actor_name(tl_grace_actor, an, sizeof an), (unsigned long long)tl_grace_actor, cur, v,
-                   (unsigned long long)(c->x[2] & 1), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), same ? "its owner's" : drop ? "turned away, its brain's own start" : "let through, its hold over");
+            rt_log("coop: en: held: ask %u: %s %llx in verb %u asks verb %u (force %llu) from main+%#llx: %s; form '%s', senses %s", n + 1, coop_actor_name(tl_grace_actor, an, sizeof an), (unsigned long long)tl_grace_actor, cur, v,
+                   (unsigned long long)(c->x[2] & 1), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), same ? "its owner's" : drop ? "turned away, its brain's own start" : "let through, its hold over", form, senses_shut(tl_grace_actor) ? "shut" : "open");
         if (same) return 0;
         EnCell *hm = en_cell_of(tl_grace_actor);
         if (drop) {
+            if (hm) form_take(c, tl_grace_actor, hm, 0), hm->start_frame = coop_sess_frame_no();   // (what the start put on the way to this ask; what it puts after it: at the next pre-calc)
             if (tl_grace_narrow && hm) hm->hold_frame = coop_sess_frame_no() + 2;   // (the start has come: its other nodes run in this tick and the next)
             c->x[0] = 0;
             return 1;
@@ -7147,6 +7238,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             rt_log("coop: en: brain: %llx is let go, %u frames after its take-over: its own from here", (unsigned long long)actor, frame - m->brain_log_frame);
         }
     }
+    if (off) m->start_frame = 0;
+    if (m->start_frame && coop_sess_frame_no() != m->start_frame) {   // (what a start turned away put after its ask: a Captain Construct's form, and the key beside it)
+        uint32_t v = 0;
+        m->start_frame = 0;
+        if (coop_rd(brain_bsa(actor) + 0x58, &v, 4) && v == m->grace_verb) form_take(c, actor, m, 0), bk_write(c, actor, m, "its start turned away");
+    }
     if (!off && m->brain_log_frame && !m->grace_frame) {   // the record: once a second for 10 s after a take-over
         uint32_t frame = coop_sess_frame_no(), d = frame - m->brain_log_frame;
         if (d > 600) m->brain_log_frame = 0;
@@ -7157,14 +7254,15 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             float since = -1, tp[3] = {0}, ep[3] = {0}, cp[3] = {0};
             uint32_t em = 0, fl = 0;
             uint8_t k93 = 0, ke2 = 0;
-            char tn[48] = "";
+            char tn[48] = "", form[32] = "";
+            en_form_text(actor, form);
             if (s0) coop_rd(s0 + 0x80, &since, 4), coop_rd(s0 + 0x84, &em, 4), coop_rd(s0 + 0x90, &fl, 4), coop_rd(s0 + 0x93, &k93, 1), coop_rd(s0 + 0xe2, &ke2, 1), coop_rd(s0 + 0x20, cp, 12);
             if (ta) coop_rd(ta + COOP_ACTOR_POS, tp, 12);
             coop_rd(actor + COOP_ACTOR_POS, ep, 12);
-            rt_log("coop: en: brain: %llx %u s after its take-over: verb %u, target %u (0 no one, 1 + player, 255 another actor); memory %02x; slot 0: %s, not seen for %.2f s, emitter %d, flags %08x, kinds %u %u, %.1f m away, its kept place %.1f m from the target",
+            rt_log("coop: en: brain: %llx %u s after its take-over: verb %u, target %u (0 no one, 1 + player, 255 another actor); memory %02x; slot 0: %s, not seen for %.2f s, emitter %d, flags %08x, kinds %u %u, %.1f m away, its kept place %.1f m from the target; form '%s', senses %s",
                    (unsigned long long)actor, d / 30, v, t, mem_read(actor), ta ? coop_actor_name(ta, tn, sizeof tn) : "-", since, (int)em, fl, k93, ke2,
                    ta ? sqrtf((tp[0] - ep[0]) * (tp[0] - ep[0]) + (tp[1] - ep[1]) * (tp[1] - ep[1]) + (tp[2] - ep[2]) * (tp[2] - ep[2])) : -1.0f,
-                   ta ? sqrtf((tp[0] - cp[0]) * (tp[0] - cp[0]) + (tp[1] - cp[1]) * (tp[1] - cp[1]) + (tp[2] - cp[2]) * (tp[2] - cp[2])) : -1.0f);
+                   ta ? sqrtf((tp[0] - cp[0]) * (tp[0] - cp[0]) + (tp[1] - cp[1]) * (tp[1] - cp[1]) + (tp[2] - cp[2]) * (tp[2] - cp[2])) : -1.0f, form, senses_shut(actor) ? "shut" : "open");
         }
     }
     if (!off && !m->sw_on && st == EM_OWNED) { void en_test_drop(Cpu *c, uint64_t actor); en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
@@ -7270,6 +7368,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
+            m->start_frame = 0;
+            form_take(c, actor, m, 1);   // ("The form and the senses at a take-over")
             mv_write(c, actor, m, "the enemy taken over");
             bk_write(c, actor, m, "the enemy taken over");
             en_mode_write(actor, atomic_load(&m->en), "the enemy taken over");   // (its owner's mode: coop_enemy_mode.c)

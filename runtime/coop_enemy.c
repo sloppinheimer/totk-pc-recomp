@@ -486,7 +486,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
-        m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
+        m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)

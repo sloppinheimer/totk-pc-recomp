@@ -244,7 +244,7 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 | # | What a player sees | What is known | State |
 |---|---|---|---|
-| E1 | A Hinox in a fight sits down and gets up as if woken | Seen 2026-11-30: one game took it over (its Link stood on it), and 0.1 s later its graph asked verb 36 (ReturnFromDamage) with force, from main+0x1861268; the hold let it through and the Hinox played SleepEnd, Notice. Before 2510138d3 that ask was turned away | read |
+| E1 | A Hinox in a fight sits down and gets up as if woken | Cause read 2026-11-30: at a take-over its brain's start puts the form Sleep and shuts its sight before the verb it asks, and the hold refused only the verb; a blow then woke it. 18 brains can do it. The form, stated by the owner, is given and put back (enemy-sync.md, the take-over; `held_asks.py` fails this play). Not compiled | written |
 | E2 | Brains whose root is no SplitTiming | 18 of 23 not read; the hold turns nothing away from them | open |
 | E3 | A start's own forced verb 43 or unforced 15 is turned away when the owner states another | Read | open |
 | E4 | The game parks a candidate again after each refused target switch and ends its sequence | coop_enemy_copy.c two_*; code, step and handler are now in the log | open |

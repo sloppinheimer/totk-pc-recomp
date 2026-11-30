@@ -234,16 +234,29 @@ int en_act_replaces(uint64_t actor, char what) {
 // the enemies' graphs; `Search` from the component mode change main+0x1c36fe8). Keys that come through a graph's link
 // were not read and are not here [guess: the Bokoblin's HorseRide and RideSeat may be among those, and are listed].
 // Empty: the default form.
+static const char *const form_names[] = {
+    "Sleep", "HorseRide", "RideSeat", "Down", "Battle", "Lynel_Battle", "HorseRideTarget", "specialAttackLife",
+    "Mimic", "WallMimic", "ConfuseUnderWater", "Hide", "SightDown", "BasicAttack", "WeakPointHit", "WeakPointWithTar",
+    "Chemical", "ChemicalSuperArmor", "SuperArmor", "SmallDamage", "Smash", "EscapeToCave", "IsFalling", "Eat",
+    "Ride", "SecondHalf", "Search",
+    "SleepMode", "SearchMode",   // (a Captain Construct's, OneShotZonauGolemChangeForm: stated and given at a take-over, carried by no request)
+};
+#define FORM_REQ_N 27   // the ones a request may carry
+_Static_assert(sizeof form_names / sizeof form_names[0] == FORM_REQ_N + 2, "form_names: FORM_REQ_N counts those a request may carry");
 static int form_known(const char *f) {
-    static const char *const known[] = {
-        "Sleep", "HorseRide", "RideSeat", "Down", "Battle", "Lynel_Battle", "HorseRideTarget", "specialAttackLife",
-        "Mimic", "WallMimic", "ConfuseUnderWater", "Hide", "SightDown", "BasicAttack", "WeakPointHit", "WeakPointWithTar",
-        "Chemical", "ChemicalSuperArmor", "SuperArmor", "SmallDamage", "Smash", "EscapeToCave", "IsFalling", "Eat",
-        "Ride", "SecondHalf", "Search",
-    };
     if (!*f) return 1;
-    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) if (!strcmp(f, known[i])) return 1;
+    for (size_t i = 0; i < FORM_REQ_N; i++) if (!strcmp(f, form_names[i])) return 1;
     return 0;
+}
+// A form as the state carries it (EnState mv; coop_enemy_copy.c, "The form and the senses at a take-over"): 0 the
+// default, 1 + its place in the list above, 31 one that is not in it; and back (NULL: none).
+int en_form_index(const char *f) {
+    if (!*f) return 0;
+    for (size_t i = 0; i < sizeof form_names / sizeof form_names[0]; i++) if (!strcmp(f, form_names[i])) return (int)i + 1;
+    return 31;
+}
+const char *en_form_name(int i) {
+    return !i ? "" : i > 0 && i <= (int)(sizeof form_names / sizeof form_names[0]) ? form_names[i - 1] : NULL;
 }
 // Whether a play asked by a node of a copy's action is made (default: no, the copy's slots are its owner's).
 int en_act_plays(void) {
@@ -805,6 +818,11 @@ static void form_set(Cpu *c, uint64_t actor, uint64_t bsa, const char *want) {
     char now_[32];
     form_of(bsa, now_);
     if (atomic_fetch_add(&n_form, 1) < 40) rt_log("coop: en: act: the copy %llx is given its owner's form '%s' (it was '%s'; now '%s')", (unsigned long long)actor, want, was, now_);
+}
+// The same for an enemy taken over (coop_enemy_copy.c, "The form and the senses at a take-over").
+void en_form_give(Cpu *c, uint64_t actor, const char *want) {
+    uint64_t bsa = en_bsa(actor);
+    if (bsa) form_set(c, actor, bsa, want);
 }
 
 // A request of the game's own empty fill of slots 1 to 4 (the scheduler's fallback, main+0x46f020..0x46f0b0): verb 0

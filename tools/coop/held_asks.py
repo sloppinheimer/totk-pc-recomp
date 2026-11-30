@@ -9,6 +9,10 @@ leave, under this game: turned away, or (newer logs) let through and without eff
 no enemy, so each enemy the ask may be of is judged: the one whose hold it ended ("is let go, N frames", N under 600), or
 each taken over in the 60 lines before it in another state than the verb asked. An older log's ask is the brain's start
 only when it was not forced and the enemy had never run in that game ("running record 0 of verb 0").
+FAIL too (newer logs): an enemy taken over in its fight that its brain's start has put to sleep: within --limit seconds of
+the take-over an ask of an idle verb let through, or of 36 (ReturnFromDamage) after the start's own ask was turned away
+(a line that names its form passes when that is no idle one and its senses are open), or a fight's verb in an idle form
+("N s after its take-over ... form 'Sleep'").
 Exit 0 pass, 1 fail, 2 nothing to judge (no log, no ask met a hold, or asks missing from the log: its line cap)."""
 import os
 import re
@@ -25,6 +29,11 @@ TAKEN = re.compile(r'coop: en: brain: ([0-9a-f]{6,}) taken over: verb (\d+) .*ru
 OLD = re.compile(r'coop: en: brain: a verb asked of a held brain: (\d+) \(force (\d)\).*: (turned away|let through)')
 NEW = re.compile(r'coop: en: held: ask (\d+): (\S+) ([0-9a-f]{6,}) in verb (\d+) asks verb (\d+) \(force (\d)\).*: (turned away|let through|its owner)')
 NEW_ANY = re.compile(r'coop: en: held: ask (\d+): ')
+FIGHT = {6, 7, 12, 13, 14, 15, 21, 22, 23, 33, 44, 52, 57}   # the verbs of the Battle attribute (facts/enemies.md 3.1)
+IDLE = {1, 2, 4, 8, 18, 19}   # what a start asks
+IDLE_FORMS = {'Sleep', 'Mimic', 'WallMimic', 'SleepMode', 'SearchMode'}   # coop_enemy_copy.c idle_form
+FORM = re.compile(r"form '([^']*)', senses (open|shut)")
+AFTER = re.compile(r"coop: en: brain: ([0-9a-f]{6,}) (\d+) s after its take-over: verb (\d+),.*form '([^']*)', senses (open|shut)")
 LETGO = re.compile(r'coop: en: brain: ([0-9a-f]{6,}) is let go, (\d+) frames')
 STATES = (re.compile(r'coop: en: clip: [0-9a-f]+ ([0-9a-f]{6,}) \(run here\).*brain verb (\d+),'),
           re.compile(r'coop: en: brain: ([0-9a-f]{6,}) \d+ s after its take-over: verb (\d+),'),
@@ -72,12 +81,18 @@ def judge(path, limit):
     lines = read(path)
     met, bad, rows, seen = 0, 0, [], set()
     taken = []   # (line, actor, verb, whether it had run in this game)
+    last, slept = {}, []   # actor: [time taken over, its verb, its start's ask turned away since]; the lines of the second rule
     for i, (t, s) in enumerate(lines):
         if not s:
             continue
         m = TAKEN.search(s)
         if m:
             taken.append((i, m.group(1), int(m.group(2)), m.group(4) != '0'))
+            last[m.group(1)] = [t, int(m.group(2)), None]
+            continue
+        m = AFTER.search(s)
+        if m and int(m.group(3)) in FIGHT and m.group(4) in IDLE_FORMS:
+            slept.append((t, i + 1, f'{m.group(1)} in verb {name(int(m.group(3)))}, {m.group(2)} s after its take-over, in the form {m.group(4)}'))
             continue
         m = NEW_ANY.search(s)
         if m:
@@ -85,6 +100,13 @@ def judge(path, limit):
         m = NEW.search(s)
         if m:
             met += 1
+            tk, ask, fm = last.get(m.group(3)), int(m.group(5)), FORM.search(s)
+            if tk and tk[1] in FIGHT and t - tk[0] <= limit:
+                if "its brain's own start" in s:
+                    tk[2] = ask
+                elif m.group(7) == 'let through' and (ask in IDLE or (ask == 36 and tk[2] is not None and not (fm and fm.group(1) not in IDLE_FORMS and fm.group(2) == 'open'))):
+                    slept.append((t, i + 1, f'{m.group(2)} {m.group(3)}, taken over in verb {name(tk[1])} {t - tk[0]:.1f} s before, asks verb {name(ask)}, let through'
+                                  + (f'; its start had asked {name(tk[2])}, turned away' if tk[2] is not None else '') + (f'; form {fm.group(1)!r}, senses {fm.group(2)}' if fm else '')))
             if m.group(7) != 'its owner':
                 verb = int(m.group(4))
                 d, nxt = stayed(lines, i, m.group(3), verb)
@@ -122,7 +144,10 @@ def judge(path, limit):
         for k, (a, verb, d, nxt, fail) in enumerate(out):
             tail = f'then {name(nxt)}' if nxt is not None else 'to the end of its lines here'
             print(f'  {"FAIL" if fail else "    "} {"     or of" if k else what + ":"} {a} in {name(verb)}, {d:.0f} s more in it, {tail}')
-    print(f'{path}: {len(taken)} take-overs logged, {met} asks met a hold, {sum(r[5] == "turned away" for r in rows)} turned away, {bad} no start of a brain and the enemy {limit:g} s or more in its state')
+    for t, ln, what in slept:
+        print(f'  FAIL t {t:.1f}, line {ln}: {what}: its brain put it to sleep in its fight')
+    bad += len(slept)
+    print(f'{path}: {len(taken)} take-overs logged, {met} asks met a hold, {sum(r[5] == "turned away" for r in rows)} turned away, {bad} no start of a brain and the enemy {limit:g} s or more in its state, or put to sleep in its fight ({len(slept)})')
     gap = max(seen) - len(seen) if seen else 0
     if gap:
         print(f'{path}: {gap} asks are missing from the log')
