@@ -117,20 +117,14 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 // [guess: that the link the ice node reads, the beam's Shootable +0x90, is the record's target. Its +0x248 is the record
 // copied at the shoot (main+0x1bf7410). The other link it could be, the shooter, the copy had.]
 // So the owner states the target with each shot, as a player, and the copy links its record to its own actor of that
-// player before its shoot and after its prepare (TOTK_COOP_EN_SHOT_TARGET, on unless 0):
+// player before its shoot and after its prepare:
 //   - a player whose actor is not here yet: the shoot waits for it, up to TGT_WAIT frames, then goes without;
 //   - no target stated (0): a target the copy's reused record still holds from before is released;
 //   - a target that is no player (0xff): left as the copy's own.
 // Whether a shot's projectile has its owner's target here decides where that projectile's own shots are shown
-// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at), when TOTK_COOP_EN_SUB_SHOT=0 (with it on they are the owner's
-// alone, "A projectile's own shots"): only then does each game's projectile make its own, and the object
-// sync leaves them; otherwise the object sync takes them as before.
+// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at): they are the owner's alone ("A
+// projectile's own shots"), and the object sync takes them.
 #define TGT_WAIT 3
-static int tgt_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHOT_TARGET"); on = !(e && *e == '0'); }
-    return on;
-}
 static uint64_t rec_target(uint64_t r) {   // the actor a record's target link names, 0 none
     uint64_t ref = coop_rd_ptr(r + 0x40);
     int32_t id = -1, rid = -2;
@@ -176,7 +170,7 @@ int en_shot_sub_ok(uint64_t proj) {
 // 1: the record names this game's actor of the stated player; 0: not (none or no player stated, refused, or given up);
 // -1: the player's actor is not here yet (asked again next frame unless last_try).
 static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
-    if (!tgt_on() || !r) return 0;
+    if (!r) return 0;
     if (!who) {   // (none stated: a target left from the record's last use is let go)
         int32_t id = -1;
         if (coop_rd(r + 0x48, &id, 4) && id != -1) coop_guest_call(c, MOD_MAIN_BASE + 0x1aff9c, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
@@ -323,18 +317,13 @@ static uint64_t via_actor(uint64_t enemy, uint8_t via) {
 // Some projectiles shoot too, with a Shooter of their own: the King Gleeok's huge ice beam rains its Drake_Icicles, a
 // Mucktorok's beams theirs. Before, each game's projectile made its own once it had its owner's target (en_shot_sub_ok),
 // so the two games' rains fell apart, and where the copy's projectile had no such target its shots were left to the
-// object sync. Now (TOTK_COOP_EN_SUB_SHOT, on unless 0) they are the parent's owner's, as its own shots are: the owner
+// object sync. Now they are the parent's owner's, as its own shots are: the owner
 // states each of them with the record whose projectile shot it (pkey/pidx of the Shooter via names, sub 1), the copy
 // makes it on its own projectile of that record, and a copy's projectile's own calls are refused (en_shot_copy_hook),
 // each kind counted. The bytes a second they take are logged with the shot counts.
 static _Atomic uint32_t n_sub_stated, n_sub_unparented, n_sub_done, n_sub_noproj, n_sub_refused;
 static _Atomic uint64_t n_sub_bytes;
 static uint64_t sub_sec, sub_sec_b, sub_peak, sub_first_ns, sub_last_ns;   // (shot_state, phase 0)
-int en_shot_sub_carry_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SUB_SHOT"); on = !(e && *e == '0'); }
-    return on;
-}
 // The record of enemy's own Shooter, or of the Shooter of what it holds or has fused, whose projectile is proj: 1 found,
 // with its Shooter's via and its key and index.
 static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key, int32_t *idx) {
@@ -539,18 +528,13 @@ static void arrow_say(EnCell *m, uint32_t key, int32_t idx, int copy, const char
 // replay of a prepare with a fruit calls it in place of the bare prepare when the game's own conditions hold, with the
 // owner's record index given to the Shooter's prepare inside it (en_eu_force, from the v3 hook on main+0x1bf8df4) and
 // bit 33 cleared, so the copy's own reserved fruit is woken for the same record; otherwise the bare prepare, as before.
-// TOTK_COOP_EN_ARROW_FRUIT=0 turns it all off. [guess: that the woken fruit is the one that ends on the arrow (R61);
+// [guess: that the woken fruit is the one that ends on the arrow (R61);
 // a game-data int the per-frame update also tests, not read, is not tested here]
 #define FN_EU_PREP 0x1b75888
 static __thread int tl_in_eu, tl_eu_ours;
 static __thread Shot *tl_cap;
 static __thread uint64_t tl_force_s;
 static __thread int32_t tl_force_idx;
-static int fruit_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_ARROW_FRUIT"); on = !(v && *v == '0'); }
-    return on;
-}
 // A woken fruit is its enemy's, in each game its own: the object mirror's destroy watch saw a game's fruit burst and the
 // other game set off its own fruit of the same key, five times in the first repro with copies carrying fruit
 // ("player 1 destroyed ElectricalFruit ...: set off here too") [seen]. So each fruit woken here, owner's or copy's, is
@@ -650,7 +634,7 @@ void en_eu_force(Cpu *c) {
 int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
     static __thread int deep;
     uint64_t eu = c->x[0], actor = eu > 0x10000 ? coop_rd_ptr(eu + 0x18) : 0;
-    if (deep || !m || !fruit_on() || atomic_load_explicit(&m->actor, memory_order_relaxed) != actor) return 0;
+    if (deep || !m || atomic_load_explicit(&m->actor, memory_order_relaxed) != actor) return 0;
     static _Atomic int said;
     if (off) {   // (a copy's own: its arrows and fruit are its owner's, made by the shot replay)
         if (tl_eu_ours) return 0;
@@ -682,11 +666,6 @@ int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
 }
 // (the copy's replay of a prepare whose owner woke a fruit) 1 made by the EU prepare (*ret its answer), 2 wait a frame,
 // 0 not made (the bare prepare follows)
-static int stale_on(void) {   // (TOTK_COOP_EN_EU_STALE, on unless 0: eu_prep_copy's stale prepared records)
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_EU_STALE"); on = !(e && *e == '0'); }
-    return on;
-}
 static _Atomic uint32_t n_eu_stale;
 static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, uint64_t *ret) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
@@ -704,7 +683,7 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
         // records): its +0xde is 1, or its +0xe0 is set and its +0xdf is 1. Only +0xdf was read here, so a record
         // prepared by +0xde was never put to sleep: in internet-play's inet-150g camp the copy of A's archer waited on
         // one for 14 of its 16 shots, its states by +0xdf all 0 or 2, and shot each as a bare arrow, no fruit.
-        if (h->eu_tries == 5 && stale_on()) {
+        if (h->eu_tries == 5) {
             uint64_t tab = coop_rd_ptr(s + 0x20);
             int32_t n = 0, put = 0;
             char st[64] = "";
@@ -831,21 +810,16 @@ static void prep_hist(uint64_t actor, int copy) {   // its own Shooter's prepare
 // where its owner's game had one, and the next shot woke that second one again (ThunderRodLv1Thunder woken 6 and 2
 // times in one game only in survey-builder's move tour, build/moves-b4; 4 and 6 in net-builder's build/moves-net3, both
 // with the ExpandThunderRodBallElectricWaterField doubled in the copy's game). Each refused call is counted, and the
-// first callers are logged by their return address. TOTK_COOP_EN_COPY_SHOT=0: not refused (still counted). A projectile's
-// own Shooter (a beam's icicles) is refused here under TOTK_COOP_EN_SUB_SHOT ("A projectile's own shots"), else let be.
+// first callers are logged by their return address. A projectile's
+// own Shooter (a beam's icicles) is refused here ("A projectile's own shots").
 static __thread int tl_replay;
 static _Atomic uint32_t n_copy_own, n_copy_own_let, n_copy_shs, n_copy_shs_let, n_copy_shs_late, n_copy_shs_over;   // (n_copy_shs: a copy's own sleeps, en_shs_hook)
-static int copy_shot_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_COPY_SHOT"); on = !(e && *e == '0'); }
-    return on;
-}
 int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (tl_replay || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     uint64_t s = c->x[0], shooter = coop_rd_ptr(s + 0x18), actor = atomic_load(&m->actor);
     int mine = shooter == actor;
     for (int k = 0; !mine && k < EN_EQ_N; k++) mine = held_of(actor, k, 0) == shooter || held_of(actor, k, 1) == shooter;
-    if (!mine && en_shot_sub_carry_on()) {   // (its projectile's own: its owner's come by the replay, "A projectile's own shots")
+    if (!mine) {   // (its projectile's own: its owner's come by the replay, "A projectile's own shots")
         uint8_t pv = 0; uint32_t pk = 0; int32_t pi = 0;
         if (sub_parent(actor, shooter, &pv, &pk, &pi)) {
             uint32_t k = atomic_fetch_add(&n_sub_refused, 1);
@@ -872,10 +846,9 @@ int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
             char an[48], sn[48];
             rt_log("coop: en: shot: the copy %s %llx's own %s on %s's Shooter, record %08x/%d, from main+%#llx: %s",
                    coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, off == FN_SHOOT ? "shoot" : "prepare", coop_actor_name(shooter, sn, sizeof sn),
-                   key, (int)idx, (unsigned long long)lr, copy_shot_on() ? "refused (its owner's comes by the shot replay)" : "let through (TOTK_COOP_EN_COPY_SHOT=0)");
+                   key, (int)idx, (unsigned long long)lr, "refused (its owner's comes by the shot replay)");
         }
     }
-    if (!copy_shot_on()) return 0;
     c->x[0] = 0;   // (a prepare answers "not made"; a shoot answers nothing)
     return 1;
 }
@@ -890,7 +863,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     int32_t pidx = 0;
     // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
     // calls are routed here. Stated with its parent record ("A projectile's own shots").
-    if (shooter != actor && !via && en_shot_sub_carry_on()) {
+    if (shooter != actor && !via) {
         if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1;
         else {   // (no record of the enemy's names it: not stated, as below; each projectile's name logged once, the first 8)
             atomic_fetch_add(&n_sub_unparented, 1);
@@ -906,7 +879,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         }
     }
     if (shooter != actor && !via && !sub) {
-        // Not stated (TOTK_COOP_EN_SUB_SHOT=0, or no parent record found): the copy's own projectile makes its own, once it
+        // Not stated: the copy's own projectile makes its own, once it
         // has its target (rec_target's notes). Counted, and each projectile's name logged once.
         atomic_fetch_add(&n_sub, 1);
         static _Atomic uint64_t seen[8];
@@ -1159,7 +1132,7 @@ static _Atomic int rec_said[2];
 // launch kept, while its owner's held one stood still [guess: the owner's hold keeps its body at rest through its graph,
 // which a copy does not run; not read]. The copy's projectile still held at its record's bone (R+0x50 set) has its
 // main body's velocity cleared just before the replayed SHOOT, and both games log that body's velocity there (the first
-// 16 each), which says whether it was the hold. TOTK_COOP_EN_TEST_SKIP=V: not cleared.
+// 16 each), which says whether it was the hold.
 static uint64_t proj_body(uint64_t p) {   // (a projectile's main body, as main+0x98b050 reads it: [[[p+0x228]+0x50]+0x20]+0x150)
     uint64_t ph = p ? coop_rd_ptr(p + 0x228) : 0, b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0;
     return b1 ? coop_rd_ptr(b1 + 0x150) : 0;
@@ -1183,13 +1156,11 @@ static void held_vel_say(int copy, uint64_t r, int cleared) {
                copy ? "the copy's" : "this game's", v[0], v[1], v[2], s, bone != 0, cleared ? "; cleared" : "", atomic_load(&n_held_moving), atomic_load(&n_held_still));
 }
 static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replayed SHOOT)
-    static int skip = -1;
-    if (skip < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_SKIP"); skip = e && strchr(e, 'V'); }
     uint64_t p = rec_proj(r), b = proj_body(p);
     int32_t ps = 0;
     int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && b;
-    held_vel_say(1, r, held && !skip);
-    if (!held || skip) return;
+    held_vel_say(1, r, held);
+    if (!held) return;
     static _Alignas(16) const float zero[4] = {0};
     coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
 }
@@ -1323,7 +1294,7 @@ static void shot_state(Shot *h, Enid id, const char *name) {
         memcpy(&tp, cell + 8, 8), memcpy(&cap, cell + 0x10, 4);
         if (tp == h->q_addr + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14 && cap == 0x80) memset(cell + 8, 0, 12);
     }
-    if (co && !en_test_skip('x')) texts_inline(h, co, cnt, name);   // (TOTK_COOP_EN_TEST_SKIP=x: not)
+    if (co) texts_inline(h, co, cnt, name);
     foreign_note(h, co, name);
     // the block with its runs of zeros squeezed: (count of zeros u16, count of bytes u16, the bytes) ...
     int n = 0, at = 0, ok = 1;
@@ -1755,7 +1726,7 @@ static int block_here(const Shot *h, uint8_t *q, int *co_out) {
 // than LIE_M from its shooter (one in hand is 1.5 m from its root) is put to sleep for the reason the prepare wakes, 5
 // (main+0x55251c(actor, 5): a request, made at the actor's next steps), and the prepare waits for it to read asleep, up
 // to LIE_WAIT frames, then is made as before. The lying arrow goes from the copy's game, as its owner's went from its.
-// Counted. TOTK_COOP_EN_TEST_SKIP=J: not.
+// Counted.
 #define LIE_M 5.0f
 #define LIE_WAIT 10
 static _Atomic uint32_t n_lie_slept, n_lie_late;
@@ -1770,7 +1741,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
         }
         return 0;
     }
-    if (st < 2 || st > 5 || en_test_skip('J')) return 0;
+    if (st < 2 || st > 5) return 0;
     uint8_t rs = 0;
     uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
     if (!coop_rd(r + 0xdf, &rs, 1) || rs == 1 || coop_enemy_rel_key(rp)) return 0;
@@ -1915,7 +1886,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 int b33 = -1;
                 if (h->kind == 2 && !h->via && !h->sub) { char nm[48]; eu_ready(actor, nm, sizeof nm, &b33); fruit_noted(m, h->key, h->idx, att, sizeof att); }   // (the fruit its own EU prepare woke for this record)
                 int eu_done = 0;
-                if (h->kind == 1 && h->fruit && !h->via && !h->sub && fruit_on()) {   // (its owner's woke a fruit: the equipment user's own prepare, which wakes the copy's)
+                if (h->kind == 1 && h->fruit && !h->via && !h->sub) {   // (its owner's woke a fruit: the equipment user's own prepare, which wakes the copy's)
                     int w = eu_prep_copy(c, actor, m, s, h, &ret);
                     if (w == 2) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc; continue; }   // (a record of the key still prepared: tried again next frame)
                     eu_done = w == 1;
@@ -2055,7 +2026,7 @@ int coop_enemy_shot_mirror(uint64_t proj) {
 // (main+0x1bfa87c). A copy's graph does not run, so the shot its copy prepared from its owner's request stayed nocked.
 // The three entries take the Shooter and plain numbers (main+0x1bfa698(S, name hash, index), main+0x1bfa4e0(S, name
 // hash, force), main+0x1bfa87c(S)), so the game that runs the enemy tells each call and the copy's game makes it on
-// its own Shooter before the copy's calc. TOTK_COOP_EN_SHS=0: not.
+// its own Shooter before the copy's calc.
 // In its owner's order: each sleep carries its owner's frame time, as a shot does, and the copy makes it once it shows
 // that owner at that time, and after every shot of the same enemy stated as made no later (shots go before sleeps in the
 // copy's frame: coop_enemy_copy.c, en_shot_precalc then en_shs_precalc). Before, a sleep went out at once and was made on
@@ -2066,12 +2037,7 @@ int coop_enemy_shot_mirror(uint64_t proj) {
 void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 #define SHSQ 16
 static struct { _Atomic int cell; uint32_t fn, a1, a2; uint8_t via; uint32_t frame; int64_t ns; Enid id; int owner; uint64_t from; uint16_t seq; } shsq[SHSQ];   // cell + 1; 0 free, -1 being filled
-static int shs_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHS"); on = !(e && *e == '0'); }
-    return on;
-}
-// A copy's own sleep of all its Shooter's shots (TOTK_COOP_EN_COPY_SHS, on; 0: let through, still counted). The sleep (main+0x1bfa87c) is also
+// A copy's own sleep of all its Shooter's shots. The sleep (main+0x1bfa87c) is also
 // called by two AI nodes' leave functions (main+0x2560878, main+0x2379fb0, each through a table [read: their only
 // callers]), so a copy whose own node ends puts its Shooter to sleep in its own game, out of its owner's order: its
 // owner's own sleep comes by the replay above. A Lynel's last flame on its copy was put to sleep, woken by the owner's
@@ -2086,11 +2052,6 @@ static int shs_on(void) {
 static struct { uint64_t s; uint32_t frame; } shs_own_held[EN_MAP_N];   // (a copy's refused sleep-all, by its cell: its Shooter, the frame)
 static void shs_own_over(int cell) {   // (an owner's sleep or shot of this enemy came: the refused one is not made)
     if (cell >= 0 && cell < EN_MAP_N && shs_own_held[cell].s) shs_own_held[cell].s = 0, atomic_fetch_add(&n_copy_shs_over, 1);
-}
-static int copy_shs_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_COPY_SHS"); on = !(e && *e == '0'); }
-    return on;
 }
 static int shs_copy_own(Cpu *c, uint64_t off, EnCell *m, uint64_t shooter) {
     if (tl_replay || off != 0x1bfa87c) return 0;
@@ -2109,10 +2070,9 @@ static int shs_copy_own(Cpu *c, uint64_t off, EnCell *m, uint64_t shooter) {
             atomic_store(&seen[at], lr);
             char an[48], sn[48];
             rt_log("coop: en: shot: the copy %s %llx's own sleep (main+%#llx) on %s's Shooter, from main+%#llx: %s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
-                   (unsigned long long)off, coop_actor_name(shooter, sn, sizeof sn), (unsigned long long)lr, copy_shs_on() ? "refused (its owner's comes by the replay)" : "let through (TOTK_COOP_EN_COPY_SHS=0)");
+                   (unsigned long long)off, coop_actor_name(shooter, sn, sizeof sn), (unsigned long long)lr, "refused (its owner's comes by the replay)");
         }
     }
-    if (!copy_shs_on()) return 0;
     {   // (held: made after all if nothing of its owner's follows in 2 s)
         int cell = (int)(m - en_map);
         if (!shs_own_held[cell].s) shs_own_held[cell].s = c->x[0], shs_own_held[cell].frame = coop_sess_frame_no();
@@ -2121,7 +2081,6 @@ static int shs_copy_own(Cpu *c, uint64_t off, EnCell *m, uint64_t shooter) {
     return 1;
 }
 int en_shs_hook(Cpu *c, uint64_t off) {
-    if (!shs_on()) return 0;
     uint64_t s = c->x[0], shooter = s > 0x10000 ? coop_rd_ptr(s + 0x18) : 0;
     EnCell *m = shooter > 0x10000 ? en_cell_of(shooter) : NULL;
     if (!m && shooter > 0x10000) { uint64_t h = coop_enemy_holder(shooter); m = h ? en_cell_of(h) : NULL; }
@@ -2299,7 +2258,7 @@ cnt_done:
 // The rate goes back to 0 when its owner's does (the shot, a draw given up, its action ended by a blow or its death),
 // with no word for 2 s, and in both games at a change of owner (charge_drop, from en_shot_end_held), as the new owner
 // starts the action again. Three Bokoblin kinds run their actions on their copies (coop_enemy_act.c): a draw the copy's
-// own node has begun is left to it until the owner's is over (own). TOTK_COOP_EN_CHARGE=0: neither stated nor followed.
+// own node has begun is left to it until the owner's is over (own).
 // No new hook and no new message number; a game without this refuses the fn (en_shs_msg).
 #define CH_N 32
 #define CH_IN 32
@@ -2316,11 +2275,6 @@ static struct {
 } chq[CH_N];
 static PlatMutex ch_lk = PLAT_MUTEX_INIT;   // (chq's cells, rings and words; the rest is the copy's own thread's)
 static _Atomic uint32_t n_ch_sent, n_ch_taken, n_ch_drawn, n_ch_full, n_ch_late, n_ch_drop;
-static int charge_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHARGE"); on = !(e && *e == '0'); }
-    return on;
-}
 static float charge_of(uint64_t actor) {   // (its EU's rate; 0 none)
     uint64_t eu = actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
     float r = 0;
@@ -2328,7 +2282,6 @@ static float charge_of(uint64_t actor) {   // (its EU's rate; 0 none)
 }
 // (owner, phase 0 under the enemy lock)
 static void charge_owner_scan(void) {
-    if (!charge_on()) return;
     static struct { Enid id; float r, told_r; uint16_t n; uint8_t st, have; uint32_t told; } out[EN_N];
     uint64_t me = coop_ctr_me();
     uint32_t fr = coop_sess_frame_no();
@@ -2362,7 +2315,7 @@ static void charge_take(const MShs *q, const CoopCtrMsg *m) {
     float r;
     memcpy(&r, &q->a1, 4);
     uint32_t st = q->a2 >> 16;
-    if (!charge_on() || !isfinite(r) || r < 0 || r > 1000 || st > 2 || (st != 0) != (r > 0)) return;
+    if (!isfinite(r) || r < 0 || r > 1000 || st > 2 || (st != 0) != (r > 0)) return;
     uint64_t me = coop_ctr_me();
     uint32_t fr = coop_sess_frame_no();
     for (int i = 0; i < EN_N; i++) {
@@ -2504,7 +2457,7 @@ static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 }
 // (a change of owner, in both games: the copy taken over, and the enemy become a copy)
 static void charge_drop(Cpu *c, uint64_t actor, const char *why) {
-    uint64_t eu = charge_on() && actor ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
+    uint64_t eu = actor ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
     float r = eu ? charge_of(actor) : 0;
     if (r <= 0) return;
     charge_set(c, eu, 0);
@@ -2637,21 +2590,15 @@ int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out)
 // each calc while they come (the newest kept; let go half a second after the last). Read rather than hooked: a new entry
 // hook changes the header every generated function folds its test from. The census finds the node in the Gleeok's, the
 // Gerudo boss's and the Electric Like Like's graphs (research R19). Only the enemy's own Shooter (not one its equipment
-// holds). TOTK_COOP_EN_AIM=0: not.
+// holds).
 typedef struct { Enid id; uint32_t key; int32_t idx; float p[3]; uint8_t via, pad[3]; } MAim;
 #define AIMQ 24
 static struct { _Atomic int cell; uint32_t key, frame; int32_t idx; uint8_t via; float p[3]; } aimq[AIMQ];   // cell + 1; 0 free, -1 being written
 static struct { uint64_t s; uint32_t key, frame; int32_t idx; float p[3]; } aim_told[32];
-static int aim_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_AIM"); on = !(e && *e == '0'); }
-    return on;
-}
 // (phase 0, under the enemy lock: en_shot_phase0, from coop_enemy.c coop_enemy_phase0)
 static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);   // (below)
 static _Atomic uint32_t aim_beam_n[4];   // per second: into the beam's own record when it is another, the same record, the beam's lookup empty, no beam
 static void aim_owner_scan(void) {
-    if (!aim_on()) return;
     uint64_t me = coop_ctr_me();
     uint32_t fr = coop_sess_frame_no();
     // (cost: once every 3 frames, the rate the aims are told at, and an enemy whose last walk found no held shot only
@@ -2843,7 +2790,7 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // Shooter with its aim held (state +0xdf 2, +0xd9 bit 0x40) is put to sleep by the game's one-shot sleep,
 // main+0x1bfa698(S, name hash, index). In the game that takes the enemy over the call goes through en_shs_hook and is
 // told to the copies too. A shot in flight whose aim no action holds (an arrow, a rock) is left to land. Returns how
-// many it put to sleep. TOTK_COOP_EN_AIM=0: not.
+// many it put to sleep.
 // How many shots of the enemy's own Shooter are held now (state 2, +0xd9 bit 0x40), as en_shot_end_held reads them.
 int en_shot_held_n(uint64_t actor) {
     uint64_t s = actor ? coop_rd_ptr(en_comps(actor) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
@@ -2863,7 +2810,7 @@ int en_shot_held_n(uint64_t actor) {
 }
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
     charge_drop(c, actor, why);   // ("An arrow's charge")
-    if (!aim_on() || !actor) return 0;
+    if (!actor) return 0;
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0, ended = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
@@ -2916,7 +2863,7 @@ int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
 // main+0x2d08cb4 and turns the shot); a target and the side shot's float finite and the target within 100 km. Each of
 // the six is void and clamps its own index, and its callers read no answer (the nodes above; PrepareShootBlocks' node
 // ends in it), so a refused call leaves x0 as the game's own early return does, the component. Counted: sent, taken,
-// made, refused (no slot here), bad values, from another game. TOTK_COOP_EN_FLUX=0: off.
+// made, refused (no slot here), bad values, from another game.
 typedef struct { Enid id; uint32_t fn; int32_t a, b; float f, pos[3]; uint32_t seq; } MFlux;
 #define FX_PREP 0x1c3af24
 #define FX_SHOOT 0x1c3b584
@@ -2929,11 +2876,6 @@ static struct { _Atomic int cell; MFlux q; uint32_t frame; } fxq[FXQ];   // (cel
 static _Atomic uint32_t n_fx_sent, n_fx_taken, n_fx_made, n_fx_refused, n_fx_stale, n_fx_own, n_fx_nopos, n_fx_full, n_fx_bad, n_fx_foreign;
 static uint32_t fx_seq[EN_MAP_N];
 static __thread int tl_flux;
-static int flux_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_FLUX"); on = !(e && *e == '0'); }
-    return on;
-}
 static int fx_has_pos(uint32_t fn) { return fn == FX_SHOOT || fn == FX_MULTI || fn == FX_SIDE; }
 static int fx_fin(float v, float lim) { return v == v && v <= lim && v >= -lim; }   // (finite and within lim)
 // The values the game's own call takes (above); anything else is refused, sending or taking.
@@ -2965,7 +2907,6 @@ static void fx_line(const char *what, const char *name, const MFlux *q) {
 void en_held_keep_blocks(uint64_t construct);   // coop_enemy_copy.c
 // (en_copy_hook, at the entry of the six) 1: refused here
 int en_flux_hook(Cpu *c, uint64_t off) {
-    if (!flux_on()) return 0;
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return 0;
@@ -3091,7 +3032,6 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
 }
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!flux_on()) return;
     int cell = (int)(m - en_map) + 1;
     {   // (the refill of a regenerate made earlier, before this frame's calls: a new regenerate below starts its own)
         int16_t ei = atomic_load(&m->en);
