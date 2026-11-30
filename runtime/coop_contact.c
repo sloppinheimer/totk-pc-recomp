@@ -381,7 +381,15 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // B's copy of the Gleeok, which B sent as its own player's, and A, the owner, took it on top of its own bomb's. The
 // owner's game has the same blast, so on a copy each node is marked skipped here, before the game applies it, the way
 // the game marks one: the copy loses no life to a blast, and nothing of a blast is ever sent. The first ones are logged
-// with their source (blast_source). TOTK_COOP_EN_BLAST_SEND=1: left to the copy and sent as before.
+// with their source (blast_source).
+// Which of the two ways a blast's loss goes counts: the owner's own blast, for an enemy that is one actor. On its copy a
+// blast comes to nothing before this list: coop_elem.c drops every reaction into a copy's elements (FN_REACT, eset), and
+// in all kept records this filter took out one blast, on an insect. An enemy made of parts is not so yet (PLAN E17): its
+// parts' lists are read by the enemy's own step, no test here knows a part, and of a Talus's ore only the shooter's game
+// counts. Records of the bombs set off here on their owner's word within 5 m of an enemy this game ran: on 2026-11-22 they
+// cost life (349 to 285, 912 to 882, 223 to 162, 42 to 0); on 2026-11-29 and 30 six cost none (a Bokoblin at 25 twice, 3.0
+// and 3.9 m; a buried Lizalfos at 160 four times, 2.5 and 3.8 m) and no clear case cost any. So whether the owner's copy
+// of a blast still strikes is the open question, for every enemy and not for a Talus alone.
 // A blast on a placed breakable (the lead, 2026-11-25: one game decides what its blast breaks). Every explosive goes
 // off in every game, so each game's blast broke that game's crates, barrels and trees, and the two worlds parted where
 // the blasts did not land alike (a blast made here for a far one, or a copy a little off its owner's place). The list
@@ -468,15 +476,12 @@ static void parts_blast_log(uint64_t dc) {
     }
 }
 static void blasts_filter(uint64_t dc) {
-    static int send = -1;
-    if (send < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLAST_SEND"); send = v && *v == '1'; }
     if (!coop_net_on() || !coop_enemy_new()) return;
     parts_blast_log(dc);
     uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
     int32_t n = 0, off = 0;
     if (!o || !coop_rd(o + 0x120, &n, 4) || n <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400 || !(first = coop_rd_ptr(o + 0x118))) return;
     blast_breakables(dc, o, first, off);   // (a placed breakable: whose blast it is)
-    if (send) return;
     int coop_enemy_role(uint64_t actor);
     uint64_t coop_enemy_holder(uint64_t actor);
     a = coop_rd_ptr(dc + 0x198);
