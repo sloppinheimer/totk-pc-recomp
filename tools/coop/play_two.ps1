@@ -53,6 +53,7 @@ function Start-NoConsole([string]$exe, [string]$arguments, [string]$dir) {
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
+$env:TOTK_LOG_CAP_MB = '4096'   # (a hand play of 2026-11-29 filled the log's 64 MiB in 40 minutes: its later marks had no log lines)
 Get-Process totk -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 
@@ -175,7 +176,7 @@ $keep = Join-Path $root "build\sessions\$stamp"
 foreach ($g in @(@{dir = $a; n = 1}, @{dir = $b; n = 2})) {
     $to = Join-Path $keep "$($g.n)"
     New-Item -ItemType Directory -Force $to | Out-Null
-    foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl', 'motion.jsonl', 'mark-*.png') {
+    foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl', 'motion.jsonl', 'follow.jsonl', 'mark-*.png') {
         Copy-Item -Force (Join-Path $g.dir "logs\$f") $to -ErrorAction SilentlyContinue
     }
 }

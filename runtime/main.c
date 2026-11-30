@@ -42,7 +42,8 @@ unsigned rt_trace;
 // Log file. A game run whose stderr is not a file already (started from Explorer, a shortcut or a console) also
 // writes its log to logs\totk.log next to totk.exe, so a player has one to attach to a report; run_game.py and
 // `2> file` keep their own file. Each start moves the earlier logs to totk.1.log .. totk.4.log. A file stops at 64 MiB
-// (TOTK_TRACE can write that much). Lines from before log_open wait in a static buffer: mem_init runs first so that
+// (TOTK_TRACE can write that much), or at TOTK_LOG_CAP_MB MiB, 0 for no stop: a co-op hand play writes 64 MiB in about
+// 40 minutes, and tools/coop/play_two.ps1 sets it. Lines from before log_open wait in a static buffer: mem_init runs first so that
 // nothing else lands in the guest address space, and an earlier open would put the CRT's heap there.
 #define LOG_KEEP 5
 #define LOG_CAP (64ull << 20)
@@ -53,6 +54,7 @@ static char g_log_path[PLAT_PATH_MAX * 3];
 static char g_log_early[32768];
 static size_t g_log_early_n;
 static uint64_t g_log_bytes;
+static uint64_t g_log_cap = LOG_CAP;   // (set once, by log_open, before the state says LOG_FILE)
 
 void rt_log_raw(const char *p, size_t n) {
     fwrite(p, 1, n, stderr);
@@ -62,11 +64,13 @@ void rt_log_raw(const char *p, size_t n) {
         if (at + n <= sizeof g_log_early) memcpy(g_log_early + at, p, n);
     } else if (state == LOG_FILE) {
         uint64_t at = __atomic_fetch_add(&g_log_bytes, n, __ATOMIC_RELAXED);
-        if (at + n <= LOG_CAP) {
+        if (at + n <= g_log_cap) {
             plat_append_write(g_log_file, p, n);
-        } else if (at <= LOG_CAP) {   // the first write past the cap says so, once
-            static const char cut[] = "[host] log: the file reached 64 MiB, the rest of this run goes to stderr only\n";
-            plat_append_write(g_log_file, cut, sizeof cut - 1);
+        } else if (at <= g_log_cap) {   // the first write past the cap says so, once
+            char cut[128];
+            int k = snprintf(cut, sizeof cut, "[host] log: the file reached %llu MiB, the rest of this run goes to stderr only\n",
+                             (unsigned long long)(g_log_cap >> 20));
+            plat_append_write(g_log_file, cut, (size_t)k);
         }
     }
 }
@@ -126,6 +130,10 @@ static void log_open(int game) {
         __atomic_store_n(&g_log_state, LOG_OFF, __ATOMIC_RELEASE);
         return;
     }
+    const char *cap = cfg_get("TOTK_LOG_CAP_MB");   // (unset or no number: 64 MiB)
+    char *end = NULL;
+    long mb = cap ? strtol(cap, &end, 10) : -1;
+    if (cap && end != cap && mb >= 0 && mb <= 1 << 20) g_log_cap = mb ? (uint64_t)mb << 20 : UINT64_MAX / 2;
     size_t n = __atomic_load_n(&g_log_early_n, __ATOMIC_RELAXED);
     if (n > sizeof g_log_early) n = sizeof g_log_early;
     plat_append_write(g_log_file, g_log_early, n);
