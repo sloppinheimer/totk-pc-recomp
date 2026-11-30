@@ -40,9 +40,10 @@ batches, and the tester's time goes to how the game feels.
   once if a message changed, and builds. Then the tester gets the play build and a list of what to look at; the
   tester's launch is the check that both games start and join, and a failed launch is fixed or rolled back at once.
   (A 2-minute smoke run before the hand-over was dropped on 2026-11-25: it never failed in four batches.)
-- **A fix ships on by default**, with a setting only to turn it off. It needs to build clean, to have been read
-  (no guesses), and to log a count of when it acts. A fix that is not proven and could do harm ships off, and the
-  plan says so.
+- **A fix is on, with no setting** (the tester, 2026-11-30; before, an unproven one shipped off, and 15 were never
+  turned on). It needs to build clean, to have been read (no guesses), and to log a count of when it acts. One that is
+  not ready to be on is not merged: it stays on its branch, with a row in Known gaps. One that does harm is fixed or
+  taken out. `tests/coop_static_check.py` check 9 fails on any new TOTK_COOP_* name but a test's or the log's.
 - **Finding what doesn't sync is the tools' job, not the tester's.** The census ([census.md](census.md)) pairs every
   actor, effect and sound one game made near the Links against the other game's, from every scripted run and every
   hand-play session. The move tour ([move-tour.md](move-tour.md)) makes each family's enemy perform every attack it
@@ -127,6 +128,10 @@ real bugs before merge, several of them crashes or security holes).
 ## Decisions
 
 The tester's, unless marked as the lead's. Newest first.
+
+- 2026-11-30: **no settings on fixes** ("If I tell you to fix something, and you fix it, why are you gating it behind a
+  setting that you leave off?"). No fix gets a setting any more; every one that is off is turned on with its setting
+  taken out, or its code is taken out ("Left off" says which).
 
 - 2026-11-28: in follow mode the follower's Link takes no hit ([follow-mode.md](follow-mode.md)), so the tester can play the
   enemy run-through alone. Until that plays well nothing else is worked on.
@@ -267,6 +272,18 @@ Every co-op setting that is off when nothing sets it, from the code on 2026-11-3
 that's been left off. Are there any other toggles left off?"). `tests/coop_static_check.py` check 8 fails when the code
 has one that is not here, or a row's setting is not off any more. A row leaves when it is turned on, or taken out of
 the code. A hand play sets none of them (`play_family.ps1` removes every one of the shell's and sets the element sync).
+
+**To empty this section** (the tester, 2026-11-30, "No settings on fixes"), at the next build:
+
+- On, the setting taken out: TOTK_COOP_EN_BB_UNIT (the tester saw it better; its values measured 97 to 100 %).
+- On, the setting taken out, unless the play of 2026-11-30 (02:47 on, all five on) shows harm, then the code out:
+  TOTK_COOP_EN_POSE_ALL, _POSE_MODELROOT, _POSE_PREPUSH, _SLOT0_STOP, _EQ_SLOTS.
+- Settled by the take-over's fixes (E1, the Molduga), then on or out: TOTK_COOP_EN_TAKE_RESUME, _TAKE_PLACE.
+- Code out: every row under "Tried" and "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
+  hold on copies (what a take-over uses of it stays).
+- Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC,
+  TOTK_COOP_SAVED_DEVICES.
+- An option of play, no fix, to ask the tester about: TOTK_COOP_SHARE_WORLD.
 
 **Fixes never turned on.** Each was parked for a proof nobody came back to, but where the row says otherwise.
 

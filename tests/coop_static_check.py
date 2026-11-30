@@ -22,7 +22,9 @@
 7. The net version is one number in the game and the relay script.
 8. Every TOTK_COOP_* setting that is off when nothing sets it (test settings apart) is named in docs/coop/PLAN.md "Left
    off", and no row there names one that is on: a fix left off is not forgotten (the tester, 2026-11-30).
-Exit 1 when check 1, 2, 4, 5, 6, 7 or 8 fails.
+9. No co-op file reads a TOTK_COOP_* setting that tests/coop_settings.txt does not have (test and log settings apart): a
+   fix is on, with no setting (the tester, 2026-11-30). A name there that nothing reads any more fails too.
+Exit 1 when check 1, 2 or 4 to 9 fails.
 """
 import re
 import sys
@@ -320,4 +322,15 @@ for n in sorted(named - off):
     print(f'FAIL left off: {n} is named in PLAN.md "Left off" and is not off in the code')
     fail = True
 print(f'settings left off: {len(off)}, {len(off & named)} of them in PLAN.md "Left off"')
+# 9: no new settings
+SKIP = r'TOTK_COOP_(?:\w*TEST\w*|\w*FAKE\w*|\w*TRACE\w*|\w*_LOG|DEBUG|RECORD|\w*PROF\w*|BENCH|WATCH)$'
+have = {n for s in src.values() for n in re.findall(r'"(TOTK_COOP_[A-Z0-9_]+)"', s) if not re.match(SKIP, n)}
+known = {l.strip() for l in (root / 'tests' / 'coop_settings.txt').read_text(encoding='utf-8').splitlines() if l.startswith('TOTK_')}
+for n in sorted(have - known):
+    print(f'FAIL setting: {n} is new: a fix is on, with no setting (docs/coop/PLAN.md, Decisions 2026-11-30)')
+    fail = True
+for n in sorted(known - have):
+    print(f'FAIL setting: {n} is read nowhere any more: take it out of tests/coop_settings.txt')
+    fail = True
+print(f'settings: {len(have)} read, none of them new' if have <= known else f'settings: {len(have)} read')
 sys.exit(fail)
