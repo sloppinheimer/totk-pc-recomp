@@ -9,9 +9,9 @@ within NEAR_M of the place, standing a second before and not of a kind no bomb h
 copy lost in the other game: the log's "another player's hits take" is printed beside it). Exit 1 when one kept all its life, 2 with
 nothing to judge. Farther than NEAR_M is printed and not judged: a bomb's blast reaches 4.6 m (build/bomb1130: 25 to 22), less with what stands between.
 
---ore: each blast on a part of an enemy this game runs ("e17: this game's X, PART: a blast ... on another game's word"): from 0.3 s before
-it to 1.5 s after, X loses life and no more than "another player's hits take" from it. More is the owner's own blast counted beside
-the one sent; none is a bomb that did nothing. Another blow on X in that time makes it not judged.
+--ore: each blast on a part of an enemy this game runs ("e17: this game's X, PART: a blast ... on another game's word"): X loses life
+by it, and nothing of X is told by the other player within a second and a half: the owner's blast counts, the copy's does not. No loss
+is a bomb that did nothing; a loss told is the copy's, counted beside it or in its place. (Aim no other blow at X then.)
 
 The run that asks it (one pair; its question: does game A's bomb, made 1.5 m above its copy of a Bokoblin, hurt game B's own?):
   tools/coop/step6_run.ps1 -Place west -ScriptA tools/coop/survey_a_bomb.txt -ScriptB tools/coop/survey_b_bomb.txt
@@ -96,9 +96,9 @@ def ore(log, snaps):
             before, after = [h for u, h in hp if u <= t - 0.1], [h for u, h in hp if t + 0.9 <= u <= t + 3]
             if not before or not after:
                 continue
-            told = sum(int(k[1]) for k in map(HIT.search, log[max(0, i - 400):i + 1500]) if k and k[3] == eid.lstrip('pr'))
+            told = sum(int(k[1]) for k in map(HIT.search, log[max(0, i - 100):i + 300]) if k and k[3] == eid.lstrip('pr'))
             lost = before[-1] - after[0]
-            out.append((f't {t:.1f}: {m[3]} on {m[1]} {eid}, {m[2]}: {before[-1]} to {after[0]}, the other player told {told}', int(0 < lost <= told)))
+            out.append((f't {t:.1f}: {m[3]} on {m[1]} {eid}, {m[2]}: {before[-1]} to {after[0]}, the other player told {told}', int(lost > 0 and not told)))
     return out
 
 
@@ -116,10 +116,10 @@ def self_test():
 
     def g(t, hp):
         return (t, [{'n': 'Enemy_Golem_Junior', 'id': 'r61ad', 'r': 'o', 'hp': hp, 'p': [0, 0, 0]}])
-    ores = [('the ore, once', ['x t 1000.000 x', e17, took], [g(999.5, 380), g(1001.2, 340)], [1]),
+    ores = [('the ore, the sent loss alone', ['x t 1000.000 x', e17, took], [g(999.5, 380), g(1001.2, 340)], [0]),
             ('the ore, twice (build/ore-bomb)', ['x t 1000.000 x', e17, took], [g(999.5, 380), g(1001.2, 300)], [0]),
             ('the ore, not at all', ['x t 1000.000 x', e17], [g(999.5, 380), g(1001.2, 380)], [0]),
-            ("the ore, the owner's own blast alone", ['x t 1000.000 x', e17], [g(999.5, 380), g(1001.2, 340)], [0])]
+            ("the ore, the owner's own blast alone", ['x t 1000.000 x', e17], [g(999.5, 380), g(1001.2, 340)], [1])]
     bad = 0
     for name, log, snaps, want in ores:
         got = [v for _, v in ore(log, snaps)]

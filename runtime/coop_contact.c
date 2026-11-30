@@ -438,7 +438,7 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in
 // the kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy
 // made of parts is not so (PLAN E18): its parts' lists are read by the enemy's own step and no test here knows a part, so
-// of a Talus's ore the shooter's loss is sent, and it is the one that counts (parts_blasts_skip). An enemy of one
+// a blast on a copy's part is taken out too (parts_blasts_skip). An enemy of one
 // actor is hurt by its owner's copy of the bomb, once: 25 to 0 at 0.8 m, 720 to 692 at 3.3 m, 25 to 22 at 4.6 m, each with
 // its line of blast_nodes_log, and no loss sent by the other game (2026-11-30, build/bomb1130); 720 to 672, 25 to 0 twice
 // (2026-11-23). Not explained: of six cases of no loss (2026-11-29) four were buried, and two Bokoblins rode a Talus's fort
@@ -457,11 +457,12 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // thunk main+0x18d4bb4, entry 0 of the vtable at main+0x3626048, offset-to-top 0): it returns the object itself, no
 // pointer adjustment, when the tag is one of its three, and 0 otherwise [read]. So the cast is the same as the check
 // that entry 0 is that thunk, and the source is [object+0x270]. Any other object gives 0 (not read).
-static uint64_t blast_source(uint64_t node) {
-    uint64_t h = coop_rd_ptr(node + 0x48), vt = h ? coop_rd_ptr(h) : 0;
+static uint64_t blast_end(uint64_t node, int at) {   // the actor at +0x48 (its source) or at +0x50 (what it struck), cast the same way
+    uint64_t h = coop_rd_ptr(node + (uint64_t)at), vt = h ? coop_rd_ptr(h) : 0;
     if (!vt || coop_rd_ptr(vt) != MOD_MAIN_BASE + 0x18d4bb4) return 0;
     return coop_rd_ptr(h + 0x270);
 }
+static uint64_t blast_source(uint64_t node) { return blast_end(node, 0x48); }
 static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t off) {
     int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_obj_breakable(const char *nm), coop_players_blast_others(uint64_t src);
     void coop_players_struck_by_mine(uint64_t a);
@@ -514,9 +515,17 @@ static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
         char an[48], pn[48], sn[48];
         coop_rd(node, &b, 1);
         if (src) coop_rd(src + COOP_ACTOR_POS, at, 12);
-        rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+        // (what was struck: the actor the struck element leads to, its place, and its main body's, [[[comps+0x50]+0x20]+0x150]+0x98)
+        uint64_t st = blast_end(node, 0x50), ph = st ? coop_rd_ptr(st + 0x228) : 0, body;
+        float sp[3] = {0, 0, 0}, bm[12] = {0};
+        char tn[48];
+        if (st) coop_rd(st + COOP_ACTOR_POS, sp, 12);
+        ph = ph ? coop_rd_ptr(ph + 0x50) : 0, ph = ph ? coop_rd_ptr(ph + 0x20) : 0, body = ph ? coop_rd_ptr(ph + 0x150) : 0;
+        if (body) coop_rd(body + 0x98, bm, 48);
+        rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s: of %s at %.2f %.2f %.2f, its body at %.2f %.2f %.2f", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
                part ? coop_actor_name(part, pn, sizeof pn) : "itself", src ? coop_actor_name(src, sn, sizeof sn) : "no source read", at[0], at[1], at[2],
-               src && coop_players_blast_others(src) ? "on another game's word" : "this game's own", b, coop_rd_ptr(node + 0x50) ? "given" : "none");
+               src && coop_players_blast_others(src) ? "on another game's word" : "this game's own", b, coop_rd_ptr(node + 0x50) ? "given" : "none",
+               st ? coop_actor_name(st, tn, sizeof tn) : "-", sp[0], sp[1], sp[2], bm[3], bm[7], bm[11]);
     }
 }
 static void parts_blast_log(uint64_t dc) {
@@ -534,17 +543,20 @@ static void parts_blast_log(uint64_t dc) {
         blast_nodes_log(a, part, pt ? coop_rd_ptr(pt + 0x180) : 0, role);
     }
 }
-// Another game's blast on a part (a Talus's ore) of an enemy this game runs: marked skipped. Its shooter's game has the blast on its
-// copy of the part, whose list no filter looks at, and sends what the copy lost; the owner's copy of the bomb takes as much from
-// the owner's ore, so the Talus lost it twice (build/ore-bomb, 2026-11-30: 380 to 340 by this game's, to 300 by the 40 sent). The sent one
-// is kept and not this one: in the plays of 2026-11-20 to 29 and the arm-bomb run of 2026-11-26 the owner's blast took nothing and the
-// shooter's loss came each time (why the owner's took nothing then is not read), so a skip on the copy's side would have made
-// those bombs do nothing. With no other Link near there may be no copy there: then this blast is the only one, and stays.
+// A blast on a part (a Talus's ore) of a copy: marked skipped, as one on the copy itself is. The part's list is pulled by the enemy's
+// own damage step, so the copy lost the life and sent it, and the owner's bomb took its own from the owner's ore besides. The owner's is
+// the one that is right, as for an enemy of one actor. What the copy lost was not what the game would take (the ore's place in both
+// games from check.jsonl, the life from "en: pos", 2026-11-26 to 30):
+// - the bomb 6.2 to 8.1 m from the ore, at the body (which no bomb hurts): the copy lost 40 in six of six (two of them one shot of a
+//   duplex bow, 0.14 s apart), the owner's enemy nothing from its own blast in all of them (at 8.6 m, build/talus-bomb, neither lost any);
+// - 1.3 m from the ore (build/ore-bomb): the owner's took 40, and the 40 sent came besides: 380 to 300;
+// - 2.0 and 2.4 m, the Talus in its LargeDamage of a hit just before: the owner's took nothing, the copy lost 40 all the same: it is
+//   in no damaged state of its own.
+// Not read: why a copy's ore takes a blast 7 m off (blast_nodes_log says what was struck, and where, for the next record).
 static void parts_blasts_skip(uint64_t dc) {
-    int coop_players_blast_others(uint64_t src);
     uint64_t a = coop_rd_ptr(dc + 0x198), t, l, arr;
     int32_t n = 0;
-    if (!a || en_cell_state(a) != EM_OWNED || !(t = coop_rd_ptr(a + 0x228)) || !(l = coop_rd_ptr(t + 0x500))) return;
+    if (!a || en_cell_state(a) != EM_COPY || !(t = coop_rd_ptr(a + 0x228)) || !(l = coop_rd_ptr(t + 0x500))) return;
     if (!coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
     for (int i = 0; i < n; i++) {
         uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
@@ -552,17 +564,18 @@ static void parts_blasts_skip(uint64_t dc) {
         if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
         uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
         for (int k = 0; k < 32 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
-            uint64_t node = first - (uint64_t)off, src = blast_source(node);
+            uint64_t node = first - (uint64_t)off, src;
             uint8_t b = 0;
-            if (!src || !coop_rd(node, &b, 1) || (b & 4) || !coop_players_blast_others(src)) continue;
-            static _Atomic uint32_t n_p[2];
+            if (!coop_rd(node, &b, 1)) break;
+            if (b & 4) continue;
+            b |= 4;
+            memcpy((void *)(uintptr_t)node, &b, 1);
+            static _Atomic uint32_t n_p;
             char an[48], pn[48], sn[48];
-            int near = other_link_near(a);
-            uint32_t q = atomic_fetch_add(&n_p[near], 1) + 1;
+            uint32_t q = atomic_fetch_add(&n_p, 1) + 1;
             if (q <= 20 || !(q & (q - 1)))
-                rt_log("coop: contact: a blast of %s on %s's %s, run here, on another game's word: %s (%u so far)", coop_actor_name(src, sn, sizeof sn), coop_actor_name(a, an, sizeof an),
-                       coop_actor_name(part, pn, sizeof pn), near ? "taken out, the game whose blast it is sends what its copy lost" : "kept, no other Link within 60 m", q);
-            if (near) b |= 4, memcpy((void *)(uintptr_t)node, &b, 1);
+                src = blast_source(node), rt_log("coop: contact: a blast of %s on the copy %s's %s: taken out, the game that runs it has the same blast (%u so far)", src ? coop_actor_name(src, sn, sizeof sn) : "no source read",
+                                                 coop_actor_name(a, an, sizeof an), coop_actor_name(part, pn, sizeof pn), q);
         }
     }
 }
