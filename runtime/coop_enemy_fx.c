@@ -486,7 +486,8 @@ void coop_sky_create(Cpu *c) {
 //    sends it (within SKY_SEND_M, coop_players.c) and the other game makes and drives its copy.
 // 3. The fragment: the owner's star's death drop is noted as any drop (coop_enemy_loot.c, main+0x1c78060) and sent; a
 //    copy's death drop is refused there, so the other game has the owner's fragment only (en_loot_hook).
-// Off by default (TOTK_COOP_STAR_SYNC=1 on) until the fragment is shown in both games. Test hook TOTK_COOP_TEST_STAR=<s>: from the save's world second s on, the roll's
+// 4. The landed star, its tower of light and the fragment, for whoever comes to them: coop_star.c.
+// Test hook TOTK_COOP_TEST_STAR=<s>: from the save's world second s on, the roll's
 // object is given the place chooser at once (the game's own place, tests and create; the roll itself skipped), again
 // every 3 s until a star is made (at most 20 tries).
 #define STAR_SHARE_M 600.0f   // (the chooser's random place reaches some hundreds of metres from the Link: my margin)
@@ -494,13 +495,7 @@ void coop_sky_create(Cpu *c) {
 // never count; the lead's review): 900 s held with no other game's star come. Counted in held rolls before, the test's
 // forced tries opened it 9 s after the copy came (build/star-sync2).
 #define STAR_STARVE_US 900000000ll
-static int star_on(void) {
-    static int on = -1;
-    // (off by default until the Star Fragment is shown in both games: held, the other game would never get one of its
-    // own, the lead's ruling of 2026-11-28; TOTK_COOP_STAR_SYNC=1 on)
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STAR_SYNC"); on = e && *e == '1'; }
-    return on && coop_enemy_new();
-}
+static int star_on(void) { return coop_enemy_new(); }
 int coop_star_on(void) { return star_on(); }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
 static _Atomic int64_t star_held_since = -1;   // (world us the hold began or the mirror last made another game's star here; -1 not held)
@@ -533,6 +528,7 @@ static int64_t star_test_last = -100000;
 static _Atomic int star_test_done;
 // The roll main+0x62a574 (x0 the star object), at its entry. Always 0: the roll runs. The test hook only.
 int coop_star_roll_hook(Cpu *c) {
+    { void coop_star_object(uint64_t o); coop_star_object(c->x[0]); }   // (coop_star.c)
     if (star_test_ms < 0) {
         const char *v = cfg_get("TOTK_COOP_TEST_STAR");
         star_test_ms = v && *v ? (int64_t)(atof(v) * 1000.0) : 0;
@@ -591,7 +587,7 @@ void coop_star_create(Cpu *c) {
         atomic_fetch_add(&n_star_noted, 1);
     }
     rt_log("coop: star: this game makes %s at %.1f %.1f %.1f: %s (%u stars, %u noted, %u forced tries, %u rolls held)", nm, p[0], p[1], p[2],
-           sent ? "noted, sent to the others by the object mirror" : "not sent (TOTK_COOP_STAR_SYNC=0)", k + 1, atomic_load(&n_star_noted),
+           sent ? "noted, sent to the others by the object mirror" : "not sent (the enemy sync is off)", k + 1, atomic_load(&n_star_noted),
            atomic_load(&n_star_forced), atomic_load(&n_star_held));
 }
 
@@ -842,6 +838,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_korok_msg(const CoopCtrMsg *m); if (coop_korok_msg(m)) return 1; }
     { int coop_gone_msg(const CoopCtrMsg *m); if (coop_gone_msg(m)) return 1; }   // coop_players.c: the session's destroys, in a burst
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
+    { int coop_star_msg(const CoopCtrMsg *m); if (coop_star_msg(m)) return 1; }   // coop_star.c: a landed star or its fragment
     if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     { int en_holdkid_msg(const CoopCtrMsg *m); if (en_holdkid_msg(m)) return 1; }   // coop_enemy_rel.c: an owner's holder child, for its copy
     { int en_zstuck_msg(const CoopCtrMsg *m); if (en_zstuck_msg(m)) return 1; }   // coop_enemy_zstuck.c: a Gibdo's stuck item, for its copy

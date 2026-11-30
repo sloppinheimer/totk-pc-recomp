@@ -964,7 +964,7 @@ static void star_go(const float p[3]) {
     if (went || !go || *go != '1' || !tf || !*tf) return;
     FILE *f = fopen(tf, "w");
     if (!f) return;
-    fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0] + 3.0f, p[1] + 0.5f, p[2]);   // (0.5 m up: put 3 m up, B's Link fell and run_pair's place guard ended build/star-sync4)
+    fprintf(f, "1 starland %.1f,%.1f,%.1f\n", p[0], p[1] + 0.3f, p[2]);   // (where the star lies, on the ground: 3 m beside and above it a Link fell or slid, build/star-sync4 and -sync6)
     fclose(f);
     went = 1;
     rt_log("coop: star: test: this Link sent to where the star ended, %.1f %.1f %.1f", p[0], p[1], p[2]);
@@ -1000,7 +1000,6 @@ static void sky_track(uint32_t fr) {
             // fallen, is its landing, written as a rest with "gone")
             if (!sky_t[i].rest && !strcmp(sky_t[i].name, "FldObj_ShootingStar") && isfinite(sky_t[i].last[1]) && isfinite(sky_t[i].y0) &&
                 sky_t[i].last[1] <= sky_t[i].y0 - SKY_FALL_M) {
-                star_go(sky_t[i].last);
                 int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
                 put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
                 o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":1,\"gone\":1}\n", (unsigned long long)a,

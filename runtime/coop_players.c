@@ -2658,7 +2658,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // from where it is made and lands about 950 m from its Links, and its copy was deleted at 1001 m on the way,
         // build/star-sync3)
 #define STAR_SEND_M 1500.0f
-int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync (off by default): these reaches only while it is on
+int coop_star_on(void);   // coop_enemy_fx.c: the stars' sync: these reaches only while it is on
         if (s->mir[k].state == 3 && !s->mir[k].blowing && copy_alive(s, k) && coop_far_from_players(s->mir[k].pos) &&
             (strcmp(s->mir[k].name, "FldObj_ShootingStar") || !coop_star_on() || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", (int)(s - slots), s->mir[k].name,
@@ -6759,6 +6759,7 @@ static int obj_take_over(Slot *s, int k) {
     uint16_t h[2] = {1, 2};
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, sizeof pk);
+    { void coop_star_taken_over(uint64_t a); coop_star_taken_over(a); }   // coop_star.c
     rt_log("coop: slot %d: the copy of %s (%08x) is held here: this game's now (number %u), its owner is told", (int)(s - slots), nm, s->mir[k].id, props[e].id);
     s->mir[k].state = 0, s->mir[k].actor = 0;
     return 1;
@@ -7176,6 +7177,7 @@ static void left_forget(uint64_t a) { for (int j = 0; j < LEFT_N; j++) if (a && 
 // (mir_release_all: player s goes) its copy k here, or the one wanted. 1: kept or taken over, nothing of it to delete.
 static int left_take(Cpu *c, Slot *s, int k) {
     if (!(s->mir[k].flags & COOP_OBJ_DROP) || s->mir[k].blowing || !s->mir[k].state) return 0;
+    if (!strcmp(s->mir[k].name, "FldObj_ShootingStar")) return 0;   // (a star run again from where it lies would fly off: coop_star.c keeps what it leaves)
     int i = left_find(s->world, s->mir[k].id), alive = s->mir[k].state == 3 && copy_alive(s, k);
     if (i >= 0 && left_[i].st != L_FREE) return 0;   // (another game's already, or done with)
     if (s->mir[k].state == 3 && !alive) return 0;
@@ -7598,7 +7600,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (left_in_use(a) || copy_fuse_busy(s, k) || !me || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
     // (by this game's own rule, not the sender's mark: what may be another game's to run)
     int thrown = !(s->mir[k].flags & COOP_OBJ_DROP);
-    if (strstr(nm, "Arrow") || is_beam(nm) || is_shot_effect(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || (thrown && !pickable(nm))) return;
+    if (strstr(nm, "Arrow") || is_beam(nm) || is_shot_effect(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !pickable(nm))) return;
     for (int j = 0; j < 3; j++) d2 += (p[j] - q[j]) * (p[j] - q[j]);
     if (d2 > AWAY_M * AWAY_M * 1.44f) return;
     for (int w = 0; w < 32; w++) {   // (this game unloaded it itself a moment ago: only if its Link is near it again)
@@ -8075,6 +8077,22 @@ int coop_standin_holds(uint64_t actor) {
     }
     return 0;
 }
+// (coop_star.c) this game's made object of that name, 0 none; another game's, its copy here within m of p, past its warm-up.
+uint64_t coop_made_named(const char *nm) {
+    for (int e = 0; e < PROPS_N; e++) if (props[e].made && props[e].actor && !strcmp(props[e].name, nm) && prop_alive(e)) return props[e].actor;
+    return 0;
+}
+uint64_t coop_mirror_named(const char *nm, const float p[3], float m) {
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        for (int k = 0; k < COOP_OBJS && copies_live[i]; k++) {
+            const float *q = slots[i].mir[k].pos;
+            if (slots[i].mir[k].state == 3 && slots[i].mir[k].ticks >= COPY_WARMUP && !strcmp(slots[i].mir[k].name, nm) && copy_alive(&slots[i], k) &&
+                (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= m * m) return slots[i].mir[k].actor;
+        }
+    return 0;
+}
+int coop_drop_taken(uint32_t n) { return drop_gone_has(n); }
+uint64_t coop_left_world(void) { return left_world(); }
 int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) {
     if (!a) return 0;
     if (coop_ent_ride_name(a, id)) { *owner = COOP_RIDE_ENTITY; return 1; }   // (an entity: named by its Eid in every game)

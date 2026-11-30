@@ -892,6 +892,7 @@ static void burst(int id) {
     }
     en_copy_burst(id);
     { void coop_korok_burst(int id); coop_korok_burst(id); }
+    { void coop_star_burst(int id); coop_star_burst(id); }   // (the session's landed stars and their fragments: coop_star.c)
     { void coop_gone_burst(int id); coop_gone_burst(id); }   // (the session's destroyed placed objects and cut trees: coop_players.c)   // (the Koroks found in the session: coop_korok.c)
     MSyncEnd se = {life_no, count};
     en_send(id, ENM_SYNC_END, &se, sizeof se);
