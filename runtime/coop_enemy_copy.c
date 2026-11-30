@@ -2081,28 +2081,37 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: hit bodies: the copy %llx's body %d %s, as its owner's", (unsigned long long)actor, k, want >> k & 1 ? "added" : "removed");
     }
 }
-// ---- A buried enemy (the tester's play of 2026-11-22, 18:09; research notes coverage\play-1809-ambush-read.md 7) -----
-// A buried ambusher's graph (Lizalfos.action.appear) takes its body out of reach while it hides and gives it back as it
-// appears: its Tgt sensor (OneShotPhysicsRequestRemove/AddControllerSensor, executes main+0x255a3d0 / main+0x255a0a4:
-// the sensor unit by name, main+0xc0d798 on its physics [[comps+0x50]+0x20], then for each entry main+0x852ba4(body,
-// entry) or main+0xaa5494(body, entry, 0); a body in the world has bit 10 of body+0x68, as the Aerocuda's), its Tg
-// sensor (OneShotSensorHitToggleTgSensor, main+0xf7deb8: T = [comps+0x428], T+0x26 bit 0 set while off; from 0 to off
-// it calls main+0x4e0edc(T), back to 0 main+0x4f2384(T)) and its lock-on (OneShotAttentionSenderChangeValid,
-// main+0xf54cd8: S = [comps+0x130], S+0x20 bit 0 set while invalid; switched off, each of its S+0x98 records at
-// [S+0xa0] + 0x88 i has bit 0 of +0x20 cleared; valid again, main+0xa657b4(S)) [read: the decompiles]. A copy runs no
-// node, so in the play B's copy of A's buried Lizalfos stood touchable in B's own Link. The owner states the three
+// ---- A buried enemy (the tester's plays of 2026-11-22, 18:09, and 2026-11-29, 22:59) -----------------------------------
+// A buried Lizalfos's graphs take it out of reach while it hides and give it back as it appears: its Tgt sensor
+// (OneShotPhysicsRequestRemove/AddControllerSensor, executes main+0x255a3d0 / main+0x255a0a4: the sensor unit by name,
+// main+0xc0d798 on its physics [[comps+0x50]+0x20], then for each entry main+0x852ba4(body, entry) or
+// main+0xaa5494(body, entry, 0); a body in the world has bit 10 of body+0x68, as the Aerocuda's), its Tg sensor
+// (OneShotSensorHitToggleTgSensor, main+0xf7deb8: T = [comps+0x428], T+0x26 bit 0 set while off; from 0 to off it calls
+// main+0x4e0edc(T), back to 0 main+0x4f2384(T)) and its lock-on (OneShotAttentionSenderChangeValid, main+0xf54cd8:
+// S = [comps+0x130], S+0x20 bit 0 set while invalid; switched off, each of its S+0x98 records at [S+0xa0] + 0x88 i has
+// bit 0 of +0x20 cleared; valid again, main+0xa657b4(S)) [read: the decompiles]. A copy runs no node: B's copy of A's
+// buried Lizalfos stood touchable in B's own Link (2026-11-22), and the other player's blows on a buried copy made its
+// owner play its flinch for a second each, seen as a Lizalfos coming and going (2026-11-29). The owner states the three
 // (EnState.bur); the copy's game switches off what its owner's has off, as those nodes do, and puts back only what this
-// code switched off, one change in 3 frames at most. Its sensors' layer mask (OneShotChangeAllSensorLayerMask) is not
-// carried: it goes through a table (main+0x29b9cf0 -> main+0x98af30) and no field gives back the value the owner
-// asked. Off by default: TOTK_COOP_EN_BURIED=1 turns it on (not run yet; PLAN.md "A buried copy" has its pass).
+// code switched off, or what this game's own AI had switched off when it gave the enemy away (bur_seed), one change in 3
+// frames at most. At a take-over all of it is put back at once (bur_release): the new owner's AI takes it again if it
+// hides. Which enemies: of every enemy's graphs, three remove the Tgt sensor [read: all 1.4.3 packs],
+// Lizalfos.action.appear and the Hide and Disappear of the two Gerudo Canyon pop-ups' action graphs, and all of them make
+// the lock-on invalid in the same Enter. So the Lizalfos are stated and no other, the Tgt sensor as out only with the
+// lock-on invalid: a body out of the world for another reason (far, asleep) is never mirrored. Not the Bone Lizalfos,
+// whose broken body's sensors are their own matter. The sensors' layer mask (OneShotChangeAllSensorLayerMask,
+// Lizalfos.action.appear only) is not carried: it goes through a table (main+0x29b9cf0 -> main+0x98af30) and no field
+// gives back the value asked; with the Tgt sensor out of the world no blow finds it, whatever its layer.
+// TOTK_COOP_EN_BURIED=0 turns it off.
 static int bur_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BURIED"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BURIED"); on = !(e && *e == '0'); }
     return on;
 }
-static uint64_t bur_unit(Cpu *c, uint64_t actor, EnCell *m) {   // its Tgt sensor unit (entries at [+0x18], count +0x10), 0 none
+static int bur_kind(const char *nm) { return !strncmp(nm, "Enemy_Lizalfos_", 15) && strncmp(nm + 15, "Bone", 4); }
+static uint64_t bur_unit(Cpu *c, uint64_t actor, EnCell *m, int again) {   // its Tgt sensor unit (entries at [+0x18], count +0x10), 0 none; again: looked up afresh
     if (m->bur_actor != actor) m->bur_actor = actor, m->bur_unit = 0, m->bur_set = 0, m->bur_frame = 0;
-    if (m->bur_unit) return m->bur_unit > 1 ? m->bur_unit : 0;
+    if (m->bur_unit && !again) return m->bur_unit > 1 ? m->bur_unit : 0;
     uint64_t t = en_comps(actor), ph = t ? coop_rd_ptr(t + 0x50) : 0, phys = ph ? coop_rd_ptr(ph + 0x20) : 0;
     const char *nm = "Tgt";
     const char *const *pn = &nm;   // (the name input is a pointer to a pointer to the string, as the node's own input)
@@ -2110,88 +2119,106 @@ static uint64_t bur_unit(Cpu *c, uint64_t actor, EnCell *m) {   // its Tgt senso
     m->bur_unit = u ? u : 1;   // (1: looked, none)
     return u;
 }
-static int bur_tgt_in(uint64_t u) {   // 1 its first body in the world, 0 out, -1 none
+static int bur_tgt_in(uint64_t u) {   // 1 a body of it in the world, 0 all out, -1 none
     int32_t n = 0;
-    uint64_t es = u ? coop_rd_ptr(u + 0x18) : 0, body = es ? coop_rd_ptr(es + 8) : 0, fl = 0;
-    if (!u || !coop_rd(u + 0x10, &n, 4) || n <= 0 || !body || !coop_rd(body + 0x68, &fl, 8)) return -1;
-    return (int)(fl >> 10 & 1);
+    uint64_t es = u ? coop_rd_ptr(u + 0x18) : 0;
+    int r = -1;
+    if (!es || !coop_rd(u + 0x10, &n, 4)) return -1;
+    for (int32_t i = 0; i < n && i < 16; i++) {
+        uint64_t body = coop_rd_ptr(es + (uint64_t)i * 0x18 + 8), fl = 0;
+        if (!body || !coop_rd(body + 0x68, &fl, 8)) continue;
+        if (fl >> 10 & 1) return 1;
+        r = 0;
+    }
+    return r;
 }
-static uint8_t bur_read(Cpu *c, uint64_t actor, EnCell *m) {   // (the owner) 0x80 | Tgt in | Tg on << 1 | lock-on valid << 2, 0 none found
-    if (!bur_on()) return 0;
+static void bur_tgt_put(Cpu *c, uint64_t u, int in) {   // (as the nodes: each of its entries asked into or out of the world)
+    int32_t n = 0;
+    uint64_t es = coop_rd_ptr(u + 0x18);
+    coop_rd(u + 0x10, &n, 4);
+    for (int32_t i = 0; es && i < n && i < 16; i++) {
+        uint64_t e = es + (uint64_t)i * 0x18, body = coop_rd_ptr(e + 8);
+        if (!body) continue;
+        if (in) coop_guest_call(c, MOD_MAIN_BASE + 0xaa5494, body, e, 0, 0);
+        else coop_guest_call(c, MOD_MAIN_BASE + 0x852ba4, body, e, 0, 0);
+    }
+}
+static int bur_tg_put(Cpu *c, uint64_t tg, int on) {   // its Tg sensor; 1 changed
+    uint16_t w = 0;
+    if (!coop_rd(tg + 0x26, &w, 2) || (w & 1) == !on) return 0;
+    uint16_t nw = (uint16_t)(on ? w & ~1 : w | 1);
+    memcpy((void *)(uintptr_t)(tg + 0x26), &nw, 2);
+    if (on ? !nw : !w) coop_guest_call(c, MOD_MAIN_BASE + (on ? 0x4f2384 : 0x4e0edc), tg, 0, 0, 0);
+    return 1;
+}
+static int bur_at_put(Cpu *c, uint64_t at, int valid) {   // its lock-on; 1 changed
+    uint32_t w = 0;
+    if (!coop_rd(at + 0x20, &w, 4) || (int)(w & 1) == !valid) return 0;
+    uint32_t nw = valid ? w & ~1u : w | 1;
+    memcpy((void *)(uintptr_t)(at + 0x20), &nw, 4);
+    if (valid && !nw) coop_guest_call(c, MOD_MAIN_BASE + 0xa657b4, at, 0, 0, 0);
+    if (!valid && !w) {   // (as the node: each record's +0x20 bit 0 cleared)
+        uint32_t n = 0;
+        uint64_t rs = coop_rd_ptr(at + 0xa0);
+        coop_rd(at + 0x98, &n, 4);
+        for (uint32_t i = 0; rs && i < n && i < 64; i++) {
+            uint16_t h = 0;
+            uint64_t r = rs + (uint64_t)i * 0x88 + 0x20;
+            if (coop_rd(r, &h, 2)) h = (uint16_t)(h & ~1), memcpy((void *)(uintptr_t)r, &h, 2);
+        }
+    }
+    return 1;
+}
+static uint8_t bur_read(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the owner) 0x80 | Tgt in | Tg on << 1 | lock-on valid << 2, 0 none found
+    if (!bur_on() || !bur_kind(name)) return 0;
     uint64_t t = en_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
-    int in = bur_tgt_in(bur_unit(c, actor, m));
+    int in = bur_tgt_in(bur_unit(c, actor, m, 0));
     uint16_t tw = 0;
     uint32_t aw = 0;
     int tg_ok = tg && coop_rd(tg + 0x26, &tw, 2), at_ok = at && coop_rd(at + 0x20, &aw, 4);
     if (in < 0 && !tg_ok && !at_ok) return 0;
-    return (uint8_t)(0x80 | (in != 0) | (tg_ok ? !(tw & 1) : 1) << 1 | (at_ok ? !(aw & 1) : 1) << 2);
+    int tgt_in = in != 0 || !at_ok || !(aw & 1);
+    return (uint8_t)(0x80 | tgt_in | (tg_ok ? !(tw & 1) : 1) << 1 | (at_ok ? !(aw & 1) : 1) << 2);
 }
 static void bur_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
     uint8_t want = m->show_bur;
-    if (!(want & 0x80) || !bur_on()) return;
+    if (!bur_on() || !bur_kind(name) || (!(want & 0x80) && !m->bur_seed)) return;
     uint32_t fr = coop_sess_frame_no();
-    if (fr - m->bur_frame < 3) return;
-    uint64_t t = en_comps(actor), u = bur_unit(c, actor, m), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
-    const char *what = NULL;
+    uint64_t t = en_comps(actor), u = bur_unit(c, actor, m, 0), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
     int in = bur_tgt_in(u);
+    if (m->bur_seed) {   // (this game ran it until now: what its own AI left off is this code's to put back, as its new owner states)
+        uint16_t tw = 0;
+        uint32_t aw = 0;
+        m->bur_seed = 0;
+        if (tg && coop_rd(tg + 0x26, &tw, 2) && (tw & 1)) m->bur_set |= 2;
+        if (at && coop_rd(at + 0x20, &aw, 4) && (aw & 1)) m->bur_set |= in == 0 ? 5 : 4;
+    }
+    if (!(want & 0x80) || fr - m->bur_frame < 3) return;
+    const char *what = NULL;
     if (in >= 0 && ((!(want & 1) && in) || ((want & 1) && !in && (m->bur_set & 1)))) {   // its Tgt bodies out, or back in
-        int32_t n = 0;
-        uint64_t es = coop_rd_ptr(u + 0x18);
-        coop_rd(u + 0x10, &n, 4);
-        for (int32_t i = 0; es && i < n && i < 16; i++) {
-            uint64_t e = es + (uint64_t)i * 0x18, body = coop_rd_ptr(e + 8);
-            if (!body) continue;
-            if (want & 1) coop_guest_call(c, MOD_MAIN_BASE + 0xaa5494, body, e, 0, 0);
-            else coop_guest_call(c, MOD_MAIN_BASE + 0x852ba4, body, e, 0, 0);
-        }
+        u = bur_unit(c, actor, m, 1);
+        if (u) bur_tgt_put(c, u, want & 1);
         if (want & 1) m->bur_set &= (uint8_t)~1, what = "its Tgt sensor back in the world";
         else m->bur_set |= 1, what = "its Tgt sensor out of the world";
-    }
-    if (tg && !what) {   // its Tg sensor off, or back on
-        uint16_t w = 0;
-        if (coop_rd(tg + 0x26, &w, 2)) {
-            if (!(want & 2) && !(w & 1)) {
-                uint16_t nw = (uint16_t)(w | 1);
-                memcpy((void *)(uintptr_t)(tg + 0x26), &nw, 2);
-                if (!w) coop_guest_call(c, MOD_MAIN_BASE + 0x4e0edc, tg, 0, 0, 0);
-                m->bur_set |= 2, what = "its Tg sensor off";
-            } else if ((want & 2) && (w & 1) && (m->bur_set & 2)) {
-                uint16_t nw = (uint16_t)(w & ~1);
-                memcpy((void *)(uintptr_t)(tg + 0x26), &nw, 2);
-                if (!nw) coop_guest_call(c, MOD_MAIN_BASE + 0x4f2384, tg, 0, 0, 0);
-                m->bur_set &= (uint8_t)~2, what = "its Tg sensor back on";
-            }
-        }
-    }
-    if (at && !what) {   // its lock-on invalid, or valid again
-        uint32_t w = 0;
-        if (coop_rd(at + 0x20, &w, 4)) {
-            if (!(want & 4) && !(w & 1)) {
-                uint32_t nw = w | 1;
-                memcpy((void *)(uintptr_t)(at + 0x20), &nw, 4);
-                if (!w) {   // (as the node: each record's +0x20 bit 0 cleared)
-                    uint32_t n = 0;
-                    uint64_t rs = coop_rd_ptr(at + 0xa0);
-                    coop_rd(at + 0x98, &n, 4);
-                    for (uint32_t i = 0; rs && i < n && i < 64; i++) {
-                        uint16_t h = 0;
-                        uint64_t r = rs + (uint64_t)i * 0x88 + 0x20;
-                        if (coop_rd(r, &h, 2)) h = (uint16_t)(h & ~1), memcpy((void *)(uintptr_t)r, &h, 2);
-                    }
-                }
-                m->bur_set |= 4, what = "its lock-on invalid";
-            } else if ((want & 4) && (w & 1) && (m->bur_set & 4)) {
-                uint32_t nw = w & ~1u;
-                memcpy((void *)(uintptr_t)(at + 0x20), &nw, 4);
-                if (!nw) coop_guest_call(c, MOD_MAIN_BASE + 0xa657b4, at, 0, 0, 0);
-                m->bur_set &= (uint8_t)~4, what = "its lock-on valid again";
-            }
-        }
-    }
+    } else if (tg && !(want & 2) && bur_tg_put(c, tg, 0)) m->bur_set |= 2, what = "its Tg sensor off";
+    else if (tg && (want & 2) && (m->bur_set & 2)) what = bur_tg_put(c, tg, 1) ? "its Tg sensor back on" : NULL, m->bur_set &= (uint8_t)~2;
+    else if (at && !(want & 4) && bur_at_put(c, at, 0)) m->bur_set |= 4, what = "its lock-on invalid";
+    else if (at && (want & 4) && (m->bur_set & 4)) what = bur_at_put(c, at, 1) ? "its lock-on valid again" : NULL, m->bur_set &= (uint8_t)~4;
     if (!what) return;
     m->bur_frame = fr;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: buried: the copy %s %llx: %s, as its owner's (stated %02x)", name, (unsigned long long)actor, what, want);
+}
+static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no longer: what this code switched off is put back, all at once)
+    uint8_t set = m->bur_actor == actor ? m->bur_set : 0;
+    m->bur_set = m->bur_seed = 0;
+    if (!set) return;
+    uint64_t t = en_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    if (set & 1) { uint64_t u = bur_unit(c, actor, m, 1); if (u) bur_tgt_put(c, u, 1); }   // (asked whatever its bodies read: a removal may be pending)
+    if ((set & 2) && tg) bur_tg_put(c, tg, 1);
+    if ((set & 4) && at) bur_at_put(c, at, 1);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: buried: %llx is a copy no longer: put back what was off on it as its owner's (%x: 1 Tgt, 2 Tg, 4 lock-on)", (unsigned long long)actor, set);
 }
 // ---- A captain's device (research enemy/gaps R62 Constructs 3) ---------------------------------------------------------
 // A captain construct switches the Zonai device fused to its weapon (a flamethrower, a fan) by its nodes
@@ -7211,6 +7238,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (ai_hidden(m)) ST32(actor + 0x444, LD32(actor + 0x444) & ~0x800000u);
             else if (ai_shown(m)) ST32(actor + 0x444, LD32(actor + 0x444) | 0x800000u);
         }
+        bur_release(c, actor, m);   // ("A buried enemy")
         m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
@@ -8382,7 +8410,7 @@ void en_copy_phase0(Cpu *c) {
                     s->slp = sl;
                 }
                 { uint8_t hb = hitb_read(c, e->actor, m, e->name); if (hb != s->hitb) e->send_burst = 3; s->hitb = hb; }   // (an Aerocuda's hit bodies)
-                { uint8_t bu = bur_read(c, e->actor, m); if (bu != s->bur) e->send_burst = 3; s->bur = bu; }   // (a buried enemy's sensors and lock-on: "A buried enemy")
+                { uint8_t bu = bur_read(c, e->actor, m, e->name); if (bu != s->bur) e->send_burst = 3; s->bur = bu; }   // (a buried enemy's sensors and lock-on: "A buried enemy")
                 {   // (a captain's device)
                     uint8_t dv = devon_read(e->actor, e->name);
                     if (dv != s->devon) {

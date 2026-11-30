@@ -184,12 +184,12 @@ $families = @(
     @{f = 'Drake_Mix_S'; place = 'sky -4471 1390 -2275: Drake_Mix pf113be5d455d6956, alone; puts 15 m off, their height from 0 objects within 8 m; both Links put on the floor 37 m under the old spots (put at 1390.9 they fell to 1352.6, the stop tour of 2026-11-27, build/sessions/20261127-151139)'; a = '-4470.4,1353.1,-2290.8'; b = '-4467.9,1353.1,-2290.8'; names = 'Enemy_Drake_Mix'; counted = 'Enemy_Drake_Mix'; reach = '4.0'; nofight = 'the King Gleeok flies: a blow lands only when it comes down'}
     @{f = 'CaveMaster_S'; place = 'sky 409 1507 1681: CaveMaster_000 p97bbbc2bc486219d, alone; within 40 m 2 Chuchu_Middle; puts 4 m off, their height from 2 objects within 8 m'; a = '409.0,1511.7,1677.0'; b = '411.5,1511.7,1677.0'; names = 'Enemy_CaveMaster_*'; counted = 'Enemy_CaveMaster_'}
     @{f = 'Wizzrobe_S'; place = 'sky 989 885 2979: Wizzrobe_Electric_Senior p87f6b7bf9e897eb1, alone; puts 4 m off, their height from 3 objects within 8 m'; a = '988.9,882.5,2974.9'; b = '991.4,882.5,2974.9'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'; nofight = 'the Wizzrobe floats and blinks away: a blow lands only when it comes down'}
-    # (a buried enemy, for the buried copy's pass (PLAN.md "A buried copy"): a placed Gerudo Canyon pop-up Lizalfos lies
-    # buried until a Link comes near and then springs out (F76, 64 surface placements), its copy's Tgt sensor, Tg sensor and
-    # lock-on taken from its owner's with TOTK_COOP_EN_BURIED=1. Both Links put 12 m off on its -x side, where the ground
-    # objects stand at 286.0 [read: the map's Banc files], so it is buried at first and the strike puts from 62 s bring
-    # the Links to it)
-    @{f = 'Lizalfos_PopUp'; place = 'F-7 -2244 287 1897 (Gerudo Canyon): Lizalfos_Fire_GerudoCanyon_PopUp p1df8312edc713ff3, buried, with another and two Ice pop-ups; both Links put 12 m on its -x side'; a = '-2263.0,287.0,1900.2'; b = '-2262.3,288.0,1904.3'; names = 'Enemy_Lizalfos_Fire_GerudoCanyon_PopUp'; counted = 'Enemy_Lizalfos_'; env = 'TOTK_COOP_EN_BURIED=1'; moved = '2026-11-26 from -2255.5,287.0,1897.2 and -2255.5,287.0,1899.7'}
+    # (a buried enemy: the Gerudo Canyon pop-up Lizalfos hide by the clock, not by a Link's distance. The Fire ones are out
+    # from 7:05 to 19:00 and buried the rest, the Ice ones out from 19:05 to 7:00 (the game's GameActorInfo DeleteTimes:
+    # docs/coop/facts/enemies.md 13.1). Set at 7:03, the camp save shows the Fire ones out and the Ice ones buried all run;
+    # TOTK_COOP_TEST_TIME=8,72000 turns it round. Both Links put 12 m off on its -x side, where the ground objects stand at
+    # 286.0 [read: the map's Banc files], and the strike puts from 62 s bring the Links to it)
+    @{f = 'Lizalfos_PopUp'; place = 'F-7 -2244 287 1897 (Gerudo Canyon): Lizalfos_Fire_GerudoCanyon_PopUp p1df8312edc713ff3, buried, with another and two Ice pop-ups; both Links put 12 m on its -x side'; a = '-2263.0,287.0,1900.2'; b = '-2262.3,288.0,1904.3'; names = 'Enemy_Lizalfos_Fire_GerudoCanyon_PopUp'; counted = 'Enemy_Lizalfos_'; moved = '2026-11-26 from -2255.5,287.0,1897.2 and -2255.5,287.0,1899.7'}
     # (the night-only Stalnox, F60: its surface placements are night forms, and the camp save starts at 7:03; at its
     # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
     # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
