@@ -296,14 +296,14 @@ They stood under "Open items", "Parked" and "Open risks", which nobody worked fr
 | O20 | The smoother animal copies | Read by its builder 2026-11-30: nothing of claude/animals2-slot0 goes onto main. Its cause was measured on three insects before run_off; on 52 stuttering copies it would act on 148 of about 1040 spikes, on build/pose1130 27 of 28 insects are under the bar. Both its checker changes were wrong, not loose: the misses they hid are real (D153) | read |
 | O21 | The big audit commit | Branch task/coop-audit-fixes, 2026-11-29: which of it is a fault still in main is not read | open |
 | O22 | Checks and test tools never merged | claude/rib-arm-fix, check-uses-fix, test-spawn-device, zealous-ritchie-124ef4, parts-hang-3ea00e, take-mode, animals-gate1-mine, coop-arrow-tail-wip | open |
-| O23 | What the other documents hold as not run, not read, not covered or parked | Gone through 2026-11-30: 857 notes = 42 settled + 132 a row already + 683 in the D rows, per file and per line in its hand-over. By marked lines and the lines beside them, not the documents whole: a note in other words is missed. Each D row is still to be read against today's code; world-spawners.md and two-player-fight.md contradict the code or themselves (D93, D120) | open |
+| O23 | What the other documents hold as not run, not read, not covered or parked | Gone through 2026-11-30: 857 notes = 40 called settled (16 on a document's word, 12 on a commit not run when it was made: not settled, to become rows) + 132 a row already + 685 in the D rows, per file and per line in its hand-over. By marked lines and the lines beside them, not the documents whole: a note in other words is missed. Each D row is still to be read against today's code; world-spawners.md and two-player-fight.md contradict the code or themselves (D93, D120) | open |
 | O24 | A fox made in one game alone | Three times in the behaviour runs of 2026-11-26; left out of its builder's list, found by them 2026-11-30 | open |
 | O25 | A horse's effects missing on its copy | Two of them in the same runs; left out of the same list | open |
 | O26 | Insects, herons and hawks stutter on their copies | Told 2026-11-26 as one shared cause: that was three insects' copies before the run-on's bound (coop_animal.c run_off); no bird's spikes were looked at. The chase set-up's insects and a heron (r91bcf973) were left as "not mine unless asked" | open |
 | O27 | A horse's slot 0 runs empty at a take-over | build/horse-reset, recounted 2026-11-30: all 19 owner-empty lines come right after that horse's copy-empty line, so "owners show it too" (told 2026-11-26, and in the run ledger) is wrong; 48 of 80, not 47; the word reads 638 at the onset where the reset-all would leave 200. The log has changes alone, so "copies only" fits and is not proved. The stop since refused for a copy (799d0d4d5) rests on build/horse-slot1, not on this | open |
 | O28 | A bird's effect word told late to a copy made late (ENM_XLREQ) | Never shown: both runs void, the herons never fled | open |
 
-### What the other documents held (2026-11-30, animal2-builder; 683 of 857 notes are these rows)
+### What the other documents held (2026-11-30, animal2-builder; 685 of 857 notes are these rows)
 
 The rows say what the documents say, most of them of 2026-11-24 to 27: whoever takes one reads the code of today first.
 
