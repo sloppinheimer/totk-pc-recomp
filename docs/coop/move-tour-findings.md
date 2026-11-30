@@ -378,8 +378,8 @@ The runs predate the AS bridge put-back and the chemical pairing (survey's exe 1
   coop_enemy_fx.c rag_copy, coop_enemy_pose.c bb_cell.
 - **The Depths Electric Chuchu's command share** (6 records): its owner's slot 0 read no command for 11 to 45 s before its
   Appear while its copy played Wait (Moriblin_Bone_D: B's owner 15 s at view 1; Assassin_Rider: A's owner 18 s drawn, view
-  3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; TOTK_COOP_EN_SLOT0_STOP
-  awaits its proof. Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
+  3). The copy's slot 0 is never emptied, "A copy's clip past its owner's empty slot 0" above; It is
+  since 2026-11-30 (slots_apply, "An owner's empty slot 0"). Its Hit_Additional (2 records) is made by code after a hit, 2 of 3 by a Beamos's beam
   (SpObj_Beamos_A_01) in the owner's game, a world object's hit the copy is not given.
 - **A command played again after a frame of another** (the lead's Stalnox item, 2026-11-27; night-moves Giant_Bone step 7,
   parts' rib-arm2 steps 3, 5, 7, 14): the Stalnox body's second throw in a row (ThrowLiftedObject, 6203d5e4 for one frame,

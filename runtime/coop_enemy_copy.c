@@ -6332,11 +6332,6 @@ enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT
 #define SLOT0_EMPTY_STATES 2   // (an owner's slot 0 stated empty in this many of its states running is stopped on its copy, slots_apply)
 #define SLOT0_GAP_FRAMES 30    // (0.5 s without the test starts its run afresh: a calc that skips frames (LOD, ev_perf) still counts; the lead's read)
 static _Atomic uint32_t n_s0_stopped, n_s0_refused;   // (copies' slot 0 stopped as their owner's was empty; stops that did not take)
-static int slot0_stop_on(void) {   // TOTK_COOP_EN_SLOT0_STOP=1: on (off by default until a pair shows it)
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOT0_STOP"); v = e && *e == '1'; }
-    return v;
-}
 static void s0_clear(EnCell *m) { m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0; }   // ("An owner's empty slot 0": a run starts afresh)
 // (sns: the owner's stamp of the shown state the slots are from, 0 none: a take-over's start)
 typedef struct { uint32_t pcmd, key; uint16_t cseq; uint8_t pfr; float sclk[EN_SLOT_N]; } C0Carry;   // (slot 0's carry as the shown slots were taken: "A command of a frame"; and each slot's stated clock, show_ndc, for the fall test)
@@ -6417,11 +6412,12 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // 0 is the animal builder's), not under hold. A run starts afresh when slot 0 is stated full, at a hold, when
             // SLOT0_GAP_FRAMES passed without this test (its calc skipped long, owned, no slots), and at a release. A stop that did not
             // take is asked again 12 frames on (its own wait: a play's is slot_try); one that took is not asked again
-            // while the slot reads the command it stopped (its fade). Off by default until a pair shows it:
-            // TOTK_COOP_EN_SLOT0_STOP=1. (A review of the first version, the lead's, 2026-11-26.)
+            // while the slot reads the command it stopped (its fade). (A review of the first version, the lead's, 2026-11-26.)
+            // Seen in the tester's play of 2026-11-30 (build/play-20261130-six): one stop in each game, an Electric Chuchu's
+            // Wait, taken at once, none asked again.
             int cp = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
             if (!cp || !s || o->cmd || hold || !sns || (m->s0_frame && frame - m->s0_frame > SLOT0_GAP_FRAMES)) s0_clear(m);
-            if (cp && s && !o->cmd && !hold && sns && slot0_stop_on()) {
+            if (cp && s && !o->cmd && !hold && sns) {
                 m->s0_frame = frame ? frame : 1;
                 if (sns != m->s0_sns) m->s0_sns = sns, m->s0_n = (uint8_t)(m->s0_n < 255 ? m->s0_n + 1 : 255);
                 char cmd[40], an[48] = "";
