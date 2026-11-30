@@ -24,7 +24,9 @@
    off", and no row there names one that is on: a fix left off is not forgotten (the tester, 2026-11-30).
 9. No co-op file reads a TOTK_COOP_* setting that tests/coop_settings.txt does not have (test and log settings apart): a
    fix is on, with no setting (the tester, 2026-11-30). A name there that nothing reads any more fails too.
-Exit 1 when check 1, 2 or 4 to 9 fails.
+10. Every row of PLAN.md "Known gaps" has an owner and a next step in tests/coop_owners.txt, and nothing open stands elsewhere
+   in PLAN.md: a gap with nobody on it is forgotten (the tester, 2026-11-30).
+Exit 1 when check 1, 2 or 4 to 10 fails.
 """
 import re
 import sys
@@ -333,4 +335,24 @@ for n in sorted(known - have):
     print(f'FAIL setting: {n} is read nowhere any more: take it out of tests/coop_settings.txt')
     fail = True
 print(f'settings: {len(have)} read, none of them new' if have <= known else f'settings: {len(have)} read')
+# 10: every gap has an owner and a next step, and none stands outside the gaps
+plan = (root / 'docs' / 'coop' / 'PLAN.md').read_text(encoding='utf-8')
+gaps = plan[plan.index('## Known gaps'):plan.index('## Left off')]
+rows = re.findall(r'^\| ([A-Z]+\d+) \|', gaps, re.M)
+own = dict(re.findall(r'^([A-Z]+\d+) \| \S+ \| ((?:do|play|ask|run): \S.*)$', (root / 'tests' / 'coop_owners.txt').read_text(encoding='utf-8'), re.M))
+for r in rows:
+    if r not in own:
+        print(f'FAIL gap: {r} has no owner and next step in tests/coop_owners.txt (row | owner | do: / play: / ask: / run: what)')
+        fail = True
+for r in sorted(set(own) - set(rows)):
+    print(f'FAIL gap: {r} is in tests/coop_owners.txt and not in PLAN.md "Known gaps"')
+    fail = True
+for r in sorted(r for r in set(rows) if rows.count(r) > 1):
+    print(f'FAIL gap: {r} is there twice')
+    fail = True
+for ln in (plan[:plan.index('## Known gaps')] + plan[plan.index('## Left off'):]).splitlines():
+    if re.search(r'^## Open|\b[Pp]arked\b(?! as not working)|(?<!\w)(?:Open|Left|Missing|Not covered): ', ln):
+        print(f'FAIL gap: something open outside Known gaps, where nobody works from it: {ln.strip()[:100]}')
+        fail = True
+print(f'gaps: {len(rows)} rows, {sum(r in own for r in rows)} with an owner and a next step')
 sys.exit(fail)

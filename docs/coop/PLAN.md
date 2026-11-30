@@ -52,6 +52,10 @@ batches, and the tester's time goes to how the game feels.
   census reads; builders don't run proof or regression runs. A scripted run only when a fix
   can't ship without a number (a data rate that could swamp the link, a crash to rule out), one run, asked of the
   lead first. The move tour still visits each family once to find misses. Looks go to the tester's hand play.
+- **What the tester is told about a state comes from `tools/coop/status_report.py`, as it prints it** (2026-11-30: a report by
+  hand had called two failed runs a match). A run is planned in it before it is made, with its kinds, saves, control and
+  checks; a row is seen only by the tester's typed words; a session that did none of the work reads the result before
+  the tester gets it. `known-bad` is the report it must catch.
 - **One GPU slot.** Runs take the slot through `build\gpu-slot.ps1`; builds go through `build\build-queue.ps1`;
   every run is logged in the run ledger. The share of runs that answer their question is meant to be at least 90 %.
 - **The lead hands out enemy message numbers** (below), and keeps this page current at every batch.
@@ -116,11 +120,10 @@ real bugs before merge, several of them crashes or security holes).
   misses by owner to build/session-findings-<time>.md by itself. `tests/coop_static_check.py` now also fails on a
   hook's rt_call without the caller's registers kept, and on a message type sent with no reader.
 - **Trees and shrine machinery** (since net 49). A tree one player cuts falls in every game. Swaying and rotating
-  shrine platforms follow the lowest player id in that map. Rail platforms (4, in two shrines) are parked.
+  shrine platforms follow the lowest player id in that map. Rail platforms (4, in two shrines) are row O8.
 - **Internet play** ([internet-play.md](internet-play.md)). Measured at an 80 and a 150 ms round trip with 1 % loss:
   60 fps, no blow lost or doubled. Since 401d1cfd8 a lost reliable message no longer holds its stream for a timeout.
-  Open: a Talus both Links stand on changes owner more often over the link than on a LAN (net-builder), and the
-  census at 150 ms is unread.
+  What is left: O14.
 
 ## Decisions
 
@@ -170,52 +173,14 @@ The tester's, unless marked as the lead's. Newest first.
 - 2026-11-20: when a copy does something its owner did not, send what really happened in the owner's game; a block
   stays only as a logged safety net (the suppressions list, now in [work-log.md](work-log.md)).
 
-## Open items
-
-Owned by a builder unless marked.
-
-- Internet play at real lag (80 and 150 ms, jitter, loss): measured, then the worst fixed (net-builder, from
-  2026-11-25).
-- The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
-- A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
-  battle switch's one adopter ([two-player-fight.md](two-player-fight.md)); two camp runs
-  had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
-  struck flinch, camera-reading enemies.
-- The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
-  wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
-  after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
-  horses (animal-builder). Every family has had one tour; the rest are hand play.
-- Contraptions re-proven: the census extended to contraption parts and device states, and a scripted contraption
-  tour (build, glue, steer, hand over, every device kind), as the enemies have. Later, by the tester's choice
-  (2026-11-25: "last I checked it was in a decent state").
-- Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
-  arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach.
-- The death ragdoll on copies (the tester's play, 2026-11-25): a Construct and a Hinox don't ragdoll when they die in
-  the game that shows the copy, and likely other families too. The Constructs' pieces now carried (ENM_DYNBODY, not run);
-  the Hinox's cause not found without a record of its death (work-log.md, "The death ragdoll on copies").
-- Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
-  gated at the press (work-log.md, "The press, read 2026-11-25").
-- Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
-  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
-  tap (one shrine, timing only).
-- Fuse on world objects: entity-sync.md "A fused world object" (rebuilt at net 56, first played
-  2026-11-30). What is left is in Known gaps, F1 to F6.
-- Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
-  thing made during an event stays in its own game until a player holds it
-  ([story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
-  presses a shrine floor plate (moblin-builder).
-- Not started: more than two players.
-- World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; one game
-  drops them since a3376479e ([sky-drops.md](sky-drops.md)), and one game rolls a storm's lightning since 8b895cfcb. The
-  shooting stars' sync is built and off. Every other spawner that makes things on its own is
-  listed in [world-spawners.md](world-spawners.md) (read only); not covered, most visible first: shooting stars, birds,
-  fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds.
-
 ## Known gaps
 
 Every gap a fix left open, so none is found twice. The lead keeps this list: a fix's hand-over may leave nothing open
 that is not a row here, and a row goes only when the tester has seen it right in play, or has decided to leave it
 (Decided, below). 
+Every row has an owner and a next step in `tests/coop_owners.txt`, and `tests/coop_static_check.py` check 10 lets no commit through without (the tester,
+2026-11-30: "The 'move on' thing creates gaps wherein nothing gets solved and you and I both forget about it until it hits us again."). Nobody
+leaves a row for later: one that waits says for what. Nothing open stands anywhere else in this page.
 State: **open** (nobody has read it through), **read** (its cause is known), **written** (fixed, not played), **blocked**
 (what is missing is named in the row).
 
@@ -303,6 +268,41 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 - Two players fuse the same thing in the same moment: both keep one (the tester, 2026-11-29).
 
+### Set down elsewhere before, and forgotten there (2026-11-30)
+
+They stood under "Open items", "Parked" and "Open risks", which nobody worked from.
+
+| # | What a player sees, or what is missing | What is known | State |
+|---|---|---|---|
+| O1 | Two players fight: an enemy that stands idle and is noticed by the other player only | Left of the two-player fight ([two-player-fight.md](two-player-fight.md)), 2026-11-25 | open |
+| O2 | Two players fight: the struck flinch; enemies whose AI reads the camera | Left of the two-player fight, 2026-11-25 | open |
+| O3 | What the move tours found | [move-tour-findings.md](move-tour-findings.md), handed to builders who have ended since; which of it is still there is not read | open |
+| O4 | To be seen: the shrine exit with one player inside, a Like Like's confusion, archers' fruit arrows, thunderstorm strikes, an Octorok's second grass | Waiting for the tester's eyes since 2026-11-25 | open |
+| O5 | A boss chest opened by two players in one second | work-log.md "The press, read 2026-11-25"; set aside by the lead as rare | open |
+| O6 | The Seized Construct's devices | [boss-fights.md](boss-fights.md); parked by the lead 2026-11-25 | open |
+| O7 | The Queen Gibdo's fall | [boss-fights.md](boss-fights.md); parked by the lead 2026-11-25 | open |
+| O8 | Rail platforms in two shrines (four of them) | Parked by the lead 2026-11-25 | open |
+| O9 | Dungeon069's floating water tap | Timing only, one shrine; parked by the lead 2026-11-25 | open |
+| O10 | The Yiga reveal | A guess ([story-moments.md](story-moments.md)) | open |
+| O11 | Whether the other player's stand-in presses a shrine's floor plate | Not read | open |
+| O12 | Contraptions: a census of their parts and device states, and a scripted tour | The tester, 2026-11-25: "last I checked it was in a decent state": later | open |
+| O13 | World spawners not synced: birds, fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds | [world-spawners.md](world-spawners.md), read 2026-11-28 | open |
+| O14 | Internet play: a Talus both Links stand on changes owner more often over the link; the census at 150 ms is unread | [internet-play.md](internet-play.md) | open |
+| O15 | More than two players | Not started | open |
+| O16 | A copy's clip across its game's stand: its blow can land a second late | Seen in the third step 4a run; `nodes_follow` (c652409e) came after, not run for it. The checker leaves such a clip out | open |
+| O17 | What slots_apply and the copy's look writes leave in an enemy that changes games | Named as a risk (B.39); one left-over mended, the others not searched | open |
+| O18 | Hits "inconsistent" in a play | The tester, B.39: never explained | open |
+| O19 | A copy's AI reads its own game's target and ground | Named as a risk: what of it a player sees is not read | open |
+| O20 | The smoother animal copies | Branch claude/animals2-slot0, 2026-11-27, never merged. 9c29864df does not go in as it is (its builder, 2026-11-30): its two changes make check.py looser (a second live copy of one key pairs; an animal gone with life left in one game alone is no death) and were not shown still failing on a real miss | open |
+| O21 | The big audit commit | Branch task/coop-audit-fixes, 2026-11-29: which of it is a fault still in main is not read | open |
+| O22 | Checks and test tools never merged | claude/rib-arm-fix, check-uses-fix, test-spawn-device, zealous-ritchie-124ef4, parts-hang-3ea00e, take-mode, animals-gate1-mine, coop-arrow-tail-wip | open |
+| O23 | What the other documents hold as not run, not read, not covered or parked | Over 400 mentions in docs/coop/*.md and facts/, none of them a row here: each is to be a row, or found settled | open |
+| O24 | A fox made in one game alone | Three times in the behaviour runs of 2026-11-26; left out of its builder's list, found by them 2026-11-30 | open |
+| O25 | A horse's effects missing on its copy | Two of them in the same runs; left out of the same list | open |
+| O26 | Insects, herons and hawks stutter on their copies | Told 2026-11-26 as one shared cause: that was three insects' copies before the run-on's bound (coop_animal.c run_off); no bird's spikes were looked at. The chase set-up's insects and a heron (r91bcf973) were left as "not mine unless asked" | open |
+| O27 | A horse's slot 0 runs empty at a take-over | build/horse-reset, recounted 2026-11-30: all 19 owner-empty lines come right after that horse's copy-empty line, so "owners show it too" (told 2026-11-26, and in the run ledger) is wrong; 48 of 80, not 47; the word reads 638 at the onset where the reset-all would leave 200. The log has changes alone, so "copies only" fits and is not proved. The stop since refused for a copy (799d0d4d5) rests on build/horse-slot1, not on this | open |
+| O28 | A bird's effect word told late to a copy made late (ENM_XLREQ) | Never shown: both runs void, the herons never fled | open |
+
 ## Left off
 
 **No fix has a setting** (the tester, 2026-11-30: "I want to be rid of that garbage for good."). The 241 names of `tests/coop_settings.txt` that day
@@ -329,7 +329,7 @@ claude/rib-arm-fix, claude/test-spawn-device. Parked as not working: claude/coop
 
 ## After enemies (draft, 2026-11-28: the lead's order, for the tester to change)
 
-The areas below are the open items above in the order the lead proposes once the enemy families are done. Each one
+The areas below are rows of Known gaps in the order the lead proposes once the enemy families are done. Each one
 starts only with the tester's go (rule 1).
 
 1. **World spawners.** Fix what the survey finds unsynced, most visible first (shooting stars, sky blocks, night
@@ -373,24 +373,3 @@ error.
 
 The steps (0 to 6, each with its gate and pass) are in [plan-steps.md](plan-steps.md). The builders' dated write-ups
 from 2026-11-20 to 2026-11-24 (the suppressions to convert, the hand-play fixes) are in [work-log.md](work-log.md).
-
-## Open risks
-
-- **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
-  The catch-up after does not move a clip's events (facts/enemies.md 5.3), so the clip then running arms late, once.
-  - The take-overs that the scripted pauses cause come at the same moment. In the second step 4a run and in play3
-    this showed as a take-over's late first attack. It is not the take-over: the new owner told its action at once,
-    and the new copy's clip ran at its owner's clock.
-  - The checker now leaves out a copy's clip that began before its game stood, for its arming and for its blows on a
-    Link, and lists what it left out. The clip nodes' times now move with the clock (c652409e, `nodes_follow`); not
-    run yet.
-  - A player sees it. In the third step 4a run B's material strip stood its world for 2 s, and a Bokoblin Junior
-    copy's swing struck B's Link 1 s after its owner's swing had ended.
-- **Owner changes mid-fight.** Four in one short fight (B.39). A copy that becomes the owner starts its brain in the
-  middle of an action; the crash of B.37 is guarded but not proven impossible. It also keeps what the copy's
-  animation follow wrote into its slots: the bent clip rate made it slide with its clip standing (step 4a item 9; put
-  back at the take since). Other leftovers of `slots_apply` and the copy's look writes were not searched.
-- **Hits "inconsistent"** in the tester's play session (B.39): not explained.
-- **Delay.** A copy starts each move one network delay after its owner.
-- **Facts read from the copy's own surroundings** (its target, the ground) may differ from the owner's; position and
-  rotation are eased to the owner's, and the checker shows what remains.
