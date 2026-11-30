@@ -725,7 +725,6 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_KILL_STUCK=1` | the test kill takes only a Gibdo whose node holds a stuck item in this game (coop_enemy_hit.c) |
-| `TOTK_COOP_EN_ZSTUCK=0` | a Gibdo's stuck items are not carried to its copies; each game rolls its own |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
 | `TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) states its Condition touch bits off for d seconds from s seconds after it first stated it (with TOTK_COOP_EN_COND=1) |

@@ -35,7 +35,6 @@
 //   roll's slot past it is cancelled. The owner's real items so carry over; nothing is made again.
 // Every item is checked by its link's generation (link+0x10 against the reference's +0x48) before any write, and the
 // node by its class and its actor before any write to it.
-// TOTK_COOP_EN_ZSTUCK=0 turns it off.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -95,11 +94,6 @@ extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
 enum { ZS_ATT = 1, ZS_REL = 2, ZS_GONE = 3 };
 typedef struct { Enid id; uint32_t seq, life; uint8_t slot, st, n, pad; float scale, mat[12]; uint8_t rec[16]; char name[40], bone[48]; float pos[3]; } MZStuck;   // pos: a let-go's item's place; pad 1: a let-go while its Gibdo dies (the update's release by its death)
 
-static int zs_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_ZSTUCK"); on = !(v && *v == '0'); }
-    return on;
-}
 // Set once a Gibdo is known here: the node tick's class test (coop_enemy_copy.c, every node of every actor) is made only
 // then. The node is in Enemy_Zombie_Junior.utility.root only (research R19).
 _Atomic int coop_zstuck_any;
@@ -167,7 +161,6 @@ static void zs_note_drop(uint64_t item, const char *by, const float at[3]) {
 }
 // The owner's pre-calc (coop_enemy_fx.c en_fx_owned): its node's slots read, every 5 running frames.
 void en_zstuck_owned(uint64_t actor, EnCell *m) {
-    if (!zs_on()) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !zs_kind(ei)) return;
@@ -686,7 +679,7 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
     }
 }
 void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m) {   // (coop_enemy_hit.c en_hit_end_hold: a copy ended as its owner did)
-    if (!zs_on() || !atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed)) return;
     char nm[24];
     if (strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Zombie_Junior", 19)) return;
     // (the calc's v0 and v1 put back: the guest calls keep only x0-x30 and sp, and this path, from en_copy_precalc, has
@@ -699,7 +692,7 @@ void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m) {   // (coop_enemy_hi
 // The copy's pre-calc (coop_enemy_fx.c en_fx_precalc, its v registers kept there), every frame: the update's writes
 // are every frame's
 void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m) {
-    if (!zs_on() || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
     int cell = (int)(m - en_map) & 4095;
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !zs_kind(ei)) return;
@@ -725,7 +718,7 @@ void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m) {
 // last tick): each slot it stated held is stated now, let go of when its item lives on (with its place), else gone. Its
 // owner's death end may already be out; the copies take a let-go also then (en_zstuck_msg).
 void en_zstuck_frame(Cpu *c) {
-    if (!zs_on() || !atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed)) return;
     uint32_t fn = coop_sess_run_no();
     for (int j = 0; j < ZI_N; j++) {   // (an item let go of by its Gibdo's death here, zs_death_drop: settled by its owner's word)
         if (!zi[j].used || !zi[j].dropped || zi[j].settled || zi[j].st == ZS_ATT || zi[j].busy) continue;   // (a racy first look)
@@ -826,7 +819,6 @@ void en_zstuck_frame(Cpu *c) {
 // Held items whose Gibdo no longer lives here, or whose Gibdo this game now runs and has not taken them into its node
 // in 10 s (its node never ticked): deleted. From any copy's pre-calc and the node's tick, once a second
 void en_zstuck_sweep(Cpu *c) {
-    if (!zs_on()) return;
     static _Atomic uint32_t last;
     uint32_t f = coop_sess_run_no(), l = atomic_load(&last);
     if (f - l < 60 || !atomic_compare_exchange_strong(&last, &l, f)) return;
@@ -887,7 +879,6 @@ static void zs_unmake(Cpu *c, uint64_t H) {
 // the items this game held as a copy moved into it before its update runs, once its enter has rolled ----
 static uint32_t zn_seen[4096];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
 void en_zstuck_tick(Cpu *c, uint64_t node) {
-    if (!zs_on()) return;
     uint64_t actor = node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return;
