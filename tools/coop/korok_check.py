@@ -6,12 +6,12 @@
 Judged by each game's own Koroks (audit "koroks": those found there this session, those loaded there and whether each reads
 found), never by what the sync says it gave:
   given    a player within NEAR_M of a Korok another finds, in its map and not in a load: theirs comes out within GIVEN_S by
-           its own event (its Appear, or its discovery event counted: IsChecked is what the sync itself writes, so that
-           alone is none), or it was found in their save already, or is not loaded there.
+           its own event (its logic's Appear, which its brain sets once the save has it; IsChecked is what the sync itself
+           writes, so that alone is none), or it was found in their save already, or is not calculated there (asleep).
   kept     a player beyond FAR_M of it, in another map or in a load then, or who came to the session later: theirs does not
            read found by another's word ever; nor while they are beyond FAR_M of it; nor within UNDER_S of its being
            loaded with them within NEAR_M of it (its puzzle was left solved under them); with --idle (a run whose other
-           player does nothing) nor at any time.
+           player does nothing) nor at any time, nor then its puzzle solved (Found), its event asked for or playing.
 Between NEAR_M and FAR_M nothing is judged: the two games' places are a second apart.
 Exit 1 with anything found, 2 when no Korok was found while another player's game ran.
 """
@@ -42,12 +42,20 @@ def finds(g):   # {hash: (its first line's time, the entry)}
 def reads(a, h):   # 1 found, 0 not, None not loaded there
     for k in a.get('koroks', {}).get('here', []):
         if k['h'] == h:
-            return int(k['a'] == 1 or k['c'] == 1)
+            return int(k['a'] == 1)
+
+
+def runs(a, h):   # it is calculated there, so its brain can ask for its event
+    return any(k['h'] == h and k.get('st', 4) == 4 for k in a.get('koroks', {}).get('here', []))
+
+
+def stirs(a, h):   # its puzzle solved there, its event asked for or playing
+    return bool(a['koroks'].get('play')) or any(k['h'] == h and (k.get('f') == 1 or k.get('req') == 1) for k in a['koroks']['here'])
     return None
 
 
-def came_out(later, h):   # its own event ran there: the Korok's Appear, or one discovery event more than before
-    return any(k['h'] == h and k['a'] == 1 for l in later for k in l['koroks']['here']) or later[-1]['koroks'].get('ev', 0) > later[0]['koroks'].get('ev', 0)
+def came_out(later, h):   # its own event ran there
+    return any(reads(l, h) == 1 for l in later)
 
 
 def check(G, idle=False):
@@ -70,7 +78,7 @@ def check(G, idle=False):
                     continue   # (found in their save already)
                 if same and d <= NEAR_M:
                     later = [l for l in Y if t <= l['t'] <= t + GIVEN_S]
-                    if not any(reads(l, h) is not None for l in later) or later[-1]['t'] < t + GIVEN_S - 3:
+                    if not any(runs(l, h) for l in later) or later[-1]['t'] < t + GIVEN_S - 3:
                         continue   # (not loaded there, or the record ends)
                     n_given += 1
                     if not came_out(later, h):
@@ -88,7 +96,7 @@ def check(G, idle=False):
                         continue
                     d = dist(l['me']['p'], k['p']) if l['koroks']['map'] == a['koroks']['map'] else 1e9
                     came = (came or l['t']) if d <= NEAR_M and reads(l, h) is not None else None   # (near it, and it is loaded)
-                    if reads(l, h) == 1:
+                    if reads(l, h) == 1 or (idle and came and stirs(l, h)):
                         if d > FAR_M:
                             bad.append(f'kept: Korok {h}, found by game {x + 1} at {t:.1f}, reads found in game {y + 1} at {l["t"]:.1f} with its player {d:.0f} m off')
                         elif came and (idle or l['t'] - came <= UNDER_S):
@@ -122,7 +130,16 @@ def selftest():
              ('joins later, not found', late, 0), ('there, found in their save already', made('saved'), 2), ('between the two distances', made('none', 200.0), 2),
              ('nobody found one', [[dict(l, koroks=dict(l['koroks'], found=[])) for l in g] for g in made('none')], 2))
     cases += (('there, set and no event', made('mute'), 1), ('far, comes later, solved under them once it has loaded', made('under', 400.0, 30, None, 25), 1))
-    cases = tuple((w, g, e, False) for w, g, e in cases) + (('idle: far, comes later, found after a while', made('none', 400.0, 25, 55), 1, True),)
+    stir = made('none', 400.0, 25)
+    for l in stir[1][50:]:
+        for k in l['koroks']['here']:
+            k['f'] = 1
+    asleep = made('none', 150.0)
+    for l in asleep[1]:
+        for k in l['koroks']['here']:
+            k['st'] = 6
+    cases += (('there, but it is asleep in theirs', asleep, 2), )
+    cases = tuple((w, g, e, False) for w, g, e in cases) + (('idle: far, comes later, found after a while', made('none', 400.0, 25, 55), 1, True), ('idle: far, comes later, its puzzle reads solved', stir, 1, True),)
     for what, g, want, idle in cases:
         bad, n, m = check(g, idle)
         got = 1 if bad else 0 if n + m else 2

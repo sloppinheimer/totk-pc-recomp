@@ -125,14 +125,16 @@ FEATURES = [
          "(this Link not in the sender's fight) %u; events after a phase flag %u",
          ['act:sent', 'act:taken', '-', '-', 'ref:notfight', '-'])]),
     ('Koroks found by who was there', '', [
-        ('coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them with '
-         'this player not there, %u set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); '
-         '%u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery '
-         'events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; found before a player came: %u '
-         "named to them, %u heard here; found here after being left %u, words on a puzzle's things not taken %u; scans a "
-         'heard Korok waited to settle %u; scans Appear unreadable past 5 s, taken as none %u, scans with no IsChecked %u',
-         ['act:told', '-', '-', '-', 'act:notthere', 'act:set', '-', '-', 'fail:dropped', '-', 'fail:past2048', 'ref:sender',
-          'act:events', '-', '-', 'fail:notwithin120', 'act:named', '-', 'info:back', 'act:thingsleft', '-', '-', '-']),
+        ('coop: korok: %u found here and told (%u looked at, %u appeared, %u by their puzzle); %u heard from another game, '
+         '%u of them with this player not there, %u set here, %u appeared here already, %u not loaded here yet; %u dropped '
+         '(queue full); %u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused '
+         '(sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; found before a '
+         "player came: %u named to them, %u heard here; found here after being left %u, words on a puzzle's things not taken "
+         '%u; scans a heard Korok waited to settle %u; looks its outputs were not readable %u, looks with no IsChecked %u; '
+         'events asked for by name %u',
+         ['act:told', '-', '-', '-', '-', 'act:notthere', 'act:set', '-', '-', 'fail:dropped', '-', 'fail:past2048',
+          'ref:sender', 'act:events', '-', '-', 'fail:notwithin120', 'act:named', '-', 'info:back', 'act:thingsleft', '-',
+          'info:unread', '-', 'info:byname']),
         ('coop: korok: %d found here before player %d came: named to them, not theirs', ['act:before:sum', '-'])]),
     ('Korok carried to its friend', '', [
         ('coop: korok: carry: %u carried here, %u cleared here (%u told), %u clears heard from another game, %u of them '
