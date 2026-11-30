@@ -131,9 +131,14 @@ static int state_clean(NetState *st) {
 }
 
 // The STATE packet (net version 51; coop_net.h, "The STATE packet"). A state was 1208 bytes sent whole every 16 ms:
-// its gear part (names, fuses, character, dyes, 400 bytes) changes only on an equip, and of its 16 animation slots
+// its gear part (names, fuses, character, dyes, 372 bytes) changes only on an equip, and of its 16 animation slots
 // and 4 masks (608 bytes) a few are used (the net read of 2026-11-25: 72 KB/s a game, a quarter of all it sent).
 // Packs st into out (room for sizeof(NetState) + 4); with_gear: the gear part goes too. Returns the length.
+// The longest: 1304 bytes and the header's 8, 1312 (940 without the gear part), against 8192 in every buffer it meets (this
+// thread's and netsim's, the two relays') and 1472 that one Ethernet frame carries. COOP_CTR_MAX's 1200 is the CTR queue's.
+#define STATE_WORST (4 + COOP_STATE_CORE + COOP_STATE_GEAR + sizeof(CoopAnim) * COOP_ANIM_SLOTS + sizeof(CoopMask) * COOP_ANIM_MASKS)
+_Static_assert(HEADER + STATE_WORST <= 1472, "a STATE packet goes in one Ethernet frame");
+_Static_assert(STATE_WORST <= sizeof(NetState) + 4, "state_pack's room");
 static int state_pack(const NetState *st, uint8_t *out, int with_gear) {
     uint16_t used = 0;
     int nm = 0, at = 4;
