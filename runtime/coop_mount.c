@@ -251,6 +251,18 @@ static void tname_add(uint32_t h, const char *s) {
     tnames[i].h = h, snprintf(tnames[i].s, sizeof tnames[i].s, "%s", s);
     atomic_store(&tn_n, i + 1);
 }
+// Whether two tack names are one to the other player. A mane and its "_Reduction" are: the game swaps the two on a horse
+// by itself, in each game apart, so the copy given the one its owner's horse wore was swapped back 0.01 to 0.04 s later,
+// three times a second apart (build/pose58b, Animals_Horse_Mount, A's copy: the mane taken off and put on at 48.1, 49.1
+// and 50.1). What makes the game choose is not read.
+static int tack_same(uint32_t a, uint32_t b) {
+    const char *x = a == b ? NULL : tname_of(a), *y = x ? tname_of(b) : NULL;
+    if (!x || !y || strncmp(x, "Horse_Link_Mane", 15)) return a == b;
+    size_t n = strlen(x), m = strlen(y);
+    if (n > 10 && !strcmp(x + n - 10, "_Reduction")) n -= 10;
+    if (m > 10 && !strcmp(y + m - 10, "_Reduction")) m -= 10;
+    return n == m && !memcmp(x, y, n);
+}
 // Every tack name the game has, so a copy can be given what its owner's horse wears though this game's horses wear
 // other tack: the saddles, reins and manes of the census (research H1).
 static void tnames_seed(void) {
@@ -1095,7 +1107,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     for (int s = 0; eu && s < 3 && fr - x->tack_frame >= 60; s++) {
         const char *nm = m.tack[s] ? tname_of(m.tack[s]) : NULL;
-        if (!nm || have[s] == m.tack[s] || x->tack_tries[s] >= 3) continue;
+        if (!nm || tack_same(have[s], m.tack[s]) || x->tack_tries[s] >= 3) continue;
         x->tack_frame = fr, x->tack_tries[s]++;
         static __thread _Alignas(16) uint8_t str[0x60];
         memset(str, 0, sizeof str);
