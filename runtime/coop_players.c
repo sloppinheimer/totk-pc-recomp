@@ -5617,13 +5617,21 @@ static void fuse_tick(Cpu *c) {
         if (a == last[k]) continue;
         last[k] = a;
         if (!a || !coop_actor_name(a, nm, sizeof nm)[0]) continue;
-        for (int i = 0; i < 512; i++) {   // (a placed or keyed object noted near this Link before it was fused)
+        int told = dkilled_has(a);
+        for (int i = 0; i < 512 && !told; i++) {   // (a placed or keyed object noted near this Link before it was fused)
             if (dwatch[i].actor != a || dwatch[i].worn || strcmp(dwatch[i].name, nm) || coop_obj_made_here(a)) continue;
             fused_own_note(a, nm);
             fuse_tell(i);
             dwatch[i].actor = 0;
-            break;
+            told = 1;
         }
+        // (a placed one the watch never notes, as one named like an item a Link holds: by its key alone. Its place is not
+        // known any more, so the place sent is one nothing lies near, and no other of its name is taken for it)
+        int coop_actor_placed(uint64_t a);
+        uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c
+        uint32_t key = !told && coop_actor_placed(a) && !coop_obj_made_here(a) ? coop_actor_world_key(a) : 0;
+        float p[3];
+        if (key && coop_rd(a + COOP_ACTOR_POS, p, 12)) p[1] -= 1000.0f, fused_own_note(a, nm), fuse_tell_keyed(key, nm, p, a);
     }
     for (int i = 0; i < FUSE_REP; i++)
         if (fuse_rep[i].left && prop_tick - fuse_rep[i].at >= 45) fuse_rep[i].at = prop_tick, fuse_rep[i].left--, fuse_send(&fuse_rep[i].o);
