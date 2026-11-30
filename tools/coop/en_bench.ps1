@@ -25,8 +25,8 @@ $idle = 'tools\coop\idle.txt'
 function Run-Pair([string]$tag, [int]$seconds, [string]$scriptA, [string]$scriptB, [string]$envA, [string]$envB, [int]$quitB = 0) {
     if ($Judge) { return }
     # (run_pair clears only the settings it is given: a case's settings stayed for the cases after it, in this process)
-    foreach ($k in 'TOTK_COOP_TEST_SPAWN', 'TOTK_COOP_EN_HANDOVER', 'TOTK_COOP_TEST_LINKHIT') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
-    $e = 'TOTK_COOP_ENEMY=1;TOTK_COOP_ELEM=1'
+    foreach ($k in 'TOTK_COOP_TEST_SPAWN', 'TOTK_COOP_TEST_LINKHIT') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+    $e = 'TOTK_COOP_ELEM=1'
     & (Join-Path $root 'tools\coop\run_pair.ps1') -Seconds $seconds -ScriptA $scriptA -ScriptB $scriptB -Profile build\profile-v143-camp `
         -EnvA "$e;$envA" -EnvB "$e;$envB" -QuitBAfter $quitB | ForEach-Object { "$_" } | Set-Content (Join-Path $Out "$tag-run.txt")
     Copy-Item build\v143\logs\totk.log (Join-Path $Out "$tag-A.log") -Force
@@ -71,7 +71,7 @@ foreach ($case in ($Cases -split ',')) {
             $results += Verdict 'fight' $ok ($r.rows -gt 0) ("tables equal {0}, leaks {1}, {2} copies compared ({6} seen too briefly): standing {3} cm, moving {4} cm, command {5} %" -f $r.equal, $r.leaks, $r.rows, $r.still, $r.move, $r.cmd, $r.few) $r.cv
         }
         'wizzrobe' {
-            Run-Pair 'wizzrobe' 150 $idle $idle 'TOTK_COOP_TEST_SPAWN=Enemy_Wizzrobe_Fire@22;TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_TEST_LINKHIT=1' 'TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_TEST_LINKHIT=1'
+            Run-Pair 'wizzrobe' 150 $idle $idle 'TOTK_COOP_TEST_SPAWN=Enemy_Wizzrobe_Fire@22;TOTK_COOP_TEST_LINKHIT=1' 'TOTK_COOP_TEST_LINKHIT=1'
             $r = Report 'wizzrobe'
             $stated = Count $r.a 'shoots its projectile'; $made = Count $r.b 'shoots its projectile .* as its owner.s did: made'
             $burnB = Count $r.b 'linkhit by FireRodLv1Fire'; $wx = Count $r.b 'asks the weather its owner'

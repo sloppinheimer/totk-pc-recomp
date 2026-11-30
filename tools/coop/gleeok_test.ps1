@@ -1,10 +1,9 @@
 # The King Gleeok test (docs/coop/PLAN.md, "A fight's owner held steady"): both Links at the Drake_Mix place (Depths F-1,
 # tools\coop\survey_places.ps1) strike the King Gleeok for five minutes, each game pausing twice (tools\coop\gleeok_a.txt,
 # gleeok_b.txt). tools\coop\gleeok_check.py judges the changes of owner, the offers' attack state and the blows.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\gleeok_test.ps1 [-Steady off] [-Keep build\gleeok-x]
+#   powershell -ExecutionPolicy Bypass -File tools\coop\gleeok_test.ps1 [-Keep build\gleeok-x]
 #     [-ADir build\v143 -BDir build\v143b -Port 41900 -Row 0 -Tag '']
-# -Steady off: both games with TOTK_COOP_EN_STEADY=0 (the hand-over rules as before, the flip).
-param([string]$Steady = 'on', [string]$Keep = 'build\gleeok', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
+param([string]$Keep = 'build\gleeok', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
       [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 400, [string]$Claim = 'net-sim', [switch]$BothSlots, [switch]$NoClaim)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -18,11 +17,10 @@ if (-not $NoClaim) {
     $ADir = $slot.ADIR; $BDir = $slot.BDIR; $Port = [int]$slot.PORT; $Row = [int]$slot.ROW; $Tag = $slot.TAG
 }
 trap { if ($slot) { Release-Slot -Name $Claim }; break }   # (any error after the claim frees the slot)
-$both = if ($Steady -eq 'off') { 'TOTK_COOP_EN_STEADY=0' } else { 'TOTK_COOP_EN_STEADY=1' }
 # (the aim: TOTK_COOP_TEST_AIM turns each Link's camera onto the Gleeok while the script draws the bow, so the arrows
 # fly at it; a sword strike never reached it, 50 m up: build\gleeok-on, gleeok-on2)
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=26,348.5,-514.4,-3122.1;TOTK_COOP_TEST_AIM=64,366,Enemy_Drake_Mix,90,0"
-$envB = "$both;TOTK_COOP_TEST_TRAVEL=21,348.5,-514.4,-3119.6;TOTK_COOP_TEST_AIM=60,362,Enemy_Drake_Mix,90,0"
+$envA = "TOTK_COOP_TEST_TRAVEL=26,348.5,-514.4,-3122.1;TOTK_COOP_TEST_AIM=64,366,Enemy_Drake_Mix,90,0"
+$envB = "TOTK_COOP_TEST_TRAVEL=21,348.5,-514.4,-3119.6;TOTK_COOP_TEST_AIM=60,362,Enemy_Drake_Mix,90,0"
 $keepAbs = Join-Path $root $Keep
 New-Item -ItemType Directory -Force $keepAbs | Out-Null
 foreach ($d in $ADir, $BDir) { Remove-Item (Join-Path $root "$d\logs\totk.log") -ErrorAction SilentlyContinue }
