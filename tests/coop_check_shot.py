@@ -53,6 +53,35 @@ CASES += [
     ('its owner dead already', rest(1003), 0),
     ('its owner dead seconds later', rest(1008), 1),
 ]
+
+
+def bounce(copy60, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
+    """a thrown rock, its owner's struck the ground after frame 30; the copy's velocity at frames 30 and 60"""
+    fly = (-9.35, 5.5, -4.54)
+    rows = lambda c, vs, t: [{'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 3, 'c': c, 'fr': f, 'p': [v[0] * f / 60, 0.0, v[2] * f / 60],
+                              'aim': [0.0, 0.0, 0.0], 'vel': list(v)} for f, v in vs]
+    fail = []
+    check.shots_aim(rows(0, [(1, fly), (10, fly), (30, copy30), (60, own60)], 1000.0), rows(1, [(1, fly), (10, fly), (30, copy30), (60, copy60)], 1000.08), {}, {'p1': 'Enemy_Bokoblin_Dark'}, fail)
+    return len(fail)
+
+
+def drawn(step):
+    """a copy 2.5 clip units behind its owner in a clip whose arm swings two metres in that time; step: the copy's arm off its own clock's place"""
+    def snap(t, r, clk, off):
+        return {'k': 's', 't': float(t), 'links': [[0, 0, 0]], 'a': [{'id': 'p1', 'n': 'Enemy_Bokoblin_Middle', 'st': 4, 'r': r, 'p': [0, 0, 0], 'vw': 3, 'anim': [['BeNoisy', clk]],
+                'b0': [1, 1, 1], 'bn': [[0, 1, 0], [0.8 * clk + off, 1, 0], [0, 2, 0]]}]}
+    S = [[snap(t, 'c', 20 - 0.5 * (t - 1000), step) for t in range(1000, 1012)], [snap(t, 'o', 22.5 - 0.5 * (t - 1000), 0) for t in range(1000, 1012)]]
+    found = []
+    check.parts_check(S[0], S[1], {}, lambda *x: found.append(x[2]))
+    return 1 if len([x for x in found if x >= 1005]) > 1 else 0
+
+
+CASES += [
+    ('a rock judged after its owner\'s struck the ground: each world\'s own bounce', bounce((-0.9, 0.2, -1.4)), 0),
+    ('the same, its copy off while its owner\'s still flew', bounce((-0.9, 0.2, -1.4), own60=(-9.35, -13.0, -4.54)), 1),
+    ('a copy 2.5 units behind in a fast swing, its arm where its owner\'s is at that clock', drawn(0.0), 0),
+    ('the same, its arm 2.5 m off that', drawn(-2.5), 1),
+]
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')
