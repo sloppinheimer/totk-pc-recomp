@@ -5081,6 +5081,7 @@ static void fuse_source_died(uint64_t a) {
     plat_mutex_unlock(&mdied_lk);
 }
 void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a death request's or a death component's hook)
+    { void coop_star_death(uint64_t a, uint32_t kind); coop_star_death(a, kind); }   // coop_star.c
     if (!a) return;
     if (kind == 1 || kind == 8 || kind == 16) fuse_off_seen(a, kind);
     if (kind == 7) fuse_source_died(a);

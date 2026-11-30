@@ -120,9 +120,18 @@ static void own_put(Star *s, uint64_t a) {
 }
 static int own_went(const Star *s) { return atomic_load(&own_at[s - star].went); }
 void coop_star_deleted(uint64_t a, uint32_t reason, int ours) {   // (coop_players.c coop_players_drop_deleted)
-    if (reason || ours || !a) return;
-    for (int i = 0; i < STAR_N; i++)
-        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) == a && atomic_load(&own_at[i].id) == id_of(a)) atomic_store(&own_at[i].went, 1);
+    for (int i = 0; a && i < STAR_N; i++) {
+        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) != a || atomic_load(&own_at[i].id) != id_of(a)) continue;
+        // (said with its reason, and its death's kind below: the record of a play has no other word on whether one that is gone
+        // with a Link at it was picked up or lost)
+        rt_log("coop: star: this game's own fragment %llx: its delete is asked, reason %u, %s", (unsigned long long)a, reason, ours ? "by the co-op code" : "by the game");
+        if (!reason && !ours) atomic_store(&own_at[i].went, 1);
+    }
+}
+void coop_star_death(uint64_t a, uint32_t kind) {   // (coop_players.c coop_players_death_seen, any thread)
+    for (int i = 0; a && i < STAR_N; i++)
+        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) == a && atomic_load(&own_at[i].id) == id_of(a))
+            rt_log("coop: star: this game's own fragment %llx: its death is asked, kind %u (7 picked up)", (unsigned long long)a, kind);
 }
 static Star *find(uint64_t w, uint32_t n) {
     for (int i = 0; i < STAR_N; i++) if (star[i].m.state && star[i].m.w == w && star[i].m.n == n) return &star[i];
