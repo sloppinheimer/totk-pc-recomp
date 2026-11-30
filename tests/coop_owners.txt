@@ -78,15 +78,15 @@ O16 | gaps-enemies | do: a check that does not leave it out
 O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
-O20 | animal2-builder | do: measure what the ease does to the recorded paths
+O20 | lead | do: review and merge 9f90f0920 once gaps-enemies says pass 2 is free
 O21 | gaps-fuse | do: list its real faults, each a row
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
-O24 | animal2-builder | do: read the records
-O25 | animal2-builder | do: read the records
-O26 | animal2-builder | do: look at the birds' own spikes
-O27 | animal2-builder | do: prove or drop copies only
-O28 | animal2-builder | do: read it, or write its run
+O24 | lead | run: one pair with many animals; spawnkey_check.py, and that the other game gets the animal
+O25 | tester | play: a living horse by the other player
+O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
+O27 | animal2-builder | do: what sets bit 10 on a copy
+O28 | tester | play: a heron taking off, both windows
 W20 | gaps-world | do: read build/talus-bomb/Golem/audit.txt, 62.9 s
 D1 | lead | ask: the tester (a story area, rule 1)
 D2 | tester | play: when a story reaches it
@@ -221,7 +221,7 @@ D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
-D153 | animal2-builder | do: read it with O24; the write is gaps-enemies'
+D153 | animal2-builder | do: the 10 rows not known; what the roll at 90 m and the 60 m edge show a player
 E32 | lead | run: survey.ps1 -Families Octarock,Giant,Lynel,Bokoblin,Animals_Horse_Mount with TOTK_COOP_EN_TEST_POSE=1: Giant
 E33 | gaps-world | do: clear the bits as E23 does; read whether a Link ever has one set
 O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
