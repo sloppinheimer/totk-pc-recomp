@@ -218,6 +218,24 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
   GetUp, Sleep. 220 distinct native modules over all enemies, 64 action modules beyond the Bokoblin's (research
   enemy/gaps/R3).
 
+### 2.8 A root's start, and setters that ask once
+
+- A graph's start main+0x57f92c(inst, command) stores the root node at inst+0x18, enters it (main+0x1bb410) and only
+  then sets inst+0xcc to 1. **read** An Element_SplitTiming (vtable main+0x3923b30; Enter, Update and Leave children) does
+  both its Enter and the enter of its Update in its own enter, main+0x1066cfc: byte +0x23 = 8, the Enter child entered
+  and left, +0x23 |= 0x10, the Update child entered, +0x23 |= 4. A Stack (main+0x279c260) enters and ticks its children in
+  turn, and a Simultaneous (main+0x10669dc) enters all its children, inside their own enter. So a root's whole Enter chain
+  runs while the root's +0x23 is 8, and the module of the brain's verb enters in the same call with it past 8. **read**
+- The brain's instance: ctrl = [[[[BSA+0x1e0]+8]+0x28]+0x18], inst = [[ctrl+0x20]], as main+0xa12a48 walks it. **read**
+  Of the 65 enemy brain roots, 42 are a SplitTiming; 23 are not (most dungeon bosses, the middle bosses, Octoroks, Like Likes, the
+  Talus, the Gleeok, the bone heads among them). **read** (data)
+- OneShotBSABrainVerbSetter (its enter is main+0xad97c4 itself) and OneShotBSASetBrainVerbByPlug (main+0x2502fb0) ask when
+  entered and mark themselves done; 617 of the 618 in the AI pack have ExecuteEveryFrame off. **read** The same call
+  passes the node in x3. Force is no mark of a start: a module's fight, notice or ride asks with force or without, and the
+  Zonau_Golem's start picks its idle verb with force. **read** (data)
+- Rodeo, verb 26: the Lynel's root Update asks it with force, once, when its seat is ridden by a Player and the verb is not
+  26 already (_LocalModule_17916a1da0e2); Lynel.brain.rodeo leaves it for 12 or 7 when its action sequence ends. **read**
+
 ## 3. Brain verbs and actions (was: spec B.38, B.40)
 
 ### 3.1 The BSA's verb fields
@@ -613,6 +631,17 @@ physics controller set; the target slot's kind byte must keep matching its affil
   Bokoblin; verb 0x36). **read** (research enemy/gaps/G2)
 - In the Bokoblin graphs EnemyDiscovered picks the target by perception id from the sight list, with the id from slot
   6, and copies it into slot 0; LandBattle and BattleCommon then run SwitchBattleTargetIfNeeded. **read**
+- EnemyDiscovered reads slot 6 **at its Enter only** (adds to the line above); its Update and Leave never read it.
+  **read** (the graph, 2026-11-29) Three Bokoblins and a Moblin whose slot 6 the mod cleared while their owner ran verb
+  6 went on to LandBattle. **seen** (the hand play of 2026-11-29)
+- When the Enter finds no target (slot 6 empty, or its id not in the sight list) it sets ReturnToWait, the graph's own
+  bool and no key of the actor's blackboard, and asks an idle verb without force (SelectIdleBrainVerb: 8, 1, 18, 19 or
+  the return home; then, with IsClearAllTargetInfo, ResetTargetsAndTracked). From then on the Update returns success at once, so nothing but a
+  change of the brain verb leaves the state; the action sequence's status is no longer read. The setter (main+0xad97c4)
+  asks once and marks itself done; SelectorBSABrainVerbUpdater (main+0x1028ed8) enters a module again only when
+  BSA+0x58's child changes. The same bool is in the enemydiscovered modules of Bokoblin, BoneEnemyCommon, ForestGiant,
+  LikeLike, Lizalfos and one local module, in the riders' horseride one (it asks verb 1), and in both
+  SuspiciousIindividualNotice modules (verb 0x36); no other graph of the AI pack sets it. **read** (the graphs)
 - **SwitchBattleTargetIfNeeded** (base main+0x18658f8; entries main+0x18669fc, main+0x1866aa0): each frame it looks at
   the **first** sight entry (a native comparator: group preference, affiliation rank) and replaces the target when the
   target is dead or flagged, or when the candidate is inside the sight radius, at least as near, and either the target

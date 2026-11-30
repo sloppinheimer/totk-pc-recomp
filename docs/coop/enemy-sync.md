@@ -493,8 +493,14 @@ off while it catches up. Only a play that takes writes the rate again, and the A
 has, with ignore_same, changes nothing (facts/enemies.md 5.1; that the run node asks so is a guess). Before this, a
 copy taken over at a pause ran its Run clip at rate 0, sliding over the ground, until its AI changed command: 2.1 to
 2.9 s in the tester's replay, 1.4 to 5.6 s in the step 4a run on 37bb75ef (PLAN.md step 4a item 9). Each rate put
-back is logged ("plays at rate ... again"). Not built or run yet. After that a narrower hold turns away only the
-brain's idle verbs and the reset of the target slots, for up to 600 frames, until the brain's own start has come and gone. The hold's marks are thread-local and stay
+back is logged ("plays at rate ... again"). Not built or run yet. After that the hold
+goes on for up to 600 frames, until the brain's own start has come and gone, no longer putting the verb and target back.
+In both forms only what the brain's own start asks is turned away, a verb or the target slots' reset made while the
+brain's root node is in its Enter part (`brain_starting`; facts/enemies.md 2.8). Any other verb asked (a module's of the
+verb in hand, or the root's Update, also in the start's own tick, with or without force) goes through and ends the hold,
+and any other reset goes through: a verb setter asks once, so one turned away leaves the enemy in its state for good.
+Each ask and reset a hold meets is logged with its enemy and what became of it ("held: ask", numbered);
+`tools/coop/held_asks.py` fails on an enemy that stays in the state it asked to leave. Not built or run yet. The hold's marks are thread-local and stay
 set until the next mapped enemy's pre-calc on that thread, so each decision checks the call's own actor: the verb
 request's brain, and the target reset's actor ([x0], main+0x24f0a9c).
 

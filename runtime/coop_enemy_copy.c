@@ -3169,10 +3169,37 @@ static void mem_write(uint64_t actor, uint8_t want, const char *name) {
 #define BRAIN_GRACE 4
 // The brain's start does not always come in those first frames: in three of four runs it came seconds later (when the
 // action in hand ended), after the hold, and the Wizzrobe went to verb 18, then 6, with a Find clip. So after the
-// strict frames the hold goes on in a narrow form until the start has been seen and turned away once, 20 s at most:
-// only the idle verbs the root's Enter chooses among (1 wait, 2 wait at camp, 8 lookout, 18 wander, 19 patrol), asked
-// without force, and the target slots' reset are turned away; any other verb is the brain's own business.
+// strict frames the hold goes on in a narrow form (its verb and target no longer put back each frame) until the start
+// has been seen and turned away once, 20 s at most.
+// In both forms only what the brain's own start asks is turned away, told by when it is asked, not by its verb or its
+// force. The start is the root node's Enter part: a brain's root (inst+0x18, inst the first of the brain's unit, unit
+// 5 of BSA+0x1e0, as main+0xa12a48 walks it) is an Element_SplitTiming (vtable main+0x3923b30), whose enter
+// main+0x1066cfc sets the byte at +0x23 to 8, enters its Enter child, leaves it, and only then sets bit 0x10 and enters
+// its Update child, all in the one call; a Stack and the setters in it run in that call too (main+0x279c260,
+// main+0xad97c4) [read]. Every idle pick and target reset of a root's Enter chain is asked with the byte at 8. A module
+// of the brain's verb asks with it past 8, also in the tick of the start, and that ask is the game's: it goes through
+// and ends the hold. 617 of the 618 setter nodes of the AI pack ask once and mark themselves done [read], so one turned
+// away is never asked again: a Blue Bokoblin taken over in its notice (verb 6) kept it for 387 s and more, and was still
+// in it 428 s after the other game took it back and its forced 12 was turned away; a Lynel mounted stayed in LandBattle,
+// its Rodeo (26, forced, asked once by the root's Update) turned away [seen: the hand play of 2026-11-29]. The Wizzrobe
+// the hold was made for: its root is a SplitTiming, and no node of its LandBattle asks an idle verb, so the 18 that undid
+// its fights was the start's [read]. A start may ask with force (the Zonau_Golem's idle pick), so force does not tell
+// them apart. A root that is no SplitTiming (23 of the 65 enemy brains read, the Talus and the Gleeok among them) has
+// nothing turned away: the five looked at (those two, a Like Like, an Octorok, the cave master) ask an idle verb at their
+// root only from the part of the verb in hand.
 #define BRAIN_HOLD 600
+#define SPLIT_TIMING_VT 0x3923b30
+static int brain_starting(uint64_t bsa) {   // (inside the brain's root's Enter part, on this thread)
+    uint64_t un = coop_rd_ptr(bsa + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 5 * 8) : 0;
+    uint64_t ctrl = unit ? coop_rd_ptr(unit + 0x18) : 0, list = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0, inst = list ? coop_rd_ptr(list) : 0;
+    uint64_t root = inst ? coop_rd_ptr(inst + 0x18) : 0;
+    uint8_t part = 0;
+    return root && coop_rd_ptr(root) == MOD_MAIN_BASE + SPLIT_TIMING_VT && coop_rd(root + 0x23, &part, 1) && part == 8;
+}
+// (the asks and resets of held brains by what became of them, numbered: tools/coop/held_asks.py counts them, and a gap
+// in the numbers shows it what the cap cut)
+#define HELD_SAY 3000
+static _Atomic uint32_t n_held_asks;
 static __thread uint64_t tl_grace_bsa;   // the brain of the actor whose calc this thread is in, while it is held
 static __thread uint64_t tl_grace_actor; // that actor
 static __thread uint8_t tl_grace_verb;
@@ -4832,25 +4859,42 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0xd7ff68: { int coop_mount_herd_hook(Cpu *c); return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
     case 0x21cd650: { void en_moon_local(void); en_moon_local(); return 0; }   // the blood moon begins here (coop_enemy.c)
     case 0x1c78060: case 0x1b738e4: case 0x1b73be4: case 0xb28394: { int en_loot_hook(Cpu *c, uint64_t off); return en_loot_hook(c, off); }   // coop_enemy_loot.c
-    case FN_BRAIN_VERB: {   // (x0 the brain, w1 the verb, w2 bit 0 force): a held brain keeps its owner's verb
+    case FN_BRAIN_VERB: {   // (x0 the brain, w1 the verb, w2 bit 0 force): a held brain's own start is turned away (brain_starting)
         if (tl_brain_mine || !tl_grace_bsa || c->x[0] != tl_grace_bsa) return 0;
-        static _Atomic int said;
-        uint32_t v = (uint32_t)c->x[1];
-        int idle = v == 1 || v == 2 || v == 8 || v == 18 || v == 19;
-        int drop = tl_grace_narrow ? idle && !(c->x[2] & 1) && v != tl_grace_verb : v != tl_grace_verb;
-        if (drop && tl_grace_narrow && tl_grace_cell) tl_grace_cell->hold_frame = coop_sess_frame_no() + 2;   // (the start has come: its other nodes run in this tick and the next)
-        if (atomic_fetch_add(&said, 1) < 80) rt_log("coop: en: brain: a verb asked of a held brain: %u (force %llu) from main+%#llx: %s", (uint32_t)c->x[1], (unsigned long long)(c->x[2] & 1), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), drop ? "turned away" : "let through");
-        if (!drop) return 0;
-        c->x[0] = 0;
-        return 1;
+        uint32_t v = (uint32_t)c->x[1], cur = 0, n = atomic_fetch_add(&n_held_asks, 1);
+        int same = v == tl_grace_verb, drop = !same && brain_starting(tl_grace_bsa);
+        char an[48] = "";
+        coop_rd(tl_grace_bsa + 0x58, &cur, 4);
+        if (n < HELD_SAY)
+            rt_log("coop: en: held: ask %u: %s %llx in verb %u asks verb %u (force %llu) from main+%#llx: %s", n + 1, coop_actor_name(tl_grace_actor, an, sizeof an), (unsigned long long)tl_grace_actor, cur, v,
+                   (unsigned long long)(c->x[2] & 1), (unsigned long long)(c->x[30] - MOD_MAIN_BASE), same ? "its owner's" : drop ? "turned away, its brain's own start" : "let through, its hold over");
+        if (same) return 0;
+        EnCell *hm = en_cell_of(tl_grace_actor);
+        if (drop) {
+            if (tl_grace_narrow && hm) hm->hold_frame = coop_sess_frame_no() + 2;   // (the start has come: its other nodes run in this tick and the next)
+            c->x[0] = 0;
+            return 1;
+        }
+        // (the hold's frames end too: the next pre-calc would ask the old verb with force again)
+        if (hm) {
+            if (!tl_grace_narrow) hm->brain_log_frame = coop_sess_frame_no();
+            hm->grace_frame = hm->hold_frame = 0;
+        }
+        tl_grace_bsa = 0, tl_grace_actor = 0, tl_grace_narrow = 0, tl_grace_cell = NULL;
+        return 0;
     }
-    case FN_TARGETS_RESET: {   // the reset of the target slots of a held brain's actor (x0 points at the actor)
+    case FN_TARGETS_RESET: {   // the reset of the target slots of a held brain's actor (x0 points at the actor): the start's is turned away
         // Keyed on the call's own actor: the mark stays set after the held actor's calc, through the calcs of every
         // actor this sync does not map, until the next mapped enemy's, and their resets are their own.
         if (!tl_grace_bsa || coop_rd_ptr(c->x[0]) != tl_grace_actor) return 0;
-        static _Atomic int said;
+        uint32_t n = atomic_fetch_add(&n_held_asks, 1);
+        int drop = brain_starting(tl_grace_bsa);
+        char an[48] = "";
+        if (n < HELD_SAY)
+            rt_log("coop: en: held: ask %u: %s %llx's target slots' reset (from main+%#llx): %s", n + 1, coop_actor_name(tl_grace_actor, an, sizeof an), (unsigned long long)tl_grace_actor,
+                   (unsigned long long)(c->x[30] - MOD_MAIN_BASE), drop ? "turned away, its brain's own start" : "let through");
+        if (!drop) return 0;
         if (tl_grace_narrow && tl_grace_cell) tl_grace_cell->hold_frame = coop_sess_frame_no() + 2;
-        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: brain: the target slots' reset of a held brain turned away (from main+%#llx)", (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         return 1;
     }
     case 0xbb0dd0: {   // the model controller's show/hide (x0 the controller, w1 visible, w2 the reason): logged for known enemies
