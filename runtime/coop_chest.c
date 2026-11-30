@@ -282,6 +282,11 @@ void coop_chest_tick(Cpu *c) {
         if (!e->owner) e->owner = me;   // (taken over between two sessions)
         int live = alive(e);
         if (e->owner == me) {
+            int coop_away_has(uint32_t id);   // (coop_players.c: unloaded here, its taker not known yet: its record goes on)
+            if (!live && coop_away_has(e->id)) {
+                if (now - e->sent >= 60) e->sent = now, send_one(e, record_flags(e));
+                continue;
+            }
             if (!live) {   // (gone here: the mirror says it gone to the others)
                 rt_log("coop: chest: this game's %s (number %u) is gone (opened %d, by player %d)", e->name, e->id, e->opened, e->by);
                 memset(e, 0, sizeof *e);

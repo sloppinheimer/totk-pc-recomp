@@ -128,6 +128,8 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-30: when a player travels away, a drop their game runs stays for a player who is beside it ("It stays"; W15,
+  [drops-and-handover-effects.md](drops-and-handover-effects.md)).
 - 2026-11-30: when a player leaves, what the enemies their game ran dropped stays for the players who go on ("They
   stay"; W7, [drops-and-handover-effects.md](drops-and-handover-effects.md)).
 - 2026-11-28: in follow mode the follower's Link takes no hit ([follow-mode.md](follow-mode.md)), so the tester can play the
@@ -231,7 +233,7 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 | W12 | A weapon an enemy picks up and drops again: its drop "given up" in the record | Written 2026-11-30: the new note is done at once, with the number its object has | written |
 | W13 | A felled tree's trunk as a made object; the stump made by name | The stump is seen right in the play of 2026-11-30. Seen there too, and written: the trunk the Hinox holds (_Trunk_Aligned) was taken as made by the Link 6 m off and shown beside the one the copy was given (object 3). A trunk felled by a player: never seen | written |
 | W14 | A camera sent as an arrow's fused material; one arrow told with two or three BombFruits | Seen 2026-11-30 (Talus, both games; the Pebblit plays and older records too, so not one of the nine fixes: the capture's rule is older, only the camera's place did it). Written, not compiled, not run: the capture refuses what the receiver refuses (deny_name), and what a stand-in's item has fused, also after it was taken. No real material was lost by it: a material's entry carries the mark, never its arrow's; only a full table (32) could. The BombFruits [seen]: one is the arrow's; one, made with the second arrow of game 2's bow (Weapon_Bow_040, two arrows a shot) at the shot, is real and went off; one, taken just after the other player's bow was told as fused, is the stand-in's [by the time; its link was not read], and never went off | written |
-| W15 | A drop vanishes for the player beside it when the player whose game runs it travels away | Read 2026-11-30: a travel is no leave; the owner's drop unloads (delete reason 3 to 6), its game stops listing it and the copies go. The take-over of W7 could do it, told by the unload's reason; whether the tester wants it is not asked | read |
+| W15 | A drop vanishes for the player beside it when the player whose game runs it travels away | Decided 2026-11-30 ("It stays") and written, not compiled, not run: told by the unload's reason (3 to 6), the owner lists it on until the player it names has it ([drops-and-handover-effects.md](drops-and-handover-effects.md) "A drop whose owner goes away"; check: away_check.py, which fails on play-20261129-hinox with `--look 4`). Items and weapons a player put there stay too. Also written: a game's own unload of a copy is no pick-up or destroy of the owner's. Needs net version 57: listing flags 32 and 128, OBJS kind 9's word 4, state flag bit 25. Not covered: a bomb flower, a carried box, a device, an autobuilt part, arrows (named in the document); delete reasons 7 and 10, which are not read | written |
 
 ### Fuse (coop_ent*, coop_elem.c, coop_contact.c)
 
