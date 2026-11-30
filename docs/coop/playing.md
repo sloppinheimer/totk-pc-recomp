@@ -36,8 +36,8 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   host's time of day and weather.
 - **Sages.** Each player's Sages follow them in their own game. The other games show each of them near its player as
   a copy that does not think: placed where its owner's Sage is and playing its animation. Their abilities are their
-  player's game's own; their effects and sounds are shown on the copies (Riju's lightning in both). Off for now:
-  `TOTK_COOP_SAGES=1` turns the copies on.
+  player's game's own; their effects and sounds are shown on the copies (Riju's lightning in both). You cannot use
+  the other player's.
 - **Enemies.** Every enemy is run by one game, its owner; in the other games it is a copy that does not think: it is
   placed and animated as the owner's enemy, holds and draws what it holds, and plays its owner's AI actions, effects,
   sounds and voices. Its shots, throws and elemental touches are its owner's, made in your game where the owner made

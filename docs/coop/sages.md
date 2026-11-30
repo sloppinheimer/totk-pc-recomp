@@ -164,7 +164,27 @@ Counted in the "coop: sage:" line every 10 s:
 - follower registrations refused, and copies found in a follower slot;
 - slots the copy's own graph rewrote between two plays.
 
-**Off by default** (`TOTK_COOP_SAGES=1` turns it on) until one run rules out a crash (the lead, 2026-11-25).
+**On since 2026-11-30, with no setting** (off until then; the lead, 2026-11-25). Never run.
+
+**Read again (2026-11-30), against the code of today.**
+- **The other player cannot use a copy [read].** Every action button goes through the Player's action pick (main+0x4b32b0 and
+  on, the one writer of the Player work's +0x118c, which picks the guide main+0x1bcfbcc shows). It takes its target from
+  main+0x5e2d54 on the Link's interaction component [comps+0x128]: lists of what is in reach, each with its actor at +8 and
+  what it offers at +0x34; one that offers 0 is passed over. Which of those a Sage puts in is not read, so whatever a copy
+  puts in is taken back there, each tick, and counted with what it offered. A press in the one frame before that is open.
+- **What could crash, and what was done:**
+  - a refused effect left its caller's handle unwritten (stale stack): an invalid one is written now, as the enemy
+    effects' refusal does;
+  - a copy standing in a load's teardown or a cutscene: none is made then, and those there go;
+  - the copy's brain: the fields emptied are the ones every actor's calc reads (read 2026-11-25); the record is checked to
+    be the copy's own, and "record not found" counts a copy whose is not, which then would think;
+  - what this session changed since (the delete hook, the take-overs) asks for this game's made objects and the mirror's
+    copies, and a Sage copy is neither. The contact and element syncs' part in one is not read.
+- **What reading cannot show, so a run must:** that a Sage avatar made by name with no Sage of its own in the game's
+  manager lives through its first calcs at all. No line of it ever ran with a copy there.
+- **The run's question:** "with P1's Sage out, is it in P2's window, beside P1's stand-in, with no A prompt on it, for 5
+  minutes without a crash?" TOTK_COOP_TEST_SAGE makes the vow but no avatar (below), so it needs a Sage summoned by hand from
+  the pouch. `python tools/coop/sage_check.py A B` judges the record; "coop: sage:" every 10 s has the counts.
 
 **After the review of 136381b93** (the lead, 2026-11-25):
 - **Each state on its own latest-only slot.** Each Sage's state goes as its own latest-only message, and its first 8
@@ -280,7 +300,7 @@ What a fourth run needs before it can pass:
 
 The lead's sidestep was to summon, save, and load that save in both games. Two dry setup launches (ledgered
 sage-setup-1 and -2) went first, on profile-v143 with game A's Link put on the fan tests' flat ground. The pair run
-(sage-d1) was not made, because it could not pass. **The Sages are parked for the tester's play** (TOTK_COOP_SAGES stays
+(sage-d1) was not made, because it could not pass. **The Sages are parked for the tester's play** (the setting of then stayed
 off).
 
 What the setup launches showed (`TOTK_COOP_TEST_SAGE_LOG` lines at the first tick, the summon, +8, +16, +24 s):

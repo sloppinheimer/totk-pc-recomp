@@ -8851,7 +8851,9 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
             audit_vec(f, "p", q);
             fputc('}', f);
         }
-    fputs("],\"held\":[", f);
+    fputs("]", f);
+    { void coop_sage_audit(FILE *f, Cpu *c); coop_sage_audit(f, c); }   // coop_sage.c
+    fputs(",\"held\":[", f);
     first = 1;
     for (int k = 0; k < 128; k++) {
         if (!key_is(k, key_found[k].actor) || !key_found[k].last || prop_tick - key_found[k].last > 60) continue;
