@@ -555,6 +555,37 @@ static void korok_test(Cpu *c, uint64_t now_ns) {
     for (int i = 0; i < nkr && w.hash; i++) if (kr[i].hash == w.hash && want_look(c, &w, i, now_ns)) w.hash = 0;
 }
 
+// What stands here of a carry pair, once a world second while the test runs (a game that only waits sets it with a second that
+// never comes): every KorokCarry actor within 60 m of this Link, its own or another game's shown here, where, in what state, and
+// its blackboard's two bools; so a pair that is not cleared here says which of its parts was not there, or was not told.
+static struct { float at[3]; int n; } cl_look;
+static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void *arg) {
+    (void)key, (void)arg;
+    float p[3];
+    int own = 0;
+    uint32_t id = 0;
+    int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
+    uint64_t coop_mirror_named(const char *nm, const float p[3], float m);
+    if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 16 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || far3(p, cl_look.at) > 60.0f) return;
+    cl_look.n++;
+    int copy = coop_mirror_named(nm, p, 0.5f) == a, known = coop_obj_ident(a, &own, &id);
+    rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d", frame_step_world_us() / 1e6, nm,
+           (unsigned long long)en_hash_of(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"));
+}
+static void carry_look(void) {
+    static int64_t next;
+    int64_t now = frame_step_world_us();
+    if (now < next) return;
+    next = now + 1000000;
+    plat_mutex_lock(&lk);
+    memcpy(cl_look.at, me_at.p, 12);
+    plat_mutex_unlock(&lk);
+    void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
+    cl_look.n = 0;
+    coop_actors_recent_st(1, carry_look_fn, NULL);
+    if (!cl_look.n) rt_log("coop: test: carry: look %.1f s: nothing of a carry pair within 60 m of this Link", now / 1e6);
+}
+
 // Test (TOTK_COOP_TEST_CARRY=<s>,<x>,<y>,<z>; tools/coop/carry_test.ps1): from that world second on, for 3 s, the carry pair's
 // passenger nearest to this Link as the second came is put there: brought to its friend, as an Ultrahand brings it. Logged.
 static void carry_test(Cpu *c, uint64_t now_ns) {
@@ -567,7 +598,9 @@ static void carry_test(Cpu *c, uint64_t now_ns) {
         s = 0;
         if (v && sscanf(v, "%lf,%f,%f,%f", &s, &to[0], &to[1], &to[2]) != 4) s = 0;
     }
-    if (s <= 0 || state == 2 || frame_step_world_us() < (int64_t)(s * 1e6)) return;
+    if (s <= 0) return;
+    carry_look();
+    if (state == 2 || frame_step_world_us() < (int64_t)(s * 1e6)) return;
     char nm[48];
     if (!state) {
         float best = 60.0f, at[3];

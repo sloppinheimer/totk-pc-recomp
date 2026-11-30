@@ -4733,8 +4733,8 @@ int coop_players_set_off_by(uint64_t a, uint64_t *tag) {
 //   2026-11-30 with 3: the map made it again, and where this game ran it the unload offered it on); where this game runs it,
 //   its going is told by the entity sync as the destroy it is (coop_ent_id.c EV_DELETE).
 // - The tree hook (coop_players_tree_delete) tells a reason-0 delete of a cut tree to the others: set_off is put first, so
-//   this one is never told again. A thing's drops come from its death, never from its delete [read: main+0x1b4cad0,
-//   main+0x1b4cfac].
+//   this one is never told again. A thing's drops come from its death, or from a node of its AI, never from its delete [read; the
+//   drop main+0x1c78060's callers, up: main+0x1b4cad0, 1b4cfac, 1b50c0c and five nodes: callers.py].
 #define PLACE_DEAD 0x195321c   // placementSetDead(actor, write the save)
 // What became of it: its record is looked at each tick for five seconds. A "pg" row in check.jsonl as it is asked, one a
 // second later and one at five seconds ("gone", "stands", "again": another actor on the record, "unloaded": the record is
@@ -4865,9 +4865,11 @@ static int gone_delete(Cpu *c, uint64_t a, const char *why) {
     return gone_request(c, a, nm, why);
 }
 int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { return gone_delete(c, a, why); }   // (coop_enemy_carry.c)
+static void trunk_tick(Cpu *c);   // ("Two players cutting one tree", below)
 static void gone_tick(Cpu *c) {   // (once a tick, game thread)
     static const char *const what[4] = {"gone", "stands", "again", "unloaded"};
     gone_kids_tick(prop_tick);
+    trunk_tick(c);
     for (int i = 0; i < GONEW_N; i++) {
         if (!gonew[i].used) continue;
         int dt = prop_tick - gonew[i].tick;
@@ -5202,7 +5204,7 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
     if (!fresh && live && (g->here ? plat_now_ns() - g->done_ns > GLOG_BACK_NS : g->o.flags != fl)) fresh = 1;
     if (fresh) {
         memset(g, 0, sizeof *g);
-        g->used = 1, g->o = *o, g->o.flags = fl;
+        g->used = 1, g->o = *o, g->o.flags = fl, g->o.life = 0;   // (how it was cut is the live notice's alone)
     }
     g->life = life, g->seq = ++glog_seq;
     if (here && !g->here) g->here = 1, g->done_ns = plat_now_ns();
@@ -5438,21 +5440,33 @@ static void destroy_watch_timed(uint64_t me) {
 }
 // Two players cutting one tree in the same moment: each game cut its own before the other's word came, each has a stump,
 // and each took its trunk as its made object. The lower player number's trunk stays: the other game, told of a cut of a
-// tree it cut itself within 5 s, deletes its own trunk, unless somebody holds it by then, and no other game lists it.
+// tree it cut itself within 5 s, deletes its own trunk, unless somebody holds it by then or another player has taken it over, and
+// no other game lists it. A tree an enemy pulled up (the notice's life 1, nothing else reads it: tree_tell, net version 58) has its
+// trunk in that enemy's hand, which nobody can give up: whatever the numbers, the trunk cut here goes. Either word can come first: a
+// cut told before this game has told its own (the same tick's) is kept for the 5 s as well.
 static struct { uint64_t a; uint32_t key, no; int tick; } my_trunks[16];
 static int my_trunks_n;
-static void trunk_yield(Cpu *c, uint32_t key, int from) {
+static struct { uint32_t key; int tick, from, pulled; } cut_in[16];   // (cuts told of trees that do not stand here)
+static int cut_in_n;
+static void trunk_note(uint32_t key, int from, int pulled) { int k = cut_in_n++ % 16; cut_in[k].key = key, cut_in[k].tick = prop_tick, cut_in[k].from = from, cut_in[k].pulled = pulled; }
+static void trunk_tick(Cpu *c) {   // (once a tick)
     uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c
-    for (int i = 0; i < 16 && from < coop_net_id(); i++) {
-        int32_t st = 0;
-        uint64_t a = my_trunks[i].a;
-        if (!a || my_trunks[i].key != key || prop_tick - my_trunks[i].tick > 300) continue;
-        my_trunks[i].a = 0;
-        if (act_no(a) != my_trunks[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
-        int held = coop_held_here(a) || fuse_busy(a) || in_my_gear(a) || coop_enemy_hand_holder(a) != 0;
-        rt_log("coop: tree cut: player %d cut the same tree (key %08x) in the same moment: this game's trunk %s", from, key, held ? "stays, it is held" : "goes, theirs is the one");
-        if (!held) coop_deleted_here(a), gone_delete(c, a, "trunk");
-        return;
+    int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
+    for (int n = 0; n < 16; n++) {
+        if (!cut_in[n].key || prop_tick - cut_in[n].tick > 300 || !(cut_in[n].pulled || cut_in[n].from < coop_net_id())) continue;
+        for (int i = 0; i < 16; i++) {
+            int32_t st = 0;
+            int own = 0;
+            uint32_t id = 0;
+            uint64_t a = my_trunks[i].a;
+            if (!a || my_trunks[i].key != cut_in[n].key || prop_tick - my_trunks[i].tick > 300) continue;
+            my_trunks[i].a = 0;
+            if (act_no(a) != my_trunks[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;   // (gone, or cut on into its wood)
+            int held = coop_held_here(a) || fuse_busy(a) || in_my_gear(a) || coop_enemy_hand_holder(a) != 0 || (coop_obj_ident(a, &own, &id) && own != coop_net_id());
+            rt_log("coop: tree cut: player %d's game has the same tree (key %08x) %s in the same moment: this game's trunk %s", cut_in[n].from, cut_in[n].key,
+                   cut_in[n].pulled ? "pulled up by an enemy" : "cut", held ? "stays, it is held" : "goes, theirs is the one");
+            if (!held) coop_deleted_here(a), gone_delete(c, a, "trunk");
+        }
     }
 }
 // ("A tree's cut") The trees cut here since the last tick: told at once, each with its stump, whatever the scan's own
@@ -5478,7 +5492,7 @@ static void tree_tell(uint64_t me) {
         int no = 1, trunk = 0;
         int32_t st = 0;
         memset(o, 0, sizeof o);
-        o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT;
+        o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT, o[0].life = !f[k].low && f[k].pulled;
         snprintf(o[0].name, sizeof o[0].name, "%s", f[k].name), memcpy(o[0].pos, f[k].pos, 12);
         if (!f[k].low && f[k].stump && act_no(f[k].stump) == f[k].stump_no && coop_rd(f[k].stump + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
             float m[9];   // (its own place, else its tree's)
@@ -6633,7 +6647,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         if (!a || strcmp(coop_actor_name(a, tn2, sizeof tn2), o->name) || !coop_rd(a + COOP_ACTOR_STATE, &tst, 4) || tst < 2 || tst > 6 ||
             !coop_rd(a + COOP_ACTOR_POS, tp, 12) || !near_sender(from, tp, 40.0f)) {   // (as any placed object's destroy: its sender's Link within 40 m)
             atomic_fetch_add(&n_cut_missing, 1);
-            trunk_yield(c, o->id & ~COOP_OBJ_KEYED, from);
+            trunk_note(o->id & ~COOP_OBJ_KEYED, from, o->life == 1);
             rt_log("coop: tree cut: player %d cut %s (key %08x): none standing here by its key or within 2 m, or its sender's Link over 40 m from it (cut here already, or not loaded): nothing made", from, o->name, o->id & ~COOP_OBJ_KEYED);
             if (obj_finite(o)) glog_add(o, 0, from), atomic_fetch_add(&n_gl_took, 1);   // ("The session's destroys": cut when it stands here)
             return;

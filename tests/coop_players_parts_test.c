@@ -4,6 +4,8 @@
 //  2. a delete on another game's word keeps a child's death from being recorded (gone_children): bit 1 of its controller's
 //     +0x2c, and nothing else of it changed. A delete that was refused takes it back, and a child that lives on two seconds
 //     after one that was taken has it taken back too; one that died, or another actor at its address, is left.
+//  3. of two trunks of one tree one goes, by each order of the two words: a lower player's cut, or an enemy's pull whoever's game
+//     it is in; never one that is held, taken over, or cut on (trunk_note, trunk_tick).
 // (That an OBJS packet of a kind not known is no listing is checked by coop_units_check.py in the text: objs_receive takes
 // the whole file.)
 #include <math.h>
@@ -39,6 +41,15 @@ uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; 
 void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uintptr_t)a, p, n); }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
 #define COOP_ACTOR_STATE 0x24
+static int prop_tick, held_here, taken_by, del_n;
+static uint64_t del_a;
+int coop_held_here(uint64_t a) { (void)a; return held_here; }
+static int fuse_busy(uint64_t a) { (void)a; return 0; }
+static int in_my_gear(uint64_t a) { (void)a; return 0; }
+uint64_t coop_enemy_hand_holder(uint64_t a) { (void)a; return 0; }
+int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) { (void)a; *id = 5, *owner = taken_by; return taken_by != 0; }
+void coop_deleted_here(uint64_t a) { (void)a; }
+static int gone_delete(Cpu *c, uint64_t a, const char *why) { (void)c, (void)why; del_n++, del_a = a; return 1; }
 static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 #include SRC
 
@@ -104,6 +115,38 @@ int main(void) {
 #endif
 #else
     want(0, "a child's death is not recorded (no such function)");
+#endif
+#if !defined NO_trunk_tick && !defined OLD
+    static uint8_t trunk[0x400];
+    Cpu c;
+    int32_t s4 = 4;
+    uint32_t tno = 55;
+#define CUT() (memcpy(trunk + 0x24, &s4, 4), memcpy(trunk + 0x10, &tno, 4), my_trunks[0].a = P(trunk), my_trunks[0].no = tno, my_trunks[0].key = 0x77, my_trunks[0].tick = prop_tick)
+#define TICKS(n_) (prop_tick += (n_), trunk_tick(&c))
+#define NEW() (memset(my_trunks, 0, sizeof my_trunks), memset(cut_in, 0, sizeof cut_in), prop_tick += 1000, del_n = 0, held_here = 0, taken_by = 0)
+    // (this game is player 1: the other's number is never the lower one)
+    NEW(), CUT(), TICKS(20), trunk_note(0x77, 2, 0), TICKS(1);
+    want(del_n == 0, "cut here, then told of a higher player's cut: this game's trunk stays");
+    NEW(), CUT(), TICKS(20), trunk_note(0x77, 2, 1), TICKS(1);
+    want(del_n == 1 && del_a == P(trunk), "cut here, then told of an enemy's pull: this game's trunk goes");
+    NEW(), trunk_note(0x77, 2, 1), TICKS(1), CUT(), TICKS(1);
+    want(del_n == 1, "told of the pull, then the cut here: it goes");
+    NEW(), trunk_note(0x77, 0, 0), TICKS(1), CUT(), TICKS(1);
+    want(del_n == 1, "told of a lower player's cut, then the cut here: it goes");
+    TICKS(1), TICKS(100);
+    want(del_n == 1, "once");
+    NEW(), CUT(), held_here = 1, trunk_note(0x77, 2, 1), TICKS(1), held_here = 0, TICKS(1);
+    want(del_n == 0, "one that is held stays, let go or not");
+    NEW(), CUT(), taken_by = 3, trunk_note(0x77, 2, 1), TICKS(1);
+    want(del_n == 0, "one another player has taken over stays");
+    NEW(), CUT(), tno = 56, memcpy(trunk + 0x10, &tno, 4), trunk_note(0x77, 2, 1), TICKS(1);
+    want(del_n == 0, "one cut on, another actor at its address: nothing");
+    NEW(), CUT(), trunk_note(0x78, 2, 1), TICKS(1);
+    want(del_n == 0, "another tree's: stays");
+    NEW(), trunk_note(0x77, 2, 1), TICKS(301), CUT(), TICKS(1);
+    want(del_n == 0, "six seconds apart: two cuts of a tree that came back");
+#else
+    want(0, "of two trunks of one tree one goes (no such function)");
 #endif
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
