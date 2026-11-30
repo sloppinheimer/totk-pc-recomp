@@ -5832,10 +5832,14 @@ void en_take_warp_hook(Cpu *c) {
         if (atomic_fetch_add(&said_s, 1) < 60) rt_log("coop: en: take: %s %llx's warp skipped: its main body is static (%s, frame %u after its take-over, slot 0 %s)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since, ns ? cmd[0] : "-");
         return;
     }
+    // (with v0 to v7: the hooked main+0x257310, run after this, takes its step in s0 [read: 0x257344, fmov s12, s0], and
+    // a guest call keeps x0 to x30 alone; PLAN.md A11. Of the 230 hooked functions 15 take a float so, and this is the one
+    // hook of the enemy files that calls the game first and then lets the function run)
     uint64_t x[31], sp = c->sp, pc = c->pc;
-    memcpy(x, c->x, sizeof x);
+    __uint128_t v[8];
+    memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2962ee0, ctl, 0, 0, 0);
-    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 120)
         rt_log("coop: en: take: %llx's tracked bodies teleported to its own pose, %s, frame %u after its take-over (slot 0 %s)",
