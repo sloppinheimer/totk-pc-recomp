@@ -383,10 +383,10 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // made of parts is not so (PLAN E18): its parts' lists are read by the enemy's own step and no test here knows a part, so
 // of a Talus's ore the shooter's loss is sent, and it comes out once: of 40 life in both games the owner lost 40, not 80,
 // with its own copy of the bomb going off 0.1 m from it and posting its hit (2026-11-26, the arm-bomb run). An enemy of one
-// actor: the owner's copy of the bomb hurt its own (2026-11-23, a made bomb 1.5 m over a Bokoblin: 720 to 672 and 25 to 0
-// twice, once each; 2026-11-22, arrows: 349 to 285, 912 to 882, 223 to 162, 42 to 0). Six of 2026-11-29 and 30 cost none,
-// and prove nothing: small bodies 2.5 to 3.9 m off, four of them buried. tools/coop/blast_check.py has the run that asks
-// it.
+// actor is hurt by its owner's copy of the bomb, once: 25 to 0 at 0.8 m, 720 to 692 at 3.3 m, 25 to 22 at 4.6 m, each with
+// its line of blast_nodes_log, and no loss sent by the other game (2026-11-30, build/bomb1130); 720 to 672, 25 to 0 twice
+// (2026-11-23). Not explained: of six cases of no loss (2026-11-29) four were buried, and two Bokoblins rode a Talus's fort
+// 3.0 and 3.9 m from the bomb, within the reach of 4.6 m; no line was written then.
 // A blast on a placed breakable (the lead, 2026-11-25: one game decides what its blast breaks). Every explosive goes
 // off in every game, so each game's blast broke that game's crates, barrels and trees, and the two worlds parted where
 // the blasts did not land alike (a blast made here for a far one, or a copy a little off its owner's place). The list

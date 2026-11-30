@@ -255,16 +255,17 @@ int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c'
     return 1;
 }
 // Test (TOTK_COOP_TEST_GAMEDATA=1; tools/coop/gamedata_check.py): every bool, number, state and flag key of this game's data,
-// written to logs/gamedata-first.bin 20 s after its Link is there and to logs/gamedata-last.bin every 20 s after: records of
+// written to logs/gamedata-first.bin 12 s after its world's clock runs and to logs/gamedata-last.bin every 20 s after: records of
 // {u32 type, u32 value, u64 the name's hash or the key}. Read only.
 static void dump_test(uint64_t gmd, uint64_t me, uint64_t now) {
     static int on = -1, wrote;
     static uint64_t since, next;
     if (on < 0) on = cfg_get("TOTK_COOP_TEST_GAMEDATA") != NULL;
     if (!on || !gmd) return;
-    if (!me) since = 0;
-    else if (!since) since = now, next = now + 20000000000ull;
-    if (!since || now < next) return;
+    int64_t wus = frame_step_world_us();   // (the save's world clock: its load has written what it writes by then)
+    if (!me || wus < 0) since = 0;
+    else if (!since) since = now, next = 0;
+    if (!since || wus < 12000000 || now < next) return;
     next = now + 20000000000ull;
     FILE *f = fopen(wrote ? "logs/gamedata-last.bin" : "logs/gamedata-first.bin", "wb");
     if (!f) return;

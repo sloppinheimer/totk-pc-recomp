@@ -1,0 +1,89 @@
+# Who has each row of docs/coop/PLAN.md "Known gaps", and what comes next: row | owner | next. "do:" is work, "play: <stop>"
+# is for the tester's eyes at that stop, "ask:" is a question to them, "run:" a run the lead makes. Check 10 reads this.
+W1 | tester | play: Giant
+W2 | gaps-world | do: name the stop where it is looked at
+W3 | gaps-world | do: name the stop where it is looked at
+W4 | gaps-world | do: name the stop where it is looked at
+W5 | gaps-world | do: name the stop where it is looked at
+W6 | gaps-world | do: name the stop where it is looked at
+W7 | tester | play: any: kill in game 2, close game 2
+W8 | gaps-world | do: look at what breaks before it rests
+W9 | gaps-world | do: what the first trunk struck
+W10 | gaps-world | do: name the stop where it is looked at
+W11 | gaps-world | do: name the stop where it is looked at
+W12 | gaps-world | do: name the stop where it is looked at
+W13 | tester | play: Giant
+W14 | tester | play: any: draw a bow, take a picture
+W15 | tester | play: any with F9: kill, travel away
+W16 | tester | play: any night
+W17 | tester | play: any: call a Sage by the pouch
+W18 | tester | play: any Korok
+W19 | gaps-world | do: read build/star1130 and root-both
+F1 | tester | play: any: a flame emitter on a sword
+F2 | tester | play: any: a material with a field on a weapon
+F3 | tester | play: any: a fused blow
+F4 | tester | play: any: fuse a bomb flower
+F5 | tester | play: any: fuse a rock, the other far
+F6 | gaps-fuse | do: the call that cuts the glue
+F7 | tester | play: a play with two saves that both have devices
+S1 | tester | play: a lightroot
+S2 | tester | play: a shrine
+E1 | tester | play: Giant
+E2 | tester | play: Octarock
+E3 | gaps-enemies | do: the missing half named in the row
+E4 | gaps-enemies | do: read whether the attack ends at a refusal
+E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
+E6 | gaps-enemies | do: read the Player node that leaves a ride
+E7 | tester | play: a horse, the leader mounts
+E8 | tester | play: Gloom hands
+E9 | gaps-enemies | do: the missing half named in the row
+E10 | gaps-enemies | do: the missing half named in the row
+E11 | gaps-enemies | do: the missing half named in the row
+E12 | tester | play: Zonau_Robot: a Construct's death
+E13 | tester | play: Golem
+E14 | gaps-enemies | do: the missing half named in the row
+E15 | tester | play: any
+E16 | tester | play: Golem
+E17 | tester | play: Golem
+E18 | gaps-fuse | do: the Talus ore's blast list
+E19 | tester | play: Golem_Little
+E20 | tester | play: Sandworm
+E21 | tester | play: Sandworm
+E22 | tester | play: any
+E23 | gaps-enemies | do: read build/pose1130/Octarock
+E24 | gaps-enemies | do: read build/pose1130/Lynel
+E25 | gaps-enemies | do: read the wing bone
+E26 | gaps-enemies | do: read build/bomb1130
+E27 | gaps-enemies | do: read build/bomb1130
+E28 | gaps-world | do: read build/pose1130/Lynel
+E29 | gaps-world | do: read build/pose1130/Octarock
+E30 | lead | do: the cold reads by the sessions that did not write it
+E31 | gaps-world | do: refuse the kinds; read the children
+O1 | gaps-enemies | do: after its E rows
+O2 | gaps-enemies | do: after its E rows
+O3 | lead | do: read the findings against today's code
+O4 | tester | play: any of them
+O5 | tester | ask: the go for it, after the enemies (rule 1)
+O6 | tester | ask: the go for it, after the enemies (rule 1)
+O7 | tester | ask: the go for it, after the enemies (rule 1)
+O8 | tester | ask: the go for it, after the enemies (rule 1)
+O9 | tester | ask: the go for it, after the enemies (rule 1)
+O10 | gaps-world | do: after its W rows
+O11 | gaps-fuse | do: after its F rows
+O12 | tester | ask: the go for it, after the enemies (rule 1)
+O13 | tester | ask: the go for it, after the enemies (rule 1)
+O14 | tester | ask: the go for it, after the enemies (rule 1)
+O15 | tester | ask: the go for it, after the enemies (rule 1)
+O16 | gaps-enemies | do: a check that does not leave it out
+O17 | gaps-enemies | do: search the left-overs
+O18 | lead | ask: the tester, whether hits are still inconsistent
+O19 | gaps-enemies | do: read what a player sees
+O20 | animal2-builder | do: bring it onto main
+O21 | gaps-fuse | do: list its real faults, each a row
+O22 | lead | do: merge or drop, branch by branch
+O23 | animal2-builder | do: each mention a row or settled
+O24 | animal2-builder | do: read the records
+O25 | animal2-builder | do: read the records
+O26 | animal2-builder | do: look at the birds' own spikes
+O27 | animal2-builder | do: prove or drop copies only
+O28 | animal2-builder | do: read it, or write its run
