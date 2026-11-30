@@ -706,6 +706,11 @@ physics controller set; the target slot's kind byte must keep matching its affil
   HangingBattleProhibitReason (main+0x2243d50, geometry of its own place and slot 0's kept place) is 0. **read**
 - With two player emitters, a nearer second sight entry is never tested, and equal distance or the 20-degree cone can
   make slot 0 swap back and forth between frames. **read** (inferred from the rule; research enemy/gaps/G2 7)
+- A Molduga's `Sandworm.brain.EnemyDiscovered`: its Enter reads slot 6 as actor or place (node 13, 42); none there, it runs
+  ResetTargetsAndTracked (main+0x24f0a80) and asks 29; its Update writes slot 6 as a **place** each time (node 23), so
+  while it fights slot 6 is of type 1 and names no actor. OneShotTargetSetFromPosAndRot (main+0x153e04): reset
+  (main+0x153f50), slot +0xdc = 0, +0xe2 = 1, the place at +0x98, the turn at +0xa4 (+0xd8 bit 0), the velocity at +0xc8
+  (bit 1). **read** (2026-11-30)
 - LoseSightOfTarget (core main+0x185c65c): no timer, distance or ray; it reads the slot's time since seen, which rises
   only when the target link is invalid or its affiliation changed; it writes slot 6 and reports lost sight, and does
   not clear slot 0. **read**

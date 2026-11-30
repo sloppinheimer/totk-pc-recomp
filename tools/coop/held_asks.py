@@ -13,6 +13,8 @@ FAIL too (newer logs): an enemy taken over in its fight that its brain's start h
 the take-over an ask of an idle verb let through, or of 36 (ReturnFromDamage) after the start's own ask was turned away
 (a line that names its form passes when that is no idle one and its senses are open), or a fight's verb in an idle form
 ("N s after its take-over ... form 'Sleep'").
+FAIL too: an enemy taken over in its fight that gives it up at once: within GIVE_UP_S of the take-over an ask of 29
+(GiveUp), 46 (EnemyLost) or 47 (ForceReturnHome), let through (a Molduga's EnemyDiscovered with no one in slot 6).
 Exit 0 pass, 1 fail, 2 nothing to judge (no log, no ask met a hold, or asks missing from the log: its line cap)."""
 import os
 import re
@@ -31,6 +33,8 @@ NEW = re.compile(r'coop: en: held: ask (\d+): (\S+) ([0-9a-f]{6,}) in verb (\d+)
 NEW_ANY = re.compile(r'coop: en: held: ask (\d+): ')
 FIGHT = {6, 7, 12, 13, 14, 15, 21, 22, 23, 33, 44, 52, 57}   # the verbs of the Battle attribute (facts/enemies.md 3.1)
 IDLE = {1, 2, 4, 8, 18, 19}   # what a start asks
+GIVE_UP = {29, 46, 47}
+GIVE_UP_S = 1.5   # (the clock lines are a second apart)
 IDLE_FORMS = {'Sleep', 'Mimic', 'WallMimic', 'SleepMode', 'SearchMode'}   # coop_enemy_copy.c idle_form
 FORM = re.compile(r"form '([^']*)', senses (open|shut)")
 AFTER = re.compile(r"coop: en: brain: ([0-9a-f]{6,}) (\d+) s after its take-over: verb (\d+),.*form '([^']*)', senses (open|shut)")
@@ -81,6 +85,7 @@ def judge(path, limit):
     lines = read(path)
     met, bad, rows, seen = 0, 0, [], set()
     taken = []   # (line, actor, verb, whether it had run in this game)
+    gave = []   # (the third rule's lines)
     last, slept = {}, []   # actor: [time taken over, its verb, its start's ask turned away since]; the lines of the second rule
     for i, (t, s) in enumerate(lines):
         if not s:
@@ -101,6 +106,9 @@ def judge(path, limit):
         if m:
             met += 1
             tk, ask, fm = last.get(m.group(3)), int(m.group(5)), FORM.search(s)
+            if (tk and tk[1] in FIGHT or not tk and int(m.group(4)) in FIGHT) and ask in GIVE_UP and m.group(7) == 'let through' and (not tk or t - tk[0] <= GIVE_UP_S):
+                gave.append((t, i + 1, f'{m.group(2)} {m.group(3)}, ' + (f'taken over in verb {name(tk[1])} {t - tk[0]:.1f} s before, ' if tk else f'held in verb {name(int(m.group(4)))}, ')
+                             + f'asks verb {name(ask)}, let through'))
             if tk and tk[1] in FIGHT and t - tk[0] <= limit:
                 if "its brain's own start" in s:
                     tk[2] = ask
@@ -146,7 +154,9 @@ def judge(path, limit):
             print(f'  {"FAIL" if fail else "    "} {"     or of" if k else what + ":"} {a} in {name(verb)}, {d:.0f} s more in it, {tail}')
     for t, ln, what in slept:
         print(f'  FAIL t {t:.1f}, line {ln}: {what}: its brain put it to sleep in its fight')
-    bad += len(slept)
+    for t, ln, what in gave:
+        print(f'  FAIL t {t:.1f}, line {ln}: {what}: it gave its fight up at its take-over')
+    bad += len(slept) + len(gave)
     print(f'{path}: {len(taken)} take-overs logged, {met} asks met a hold, {sum(r[5] == "turned away" for r in rows)} turned away, {bad} no start of a brain and the enemy {limit:g} s or more in its state, or put to sleep in its fight ({len(slept)})')
     gap = max(seen) - len(seen) if seen else 0
     if gap:

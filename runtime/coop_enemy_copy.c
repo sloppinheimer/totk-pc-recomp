@@ -3964,6 +3964,41 @@ static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
     rt_log("coop: en: noticed: the copy %s %llx's slot 6 %s %s, as its owner's names (its battle flags %08x before this frame's build)",
            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, ok ? "given" : "NOT given", coop_actor_name(want, tn, sizeof tn), f);
 }
+static void slot_give(Cpu *c, uint64_t slot, uint64_t want) {   // a target slot filled with an actor, as the game's modules fill one
+    static __thread _Alignas(16) uint64_t link[4];
+    static __thread _Alignas(16) uint8_t opts[16];
+    uint64_t ref = want ? brain_ref_of(want) : 0;
+    uint32_t id = 0;
+    if (!ref || !coop_rd(want + 0x10, &id, 4)) return;
+    memset(link, 0, sizeof link), memset(opts, 0, sizeof opts);
+    link[0] = coop_rd_ptr(slot + 8), link[1] = ref, memcpy(&link[2], &id, 4), opts[1] = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + FN_SLOT_FILL, slot, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)opts, 0);
+}
+// EnemyDiscovered (verb 6) reads whom the enemy noticed, slot 6, once, as its module is entered; with none it ends: a
+// Molduga's (Sandworm.brain.EnemyDiscovered, node 13) resets the target slots (main+0x24f0a80) and gives up (verb 29),
+// the other families' asks an idle verb. A Molduga fights in that verb by its ear, from slot 6 with slot 0 empty, and
+// there slot 6 is a place, not an actor (node 23 writes the heard place into it each update), so its owner states no
+// one in it and the copy's is cleared. Taken over in its leap, it gave the fight up in the air and swam off (t 60125.27
+// of build/play-20261130-molduga, 60782 of -molduga-six) [read: the graph; seen: the held asks]. So a new owner whose
+// slot 6 is empty in that verb names in it whom its old owner fought (slot 0), or, with no one there, this game's Link:
+// the module then enters, and the ones it hears from here are this game's.
+static void discovered_give(Cpu *c, uint64_t actor, EnCell *m) {
+    uint64_t s6 = brain_slot(actor, 6), want = 0;
+    uint8_t kind = 0;
+    if (m->show_verb != 6 || !s6 || !coop_rd(s6 + 0xe2, &kind, 1) || kind) return;
+    if (m->show_tgt && m->show_tgt != 0xff) want = m->show_tgt - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(m->show_tgt - 1);
+    if (!want) want = coop_player_actor();
+    if (!want) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    slot_give(c, s6, want);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    char an[48] = "", tn[48] = "";
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: noticed: %s %llx taken over in verb 6 with no one in its slot 6: %s %s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
+               brain_slot_actor(s6) == want ? "given" : "NOT given", coop_actor_name(want, tn, sizeof tn));
+}
 static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when);
 
 // ---- One owner, two targets (docs/coop/two-player-fight.md section 5; TOTK_COOP_EN_TWO_FIGHT, on, =0 off) -------------
@@ -7619,6 +7654,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
+            discovered_give(c, actor, m);
             m->start_frame = 0;
             form_take(c, actor, m, 1);   // ("The form and the senses at a take-over")
             mv_write(c, actor, m, "the enemy taken over");
