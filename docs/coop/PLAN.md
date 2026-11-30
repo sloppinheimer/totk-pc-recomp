@@ -129,9 +129,10 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
-- 2026-11-30: the shared world progress of 2026-11-07 (off since 2026-11-08): quests, flags, shops and counts go (2026-11-25).
-  Shrines and lightroots: open, the tester is deciding ("if you're nowhere near it or if you're just giving them out when
-  someone joins, I don't think that's right"). Nothing of it is built or taken out until then.
+- 2026-11-30: **progress only if you were there** ("Only if there"): a shrine cleared, a lightroot lit or a Korok found by
+  another player counts for a player who was in that shrine or at that place when it happened, by their own game's event;
+  nothing from afar, nothing at a join or a load. Koroks change with it (since 2026-11-25 they reached everyone, and who
+  joined). The shared world progress of 2026-11-07 (off since 2026-11-08) goes: quests, flags, shops, counts.
 - 2026-11-30: what a leaving or far-travelling player's enemies dropped stays ("They stay", "It stays").
 - 2026-11-30: **no settings on fixes** ("If I tell you to fix something, and you fix it, why are you gating it behind a
   setting that you leave off?"). No fix gets a setting any more, and every setting there is goes: what was left off is
@@ -285,7 +286,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
   every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
-- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, shared progress (shrines and lightroots: open).
+- **Taken out:** the rows under "Tried" and "Not fixes", the autobuilt label, the stand-in's item life, the shared world progress of 2026-11-07.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
 - **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
