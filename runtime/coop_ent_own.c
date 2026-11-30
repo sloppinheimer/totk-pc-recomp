@@ -39,15 +39,9 @@ static struct { Eid e; uint8_t kind; int64_t ms; } death_wait[16];
 static struct { Eid root; uint64_t from; int64_t first, asked; } need_root[32];
 
 // ---- Sending: per peer; what a peer's queue refused is owed (S 6) ------------------------------------------------------------
-static int test_drop(int flags) {   // TOTK_COOP_ENT_DROP=n: every n-th reliable message dropped before it is queued
-    static int n = -1, k;
-    if (n < 0) { const char *e = cfg_get("TOTK_COOP_ENT_DROP"); n = e ? atoi(e) : 0; }
-    return n > 0 && (flags & COOP_CTR_RELIABLE) && ++k % n == 0;
-}
 int own_send_to(uint64_t inc, int type, int flags, const void *d, int len) {
     int id = inc ? coop_ctr_route(inc) : 0;
     if (!id) return 0;
-    if (test_drop(flags)) return 1;
     return coop_ctr_send(id, type, flags, d, len);
 }
 static int send_all(int type, int flags, const void *d, int len) {   // 1: every peer here took it
@@ -268,8 +262,7 @@ static int stmt_send(Cpu *c, Island *is, Ent *one, int p) {   // 1: every piece 
     if (!inc || inc == coop_ctr_me()) return 1;
     int len = stmt_build(c, is, one, buf, &h);
     h.counter = peers[p].sent_counter + 1;
-    int drop = test_drop(COOP_CTR_RELIABLE);   // (TOTK_COOP_ENT_DROP: a whole statement, never a piece; the counter still rises)
-    for (int k = 0; k < h.pieces && !drop; k++) {
+    for (int k = 0; k < h.pieces; k++) {
         int at = k * PIECE_MAX, pl = len - at < PIECE_MAX ? len - at : PIECE_MAX;
         h.piece = (uint16_t)k;
         memcpy(pkt, &h, sizeof h), memcpy(pkt + sizeof h, buf + at, (size_t)pl);

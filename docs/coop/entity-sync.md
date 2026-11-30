@@ -678,7 +678,6 @@ Read 2026-11-25, without new runs.
 | `TOTK_COOP_DEBUG` | off | the session record (`coop_ent_log.c`) and the copies' follow line |
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
 | `TOTK_COOP_FOLLOW_TRACE` | off (`1` on) | one `coop: ftrace:` line per written copy per frame (the reports read it) |
-| `TOTK_COOP_ENT_DROP=<n>` | 0 | test: drop every n-th reliable message, whole statements included |
 | `TOTK_COOP_BENCH` | unset | test bench scenes (`coop_ent_bench.c`, `play_two.ps1 -Bench`) |
 | `TOTK_COOP_TEST_ABLOG` and the `TOTK_COOP_TEST_AB*` tests | off | Autobuild research (`coop_autobuild.c`) |
 
