@@ -6280,7 +6280,7 @@ def main():
     print(f'Once a second: {compared} actor-seconds compared in both games (from {start} on, PC seconds).')
     if not compared:
         fail.append('nothing compared once a second')
-    # (an animal or a horse the sync does not take, listed with TOTK_COOP_CHECK_ANIMALS=1 as role "u" in every second of
+    # (an animal or a horse the sync does not take, listed as role "u" in every second of
     # both records: what the animal settings leave out, PLAN.md "Animals: one world". Its findings are the animals
     # line's, by class, and not this run's differences: a run about something else near animals is not failed by them)
     u_only = set()

@@ -287,7 +287,7 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 
 - **Finished and built in:** the Molduga's sand, the owner's pose for every enemy (three settings), no running in place,
   every equipment slot, the two of a take-over, the devices of a save, the shooting stars, the Sages.
-- **Taken out:** the rows under "Tried" and "Not fixes", the stand-in's item life, shared story.
+- **Taken out:** the rows under "Tried" and "Not fixes", shared story.
 - **On today:** the switch and its dead branch go, the live one stays word for word; each file's object code is the same
   before and after with the switch at its default.
 - **Shown to work**, each before it counts as done: read through for harm; a count in the log that says it acted; a check
@@ -320,7 +320,7 @@ frames off became 3,096), TOTK_COOP_EN_CHEM (its bit always read 0; the element 
 TOTK_COOP_EN_POSE_EASE (a pop of 0.7 to 1 m), TOTK_COOP_EN_POSE_SCALE (on for the Gloom Hands; worse for every other).
 
 **Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND, TOTK_COOP_EN_HOT_SEND,
-TOTK_COOP_EN_ACT_PLAYS; measuring: TOTK_COOP_CHECK_ANIMALS,
+TOTK_COOP_EN_ACT_PLAYS; measuring:
 TOTK_COOP_EN_XLSET_COUNT.
 
 **Written and never merged** (branches): claude/net-sim-6c0199 (Star Fragment), claude/animals2-slot0 (an animal's copy

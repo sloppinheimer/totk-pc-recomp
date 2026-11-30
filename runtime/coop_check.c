@@ -5,8 +5,7 @@
 // - Once a second, at the turn of a second of plat_now_ns (the performance counter, one clock for every game on this
 //   PC; the sync audit's turn too), a line "s": every actor of the enemy sync's listed kinds (enemies, and horses and
 //   animals when that sync is on) within 120 m of any Link shown here, synced or not, and every animal and horse the
-//   sync does not take with TOTK_COOP_CHECK_ANIMALS=1 (role "u", PLAN.md "Animals: one world": a control run with the
-//   animal settings off shows what they leave out): its name, place, rotation, life,
+//   sync does not take (role "u", PLAN.md "Animals: one world"): its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
 //   equipment slot's held thing and state, and whether what it holds is shown ("sh").
 // - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
@@ -129,10 +128,8 @@ typedef struct { uint64_t actor; uint32_t frame; int gear, req; float stx; } Gai
 #define GAIT_OLD 40
 static Gait0 gait_c[EN_MAP_N];
 #define WILD_N 2048
-static Gait0 gait_w[WILD_N];
-static int snap_wild = -1;   // (the wild table's place of the actor the snap lists, -1 a cell's: coop_check_tick)
 static const Gait0 *gait_at(EnCell *m, uint64_t a) {
-    const Gait0 *g = m ? &gait_c[(m - en_map) % EN_MAP_N] : snap_wild >= 0 ? &gait_w[snap_wild] : NULL;
+    const Gait0 *g = m ? &gait_c[(m - en_map) % EN_MAP_N] : NULL;
     return g && g->actor == a && coop_sess_frame_no() - g->frame <= GAIT_OLD ? g : NULL;
 }
 static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id, const float pose[7]) {
@@ -254,16 +251,10 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
 }
 
 // ---- Animals and horses the sync does not take (PLAN.md "Animals: one world") ---------------------------------------------
-// The record lists them whatever the settings, as role "u", so a run with the animal settings off shows what they leave
-// out: an animal in one game only, or placed in both and standing apart. coop_enemy.c map_touch hands each actor whose
+// The record lists them, as role "u", so it shows what the sync leaves out: an animal in one game only, or placed in both and standing apart. coop_enemy.c map_touch hands each actor whose
 // name it turns away to coop_check_wild once (its cache of names not taken keeps it from asking again), and the tick
 // lists those still there (the same generation at +0x10) within 120 m of a Link.
 static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } wild[WILD_N];   // (WILD_N: above)
-static int wild_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_CHECK_ANIMALS"); on = e && *e == '1'; }
-    return on;
-}
 static _Atomic uint32_t wild_full;
 int coop_check_wild_name(const char *nm) {
     if (!nm) return 0;
@@ -271,7 +262,6 @@ int coop_check_wild_name(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
 void coop_check_wild(uint64_t actor, uint32_t gen) {
-    if (!wild_on()) return;
     uint32_t h = (uint32_t)((actor >> 4) * 0x9e3779b1u) & (WILD_N - 1);
     for (int k = 0; k < 32; k++, h = (h + 1) & (WILD_N - 1)) {
         uint64_t a = atomic_load_explicit(&wild[h].actor, memory_order_relaxed);
@@ -286,7 +276,8 @@ void coop_check_wild(uint64_t actor, uint32_t gen) {
 }
 
 // The gait's reads, at phase 0 (coop_spawn.c, beside coop_check_frame), every 15th frame, of every listed actor with a
-// Quadruped component: the cells' and the wild table's (coop_enemy_copy.c coop_enemy_gait). Phase 0 stands between
+// Quadruped component: the cells' alone, not the animals the sync does not take (coop_enemy_copy.c coop_enemy_gait asks
+// the game's own getters). Phase 0 stands between
 // frames, outside the parallel actor update.
 // And every frame, a line "g" of each synced quadruped's gait (horses, animals, Lynels, Hinoxes) within CHECK_NEAR of a Link, stamped as the
 // frame line is: {"k":"g","t":..,"fr":..,"gt":{id:[RequestGear,StickX],..}}. check.py compares a copy's with its
@@ -327,13 +318,11 @@ void coop_check_gait0(Cpu *c) {
     if (coop_sess_frame_no() % 15) return;
     int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
     uint32_t fr = coop_sess_frame_no();
-    for (int i = 0; i < EN_MAP_N + WILD_N; i++) {
-        uint64_t a;
-        uint32_t gen, g = 0;
-        if (i < EN_MAP_N) a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed), gen = atomic_load_explicit(&en_map[i].gen, memory_order_relaxed);
-        else a = atomic_load_explicit(&wild[i - EN_MAP_N].actor, memory_order_relaxed), gen = atomic_load_explicit(&wild[i - EN_MAP_N].gen, memory_order_relaxed);
+    for (int i = 0; i < EN_MAP_N; i++) {
+        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+        uint32_t gen = atomic_load_explicit(&en_map[i].gen, memory_order_relaxed), g = 0;
         if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
-        Gait0 *o = i < EN_MAP_N ? &gait_c[i] : &gait_w[i - EN_MAP_N];
+        Gait0 *o = &gait_c[i];
         if (coop_enemy_gait(c, a, &o->gear, &o->req, &o->stx)) o->actor = a, o->frame = fr;
     }
 }
@@ -1767,7 +1756,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
                     ps == EM_OWNED ? 'o' : 'c', (int)st, pose[0], pose[1], pose[2]);
         }
     }
-    if (snap && wild_on()) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
+    if (snap) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
         static uint64_t listed[WILD_N];   // (one actor a table holds twice, after its name cache let it come again, is listed once)
         int nlisted = 0;
         for (int i = 0; i < WILD_N; i++) {
@@ -1786,9 +1775,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
             listed[nlisted++] = a;
             char id[24];
             ident(NULL, a, id, sizeof id);
-            snap_wild = i;
             snap_actor(f, !sn++, NULL, a, id, pose);
-            snap_wild = -1;
         }
     }
     {   // (this game's Link and each stand-in too, "L<player id>" in the events: the players' census, docs/coop/census.md.

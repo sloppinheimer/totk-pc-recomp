@@ -725,7 +725,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
 | `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
 | `TOTK_COOP_AN_NEARER` | on (`0` off) | an animal this game parks or leaves still goes only to a nearer player's game, or stays (`coop_enemy.c`, "To the nearer player's game" above) |
-| `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
 
@@ -783,7 +782,7 @@ sync's key, else by its address (this game's alone); a Link by its player's id. 
 with it: o runs it for all, c a copy, l its own (unsynced) while this game runs it (`coop_enemy.c
 coop_enemy_cell_runs`, the ownership pass's test), r its own while nothing runs it here, h held, n new (the second's
 line has "v":2 since "r" came). The per-frame line also has each stand-in's weapon attack byte (EquipmentUser
-+0x660) and its weapon's place ("sl"). With `TOTK_COOP_CHECK_ANIMALS=1` every horse and animal the sync does not take is listed too, as role "u", and each
++0x660) and its weapon's place ("sl"). Every horse and animal the sync does not take is listed too, as role "u", and each synced
 quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`); every
 frame a line "g" gives each synced horse's and animal's RequestGear and StickX within 40 m of a Link, which check.py
 compares at the copy's lag.
