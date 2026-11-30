@@ -3035,7 +3035,7 @@ static int deny_name(const char *nm) {
 // Names never copied from another game, whatever it sends: the prefixes and words of prop_skip that are about the
 // kind of thing, not about this Link's own gear. The receiver applies it too (arrow_copies, props_receive,
 // destroy_apply): a sender's filter is not a check, and a copy of one of these crashed or hung a game before.
-static int prop_skip(const char *nm) {
+static int prop_skip_base(const char *nm) {
     if (is_beam(nm)) return 0;
     // A horse's parts: its mane (every Horse_ actor is a Horse_Link_Mane*), saddle and reins. Each game's horse has
     // its own; sent as moved objects, a horse's mane hung in the air beside the other Link (suite case mount,
@@ -3066,9 +3066,15 @@ static int prop_skip(const char *nm) {
         // left out, and the others went to the other game as dropped objects over and over; a play session)
         if (strstr(nm, "sheath") || strstr(nm, "Sheath")) return 1;
     }
-    // The material fused to a weapon, bow or shield of this Link or a co-op Link: an actor of its own, stuck to the
-    // weapon. Sent as an object, the other game showed a loose copy of it on the proxy's weapon, over the fused one
-    // the proxy's weapon has (a play session, 2026-11-06: "the real item is appended onto them").
+    return 0;
+}
+// A name that is the material fused to a weapon, bow or shield of this Link or a co-op Link: an actor of its own, stuck
+// to the weapon. Sent as an object, the other game showed a loose copy of it on the proxy's weapon, over the fused one
+// the proxy's weapon has (a play session, 2026-11-06: "the real item is appended onto them"). What is sent goes by the
+// actor itself (fuse_busy, in prop_fn and report_props): by name, every other object of that name was kept in this game
+// alone, and a copy of one already sent went away in the other game, as soon as either Link had that material fused.
+// Whole, the rule stays for the watches that only tell what went (prop_skip).
+static int fused_name(const char *nm) {
     if (nm[0]) {
         for (int k = 0; k < 3; k++) if (my_fuse[k][0] && !strcmp(nm, my_fuse[k])) return 1;
         int old_fuse_name(const char *nm);   // the material of a co-op Link's old item, still watched (below)
@@ -3081,6 +3087,7 @@ static int prop_skip(const char *nm) {
     }
     return 0;
 }
+static int prop_skip(const char *nm) { return prop_skip_base(nm) || fused_name(nm); }
 // A copy being made (requested, not claimed yet) near p: its actor shows up before copy_of knows it.
 static int copy_pending_near(const float *p) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -3523,7 +3530,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     {
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
         int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
-        const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+        const char *why = prop_skip_base(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
                           // (any strike's blast, this game's own too: the element sync makes every strike in each game,
                           // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
                           // strike's blast, made beside a Bokoblin, was sent as "I made LightningStrike" and game B had
@@ -3958,7 +3965,7 @@ static uint64_t fix_board_of(uint32_t id) {
     return 0;
 }
 // A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
-int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip(nm); }
+int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
 static void prop_bound_fn(uint64_t a, void *arg) {   // (an item this game's auto placement made, at rest: coop_enemy_loot_bound)
     char nm[48];
     float p[3];
@@ -4056,14 +4063,16 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // (prop_skip for a moved one too: a world wheel fused to a shield, sent as moved before it was known fused,
         // went on being sent, and the other game dragged its own full-size wheel along with the proxy; the tester's
         // session, 2026-11-06)
-        if (!props[e].made && prop_skip(props[e].name)) { props[e].touched = 0; continue; }
+        if (fuse_busy(props[e].actor)) { if (!props[e].made) props[e].touched = 0; continue; }   // (fused: not a loose object while it is)
+        if (!props[e].made && prop_skip_base(props[e].name)) { props[e].touched = 0; continue; }
         if (props[e].made && is_shot_effect(props[e].name)) {   // (one asleep or going away has ended: is_shot_effect)
             int32_t est = 0;
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
         }
         if (props[e].made) {
-            if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) ||
-                (prop_skip(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
+            // (a name that is fused to a Link's gear: 60 ticks, so a new attachment is on its item by then; a noted drop is loose)
+            if ((prop_tick - props[e].born < (fused_name(props[e].name) && !props[e].loot ? 60 : 10) && !is_beam(props[e].name)) ||
+                (prop_skip_base(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }
             id = props[e].id;
         } else if (props[e].touched)
