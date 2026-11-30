@@ -420,6 +420,29 @@ static int texts_foreign(const uint8_t *q, uint64_t here, int co) {
 // is seen in a log and not in a play session.
 static void foreign_note(const Shot *h, int co, const char *who) {
     static _Atomic uint32_t seen[24];
+    // (a cell's value itself, of the five types whose value is not read: its own net, by type and name. The one below logs
+    // each place once, so a place taken first by what lies past a value hid it; PLAN.md D139)
+    static _Atomic uint32_t seen5[32];
+    int32_t cnt5 = 0;
+    if (co) memcpy(&cnt5, h->q + co - 8, 4);
+    for (int ci = 0; co && ci < cnt5 && ci < 32; ci++) {
+        uint32_t type = 0, hn = 2166136261u;
+        uint64_t v = 0;
+        uint8_t t[8];
+        char name[0x80] = "";
+        memcpy(&type, h->q + co + ci * 0xc8, 4), memcpy(&v, h->q + co + ci * 0xc8 + 0x98, 8), memcpy(name, h->q + co + ci * 0xc8 + 0x14, 0x7f);
+        if (type != 6 && type != 9 && type != 0xd && type != 0xe && type != 0x14) continue;
+        for (const char *s = name; *s; s++) hn = (hn ^ (uint8_t)*s) * 16777619u;
+        int addr = v >= 0x10000 && !(v >= h->q_addr && v < h->q_addr + Q_SZ) && !(v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull) && plat_mem_read(v, t, 8);
+        uint32_t tag = (hn ^ type * 2654435761u ^ (addr ? 0x5bd1e995u : 0)) | 1;
+        for (int i = 0; i < 32; i++) {
+            uint32_t have = atomic_load(&seen5[i]);
+            if (have == tag) break;
+            if (have || !atomic_compare_exchange_strong(&seen5[i], &have, tag)) continue;
+            rt_log("coop: en: shot: a %s block of %s: cell %d '%s' of type %u holds %llx: %s", h->kind == 2 ? "shoot" : "prepare", who, ci, name, type, (unsigned long long)v, addr ? "AN ADDRESS of this game" : "no address");
+            break;
+        }
+    }
     for (int k = 8; k + 8 <= Q_SZ; k += 8) {
         uint64_t v;
         uint8_t t[25] = {0};
