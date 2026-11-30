@@ -1213,16 +1213,17 @@ enter and leave (research enemy/gaps/R9).
 - Enemies that hide or go by the clock: GameActorInfo's DeleteTimes and InvalidTimes are bit masks of the day: 0 4:00 to
   5:00, 1 to 7:00, 2 to 10:00, 3 to 13:00, 4 to 17:00, 5 to 19:00, 6 to 21:00, 7 to midnight, 8 midnight to 4:00; with bit
   9 each period set runs five minutes over (main+0x53cad0 for Delete, main+0x552d50 for Invalid). QueryIsLifeValid (calc
-  main+0x2681c84) answers no in a Delete or Invalid time. The only Enemy rows with DeleteTimes are the buried Stal
-  (3198, night only), Enemy_Lizalfos_Fire_GerudoCanyon_PopUp (963: not valid 19:00 to 7:05) and
+  main+0x2681c84) answers no in a Delete or Invalid time. The only Enemy rows with DeleteTimes are the Stal
+  that rise at night (3198), Enemy_Lizalfos_Fire_GerudoCanyon_PopUp (963: not valid 19:00 to 7:05) and
   Enemy_Lizalfos_Ice_GerudoCanyon_Popup (572: not valid 7:00 to 19:05); the plain Keese have InvalidTimes 63. The pop-ups'
   brain (Lizalfos_GerudpCanyonPopUp.brain.root) asks it in every idle verb: not valid, a placed one goes to verb 40
   (Hiding, action Hide: drawn bit off, no Tgt sensor, perception off, gauge off) and stays there till it is valid again,
   whoever stands on it; only a hit makes it play its reaction. Its Nest agrees (GerudoCanyon_Ice: TimeDivisionVisitNest
   Morning_A to Night_A, tested at main+0x1bc2a8c). In a time that is valid it is an ordinary Lizalfos. Its Hide ends at once
   and is started again every frame (its AI's "drawn" and "hidden" both asked each frame), so a sample taken inside the AI's
-  turn now and then reads it shown. **read** (RomFS, Ghidra, 2026-11-29). **Measured**: in all nine records with a buried
-  pop-up (7.4 to 12.6 h) the Ice ones were hidden and the Fire ones out, with perception off in both games.
+  turn now and then reads it shown. **read** (RomFS, Ghidra, 2026-11-29). **Measured**: in all six records of the place
+  that have the clock (7.4 to 18.7 h) the Ice ones were hidden but for blows, take-overs and a test's forced moves, and
+  the Fire ones out. No record is of a night.
 - Of all enemy graphs, the Tgt sensor is removed and added by Lizalfos.action.appear and the two pop-ups' Hide and
   Disappear only; OneShotPerceptionSetEnableOrDisable is in the pop-ups', the Lizalfos' sleep, the Stal roots, Ganondorf's
   steps, the Keese swarm's and the event graphs (R76's "in none" is wrong). **read** (all packs, 2026-11-29)
