@@ -384,6 +384,15 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   children end for 0 and 6, by death kind 16 for 0 where they have one; +0x208 what is fused to it goes for every reason
   but 3; +0x230 what it holds and wears the same; +0x280 for 0 alone, its models' fade switched off; the rest do the same
   for both. The drop component is not among them: drops are the death's.
+- **Does a reason-0 delete write the save? Its own thing: no.** The delete itself (main+0x63baa8, the handler main+0xb2d470,
+  the components' main+0xd180e4) calls neither writer of a placement's saved flag: main+0x195321c has seven callers, the death's
+  kill record (main+0x1b4f390, from main+0x1b4f348 alone) and AI nodes and messages; main+0x2ab6dcc eight [read: Ghidra,
+  2026-11-30]. What is fused to it (+0x208, main+0xd183c0) is deleted with the same reason, and dies only when the thing itself is in a
+  death of kind 16. **A child of component +0x118 (main+0x1b1f650): it could.** With reason 0 each child that has a death controller is
+  asked a death of kind 16, whose kill record writes the child's own placement's flag, if it is a placement with one. Which
+  classes have such children is not read. So before a delete on another game's word the child's controller gets bit 1 of +0x2c,
+  with which main+0x1b4f348 returns at once (coop_players.c gone_children) [written, not seen]. A thing set off by its life
+  (placed_set_off) dies its own death in this game and is recorded as any death of its own is.
 
 ## 5. Death requests
 

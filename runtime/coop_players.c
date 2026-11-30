@@ -4735,8 +4735,31 @@ static void gone_watch(uint64_t a, uint32_t no, uint64_t place, uint64_t hash, c
     gone_state(i, &rec, &occ);
     gone_row(i, "asked", -1, rec, occ);
 }
+// A delete with reason 0 asks each child's own death, kind 16, where it has one (component +0x118, main+0x1b1f650: the count at
+// +0x30, the links at [+0x38], 0x28 each), and a death that is a kill marks its placement dead and, where that has a saved
+// flag, writes this player's save (main+0x1b4f390). Not on another game's word: its death controller's bit 1 (+0x2c, main+0x1b4f348:
+// the kill is recorded already) is set first. The actor itself dies no death here, so nothing of its own is recorded.
+static void gone_children(uint64_t a, const char *nm) {
+    uint64_t comp = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x118), list = comp ? coop_rd_ptr(comp + 0x38) : 0;
+    int32_t n = 0;
+    if (!list || !coop_rd(comp + 0x30, &n, 4)) return;
+    for (int i = 0; i < n && i < 64; i++) {
+        uint64_t hold = coop_rd_ptr(list + 0x28ull * (uint64_t)i + 8), ch = hold ? coop_rd_ptr(hold + 0x40) : 0;
+        uint32_t id = 0, hid = 1, pf = 0;
+        uint16_t w = 0;
+        if (!ch || !coop_rd(list + 0x28ull * (uint64_t)i + 0x10, &id, 4) || !coop_rd(hold + 0x48, &hid, 4) || id != hid) continue;
+        uint64_t dc = coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
+        if (!dc || !coop_rd(dc + 0x2c, &w, 2)) continue;
+        if (!(w & 2)) w |= 2, mem_guest_write(dc + 0x2c, &w, 2);
+        if (rec) coop_rd(rec + 0x14, &pf, 4);
+        static int said;
+        char cn[48];
+        if (said++ < 20) rt_log("coop: gone: %s's child %s goes with it, its kill not recorded%s", nm, coop_actor_name(ch, cn, sizeof cn), pf & 0x28 ? " (its placement has a saved flag)" : "");
+    }
+}
 static int gone_request(Cpu *c, uint64_t a, const char *nm) {
     setoff_put(a);
+    gone_children(a, nm);
     if (tree_whole(nm)) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
     return (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
 }
@@ -7269,6 +7292,16 @@ static void left_msg(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 9)
     if (!s || !w || !o->id) return;
     if (o->flags == LEFT_HELLO) {
         Slot *os = left_slot(w);
+        // (a player states one world for as long as they are here: a process has one. Another one is taken only when it names no
+        // player who is gone, whose kept drops its LEFT_GONE could end. One who leaves and comes back as a gone player cannot
+        // be told from that player: every game has heard every world)
+        int other = s->world && s->world != w, gone = 0;
+        for (int i = 0; other && i < LEFT_N && !gone; i++) gone = left_[i].st && left_[i].w == w;
+        if (gone) {
+            static uint32_t n_ref;
+            if (n_ref++ < 20) rt_log("coop: left: player %d, whose world is known, states a gone player's: not taken (%u so far)", from, n_ref);
+            return;
+        }
         if (w != left_world() && (!os || os == s)) s->world = w;
         return;
     }
@@ -7699,6 +7732,11 @@ static void objs_receive(Cpu *c) {
                         props[i].actor = 0;
                     }
             }
+            continue;
+        }
+        if (h[1]) {   // (a kind this build does not know: no listing)
+            static uint32_t n_kind;
+            if (n_kind++ < 10) rt_log("coop: objects of kind %u from player %d: not known here, not taken (%u so far)", h[1], from, n_kind);
             continue;
         }
         Slot *s = slot_for(SRC_NET, from);
