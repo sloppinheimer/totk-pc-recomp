@@ -3578,7 +3578,8 @@ static void tex_paint(Cpu *c, uint64_t actor, EnCell *m, const char *name, uint1
     if (atomic_fetch_add(&said, 1) < 200)
         rt_log("coop: en: tex: %s %llx (%s): texture %d, kind %d: its model showed %.0f, shows %.0f (the place of that texture here %.0f)", name, (unsigned long long)actor, why, num, kind, first, now, at);
 }
-// Every frame a copy has not been given what its owner states, else and for what this game runs each 8th frame.
+// Every frame until a copy was given what its owner states, then each 8th; each frame for one taken over, whose own graph
+// paints it anew at a moment this does not know.
 static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
     if (!tex_on()) return;
     char nm[48];
@@ -3590,7 +3591,7 @@ static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
         int32_t num = -1, kind = -1;
         if (tex_bb(actor, k, 0, &a, &b, &d, &num) && tex_bb(actor, k, 1, &a, &b, &d, &kind)) w = tex_word(num, kind);
     }
-    if (w && (m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
+    if (w && (!copy || m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
 }
 
 
