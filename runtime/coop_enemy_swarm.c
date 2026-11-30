@@ -1,6 +1,6 @@
 // Co-op: a Gloom hand's hold of another player's stand-in, in the game that runs the hand (PLAN.md "The Gloom Hands",
-// gate B; research enemy/gaps/R74-gloom-hands.md rounds 6 to 9). On by default since step 5 (TOTK_COOP_EN_SWARM_HOLD=0
-// off), with the hands in the enemy sync (coop_enemy.c kind_of) and the stand-in pack keeping its Rider
+// gate B; research enemy/gaps/R74-gloom-hands.md rounds 6 to 9). On by default since step 5, with the hands in the
+// enemy sync (coop_enemy.c kind_of) and the stand-in pack keeping its Rider
 // (make_puppet_pack.py and charmod.py keep RiderRef by default); a pack made with --keep "" has no Rider, and nothing
 // here acts.
 //
@@ -68,11 +68,6 @@ uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 // hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase, mash; } MHold;
 
-int coop_swarm_hold_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HOLD"); on = !(e && *e == '0'); }   // (on by default since step 5; 0 off)
-    return on;
-}
 
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
@@ -294,7 +289,7 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
 static __thread int hold_deep, hold_standin;   // (hold_standin: in a hold's update while it holds a stand-in)
 // The hold's update main+0x237326c (x0 the node), for a hand this game runs: the seat before it, the type after it.
 int en_swarm_hold_hook(Cpu *c, uint64_t off) {
-    if (hold_deep || !coop_swarm_hold_on()) return 0;
+    if (hold_deep) return 0;
     uint64_t node = c->x[0], addr = MOD_MAIN_BASE + off;
     uint64_t hand = coop_guest_call(c, MOD_MAIN_BASE + FN_NODE_ACTOR, node, 0, 0, 0);
     EnCell *m = hand > 0x10000 ? en_cell_of(hand) : NULL;
@@ -449,7 +444,7 @@ static int held_rider(uint64_t r) {
     return any;
 }
 void en_swarm_getoff_seen(Cpu *c, uint64_t off) {   // (coop_enemy_hooks.c: the three get-offs, before they run)
-    if (!coop_swarm_hold_on() || !c->x[0]) return;
+    if (!c->x[0]) return;
     {   // (this game's Link, put on a hand by its owner's word: what takes it off, gate D; research R75 round 5)
         int coop_swarm_me_seated(void);
         uint64_t link = coop_player_actor();
@@ -518,7 +513,6 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     coop_ctr_send(owner, ENM_HOLD, 0, &r, sizeof r);
 }
 void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
-    if (!coop_swarm_hold_on()) return;
     if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) held_answer(c, hand, m);
     Off o = {0};
     int tail = 0;
@@ -584,12 +578,6 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
 // owner's word ends, slot 39's hook takes this Link off that hand, main+0xc448c8(Rider, 1, 1), the hold's own release;
 // the eaten node then ends on its lost mount. [guess: that the selector is calced every frame, read as far as its
 // calc; that a hit while held picks no HugeHit: the native guard is not read, logged when it comes]
-// On its own setting, TOTK_COOP_EN_SWARM_HELD (on by default since step 5; 0 off), with TOTK_COOP_EN_SWARM_HOLD's.
-static int held_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HELD"); on = !(e && *e == '0'); if (on) rt_log("coop: swarm: held: on (this game's Link in its own eaten reaction by a hand's owner's word)"); }
-    return on && coop_swarm_hold_on();
-}
 // A hand the word was heard for is still that copy here: its cell, the same generation, a copy, a MiasmaTentacle, and
 // the word heard in the last 6 frames. A hand taken over here, deleted or another actor at its address is not.
 static int word_holds(const Hold *h, uint32_t fr) {
@@ -601,7 +589,7 @@ static int word_holds(const Hold *h, uint32_t fr) {
     if (!coop_rd(h->hand + 0x10, &g, 4) || g != h->gen) return 0;
     return !strncmp(coop_actor_name(h->hand, nm, sizeof nm), "MiasmaTentacle", 14);
 }
-int coop_swarm_held_on(void) { return held_on(); }   // (coop_mount.c coop_mount_claim)
+int coop_swarm_held_on(void) { return 1; }   // (coop_mount.c coop_mount_claim)
 static uint64_t selector_actor(uint64_t sel) {
     uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
     return b ? coop_rd_ptr(b + 0x1f8) : 0;
@@ -691,7 +679,6 @@ static void holds_sweep(Cpu *c) {
     }
 }
 void coop_swarm_held_phase0(Cpu *c) {
-    if (!coop_swarm_hold_on()) return;
     holds_sweep(c);
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, on = r ? rides(r) : 0;
     uint32_t fr = coop_sess_frame_no();
@@ -700,7 +687,7 @@ void coop_swarm_held_phase0(Cpu *c) {
     // stood in its own Link's hold, the stand offered the swarm, B took it, and A's Link sat 1,717 frames on A's copy of
     // the hand while B's hands caught A's stand-in: one Link held in each world. Ended cleanly here with the hold's own
     // release, as a load or a warp ends it (step 3; the stand itself no longer gives a holding swarm away).
-    if (held_on() && on && !(me_seat.seated && on == me_seat.hand)) {   // (with SWARM_HELD off a copy hand never seats this Link: the lead's review)
+    if (on && !(me_seat.seated && on == me_seat.hand)) {   // (with SWARM_HELD off a copy hand never seats this Link: the lead's review)
         EnCell *hm = en_cell_of(on);
         char nm[32] = "";
         if (hm && atomic_load_explicit(&hm->state, memory_order_relaxed) == EM_COPY && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) {
@@ -711,7 +698,7 @@ void coop_swarm_held_phase0(Cpu *c) {
             return;
         }
     }
-    if (!held_on() || !me_seat.seated) return;
+    if (!me_seat.seated) return;
     Hold *hw = NULL;
     hl_lock();
     uint64_t want = word_hand(fr, &hw);
@@ -732,7 +719,6 @@ void coop_swarm_held_phase0(Cpu *c) {
     }
 }
 int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 the selector)
-    if (!held_on()) return 0;
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return 0;
     uint64_t r = rider_of(link), on = r ? rides(r) : 0;
@@ -775,7 +761,6 @@ int coop_swarm_me_seated(void) { return me_seat.seated; }
 // or in the 2 s after: logged with its HugeHit child (byte selector+0x26) and its Eaten child (+0x2b), so a run shows
 // whether a hit while held breaks the hold (PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.
 void en_swarm_pick_seen(Cpu *c) {
-    if (!held_on()) return;
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return;
     static uint32_t last_on;
@@ -798,7 +783,7 @@ void en_swarm_pick_seen(Cpu *c) {
 // from a copy hand, its Eat (entry +0x1b2 bit 5: the catch is its owner's word, en_swarm_react_hook), and while this
 // Link sits on that hand, every contact of it. 1: take it out.
 int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2) {
-    if (!held_on() || attacker <= 0x10000) return 0;
+    if (attacker <= 0x10000) return 0;
     EnCell *m = en_cell_of(attacker);
     char nm[32] = "";
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || strncmp(coop_actor_name(attacker, nm, sizeof nm), "MiasmaTentacle", 14)) return 0;
@@ -819,7 +804,7 @@ int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2) {
 // The Eaten decision's call (main+0x2785b7c from main+0x2785278; x0 the selector, x1 &already): refused for this game's
 // Link while an Eat contact in its received list comes from a copy hand, unless a hand this game runs made one too.
 int en_swarm_eaten_hook(Cpu *c) {
-    if (!held_on() || c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
+    if (c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
     uint64_t link = coop_player_actor();
     if (!link || selector_actor(c->x[0]) != link) return 0;
     // (not while this Link sits on a hand: there a refused Eat is a failed catch, which picks a hit by the hit level,
@@ -873,7 +858,7 @@ int coop_swarm_held_dynamic(uint64_t actor) {
 // there and its body moved there every frame, the held stand-in dragged its hand 15 to 29 m (build/gate-c1, -c2).
 // coop_players.c leaves it to the seat while so.
 int coop_swarm_holds_standin(uint64_t actor) {
-    if (!coop_swarm_hold_on() || !actor) return 0;
+    if (!actor) return 0;
     uint64_t r = rider_of(actor), hand = 0;
     if (!r) return 0;
     hl_lock();
@@ -888,7 +873,7 @@ int coop_swarm_holds_standin(uint64_t actor) {
 // began. coop_enemy.c's paused take-over asks the second: a copy hand here whose owner's word names someone held,
 // heard in the last 6 frames (the word is kept through the owner's pause, held_answer).
 int coop_swarm_keep_through_stand(const char *name) {
-    if (!coop_swarm_hold_on() || !name || strncmp(name, "Miasma", 6)) return 0;
+    if (!name || strncmp(name, "Miasma", 6)) return 0;
     int coop_stood_for_ms(void);   // coop_players.c
     int ms = coop_stood_for_ms();
     uint32_t fr = coop_sess_frame_no(), stand = ms >= 0 ? (uint32_t)(ms * 60 / 1000) + 1 : 0;
@@ -902,7 +887,7 @@ int coop_swarm_keep_through_stand(const char *name) {
     return any;
 }
 int coop_swarm_word_held(const char *name) {
-    if (!coop_swarm_hold_on() || !name || strncmp(name, "Miasma", 6)) return 0;
+    if (!name || strncmp(name, "Miasma", 6)) return 0;
     uint32_t fr = coop_sess_frame_no();
     int any = 0;
     hl_lock();
@@ -915,7 +900,6 @@ int coop_swarm_word_held(const char *name) {
 // How long the longest hold this game runs has lasted since its catch, in frames (a hand in phases 16 to 18 whose update
 // ran in the last HOLD_LOST_FRAMES); -1 none. For the test TOTK_COOP_EN_TEST_OFFER_HOLD (coop_enemy.c handover).
 int coop_swarm_held_frames(void) {
-    if (!coop_swarm_hold_on()) return -1;
     uint32_t fr = coop_sess_frame_no();
     int best = -1;
     hl_lock();
@@ -928,7 +912,6 @@ int coop_swarm_held_frames(void) {
     return best;
 }
 int coop_swarm_holding(void) {
-    if (!coop_swarm_hold_on()) return 0;
     uint32_t fr = coop_sess_frame_no();
     int any = 0;
     hl_lock();
