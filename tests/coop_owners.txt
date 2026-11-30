@@ -25,7 +25,7 @@ F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
 F6 | gaps-fuse | do: the call that cuts the glue
-F7 | lead | run: tools\coop\saved_test.ps1 -Case two, -Case one, -Case again
+F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
 S1 | tester | play: a lightroot
 S2 | tester | play: a shrine
 E1 | tester | play: Giant
@@ -45,7 +45,7 @@ E14 | gaps-enemies | do: the missing half named in the row
 E15 | tester | play: any
 E16 | tester | play: Golem
 E17 | tester | play: Golem
-E18 | gaps-fuse | do: the Talus ore's blast list
+E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Records build/ore-bomb, once gaps-world has bomb_test (ore-bomb-test.patch) in; then gaps-fuse reads it
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
@@ -79,7 +79,7 @@ O17 | gaps-enemies | do: search the left-overs
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | gaps-enemies | do: read what a player sees
 O20 | animal2-builder | do: bring it onto main
-O21 | gaps-fuse | do: list its real faults, each a row
+O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
 O23 | animal2-builder | do: each mention a row or settled
 O24 | animal2-builder | do: read the records
@@ -87,3 +87,22 @@ O25 | animal2-builder | do: read the records
 O26 | animal2-builder | do: look at the birds' own spikes
 O27 | animal2-builder | do: prove or drop copies only
 O28 | animal2-builder | do: read it, or write its run
+W20 | gaps-world | do: read build/talus-bomb/Golem/audit.txt, 62.9 s
+A1 | gaps-world | do: read the map before the return; what is to happen at a load
+A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
+A3 | gaps-enemies | do: the reason first, the actor last
+A4 | lead | do: move it at each tick too
+A5 | tester | play: any: a burning player leaves the session
+A6 | tester | play: any: devices made and broken in a row
+A7 | gaps-world | do: keep the one, take the rest
+A8 | gaps-enemies | do: the actor's number beside it
+A9 | gaps-enemies | do: the actor's number beside it
+A10 | gaps-enemies | do: both actors' numbers beside them
+A11 | gaps-enemies | do: list the hooks that do both, and whether the function takes floats
+A12 | lead | do: the picture's rectangle given to both
+A13 | lead | do: the names' letters into the builder; a whole letter deleted
+A14 | lead | do: read it with the chunked replay, or say it is not to be used together
+A15 | lead | ask: the tester, whether strangers are to join before it is done
+A16 | gaps-enemies | do: read what a change of owner leaves on its way
+A17 | gaps-enemies | do: read for each which threads use it; those that two do, locked
+A18 | gaps-enemies | do: the id beside them

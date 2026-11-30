@@ -1433,6 +1433,20 @@ int coop_elem_held_burnt(uint64_t standin, int k) {
 // Each player's own Link on the other games' stand-ins (S 5.7). A stand-in's update does not run, so its chemical
 // component is updated from here, one frame's step, while it has something to show and for 2 s after; requests and
 // the ice look as for any copy. A stand-in is shown only: it takes and gives no reaction and lights no ground.
+// The flame of another player's burning Link, kept on its stand-in (below). It is bound to nothing and goes on until it is
+// stopped, so it is stopped here too when its stand-in is not here any more (its player left, or it is made again).
+uint64_t coop_player_standin(int net_id);   // coop_players.c
+static struct { uint8_t h[16]; int on; } flame[COOP_MAX_PLAYERS + 1];
+static void flames_left(Cpu *c) {
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
+        if (!flame[id].on) continue;
+        uint64_t a = coop_player_standin(id);
+        if (a && comp_of(a)) continue;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)flame[id].h, (uint64_t)-1, 0, 0);
+        flame[id].on = 0;
+        rt_log("coop: elem: player %d's stand-in is not here any more: its flame is stopped, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
+    }
+}
 static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     uint64_t coop_player_standin(int net_id);
     static uint32_t last_any, busy_until[COOP_MAX_PLAYERS + 1], asked[COOP_MAX_PLAYERS + 1][EL_MAX];
@@ -1540,21 +1554,20 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         {   // A stand-in has no chemical elements (seen in a run: a component with an empty list), so it cannot burn by
             // itself: while its player's Link burns, the game's flame effect is kept on it, started, placed and stopped
             // with the calls a burning ground cell's fire uses (main+0x1f115f0, main+0x1f11548).
-            static struct { uint8_t h[16]; int on; } fx[COOP_MAX_PLAYERS + 1];
             int burns = 0;
             for (int i = 0; i < w.n && i < EL_MAX; i++) burns |= w.el[i] != EL_NONE && (w.el[i] & 7) == 2;
-            uint8_t *h = fx[id].h;
+            uint8_t *h = flame[id].h;
             float at[3];
             // (an empty handle: two parts of 8 bytes, each a pool byte, an index of -1 at +2 and a serial at +4; the
             // game's "is it playing" test main+0xb9b684 reads both)
-            if (!fx[id].on) memset(h, 0, 16), h[0] = h[8] = 0xff, h[2] = h[3] = h[10] = h[11] = 0xff;
+            if (!flame[id].on) memset(h, 0, 16), h[0] = h[8] = 0xff, h[2] = h[3] = h[10] = h[11] = 0xff;
             if (burns && coop_rd(actor + COOP_ACTOR_POS, at, 12)) {
                 uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
                 if (mgr && !(coop_guest_call(c, MOD_MAIN_BASE + 0xb9b684, (uint64_t)(uintptr_t)h, 0, 0, 0) & 1)) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)h, (uint64_t)-1, 0, 0);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x6ec950, mgr, MOD_MAIN_BASE + 0x2cc09f3, (uint64_t)(uintptr_t)h, 2);   // "Chemical_Fire"
-                    if (!fx[id].on) rt_log("coop: elem: player %d's Link burns: the flame is put on its stand-in, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
-                    fx[id].on = 1;
+                    if (!flame[id].on) rt_log("coop: elem: player %d's Link burns: the flame is put on its stand-in, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
+                    flame[id].on = 1;
                 }
                 if (coop_guest_call(c, MOD_MAIN_BASE + 0xb9b684, (uint64_t)(uintptr_t)h, 0, 0, 0) & 1) {
                     static _Alignas(16) float m[12], sc[4];
@@ -1564,9 +1577,9 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x28e33e8, (uint64_t)(uintptr_t)h, (uint64_t)(uintptr_t)m, 0, 0);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x1a511e4, (uint64_t)(uintptr_t)h, (uint64_t)(uintptr_t)sc, 0, 0);
                 }
-            } else if (fx[id].on) {
+            } else if (flame[id].on) {
                 coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)h, (uint64_t)-1, 0, 0);
-                fx[id].on = 0;
+                flame[id].on = 0;
                 rt_log("coop: elem: player %d's Link burns no more: the flame is taken off its stand-in, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
             }
         }
@@ -1644,6 +1657,7 @@ void coop_elem_phase0(Cpu *c) {
     int round_main = frame % 6 == 0 && !coop_sess_paused(), round_again = again_at && frame == again_at && !coop_sess_paused();
     if (again_at && (int32_t)(frame - again_at) >= 0) again_at = 0;   // (used, or missed in a pause: a burn still on is stated at the next round)
     int me = coop_net_id();
+    flames_left(c);
     if (!said_on++) rt_log("coop: elem: the element sync is on");
     if (atomic_exchange(&world_new, 0) || coop_sess_loading() || !me) {
         // (the things' rows are not emptied: a thing at rest is visited once, when it is made, which may be before the
