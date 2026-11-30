@@ -50,7 +50,7 @@ E14 | gaps-enemies | do: the missing half named in the row
 E15 | tester | play: any
 E16 | tester | play: Golem
 E17 | tester | play: Golem
-E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Records build/ore-bomb2, blast_check.py --ore on both folders; and survey.ps1 -Families Golem_Fort -ExtraB "TOTK_COOP_TEST_BOMB=45,BombFruit,Enemy_Bokoblin" -Records build/fort-bomb, blast_check.py (void without a "coop: contact: e17:" line in game A)
+E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Records build/ore-bomb2 on a build with this rule, blast_check.py --ore on both folders: not into a play build before it says the owner's blast takes life; and survey.ps1 -Families Golem_Fort -ExtraB "TOTK_COOP_TEST_BOMB=45,BombFruit,Enemy_Bokoblin" -Records build/fort-bomb, blast_check.py (void without a "coop: contact: e17:" line in game A)
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
