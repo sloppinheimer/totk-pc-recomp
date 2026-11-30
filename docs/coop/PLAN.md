@@ -52,6 +52,10 @@ batches, and the tester's time goes to how the game feels.
   census reads; builders don't run proof or regression runs. A scripted run only when a fix
   can't ship without a number (a data rate that could swamp the link, a crash to rule out), one run, asked of the
   lead first. The move tour still visits each family once to find misses. Looks go to the tester's hand play.
+- **What the tester is told about a state comes from `tools/coop/status_report.py`, as it prints it** (2026-11-30: a report by
+  hand had called two failed runs a match). A run is planned in it before it is made, with its kinds, saves, control and
+  checks; a row is seen only by the tester's typed words; a session that did none of the work reads the result before
+  the tester gets it. `known-bad` is the report it must catch.
 - **One GPU slot.** Runs take the slot through `build\gpu-slot.ps1`; builds go through `build\build-queue.ps1`;
   every run is logged in the run ledger. The share of runs that answer their question is meant to be at least 90 %.
 - **The lead hands out enemy message numbers** (below), and keeps this page current at every batch.
