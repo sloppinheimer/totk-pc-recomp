@@ -1,4 +1,4 @@
-"""A build's weapon hurts an enemy the other player's game runs once (PLAN.md Known gaps F8).
+"""A build's weapon hurts an enemy the other player's game runs once (PLAN.md Known gaps F13).
 
     python tools/coop/part_hit_check.py A B        (the two games' record folders: totk.log; B has the devices, A runs the enemy)
     python tools/coop/part_hit_check.py --self-test

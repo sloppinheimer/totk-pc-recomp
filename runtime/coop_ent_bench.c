@@ -23,7 +23,7 @@
 //    option "nofans": the Links are placed and no fan is made (a script that makes its own parts, as an Autobuild).
 //    option "join1=@<s>" / "join2=@<s>": from that second what that Link holds is brought next to the nearest part of
 //    another island (bench_join_tick), for a script whose next A attaches it.
-// 3. Test (TOTK_COOP_TEST_PARTHIT=<s>,<device>,<enemy prefix>; PLAN.md F8, tools/coop/part_hit_check.py): from that world
+// 3. Test (TOTK_COOP_TEST_PARTHIT=<s>,<device>,<enemy prefix>; PLAN.md F13, tools/coop/part_hit_check.py): from that world
 //    second, every 10 s, five times: four of that device, switched on, 2.5 m around the nearest copy of such an enemy within
 //    25 m of this Link, each with its front (its z axis) at it; the four before are left.
 // The scenario moves the owner's object; what the other game shows of it is the thing under test. "drive" writes

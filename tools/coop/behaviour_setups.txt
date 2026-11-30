@@ -166,7 +166,7 @@ Golem | arm-bomb-far | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TE
 # so A opens its inventory at its 101 s for 3 s besides its script's 32 and 90 s pauses)
 Golem | arm-bomb-stand | Enemy_Golem_Junior | | Enemy_Golem | 160 | | TOTK_COOP_TEST_BOMB=70,BombFruit,Enemy_Golem_Junior | RangedAttack (the arm throw)=v138; BasicAttack=v129; LargeAttack=v130; Dive=v106 | swap:12:20:10 | | astand:101:3
 #
-# PLAN F8: game B's own devices, on, around its copy of a Bokoblin game A runs. The question: does the Bokoblin lose what B's
+# PLAN F13: game B's own devices, on, around its copy of a Bokoblin game A runs. The question: does the Bokoblin lose what B's
 # copy lost once, and does A take its copies' blows out? part_hit_check.py A B; NOT JUDGED when no device struck a thing in a game.
 Bokoblin | part-hit | Enemy_Bokoblin_Middle | 0:Weapon_Sword_103 | Enemy_Bokoblin | 130 | | TOTK_COOP_TEST_PARTHIT=45,SpObj_Beamos_A_01,Enemy_Bokoblin | BasicAttack (under 4.2 m)=v129 | reach:6/9/15
 #

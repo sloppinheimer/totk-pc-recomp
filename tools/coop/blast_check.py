@@ -4,7 +4,7 @@
     python tools/coop/blast_check.py --self-test
 
 Each bomb set off here on its owner's word ("... went off in its owner's game: set off here"): every enemy this game runs
-within NEAR_M of the place, standing a second before, has less life a second after (by the blast here, or by the life its
+within NEAR_M of the place, standing a second before and not of a kind no bomb hurts (NEVER), has less life a second after (by the blast here, or by the life its
 copy lost in the other game: the log's "another player's hits take" is printed beside it). Exit 1 when one kept all its life, 2 with
 nothing to judge. Farther than NEAR_M is printed and not judged: a bomb's blast reaches 4.6 m (build/bomb1130: 25 to 22), less with what stands between.
 
@@ -19,6 +19,9 @@ import sys
 from pathlib import Path
 
 NEAR_M, SHOW_M = 2.2, 5.0
+# The bodies a bomb never hurts, with another player there or not: DamageRates Bomb 0 in their Life/DamageParameters (the RomFS of 1.4.3,
+# all 272 Enemy_ packs read). A Talus's is 0 (its ore, an actor of its own, is 1): a bomb at its body is not judged.
+NEVER = re.compile(r'Enemy_(Golem_(?!Little|WeakPoint|Fort_WeakPoint)|Dragon_Darkness|DungeonBoss_(Goron|Rito)|MiddleBoss_Goron)')
 OFF = re.compile(r"the (?:fused|made) (\S*Bomb\S*) \(\d+\) went off in its owner's game: set off here \(.* at ([-\d.]+) ([-\d.]+) ([-\d.]+); wall (\d+) ms\)")
 HIT = re.compile(r"another player's hits take (\d+) life from (\S+) (\S+):")
 
@@ -63,17 +66,20 @@ def judge(offs, hits, snaps):
                 continue
             hp2 = f.get('hp') if f else 0
             hurt = hp2 is not None and hp2 < hp
-            out.append((f"t {t:.1f}: {nm} {d:.1f} m from {e['n']} {e['id']}: {hp} to {hp2}" + (f'; the other player told:{h}' if h else ''), int(hurt) if d <= NEAR_M else None))
+            out.append((f"t {t:.1f}: {nm} {d:.1f} m from {e['n']} {e['id']}: {hp} to {hp2}" + (f'; the other player told:{h}' if h else '') + ('; a body no bomb hurts' if NEVER.match(e['n']) else ''),
+                        int(hurt) if d <= NEAR_M and not NEVER.match(e['n']) else None))
     return out
 
 
 def self_test():
-    def e(x, hp, r='o'):
-        return {'n': 'Enemy_Bokoblin_Junior', 'id': 'a', 'r': r, 'hp': hp, 'p': [x, 0, 0]}
+    def e(x, hp, r='o', n='Enemy_Bokoblin_Junior'):
+        return {'n': n, 'id': 'a', 'r': r, 'hp': hp, 'p': [x, 0, 0]}
     off = [(10.0, 'BombFruit', (0.0, 1.0, 0.0))]
     cases = [('hurt', [(9.5, [e(0, 25)]), (11.0, [e(0, 0)])], [1]), ('killed and gone', [(9.5, [e(0, 25)]), (11.0, [])], [1]),
              ('kept its life', [(9.5, [e(0, 25)]), (11.0, [e(0, 25)])], [0]), ('a copy', [(9.5, [e(0, 25, 'c')]), (11.0, [e(0, 25, 'c')])], []),
-             ('3 m off', [(9.5, [e(3, 25)]), (11.0, [e(3, 25)])], [None]), ('no record after', [(9.5, [e(0, 25)])], [])]
+             ('3 m off', [(9.5, [e(3, 25)]), (11.0, [e(3, 25)])], [None]), ('no record after', [(9.5, [e(0, 25)])], []),
+             ("a Talus's body", [(9.5, [e(0, 380, 'o', 'Enemy_Golem_Junior')]), (11.0, [e(0, 380, 'o', 'Enemy_Golem_Junior')])], [None]),
+             ('a Pebblit keeps its life', [(9.5, [e(0, 20, 'o', 'Enemy_Golem_Little')]), (11.0, [e(0, 20, 'o', 'Enemy_Golem_Little')])], [0])]
     bad = 0
     for name, snaps, want in cases:
         got = [v for _, v in judge(off, [''], snaps)]
