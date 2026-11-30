@@ -1444,7 +1444,8 @@ which no graph runner was entered.
 - A sleeping Pebblit (all three kinds): GolemLittle.action.Sleep makes the main body static (motion type 0) each frame its
   controller is on the ground and dynamic again at its Leave; GolemLittle.brain.sleep looks for a target (sense 4, the
   intuition, 10 m; or by ReturnFromExternalDamage the affiliation list) only while QueryPhysicsCctIsOnGround, the move
-  state's type 0. No other sleep graph asks for the ground. Static bodies by graph: a Pebblit's Sleep and InterruptFall, an
+  state's type 0. Of the 121 graphs that ask for the ground the one other sleeper's is a Gibdo's (`Zombie.brain.sleepwait`),
+  for its slope fit alone, and no node makes its body static. Static bodies by graph: a Pebblit's Sleep and InterruptFall, an
   Evermean's WasteTime, an Octorok's utility. **read** (the graphs)
 - Knock-back and launches are an additive per-frame accumulator (main+0x2992618 on a controller sub-item). Jumps:
   OneShotPhysicsCctJump main+0x2554204 -> the jump module [body+0x208]. **read**

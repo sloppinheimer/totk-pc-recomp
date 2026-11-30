@@ -5453,7 +5453,7 @@ static uint64_t main_body(uint64_t actor) {
 // - a body that was static when it was made a copy goes back dynamic, body_own: its own graph makes it static again when
 //   it sleeps on, and nothing gives it its type back when it has woken in the other game meanwhile (the node that does
 //   is the Sleep action's Leave, which this game then never runs).
-// Pebblits alone wait for the ground in their sleep; an Evermean's WasteTime and an Octorok's utility make a body static
+// Pebblits alone wait for the ground to wake (a Gibdo's sleep asks it for its slope fit, its body dynamic); an Evermean's WasteTime and an Octorok's utility make a body static
 // too (the graphs), and their waking asks for no ground.
 static int body_type(uint64_t body) {   // 0 static, 1 keyframed, 2 dynamic, as main+0xae4300 reads it
     uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);

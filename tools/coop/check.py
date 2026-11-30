@@ -7066,7 +7066,8 @@ def sleeps_judged(SA, SB, fail):
     """A sleeper wakes when its game's Link comes near it: an enemy run in a game, in a Sleep... clip, that game's own Link
     within SLEEP_NEAR of its waking range for SLEEP_S seconds on end while its world moves, is a FAIL (the tester's Pebblits,
     build/play-20261130-pebblit: "aren't waking up", the Link 1.1 m from one). The record's "grs" (its controller's move state
-    and contact, while its body is static; since 2026-11-30) is given where the record has it: not 0 and 1, it cannot wake"""
+    and contact, while its body is static; since 2026-11-30) is given where the record has it: not 0 and 1, it cannot wake. What a
+    crouching Link or a stealth buff does to the intuition is not read: a FAIL with a Link that sneaks, and "grs" 0 and 1, asks first"""
     bad, near_n = [], 0
     for g, S in enumerate((SA, SB)):
         run = defaultdict(list)   # id -> [(t, distance)]
