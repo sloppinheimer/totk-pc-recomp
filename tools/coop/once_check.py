@@ -62,7 +62,8 @@ class Game:
     def placed(s):   # [(first row, what its rows end with)] of each placed thing that went here, a row "asked" starting one
         out = []
         for r in s.pg:
-            if r['s'] == 'asked':
+            if r['s'] == 'asked':   # (asked anew, as a tree whose life was taken and which is then deleted: one thing)
+                out = [o for o in out if not (o[0]['h'] == r['h'] and o[1] in (None, 'stands') and r['t'] - o[0]['t'] < 10)]
                 out.append([r, None])
             else:
                 for o in reversed(out):
