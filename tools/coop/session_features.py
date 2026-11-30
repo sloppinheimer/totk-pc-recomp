@@ -51,7 +51,7 @@ FEATURES = [
         ("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run "
          "here, %u answered yes by another player's camera, in all",
          ['info:asked', 'act:answeredyes'])]),
-    ("An enemy's vehicle held up in the copy's game", 'TOTK_COOP_EN_CARRY_HOLD', [
+    ("An enemy's vehicle held up in the copy's game", '-', [
         ("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest "
          "%llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than "
          "%.1f m %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); "
@@ -59,17 +59,17 @@ FEATURES = [
          "part held here %llu",
          ['-', '-', 'ref:refused', '-', '-', 'info:putsatonce', 'act:stilled', '-', 'act:farspeed', '-', '-', '-', '-',
           '-', 'fail:nokey', '-'])]),
-    ('Hit switches', 'TOTK_COOP_SWITCH', [
+    ('Hit switches', '-', [
         ('coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, '
          'switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed '
          "hands %u; a switch's set-bool calls that write nothing (the node's gate) %u",
          ['-', 'act:sent', 'act:taken', '-', 'ref:notmap', 'fail:nobb', 'fail:full', 'fail:moved', 'info:gated'])]),
-    ('Floor plates under a stand-in (watch)', 'TOTK_COOP_PLATE_WATCH', [
+    ('Floor plates under a stand-in (watch)', '-', [
         ("coop: plate: %s %llx pressed by player %d's stand-in here: its button %.1f cm down (%u seconds a stand-in stood "
          "on a plate, %u down, %u up)", ['-', '-', '-', '-', '-', 'act:down', 'fail:up']),
         ("coop: plate: %s %llx: player %d's stand-in stands on it here but its button is not down (%.1f cm; %u seconds a "
          "stand-in stood on a plate, %u down, %u up)", ['-', '-', '-', '-', '-', 'act:down', 'fail:up'])]),
-    ('Fuse a world object', 'TOTK_COOP_FUSE_TAKE', [
+    ('Fuse a world object', '-', [
         ("coop: fuse: player %d's object %u (%s) is fused to this Link's gear here: its owner is told, as a pick-up, and it "
          "is no copy any more (%u so far)", ['-', '-', '-', 'act:pickup']),
         ("coop: fuse: my made %s (number %u) fused here went away: no longer listed, so every other game's copy goes (%u "
@@ -83,7 +83,7 @@ FEATURES = [
          ['-', '-', '-', 'ref:far']),
         ("coop: fuse: player %d fused %s (key %08x): this game's taken away (%u so far; %u refused far, %u not here)",
          ['-', '-', '-', 'act:taken', 'ref:far', 'fail:none'])]),
-    ('Gone log (late join: destroyed things)', 'TOTK_COOP_GONE_LOG', [
+    ('Gone log (late join: destroyed things)', '-', [
         ("coop: gone log: %u destroyed here, %u taken from a notice, %u heard in catch-ups (%u refused, %u of another life, "
          "%u past the inbox); %u applied, %u trees cut, %u not done here yet; %u back (dropped), %u guarded (dropped), %u "
          "entities (dropped), %u past a sender's cap, %u oldest dropped (log full); %u sent in %u messages, %u not sent (%u "
@@ -97,7 +97,7 @@ FEATURES = [
         ("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter); animals "
          "run here targeting another player's stand-in now %d, this game's Link %d",
          ['act:given:sum', 'fail:noemit:sum', 'act:targeting:max', '-'])]),
-    ('Disguised Yiga hidden by the other game', 'TOTK_COOP_STORY_DISGUISE', [
+    ('Disguised Yiga hidden by the other game', '-', [
         ("coop: story: the disguised %s %llx stands within %.0f m of another game's revealed Yiga: hidden here (not drawn, "
          "not talked to, not touched; %u hidden, %u shown again so far)", ['-', '-', '-', 'act:hidden', 'act:shown']),
         ('coop: story: the disguised %s %llx shown again (no revealed Yiga beside it, no Link within %.0f m; talk %s; its '
@@ -124,29 +124,21 @@ FEATURES = [
         ("coop: boss: phase flags sent %u, taken %u, already set here %u; not sent (no player in this fight) %u, not taken "
          "(this Link not in the sender's fight) %u; events after a phase flag %u",
          ['act:sent', 'act:taken', '-', '-', 'ref:notfight', '-'])]),
-    ('Koroks found together', '', [
-        ('coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set '
-         'here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of '
-         'loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery events played %u (wait %.1f s '
-         'on average, %.1f s at most), not within 120 s %u; catch-up lists: %u sent (%u Koroks), %u heard (%u Koroks, %u '
-         'new here); scans a heard Korok waited to settle %u; list hashes past a sender\'s cap %u, heard ones not relayed '
-         '(not seen here) %u; scans Appear unreadable past 5 s, taken as none %u, scans with no IsChecked %u',
-         ['act:told', '-', '-', '-', 'act:set', '-', '-', 'fail:dropped', '-', 'fail:past2048', 'ref:sender', 'act:events',
-          '-', '-', 'fail:notwithin120', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-'])]),
-    ('Korok catch-up (late join)', '', [
-        ('coop: korok: catch-up to player %d: %u Koroks (%d found here, %d heard of)', ['-', 'act:koroks:sum', '-', '-']),
-        ('coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set '
-         'here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of '
-         'loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery events played %u (wait %.1f s '
-         'on average, %.1f s at most), not within 120 s %u; catch-up lists: %u sent (%u Koroks), %u heard (%u Koroks, %u '
-         'new here); scans a heard Korok waited to settle %u; list hashes past a sender\'s cap %u, heard ones not relayed '
-         '(not seen here) %u; scans Appear unreadable past 5 s, taken as none %u, scans with no IsChecked %u',
-         ['-'] * 15 + ['act:lists', '-', 'act:heard', '-', 'act:new', '-', 'ref:cap', '-', '-', '-'])]),
+    ('Koroks found by who was there', '', [
+        ('coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them with '
+         'this player not there, %u set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); '
+         '%u turned found within 2 s of loading (not told); %u past the 2048 kept; %u messages refused (sender); discovery '
+         'events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u; found before a player came: %u '
+         "named to them, %u heard here; found here after being left %u, words on a puzzle's things not taken %u; scans a "
+         'heard Korok waited to settle %u; scans Appear unreadable past 5 s, taken as none %u, scans with no IsChecked %u',
+         ['act:told', '-', '-', '-', 'act:notthere', 'act:set', '-', '-', 'fail:dropped', '-', 'fail:past2048', 'ref:sender',
+          'act:events', '-', '-', 'fail:notwithin120', 'act:named', '-', 'info:back', 'act:thingsleft', '-', '-', '-']),
+        ('coop: korok: %d found here before player %d came: named to them, not theirs', ['act:before:sum', '-'])]),
     ('Korok carried to its friend', '', [
         ('coop: korok: carry: %u carried here, %u cleared here (%u told), %u clears heard from another game, %u of them '
          'cleared here too, %u not within %.0f s',
          ['act:carried', 'act:cleared', '-', '-', 'act:clearedtoo', 'fail:notwithin', '-'])]),
-    ("Quest props left to their story's game", 'TOTK_COOP_STORY_OBJ', [
+    ("Quest props left to their story's game", '-', [
         ("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player "
          "holds it (%u so far)", ['-', '-', 'act:left'])]),
     ("A copy in its game's story event", 'TOTK_COOP_EN_EVENT_COPY', [
@@ -224,7 +216,7 @@ FEATURES = [
     ("The other players' arrow trails", '', [
         ("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with "
          "no flight object, %u ended)", ['-', '-', '-', 'act:made', 'fail:noflight', '-'])]),
-    ('Water and lava waves (one host)', 'TOTK_COOP_WAVE', [
+    ('Water and lava waves (one host)', '-', [
         ("coop: wave: %u statements sent as the host; %u nodes took the host's phases, %u put right since; %u without a "
          "placement, %u reads of a node no longer live skipped", ['act:sent', 'act:took', 'act:putright', 'fail:noplace', '-'])]),
     ('Temple stages and shrines as maps', '', [
@@ -238,13 +230,13 @@ FEATURES = [
          # (cells copied and things copied are levels, what is copied now: read as their highest, not their last)
          ['-', 'act:cells:max', '-', '-', 'act:things:max', '-', '-', '-', '-', '-', '-', 'act:strikes', '-', '-', 'ref:cellmap',
           'ref:cellheight', 'ref:celllayer', 'ref:strikemap'])]),
-    ('Sages in the other game (off by default)', 'TOTK_COOP_SAGES', [
+    ('Sages in the other game', '-', [
         ("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted "
          "%u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found "
-         "%u), follower registrations refused %u, copies found in a follower slot %u; slots rewritten between plays %u; "
+         "%u), follower registrations refused %u, copies found in a follower slot %u, offers taken back %u; slots rewritten between plays %u; "
          "effects and sounds told %u, made on copies %u (ended %u, aged %u, left no handle %u), copies' own refused %u, "
          "dropped %u, bad %u",
-         ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
+         ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-', 'info:offers',
           '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
     ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", 'TOTK_COOP_EN_HOLDKID', [
         ("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words "

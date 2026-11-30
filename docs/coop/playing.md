@@ -15,6 +15,7 @@
    forwarded port cannot join. Players appear in each other's games
    as they connect and disappear when they leave (**Leave the session**, or closing the game). When the host leaves
    the session ends for everyone.
+   What enemies their game ran dropped stays for the players who go on.
 4. The name and the last address are kept in `totk.ini` (`coop_name`, `coop_join`).
 5. The others' names show over their Links (**Show player names** in the tab, `coop_tags` in `totk.ini`), and they show
    on the map and the minimap (`coop_markers = 0` hides them). A line on screen says when a player joins, leaves or
@@ -35,8 +36,8 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   host's time of day and weather.
 - **Sages.** Each player's Sages follow them in their own game. The other games show each of them near its player as
   a copy that does not think: placed where its owner's Sage is and playing its animation. Their abilities are their
-  player's game's own; their effects and sounds are shown on the copies (Riju's lightning in both). Off for now:
-  `TOTK_COOP_SAGES=1` turns the copies on.
+  player's game's own; their effects and sounds are shown on the copies (Riju's lightning in both). You cannot use
+  the other player's.
 - **Enemies.** Every enemy is run by one game, its owner; in the other games it is a copy that does not think: it is
   placed and animated as the owner's enemy, holds and draws what it holds, and plays its owner's AI actions, effects,
   sounds and voices. Its shots, throws and elemental touches are its owner's, made in your game where the owner made
@@ -70,8 +71,9 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   it off).
 - **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
   games (`TOTK_COOP_ELEM=0` turns it off).
-- **Korok puzzles.** A Korok one player finds is found in the other game too, and both players get its seed; a Korok
-  balloon popped in one game pops in the other.
+- **Korok puzzles.** A Korok one player finds is found for the other, with its seed, when they were there (within 200 m, in the
+  same map). Found without you, it stays to be found by you, its puzzle not done. A Korok balloon popped beside you pops in
+  both games.
 - **Shrines.** A player inside a shrine is hidden in the other game until they come out.
 
 Not yet: menus for remote players. The others' arrows get their trails in flight (built, not yet seen in play). Map chests stay each player's own. A chest an
@@ -126,8 +128,8 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
 - `tools/coop/en_bench.ps1`: the enemy sync's cases (enemy-sync.md, "Checks").
 - `tools/coop/step4a_run.ps1`: PLAN step 4a's Done run on the camp save. It does an Earthwake from each player, a
   pause while an enemy is knocked down, an electric arrow in the rain, and the host far away and back. Each case is
-  passed on its log lines, then on the audit and the checker; `-Broken` turns items 3 and 4 off, and the audit must
-  then report both.
+  passed on its log lines, then on the audit and the checker; `-Broken` breaks item 3 (the dome), and the audit must
+  then report it.
 - `tools/coop/ent_suite.ps1` and `ent_report.py`: the contraption bench scenes (`TOTK_COOP_BENCH`), passed on both
   games' audit lines of every entity.
 - `tools/coop/run_session.ps1`: a session hosted from game A's Co-op tab (the in-game relay, code `TEST42`) and joined

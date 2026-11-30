@@ -88,15 +88,15 @@ real bugs before merge, several of them crashes or security holes).
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
     Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
-    (TOTK_COOP_GONE_LOG), also applied when a player reaches a place loaded only later.
+    (the gone log), also applied when a player reaches a place loaded only later.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
   ([map-markers.md](map-markers.md)). Temple boss stages and the castle count as maps of their own too. Each link
   carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
   ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
-  a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
-  off by default (TOTK_COOP_SAGES=1) until whether the other player can interact with a copy is read.
+  a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects, which
+  its Link cannot use ([sages.md](sages.md); W17).
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
   their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
   ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
@@ -110,9 +110,9 @@ real bugs before merge, several of them crashes or security holes).
   destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
   and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
-  Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
-  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Since
-  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine (TOTK_COOP_SWITCH); plates and
+  A Korok found in one game is found in the other when its player was there, whose own event gives them the seed ("Only if
+  there": W18), and Korok balloons and targets are shared within 120 m. Since
+  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine; plates and
   ball switches go by physics (the mirror moves the ball; a watch logs whether a stand-in presses a plate).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
@@ -133,7 +133,8 @@ The tester's, unless marked as the lead's. Newest first.
   another player counts for a player who was in that shrine or at that place when it happened, by their own game's event;
   nothing from afar, nothing at a join or a load. Koroks change with it (since 2026-11-25 they reached everyone, and who
   joined). The shared world progress of 2026-11-07 (off since 2026-11-08) goes: quests, flags, shops, counts.
-- 2026-11-30: what a leaving or far-travelling player's enemies dropped stays ("They stay", "It stays").
+- 2026-11-30: what a leaving or far-travelling player's enemies dropped stays ("They stay", "It stays";
+  W7, W15, [drops-and-handover-effects.md](drops-and-handover-effects.md)).
 - 2026-11-30: **no settings on fixes** ("If I tell you to fix something, and you fix it, why are you gating it behind a
   setting that you leave off?"). No fix gets a setting any more, and every setting there is goes: what was left off is
   finished, shown to work and built in ("Left off").
@@ -200,11 +201,11 @@ Owned by a builder unless marked.
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
-- Fuse on world objects: entity-sync.md "A fused world object" (TOTK_COOP_FUSE_TAKE; rebuilt at net 56, first played
+- Fuse on world objects: entity-sync.md "A fused world object" (rebuilt at net 56, first played
   2026-11-30). What is left is in Known gaps, F1 to F6.
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
-  thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
-  [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
+  thing made during an event stays in its own game until a player holds it
+  ([story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
 - Not started: more than two players.
 - World spawners (2026-11-28): the blocks that fall from the sky (JunkBoxMgr) fell in each game on its own; one game
@@ -225,19 +226,24 @@ State: **open** (nobody has read it through), **read** (its cause is known), **w
 
 | # | What a player sees | What is known | State |
 |---|---|---|---|
-| W1 | A tree a Hinox pulls up stands on its stump in the other game | The other game deletes its tree with reason 3 (COOP_DELETE_REASON), the far unload: its placement record loses bit 9, and the map makes the tree again at once. Measured 2026-11-30 at the Hinox, twice: the owner's record has +0x98 1008b2d1 (bits 7 and 9 set, no actor); the other's 5008b050, with a new tree whose id follows its stump's. Facts: engine.md 4.1. once_check.py passed this play: it looks for the stump, never for the tree | read |
-| W2 | Any placed thing one player destroys, fuses or takes may come back in the other game | The same reason 3 at every other delete of a placed thing: coop_players.c (destroy_apply, glog_tick, placed_set_off, lowfell_tick, fuse_apply, worn, props), coop_enemy_carry.c | open |
-| W3 | A tree killed by lightning, a bomb or fire stands in the other game | No record has one; a tree that dies uncut (Lumbered state 1) is not told | open |
-| W4 | A tree whose life is written to 0 stays whole | Why its component does not act is not read | open |
-| W5 | Two players cut one tree in the same moment: two trunks | Each game sends its own | open |
-| W6 | A thing both games break by themselves drops twice (crates, a thing that burns in both) | No owner decides | open |
-| W7 | A drop lost: refused in one game and never sent by the other | When the owner's table is full or its player leaves | open |
-| W8 | A thing that never comes to rest is never sent | "At rest" needs 20 frames unmoved | open |
-| W9 | A copy's trunk breaks in its hand at the throw | Not read | open |
-| W10 | A stranger's object driven, frozen, deleted or never sent | Tables keyed by a bare address, worst first: props, mir[].actor, adopt, cut_made, dkilled, fused_own, old_items, key_found, driven, my_arrows, dwatch and twatch, ehold | read |
-| W11 | A second weapon of the name a Link already has in hand is never sent | prop_skip_base, the my_gear rule | read |
-| W12 | A weapon an enemy picks up and drops again: its drop "given up" in the record | Answered from made_ring; the object itself is sent | read |
-| W13 | A felled tree's trunk as a made object; the stump made by name | Never seen in play | written |
+| W1 | A tree a Hinox pulls up stands on its stump in the other game | The other game deletes its tree with reason 3 (COOP_DELETE_REASON), the far unload: its placement record loses bit 9, and the map makes the tree again at once. Measured 2026-11-30 at the Hinox, twice: the owner's record has +0x98 1008b2d1 (bits 7 and 9 set, no actor); the other's 5008b050, with a new tree whose id follows its stump's. Facts: engine.md 4.1. Written 2026-11-30: reason 0 and the owner's dead mark (bit 0), facts engine.md 4.6. once_check.py now wants the row that says the tree is gone in each game (it passed this play; it fails on it now, for want of the rows). Open: a tree comes back when one game alone makes its area anew (none of the Hinox's has a saved flag); only the gone log takes it again | written |
+| W2 | Any placed thing one player destroys, fuses or takes may come back in the other game | The same reason 3 at every other delete of a placed thing: coop_players.c (destroy_apply, glog_tick, placed_set_off, lowfell_tick, fuse_apply, worn, props), coop_enemy_carry.c. Written 2026-11-30: all through gone_delete, 0 for a placed thing, 3 for one made at run time, and what became of it is in the record. Left at 3: a placed thing the entity sync runs. Not read: whether a taken or fused thing's death sets bit 0, so a placement another system puts back (engine.md 4.6, the last three rows) may differ; what fills that list. A thing whose saved flag is each player's own (reset type 0x50: breakable boulders, 50 crates, 218 trees, chests) comes back in the other player's game after a load when it was deleted there, not killed | written |
+| W3 | A tree killed by lightning, a bomb or fire stands in the other game | Written 2026-11-30: a tree whose delete is its death's (the call it returns to, or its death component dying) is told uncut, and the other game deletes its own. No record has one; that fire and lightning end a tree by its own death is not seen | written |
+| W4 | A tree whose life is written to 0 stays whole | A standing tree is deleted, not written (683c5f752); any other is deleted if it stands a second later, and stays gone since W1. Missing for more: what wakes the Lumbered component of a tree at rest, whose update (main+0xe2b5ac) did not run then | written |
+| W5 | Two players cut one tree in the same moment: two trunks | Written 2026-11-30: a game told of a cut of a tree it cut itself within 5 s deletes its trunk when the sender's number is lower, unless it is held. Not covered: one player's axe and an enemy's pull in the same moment | written |
+| W6 | A thing both games break by themselves drops twice (crates, a thing that burns in both) | Written 2026-11-30: a game told of the break of a thing that went here too, by itself, within 5 s takes its own drops of it back when the sender's number is lower (coop_enemy_loot_yield). Not covered: a thing over 20 m from either Link, never told; one already picked up | written |
+| W7 | A drop lost: refused in one game and never sent by the other; or it goes when its owner's player leaves | Decided 2026-11-30 ("They stay") and written: a leaver's drops are taken over, once, as they are, and given back or settled when they return; a refused drop whose owner leaves unsent is made; an unfinished note is not given up while its object lives ([drops-and-handover-effects.md](drops-and-handover-effects.md) "What a leaving player's enemies dropped"; check: left_check.py). Needs net version 57: CoopObj +4 bytes, OBJS kind 9, flag 64 in a listing. Not covered, with what is missing: a chest with a drop table keeps this game's roll, not its owner's (where the roll is kept is not read); what a Hinox or a boss is about to drop as its game leaves (its items sleep until its death's end; whether the taker of its enemy makes them is in coop_enemy*.c); a drop this game has no copy of, over 1000 m off | written |
+| W8 | A thing that never comes to rest is never sent | Read: it is. A thrown thing is taken at rest or 300 frames (5 s) after the throw at the latest (coop_enemy_loot_take); one that breaks or goes before that is not (the Hinox's trunk, given up "going away"), and its drops are sent | read |
+| W9 | A copy's trunk breaks in its hand at the throw | Seen in the records of 2026-11-30: not in the hand. The copy's trunk broke 0.09 s and 1.5 s after it was thrown, in flight; its owner's 0.8 s and 0.1 s after. At the first throw the tree made again (W1) stood 7 m off [guess: it was hit]. The two games' trunks fly apart; its drop is the owner's. Missing: what the first one struck, which no row has | read |
+| W10 | A stranger's object driven, frozen, deleted or never sent | Written 2026-11-30: each table keys its actor by address and id (+0x10): props, mir[].actor, adopt, cut_made, dkilled, old_items (its own +0x380), key_found, driven, dwatch, twatch, ehold; my_arrows and fused_own had theirs | written |
+| W11 | A second weapon of the name a Link already has in hand is never sent | Written 2026-11-30: by the actor, not the name: a drop this game noted, one sent already, and a placed weapon, when it is in no Link's gear and no stand-in's item. The name rule stays for anything else new near a Link, so a weapon this Link drops while it holds its like is not sent (not read: whether it is the same actor as in the hand) | written |
+| W12 | A weapon an enemy picks up and drops again: its drop "given up" in the record | Written 2026-11-30: the new note is done at once, with the number its object has | written |
+| W13 | A felled tree's trunk as a made object; the stump made by name | The stump is seen right in the play of 2026-11-30. Seen there too, and written: the trunk the Hinox holds (_Trunk_Aligned) was taken as made by the Link 6 m off and shown beside the one the copy was given (object 3). A trunk felled by a player: never seen | written |
+| W14 | A camera sent as an arrow's fused material; one arrow told with two or three BombFruits | Seen 2026-11-30 (Talus, both games; the Pebblit plays and older records too, so not one of the nine fixes: the capture's rule is older, only the camera's place did it). Written, not compiled, not run: the capture refuses what the receiver refuses (deny_name), and what a stand-in's item has fused, also after it was taken. No real material was lost by it: a material's entry carries the mark, never its arrow's; only a full table (32) could. The BombFruits [seen]: one is the arrow's; one, made with the second arrow of game 2's bow (Weapon_Bow_040, two arrows a shot) at the shot, is real and went off; one, taken just after the other player's bow was told as fused, is the stand-in's [by the time; its link was not read], and never went off | written |
+| W15 | A drop vanishes for the player beside it when the player whose game runs it travels away | Decided 2026-11-30 ("It stays") and written, not compiled, not run: told by the unload's reason (3 to 6), the owner lists it on until the player it names has it ([drops-and-handover-effects.md](drops-and-handover-effects.md) "A drop whose owner goes away"; check: away_check.py, which fails on play-20261129-hinox with `--look 4`). Items and weapons a player put there stay too. Also written: a game's own unload of a copy is no pick-up or destroy of the owner's. Needs net version 57: listing flags 32 and 128, OBJS kind 9's word 4, state flag bit 25. Not covered: a bomb flower, a carried box, a device, an autobuilt part, arrows (named in the document); delete reasons 7 and 10, which are not read | written |
+| W16 | A shooting star is each player's own; the other player, coming to a landed one alone, gets no Star Fragment | Read and written 2026-11-30, on, not compiled, not run (coop_star.c; [sky-drops.md](sky-drops.md) "A landed star"): one game rolls it, the others show it, its tower of light too; whoever comes within the game's 25 m gets the fragment, and it stays for the session, one of it. Needs net version 57 (ENM_STARFRAG 128). Check: star_check.py. A run must show two facts: that the star is still there for a Link that comes minutes later (the far unload of its actor is not read), and that the tower asked for on a copy is seen | written |
+| W17 | The other player's Sages are not there | Written 2026-11-25, read again against today's code and made safer 2026-11-30, on, never run ([sages.md](sages.md) "Read again"): no copy while this game loads or plays an event, none can be used (its offer is taken back), and its refused effects leave no stale handle. Check: sage_check.py. A run must show, with a Sage of the other player out: no crash at the first copy; "record not found 0" and "copies found in a follower slot 0"; what "offers taken back" counts | written |
+| W18 | A Korok another player finds far off is found here too | Written 2026-11-30 ("Only if there"): found for who was within 200 m, in its map; nothing from afar, at a join or a load; the puzzle of one found without this player is not done here by the others ([puzzles-and-shrines.md](puzzles-and-shrines.md) "Koroks, only if there"). Check: korok_check.py; run: korok_test.ps1. Open: who waits at a carried Korok's friend with their own passenger unloaded (how a pair is cleared without it is not read); glued things and fire need gaps-fuse's lines (coop_korok_left) | written |
 
 ### Fuse (coop_ent*, coop_elem.c, coop_contact.c)
 
@@ -305,23 +311,19 @@ CENSUS) and the menu's own (TAGS, TAG_FOV, MARKERS, NOTICES).
 | TOTK_COOP_EN_POSE_PREPUSH | With POSE_ALL: blows, bodies and held weapons follow the drawn body | As POSE_ALL |
 | TOTK_COOP_EN_SLOT0_STOP | A copy no longer runs or waits in place for 2 to 45 s while its owner plays no clip | Off 2026-11-26 "until a pair shows it"; no pair was run |
 | TOTK_COOP_EN_EQ_SLOTS | An Octorok's hiding grass (and anything else in those slots) on the copy | Both runs void 2026-11-25: no Octorok drew a second grass. The Octorok stop of the run-through shows it |
-| TOTK_COOP_STAR_SYNC | One shooting star for both players | Needs the Star Fragment (branch claude/net-sim-6c0199, unmerged), its test void twice: without it one player never gets the fragment |
-| TOTK_COOP_SAGES | The other player's Sages | Never run: off until a run rules out a crash (2026-11-25) |
 | TOTK_COOP_SAVED_DEVICES | Zonai devices that stood there before the session, in both games | It deletes, and takes the first to connect for the host: must be rewritten first (code review 3) |
 | TOTK_COOP_EN_SEQ | A copy that runs actions keeps its owner's step in a sequence | "Until judged" (2026-11-22); concerns the eight Bokoblins of the action layer alone |
-| TOTK_COOP_STANDIN_ITEM_LIFE | A stand-in's weapon does not wear | It may refill this player's own shield: not read |
-| TOTK_COOP_AUTOBUILT | A label on an autobuilt copy | Shows nothing by itself |
 | TOTK_COOP_SHARE_WORLD | Shared story and quest progress | Decided off: each player's story is their own (2026-11-25); boss phases and Koroks are shared on their own |
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
-the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
+the same graphs and were never seen. Fused devices on a stand-in: by kind ([entity-sync.md](entity-sync.md)).
 
 **Tried, no better or worse, kept off:** TOTK_COOP_EN_BONE_REQ (moved nothing drawn), TOTK_COOP_EN_NODES (worse: 1,586
 frames off became 3,096), TOTK_COOP_EN_CHEM (its bit always read 0; the element touch that works is on),
 TOTK_COOP_EN_POSE_EASE (a pop of 0.7 to 1 m), TOTK_COOP_EN_POSE_SCALE (on for the Gloom Hands; worse for every other).
 
 **Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND, TOTK_COOP_EN_HOT_SEND,
-TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP, TOTK_COOP_EN_ACT_PLAYS; measuring: TOTK_COOP_CHECK_ANIMALS,
+TOTK_COOP_EN_ACT_PLAYS; measuring:
 TOTK_COOP_EN_XLSET_COUNT.
 
 **Written and never merged** (branches): claude/net-sim-6c0199 (Star Fragment), claude/animals2-slot0 (an animal's copy
@@ -354,8 +356,7 @@ Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 
 122 (ENM_ASBACK, the owner's AS slot frame stepping back under the same name; merged),
 123 (ENM_HOLDKID, reliable: an owner's holder child its graph made, such as the camp meal meat, live or gone),
 124 (ENM_XLREQ), 125 (ENM_TESTSHOT, test only), 126 (ENM_MATPH), 127 (ENM_ZSTUCK).
-128 is reserved for ENM_STARFRAG (net-builder, 2026-11-28: a Star Fragment kept for the session until the other
-player comes to it; not started). The next free number is 129. Every number is in `ENM_ALL`
+128 (ENM_STARFRAG, a landed shooting star and its Star Fragment, coop_star.c). The next free number is 129. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.

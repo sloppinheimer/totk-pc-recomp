@@ -159,7 +159,7 @@ thing that one game's quest makes and the other game's story never makes, and a 
   (a copy, or one made here for another game) is within 3 m of this game's Npc_Assassin_*, that NPC is not drawn, not
   talked to (its attention sender switched off as the game's own OneShotAttentionSenderChangeValid does it, main+0xf54cd8)
   and not touched (its main body static, every contact pair of its bodies refused by the contact veto); it comes back
-  once no such Yiga is beside it and no Link is within 60 m (TOTK_COOP_STORY_DISGUISE, on unless 0; `coop_disguise.c`;
+  once no such Yiga is beside it and no Link is within 60 m (`coop_disguise.c`;
   counted and named) **[built, not run]**. The contact veto is rebuilt by the contraption sync's tick
   (`coop_ent.c`), so with that sync off the NPC is not drawn and not talked to but can still be touched **[read]**.
 - **A thing (no enemy) a quest makes** (an NPC's cart, a cutscene's prop): the object mirror sends a thing as this
@@ -167,7 +167,7 @@ thing that one game's quest makes and the other game's story never makes, and a 
   Link holds it **[read: coop_players.c prop_fn]**. A quest thing made beside the player was so taken for the player's,
   and made in the other game, whose story never made it. Now one first seen while this game plays an event is its
   story's: left to its own game until a player holds it (Ultrahand, Recall, the hands), when it becomes that player's
-  made object as any held thing does (TOTK_COOP_STORY_OBJ, on unless 0; counted and named) **[built]**. The rule's "an
+  made object as any held thing does (counted and named) **[built]**. The rule's "an
   event plays" is the event manager's playing event (above); a quest thing made with no event playing is taken as before
   **[guess: most are made by the quest's event]**.
 - **A player further along**: the further player's world is that game's own. Its enemies reach the other game by the two

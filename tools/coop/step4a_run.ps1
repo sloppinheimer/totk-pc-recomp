@@ -9,9 +9,8 @@
 #   layer told actions of those and of no other enemy.
 #   -AllFamilies: the layer on for every enemy with every verb (TOTK_COOP_EN_ACT=1, TOTK_COOP_EN_ACT_VERBS=all), as the
 #    step 4 and 4a runs had it.
-#   -Broken: items 3 and 4 switched off in both games (TOTK_COOP_EARTHWAKE=0: the stand-in shows no Earthwake;
-#    TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before item 3), item 5's other half. It passes when
-#    the sync audit reports both: attack-effect-missing for a PlayerAttackGrave, long-lived-effect for the dome.
+#   -Broken: item 3 broken in both games (TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before it), item
+#    5's other half. It passes when the sync audit reports it: long-lived-effect for the dome.
 # Last (PLAN step 5 item 9), both Links are put before the camp lookout p50c9d02e88bf9988 (TOTK_COOP_TEST_PUT), A at its
 # 155 s and B at its 152 s, 20 and 22 m in front of it, so that it discovers them and sounds its horn: Discover, Drawn,
 # UseTool, Sheathed, every action line of it logged in both games (TOTK_COOP_EN_LOG_KEY).
@@ -31,7 +30,7 @@ $mode = if ($Broken) { 'broken' } else { 'fixed' }
 # names); -AllFamilies as the camp plays of step 4 were started (on for every enemy, every verb).
 $both = 'TOTK_COOP_ELEM=1'
 if ($AllFamilies) { $both += ';TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all' }
-if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
+if ($Broken) { $both += ';TOTK_COOP_TEST_DOME_SENT=1' }
 # (the lookout's every action line, past the told line's cap of 80; and the two puts before it. The spots are where the
 # second camp play's guest ran past it, 20.5 and 22 m in front of it, 1 and 33 degrees off its facing, on the ground as
 # that record has it (y 128.9 and 129.2, put 0.7 m above); that lookout drew its horn then with the guest some 40 m
@@ -53,8 +52,7 @@ powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1'
     -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
     -ShotsA 'w5-160:1,w13.5-19.5:0.2,w37-43:0.25' -ShotsB 'w5-160:1,w16-24:0.2,w104-114:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
-# What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
-# and its case is the audit's to show (below).
+# What each case must log: A: / B: says whose log, a regex.
 $cases = @(
     @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
@@ -145,12 +143,10 @@ $audit_rc = $LASTEXITCODE
 $check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bPath
 $check_rc = $LASTEXITCODE
 if ($Broken) {
-    # Item 5: a run with items 3 and 4 broken fails the audit, on both.
-    $grave = [bool]($audit | Select-String -Pattern 'PlayerAttackGrave at .* is not shown about its stand-in' -Quiet)
+    # Item 5: a run with item 3 broken fails the audit.
     $dome = [bool]($audit | Select-String -Pattern 'has sent ElectricWaterBall' -Quiet)
-    "  audit: attack-effect-missing for a PlayerAttackGrave: $(if ($grave) { 'reported' } else { 'NOT reported' })"
     "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } elseif (-not $domed) { 'not judged (no dome formed)' } elseif (-not $domeNear) { 'not judged (the dome formed over 20 m off, so it was not sent)' } else { 'NOT reported' })"
-    if (-not $grave -or ($domeNear -and -not $dome)) { $ok = $false }
+    if ($domeNear -and -not $dome) { $ok = $false }
     "  checker: rc $check_rc (not judged in this run: the dome's copy may strike enemies' copies, as in the first camp play)"
 } else {
     "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
@@ -195,5 +191,6 @@ $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-P
 "  kept in build\step4a\$mode (audit.txt, check.txt, A and B)"
 if (-not $ok) { "FAIL"; exit 1 }
 if (-not $domed) { "PASS on the rest; the shock dome NOT JUDGED (none formed)"; exit 2 }
+if ($Broken -and -not $domeNear) { "NOT JUDGED (no dome within 20 m, so none was sent)"; exit 2 }
 if (-not $Broken -and -not $movedTakes) { "PASS on the rest; the slide after a take-over NOT JUDGED (no taken enemy moved)"; exit 2 }
 "PASS"; exit 0

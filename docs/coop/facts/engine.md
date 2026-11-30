@@ -252,7 +252,8 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   request on a stale actor pointer can fault [read] contraption-game-facts 32.
 - The generic handler marks the placement record: bit 9 for every reason but 3 and 4, bit 7 when vtable +0x298
   says "kill" (all reasons but 10 and, mostly, 3); reason 3 sets the far bit and clears bit 9 [read]. So bit 7 does
-  not tell a destroy from an unload.
+  not tell a destroy from an unload. An actor whose +0x440 bit 18 is set marks neither bit [read: main+0xb2d470].
+  What the marks do: 4.6.
 
 ### 4.2 Reasons
 
@@ -352,6 +353,37 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
 - A standing tree whose life is written to 0 stays whole: seen twice, with no stump or trunk made [measured 2026-11-25,
   2026-11-29]. State 1 would go to 2 on it, so its update did not run then [inferred].  What turns it on is not read
   [open].
+
+### 4.6 What keeps a placed thing gone (2026-11-30)
+
+- The record P (3.4) also holds the actor now made from it: +0x20, its two low bits flags [read: main+0x5993d0]. Every
+  make from a record goes through main+0x5993d0, which tests nothing but "one is being made" (bits 18, 19). Its callers
+  decide [read: the lifted C and Ghidra]:
+
+  | Caller | Refuses when P+0x98 has | Else |
+  |---|---|---|
+  | main+0x5945f0 (the streamer, two calls), main+0x5f0cf0 (two), main+0x2b04654 | 0xa48681: bits 0, 7, 9, 10, 15, 18, 21, 23 | makes it |
+  | main+0x2b046f0 (the actor replaced by another name, main+0x1954228, and two more) | 0x800401: bits 0, 10, 23 (with mode 2, bit 7 too) | clears 7 and 9, makes it |
+  | main+0x2b04838, through main+0x2b049d4 (a game flag that turns a placement on) | the same | clears 7 and 9 |
+  | main+0x65b710, for the placements of a request in its own list (tried for 90 s) | 0x840401 | clears bit 0 first, then 7 and 9, makes it |
+
+  So a delete with reason 0 holds against the map's own making, and bit 0 against two of the three that look past it.
+  What puts placements in the list of main+0x65b710 is not read [open].
+- Bit 0 is set by main+0x195321c(actor, write the save), which a death's kill record calls (main+0x1b4f390) when the
+  death's row is a kill; a row that is none clears it (main+0x1953344) [read]. With the second argument it writes the
+  saved flag of the placement: the Bool64 of its hash (P+0x14 bit 3) and the Struct of P+8 (bit 5) [read]. When a record
+  is tried, a saved flag that is set puts bit 0 on it (main+0x5f0cf0, main+0x66aa70) [read].
+- Measured 2026-11-30, both Hinox trees of one play: pulled up by the game's own enemy, 1008b2d1 and no actor on the
+  record; deleted in the other game with reason 3, 5008b050 and a new tree there at once.
+- Saved flags of the surface map's placements (GameDataList 1.4.3, Banc/MainField) [read]: 218 of 31314 whole trees
+  (reset type 0x50), 80 of 80 breakable boulders (0x50), 50 of 1371 crates (0x50), 0 of 1542 barrels, 1469 of 2855 ore
+  deposits (0x150), 16363 of 16560 items (nearly all 0x150), 1342 of 1348 weapons (nearly all 0x58), 1034 of 1034 chests
+  (0x50). So a cut tree stands again when its area is made anew, in single play too. Type 0x50 is kept by each player's
+  own save (coop_gamedata.c); the others are shared.
+- What a delete's reason changes beside the marks, per component (vtable +0x238, main+0xd180e4) [read]: +0x118 its
+  children end for 0 and 6, by death kind 16 for 0 where they have one; +0x208 what is fused to it goes for every reason
+  but 3; +0x230 what it holds and wears the same; +0x280 for 0 alone, its models' fade switched off; the rest do the same
+  for both. The drop component is not among them: drops are the death's.
 
 ## 5. Death requests
 

@@ -295,7 +295,7 @@ code that I found [estimate].
     Korok of that placement, if loaded. Its brain then sets Appear, and the Korok stands there found: no event, no seed,
     no save write. A Korok not loaded then is told nothing; it shows as not found until that player finds it or a "both"
     reward sets its flag. Counted: sent, applied, not loaded.
-  - **Reward (TOTK_COOP_KOROK_REWARD=both by default, the tester's choice of 2026-11-25; =solver the opt-out). The
+  - **Reward (both, the tester's choice of 2026-11-25; "Only if there" of 2026-11-30 narrows it, PLAN.md). The
     Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
     cutscene), with nothing doubled for the solver.** with both, the other game also answers
     QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
@@ -308,7 +308,7 @@ code that I found [estimate].
 - A Korok balloon or target is a placed actor of its own: `FldObj_KorokTarget_A_01` (151 placed; 38 of them on
   pinwheels, FldObj_KorokPinwheel_A_01 being only the holder). It has a life, cloth chemistry and a death component
   (DeathParam HiddenKorokObject), so it dies to state 7 to 11 like any destroyed object.
-- **The plan (on by default, TOTK_COOP_TARGET_WATCH=0 off):** destroy_watch (coop_players.c dwatch_fn) notes keyed
+- **The plan (built):** destroy_watch (coop_players.c dwatch_fn) notes keyed
   actors named FldObj_KorokTarget* within 120 m of this Link, not 20, so a balloon shot from afar is told. Counted.
 
 ### H, hit switches [read; whether it is needed is an estimate]
@@ -375,7 +375,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     not loaded here yet; ... dropped`.
   - Not done: a Korok found while the other game is away. The told list lives for the session only, and the save's
     IsAppearKorok key is still unread (above).
-- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m (TOTK_COOP_TARGET_WATCH=0: 20 m).
+- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m.
   Each told break logs `coop: korok target: ... told`.
   - **The key, read:** coop_world.c coop_actors_all keys an object by its name and the place this game first saw it
     run (else where it is now), to half a metre. A target on a pinwheel or rail has moved before each game first sees
@@ -493,11 +493,11 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   whether its layer meets GroundObject once its main body is made static, is not read. A static body has no weight
   to give; it can only push the button out of an overlap.
 - **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
-  (coop_players.c, TOTK_COOP_STANDIN_MOTION) **[read]**. Its owner's Link stands on the pressed button in its own game, so
+  (coop_players.c) **[read]**. Its owner's Link stands on the pressed button in its own game, so
   here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
   penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
   behind its owner) or if their layers did not meet.
-- **The watch** (coop_plates.c, TOTK_COOP_PLATE_WATCH, on unless 0): once a second, for each plate within 30 m of a
+- **The watch** (coop_plates.c): once a second, for each plate within 30 m of a
   stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
   on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and
   player, or "<plate>: player <n>'s stand-in stands on it here but its button is not down" at most once per plate a
@@ -515,9 +515,9 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - The shrines' logic timers (HoldGeneralDelayBool 117 in 63 graphs, HoldGeneralTimerSwitch 28 in 18) count from a
     switch.
   - These follow switch state (H), not a clock.
-- **Rotate was already synced:** coop_ground.c, TOTK_COOP_GROUND, since 2026-11-07. The host sends each node's angle,
+- **Rotate was already synced:** coop_ground.c, since 2026-11-07. The host sends each node's angle,
   speed and switch bytes, and the others' updates take them.
-- **WaveLoop, built** (coop_ground.c "Swaying ground", TOTK_COOP_WAVE=0 off):
+- **WaveLoop, built** (coop_ground.c "Swaying ground"):
   - Its helper (main+0x298ac9c) keeps six phases at +0x38..+0x4c, each moved on by 2 pi x time / its cycle.
   - Its enter (main+0x298a800) takes each phase from where the group stands, so two games' swings stand apart by their
     load times.
@@ -653,7 +653,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **What was carried:**
   - A ball moved by a player is a keyed object the mirror carries, so the other game's own ball reaches its own switch.
   - Nothing carried a hit or a switch's state.
-- **Built** (coop_switch.c, TOTK_COOP_SWITCH=0 off):
+- **Built** (coop_switch.c):
   - The game whose hit switch's own AI writes "Active" (ExecuteBlackboardSetBool's execute main+0x625fc8, hooked; kind
     0, the name "Active", the switch's actor known by its placement hash) sends {placement hash, value}. It sends it
     three times, in "SWCH" packets on the HIT channel.
@@ -675,3 +675,48 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Not done:**
   - Plates: a stand-in's weight is not read, so it is on the tester's play list.
   - Ball switches: the shrine-ball run was held, so they are left to the mirror.
+
+## Koroks, only if there (2026-11-30; compiled, not run)
+
+The tester's decision ("Only if there"): a Korok another player finds is found for a player, with its seed, only when they were
+there when it happened. It replaces the "both" reward of 2026-11-25 and its catch-up list (G, above).
+
+- **There: within 200 m of the Korok, in its map, judged in the game that hears of it**, by its own Link as the word comes (in a
+  menu they are where they were; in a load they are nowhere). One number for every kind, and why 200 [read: 1.4.3's
+  RSDB/ActorInfo and Banc files, 808 Koroks and 100 pairs]:
+  - A hidden Korok loads within 170 m, its areas, answer checks and start blocks within 180 m. So beyond 200 m a game has no
+    Korok that could be found there, whatever its stand-ins, copies or moved objects do.
+  - A balloon lies up to 76 m from its Korok and is told from up to 120 m: 196 m.
+  - Every other part lies within 116 m of its Korok, but a flower chase's (161 m) and a race's start (median 77 m, nine in ten
+    within 167 m, the longest 288 m, a sky race's 185 m): a player who waits at the start of one of the few longest races is
+    not there.
+  - A carried friend: there is where it is delivered, the pair's Korok. The one who was there gets theirs by their own passenger's
+    contact with their own friend (as before). **Open:** a player who waits at the friend, whose own passenger stands unloaded at
+    its home up to 907 m off, has no passenger to be delivered: they get nothing. What is missing: how to clear a pair without its
+    passenger (ExecuteKorokCarryStartReceiver and its save write are not read).
+- **Not there: nothing, now or later.** No list at a join, a return or a load. One that was there and whose Korok is not loaded
+  yet still gets it when it loads.
+- **Its puzzle stays to be done.** What the world syncs carry of one [read: coop_players.c], and what is done:
+
+| What | Could it solve or spoil the puzzle of one who was not there? | Now |
+|---|---|---|
+| a moved rock, stone, plug, pot (the object mirror, by key) | yes: it is put where the finder's is, also at rest while either is within 20 m of it | not taken farther than 120 m from it (a loose or rolling rock, 84 m): so never by one who is over 200 m from its Korok, whose parts lie within 76 m (116 m); nor, after a find without this player, within 130 m of that Korok |
+| a copy of one whose own stands unloaded | yes: a second rock on the answer place | the same |
+| a roof over a statue, an offering on a plate | yes: the copy of any board or fruit counts | any placed thing or food within 12 m of a Korok found without this player is not taken |
+| a popped balloon, a broken rock (destroyed) | yes: balloons load from 300 m | as the moved rock |
+| the log of the session's destroys | yes: gone at every load, so never solvable again | a puzzle's things are not in it: they come back by the game's own rule |
+| a stone fused to a weapon | yes: taken away | as the moved rock |
+| a stand-in in a puzzle's area (its body has the Player's layer, as the areas ask) | only where the Korok is loaded: within 200 m, so by one who is there | nothing needed |
+| things glued or held with Ultrahand (the entity sync), fire on a balloon (the element sync) | yes, as the moved rock | asked of gaps-fuse (their files): the same question, `coop_korok_left` |
+
+  It is asked by `coop_korok_left`, and counted ("words on a puzzle's things not taken"). When this game finds the Korok itself it
+  ends.
+- **A joiner** hears which Koroks this game found before it came, as not theirs, so the same holds for them.
+- **The price:** a player 84 to 200 m from a rock (120 m from any other part) does not see it moved by the other, and sees it
+  where it was; they are given the Korok all the same.
+- **Not covered:** a puzzle half done together, then finished after this player left: their half stays as it was until the game
+  makes the area anew (solvable, never worse than they left it). A Korok found in an earlier session is not told.
+- **Check:** `tools/coop/korok_check.py` (15 made records; it fails one given from afar, one not given to who was there or
+  given with no event of its own, and one solved under who comes later), on the audit's "koroks". **Run:** `tools/coop/korok_test.ps1` (its question is at its head).
+- **The one look:** one player finds a Korok with the other beside them, and one with the other far away: does the one beside get
+  the Korok's event and its seed, does the other get nothing, and is that puzzle still undone when they walk to it?

@@ -36,14 +36,24 @@ typedef struct {
                                       // pos and q are in the frame of the owner's bow's model (a nocked arrow)
     float pos[3], q[4];               // world position, rotation as a quaternion x y z w
     char att[COOP_FUSE_NAME];         // a weapon or shield: the actor name of what is fused to it ("" nothing)
-    int32_t life, att_life;           // with att: the weapon's life and the material's, as the owner's have them (0 not known)
+    int32_t life, att_life;           // a weapon or shield: its life, and with att the material's, as the owner's have them (0 not known)
+    int32_t ex;                       // ... its modifier: its type << 24 | its value (0 none; coop_players.c weapon_ex)
 } CoopObj;
 #define COOP_OBJ_AUTOBUILT 1
 #define COOP_OBJ_LOCAL 2
-#define COOP_OBJ_FUSED 4   // a material fused to one of the owner's arrows
+#define COOP_OBJ_FUSED 4   // a material fused to one of the owner's arrows. In the gone log and its catch-up (ENM_GONELOG):
+                           // the thing was fused away, so it is deleted where it stands, never set off; never with
+                           // COOP_OBJ_CUT. In a destroy notice (OBJS kind 3) it is refused: a fuse is told by kind 7
 #define COOP_OBJ_ONLINK 8  // pos and q are in the owner's Link's frame (its paraglider)
 #define COOP_OBJ_ONENEMY 16 // an object fixed to an enemy (a fort Talus's board): pos and q in that enemy's frame, the id
                             // COOP_OBJ_KEYED | the enemy's identity folded, shifted by 1 | the object's side (coop_players.c)
+#define COOP_OBJ_DROP 64     // in a listing (kind 0): what an enemy, a broken thing or a dragon of its owner's game left. It stays
+                             // when its owner's player leaves (coop_players.c "What a leaving player's enemies dropped"), or
+                             // travels away ("A drop whose owner goes away")
+#define COOP_OBJ_STAYS 32    // in a listing, without ONENEMY: an item or weapon its owner's player put there. It stays when its owner's
+                             // game unloads it ("A drop whose owner goes away"), and goes when its owner's player leaves
+#define COOP_OBJ_AWAY 128    // in a listing: its owner's game has unloaded it (a travel, out of range). Kept, never made anew, until
+                             // the player its owner names has it, at most some seconds
 #define COOP_OBJ_CUT 64      // a destroy notice (kind 3): a tree cut there, its pieces in the entries after it (coop_players.c "A tree's cut")
 #define COOP_OBJ_CUTPIECE 128 // a destroy notice (kind 3): a piece that tree's cut made there (its stump, its trunk), the tree's id; made here by name
 #define COOP_OBJ_ONDECK 32  // with ONENEMY: pos and q in the frame of that enemy's deck body (a fort Talus's RigidBody_Fort), not its actor's
@@ -61,7 +71,8 @@ typedef struct { uint16_t idx, weight; float frame, rate; uint16_t bind, pad; } 
 #define COOP_ANIM_MASKS 4
 typedef struct { uint16_t off, c1c; uint8_t nb, nw, pad[2]; uint8_t b[16]; uint32_t w[16]; } CoopMask;
 typedef struct {
-    uint32_t seq, flags;              // flags bits 8..10: weapon, bow, shield in hand (puppet mode draws them);
+    uint32_t seq, flags;              // (bit 25: this game follows its leader, follow mode, F9 off)
+                                      // flags bits 8..10: weapon, bow, shield in hand (puppet mode draws them);
                                       // bit 11: the shield is placed as shield_pos / shield_q say (a shield surf)
                                       // bit 12: lightning is about to strike this Link (its sparks; coop_players.c)
                                       // bit 13: its weapon's attack is on; bit 14: its model hidden by its eaten

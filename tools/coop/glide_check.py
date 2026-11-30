@@ -7,7 +7,7 @@ condition asks and PASS, FAIL or NOT JUDGED:
     position over 60 placements) from 1.5 s to 11 s after that copy came: mean under 10 mm, max under 30 mm;
   - every placement in them at the owner's T (none on the world clock), with the frame clock on;
   - both games at 58 fps or more ("coop: perf" lines' mean frame time, the 10 s windows that begin after the opening).
-With --expect-stutter (the frame clock off, TOTK_COOP_PUPPET_FRAME_CLOCK=0): passes when the glide shows the stutter
+With --expect-stutter (a record from before the frame clock): passes when the glide shows the stutter
 (mean 20 mm or more), so the test is seen to catch it.
 Also prints the cause's check: the threads of the input poll, phase 0 and the presents, and how far the world clock
 moved between two input polls ("coop: clock:" lines).

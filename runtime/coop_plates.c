@@ -3,14 +3,14 @@
 // A floor plate (an actor whose name has "SwitchStep": DgnObj_SwitchStepOnce_*, FldObj_SwitchStep_Cave, ...) is a
 // Dynamic button body on the GroundObject layer (Ptm_DgnObjStaticDynamicSwitch_01_Button, SwitchStep_Body_1) on a
 // slider; its On or Off is the button's travel [read: research zonai/gear-physics body_layers table; coverage2's read
-// of the switch]. A stand-in's main body is made static every tick and put at its owner's place (coop_players.c,
-// TOTK_COOP_STANDIN_MOTION), where its owner's Link stands on the pressed button in its own game; so here it overlaps
+// of the switch]. A stand-in's main body is made static every tick and put at its owner's place (coop_players.c),
+// where its owner's Link stands on the pressed button in its own game; so here it overlaps
 // the raised button, which the solver can only push down [guess: it presses by penetration; not seen].
 // This watch says so in the next play: once a second, for each plate near a stand-in or this Link, the button's height
 // against its rest height (its highest while no Link or stand-in is within 3 m), and for a stand-in standing on it (its
 // place within 1 m across and 0 to 1.5 m above the button) whether the button is down (over 1 cm), logged by the
 // plate's name and the stand-in's player: pressed once per plate per stand-in, "should be down but is not" at most once
-// per plate a minute. Counted. TOTK_COOP_PLATE_WATCH=0 turns it off.
+// per plate a minute. Counted.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -26,11 +26,6 @@
 uint64_t coop_player_standin(int net_id);                           // coop_players.c
 int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
 
-static int watch_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_PLATE_WATCH"); on = !(e && *e == '0'); }
-    return on;
-}
 #define PLATE_N 64
 static struct { uint64_t actor; float rest; int have_rest; uint64_t up_said_ns; uint32_t down_said; char name[48]; } plates[PLATE_N];
 static uint32_t n_on, n_down, n_up;
@@ -62,7 +57,6 @@ static int button_at(Cpu *c, uint64_t plate, float out[3]) {   // its first dyna
     return 0;
 }
 void coop_plates_tick(Cpu *c) {
-    if (!watch_on()) return;
     static uint64_t last;
     uint64_t now = plat_now_ns();
     if (now - last < 1000000000ull) return;

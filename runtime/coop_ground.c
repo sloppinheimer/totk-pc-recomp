@@ -35,7 +35,7 @@
 // each node's angle, speed and two switch bytes ten times a second ("GR" packets, up to GR_MAX), and in the others a
 // node's update first takes the host's: its angle moved on by the host's speed for the time since it came, the speed,
 // and (logic nodes) the switch bytes, answered in place of its own blackboard's, so the platforms turn and stand as
-// the host's. TOTK_COOP_GROUND=0: not.
+// the host's.
 // Test: TOTK_COOP_TEST_GROUND=<s>[,x,y,z] (both games, tools/coop/ground_pair_3rd.txt): at that world time this Link
 // is put at x y z (default 4 m above the placed one at 2394.5 267.0 520.8, Banc/MainField/H-5_Static, RotateSpeedX
 // 6); every second each node's state and what turns ground near the Link are logged (ground_probe_log).
@@ -55,11 +55,6 @@ static struct {
     float home[3];
 } gnodes[GROUND_N];
 static struct { _Atomic uint32_t key; GroundState s; _Atomic uint64_t ns; } ground_in[GR_MAX];   // the host's
-static int ground_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_GROUND"); on = !(e && *e == '0'); }
-    return on;
-}
 static int ground_test_on(void) {
     static int on = -1;
     if (on < 0) on = cfg_get("TOTK_COOP_TEST_GROUND") != NULL;
@@ -154,7 +149,7 @@ static void ground_take_host(int f, uint64_t helper) {   // a guest: the host's 
 // each phase from where the group stands now (asin of offset / radius), so a phase runs from whenever that game loaded
 // the place: two games' swings stand apart by their load times. As the turning ground: the host sends each node's six
 // phases ten times a second ("WV" packets), and in the others each node's update first takes the host's, moved on to
-// now by its own cycles, when they stand more than WAVE_EPS apart (counted: adopted, corrected). TOTK_COOP_WAVE=0: not.
+// now by its own cycles, when they stand more than WAVE_EPS apart (counted: adopted, corrected).
 #define WAVE_EPS 0.05f
 #define WAVE_N 32
 static struct {
@@ -165,11 +160,6 @@ static struct {
 } wnodes[WAVE_N];
 static struct { _Atomic uint32_t key; WaveState s; _Atomic uint64_t ns; } wave_in[WV_MAX];
 static _Atomic uint32_t n_wave_adopt, n_wave_fix, n_wave_sent, n_wave_unplaced, n_wave_stale;
-static int wave_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_WAVE"); on = !(e && *e == '0'); }
-    return on;
-}
 static int wave_slot(uint64_t node, uint64_t actor, uint64_t helper, int logic, float factor) {
     int f = -1;
     for (int i = 0; i < WAVE_N && f < 0; i++) if (atomic_load_explicit(&wnodes[i].node, memory_order_acquire) == node) f = i;
@@ -224,7 +214,7 @@ static void wave_take_host(int f, uint64_t helper) {   // a guest: the host's ph
 int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with the main offset entered
     if (off == 0x1b13c9c && bb_slot < 0) return 0;   // (a read every system makes: out at once)
     if (off == 0x2329edc || off == 0x1cf0668) {   // the WaveLoop nodes' updates ("Swaying ground", above)
-        if (!wave_on() || !coop_world_role()) return 0;
+        if (!coop_world_role()) return 0;
         uint64_t node = c->x[0], ai = off == 0x2329edc;
         uint64_t a = !node ? 0 : ai ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : coop_rd_ptr(node + 8);
         // (its factor this update: the AI node's is 0 while the byte at [node+0x78] is 0, else 1; the logic node's input
@@ -236,7 +226,7 @@ int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with t
         if (f >= 0) wave_take_host(f, node + (ai ? 0x20 : 0x28));
         return 0;
     }
-    if (!ground_on() || !coop_world_role()) return 0;
+    if (!coop_world_role()) return 0;
     int test = ground_test_on();
     if (off == 0x298a20c) { if (test) atomic_fetch_add_explicit(&gp_helper, 1, memory_order_relaxed); return 0; }
     if (off == 0x2329078 || off == 0x1cf0160) { if (test) atomic_fetch_add_explicit(&gp_enter[off == 0x1cf0160], 1, memory_order_relaxed); return 0; }
@@ -339,8 +329,8 @@ static void ground_probe_log(uint64_t me) {
 }
 static void wave_tick(int64_t now_us, uint64_t now);   // (below)
 void ground_tick(Cpu *c, uint64_t me) {
-    if (wave_on() && coop_net_on()) wave_tick(frame_step_world_us(), plat_now_ns());
-    if (!ground_on() || !coop_net_on()) return;
+    if (coop_net_on()) wave_tick(frame_step_world_us(), plat_now_ns());
+    if (!coop_net_on()) return;
     static int64_t test_at = -2;
     static float test_p[3] = {2394.5f, 271.0f, 520.8f};
     int test = ground_test_on();
@@ -461,7 +451,7 @@ static void wave_tick(int64_t now_us, uint64_t now) {
     }
 }
 void wave_take(const WavePacket *p, int n, int from) {
-    if (!wave_on() || n != (int)(offsetof(WavePacket, w) + p->n * sizeof p->w[0]) || p->n > WV_MAX) return;
+    if (n != (int)(offsetof(WavePacket, w) + p->n * sizeof p->w[0]) || p->n > WV_MAX) return;
     {   // (only from the host of this game's map, as ground_take)
         int me = coop_net_id();
         if (from < 1 || from > COOP_MAX_PLAYERS || from == me || from != ground_map_host()) return;

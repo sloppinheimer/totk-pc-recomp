@@ -173,18 +173,13 @@ static void x3_message(Cpu *c) {
 // rules: every death request on it (main+0x1953184, and the death component main+0x1b4b738 the inlined lapse calls
 // directly) is refused, and so are the deletes the green kill and the lapse fall back to (from main+0x272178,
 // main+0x2f9264, main+0x2f7528). The game that runs the contraption decides its parts' deaths (P4 replays them here).
-// TOTK_COOP_G4=0: off (a test). Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
+// Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
 int coop_contraption_follower(uint64_t a);
-static int g4_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_G4"); on = !(e && *e == '0'); }
-    return on;
-}
 static _Atomic uint32_t g4_refused;   // all refusals since the start (coop_life_refused, the clean-run line)
 static __thread int death_allowed;   // (coop_ctn.c asks a copy the death its part had where the build runs)
 void coop_life_death_allow(int on) { death_allowed = on; }
 static int g4_refuse(Cpu *c, const char *what, uint64_t actor, uint64_t arg) {
-    if (death_allowed || !g4_on() || !coop_contraption_follower(actor)) return 0;
+    if (death_allowed || !coop_contraption_follower(actor)) return 0;
     uint64_t lr[4];
     lr_chain(c, lr);
     static struct { uint64_t lr; uint64_t arg; uint32_t n; } seen[64];
@@ -269,7 +264,8 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     }
     if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { void coop_an_caught(uint64_t a); coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { void en_test_death_seen(Cpu *c); en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { void coop_players_tree_delete(uint64_t a, uint32_t reason); coop_players_tree_delete(c->x[0], (uint32_t)c->x[1]); }   // (a tree that was cut: coop_players.c "A tree's cut")
+    if (off == DELETE_REQUEST || off == DELETE_DEFER) { void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret); coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_players.c "A tree's cut")
+    if (off == DELETE_REQUEST) { void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours); coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
     if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { void en_creator_deleted(uint64_t a); en_creator_deleted(c->x[0]); }
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { int coop_an_ai_delete(uint64_t a, uint64_t reason, uint64_t ret_off); coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off); en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
@@ -693,7 +689,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
 // here, on physics job threads, without a lock: two buffers and an index, each with a small bit filter in front so
 // that the predicate, which runs for every pair the engine considers, costs two bit tests when neither body is a
 // stand-in's. A remote player's weight on a build is not given by its stand-in's body (plan 9: an explicit force, P6).
-// TOTK_COOP_I16=0: off.
 #define VETO_S 384
 #define VETO_P 2560
 // d: the record holders of the copies this game drives (followers not asked for). Two of them never collide here:
@@ -893,9 +888,6 @@ static int actor_holders(Cpu *c, uint64_t a, uint64_t *out, int n, int max, uint
     return n;
 }
 void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uint64_t *driven, int ndriven, const uint64_t *moving, int nmoving) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_I16"); on = !(e && *e == '0'); }
-    if (!on) return;
     static int64_t last;
     int64_t now = frame_step_world_us();
     // (the caller's 0.1 s is the period; this one, on the world clock, only keeps a paused game from rebuilding. Two

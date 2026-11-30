@@ -21,7 +21,6 @@
 #include "layout.h"
 #include "platform/platform.h"
 
-int coop_ctn_core(void);                                         // coop_ctn.c: the entity sync is on (it sets the heartbeat flags then)
 int coop_ctr_rtt(int id, double *srtt, double *rttvar);          // coop_ctr.c
 
 static _Atomic uint64_t frame_ns, phase0_at;
@@ -146,9 +145,7 @@ void coop_sess_phase0(void) {
     int64_t sk = clock_skew(pc);
     uint64_t now = pc + (uint64_t)sk;   // (the counter the stamp follows: the PC's own, or the skewed one under test)
     static uint64_t stamp;
-    static int skip = -1;
-    if (skip < 0) { const char *e = cfg_get("TOTK_COOP_WALL_STAMP"); skip = e && *e == '1'; }   // TOTK_COOP_WALL_STAMP=1: the counter, as before
-    if (skip || !stamp || !step || step > 250000) stamp = now;
+    if (!stamp || !step || step > 250000) stamp = now;
     else {
         stamp += step * 1000;
         int64_t off = (int64_t)(now - stamp);
@@ -178,7 +175,7 @@ int coop_sess_loading(void) {   // the game's teardown flag (as coop_ent.c ent_l
 // clock less its value at a moment both games pick alike: the first whole 2 s of the PC's counter (plat_now_ns, which
 // two games on one PC share) 0.5 s or more after this game saw itself and every other game in the world (the
 // heartbeats, COOP_SESS_RUNS; their loading and paused flags are set at every poll, in loads too, by coop_ent.c
-// coop_ent_net with the entity sync on, the default, and by coop_sess_net below with it off, from the same two tests:
+// coop_ent_net, from two tests:
 // the teardown flag or no Link, and no phase 0 for 300 ms). Both see that within about a heartbeat (33 ms), so both pick the same moment unless a
 // 2 s mark falls in between: each logs its moment, and tools/coop/follow_check.py voids a run whose two differ. Until
 // that moment the timed lines wait. Two PCs' counters are apart: not for a pair on two PCs.
@@ -221,15 +218,10 @@ int64_t coop_test_script_us(int64_t w) {
     return w - b;
 }
 
-// The net tick: with the entity sync off nothing else states this game's paused and loading flags.
+// The net tick. (This game's paused and loading flags are stated by the entity sync, coop_ent.c coop_ent_net.)
 void coop_sess_net(void) {
     if (!coop_ctr_me()) return;
     if (script_sync_on() && !atomic_load(&script_zero_pc)) script_sync_tick();
-    if (coop_ctn_core()) return;
-    CoopCtrHb hb = {0};
-    if (coop_sess_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
-    if (coop_sess_loading()) hb.flags |= COOP_CTR_HB_LOADING;
-    coop_ctr_hb_set(&hb);
 }
 
 // ---- Peers ----------------------------------------------------------------------------------------------------------
@@ -283,14 +275,13 @@ int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_
 
 // Which syncs this game runs, in its heartbeat's flags (S 13): two games that differ say so and neither syncs enemies.
 uint32_t coop_sess_caps(void) {
-    int coop_enemy_new(void);   // coop_enemy.c
     int coop_enemy_world_stands(void);   // (a menu in which phase 0 still runs: seen by the enemies not thinking)
     int coop_enemy_roll_on(void);   // coop_enemy_fx.c: the one roll (another game holds its members for this one only when this is set)
     int coop_sky_on(void);   // coop_enemy_fx.c: the sky drops (another game holds its own for this one only when this is set)
     int coop_storm_on(void);   // coop_elem.c: the storm rolled once (another game holds its storm strikes for this one only when this is set: this game syncs storms and its own weather is a thunderstorm)
     int coop_star_on(void);   // coop_enemy_fx.c: the shooting stars (the same)
     uint16_t coop_map_here(void);   // coop_notices.c: the map this Link is in, in bits 16 to 31 (COOP_CTR_HB_MAP_SHIFT)
-    return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) | (coop_sky_on() ? COOP_CTR_HB_SKY : 0) | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | (coop_star_on() ? COOP_CTR_HB_STAR : 0) |
+    return COOP_CTR_HB_ENEMY | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) | (coop_sky_on() ? COOP_CTR_HB_SKY : 0) | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | (coop_star_on() ? COOP_CTR_HB_STAR : 0) |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
 }
 

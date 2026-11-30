@@ -159,11 +159,8 @@ void coop_actor_created(uint64_t a) { born_add(a, 0); }   // coop_spawn.c, from 
 // never sent: pose-pack's build/phx-b2, A's rolled Enemy_Octarock_Snow made under A's Link at 29830.82, killed by its
 // landing shockwave and gone at 29832.59, with B holding its own member there for player 1's roll ("en: roll" in B's
 // log) and the census naming it at no key in A only. One handed over both ways is sent once (spawn_send: keyed_of).
-// TOTK_COOP_SPAWN_AT_MARK=0: off.
 int coop_spawn_at_mark_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SPAWN_AT_MARK"); v = !(e && *e == '0'); }
-    return v && coop_net_on();
+    return coop_net_on();
 }
 // (a whole enemy only: a part, a bullet or a weak point, goes as before, by spawn_scan once its relation to its enemy is
 // known, coop_enemy_rel.c; sent from the mark 0.3 s on it could go under a place key before that)
@@ -345,11 +342,6 @@ static void far_sweep(Cpu *c) {
                made_held[k].key, made_held[k].from, d);
         made_held[k].actor = 0;
     }
-}
-static int spawn_on(void) {   // TOTK_COOP_SPAWN_SYNC=0: not done
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_SPAWN_SYNC"); on = !(e && *e == '0'); }
-    return on;
 }
 // Test (TOTK_COOP_TEST_FAR_COPY=<s>[,name]): at that world time, a SPAWN as if the other player had sent one, of a
 // Bokoblin (or that actor) 4 m in front of this Link, goes through spawn_take: a copy made here for that player, as
@@ -818,7 +810,6 @@ static void summon_late_tick(void) {
     }
 }
 void spawn_tick(Cpu *c) {
-    if (!spawn_on()) return;
     made_peer_check(c);
     sp_resend();
     far_copy_test(c);
@@ -1148,15 +1139,12 @@ static int horse_create(Cpu *c, const char *name, const float pos[3], const floa
 // 170 of those 171 cases, a correlation; the CalcRadius's use as the update's bound is not read), and
 // each re-make found the key's actor alive and made nothing: the owner's insect missing here 37 s while it stood 41 to
 // 49 m from this Link (8 such misses in those records, 27 to 43 m from the Link, 3 to 48 s). far_sweep keeps it, being
-// under coop_far_m. Only an animal's (a part, an arm or a child is its parent's), only a ready one (state 2 to 6; one
+// under COOP_FAR_M. Only an animal's (a part, an arm or a child is its parent's), only a ready one (state 2 to 6; one
 // being made counts as before), and only REMAKE_STALE_M or more from its owner's place (one nearer is where its owner
 // is and wakes as this Link nears it). Its key, its made[] slot and its far_sweep entry are let go of with it.
-// TOTK_COOP_SPAWN_REMAKE_STALE=0: as before.
 #define REMAKE_STALE_M 20.f
 static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos[3]) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_SPAWN_REMAKE_STALE"); on = !(v && *v == '0'); }
-    if (!on || strncmp(name, "Animal_", 7)) return;
+    if (strncmp(name, "Animal_", 7)) return;
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
         int32_t st = 0;
@@ -1388,7 +1376,7 @@ static uint32_t look_of(uint32_t key) {
     return 0;
 }
 int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from) {
-    if (!spawn_on() || !name || !spawn_kind(name)) return 0;
+    if (!name || !spawn_kind(name)) return 0;
     for (int i = 0; i < REMAKE_N; i++) if (atomic_load_explicit(&remake[i].state, memory_order_acquire) == 2 && remake[i].key == key) return 1;
     for (int i = 0; i < REMAKE_N; i++) {
         int z = 0;
@@ -1411,7 +1399,6 @@ static void remake_tick(Cpu *c) {
     }
 }
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
-    if (!spawn_on()) return;
     if (sp->kind == SPAWN_ACK) { sp_acked(sp, from); return; }
     if (!sp->key) {   // (no key is 0: part_key and the place key give 1 for it; a 0 from the network is refused unanswered,
                       // its sender letting it go after its five sends, sp_resend)

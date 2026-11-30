@@ -13,7 +13,7 @@
 // stays set for STUCK_S seconds, this logs those values and every actor that keeps the step from finishing (state
 // 7..11, or not persistent), with its delete flags (+0x28; bit 17: a delete was taken) and its holder lanes
 // ([actor+0x1a8]+0x50: a delete for reasons 0, 3, 4, 6, 8 waits while its lane is nonzero; +0x4c the link lock).
-// Read only. Once at STUCK_S, then every REPEAT_S while it lasts. TOTK_COOP_LOADWATCH=0 turns it off.
+// Read only. Once at STUCK_S, then every REPEAT_S while it lasts.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -73,9 +73,6 @@ static void list_blockers(void) {
 }
 
 void coop_loadwatch_tick(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_LOADWATCH"); on = !(v && !strcmp(v, "0")); }
-    if (!on) return;
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
     uint8_t b = 0;
     int closed = mgr && coop_rd(mgr + 0xe1, &b, 1) && (b & 2);

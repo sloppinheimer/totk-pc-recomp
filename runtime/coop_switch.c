@@ -19,7 +19,6 @@
 // three times; a game whose Link stands in the sender's map (a shrine or a temple stage, by this game's own view of the
 // sender: its NetState) sets the same bool on its own switch through the blackboard's setter. A value written so is
 // not sent back: the setter is not the node, and the switch's own later writes of the same value are not news.
-// TOTK_COOP_SWITCH=0: off.
 #include <math.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -55,11 +54,6 @@ static _Atomic int sw_n;          // (the slots up to the last one in use: free 
 static PlatMutex tl = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved, n_nowrite;
 
-static int sw_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SWITCH"); v = !(e && *e == '0'); }
-    return v;
-}
 static int sw_kind(const char *nm) { return strstr(nm, "SwitchHit") != NULL; }
 static int sw_find(uint64_t actor) {
     if (!actor) return -1;   // (0 marks a free slot)
@@ -109,7 +103,7 @@ static void sw_prune(void) {   // (gone or reused actors free their slot: nothin
 
 // ---- the node tick's entry (coop_enemy_hooks.c, every AI node): a switch's own blackboard, from its root's nodes ----
 void coop_switch_node(uint64_t node) {
-    if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || !sw_on() || node < 0x10000) return;
+    if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || node < 0x10000) return;
     uint64_t inst = coop_rd_ptr(node + 8), ctl = inst ? coop_rd_ptr(inst + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
     int i = a ? sw_find(a) : -1;
     if (i < 0 || atomic_load_explicit(&sw[i].bb, memory_order_relaxed)) return;
@@ -126,7 +120,7 @@ static struct { uint64_t hash; uint8_t v, left; uint64_t next_ns; } out[16];
 static PlatMutex lk = PLAT_MUTEX_INIT;
 int coop_switch_set_hook(Cpu *c) {   // 0: the node runs as ever
     uint64_t node = c->x[0];
-    if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || !sw_on() || node < 0x10000) return 0;
+    if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || node < 0x10000) return 0;
     int32_t kind = -1;
     uint64_t kp = coop_rd_ptr(node + 0x50), np = coop_rd_ptr(node + 0x40), vp = coop_rd_ptr(node + 0x60);
     if (!kp || !coop_rd(kp, &kind, 4) || kind != 0 || !np || !vp) return 0;
@@ -174,7 +168,7 @@ static int in_n;
 int coop_switch_take(const void *data, int n, int from) {   // (the packet loop) 1 when it was a switch packet
     const SwPacket *p = data;
     if (n < (int)offsetof(SwPacket, e) || p->kind != SW_KIND) return 0;
-    if (!sw_on() || p->n > 8 || n != (int)offsetof(SwPacket, e) + p->n * (int)sizeof p->e[0] || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
+    if (p->n > 8 || n != (int)offsetof(SwPacket, e) + p->n * (int)sizeof p->e[0] || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
     uint16_t coop_map_here(void);
     NetState st;
     uint64_t age = 0;
@@ -191,7 +185,6 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
 
 // ---- phase 0 (coop_enemy_copy.c en_copy_phase0): scan, check blackboards, apply, send ----
 void coop_switch_phase0(Cpu *c) {
-    if (!sw_on()) return;
     static uint32_t tick;
     uint64_t now = plat_now_ns();
     if (!(++tick % 30)) {

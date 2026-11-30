@@ -37,10 +37,15 @@
 // - OneShotAddFollowPlayer's calc refuses it (coop_sage_follow_hook), leaving the node's result as its failed path
 //   does (+0x18 |= 0xc0000000) [read: main+0xd3438c]. Counted; and a copy found in this game's follower slot anyway is
 //   counted, logged and deleted.
-// Not read: whether this game's Link can use a copy (a Sage's skill prompt, Yunobo's ride, mounting Mineru's construct)
-// through the copy's own components (sages.md); whether the copy's own animation graph writes its slots between two
+// - This game's Link cannot use a copy (a Sage's skill, Yunobo's ride, Mineru's construct) [read, 2026-11-30]: every action
+//   button's choice is the Player's action pick, main+0x4b32b0 and on (the one writer of the Player work's +0x118c), which
+//   takes its target from main+0x5e2d54 on the Link's interaction component I = [comps+0x128]: I's lists ([I+0x30], [I+0x28]
+//   entries; [I+0x60], [I+0x58]) hold pointers to pointers to what is in reach, each with its actor at +8 and what it offers
+//   at +0x34, and an entry that offers 0 is passed over. So what a copy in those lists offers is written 0 (no_offer),
+//   counted with what it was: a copy whose offer comes back every tick would be seen there.
+// - None is made, and those there are deleted, while this game loads or plays an event (a scene could take one for its own).
+// Not read: whether the copy's own animation graph writes its slots between two
 // plays (counted: "slots rewritten").
-// TOTK_COOP_SAGES=1 turns it on (off by default until a run rules out a crash).
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -71,11 +76,7 @@ typedef struct { uint8_t idx, pad[3]; float pos[3], q[4]; CoopAnim anim[SAGE_ANI
 typedef struct { uint64_t key; uint32_t seq, pad; uint64_t frame_ns; SageOne s; } MSage;
 typedef struct { uint8_t kind, idx, fx, mode; uint32_t ev; char key[48]; } MSageFx;   // kind 2: an effect (fx 1) or sound (fx 2) of Sage idx made (mode 1) or ended (2)
 
-static int sages_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SAGES"); v = e && *e == '1'; }   // (off by default until a run rules out a crash: the lead, 2026-11-25)
-    return v;
-}
+static int sages_on(void) { return coop_net_on() && coop_net_id() > 0; }
 static void mat_q(const float r[9], float q[4]);
 static void q_mat(const float q[4], float r[9]);
 void sfx_owner_users(const uint64_t *mine);
@@ -168,7 +169,7 @@ typedef struct {
 static SageCopy sc[COOP_MAX_PLAYERS + 1][SAGE_N];
 static PlatMutex lk = PLAT_MUTEX_INIT;
 static _Atomic int n_copies;   // (copies made here now: the hooks' quick no)
-static _Atomic uint32_t n_heard, n_bad, n_made, n_deleted, n_remade, n_refused_follow, n_turned, n_emptied, n_nobrain, n_node, n_in_slot, n_rewritten;
+static _Atomic uint32_t n_heard, n_bad, n_made, n_deleted, n_remade, n_refused_follow, n_turned, n_emptied, n_nobrain, n_node, n_in_slot, n_rewritten, n_offer;
 
 int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread: a reliable one, kind 2) 1: it was one
     if (msg->type != ENM_SAGE) return 0;
@@ -250,12 +251,33 @@ static void place_at_t(SageCopy *s, int id, SageOne *out) {   // (its owner's pl
     }
     plat_mutex_unlock(&lk);
 }
+// What a copy offers this game's Link, in the lists its action pick reads: none (the file's head).
+static void no_offer(uint64_t me) {
+    uint64_t I = me && atomic_load(&n_copies) ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x128) : 0;
+    static const struct { int n, arr; } lists[2] = {{0x28, 0x30}, {0x58, 0x60}};
+    for (int l = 0; I && l < 2; l++) {
+        int32_t n = 0;
+        uint64_t arr = coop_rd_ptr(I + (uint64_t)lists[l].arr);
+        if (!arr || !coop_rd(I + (uint64_t)lists[l].n, &n, 4)) continue;
+        for (int i = 0; i < n && i < 128; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * (uint64_t)i), o = e ? coop_rd_ptr(e) : 0, a = o ? coop_rd_ptr(o + 8) : 0;
+            uint32_t id = 0, none = 0;
+            if (!a || !coop_sage_is_copy(a) || !coop_rd(o + 0x34, &id, 4) || !id) continue;
+            mem_guest_write(o + 0x34, &none, 4);
+            uint32_t k = atomic_fetch_add(&n_offer, 1);
+            char nm[48];
+            if (k < 20 || !(k & (k + 1))) rt_log("coop: sage: %s %llx, a copy here, offered this Link interaction %u: none now (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, id, k + 1);
+        }
+    }
+}
 static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     states_take();
+    no_offer(me);
     uint64_t now = plat_now_ns();
     int coop_player_unshown(int net_id);
     float lp[3];
     int have_lp = me && coop_rd(me + COOP_ACTOR_POS, lp, 12);
+    int coop_story_event_playing(void), busy = coop_sess_loading() ? 1 : coop_story_event_playing() ? 2 : 0;   // coop_story.c
     if (mgr && atomic_load(&n_copies))   // (a copy in this game's own follower slot: registered after all; counted, deleted)
         for (int k = 0; k < SAGE_N; k++) {
             uint64_t a = slot_actor(mgr, k);
@@ -275,7 +297,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             uint64_t heard = s->heard_ns;
             plat_mutex_unlock(&lk);
             float dx = have_lp ? st.pos[0] - lp[0] : 0, dy = have_lp ? st.pos[1] - lp[1] : 0, dz = have_lp ? st.pos[2] - lp[2] : 0;
-            const char *why = now - heard > SAGE_GONE_NS ? "its owner states it no more" : coop_player_unshown(id) ? "its player's stand-in is not shown here" :
+            const char *why = busy ? (busy == 1 ? "this game loads" : "this game plays an event") : now - heard > SAGE_GONE_NS ? "its owner states it no more" : coop_player_unshown(id) ? "its player's stand-in is not shown here" :
                               dx * dx + dy * dy + dz * dz > (SAGE_NEAR_M + 20) * (SAGE_NEAR_M + 20) ? "far from this Link" : NULL;
             if (why) {
                 if (s->have) copy_drop(c, s, why, id, k);
@@ -465,6 +487,8 @@ int coop_sage_emit(Cpu *c) {
         for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
             for (int k = 0; k < SAGE_N; k++)
                 if (u == atomic_load_explicit(&sfx_ceu[id][k], memory_order_relaxed) || u == atomic_load_explicit(&sfx_csu[id][k], memory_order_relaxed)) {
+                    static const uint8_t inv[8] = {0xff, 0, 0xff, 0xff, 0, 0, 0, 0};   // (its caller's handle names no event, as coop_enemy_physfx.c's refusal leaves it)
+                    if (c->x[2] > 0x10000) mem_guest_write(c->x[2], inv, sizeof inv);
                     atomic_fetch_add_explicit(&n_sfx_refused, 1, memory_order_relaxed);
                     return 1;
                 }
@@ -706,6 +730,31 @@ static void test_sage_tick(Cpu *c, uint64_t me) {
     sage_diag(c, mask ? "24 s after the summon" : "32 s in");
 }
 
+// The audit's line (coop_players.c audit_write, the players' tick): this game's Sages out (id 0), their vows (1), and the copies here.
+void coop_sage_audit(FILE *f, Cpu *c) {
+    uint64_t mgr = sages_on() && !coop_sess_loading() ? follow_mgr(c) : 0;
+    int n = 0;
+    fputs(",\"sages\":[", f);
+    for (int k = 0; mgr && k < SAGE_N; k++) {
+        uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x280) : 0;
+        char nm[48] = "";
+        float p[3];
+        uint8_t hid = 0;
+        if (!a || coop_sage_is_copy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
+        coop_actor_name(a, nm, sizeof nm);
+        if (gmc) coop_rd(gmc + 0x9b, &hid, 1);
+        fprintf(f, "%s{\"of\":0,\"k\":%d,\"vow\":%d,\"hid\":%d,\"p\":[%.2f,%.2f,%.2f]}", n++ ? "," : "", k, strcmp(nm, sage_name[k]) != 0, hid != 0, p[0], p[1], p[2]);
+    }
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+        for (int k = 0; k < SAGE_N; k++) {
+            uint64_t a = atomic_load(&sc[id][k].actor);
+            float p[3];
+            if (a && sc[id][k].have == 2 && coop_rd(a + COOP_ACTOR_POS, p, 12) && isfinite(p[0]))
+                fprintf(f, "%s{\"of\":%d,\"k\":%d,\"p\":[%.2f,%.2f,%.2f]}", n++ ? "," : "", id, k, p[0], p[1], p[2]);
+        }
+    fputc(']', f);
+}
+
 // ---- The tick (coop_players.c, the players' tick) ---------------------------------------------------------------------
 void coop_sage_tick(Cpu *c, uint64_t me) {
     test_sage_tick(c, me);
@@ -714,7 +763,7 @@ void coop_sage_tick(Cpu *c, uint64_t me) {
     uint32_t fr = coop_sess_frame_no();
     uint64_t mgr = 0;
     if (fr - last_fr >= SAGE_EVERY) {
-        last_fr = fr, mgr = follow_mgr(c);
+        last_fr = fr, mgr = coop_sess_loading() ? 0 : follow_mgr(c);
         if (mgr) owner_tick(c, me, mgr); else owner_say(0), sfx_owner_users(NULL);
     }
     viewer_tick(c, me, mgr);
@@ -725,10 +774,10 @@ void coop_sage_tick(Cpu *c, uint64_t me) {
         uint64_t b = atomic_load(&n_bytes);
         double s = said_ns ? (double)(now - said_ns) / 1e9 : 10.0;
         if (b != last_bytes || atomic_load(&n_heard))
-            rt_log("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted %u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found %u), follower registrations refused %u, copies found in a follower slot %u; slots rewritten between plays %u; effects and sounds told %u, made on copies %u (ended %u, aged %u, left no handle %u), copies' own refused %u, dropped %u, bad %u",
+            rt_log("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted %u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found %u), follower registrations refused %u, copies found in a follower slot %u, offers taken back %u; slots rewritten between plays %u; effects and sounds told %u, made on copies %u (ended %u, aged %u, left no handle %u), copies' own refused %u, dropped %u, bad %u",
                    (double)(b - last_bytes) / s, (unsigned long long)atomic_load(&n_states), atomic_load(&n_heard), atomic_load(&n_bad), atomic_load(&n_copies),
                    atomic_load(&n_made), atomic_load(&n_deleted), atomic_load(&n_remade), atomic_load(&n_turned), atomic_load(&n_node), atomic_load(&n_emptied),
-                   atomic_load(&n_nobrain), atomic_load(&n_refused_follow), atomic_load(&n_in_slot), atomic_load(&n_rewritten),
+                   atomic_load(&n_nobrain), atomic_load(&n_refused_follow), atomic_load(&n_in_slot), atomic_load(&n_offer), atomic_load(&n_rewritten),
                    atomic_load(&n_sfx_sent), atomic_load(&n_sfx_made), atomic_load(&n_sfx_ended), atomic_load(&n_sfx_aged), atomic_load(&n_sfx_unmade), atomic_load(&n_sfx_refused),
                    atomic_load(&n_sfx_drop), atomic_load(&n_sfx_bad));
         said_ns = now, last_bytes = b;

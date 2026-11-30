@@ -79,16 +79,107 @@ move said nothing).
 | Thing | Who | Covered |
 |---|---|---|
 | a pulled tree's trunk (Obj_Tree*_Trunk_Aligned: firewood) | Hinox, Stalnox, Moblin | yes: held or thrown by a copy, or set off |
-| a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; not when both break it by themselves in the same moment, nor when both burn it out |
+| a barrel, a crate (Barrel*, Kibako*) | carried and thrown by a Moblin, Bokoblin | when the other game's is set off by the notice; when both break it by themselves, the drops of the higher player number's game are taken back |
 | a lifted rock (AsbObj_RockParts_C_S_01, _05) | carried | the same |
 | an ore deposit, a breakable boulder (Obj_Mineral*, Obj_RockBroken*) | struck by any of them | the same |
 | a shot rock or bomb (Giant_Rock_Weapon, Giant_Bomb_Weapon, Horablin_Rock_Weapon, Bokoblin_Boss_Rock_Weapon) | Hinox, Horriblin, Boss Bokoblin | has no drop table |
 
-**Not covered:** a thing both games break by themselves before either hears of the other's break. Seen: two crates at
-43387 and 43399 of `build/play-20261129-fuse`, the second burnt out in both by the element sync.
+**A thing both games break by themselves** before either hears of the other's break. Seen: two crates at 43387 and 43399
+of `build/play-20261129-fuse`, the second burnt out in both by the element sync. Each game tells the other, which has none
+standing. The one with the higher player number then takes back its own drops of it (coop_enemy_loot.c
+coop_enemy_loot_yield): those noted or made within the last 5 s, of a dropper of that name within 6 m, when the thing of
+that key went here by this game's own doing (coop_players.c own_gone), unless one is held. Written 2026-11-30, not run.
+Two players cutting one tree in the same moment: the same with the trunks (trunk_yield).
 
 **The check:** `python tools/coop/once_check.py <game 1> <game 2>` (the two record folders). On this play it fails: the
-tree, the firewood and a tree sent as made.
+tree, the firewood and a tree sent as made. Since 2026-11-30 it also wants, of every placed thing that went or was taken
+away, the "pg" rows that say it is gone a second and five seconds later in each game (coop_players.c "A thing taken away
+here on another game's word"; facts/engine.md 4.6): a record without them does not pass.
+
+## What a leaving player's enemies dropped
+
+The tester, 2026-11-30: "They stay". Written, not compiled, not run. The design is in coop_players.c, the section of this
+name; what follows is what it holds to and where it stops.
+
+**What stays:** a drop, marked in its listing (COOP_OBJ_DROP): what an enemy, a broken thing, a dragon or the sky left, a
+weapon an enemy let go of, a felled tree's trunk, a chest an enemy dropped.
+
+| Of the leaving player's | What happens |
+|---|---|
+| drops, lying loose | taken over by the lowest-numbered player still here, at once; the others wait 2 s for that claim |
+| drops in a hand here (an Ultrahand, a Link, an enemy) | left to that hand's own rule, as before |
+| what they threw down or dropped from the pouch, their arrows and bombs | go, as before: made objects, not drops |
+| devices and builds | the entity sync's own rule, as before |
+| stand-in and its gear | go, as before: no objects |
+| what their game's auto placement made | goes: the games that go on place their own |
+| a drop another player lifted (Ultrahand) | was that player's own from then on, and goes with them |
+
+**How each end is seen** [read]: a clean leave sends BYE and the relay tells LEAVE at once; a crash or a lost link is 6 s
+without a state (the relay's 5 s); a session this game ends or loses itself ends with every other player gone. All come to
+mir_release_all. Before, an unheard object's listing ended after 1.25 s, so a crash had deleted every copy before it was
+known. A drop of a silent player is now kept listed until it is heard or gone. A travel is no leave: the next section.
+
+**What it is:** every copy of a weapon is now made with its durability and its modifier, as it already was with its fused
+material ([facts/player.md](facts/player.md) 9.1): this also mends a pick-up of a copy, which gave a plain weapon. A chest is
+made with its table and drop actor, and its opened state and who opened it go with it.
+
+**Once, also when they return:** a drop is named by its owner's world (a random number a process draws) and its number, not
+by a player number or incarnation, which change at every join. A returning owner that lists its own again has the taker's
+turned into a copy of it, where it lies; what was picked up on one side is told to the other, whose own goes. If both were
+picked up while apart, each keeps its own: nothing can undo that.
+
+**A refused drop** ("A drop once", above) is remembered with its items, place and owner for 10 s. If that player leaves
+before it is listed, it is made here, named by the thing that was set off, so two games that refused it do not both keep one.
+
+**A note past its 10 s** is kept while the object it took lives, and with none yet looks 40 m around for a minute more; a full
+table gives up the oldest of those first, and says so.
+
+**The check:** `python tools/coop/left_check.py <game 1> <game 2>`: judged by what the games sent and showed. `--selftest` runs
+it on made records: the old behaviour, a doubled drop, a changed weapon and both having one after a return must fail. No
+record kept so far has a leave with drops near: all are "not judged", exit 2.
+
+## A drop whose owner goes away
+
+The tester, 2026-11-30: "It stays". Written, not compiled, not run. The design is in coop_players.c, the section of this name.
+
+**What it was** [seen, play-20261129-hinox, t 48735]: player 1 travelled 1414 m; within 2 s its game had unloaded its drops,
+stopped listing them, and the copies went though player 2 stood 2 m from them (the follower came 7 s later).
+
+**How an unload is told** [read]: every delete goes through main+0x63baa8, a deferred one with the reason it was asked with.
+Reasons 3 and 5 (far), 4 (a load's teardown) and 6 (a map unit) are unloads. This code deletes its own run-time actors with
+3 as well, so its calls are told apart by where they return. 7 and 10 are not read and count as no unload: such a drop goes.
+
+| Of the player who goes away | For the one beside it |
+|---|---|
+| a drop (an enemy's, a broken thing's, a dragon's or the sky's, a felled tree's, an enemy's chest) | stays |
+| an item or a weapon they threw, dropped or put there (the code's word for it: new within 6 m of them, nobody's drop, not placed) | stays; their own again in every way but that the game of the one who stayed runs it |
+| the same, when they leave the session | goes, as before: the tester's word of W7 is for drops |
+| a bomb flower or another thrown thing that is no item | goes: its new owner's game would run it as its own explosive [guess: armed anew]; left until that is read |
+| a box, a board, a boulder they carried | goes: what moves it is the hand or the build, not the thing |
+| arrows | go: their numbers are the arrow code's |
+| Zonai devices, autobuilt parts | the entity sync's own rule |
+| what their game's auto placement made | goes: each game places its own |
+| a placed thing | goes from the listing: every game has its own |
+| a drop nobody's Link is within 100 m of, or whose copy is not loaded | goes after 2 s (10 s when a player's state is old) |
+| a save they loaded, a shrine, the Depths, the sky | as a travel |
+
+**Once:** the owner names one player at a time (the nearest, 1.5 s each); that game alone takes it, and its claim ends the
+owner's listing. Two that answered late are settled as W7's two takers: the lower number's stays. An unloaded number never
+comes back, so a late packet that lists it changes nothing. A run-time actor is never made again by the game that unloaded
+it ([facts/engine.md](facts/engine.md) 4.3), so the traveller who returns sees a copy of the taker's, and a pick-up by
+either is the taker's drop gone. The single game's lapse and range rules go on as the actor's own, in the taker's game: past
+its own range it unloads there too and is offered on, or goes.
+
+**Follow mode:** a game says in its state (flag bit 25) that it follows its leader. A follower and its leader are never named
+to each other, however late the follower comes after. With F9 (the pad to one game) the two are two players.
+
+**A copy this game unloaded** in its own travel was told to its owner as picked up (within 3 m) or destroyed (what is no item),
+and the owner's own went though its world stood. Such a copy is now wanted again, and nothing is told.
+
+**The check:** `python tools/coop/away_check.py <game 1> <game 2>`. `--selftest`: the old behaviour, a doubled one, another
+weapon, one only listed on and never taken, both having one, one doubled at the return, and a flip in a travel of both must
+fail. On play-20261129-hinox with `--look 4` (before the follower came) it fails with 3 lost; without it that travel is of
+both and is not judged.
 
 ## An effect at a change of owner
 

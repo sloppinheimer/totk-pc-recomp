@@ -189,7 +189,24 @@ their timer from world second 30, 18 s after the travel.
 
 So each game rolled its own star around its own Link.
 
-**What changes** (coop_enemy_fx.c, "The shooting stars"; `TOTK_COOP_STAR_SYNC`, **off by default**, `1` on, until the fragment is shown in both games: held without it, the other game would never get a fragment of its own):
+**A landed star (2026-11-30, read; coop_star.c has the addresses).** Corrects what the runs below took for granted:
+- The star object's byte at +9 is its stage: 1 flying, 2 to 4 given up, 5 not seen, 6 landed, 7 waiting, 8 reached, 9 its time
+  over. The landing is kept, and the tower stands, only when the star was in the camera's view for over 0.2 of its flight.
+  star-sync3 and -sync4, whose stars went with no drop, fit stage 5 [inferred; the stage is logged now].
+- It then waits, with a tower of light, until this game's Link is within 25 m (x and z). Only then does it die, and its
+  death drops the fragment: so star-sync6 and starfrag1, where A was put on it, had one at once.
+- So the holder's Link alone could set it off. coop_star.c lets any player: the holder ends its star without the drop, and the
+  game of the player who came makes the fragment. One record a star (ENM_STARFRAG) says who holds it; unloaded with nobody
+  by, or its holder gone, it is made for whoever comes next. It took the place of net-sim's record, which began at the drop.
+- The tower is emitted by the holder's node alone; each other game asks for it on its copy (key BrightTower).
+- check: `tools/coop/star_check.py` (`--selftest`: 8 made records, 6 of which must fail).
+
+**The run's question:** "B's Link alone comes to A's waiting star, A's 900 m off: does one Star Fragment lie there, shown in
+both, and is the tower seen in B's window before?" `sky_test.ps1 -Kind star`, then star_check.py on the two records. A's star
+must be seen flying by A's camera: "this game's star: not seen enough" in A's log voids it. What else to read in it: whether
+the star is still sent after a minute with both Links far (its far unload is not read).
+
+**What changes** (coop_enemy_fx.c, "The shooting stars"):
 1. The hold: the place chooser is not run in a game while a lower-id player's Link that drops stars for both
    (`COOP_CTR_HB_STAR`) stands within 600 m (xz) and its game runs (fresh heartbeat, not loading or paused). That is the
    chooser's own "no star this time". The guard: after 3 held rolls with no other game's star come by the mirror, the
@@ -303,16 +320,6 @@ guard.**
 - check.py's one "star fragment" FAIL ("made in B, none in A") is A's census missing its own fragment, as it missed its
   own star: the census is now given the fragment at the mirror's take too (coop_enemy_loot_made). Not run since.
 - The void: A's Link slid 5.2 m from its put (0.5 m above a slope) within 3 s, run_pair's place guard (exit 12).
-**What acts with the stars' sync off (TOTK_COOP_STAR_SYNC unset or not 1, the default; 2026-11-28, for the merge).**
-- Inert: the hold (coop_star_choose_hook returns at once), the announce (coop_star_create notes nothing, one log line a
-  star), a copy's death drop refused (coop_enemy_loot.c), COOP_CTR_HB_STAR, the mirror's 1500 m reach and far-delete for
-  FldObj_ShootingStar and its 800 m reach for Item_Ore_J (coop_players.c: all gated on coop_star_on(); off, a fragment is
-  a drop as any other, sent within 100 m as before).
-- Acting, record only: the census's 1500 m for FldObj_ShootingStar and Item_Ore_J and their "sk" fall lines, the census
-  given a game's own star and fragment at the mirror's take (coop_enemy_loot_made: only noted things, so only drops when
-  off), check.py's star judge; the test hooks TOTK_COOP_TEST_STAR and TOTK_COOP_TEST_STAR_GO when set.
-- It goes on with ENM_STARFRAG (128), the session-kept fragment, the lead's ruling: with the sync on and no such record,
-  a player who goes to the star alone gets no fragment, as the far-later case above.
 **The lead's review of eb324a502..d0b018f00 (no runs).**
 - The roll's and the chooser's hooks (main+0x62a574, main+0x21c29c8) are registered at build time, as every optional hook
   is (COOP_HOOKED_EN in runtime/coop_hooks.h; FN_ENTER tests the address when the lifted C is compiled). Their cost when

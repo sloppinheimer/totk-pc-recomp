@@ -243,16 +243,13 @@ static void anim_watch(uint16_t idx, float sent, float fr, float age) {
 // the owner's (sent frame plus rate times the state's age), so a new state no longer snaps it. States come about 24
 // times a second with gaps up to 80 ms, and taking each one's frame moved the clips by up to 2.5 frames at once,
 // 24 times a second: every animation looked choppy (a play session, anim_watch, 2026-11-07). A new clip, or one
-// over ANIM_SNAP frames off (a loop, a cut), is taken as sent. TOTK_COOP_STANDIN_ANIM_EASE=0: as sent, as before.
+// over ANIM_SNAP frames off (a loop, a cut), is taken as sent.
 // (Two sets a frame were measured; both ease from the same clock.)
 #define ANIM_SNAP 4.0f
 #define ANIM_EASE_HZ 6.0f   // the share of the gap closed a second
 #define ACLOCK_N (COOP_MAX_PLAYERS * 6)   // (the stand-ins and their owners' Sage copies, coop_sage.c)
 static struct { uint64_t standin, ns; uint16_t idx[COOP_ANIM_SLOTS]; float f[COOP_ANIM_SLOTS]; } aclock[ACLOCK_N];
 static int anim_clock(uint64_t standin, float *dt) {   // the stand-in's clock, and the seconds since its last set
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ANIM_EASE"); on = !(e && *e == '0'); }
-    if (!on) return -1;
     int k = -1, free = -1;
     uint64_t now = plat_now_ns();
     // (an entry not set for 5 s is free: a stand-in made again has a new address, and with every entry held by gone
@@ -296,12 +293,10 @@ void coop_anim_apply(Cpu *c, uint64_t standin, const CoopAnim *in, int64_t age_n
     int played = 0, masked = 0;
     for (int i = 0; i < COOP_ANIM_SLOTS; i++) {
         if (in[i].idx != 0xffff) {
-            // The masks (TOTK_COOP_STANDIN_MASKS=0: none, every clip on the whole body). Played with the stand-in's
+            // The masks. Played with the stand-in's
             // own mask flags they put it in a T pose in a sword fight; with its owner's flags on them
             // (coop_anim_masks_apply) it stood and held its sword (attack_enemy_3rd.txt frames, 2026-11-07).
-            static int masks = -1;
-            if (masks < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_MASKS"); masks = !(e && *e == '0'); }
-            uint64_t b = masks ? anim_bind_at(g, in[i].bind) : 0;
+            uint64_t b = anim_bind_at(g, in[i].bind);
             masked += b != 0;
             if (i >= 7) {   // the slots past TotK Online's seven: a two-handed hold (logged as they change, 40 lines)
                 static uint16_t last_idx[COOP_ANIM_SLOTS];
@@ -430,13 +425,7 @@ void coop_anim_masks_apply(uint64_t standin, const CoopMask *in) {
 // into a table at +0xc0; the stand-in's has the same 198 entries as a Link's, TOTK_COOP_TEST_BLURWATCH.)
 // So the owner sends its event (NetState.blur_*: on, hand, a number per event, frame, first frame, parameter), and on
 // the stand-in the update runs once with a graph of one layer holding one such event made from them (a copy of its
-// own graph with only the layers changed, put in its place for that call; coop_blur_hook). TOTK_COOP_STANDIN_BLUR=0:
-// none of it.
-static int blur_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_BLUR"); on = !(e && *e == '0'); }
-    return on;
-}
+// own graph with only the layers changed, put in its place for that call; coop_blur_hook).
 #define BLUR_EVENT_KIND 0x11
 #define BLUR_HAND 0x293b3d4   // (node, event, 0): the event's game::WeaponBlurType
 // This Link's graph's WeaponBlur event that is on, found as the update finds it: 1 with the node and event, else 0.
@@ -470,7 +459,7 @@ void coop_blur_pack(Cpu *c, uint64_t me, NetState *st) {
     static uint16_t serial;
     st->blur_on = 0, st->blur_hand = 0, st->blur_frame = st->blur_start = st->blur_param = 0, st->blur_serial = serial;
     uint64_t nd = 0, ev = 0, p;
-    if (!blur_on() || !blur_event_find(anim_graph_of(me), &nd, &ev) || !(p = coop_rd_ptr(ev + 0x10))) { last_ev = 0; return; }
+    if (!blur_event_find(anim_graph_of(me), &nd, &ev) || !(p = coop_rd_ptr(ev + 0x10))) { last_ev = 0; return; }
     float fr = 0, prm = 0, first = 0;
     coop_rd(p + 8, &fr, 4), coop_rd(p + 0xc, &prm, 4);
     uint64_t d2 = coop_rd_ptr(ev + 0x20), d3 = coop_rd_ptr(ev + 0x30);
@@ -489,7 +478,7 @@ void coop_blur_pack(Cpu *c, uint64_t me, NetState *st) {
 typedef struct { uint8_t hand; uint16_t serial; float frame, start, param; } BlurEv;
 static struct { _Atomic uint64_t actor; _Atomic uint32_t seq; BlurEv ev; uint64_t until_ns, seen_ns; } blur_live[COOP_MAX_PLAYERS];
 void coop_blur_apply(uint64_t standin, const NetState *st, uint64_t age_ns) {
-    if (!blur_on() || !standin) return;
+    if (!standin) return;
     int k = -1, free = -1;
     uint64_t now_ns = plat_now_ns();
     for (int j = 0; j < COOP_MAX_PLAYERS && k < 0; j++) {   // (an entry not seen for 5 s is free: it was never let go)
@@ -532,7 +521,7 @@ typedef struct {
 static BlurFake blur_fake[COOP_MAX_PLAYERS][2] __attribute__((aligned(16)));
 int coop_blur_hook(Cpu *c, uint64_t addr) {
     static __thread int inside;
-    if (inside || !blur_on()) return 0;
+    if (inside) return 0;
     uint64_t actor = coop_rd_ptr(c->x[0] + 0x18);
     int k = -1;
     for (int j = 0; actor && j < COOP_MAX_PLAYERS && k < 0; j++) if (atomic_load(&blur_live[j].actor) == actor) k = j;

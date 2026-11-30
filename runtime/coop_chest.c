@@ -163,6 +163,23 @@ void coop_chest_own(uint64_t a, uint32_t id) {
     e->sent = coop_sess_frame_no() - 60;   // (its record at the next tick)
 }
 
+// A chest's record goes to another owner and number: its owner left and this game took it over, or it is a copy of
+// another's again (coop_players.c "What a leaving player's enemies dropped"). What it holds and whether it is opened stay:
+// its content is the one this game's chest decided as its AI started, from the same table (the owner's own roll is in
+// its graph and is not read; the same thing where a Drop__DropActor names it). owner 0: this game's, in no session now.
+void coop_chest_move(int owner, uint32_t id, int to_owner, uint32_t to_id) {
+    Chest *e = find(owner, id), *o = find(to_owner, to_id);
+    if (!e) return;
+    int me = coop_net_id(), claim = e->claim;
+    if (o && o != e) memset(o, 0, sizeof *o);
+    e->owner = to_owner, e->id = to_id, e->wrote = e->opened;
+    e->last = to_owner && to_owner != me ? coop_sess_frame_no() : 0, e->sent = coop_sess_frame_no() - 60;
+    if (to_owner == me || !to_owner) {   // (this game's now: what its player opened is opened, by whom was first)
+        if (!e->opened && (claim || is_opened(e->actor) == 1)) e->opened = 1, e->by = (uint8_t)me;
+        e->claim = 0;
+    } else if (e->opened && e->by == me) e->claim = 1;   // (told to its owner, if it does not know)
+    rt_log("coop: chest: %s (player %d's number %u) is player %d's now (number %u), opened %d by player %d", e->name, owner, id, to_owner, to_id, e->opened, e->by);
+}
 // (another game) whether its record for (owner, id) is in: the mirror makes no copy of a chest before it
 int coop_chest_known(int owner, uint32_t id) {
     const Chest *e = find(owner, id);
@@ -262,8 +279,14 @@ void coop_chest_tick(Cpu *c) {
     for (int i = 0; i < CHEST_N; i++) {
         Chest *e = &chests[i];
         if (!e->id) continue;
+        if (!e->owner) e->owner = me;   // (taken over between two sessions)
         int live = alive(e);
         if (e->owner == me) {
+            int coop_away_has(uint32_t id);   // (coop_players.c: unloaded here, its taker not known yet: its record goes on)
+            if (!live && coop_away_has(e->id)) {
+                if (now - e->sent >= 60) e->sent = now, send_one(e, record_flags(e));
+                continue;
+            }
             if (!live) {   // (gone here: the mirror says it gone to the others)
                 rt_log("coop: chest: this game's %s (number %u) is gone (opened %d, by player %d)", e->name, e->id, e->opened, e->by);
                 memset(e, 0, sizeof *e);
