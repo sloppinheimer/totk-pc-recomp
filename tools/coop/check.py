@@ -5651,6 +5651,9 @@ SKY_FALL_M = 20.0   # (a rest counts as a landing only this far below its first 
 # in the sky, is not one; runtime/coop_check.c sky_track the same, the lead's review of 557ecb0cc)
 
 
+SKY_FLIGHT_S, SKY_FLIGHT_V = 0.15, 10.0   # two that went in flight, this fast or faster: their last samples this long of flight apart at most
+
+
 def sky_falls(d):
     """{(id, g): {name, t0, p0, t, p, rest}} of a game's sky blocks by their "sk" lines (runtime/coop_check.c sky_track): the
     first line, and the first line at rest SKY_FALL_M or more below the first (else the last). Keyed by address and the
@@ -5673,6 +5676,12 @@ def sky_falls(d):
                 b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
             if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
                 b['rt'], b['rp'] = r['t'], r['p']
+            # (gone in its flight: the last two samples tell its speed, and it was nowhere at rest)
+            if r.get('gone') and not b['rest'] and 'lp' in b and b['lt'] > b['pt']:
+                b['v'] = math.dist(b['lp'], b['pp']) / (b['lt'] - b['pt'])
+            if not r.get('gone'):
+                b['pt'], b['pp'] = b.get('lt', r['t']), b.get('lp', r['p'])
+                b['lt'], b['lp'] = r['t'], r['p']
             if not b['rest']:
                 fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
                 b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
@@ -5726,7 +5735,10 @@ def sky_judged(args, fail, game_names=('A', 'B')):
                     continue
                 dp = math.dist(cp, b['p'])
                 dt = abs(ct - b['t'])
-                if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
+                # (both went in their flight, as a star given up near a wall does: there is no landing place, only each game's last
+                # sample, a tenth of a second apart. build/star-wait: 13.6 m at 142 m/s, one path, gone 0.1 s apart)
+                lim = SKY_PLACE_M + (SKY_FLIGHT_S * max(b['v'], cb['v']) if min(b.get('v', 0), cb.get('v', 0)) >= SKY_FLIGHT_V else 0)
+                if dp <= lim and dt <= SKY_TIME_S and (bd is None or dp < bd):
                     best, bd = cid, dp
             if best is not None:
                 used[o].add(best), used[g].add(bid)

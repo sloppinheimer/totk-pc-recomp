@@ -259,4 +259,5 @@ F9 | gaps-fuse | do: run them in state 4 alone, or read every state
 W22 | tester | play: any: a bee nest or the like broken by the other player
 W23 | tester | play: any: a placed device fused or broken by the other player
 W24 | tester | play: any: a wipe; the log's line of the save's loader
-W25 | gaps-world | do: read build/star-wait
+W25 | lead | do: the sky check's change to the report checker (E30)
+W26 | lead | do: hand to the animals' session
