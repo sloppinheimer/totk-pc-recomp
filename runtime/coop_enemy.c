@@ -447,6 +447,8 @@ static EnCell *map_touch(uint64_t actor) {
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
         { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (nor its parts' flight counts: coop_enemy_arm.c)
+        { void en_arms_cell_reset(int cell); en_arms_cell_reset((int)(m - en_map)); }   // (nor the arms it stated or was to make: coop_enemy_arm.c)
+        { void en_look_cell_reset(int cell); en_look_cell_reset((int)(m - en_map)); }   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;

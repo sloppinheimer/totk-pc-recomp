@@ -260,6 +260,14 @@ static struct { uint8_t used[ARMS_N]; uint32_t frame[ARMS_N]; ArmRun r[ARMS_N]; 
 static struct { _Atomic uint32_t frame; int n; uint8_t p[ARMS_N][ARM_SZ]; } arms_copy[4096];       // by cell: to make this frame
 static _Atomic uint32_t n_arms_sent, n_arms_made, n_arms_bad;
 
+// (coop_enemy.c, a cell given to an actor: the arms of the one before it are not stated or made as its own)
+void en_arms_cell_reset(int cell) {
+    if (cell < 0 || cell >= 4096) return;
+    plat_mutex_lock(&arms_lk);
+    memset(&arms_own[cell], 0, sizeof arms_own[cell]);
+    plat_mutex_unlock(&arms_lk);
+    arms_copy[cell].n = 0, atomic_store(&arms_copy[cell].frame, 0);
+}
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 // The owner, at the node's arm call (calc threads): the request is on in this frame.
 static void arms_note(int cell, const uint8_t *p) {

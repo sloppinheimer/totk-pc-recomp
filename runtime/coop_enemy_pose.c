@@ -1826,6 +1826,12 @@ static struct { uint64_t ns; int n; uint8_t b[EN_LK_N]; int16_t q[EN_LK_N][4]; }
 static struct { uint64_t ns; int n; uint8_t b[EN_LK_N]; float q[EN_LK_N][4]; } lk_in[4096];      // (copy: its owner's at T)
 static PlatMutex lk_lk = PLAT_MUTEX_INIT;
 
+// (coop_enemy.c, a cell given to an actor: the look bones of the one before it are not its own)
+void en_look_cell_reset(int cell) {
+    plat_mutex_lock(&lk_lk);
+    memset(&lk_bones[cell & 4095], 0, sizeof lk_bones[0]), memset(&lk_out[cell & 4095], 0, sizeof lk_out[0]), memset(&lk_in[cell & 4095], 0, sizeof lk_in[0]);
+    plat_mutex_unlock(&lk_lk);
+}
 static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton's records the actor's looks turn; 0 none
     uint64_t sk = enemy_skeleton(a), S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) + 0x158), arr;
     int32_t nc = 0;
