@@ -99,6 +99,10 @@ int main(void) {
     want(my_map == 0 && sent == 0, "and nothing is told of it");
     sent = 0, at(2000, 5), secs(8);
     want(sent == 1, "the next travel is told");
+    at(5, 5), secs(8), in_shrine = 1, secs(2), saves_n++, secs(0.2), secs(2);
+    want(my_map == 8, "its own name not read: a save loaded in a shrine leaves it in the one it was in");
+    saves_n++, in_shrine = 0, secs(2);
+    want(my_map == 0, "and loaded in the world: in none");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }

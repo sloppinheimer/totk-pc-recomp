@@ -1088,7 +1088,10 @@ static uint16_t shrine_own(void) {
     int32_t cap = 0;
     char nm[128] = "";
     uint16_t m = 0;
-    if (!s || !coop_rd(t + 0x28, &cap, 4) || cap < 8 || cap > 0x1000) return 0;
+    static int said;
+    int ok = s && coop_rd(t + 0x28, &cap, 4) && cap >= 8 && cap <= 0x1000;
+    if (!ok && !said++) rt_log("coop: map: the shrine's own name is NOT read (%s): a shrine is known by the place this Link went in at alone", !t ? "no scene component 6" : !s ? "no string" : "its room is no size");
+    if (!ok) return 0;
     for (int i = 0; i < (int)sizeof nm - 1 && i < cap && coop_rd(s + (uint64_t)i, &nm[i], 1) && nm[i]; i++) nm[i + 1] = 0;
     for (const char *q = nm; (q = strstr(q, "Dungeon")); q += 7)
         if (q[7] >= '0' && q[7] <= '9' && q[8] >= '0' && q[8] <= '9' && q[9] >= '0' && q[9] <= '9') m = (uint16_t)(1 + (q[7] - '0') * 100 + (q[8] - '0') * 10 + q[9] - '0');
@@ -1180,6 +1183,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     uint32_t coop_sess_saves_loaded(void);   // coop_sess.c
     static uint32_t saves;
     static int64_t settle_us = -1, dead_us = -1, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
+    static char before_load[sizeof out.p.label];   // (inside, as a save was loaded)
     static char inside[sizeof out.p.label];   // the shrine this Link is in or just left, "*" one not known, "" none
     static uint16_t shrine_m, temple_m, temple_cand;   // (the shrine's map number, the temple stage's, and a new one standing)
     static int64_t temple_us = -1, temple_cand_us, temple_ok_us;
@@ -1188,6 +1192,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         // sent the old shrine for the seconds until then; the lead's review of 4314878ce. Until 2026-11-30 asked of the world's clock
         // going back, which it never does, so this never ran: frame_rate.c)
         saves = coop_sess_saves_loaded();
+        snprintf(before_load, sizeof before_load, "%s", inside);
         have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;
         shrine_m = temple_m = temple_cand = 0, temple_us = -1, temple_ok_us = 0, banc[0] = 0;
         if (atomic_exchange(&my_map, 0)) atomic_fetch_add(&n_map_changes, 1), rt_log("coop: map: a save loaded: the world until the game says where this Link is");
@@ -1237,7 +1242,9 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         int was = in;
         in = cand;
         if (was < 0) {   // the first answer since the save loaded: where this Link is, not a change
-            snprintf(inside, sizeof inside, "%s", in ? "*" : "");
+            // (in one, with its own name not read: the one it was in before the load, as it was told until 2026-11-30, when no load was seen)
+            snprintf(inside, sizeof inside, "%s", !in ? "" : !shrine_own() && before_load[0] ? before_load : "*");
+            before_load[0] = 0;
             // (main+0x4cb1a0 says 0 off the scene's own thread while this bit is set: the first thing to look at if
             // a shrine entry is never seen)
             uint8_t flags = 0;

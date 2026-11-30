@@ -40,7 +40,6 @@ const char *cfg_get(const char *k) { (void)k; return NULL; }
 int64_t frame_step_world_us(void) { return (int64_t)(t_ns / 1000); }
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
-uint64_t coop_mirror_named(const char *nm, const float p[3], float m) { (void)nm, (void)p, (void)m; return 0; }
 int coop_obj_ident(uint64_t a, int *o, uint32_t *i) { (void)a, (void)o, (void)i; return 0; }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "Npc_HiddenKorokGround"); return b; }
 #define RN 64

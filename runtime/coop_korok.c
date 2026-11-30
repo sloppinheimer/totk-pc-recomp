@@ -565,10 +565,9 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     int own = 0;
     uint32_t id = 0;
     int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
-    uint64_t coop_mirror_named(const char *nm, const float p[3], float m);
     if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 16 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || far3(p, cl_look.at) > 60.0f) return;
     cl_look.n++;
-    int copy = coop_mirror_named(nm, p, 0.5f) == a, known = coop_obj_ident(a, &own, &id);
+    int known = coop_obj_ident(a, &own, &id), copy = known && own != coop_net_id();   // (the mirror's, still warming up or on the move too)
     rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d", frame_step_world_us() / 1e6, nm,
            (unsigned long long)en_hash_of(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"));
 }

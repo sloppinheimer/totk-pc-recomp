@@ -76,6 +76,7 @@ typedef struct {
     int makes;
 } Star;
 static Star star[STAR_N];
+static int tick_id;   // this player's number, read once a tick: the net thread can end the session in the middle of one, and no record is told as player 0's
 static PlatMutex slk = PLAT_MUTEX_INIT;   // star: phase 0's tick, and what the players' tick tells (coop_star_dropped, coop_star_taken_over)
 static MStar inbox[STAR_N * 2];
 static uint8_t inbox_from[STAR_N * 2];
@@ -176,37 +177,39 @@ void coop_star_burst(int id) {   // (the enemy sync's burst: every record, the g
 }
 // (coop_enemy_loot.c) the drop of this game's star is this game's made object n now
 void coop_star_dropped(uint64_t a, uint32_t n) {
+    int me_id = coop_net_id();
     float p[3];
-    if (!coop_star_on() || coop_net_id() < 1 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
+    if (!coop_star_on() || me_id < 1 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
     static uint32_t count = 1u << 16;   // (apart from the waiting stars' counts below)
     plat_mutex_lock(&slk);
     Star *s = near_one(p, 60.0f, S_WAITS);
-    if (s && s->m.holder != coop_net_id()) s = NULL;
+    if (s && s->m.holder != me_id) s = NULL;
     if (s || (s = fresh(coop_left_world(), count++))) {
         memcpy(s->m.pos, p, 12);
         own_put(s, a), s->num = n;
-        tell(s, S_LIES, coop_net_id(), "this game's star was reached, its fragment lies here");
+        tell(s, S_LIES, me_id, "this game's star was reached, its fragment lies here");
     }
     plat_mutex_unlock(&slk);
 }
 // (coop_players.c) a copy of a Star Fragment became this game's own object
 void coop_star_taken_over(uint64_t a) {
+    int me_id = coop_net_id();
     float p[3];
     char nm[48];
-    if (strcmp(coop_actor_name(a, nm, sizeof nm), FRAG_NAME) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    if (me_id < 1 || strcmp(coop_actor_name(a, nm, sizeof nm), FRAG_NAME) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     plat_mutex_lock(&slk);
     Star *s = near_one(p, HERE_M, S_LIES);
     if (s) {
         own_put(s, a), s->num = 0;
         memcpy(s->m.pos, p, 12);
-        tell(s, S_LIES, coop_net_id(), "taken over with its game's object");
+        tell(s, S_LIES, me_id, "taken over with its game's object");
     }
     plat_mutex_unlock(&slk);
 }
 static void mine_gone(Cpu *c, Star *s) {   // (its holder is another now) this game's own of it goes
     int own = 0;
     uint32_t id = 0;
-    if (alive(s->actor, s->gen, FRAG_NAME) && coop_obj_ident(s->actor, &own, &id) && own == coop_net_id() && !coop_fuse_mine(s->actor)) {
+    if (alive(s->actor, s->gen, FRAG_NAME) && coop_obj_ident(s->actor, &own, &id) && own == tick_id && !coop_fuse_mine(s->actor)) {
         coop_deleted_here(s->actor);
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->actor, COOP_DELETE_REASON, 0, 0);
         atomic_fetch_add(&n_deleted, 1);
@@ -230,7 +233,7 @@ static void take_in(Cpu *c) {
         s->m = q[i];
         s->gone_ns = s->near_ns = s->left_ns = 0, s->due_ns = plat_now_ns();
         atomic_fetch_add(&n_heard, 1);
-        if (s->actor && (s->m.holder != coop_net_id() || s->m.state == S_GONE || s->m.state == S_DUE)) mine_gone(c, s);
+        if (s->actor && (s->m.holder != tick_id || s->m.state == S_GONE || s->m.state == S_DUE)) mine_gone(c, s);
         rt_log("coop: star: player %d: record %08x.%u %s at %.1f %.1f %.1f, player %d holds it", from[i], (uint32_t)s->m.w, s->m.n, state_name[s->m.state], s->m.pos[0], s->m.pos[1], s->m.pos[2], s->m.holder);
     }
 }
@@ -240,14 +243,14 @@ static void others(Others *o) {   // the other players in this map, by their own
     o->n = 0;
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         uint64_t age = 0;
-        if (id == coop_net_id() || !coop_net_remote(id, &st, &age) || age > 3000000000ull || st.map != coop_map_here()) continue;
+        if (id == tick_id || !coop_net_remote(id, &st, &age) || age > 3000000000ull || st.map != coop_map_here()) continue;
         o->id[o->n] = id, memcpy(o->pos[o->n++], st.pos, 12);
     }
 }
 static int here(int id) {
     static NetState st;
     uint64_t age = 0;
-    return id == coop_net_id() || coop_net_remote(id, &st, &age);
+    return id == tick_id || coop_net_remote(id, &st, &age);
 }
 // This game's own star: its stage said, its wait told, and its end when another player reaches it.
 static void own_star(Cpu *c, const float me[3], const Others *o) {
@@ -265,13 +268,13 @@ static void own_star(Cpu *c, const float me[3], const Others *o) {
     }
     float p[3];
     Star *s = NULL;
-    for (int i = 0; i < STAR_N && !s; i++) if (star[i].m.state == S_WAITS && star[i].m.holder == coop_net_id()) s = &star[i];
+    for (int i = 0; i < STAR_N && !s; i++) if (star[i].m.state == S_WAITS && star[i].m.holder == tick_id) s = &star[i];
     if (st == 7 && a && coop_rd(a + COOP_ACTOR_POS, p, 12) && isfinite(p[0])) {
         if (!s) {
             if (!(s = fresh(coop_left_world(), count++))) return;
             s->actor = a, s->gen = id_of(a);
             memcpy(s->m.pos, p, 12);
-            tell(s, S_WAITS, coop_net_id(), "landed, the tower stands");
+            tell(s, S_WAITS, tick_id, "landed, the tower stands");
         }
         s->actor = a, s->gen = id_of(a), s->gone_ns = 0;
         if (xz2(me, p) <= REACH_M * REACH_M) return;   // (the game's own end is this Link's)
@@ -307,7 +310,7 @@ static void own_star(Cpu *c, const float me[3], const Others *o) {
         }
     }
     if (!s->gone_ns) s->gone_ns = plat_now_ns();
-    else if (plat_now_ns() - s->gone_ns > LOST_NS) tell(s, S_GONE, coop_net_id(), "this game's star ended with no fragment");   // (reached: coop_star_dropped came first)
+    else if (plat_now_ns() - s->gone_ns > LOST_NS) tell(s, S_GONE, tick_id, "this game's star ended with no fragment");   // (reached: coop_star_dropped came first)
 }
 static void show_tower(Cpu *c, Star *s) {   // (another game's waiting star: the tower on its copy, once an actor)
     static const char key[] = "BrightTower";
@@ -329,8 +332,8 @@ static void fragment(Cpu *c, Star *s) {   // (S_LIES, this game's own)
     float p[3];
     if (alive(s->actor, s->gen, FRAG_NAME)) {
         s->gone_ns = 0;
-        if (coop_fuse_mine(s->actor)) { s->actor = 0, tell(s, S_GONE, coop_net_id(), "fused here"); return; }
-        if (coop_obj_ident(s->actor, &own, &id) && own == coop_net_id() && !(id & COOP_OBJ_KEYED)) s->num = id;
+        if (coop_fuse_mine(s->actor)) { s->actor = 0, tell(s, S_GONE, tick_id, "fused here"); return; }
+        if (coop_obj_ident(s->actor, &own, &id) && own == tick_id && !(id & COOP_OBJ_KEYED)) s->num = id;
         if (coop_rd(s->actor + COOP_ACTOR_POS, p, 12) && isfinite(p[0]) && d2_of(p, s->m.pos) > 4.0f) {
             memcpy(s->m.pos, p, 12);
             s->m.rev++;
@@ -338,18 +341,19 @@ static void fragment(Cpu *c, Star *s) {   // (S_LIES, this game's own)
         }
         return;
     }
-    if (own_went(s) || (s->num && coop_drop_taken(s->num))) { s->actor = 0, tell(s, S_GONE, coop_net_id(), "picked up or broken"); return; }
+    if (own_went(s) || (s->num && coop_drop_taken(s->num))) { s->actor = 0, tell(s, S_GONE, tick_id, "picked up or broken"); return; }
     if (s->num && coop_away_has(s->num)) { s->gone_ns = 0; return; }   // (unloaded: another player beside it is being asked)
     if (!s->gone_ns) s->gone_ns = plat_now_ns();
-    else if (plat_now_ns() - s->gone_ns > LOST_NS) s->actor = 0, tell(s, S_DUE, coop_net_id(), "unloaded here, taken over by nobody");
+    else if (plat_now_ns() - s->gone_ns > LOST_NS) s->actor = 0, tell(s, S_DUE, tick_id, "unloaded here, taken over by nobody");
 }
 static void star_tick(Cpu *c) {
     static _Alignas(16) uint8_t handle[0x40], link[0x40];
     static Star *making;
     static uint64_t make_ns, making_w;
     static uint32_t making_n, tick;
-    int id = coop_net_id();   // (once: the net thread can end the session meanwhile, and a record is never told as player 0's)
+    int id = coop_net_id();
     if (!coop_star_on() || !coop_net_on() || id < 1) return;
+    tick_id = id;
     uint64_t me_a = coop_player_actor(), now = plat_now_ns();
     float me[3];
     if (!me_a || coop_sess_loading() || !coop_rd(me_a + COOP_ACTOR_POS, me, 12) || !isfinite(me[0])) return;

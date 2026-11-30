@@ -46,7 +46,8 @@ def judge(a, b, press=55.0):
                 said.append(f'  {t:.1f} s: {w}')
             last = v
         said.append(f'  {rows[-1][0]:.1f} s, the last: {rows[-1][2]}')
-    if any(k.startswith('KorokCarryPassenger_Pair') and 'ANOTHER' not in k for k in parts):
+    # (its own is the map's, with a placement hash; a copy has none, whatever else the line says of it)
+    if any(k.startswith('KorokCarryPassenger_Pair') and 'ANOTHER' not in k and not k.endswith(' ' + '0' * 16) for k in parts):
         return 11, ["VOID: game B had a passenger of its own loaded"] + said
     start, end = looks[0][0], next((i for i, t, _ in looks if t >= press), len(b))
     hits = [i for i, l in enumerate(b) for m in [EV.search(l)] if m and m.group(2) == ev and (m.group(1) == 'a talk') == (kind == 'a talk')]
@@ -54,7 +55,7 @@ def judge(a, b, press=55.0):
         return 11, [f"VOID: game B played '{ev}' before its first look"] + said
     if any(start <= i < end for i in hits):
         return 0, [f"PASS: game B played '{ev}' too, before anything was pressed there"] + said
-    copy = any('ANOTHER' in k and k.startswith('KorokCarryPassenger') for k in parts)
+    copy = any(('ANOTHER' in k or k.endswith(' ' + '0' * 16)) and k.startswith('KorokCarryPassenger') for k in parts)
     friend = any(k.startswith('KorokCarry_Destination') for k in parts)
     why = ('game A\'s passenger was never shown in game B' if not copy else 'the friend was not loaded in game B' if not friend else
            'the passenger\'s copy and the friend were both there')
@@ -89,7 +90,7 @@ def selftest():
                           ('a talk, by a press', made(b_ev="a talk 'KorokCarry_Clear'"), 1), ('that event, after B pressed', made(at=60), 1),
                           ('B had played it before its first look', made(at=0), 1), ('no copy in B', made(b_ev=None, copy=False), 1),
                           ('not delivered in A', made(clear=False), 11), ('A played no event', made(a_ev=None), 11), ("the pair's event is a talk, in both", made(a_ev="a talk 'X'", b_ev="a talk 'X'"), 0), ('it is a talk, B had a cutscene', made(a_ev="a talk 'X'"), 1),
-                          ('B had its own passenger', made(own=True), 11), ('no look in B', made(look=False), 11)):
+                          ('B had its own passenger', made(own=True), 11), ('its copy not named as one for a second', (made()[0], [l.replace(" ANOTHER GAME'S, shown here,", '', 1) if 'look 40.0' in l else l for l in made()[1]]), 0), ('no look in B', made(look=False), 11)):
         rc, said = judge(*g)
         ok &= rc == want
         print('ok  ' if rc == want else 'FAIL', f'{what}: exit {rc}, wanted {want}', said[0] if rc != want else '')
