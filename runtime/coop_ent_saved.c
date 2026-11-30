@@ -23,7 +23,7 @@
 //
 // No save holds one: of the game's save keys (GameDataList, every type) no list has a name or a place of a thing put out (the
 // position lists are the Autobuild history, the house's units, photographs, horses, Brightbloom and fixed ones), and SpObj names
-// are in a save's history alone (442 saves, 2026-11-30). So a load leaves none, and an old copy is never in a save. None comes
+// are in a save's history and its pouch's list of parts alone (442 saves, 2026-11-30). So a load leaves none, and an old copy is never in a save. None comes
 // later when its place loads either: an actor with no map placement is made again by no code (main+0x5993d0's five callers take
 // map placements), so out of its range it is gone for good. A game that was cut off and comes back without a load has the same ids.
 // Count line: "coop: ent: saved:".
