@@ -370,8 +370,8 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
   1, 8 and 16 refused), a contact it made itself, or by a shot, is taken out (coop_contact.c), and lightning aimed at it is
   its player's. Its look stays. A field (Expand*) is a
   Shootable of the material's own Shooter, so the link to its shooter holds it [read: every one, player.md 9]. A flint's spark and
-  a wind capsule have nodes of their own: not run (coop_ent_fuse.c skip_material). Left: an object of class main+0x36565f0, whose
-  maker was not read, and a shot's own wind, which has no actor in it. A blow of the stand-in's own weapon keeps the
+  a wind capsule have nodes of their own: not run (coop_ent_fuse.c skip_material). A swing's wind (a frond,
+  a Korok leaf) blows in both games, each on what it runs. A blow of the stand-in's own weapon keeps the
   rules of a stand-in's blows.
 - **What is sent as a loose object** goes by the object's state, not by the fused material's name. A new object of such a
   name is called made here only after a second loose (fuse_wait).
@@ -392,7 +392,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | An enemy's dropped weapon, the enemy run here, or a copy enemy's own drop | works | read |
 | A monster part, ore or fruit on the ground | works (`Item_`) | read |
 | A material with a replacement (its parameters name another actor) | works: its death is told as fused, not as a break. A placed one's death is noted as it is asked (kind 7), since the watch's scan each 10 ticks may miss it | read |
-| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again from the game's own graph, whenever it cuts the part's glue (no step of the Fuse that was read does) | read; what cuts it not found |
+| A Zonai device or a part of a build, this game's entity | works: stated as gone; the rest of the build is stated again from the game's own graph, whenever it cuts the part's glue (no step of the Fuse that was read does) | read; it is cut while its item is put away (main+0x474040), else by the strain |
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
@@ -451,14 +451,14 @@ compiled or run.** The node numbers are derived from the name getter's slot, che
 | Light, hover stone | whole | as before (ExecuteFlashLightAI, main+0x23096e8; main+0x230a3fc, main+0x2309b88) | - |
 | Rocket | its flame | ExecuteRocketMotion's calls read: body writes refused, it lets go of its own bonds (main+0x455e10), no kick node is on its graph; its end (death kind 16) refused, its owner's comes | - |
 | Wheel | its turning | the motion's inert branch; ExecuteFastWheelModelControlAttached (main+0x22f98bc) sets a bone alone | - |
-| Fan | blades, glow, sound | the wind's node (main+0x24e0ed0: a wind object and message 0x08e50014) not run | the wind: what besides the reactions and the ground reads a wind object (gliders, the Link, grass) |
-| Beam | lit | ExecuteBeamDevice not run | the beam: what its second body BeamCutting cuts here (grass, what it drops) |
+| Fan | blades, glow, sound, its lines of wind (the graph's effect) | the wind's node (main+0x24e0ed0: a wind object and message 0x08e50014; no effect in it) not run | nothing: only the push is left out, on purpose |
+| Beam | its beam | ExecuteBeamDevice (main+0x2232ae0) makes the Shooter's calls alone; the beam is a thing it shot, held as the rest. Its second body, BeamCutting, takes a way off the enemies' map of where to walk (main+0x1d30ebc, comps+0x358: navigation), no grass | - |
 | Cannon | lit | ExecuteCanonMotionPostCalc not run | the ball: its blast is a blast of this game's; the holder's ball is no object that is sent |
-| Hydrant | lit, its sound | ExecuteChemicalEmitWaterObj, ...OnWeaponAttachment, ExecuteActorWaterPompApplyForce not run | the water: what a water object does besides the reactions and the ground (main+0x3629bc0's step) |
-| Spring | lit | its motion and attack nodes not run | the head: its joint's setters (main+0x2997c04, c54, d94) are not hooked, so nothing stands between them and the body |
-| Large wheel | lit | CaterpillarWheelModule not run. That SpObj_SwitchWheel_B_01 is it: guess | the turning: main+0x21e589c while fused |
-| Homing cart | lit | ExecuteChaserControl and the shield's attack node not run | its wheels: the model is turned by the motors |
-| Construct head | lit | ExecuteGolemHeadControl, its off node and ExecuteFloorMagnet not run | the turning: whom message 0x6b510007 reaches while fused |
+| Hydrant | lit, its sound, its jet (ExecuteWaterPumpSwitchAI, main+0x248557c, plays it and puts it at the spout) | ExecuteChemicalEmitWaterObj, ...OnWeaponAttachment, ExecuteActorWaterPompApplyForce not run: what wets and pushes | nothing that is seen [likely: the jet is that node's effect] |
+| Spring | lit | its motion and attack nodes not run | the head, if the holder's own game moves it while fused: recorded (`coop: fdev: ... a spring's head`) |
+| Large wheel | its turning ("AttachmentOn", main+0x21e6704) | CaterpillarWheelModule runs: while fused its motor is put off (main+0x21e589c) and its attack sensors' contacts are taken out. That SpObj_SwitchWheel_B_01 is it: guess | - |
+| Homing cart | whole | ExecuteChaserControl runs: fused it is inert, or on a shield leaves before its motors (main+0x225c52c). The shield's attack node not run | nothing: its wheels turn in no game while fused |
+| Construct head | whole | ExecuteGolemHeadControl and its off node run: fused, the inert branch puts the motor off and the eye out (main+0x2322258). ExecuteFloorMagnet not run | nothing: it turns in no game while fused |
 | Stake, time bomb | - | the stake has no switch (+0x60 is 0, measured); the bomb goes off on its owner's word | nothing to show |
 
 Kept on purpose: a flame's and a working device's *terror* (perception, main+0x1bc5b78). An enemy this game runs can see the

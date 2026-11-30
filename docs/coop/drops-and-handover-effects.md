@@ -147,15 +147,15 @@ stopped listing them, and the copies went though player 2 stood 2 m from them (t
 
 **How an unload is told** [read]: every delete goes through main+0x63baa8, a deferred one with the reason it was asked with.
 Reasons 3 and 5 (far), 4 (a load's teardown) and 6 (a map unit) are unloads. This code deletes its own run-time actors with
-3 as well, so its calls are told apart by where they return. 7 and 10 are not read and count as no unload: such a drop goes.
+3 as well, so its calls are told apart by where they return. 7 and 10 are a placement's own logic taking it away: no unload.
 
 | Of the player who goes away | For the one beside it |
 |---|---|
 | a drop (an enemy's, a broken thing's, a dragon's or the sky's, a felled tree's, an enemy's chest) | stays |
 | an item or a weapon they threw, dropped or put there (the code's word for it: new within 6 m of them, nobody's drop, not placed) | stays; their own again in every way but that the game of the one who stayed runs it |
 | the same, when they leave the session | goes, as before: the tester's word of W7 is for drops |
-| a bomb flower or another thrown thing that is no item | goes: its new owner's game would run it as its own explosive [guess: armed anew]; left until that is read |
-| a box, a board, a boulder they carried | goes: what moves it is the hand or the build, not the thing |
+| a bomb flower, another fruit, a seed or a pinecone they put down | stays, as an item does (put_item, 2026-11-30): none goes off by lying there |
+| a box, a board, a boulder they carried | the map's: every game has its own, where it was left |
 | arrows | go: their numbers are the arrow code's |
 | Zonai devices, autobuilt parts | the entity sync's own rule |
 | what their game's auto placement made | goes: each game places its own |

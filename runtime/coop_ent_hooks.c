@@ -118,14 +118,14 @@ static int wrap_call(Cpu *c, uint64_t addr, int *flag, int on) {   // run the fu
 }
 int coop_fuse_standin_dev(uint64_t actor);   // coop_players.c: fused to what a stand-in holds
 extern __thread int coop_fuse_in_node;       // coop_ent_fuse.c: this thread runs a node of a device a stand-in has fused
-void coop_fuse_onoff_seen(uint64_t node, uint64_t actor);
+void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor);
 int coop_phase0_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
     static __thread int inner;   // (the hooked function's own entry, reached again through rt_dispatch)
     if (off == GAUGE_CONSUME || off == GAUGE_CONSUME_RATE) coop_ctn_gauge_seen(c->x[0]);
     if (inner) { inner = 0; return 0; }
     // (a device fused to what a stand-in holds: noted as held before its other nodes run, and it moves no body here)
-    if (off == ONOFF_CALC) coop_fuse_onoff_seen(c->x[0], node_actor(c->x[0]));
+    if (off == ONOFF_CALC) coop_fuse_onoff_seen(c, c->x[0], node_actor(c->x[0]));
     if (coop_fuse_in_node && in_list(body_setters, 6, off)) return 1;
     // A part of another player's contraption made here: its fan pushes nothing (the owner's game
     // moves the contraption; the wind capsule and the look still run), and its on/off node charges no gauge
