@@ -329,7 +329,7 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
         void coop_set_life(uint64_t a, int v);
         int life = coop_life_of(a);
         if (life > 0) coop_set_life(a, 0);
-        else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        else { int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why); coop_players_gone_delete(c, a, "carry"); }   // (a placed part stays gone: coop_players.c)
         atomic_fetch_add(&n_gone_applied, 1);
         rt_log("coop: en: carry: %s (key %08x) of the build of a copy here (%llx) destroyed in its owner's game: destroyed here too (%s; %llu so far)",
                coop_actor_name(a, nm, sizeof nm), gk, (unsigned long long)enemy, life > 0 ? "life taken" : "deleted", (unsigned long long)atomic_load(&n_gone_applied));

@@ -884,6 +884,7 @@ static uint32_t cen_again;   // (marks of an actor already noted: census_frame, 
 static uint32_t cen_reused;  // ("rm" lines of an actor whose address was made again before the gone look saw it go)
 static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
+static void put_name(char *b, int *o, int n, const char *s);   // (below)
 int coop_census_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
@@ -901,6 +902,18 @@ void coop_census_strike(const float p[3], int own, int storm) {
     if (!coop_census_on() || !p || !isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return;
     char ln[160];
     int o = snprintf(ln, sizeof ln, "{\"k\":\"ls\",\"t\":%.6f,\"p\":[%.2f,%.2f,%.2f],\"own\":%d,\"st\":%d}\n", plat_now_ns() / 1e9, p[0], p[1], p[2], own ? 1 : 0, storm ? 1 : 0);
+    if (o > 0 && o < (int)sizeof ln) fq_put(ln, o);
+}
+// A placed thing that went or was taken away here, and what became of it (coop_players.c "A thing taken away here on
+// another game's word"): a "pg" line with its placement hash (the same in every game), why, the state ("asked", "asked
+// again", "gone", "stands", "again", "unloaded"), its record's flags and the actor on the record. tools/coop/once_check.py.
+void coop_census_placed(const char *name, uint64_t hash, const float p[3], const char *why, const char *state, int answer, uint32_t rec, uint64_t occ, float after) {
+    if (!coop_census_on()) return;
+    char ln[320];
+    int o = snprintf(ln, sizeof ln, "{\"k\":\"pg\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+    put_name(ln, &o, (int)sizeof ln, name);
+    o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"h\":\"%016llx\",\"p\":[%.2f,%.2f,%.2f],\"why\":\"%s\",\"s\":\"%s\",\"r\":%d,\"rec\":\"%08x\",\"on\":\"%llx\",\"dt\":%.2f}\n",
+                  (unsigned long long)hash, p[0], p[1], p[2], why, state, answer, rec, (unsigned long long)occ, after);
     if (o > 0 && o < (int)sizeof ln) fq_put(ln, o);
 }
 static void census_post(uint64_t actor, int far);
