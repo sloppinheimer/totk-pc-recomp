@@ -49,7 +49,7 @@ E18 | gaps-fuse | do: read build/ore-bomb: a blast on the owner's own ore that t
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
-E22 | lead | run: Bokoblin again (pose58d): pose58c never started, no slot
+E22 | lead | run: the camp twice with no session working on the PC, the build of net 57 and today's, for the frame rate alone
 E23 | gaps-enemies | do: was a game in its menu across a change of owner in pose58b/Octarock? else the run again with that pause
 E24 | tester | play: Lynel: a bow or a sword in one window alone
 E25 | tester | play: an insect's wings in both windows
