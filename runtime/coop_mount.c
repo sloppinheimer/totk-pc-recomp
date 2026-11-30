@@ -1332,9 +1332,13 @@ int coop_mount_ride_hook(Cpu *c) {
     return 1;
 }
 // A wild herd's create (main+0xd7ff68, x0 the node; its actor, the tag, at [[[x0+8]+8]+0x1f8]): made in one game only
-// (spec 4.3). Not here while another player's Link is nearer the tag than this game's (within 400 m), or another game's
-// horse made at run time stands within 200 m of it; the node is told it made its herd (it returns 1), so it does not
-// ask again in this load.
+// (spec 4.3). Not here while another player's game makes it, or another game's horse made at run time stands within
+// 200 m of it; the node is told it made its herd (it returns 1), so it does not ask again in this load. Of the players
+// within 400 m of the tag the one with the lowest number makes it that is at most HERD_M farther off than the nearest,
+// so two games whose Links come by one travel name the same one though each has the other's place late. By the nearest
+// alone each had itself nearer, its own Link there and the other's not yet: each made a herd, six horses in both games
+// (the play of 2026-11-29 at 43368 s, its tag 192 m and 207 m from the travel's two ends).
+#define HERD_M 40.f
 int coop_mount_herd_hook(Cpu *c) {
     uint64_t tag = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8) + 0x1f8), link = coop_player_actor();
     float tp[3], lp[3], pl[COOP_MAX_PLAYERS][3];
@@ -1342,10 +1346,15 @@ int coop_mount_herd_hook(Cpu *c) {
     float dm = sqrtf((tp[0] - lp[0]) * (tp[0] - lp[0]) + (tp[1] - lp[1]) * (tp[1] - lp[1]) + (tp[2] - lp[2]) * (tp[2] - lp[2]));
     int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pl, ids, COOP_MAX_PLAYERS);
     const char *why = NULL;
-    for (int k = 0; k < n && !why; k++) {
-        float d = sqrtf((tp[0] - pl[k][0]) * (tp[0] - pl[k][0]) + (tp[1] - pl[k][1]) * (tp[1] - pl[k][1]) + (tp[2] - pl[k][2]) * (tp[2] - pl[k][2]));
-        if (d < 400.f && d < dm) why = "another player's Link is nearer it";
+    float pd[COOP_MAX_PLAYERS], least = dm;
+    for (int k = 0; k < n; k++) {
+        pd[k] = sqrtf((tp[0] - pl[k][0]) * (tp[0] - pl[k][0]) + (tp[1] - pl[k][1]) * (tp[1] - pl[k][1]) + (tp[2] - pl[k][2]) * (tp[2] - pl[k][2]));
+        if (pd[k] < 400.f && pd[k] < least) least = pd[k];
     }
+    int self = coop_net_id(), by = least == dm || (dm < 400.f && dm <= least + HERD_M) ? self : 0;   // (by: whose game makes it)
+    for (int k = 0; k < n; k++)
+        if (pd[k] < 400.f && pd[k] <= least + HERD_M && (!by || ids[k] < by)) by = ids[k];
+    if (by != self) why = "another player's game makes it";
     uint64_t me = coop_ctr_me();
     coop_lock_wait(&en_lock);
     for (int i = 0; i < EN_N && !why; i++) {
