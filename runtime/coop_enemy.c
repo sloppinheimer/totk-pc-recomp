@@ -445,7 +445,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
-        m->eq_seen = 0;
+        m->eq_seen = 0, m->eq_start_frame = 0;
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
         { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (nor its parts' flight counts: coop_enemy_arm.c)
         { void en_arms_cell_reset(int cell); en_arms_cell_reset((int)(m - en_map)); }   // (nor the arms it stated or was to make: coop_enemy_arm.c)
@@ -1087,6 +1087,12 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     int allowed = claims_allowed(now);
     uint32_t rf = atomic_load(&m->run_frame);
     if (st == EM_NEW && !rf && now - m->new_ns < SEC / 2) return;   // (a new actor: its runners have not come yet)
+    // (one made here for another game, the maker's claim still to come: held as it was made, the same five seconds as below,
+    // and not judged "not run" meanwhile. Two insects made here while this game sat in its menu were judged so, as no runner
+    // comes in a stand, ran free by this game's own AI for a second and a half after it, 1.7 and 6.7 m from their maker's,
+    // which stood still and did not run them, and were claimed there: the maker's stepped onto them, 1.74 and 7.47 m
+    // (build/pose58b/Lynel, 11901 to 11903.55, PLAN.md E38))
+    { int coop_spawn_made_for_other(uint64_t actor); if (st == EM_NEW && m->rt && now - m->new_ns < 5 * SEC && coop_spawn_made_for_other(actor)) return; }   // coop_spawn_sync.c
     if (frame - atomic_load(&m->frame) >= 30 || !en_gate_open(actor) || !rf || frame - rf >= 90) {   // not run here: the game's own, looked at again
         unclaimed_why(m, actor, frame - atomic_load(&m->frame) >= 30 ? "not seen for 30 frames" : !en_gate_open(actor) ? "its gate is shut" : !rf ? "never run here" : "not run for 90 frames");
         atomic_store(&m->state, EM_OWN);
@@ -2113,7 +2119,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
             // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of
             // PLAN.md step 4a item 7 ran to its bound in the first step 4a run). This game's copy is recovered at the
             // switch instead (en_apply_owner, rag_end).
-            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
+            // (not one this game's actor sits on while this game's world stands, as the stand's own offer, above: a paused
+            // rider's horse was offered 1.8 s into the pause, run half a second by the other game's AI under the rider, and
+            // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, PLAN.md E39)
+            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");

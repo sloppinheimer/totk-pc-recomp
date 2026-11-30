@@ -75,7 +75,7 @@ typedef struct {
     _Atomic uint32_t gen, frame;      // frame: the frame number of its last calc
     _Atomic uint32_t run_frame;       // the frame a graph runner of it was last entered (let through or turned away): the game thinks it
     uint32_t born_frame;              // the frame its cell was made
-    uint8_t eq_seen;                  // (a copy) what it holds was looked at once (coop_enemy_copy.c, against its owner's)
+    uint8_t eq_seen; uint32_t eq_start_frame;   // (a copy) the equipment slots that held once what its owner's do, a bit each, all while this game runs it; the frame of its last let-go before that (coop_enemy_copy.c, against its owner's)
     uint32_t act_verb[5], act_key[5]; // (run here) per action slot, the verb and the variation and form (a hash) last told to its copies (B.38, PLAN.md step 3)
     uint8_t act_told;                 // (run here) the slots (a bit each) whose last request was told and not yet stopped
     uint8_t act_run;                  // (a copy) it runs its owner's action this frame: the arm replay and the held effects are its nodes' (B.38)

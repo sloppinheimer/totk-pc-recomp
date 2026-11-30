@@ -2531,7 +2531,7 @@ void en_speed_give(uint64_t x, uint64_t actor) {
     }
     if (!sg[cell].kind) return;
     if (sg[cell].frame != f) {   // (once a frame)
-        for (int k = 0; k < 3; k++) sg[cell].v[k] += ((isfinite(m->show_vel[k]) && m->show_on ? m->show_vel[k] : 0) - sg[cell].v[k]) * 0.16f;
+        for (int k = 0; k < 3; k++) sg[cell].v[k] += ((isfinite(m->show_vel[k]) && m->show_on && !m->show_hold ? m->show_vel[k] : 0) - sg[cell].v[k]) * 0.16f;   // (held, its owner's states not coming: it stands, and show_vel is the last one's)
         sg[cell].frame = f;
     }
     float hv = sqrtf(sg[cell].v[0] * sg[cell].v[0] + sg[cell].v[2] * sg[cell].v[2]), sv = sqrtf(hv * hv + sg[cell].v[1] * sg[cell].v[1]);

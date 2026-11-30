@@ -7119,7 +7119,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
-    if (st == EM_OWNED) m->eq_seen = 1;   // (what it holds is this game's own doing: no first look at it as a copy later)
+    if (st == EM_OWNED) m->eq_seen = 0xff;   // (what it holds is this game's own doing: no start's difference as a copy later)
     if (st == EM_OWNED) { void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_fx_owned_late(c, actor, m); memcpy(c->v, v, sizeof v); }   // (its old owner's last emits: coop_enemy_fx.c)
     if (st == EM_OWNED) { void en_fx_owned(uint64_t actor, EnCell *m); en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
@@ -9022,6 +9022,30 @@ void en_copy_phase0(Cpu *c) {
                 rt_log("coop: en: battle info: %s %016llx (copy) own flags %08x word %04x count %d; its owner's flags %08x word %04x count %d", e->name, (unsigned long long)e->id.a, f, w, (int)n, sl->binfo, sl->binfo2 & 0xffff, (int)(sl->binfo2 >> 16));
             was[i][0] = f, was[i][1] = sl->binfo;
         }
+        // What a copy came with and its owner's does not hold (PLAN.md W19). Until a slot held once what its owner's does, the
+        // first difference in it is the start's, its own placement's thing, and none changed hands: let go of at once, not
+        // after the three looks below, which are for a weapon on its way between two states. A camp's Bokoblins had let
+        // their weapons go before the other player came; that game's copies came with theirs in hand and let them go 0.9 to
+        // 1.6 s later, the dropped ones shown on the ground meanwhile (build/star1130, seven). Two empty hands count as
+        // agreed only once its calc runs and it is two seconds old: its own thing may come later. The let-go alone: what its
+        // owner's holds and it does not may have its own create on the way.
+        if (m->eq_seen != 0xff && (frame & 3) == (uint32_t)(i & 3)) {
+            uint32_t eq[EN_EQ_N];
+            uint8_t drop = 0;
+            int ran = frame - m->born_frame >= 120 && frame - atomic_load_explicit(&m->frame, memory_order_relaxed) <= 2;
+            equip_read(e->actor, eq, 0);
+            for (int k = 0; k < EN_EQ_N; k++) {
+                if (m->eq_seen >> k & 1) continue;
+                if (eq[k] == sl->eq[k]) { if (eq[k] || ran) m->eq_seen |= (uint8_t)(1u << k); }
+                else if (eq[k] && !sl->eq[k]) drop |= (uint8_t)(1u << k);
+            }
+            if (drop && (!m->eq_start_frame || frame - m->eq_start_frame >= 16)) {
+                m->eq_start_frame = frame | 1;
+                atomic_fetch_or(&m->eq_drop, drop);
+                static _Atomic int said_f;
+                if (atomic_fetch_add(&said_f, 1) < 60) rt_log("coop: en: equip: %s %016llx: slots %02x held from its start, its owner's nothing there: let go, %.2f s after it was made", e->name, (unsigned long long)e->id.a, drop, (frame - m->born_frame) / 60.0);
+            }
+        }
         if ((frame & 15) == (uint32_t)(i & 15)) {   // what the copy holds against what its owner's enemy holds
             uint32_t eq[EN_EQ_N];
             // (a slot whose creates or attachment drops gave up is tried again 10 s after the last: one failure no longer
@@ -9050,8 +9074,6 @@ void en_copy_phase0(Cpu *c) {
                     rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
                 } else rt_log("coop: en: equip: %s %016llx slot %d is still empty 10 s after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
             }
-            int eq_first = !m->eq_seen;   // (the copy's first look at what it holds: below)
-            m->eq_seen = 1;   // (and while this game runs it: en_copy_precalc)
             if (memcmp(eq, sl->eq, sizeof eq)) {
                 if (!e->eq_off++ || rec)
                     for (int k = 0; k < EN_EQ_N; k++)
@@ -9067,17 +9089,6 @@ void en_copy_phase0(Cpu *c) {
                 // owner's game saying its enemy picked up a weapon, ENM_PICK in coop_enemy_fx.c, which it then holds)
                 uint32_t pf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
                 int picked = pf && frame - pf < 120;
-                // (and at the first look at an actor this game has never run, what its owner's holds nothing of: a camp's
-                // Bokoblins had let their weapons go before the other player came, and that game's own copies came with
-                // them in hand and let them go 0.9 to 1.6 s later, the dropped ones on the ground beside them:
-                // build/star1130, PLAN.md W19. The let-go alone: a slot it holds empty may have its create on its way)
-                if (eq_first && e->eq_off < 3 && !picked) {
-                    uint8_t drop = 0;
-                    for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && !sl->eq[k]) drop |= (uint8_t)(1u << k);
-                    static _Atomic int said_f;
-                    if (drop) atomic_store(&m->eq_drop, drop);
-                    if (drop && atomic_fetch_add(&said_f, 1) < 60) rt_log("coop: en: equip: %s %016llx: slots %02x held at its first look, its owner's nothing there: let go", e->name, (unsigned long long)e->id.a, drop);
-                }
                 if (e->eq_off >= 3 || picked) {
                     uint8_t drop = 0;
                     // (another thing than its owner's in the slot is let go of as well: a swap was never made good, since
