@@ -312,7 +312,7 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 # (each game's frame rate judged from 10 s after its own latest put that takes it to new ground, not a
                 # strike's: a travel loads)
                 if ($l -notmatch 'test: strike: ') { $s.warm = $now.AddSeconds(10) }
-                if ($l -match 'test: travel: this Link put at') { $s.travel = @{ to = $to; what = $what }; continue }
+                if ($l -match 'test: (travel|put): this Link put at') { $s.travel = @{ to = $to; what = $what }; continue }
                 if ($l -match 'this Link is there' -and $s.travel) { $to = $s.travel.to; $what = $s.travel.what }
                 if (-not $script:firstPut) { $script:firstPut = $now }
                 $s.nput++

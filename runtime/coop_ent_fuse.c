@@ -176,6 +176,7 @@ int coop_fuse_node_hook(Cpu *c) {
     coop_fuse_in_node = 1, inner = 1;
     c->pc = MOD_MAIN_BASE + 0x1920;
     rt_dispatch(c);
+    inner = 0;   // (its own entry took it, but when the last held device went in between)
     coop_fuse_in_node = was;
     if (e) emitter_no_ice(e);
     return 1;
