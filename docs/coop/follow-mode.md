@@ -98,6 +98,13 @@ own Link and camera, and the two writes it makes are ones the co-op and the mous
 - It waits (and says why in the log, once each change) while this game is in a menu or a load, while the pad moves
   only the game in focus (F9; `input.c` `input_pad_focus_only`), while either Link is in an event or rides, and while
   the leader's state is old or in another map.
+- While the leader rides a horse or a Lynel (or sits in an eater's mouth) B stands by (`stand_by`; built 2026-11-29, not
+  compiled, not run). Its Link sits on no mount (`coop_mount.c`, the ride hook, while it follows), is not put, takes no
+  hit, and its pad moves only the camera and opens the menus (`input.c`). Over 20 m from the mount it is put on the
+  mount's own trail, 6 m or more behind it, at most once a second, so B's window goes on showing the ride. The leader's
+  stand-in is shown while it rides, however near. When the leader gets off, the follow goes on: over 6 m, one long put.
+  Riding along was not taken: B's Link would be put on a moving back 50 times a second, and it took the Lynel by touch
+  18 times so in the hand play of 2026-11-29, where both Links had mounted it with one press of A.
 - The long put (over 6 m) waits until the leader has landed (under 3 m/s up or down), puts B 0.3 m above the
   leader's place and holds: once a second it puts again, at the leader's place then, while B stands over 2 m off or
   3 m under it, done after 30 ticks B stood there with the world moving, given up after 10 s. A wait (a menu, a load,
