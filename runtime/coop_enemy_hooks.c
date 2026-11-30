@@ -9,7 +9,6 @@ int coop_enemy_calc(Cpu *c);   // coop_enemy.c
 
 // The actor's calc and the action request. Nonzero: the function is not run.
 int coop_enemy_shared(Cpu *c, uint64_t off) {
-    if (!coop_enemy_new()) return 0;
     if (off == 0x41bb20) {
         coop_enemy_calc(c);
         return 0;
@@ -61,9 +60,9 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")
     if (off == 0x1bfbaa4) { void coop_players_shot_seen(Cpu *c); coop_players_shot_seen(c); }
-    int r = coop_enemy_new() && en_copy_hook(c, off);
+    int r = en_copy_hook(c, off) != 0;
     if (off == 0x1bf20cc && !r) coop_check_arm(c);   // an attack armed, and the arm call runs: the mismatch checker's record (coop_check.c)
     if (off == 0x4f59ec && !r) { void coop_check_equip(Cpu *c); coop_check_equip(c); }   // a draw or put-away that runs (coop_check.c)
-    if (off == 0x4f59ec && !r && coop_enemy_new()) { void en_dp_owner(Cpu *c); en_dp_owner(c); }   // the AI's own of an enemy run here, stated to its copies (coop_enemy_copy.c)
+    if (off == 0x4f59ec && !r) { void en_dp_owner(Cpu *c); en_dp_owner(c); }   // the AI's own of an enemy run here, stated to its copies (coop_enemy_copy.c)
     return r;
 }
