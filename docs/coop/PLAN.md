@@ -286,7 +286,7 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 
 - On, the setting taken out, unless the play of 2026-11-30 (02:47 on, all five on) shows harm, then the code out:
   TOTK_COOP_EN_POSE_ALL, _POSE_MODELROOT, _POSE_PREPUSH, _SLOT0_STOP, _EQ_SLOTS.
-- Code out: every row under "Tried" and "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
+- Code out: every row under "Not fixes", TOTK_COOP_AUTOBUILT, TOTK_COOP_STANDIN_ITEM_LIFE, TOTK_COOP_EN_SEQ's
   hold on copies (what a take-over uses of it stays).
 - Not ready, so not in the build: to a branch and a row in Known gaps: TOTK_COOP_SAGES, TOTK_COOP_STAR_SYNC,
   TOTK_COOP_SAVED_DEVICES.
@@ -311,8 +311,6 @@ the code. A hand play sets none of them (`play_family.ps1` removes every one of 
 
 **Partly on:** the action layer (copies run their owner's actions) for eight Bokoblin names alone; their other kinds have
 the same graphs and were never seen. Fused devices on a stand-in: light and hover stone (F1 brings more).
-
-**Tried, no better or worse, kept off:** TOTK_COOP_EN_POSE_SCALE (on for the Gloom Hands; worse for every other).
 
 **Not fixes:** switches back to an old, worse behaviour: TOTK_COOP_EN_BLAST_SEND, TOTK_COOP_EN_HOT_SEND,
 TOTK_COOP_STANDIN_ITEM_BURN, TOTK_COOP_WALL_STAMP, TOTK_COOP_EN_ACT_PLAYS; measuring: TOTK_COOP_CHECK_ANIMALS,
