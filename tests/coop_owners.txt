@@ -170,7 +170,7 @@ D91 | lead | ask: the tester, with O13
 D92 | lead | ask: the tester, that it is closed: shown in both 27 times of 31
 D93 | tester | play: any walk about with insects (log: "out of both Links' sight")
 D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
-D95 | lead | do: review and merge claude/animals3 (1781dba0e is this row alone)
+D95 | tester | play: travel together to a wild herd: the same horses, once, in both windows
 D96 | lead | ask: the tester, that it is closed: read, it cuts nothing near a player
 D97 | tester | play: a thunderstorm, player 2 in metal (with O4)
 D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them

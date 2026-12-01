@@ -2863,10 +2863,10 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
 // The model's own place and turn against its actor are kept: a Lynel's and a fox's stand off theirs, up to 0.3 m and 5 degrees,
 // as the ground slopes (48 of the 930 "model root (owner)" lines in the logs, 44 kinds; the rest the same to 2 cm, every row
 // a unit: no scale in it). So the model is carried by what its actor moved since it was last seen, and one the game itself
-// moved meanwhile is left and taken as it is, so nothing is fought: the game's write stands. Only a model first seen over
-// 0.3 m off its actor, where none but a stale one was, is put on it.
+// moved meanwhile is left and taken as it is, so nothing is fought: the game's write stands. Only a model first seen, or not
+// seen for 10 frames (a pose put until then, a ragdoll), over 0.3 m off its actor, where none but a stale one was, is put on it.
 static _Atomic uint32_t n_mdl_far;
-static struct { uint64_t actor, model; uint32_t gen; float rel[12], last[12]; } mdl_at[4096];   // (by cell; its own phase's thread alone)
+static struct { uint64_t actor, model; uint32_t gen, fr; float rel[12], last[12]; } mdl_at[4096];   // (by cell; its own phase's thread alone)
 static void mdl_rel(const float A[12], const float M[12], float rel[12]) {   // A^T M
     float d[3] = {M[3] - A[3], M[7] - A[7], M[11] - A[11]};
     for (int r = 0; r < 3; r++) {
@@ -2889,7 +2889,9 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
     for (int k = 0; k < 12; k++) if (!isfinite(A[k]) || !isfinite(was[k])) return;
     typeof(mdl_at[0]) *s = &mdl_at[(m - en_map) & 4095];
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
-    if (s->actor != actor || s->model != model || s->gen != gen) {   // (first seen)
+    uint32_t fr = coop_sess_frame_no(), gap = fr - s->fr;
+    s->fr = fr;
+    if (s->actor != actor || s->model != model || s->gen != gen || (gap > 10 && memcmp(was, s->last, sizeof was))) {   // (first seen)
         s->actor = actor, s->model = model, s->gen = gen;
         mdl_rel(A, was, s->rel), memcpy(s->last, was, sizeof was);
         if (s->rel[3] * s->rel[3] + s->rel[7] * s->rel[7] + s->rel[11] * s->rel[11] <= 0.3f * 0.3f) return;
