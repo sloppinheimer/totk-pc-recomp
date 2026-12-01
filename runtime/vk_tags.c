@@ -296,7 +296,12 @@ static int targets(const VkExec *ex, const VkTexImage *img) {
 // The frame is followed pass by pass in one state (T), in the replay's order. With TOTK_REPLAY_WORKERS the passes are
 // recorded by several threads at once, out of order, so nothing is followed then: the HUD's start is never found,
 // vk_tags_live() is 0 and the overlay draws the tags itself (over the HUD, and not hidden by walls).
-static int out_of_order(void) { return vk_exec_replay_workers() > 0; }
+static int out_of_order(void) {
+    if (vk_exec_replay_workers() <= 0) return 0;
+    static int said;
+    if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED)) rt_log("vk: co-op name tags: the passes are recorded by several threads, so the overlay draws them");
+    return 1;
+}
 
 void vk_tags_pass_begin(VkExec *ex) {
     if (out_of_order() || T.inside) return;

@@ -126,7 +126,10 @@ static int state_clean(NetState *st) {
     // (what goes on to the game's own calls: the shockwave's place and size, the weather's fades, this player's camera)
     ok = isfinite(st->wave_scale) && fabsf(st->wave_scale) <= 1e3f;
     for (int i = 0; i < 3; i++) ok &= isfinite(st->wave_pos[i]) && fabsf(st->wave_pos[i]) <= 1e5f;
+    int part = !ok;
     if (!ok) memcpy(st->wave_pos, st->pos, sizeof st->wave_pos), st->wave_scale = 0;
+    part |= !isfinite(st->wx_fade) || !isfinite(st->wx_rain) || !isfinite(st->wx_a_fade) || !isfinite(st->wx_l_fade);
+    if (part) { { static _Atomic uint32_t n_part; uint32_t k_ = atomic_fetch_add(&n_part, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop net: a state's shockwave or weather with a number that is none is left out (%u so far)", k_); } }
     if (!isfinite(st->wx_fade) || !isfinite(st->wx_rain)) st->wx_have = 0, st->wx_fade = st->wx_rain = -1;
     if (!isfinite(st->wx_a_fade)) st->wx_a_from = st->wx_a_to = -1, st->wx_a_fade = -1;
     if (!isfinite(st->wx_l_fade)) st->wx_l_from = st->wx_l_to = -1, st->wx_l_fade = -1;

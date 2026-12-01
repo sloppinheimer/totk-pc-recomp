@@ -11,7 +11,8 @@
 //
 // Reliable messages travel in streams, one per (sender, receiver, channel), with two channels: control and bulk, so
 // control never waits behind bulk. A stream numbers its messages; the receiver keeps every message it acknowledges
-// until it has handed it on in order, and acknowledges nothing it could not keep, so the sender sends it again.
+// until it has handed it on in order, and acknowledges nothing it could not keep, so the sender sends it again. What a
+// full inbox holds back is handed on at the next tick that finds room (hand_on_all).
 // Unreliable messages (streamed state, HB, census) go to "latest per (sender, type, key)" slots instead of a queue;
 // their key is the payload's first 8 bytes.
 //

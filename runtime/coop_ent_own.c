@@ -295,7 +295,7 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
     if (h->n > ENT_MEMBERS || h->nb > ENT_BONDS || h->nf > ENT_MEMBERS) return;
     if (p >= 0 && h->counter > peers[p].taken_counter) peers[p].taken_counter = h->counter;
     int fin = own_fin(h->root_m, 12, 1e5f);
-    for (int k = 0; k < h->n && fin; k++) if (mr[k].life == LIFE_LIVE) fin = own_fin(mr[k].scale, 3, 1e3f) && own_fin(&mr[k].radius, 1, 1e4f) && own_fin(mr[k].rel_root, 12, 1e5f);
+    for (int k = 0; k < h->n && fin; k++) if (mr[k].life == LIFE_LIVE) fin = own_fin(mr[k].scale, 3, 1e3f) && own_fin(&mr[k].radius, 1, 1e9f) && own_fin(mr[k].rel_root, 12, 1e5f);
     for (int k = 0; k < h->nb && fin; k++) fin = own_fin(br[k].rel, 12, 1e5f);
     if (!fin) {
         static int said;
@@ -706,7 +706,7 @@ static void pose_in(const CoopCtrMsg *m) {
     int64_t now = ent_ms();
     if (m->len < POSE_LEN(0)) return;
     memset(&s, 0, sizeof s), memcpy(&s, m->d, (size_t)(m->len < (int)sizeof s ? m->len : (int)sizeof s));
-    if (!own_fin(s.m, 12, 1e5f)) return;   // (a pose that is none)
+    if (!own_fin(s.m, 12, 1e5f)) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: ent: player %d: a POSE with a place that is none is not taken (%u so far)", m->from_id, k_); } return; }   // (counted at each read of its slot)
     if (!own_fin(s.v, 3, 1e4f)) s.flags &= (uint8_t)~POSE_VEL, memset(s.v, 0, sizeof s.v);
     for (int k = 0; k < ENT_MEMBERS; k++) for (int j = 0; j < 4; j++) if (!isfinite(s.pf[k][j])) s.pf[k][j] = 0;
     Ent *e = ent_by_id(s.root);

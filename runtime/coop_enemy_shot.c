@@ -1736,11 +1736,6 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->start, ms->start, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    for (int j = 0; j < 3; j++) {   // (another game: its numbers checked, README rule 7)
-        if (!isfinite(h->va[j])) h->va[j] = 0;
-        if (!isfinite(h->vb[j])) h->vb[j] = 0;
-        if (!isfinite(h->start[j])) h->start[j] = 0;
-    }
     h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->lie_tries = 0, h->stood_ns = 0, h->seen_ns = 0, h->due_ns = 0, h->seen_st = 0, h->fa_pick = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);

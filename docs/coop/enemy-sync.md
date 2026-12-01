@@ -896,6 +896,9 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   the Link's own place (seen 2026-11-29), torch, bow and blows by the stand-in's own sync, as on foot (read), dying on
   it likewise (unknown). Mounting has no path of its own: the stand-in goes to the seat when MOUNT says so (guess: a
   jump of up to the seat's height in one frame).
+- **Numbers that are none** (since 2026-12-01): a state whose place or turn is not finite or off the map is not taken,
+  any other such number of it is left out (`coop_enemy_copy.c` `st_numbers`, counted as not decoded); a blow's pose, a
+  swarm's root and an effect's place likewise. A shot's vectors are not checked: the game uses NaN among them.
 - **The check**: `python tools/coop/ride_check.py <game 1's record> <game 2's>`, and in check.py: owner changes a second,
   two riders, a rider seated with a Lynel fighting, backward steps, and a rider that snaps off its seat. The record of
   2026-11-29 fails all five.

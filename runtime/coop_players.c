@@ -199,6 +199,8 @@ static void players_publish(void) {
         else if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want) {
             int coop_follow_hides(int net_id, uint64_t standin);   // coop_follow.c: the two Links stand as one, the stand-in not drawn: nor is its name
             pub.ids[n] = slots[i].net_id, pub.actor[n] = slots[i].actor, pub.no_tag[n] = (uint8_t)coop_follow_hides(slots[i].net_id, slots[i].actor);
+            static uint32_t n_no_tag;
+            if (pub.no_tag[n] && !(n_no_tag++ % 36000)) rt_log("coop: follow: no name drawn over the hidden stand-in (%u ticks so far)", n_no_tag);
             memcpy(pub.pos[n], slots[i].want_pos, 12), memcpy(pub.rot[n], slots[i].want_rot, 36), n++;
         }
     pub.n = n;
