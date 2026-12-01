@@ -6506,6 +6506,14 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate * (o->pace ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
+        // Its owner's slow motion (trate; the attacker's and the struck one's after a blow): the copy's slot plays at the rate
+        // its owner's does, in the step its own calc will make (en_abs_rate, its game's own slow), and the band it may stand
+        // ahead in shrinks with it. The band alone let it stand half a unit ahead all through, ten frames of a clip slowed
+        // to a tenth: a Junior's copy armed 0.03 s before its owner, 0.12 s before the moment it shows, and five copies' clips
+        // ran 0.4 to 0.8 units past their owners' ends (build/run1b-1130/Bokoblin, 33538 to 33544, PLAN.md E40).
+        float slow = o->trate && o->trate < 250 ? (o->trate - 1) / 254.f : 1.f, own = slow < 1 ? en_abs_rate(actor) : 1.f;
+        if (!(own > 0.01f)) own = 0.01f; else if (own > 1) own = 1;
+        if (slow < 1) rate *= slow < own ? slow / own : 1.f;
         int stated = 0;   // (its owner stated this slot's nodes)
         for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == i;
         int due_u = 0;   // (the window in AS updates: a play's or a gap's, from the update after its mark)
@@ -6515,10 +6523,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             else due_u = u >= 1;
         }
         if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
-        float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
+        float band = 0.5f * slow, e = wantc - (local + 0.5f * rate * own);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
         else m->nd_off[i] = 0;
-        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
+        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
@@ -6541,15 +6549,19 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 if (have_d8) m->node_d8[i] = d8, m->node_d8_on |= (uint8_t)(1u << i);   // (and from the update it makes, however late)
             }
             else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
-        } else if (e < -0.5f && rate > 0) {
+        } else if (e < -band && rate > 0) {
             // Ahead of its owner: the next calc's step (half a 30th times the rate per 60th of a second) is cut so the
             // clock lands at the edge of the half-unit band, never run backwards. So when the owner's clip stands (the
             // game's hit-stop of about 0.1 s after another player's blow), the copy's stands with it; bent by 10 % at
             // most, it ran on and armed its swing 43 ms before its owner (step 3's third gate run, research R34 4). That
             // a slot rate of 0 holds the clip for that calc is assumed from this file's use of +0xd0 as the clock's
             // step, not measured.
-            float r2 = rate + 2.f * (e + 0.5f);
+            float r2 = rate + 2.f * (e + band) / own;
             rate = r2 > 0 ? r2 : 0;
+            atomic_fetch_add_explicit(&m->n_soft, 1, memory_order_relaxed);
+        } else if (slow < 1 && e > band && rate > 0) {   // (behind in a slow motion: caught up in it, no faster than the clip's own rate, as a tenth of a tenth would not)
+            float r2 = rate + 2.f * (e - band) / own, most = o->rate * (o->pace ? (o->pace - 1) / 254.f : 1.f);
+            rate = r2 < most ? r2 : most > rate ? most : rate;
             atomic_fetch_add_explicit(&m->n_soft, 1, memory_order_relaxed);
         } else if (e > 0.5f || e < -0.5f) {   // (behind: caught up by 10 % at most)
             float k = e / 30.f;
