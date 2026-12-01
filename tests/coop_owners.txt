@@ -176,17 +176,17 @@ D97 | tester | play: a thunderstorm (with O4)
 D98 | gaps-world | do: read the mirror's rule for it
 D99 | gaps-world | do: read
 D100 | tester | play: a shrine with a ball
-D101 | tester | play: with O4 and S2
+D101 | tester | play: with O4 and S2, nothing left to do
 D102 | tester | play: a shrine with a target
-D103 | tester | play: a pinwheel Korok (with W18)
+D103 | tester | play: a pinwheel Korok (with W18), nothing left to do
 D104 | tester | play: such a shrine; one comes in later than the other
-D105 | gaps-world | do: read a play's log
+D105 | tester | play: nothing left to do
 D106 | tester | play: any: Recall an enemy's rock
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
 D110 | tester | play: with W17
-D111 | gaps-world | do: read a play's log
+D111 | tester | play: a tower launch; F9, the story line
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back
