@@ -308,7 +308,8 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         coop_ctn_structure_event();
     }
     // A glue this game's player finished: BondMaker called from the glue tick main+0x1d67060 (the call at main+0x1d677a4;
-    // its other caller is the Autobuild's confirm). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
+    // the Autobuild's confirm, a part's own update main+0x46fe60 and main+0x1915600 make bonds too, not
+    // sent here: their record is coop_ctn_structure_event's, above, at the maker; PLAN.md O32). x1 is the bond's description: +0x10 body A, +0x18 body B. Run, then
     // its edge (x0, 0: none) and the two bodies' relation at that moment (world matrices at body +0x98) go to the core,
     // which sends it to the game that runs the build if one end is a part of a build another game runs (plan 6.7).
     // Research notes sync-v3/run5/attach, section 7.

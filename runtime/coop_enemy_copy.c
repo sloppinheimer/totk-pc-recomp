@@ -7865,9 +7865,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // not read: in the step 4a runs every create of a copy's sword that stayed empty past a second was made while
             // the copy took the reduced body every frame (60 a second, LOD +0xb6 40), and each such slot filled only
             // around the second the copy left it; every create on a copy in the full body filled within 0.6 s (the four
-            // step 4a runs, play2, play3). The update is the only code Ghidra's references find that reaches the equip
-            // (main+0x4997c0 from it alone); its one caller, main+0xb5aa84, is a vtable entry that makes it on every call.
-            // What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
+            // step 4a runs, play2, play3). The update is not the only way to the equip main+0x4997c0: the calc reaches
+            // it through main+0x44e860, and main+0x1b6e898 calls it. The update itself has three callers: the vtable entry
+            // main+0xb5aa84, main+0x619ccc and main+0x896190 (the lifted code's direct calls, tools/coop/callers.py). What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
             // update in that frame as well, the second moves nothing: each state moves once (1 to 2, 2 to done).
             uint8_t pend = atomic_load(&m->eq_pend);
             uint64_t eu = pend ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
@@ -8526,6 +8526,41 @@ static void grass_drop_test(Cpu *c) {
         return;
     }
 }
+// An animal copy's step at a new state, faded out. Past its newest state an animal's copy runs on along that state's
+// velocity for up to 0.25 s (pass 2 below), and the next state puts it back onto its owner's path in one frame, up to
+// coop_animal.c run_off_m() (5 cm) away. An animal 40 m and more from the other Link is stated every 12th frame, so a
+// hawk in a turn steps five times a second: in the records of 2026-11-26, of the steps at the 20 highest accelerations of
+// each copy over 1.5 times its owner's, 76 of 92 of the hawks', 52 of 148 of the herons' and 56 of 379 of the insects' put
+// it back onto the path (the nearest point of it, not the place at one lag, which hides this behind the curve's own lag).
+// So the step is kept as an offset at the state's first frame and faded by e^(-t / 80 ms). Put on the copies as recorded
+// (826 the checker judged, build/night-moves, beh-night-*, pose1130): over 1.5 times the hawks go from 9 to 3, the herons
+// 11 to 5, the insects 29 to 20, one of them newly over; six are over 10 % worse; none passes 0.3 m of error. Not a jump
+// (over 0.5 m), a teleport, or a change of owner or epoch (ho_ease). Not horses: they carry riders.
+#define AN_EASE_S 0.08f
+static struct { float off[3], pos[3], vel[3]; int64_t ns, T; uint64_t id, owner; uint32_t w, epoch; uint8_t on, have; } an_ease[EN_N];
+static void an_ease_pos(int i, const En *e, const EnState *a, const EnState *b, int64_t T, int reset, float pos[3]) {
+    __typeof__(an_ease[0]) *z = &an_ease[i];
+    if (reset || !z->have || z->id != e->id.a || z->owner != e->owner || z->epoch != e->epoch || T < z->T) memset(z->off, 0, sizeof z->off);
+    else {
+        float k = expf(-(float)((double)(T - z->T) / 1e9) / AN_EASE_S);
+        for (int j = 0; j < 3; j++) z->off[j] *= k;
+        if (e->snap_w != z->w && z->on) {   // (a new state, and the frame before ran on past its newest: that run-on, at this T)
+            double g = (double)(T - z->ns) / 1e9;
+            float sp2 = z->vel[0] * z->vel[0] + z->vel[1] * z->vel[1] + z->vel[2] * z->vel[2], d[3], d2 = 0;
+            int on = g > 0 && g <= 0.25 && sp2 > 0.01f;
+            for (int j = 0; j < 3; j++) d[j] = z->pos[j] + (on ? z->vel[j] * (float)g : 0.f) - pos[j], d2 += d[j] * d[j];
+            if (d2 <= 0.25f) for (int j = 0; j < 3; j++) z->off[j] += d[j];
+            else memset(z->off, 0, sizeof z->off);
+        }
+    }
+    z->on = a && !b, z->w = e->snap_w, z->T = T, z->id = e->id.a, z->owner = e->owner, z->epoch = e->epoch, z->have = 1;
+    if (a) memcpy(z->pos, a->s.pos, 12), memcpy(z->vel, a->s.vel, 12), z->ns = a->s.ns;
+    // (a landing: below the place of an owner that has stopped is the ground. On the recorded copies 216 of 409,240 frames
+    // of standing insects were 5 to 21 cm under it, none of the birds')
+    const EnState *nw = b ? b : a;
+    if (nw && z->off[1] < 0 && nw->s.vel[0] * nw->s.vel[0] + nw->s.vel[1] * nw->s.vel[1] + nw->s.vel[2] * nw->s.vel[2] <= 0.01f) z->off[1] = 0;
+    for (int j = 0; j < 3; j++) pos[j] += z->off[j];
+}
 void en_copy_phase0(Cpu *c) {
     grass_drop_test(c);
     { void en_hitfx_phase0(Cpu *c); en_hitfx_phase0(c); }   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
@@ -9051,6 +9086,7 @@ void en_copy_phase0(Cpu *c) {
         } else {          // T is before every state kept: the oldest, as it is
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
+        if (e->kind == KIND_ANIMAL || e->kind == KIND_SMALL) an_ease_pos(i, e, a, b, T[id], jump || ((sl->lift & 0x80) && (sl->lift & 0x7f)), pos);   // (its step at a new state faded out; not while its owner states it lifted, carried or thrown: a Kokko is, and stands in a Link's hands)
         { void en_carry_frame(int cell, const float pos[3], const float quat[4]); en_carry_frame(e->cell, pos, quat); }   // (its owner's world place, before rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)

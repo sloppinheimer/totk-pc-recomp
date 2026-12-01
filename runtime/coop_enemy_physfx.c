@@ -111,7 +111,7 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 }
 // And an enemy's ChemicalAttack (a Chuchu's burst): the action node main+0x233fc3c emits it through the by-key helper
 // main+0x6d24a4 (its call returning to main+0x233fdc0), which calls the search-and-emit wrapper for the effect (returning
-// to main+0x6d24e4) and the sound (main+0x6d2538) [ghidra]. The helper has 137 callers, so the node's own return, one
+// to main+0x6d24e4) and the sound (main+0x6d2538) [ghidra]. The helper has 116 calling functions (178 sites), so the node's own return, one
 // frame further up the stack, picks this one. build/phx-b2: the owners' ChemicalAttack 6 and 4 more than their copies'.
 // The node reads its handle pair (+0x40 of the node) after the emit only to place and size the event (main+0x28e33e8,
 // main+0x18d91ac, main+0x233fdf0), each of which checks the index for -1 and the generation first [ghidra]: a refused

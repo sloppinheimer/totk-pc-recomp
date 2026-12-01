@@ -35,7 +35,7 @@ place (+0x20..+0x28). **read** (facts 6.4)
 - **main+0xa70734, the writer from a perceived record** (re-read in Ghidra): (slot, PerceiveData pd, opts). It resets the
   slot, resolves pd's emitter ([pd+0xb8]) to its actor link ([pd+0xb8]+0x1f8); if that actor is live and not in state 7
   to 11 ([actor+0x24]), it fills the slot from the link (main+0xa70a1c) and stores the emitter id at +0x84; otherwise it
-  writes a PLACE target (+0xe2 = 1) at the emitter's place, its id at +0xd4. 41 callers, among them the notice core
+  writes a PLACE target (+0xe2 = 1) at the emitter's place, its id at +0xd4. 35 calling functions, 42 sites, among them the notice core
   main+0x1866e14 (twice, at 0x1867218 and 0x18672d0). It chooses no one: it writes the record it is handed. **read**
 - **main+0xa70a1c, the writer from an actor link**: the slot from a link, kind byte from the target's emitter; a target
   with no emitter is not written; states 7..11 refused. 15 callers. **read** (verify/03 claim 3; R10)
@@ -214,7 +214,7 @@ What decides it, for the Bokoblin family:
     running), reason 6 while any of the five action slots holds a verb whose attribute word (BSA+0x4e0 + verb*0x10 + 8)
     has bit 0, the Attack attribute (build/re/enemy/verbs README). Each is cleared by the same update when it no longer
     holds. A held enemy is left out of the skip pass, so its calc runs.
-  - Not read: [LOD+0x58], the rescue's budget, the far gate's radius [X+0x264]; the other 33 callers of the hold
+  - Not read: [LOD+0x58], the rescue's budget, the far gate's radius [X+0x264]; the 34 other functions that call the hold
     (main+0x4e6a4c; R51 counts 19 with reason 1 alone); only update_A's two were opened.
 - **So a fighting enemy keeps its calc only while it attacks or is interrupted, as far as read.** The rescue distance
   is to this game's camera, not to the enemy's target, so no rescue by target exists in the code read. The Bokoblin's

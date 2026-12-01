@@ -251,6 +251,18 @@ static void tname_add(uint32_t h, const char *s) {
     tnames[i].h = h, snprintf(tnames[i].s, sizeof tnames[i].s, "%s", s);
     atomic_store(&tn_n, i + 1);
 }
+// Whether two tack names are one to the other player. A mane and its "_Reduction" are: the game swaps the two on a horse
+// by itself, in each game apart, so the copy given the one its owner's horse wore was swapped back 0.01 to 0.04 s later,
+// three times a second apart (build/pose58b, Animals_Horse_Mount, A's copy: the mane taken off and put on at 48.1, 49.1
+// and 50.1). What makes the game choose is not read.
+static int tack_same(uint32_t a, uint32_t b) {
+    const char *x = a == b ? NULL : tname_of(a), *y = x ? tname_of(b) : NULL;
+    if (!x || !y || strncmp(x, "Horse_Link_Mane", 15)) return a == b;
+    size_t n = strlen(x), m = strlen(y);
+    if (n > 10 && !strcmp(x + n - 10, "_Reduction")) n -= 10;
+    if (m > 10 && !strcmp(y + m - 10, "_Reduction")) m -= 10;
+    return n == m && !memcmp(x, y, n);
+}
 // Every tack name the game has, so a copy can be given what its owner's horse wears though this game's horses wear
 // other tack: the saddles, reins and manes of the census (research H1).
 static void tnames_seed(void) {
@@ -1086,6 +1098,13 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     x->seated_on = on == want ? on : 0;
     return x->seated_on != 0;
 }
+// The tack call's create in flight for one kind (its second argument), as the game keeps it in the equipment user: bit kind of
+// +0x43a4 with the state +0x43a8 + kind * 8 at 1 (asked) or 2 (made, not yet taken) [read: main+0xc4961c, which the tack call
+// main+0xc48ac0 makes for each piece, and the equipment user's update main+0x619fa0; coop_enemy_copy.c eq_create_state].
+static int tack_pending(uint64_t eu, int kind) {
+    uint32_t bits = 0, st = 0;
+    return coop_rd(eu + 0x43a4, &bits, 4) && (bits >> kind & 1) && coop_rd(eu + 0x43a8 + (uint64_t)kind * 8, &st, 4) && (st == 1 || st == 2);
+}
 // After the animation is asked: the gait values and the tack (spec 7.1, 4.5).
 void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     MCell *x = &mc[cell - en_map];
@@ -1115,14 +1134,34 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     }
     if (kind != KIND_HORSE) return;
     // The tack: a slot its owner's horse fills and the copy's does not is filled by the game's tack call, once in a
-    // second, three tries a slot. (A copy made by name wears nothing: research H2 section 4.)
+    // second, three tries a slot, three more each half minute. (A copy made by name wears nothing: research H2 section 4.)
+    // Not again while a slot's create is in flight, for up to 10 s: a second one first gives the first's record back [read:
+    // main+0xc4961c], so asked once a second a create that takes longer is never done, and three of them were all a horse
+    // got. And a copy whose calc takes the reduced body (actor+0x3fc & 3: far, or its clip driven) is not given its
+    // equipment user's update, which takes a made piece in hand, so that is made here, as an enemy's copy's is
+    // (coop_enemy_copy.c): GameRomHorse01 3dd9fd9e of the play of 2026-11-30 (build/sessions/20261130-012910, game 2,
+    // 467651 to 468270) was asked for its reins and its saddle three times each, a second apart, the call answering 1
+    // each time, and had neither in its 17 s; a street vendor's horse its reins three times (build/star-wait, game B).
     uint32_t have[3];
     tack_read(actor, have);
     uint32_t fr = coop_sess_frame_no();
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    int flying = 0;
+    for (int s = 0; eu && s < 3; s++) flying |= tack_pending(eu, TACK_SLOT0 + s) << s;
+    uint8_t body = 0;
+    if (flying && coop_rd(actor + 0x3fc, &body, 1) && (body & 3)) {
+        uint64_t sp0 = c->sp;
+        c->sp = (sp0 - 0x100) & ~0xfull;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x619fa0, eu, 0, 0, 0);
+        c->sp = sp0;
+        static _Atomic uint32_t said;
+        uint32_t k = atomic_fetch_add(&said, 1) + 1;
+        if (k <= 4 || !(k % 2000)) rt_log("coop: mount: the copy %llx's tack (slots %x) is being made in the reduced body: its equipment's update made here (%u so far)", (unsigned long long)actor, flying, k);
+    }
+    if (fr - x->tack_frame >= 1800) memset(x->tack_tries, 0, sizeof x->tack_tries);
     for (int s = 0; eu && s < 3 && fr - x->tack_frame >= 60; s++) {
         const char *nm = m.tack[s] ? tname_of(m.tack[s]) : NULL;
-        if (!nm || have[s] == m.tack[s] || x->tack_tries[s] >= 3) continue;
+        if (!nm || tack_same(have[s], m.tack[s]) || x->tack_tries[s] >= 3 || ((flying >> s & 1) && fr - x->tack_frame < 600)) continue;
         x->tack_frame = fr, x->tack_tries[s]++;
         static __thread _Alignas(16) uint8_t str[0x60];
         memset(str, 0, sizeof str);
@@ -1347,9 +1386,13 @@ int coop_mount_ride_hook(Cpu *c) {
     return 1;
 }
 // A wild herd's create (main+0xd7ff68, x0 the node; its actor, the tag, at [[[x0+8]+8]+0x1f8]): made in one game only
-// (spec 4.3). Not here while another player's Link is nearer the tag than this game's (within 400 m), or another game's
-// horse made at run time stands within 200 m of it; the node is told it made its herd (it returns 1), so it does not
-// ask again in this load.
+// (spec 4.3). Not here while another player's game makes it, or another game's horse made at run time stands within
+// 200 m of it; the node is told it made its herd (it returns 1), so it does not ask again in this load. Of the players
+// within 400 m of the tag the one with the lowest number makes it that is at most HERD_M farther off than the nearest,
+// so two games whose Links come by one travel name the same one though each has the other's place late. By the nearest
+// alone each had itself nearer, its own Link there and the other's not yet: each made a herd, six horses in both games
+// (the play of 2026-11-29 at 43368 s, its tag 192 m and 207 m from the travel's two ends).
+#define HERD_M 40.f
 int coop_mount_herd_hook(Cpu *c) {
     uint64_t tag = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8) + 0x1f8), link = coop_player_actor();
     float tp[3], lp[3], pl[COOP_MAX_PLAYERS][3];
@@ -1357,10 +1400,15 @@ int coop_mount_herd_hook(Cpu *c) {
     float dm = sqrtf((tp[0] - lp[0]) * (tp[0] - lp[0]) + (tp[1] - lp[1]) * (tp[1] - lp[1]) + (tp[2] - lp[2]) * (tp[2] - lp[2]));
     int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pl, ids, COOP_MAX_PLAYERS);
     const char *why = NULL;
-    for (int k = 0; k < n && !why; k++) {
-        float d = sqrtf((tp[0] - pl[k][0]) * (tp[0] - pl[k][0]) + (tp[1] - pl[k][1]) * (tp[1] - pl[k][1]) + (tp[2] - pl[k][2]) * (tp[2] - pl[k][2]));
-        if (d < 400.f && d < dm) why = "another player's Link is nearer it";
+    float pd[COOP_MAX_PLAYERS], least = dm;
+    for (int k = 0; k < n; k++) {
+        pd[k] = sqrtf((tp[0] - pl[k][0]) * (tp[0] - pl[k][0]) + (tp[1] - pl[k][1]) * (tp[1] - pl[k][1]) + (tp[2] - pl[k][2]) * (tp[2] - pl[k][2]));
+        if (pd[k] < 400.f && pd[k] < least) least = pd[k];
     }
+    int self = coop_net_id(), by = least == dm || (dm < 400.f && dm <= least + HERD_M) ? self : 0;   // (by: whose game makes it)
+    for (int k = 0; k < n; k++)
+        if (pd[k] < 400.f && pd[k] <= least + HERD_M && (!by || ids[k] < by)) by = ids[k];
+    if (by != self) why = "another player's game makes it";
     uint64_t me = coop_ctr_me();
     coop_lock_wait(&en_lock);
     for (int i = 0; i < EN_N && !why; i++) {

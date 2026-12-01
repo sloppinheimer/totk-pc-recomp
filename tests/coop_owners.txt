@@ -78,14 +78,14 @@ O16 | tester | play: Treant: an Evermean's blow falls at one time in both window
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | tester | play: any: nothing left to do
-O20 | lead | do: review and merge 9f90f0920: its places in coop_enemy_copy.c pass 2 are free (gaps-enemies changes the equipment look and st_latest there)
+O20 | lead | do: merge 101b35e5b (with claude/animals3, or alone); play: a hawk circling 60 m off, both windows
 O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
-O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
-O24 | animal2-builder | do: the compare-and-swap on claude/spawn-key-id2; then the lead's review, merge and run
+O23 | tester | play: any: nothing left to do
+O24 | tester | play: any walk about in both games (spawnkey_check.py on its record: PASS, and a line "stood: not that one" in a log is the case met)
 O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
-O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
-O27 | animal2-builder | do: what sets bit 10 on a copy
+O26 | lead | do: with O20
+O27 | tester | play: any: nothing left to do
 O28 | tester | play: a heron taking off, both windows
 W20 | lead | ask: the tester, that it is closed: the test's own put (checked in build/talus-bomb, both games' lines)
 D1 | lead | ask: the tester (a story area, rule 1)
@@ -102,7 +102,7 @@ D11 | lead | ask: the tester, that it is closed: read, the two numbers are known
 D12 | lead | do: drop, or read the newest tours
 D13 | tester | play: any: nothing left to do
 D14 | tester | play: any camp: a copy eating has its meat in its hand
-D15 | lead | do: read en_bench.ps1
+D15 | tester | play: any: nothing left to do
 D16 | lead | do: with O15
 D20 | lead | ask: the tester
 D21 | tester | do: play with a character mod
@@ -121,7 +121,7 @@ D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the
 D37 | tester | play: any: nothing left to do
 D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
-D40 | animal2-builder | do: with O24
+D40 | tester | play: any: nothing left to do
 D41 | tester | play: Drake_Mix: nothing left to look for
 D42 | tester | play: Drake_Mix: the ice pillars and their marks at the same places in both windows
 D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
@@ -132,14 +132,14 @@ D48 | tester | play: any: nothing left to do
 D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
 D50 | tester | ask: with F1
 D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
-D52 | lead | do: drop or measure
+D52 | tester | play: any: nothing left to do
 D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
 D56 | tester | play: any with -Follow: the follower held by a body
 D57 | tester | play: any with -Follow: knocked over
 D58 | tester | play: any
 D59 | tester | play: with E5
-D60 | lead | do: fix or drop with the follow tests
+D60 | tester | play: any: nothing left to do
 D61 | tester | do: play online
 D62 | tester | play: Lizalfos_D: no shield of a player flickers away as breaths fly
 D63 | tester | play: any
@@ -161,16 +161,16 @@ D82 | tester | play: any: a clip that runs on past its owner's
 D83 | tester | play: any: nothing to look at
 D84 | tester | play: Zonau_Robot: the glow in step in both windows
 D85 | tester | play: any: a Lizalfos' roar heard in both windows, none in one alone
-D86 | lead | do: list from night-moves' summary
+D86 | lead | do: drop, or those six again with run 1 of gaps-enemies
 D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
-D89 | lead | do: compare with the stop list
+D89 | tester | play: each when a story or the list reaches it
 D90 | tester | play: Golem (nothing to build: let it throw and repair)
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
-D93 | animal2-builder | do: read with O24
+D93 | tester | play: any walk about with insects (log: "out of both Links' sight")
 D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
-D95 | animal2-builder | do: read
+D95 | lead | do: review and merge claude/animals3 (1781dba0e is this row alone)
 D96 | lead | ask: the tester, that it is closed: read, it cuts nothing near a player
 D97 | tester | play: a thunderstorm (with O4)
 D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them
@@ -211,7 +211,7 @@ D140 | tester | play: each family
 D141 | lead | ask: the tester, that it is closed: facts
 D142 | tester | play: any: player 1 stands in a fan's wind, walks out of it, player 2 looks at the hair and clothes
 D143 | tester | play: with E6
-D144 | animal2-builder | do: read what the code rests on
+D144 | tester | play: any: nothing left to do
 D145 | tester | play: a horse (with E7)
 D146 | lead | ask: the tester, that it is closed: facts
 D147 | tester | play: O12's tour: Recall on a build glued of both players' parts (log: coop: recall: a part of a build ... rewound)
@@ -220,11 +220,11 @@ D149 | lead | do: close it with W4
 D150 | lead | ask: the tester, that it is closed: facts
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
-D154 | lead | do: read, or drop with the old check
-D153 | animal2-builder | do: whose re-make the two near ones were, and what stops it
+D154 | tester | play: any: nothing left to do
+D153 | tester | play: kill an animal, the other looking on: it is gone in both
 E32 | tester | play: Giant: a swing in both windows
 E33 | tester | play: any: the stand-in's body
-O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
+O29 | tester | play: any: nothing left to do
 E34 | tester | play: any: an enemy that changes games
 E35 | tester | play: any: an enemy that changes games
 W21 | tester | play: any: throw a rock 100 m from the other, who then comes
@@ -234,7 +234,7 @@ D157 | tester | play: any: a falling sky block
 E36 | tester | play: any: nothing left to do
 E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
-E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
+E39 | tester | play: a horse with reins and saddle that the other player brings: both on it in your window; open the menu on it: it stands
 E40 | tester | play: Bokoblin: no hit reaction twice, slow motion in both windows (the clip line is the report checker's)
 E42 | tester | play: the Depths at -2050 -448 1159: a tree that trembles in one game trembles in the other, and none trembles inside a standing one
 E41 | tester | play: any stop (the log: "no calc took")
@@ -269,8 +269,11 @@ F16 | tester | play: any: both players strike one Talus's ore with a sword, at t
 F10 | tester | play: any: player 1 rolls a barrel or a crate and walks 30 m off, player 2 comes to it, lifts it and puts it elsewhere; player 1 travels away and back (log: told from here now)
 F11 | lead | ask: the tester, that it is closed: two lines of a comment
 F12 | tester | play: any: a tree cut by one player, grown back (Blood Moon, or a travel far off and back), then the other joins or travels to it: it stands
-W26 | lead | do: hand to the animals' session
+W26 | tester | play: a merchant's horse or any animal walking 100 to 150 m off: it moves in both windows (log: "model follow")
 F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on it shock each player, do its sparks show in both; log: coop: elem: asks ... the most it can hold of a charge N, in both); then gaps-fuse by it
 W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first
 F18 | tester | play: any: lift a barrel and throw it, hold a fruit out and throw it, the other beside (log: this Link's hands hold)
 E43 | tester | play: Treant (the log: "offered (this game's actor is gone)" within a second of "gone here")
+O30 | tester | play: any: nothing left to do
+O31 | gaps-enemies | do: whether a copy has a piece in state 2 its owner has not
+O32 | gaps-world | do: read when main+0x46fe60 and 0x1915600 make a bond

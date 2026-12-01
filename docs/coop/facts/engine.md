@@ -91,7 +91,7 @@ The state word is actor+0x24 [read] research: zonai/sync-v4/delete-reasons, crea
 - The resident helpers ThrowBox, CarryBox, Parasail and Dm_Npc_RevivalFairy exist once per game [measured
   2026-11-04] re-notes "Equipment, HUD, camera".
 - main+0x1fc9f6c reads the same layout (array +0x28, index +0x20, 0x70 a record) and returns the last entry. Whether
-  its seven callers mean "the local Link" depends on the holder each passes [open] research: enemy/verify/00
+  its eight calling functions mean "the local Link" depends on the holder each passes [open] research: enemy/verify/00
   section 2. A fast travel's SetPlayerPos (main+0xebb96c) and SearchSafetyPlace (main+0x977a38) also take the last
   entry of the resident list [read] re-notes "Game 2 stuck in a load".
 - main+0x4b46a4 asks for the resident "ThrowBox" and uses the answer without a null check (2.3) [read].
@@ -625,7 +625,7 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - The animation graph is G = `[[[comps+0x40]+0x18]+0x18]` (main+0xba8ed0). Its player Q = [G+0x28]; Q's vtable +0x30,
   main+0x1b569fc, sets a model slot's clip, weight and absolute frame [read] proxy-plan, research: enemy/verify/09.
 - **Starting an animation (AS).** Every start ends in main+0x4dca24; main+0x4dc628, which graph nodes and native
-  modules call, is one of its 23 callers (the others not read) [read] enemy-sync-spec 7.1. (Refines enemy-sync-design
+  modules call, is one of its 22 calling functions (the others not read) [read] enemy-sync-spec 7.1. (Refines enemy-sync-design
   6.2, which named main+0x4dc628 as the one path.)
 - The Player's request to play an AS by name is main+0x4dcc1c (x0 the AS manager, x1 the name as a string object,
   x2 a request: +0x28 slot, +0x2c an int it may overwrite from manager +0x148, +0x32 a flag byte, +0x34 blend time,
@@ -734,7 +734,7 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   must not change this game". GameDataMgr::calc is main+0xa72b00 (2.2).
 - **Setters** that take a value and return nothing: main+0x170210, main+0x16fdcc, main+0x170490, main+0x282280,
   main+0x2aabf84, main+0x16ee70, main+0x31d824, and main+0x923d20 (game data, 1, &key, value), which sets an enum and
-  has 458 callers [read], [measured 2026-11-04]. A Player's update calls several every frame (from main+0x281d28,
+  has 125 calling functions, 497 sites [read], [measured 2026-11-04]. A Player's update calls several every frame (from main+0x281d28,
   main+0x281d40, main+0x282a0c, main+0x2b04c8, main+0x2b0568) [measured 2026-11-04].
 - A Player's calc writes key 0x57f52eb8 (from main+0x207eba0, values from the table "AttackByWeapon" and others): the
   record of the player's last action, from which instant tips show [measured 2026-11-04] re-notes "Instant tips".

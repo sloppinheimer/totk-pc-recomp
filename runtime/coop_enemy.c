@@ -1375,6 +1375,13 @@ void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off) {
     uint64_t was = atomic_load(&del_seen[ei]), fr = coop_sess_frame_no();
     if ((int)(was >> 24 & 0xff) == DEL_AI && fr - (uint32_t)(was >> 32) < DEL_AI_FRAMES && kind != DEL_AI &&
         atomic_load(&del_ida[ei]) == ida && atomic_load(&del_idb[ei]) == idb) return;   // (the AI's own kept over a later deferred request)
+    // (an animal's first ask by another caller than the deferred runner, which asks again each frame and so is all the note keeps:
+    // a fly's that escaped 0.07 s after its take and was gone 2.6 s on, E43, has no asker in the record)
+    if (kind == DEL_OTHER && ret_off != 0x2fc560 && ret_off != 0x2fd080 && en_kind_animal(e->kind)) {
+        static _Atomic uint32_t n_ask;
+        uint32_t k = atomic_fetch_add(&n_ask, 1) + 1;
+        if (k <= 40 || !(k % 500)) rt_log("coop: en: own: %s %016llx epoch %u: its delete asked here by main+%#llx (reason %u, no AI node known to ask it; %u so far)", e->name, (unsigned long long)ida, e->epoch, (unsigned long long)ret_off, (unsigned)reason, k);
+    }
     atomic_store(&del_seen[ei], 0);
     atomic_store(&del_ida[ei], ida), atomic_store(&del_idb[ei], idb), atomic_store(&del_lr[ei], ret_off);
     atomic_store(&del_seen[ei], fr << 32 | (uint64_t)kind << 24 | (reason & 0xff) << 16);

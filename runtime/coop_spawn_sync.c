@@ -566,6 +566,7 @@ static int taken_has(uint32_t key) {
     for (int i = 0; i < 64; i++) if (key && atomic_load(&taken_key[i]) == key) return 1;
     return 0;
 }
+static void show_note(uint64_t a, const char *nm);   // (below: the radius an animal of its kind is shown in)
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -698,6 +699,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     }
     snprintf(sp.name, sizeof sp.name, "%s", nm), memcpy(sp.pos, p, 12), memcpy(sp.rot, r, 36);
     keyed_set(a, sp.key);
+    show_note(a, nm);
     {   // (the test enemy: marked, so every game keeps it from its far delete)
         uint64_t coop_spawn_test_foe(void);   // coop_spawn.c
         if (a == coop_spawn_test_foe()) sp.pad = 1, atomic_store(&test_foe_key, sp.key);
@@ -753,7 +755,11 @@ static void spawn_scan(void) {
         if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
         for (int k = 0; k < nseen; k++) if (seen[k] == a) was = seen_n[k];
-        if (was + 1 >= SCAN_SETTLE) { spawn_send(a, nm); continue; }
+        // (an animal at its second scan: the four were to let the other games' world packets come first (79271fcb3), which are
+        // no more; a part's relation to its parent, which an animal has not, comes in that time too. Sent at the fourth, one the create
+        // mark did not hand over stood in one game alone for 1 to 3 s: 268 of 283 stretches of an unkeyed animal in the records up
+        // to 2026-11-30, 200 at an address that never had a mark, PLAN.md D153)
+        if (was + 1 >= (strncmp(nm, "Animal_", 7) ? SCAN_SETTLE : 2)) { spawn_send(a, nm); continue; }
         if (nnext < SCAN_N) next[nnext] = a, next_n[nnext++] = was + 1;
         else {
             uint32_t k = atomic_fetch_add(&n_scan_full, 1) + 1;
@@ -763,6 +769,7 @@ static void spawn_scan(void) {
     memcpy(seen, next, (size_t)nnext * sizeof next[0]), memcpy(seen_n, next_n, (size_t)nnext * sizeof next_n[0]), nseen = nnext;
 }
 static void remake_tick(Cpu *c);   // (below: the enemy sync's re-makes made)
+static void asleep_tick(Cpu *c, uint64_t now);   // (below: an animal its maker has asleep)
 // Test (TOTK_COOP_TEST_FOE_DROP=<s>, PLAN.md step 3 part 5): this game deletes its own actor of the test enemy once, s
 // seconds after it first holds one as a copy (not its own making, another game running it), as step 1's session run lost it to its AI's far delete
 // (which the test keep now refuses in every game). The enemy sync then sees this game's actor gone while another game
@@ -908,6 +915,7 @@ void spawn_tick(Cpu *c) {
     spawn_scan();
     summon_late_tick();
     remake_tick(c);
+    asleep_tick(c, now);
     foe_drop_test(c, now);
     spawn_delete_test(c);
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
@@ -1003,6 +1011,7 @@ void spawn_tick(Cpu *c) {
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
             if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
             else made_clear(c, k);
+            if (a) show_note(a, made[k].name);
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
             static int n_lk;
             if (a && (made[k].gone || n_lk++ < 40)) made_link_say(k, "at its claim");   // (the link: made_link)
@@ -1460,6 +1469,84 @@ static void remake_tick(Cpu *c) {
         atomic_store_explicit(&remake[i].state, 0, memory_order_release);
     }
 }
+// An animal its maker's game has asleep is made here only once a Link is near enough to see it. The auto placement makes its
+// animals up to 180 m off and leaves each in state 3 till that game's Link is within its kind's radius [inferred: the census
+// lists what ran in the last second, and no such one was ever listed]; a copy made here by
+// request is awake from birth. So an insect stood in one game alone past that radius, run by that game's own AI with no
+// owner. In runs 1b to 3 of 2026-11-30 and 12-01 (build/run1b-1130, run2-1130, run3-1201) 14 of 14 insects made within 45 m
+// of their maker's Link were listed there within 2.4 s, and none of the 103 made at 46 m and more in the minute after.
+// Now such a SPAWN waits here till this game's Link or its maker's is within the kind's DisplayRadius (the ActorInfo row's
+// +0xac: coop_enemy.c keep_range_of; an insect's 45 m), noted by name off an animal of it this game had. Not known: made
+// at once, as before. It goes with its GONE, its player or the session; an owner's claim makes it by the enemy sync's
+// re-make (coop_enemy.c remake_pass). Full: made at once. On spawn_tick's thread alone.
+#define ASLEEP_N 128
+#define SHOW_N 64
+static struct { SpawnPacket sp; int from; uint32_t sess, pres; uint8_t used; } asleep[ASLEEP_N];
+static struct { uint32_t h; float m; } show_kind[SHOW_N];
+static uint32_t n_asleep, n_asleep_made, n_asleep_gone;
+static uint32_t show_h(const char *nm) {
+    uint32_t h = 2166136261u;
+    for (; *nm; nm++) h = (h ^ (uint8_t)*nm) * 16777619u;
+    return h | 1;
+}
+static float show_m(const char *nm) {
+    uint32_t h = show_h(nm);
+    for (int k = 0; k < SHOW_N && show_kind[k].h; k++) if (show_kind[k].h == h) return show_kind[k].m;
+    return 0;
+}
+static void show_note(uint64_t a, const char *nm) {
+    if (strncmp(nm, "Animal_", 7) || show_m(nm) > 0) return;
+    uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, I = P ? coop_rd_ptr(P + 0x18) : 0, R = I ? coop_rd_ptr(I + 200) : 0;
+    float dr = 0;
+    if (!R || !coop_rd(R + 0xac, &dr, 4) || !(dr >= 20 && dr <= 500)) return;
+    for (int k = 0; k < SHOW_N; k++) {
+        if (show_kind[k].h) continue;
+        show_kind[k].m = dr, show_kind[k].h = show_h(nm);
+        rt_log("coop: spawn sync: %s: shown within %.0f m of a Link", nm, dr);
+        return;
+    }
+}
+static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Links' sight
+    float m = strncmp(sp->name, "Animal_", 7) || (sp->pad & 1) ? 0 : show_m(sp->name), p[3];
+    uint64_t link = coop_player_actor(), age;
+    NetState st;
+    if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || dist3(p, sp->pos) <= m) return 0;
+    return coop_net_remote(from, &st, &age) && age < 2000000000ull && dist3(st.pos, sp->pos) > m;
+}
+static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
+    if (!asleep_far(sp, from)) return 0;
+    int f = -1;
+    for (int k = 0; k < ASLEEP_N; k++) {
+        if (asleep[k].used && asleep[k].sp.key == sp->key) { f = k; break; }
+        if (!asleep[k].used && f < 0) f = k;
+    }
+    if (f < 0) return 0;
+    asleep[f].sp = *sp, asleep[f].from = from, asleep[f].sess = coop_net_session(), asleep[f].pres = coop_net_presence(from), asleep[f].used = 1;
+    n_asleep++;
+    if (n_asleep <= 20 || !(n_asleep % 200))
+        rt_log("coop: spawn sync: %s %08x made in player %d game, out of both Links' sight: made here when one is near (%u so far, %u made since, %u gone before)",
+               sp->name, sp->key, from, n_asleep, n_asleep_made, n_asleep_gone);
+    return 1;
+}
+static void asleep_gone(uint32_t key) {
+    for (int k = 0; k < ASLEEP_N; k++) if (asleep[k].used && asleep[k].sp.key == key) asleep[k].used = 0, n_asleep_gone++;
+}
+static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 made in one
+    static uint64_t last;
+    if (now - last < 500000000ull) return;
+    last = now;
+    for (int k = 0, n = 0; k < ASLEEP_N && n < 8; k++) {
+        if (!asleep[k].used) continue;
+        NetState st;
+        uint64_t age;
+        if (asleep[k].sess != coop_net_session() || (!coop_net_live(asleep[k].from) && coop_net_presence(asleep[k].from) != asleep[k].pres)) { asleep[k].used = 0, n_asleep_gone++; continue; }
+        if (asleep_far(&asleep[k].sp, asleep[k].from)) continue;
+        if (!coop_player_actor() || !coop_net_remote(asleep[k].from, &st, &age) || age >= 2000000000ull) continue;   // (a Link of the two is not known now: asked again)
+        asleep[k].used = 0, n++, n_asleep_made++;
+        make_look = 0;
+        spawn_make(c, asleep[k].sp.key, asleep[k].sp.name, asleep[k].sp.pos, asleep[k].sp.rot, asleep[k].from, "made in the other game before, near a Link now", 0);
+    }
+}
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     if (sp->kind == SPAWN_ACK) { sp_acked(sp, from); return; }
     if (!sp->key) {   // (no key is 0: part_key and the place key give 1 for it; a 0 from the network is refused unanswered,
@@ -1506,6 +1593,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         }
     }
     if (sp->kind == SPAWN_GONE) {
+        asleep_gone(sp->key);
         for (int i = 0; i < 64; i++)
             if (let_go[i].key && let_go[i].key == sp->key) {
                 rt_log("coop: spawn sync: %s %08x gone in player %d game, %.1f s after its copy here was let go of at its 10 s%s, and no actor here has its key now: either that copy went since, or it is left here with its key let go of (keyed_prune); not told apart",
@@ -1532,6 +1620,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         if (n[from]++ >= 32) return;   // (a camp loaded at once announces a few dozen)
     }
     if (sp->pad & 1) atomic_store(&test_foe_key, sp->key);   // (the test enemy, kept from its far delete here too)
+    if (asleep_keep(sp, from)) return;
     make_look = sp->pad & 0x000fff00u;   // (a horse's coat and feet: spawn_make)
     look_keep(sp->key, make_look);
     char why[32];

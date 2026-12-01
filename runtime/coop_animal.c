@@ -74,11 +74,13 @@ static double cost_of(int i, int t, double mb) {
     // (a MOUNT is a horse's or an animal's alone, at most every third and sixth frame: coop_mount.c. Charged with every STATE
     // of an insect, which sends none, eleven flies under 45 m were planned at 95 KB and sent 45, and the next one, over 45 m
     // and so not kept, went once a second: its copy stood and jumped 0.57 m, build/run2-1130/Treant_D be51ba28, 36225 to 36231)
-    int coop_mount_has_rider(int i);
+    // (one a player or an enemy rides sends it with every STATE, coop_mount_owner: an enemy's was charged at 20 a second, 6 KB
+    // a second short of what a horse at every frame sends)
+    int coop_mount_has_rider(int i), coop_mount_enemy_rider(int i);
     double per = (est[i] > 0 ? est[i] : 220.f) + est_flock[i];
     int p = t == 0 && flee_half[i] ? 2 : period[t], k = en_tab[i].kind;
     double rate = p ? 60.0 / p : 1.0, most = k == KIND_HORSE ? 20 : k == KIND_ANIMAL ? 10 : 0;
-    return per * rate + mb * (rate < most || (most > 0 && coop_mount_has_rider(i)) ? rate : most);
+    return per * rate + mb * (rate < most || (most > 0 && (coop_mount_has_rider(i) || coop_mount_enemy_rider(i))) ? rate : most);
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
 static void left_phase0(void);
