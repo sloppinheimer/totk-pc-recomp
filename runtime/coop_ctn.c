@@ -1568,8 +1568,7 @@ static void mk_end(int failed) {
         st->backoff_until = ent_ms() + st->backoff;
         if (st->mk_fail < 255) st->mk_fail++;
         char fb[24];
-        rt_log("coop: ent: %lld the copy maker's run for %s failed (%u in a row): tried again in %lld s%s", (long long)ent_ms(), ent_eid_str(st->root, fb), st->mk_fail,
-               (long long)(st->backoff / 1000), st->mk_fail >= MK_FAILS ? ", part by part" : "");
+        rt_log("coop: ent: %lld the copy maker's run for %s failed (%u in a row): tried again in %lld s", (long long)ent_ms(), ent_eid_str(st->root, fb), st->mk_fail, (long long)(st->backoff / 1000));
     }
     mk.st = 0, mk.n = 0;
 }

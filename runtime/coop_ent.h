@@ -263,7 +263,6 @@ uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, u
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec, Eid *rec_member);            // record parts, 0: none
 int ctn_make_start(Cpu *c, int st_i);                                                    // 0: the maker is busy or waits
 void ctn_make_pass(Cpu *c);
-#define MK_FAILS 2   // runs of the copy maker that fail before its island is made part by part
 int ctn_make_busy(void);
 int ctn_make_waits(const float root_m[12], float reach);                                 // a design selected, a preview open, the Link in the way
 // devices and the drive, from the group views

@@ -314,9 +314,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         for (int k = 0; k < n; k++) paired |= m[k]->mir_id != 0;
         int refused = 0;   // (a member no statement makes here: the maker would refuse the whole record; one by one below)
         for (int k = 0; k < n; k++) refused |= coop_create_refused(m[k]->name);
-        // Nothing of it is here: made whole by the maker (S 9.2). Not after MK_FAILS of its runs failed: a record it refuses or cannot make it
-        // refuses for ever, and the island was never tried another way; part by part then, as one the maker is not for.
-        if (missing == live && st->rec_n && live >= 2 && !paired && !refused && st->mk_fail < MK_FAILS) {
+        if (missing == live && st->rec_n && live >= 2 && !paired && !refused) {   // nothing of it is here: made whole by the maker (S 9.2)
             float reach = max_rel + 1.5f;
             if (ctn_make_busy() || ctn_make_waits(st->root_m, reach)) {
                 extern const char *ctn_make_wait_why;
