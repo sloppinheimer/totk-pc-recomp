@@ -270,7 +270,8 @@ void coop_fuse_tick(Cpu *c) {   // (the co-op tick: what was not seen on for 6 f
 }
 
 // What a held device's Shooter may shoot here (coop_life.c, main+0x1bf8df4, which asks this and refuses the rest): the beam alone, whose
-// node is run. What it shoots strikes nothing here: its contacts are taken out (coop_contact.c fused_out), and it has no chemical element
+// node is run. What it shoots strikes nothing here: it is not armed (coop_fuse_arm_hook), a contact of it would be taken out besides
+// (coop_contact.c fused_out), and it has no chemical element
 // (its ChemicalParam, NoChemicalShootable, is empty).
 int coop_fuse_may_shoot(uint64_t actor) {
     char nm[48];
@@ -289,6 +290,26 @@ int coop_fuse_shot_going(uint64_t w) {   // (any thread)
         if (w && (held_before(w) || (i >= 0 && coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= 120))) return 1;
     }
     return 0;
+}
+
+// main+0x1bf20cc (x0 = the attacker's SensorHit component, its actor at +0x18; coop_enemy_hooks.c). 1: not run. An attack is armed anew
+// every frame, the beam's by its shot's state (main+0x1d2e0e8, by main+0x1d1e498). Refused for what a held device
+// shot, or one coming off, so that nothing is struck by it here, a thing with no damage component too, whose contacts no filter of ours
+// is asked of. The sensors are put off by the game's own call (main+0xa12840, as an actor's reset has it): they can be on from before the
+// device was held, and the next arming that runs puts them on again (main+0x1bf3224). Nothing of the beam's look is asked of either: it is
+// begun by its state's enter (main+0x1d30e78) and placed by the state's own ray (main+0x1d30ebc), which read of this component the list
+// of what it struck alone, for the time between two blows.
+int coop_fuse_arm_hook(Cpu *c) {
+    if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
+    uint64_t ac = c->x[0], a = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0, t = a > 0x10000 ? coop_rd_ptr(a + 0x228) : 0;
+    int coop_fuse_held_shot(uint64_t a);   // coop_players.c
+    if (!t || !coop_rd_ptr(t + 0x440) || !(coop_fuse_held_shot(a) || coop_fuse_shot_going(a))) return 0;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xa12840, ac, 0, 0, 0);
+    static _Atomic uint32_t n;
+    uint32_t q = atomic_fetch_add(&n, 1) + 1;
+    char nm[48];
+    if (q <= 5 || !(q & (q - 1))) rt_log("coop: fdev: t %.3f a stand-in's device's shot %s is not armed here (%u so far)", plat_now_ns() / 1e9, coop_actor_name(a, nm, sizeof nm), q);
+    return 1;
 }
 
 // The emitter (component [comps+0x190]) of a flame or frost device.
