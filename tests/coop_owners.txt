@@ -53,7 +53,7 @@ E22 | lead | run: survey.ps1 -Families Bokoblin with no session working on the P
 E23 | tester | play: Octorok: one that changes games while the other player is in a menu
 E24 | tester | play: Lynel: a bow or a sword in one window alone
 E25 | tester | play: an insect's wings in both windows
-E26 | lead | run: survey.ps1 -Families Zonau_BlockMaster_D (gap_check.py E26)
+E26 | tester | play: Zonau_BlockMaster: the Flux Construct's parts where they should be, in both windows
 E27 | tester | play: a Bokoblin that throws rocks, far from the other Link: where a rock comes to rest in both games
 E28 | lead | do: E30: the new check changes to the report checker
 E29 | lead | do: E30: the new check changes to the report checker
@@ -94,7 +94,7 @@ D3 | tester | play: a temple boss
 D4 | tester | play: Marbled Gohma with Yunobo, F9: a leg broken in one window
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
 D6 | tester | play: any: a perfect dodge by the one whose game does not run the enemy
-D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_Underground,Miasma on the build of this branch; then gaps-enemies reads it
+D7 | tester | play: DungeonBoss_Underground: the Mucktorok's shark stays on it in both windows; Gloom swarm: there in both
 D8 | tester | play: any temple boss
 D9 | tester | play: each of the five once; F9 for the trio
 D10 | lead | ask: who keeps check.py
@@ -115,7 +115,7 @@ D30 | tester | play: any: a thrown enemy that strikes after it lies still
 D31 | gaps-fuse | do: read with E18
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
-D34 | lead | run: tools/coop/survey.ps1 -Families Bokoblin_Bone,Moriblin_Bone on the build of this branch; then gaps-enemies reads it
+D34 | tester | play: Bokoblin_Bone: their roar heard in both windows
 D35 | tester | play: Assassin_Rider
 D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the log
 D37 | tester | play: an archer with fruit arrows
@@ -123,7 +123,7 @@ D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
 D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
-D42 | lead | run: survey.ps1 -Families Drake_Mix (the log: "its node held", "its owner's mark at"; the same places in both windows)
+D42 | tester | play: Drake_Mix: the ice pillars and their marks at the same places in both windows
 D43 | gaps-fuse | do: read
 D45 | gaps-world | do: read
 D46 | gaps-fuse | do: read a play's log
@@ -141,25 +141,25 @@ D58 | tester | play: any
 D59 | tester | play: with E5
 D60 | lead | do: fix or drop with the follow tests
 D61 | tester | do: play online
-D62 | lead | run: survey.ps1 -Families Lizalfos_D on a slow link: no "is fused with" line of a shield nobody fused
+D62 | tester | play: Lizalfos_D: no shield of a player flickers away as breaths fly
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
-D70 | lead | run: tools/coop/survey.ps1 -Families Bokoblin,Bokoblin_Bone_D,Golem_Fort,Keese_D,Horablin_D,Lizalfos,Toby_D,Zonau_Robot,Zonau_Robot_D,Zonau_Robot_S on the build of this branch; then gaps-enemies reads it
+D70 | tester | play: Zonau_Robot: rocks and arrows in both windows
 D71 | tester | play: Gloom hands
-D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of this branch; then gaps-enemies reads it
-D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
+D72 | tester | play: Lizalfos: one shock fruit an arrow in both windows
+D73 | tester | play: Giant_Bone: its ribs and arms in both windows
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
-D75 | gaps-world | do: read night-moves/Giant_Bone_Night
-D76 | gaps-fuse | do: read a play of 2026-11-30
-D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
+D75 | tester | play: Giant_Bone: the same trees fall in both windows
+D76 | tester | play: Moriblin: a barrel blows up in both windows
+D77 | tester | play: Lizalfos: no voice twice
 D78 | tester | play: Assassin_Rider
 D79 | tester | play: any: nothing left to look at by name
 D80 | tester | play: any: an enemy that changes games in a fight
-D81 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone on the build of this branch; then gaps-enemies reads it
+D81 | tester | play: Giant_Bone: the part in its hand does not jump
 D82 | tester | play: any: a clip that runs on past its owner's
 D83 | tester | play: any: nothing to look at
-D84 | lead | run: tools/coop/survey.ps1 -Families Zonau_Golem on the build of this branch; then gaps-enemies reads it
+D84 | tester | play: Zonau_Robot: the glow in step in both windows
 D85 | lead | run: tools/coop/survey.ps1 -Families Lizalfos on the build of this branch; then gaps-enemies reads it
 D86 | lead | do: list from night-moves' summary
 D87 | tester | play: each family
