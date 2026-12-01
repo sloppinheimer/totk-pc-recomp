@@ -755,7 +755,10 @@ static void spawn_scan(void) {
         if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
         for (int k = 0; k < nseen; k++) if (seen[k] == a) was = seen_n[k];
-        if (was + 1 >= SCAN_SETTLE) { spawn_send(a, nm); continue; }
+        // (an animal at its second scan: it has no parent whose relation must be waited for. Sent at the fourth, one the create
+        // mark did not hand over stood in one game alone for 1 to 3 s: 268 of 283 stretches of an unkeyed animal in the records up
+        // to 2026-11-30, 200 at an address that never had a mark, PLAN.md D153)
+        if (was + 1 >= (strncmp(nm, "Animal_", 7) ? SCAN_SETTLE : 2)) { spawn_send(a, nm); continue; }
         if (nnext < SCAN_N) next[nnext] = a, next_n[nnext++] = was + 1;
         else {
             uint32_t k = atomic_fetch_add(&n_scan_full, 1) + 1;
