@@ -25,7 +25,7 @@ def wake(w):   # (a wake: its time, or (time, its line's "by", its place))
     return {'k': 'wk', 't': t, 'n': N, 'p': p, 'id': '1', 'by': by, 'byn': 'Enemy_X'}
 
 
-def game(d, wakes=(), throws=(), makes=(), inside=()):
+def game(d, wakes=(), throws=(), makes=(), inside=(), meat=(), came=None):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'check.jsonl'), 'w', encoding='utf-8') as f:
         line = lambda r: f.write(json.dumps(r, separators=(',', ':')) + '\n')
@@ -42,7 +42,12 @@ def game(d, wakes=(), throws=(), makes=(), inside=()):
                 line({'k': 'rm', 't': gone, 'n': PLACED, 'id': f'a{i}'})
         for i, (t, p) in enumerate(inside):   # (a make of PLACED at p by a tree the sync has no line of, its relation known)
             line({'k': 'mk', 't': t, 'n': PLACED, 'p': p, 'id': f'b{i}', 'st': 4, 'by': 'rel:p00000000cccccccc', 'byn': 'Obj_Tree'})
-    open(os.path.join(d, 'totk.log'), 'w').close()
+        for i, (t, gone) in enumerate(meat):   # (a make of PLACED near ENEMY, and its rm when it went)
+            line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'c{i}', 'st': 4, 'by': 'near:p' + ENEMY[1:], 'byn': 'Enemy_X'})
+            line({'k': 'rm', 't': gone, 'n': PLACED, 'id': f'c{i}'})
+    with open(os.path.join(d, 'totk.log'), 'w') as f:
+        if came is not None:
+            f.write(f"[host] coop: en: own: Enemy_X {'0' * 8}{ENEMY[-8:]}/1 epoch 1 this game's actor is its copy (the actor appeared) at {int(came * 1e9)}\n")
 
 
 def judge(a, b, census=False):
@@ -100,6 +105,10 @@ CASES = [
     # at 15 0 10)
     ('a child of a tree 77 m from the other game\'s Link', T(inside=[(1010.0, [92.0, 0.0, 10.0])]), T(), '', 1),
     ('a child of a tree 20 m from it', T(inside=[(1010.0, [35.0, 0.0, 10.0])]), T(), 'A', 1),
+    # (a thing an enemy of game A had in hand, two of them, gone before game B had that enemy's actor, or after)
+    ('meat gone before the other game had its enemy', T(meat=[(1010.0, 1010.4), (1010.1, 1010.4)]), T(came=1010.6), '', 1),
+    ('meat in hand as the other game had its enemy', T(meat=[(1010.0, 1010.4), (1010.1, 1010.4)]), T(came=1010.2), 'A', 1),
+    ('meat, and no line of the enemy in the other game', T(meat=[(1010.0, 1010.4), (1010.1, 1010.4)]), T(), 'A', 1),
 ]
 bad = 0
 for name, a, b, want, census in CASES:

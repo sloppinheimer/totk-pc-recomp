@@ -4943,6 +4943,9 @@ def mm3_name(text):   # (the game's 32-bit MurmurHash3, seed 0, of a key's name)
     return h ^ (h >> 16)
 
 
+APPEARED = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ this game's actor is its copy \(the actor appeared\) at (\d+)")
+
+
 def census_judged(args, fail, game_names=('A', 'B')):
     """Each game's creations near a Link paired with the other game's (name, place within CENSUS_PAIR_M, time within
     CENSUS_PAIR_S); each unpaired one where the other game had a Link within CENSUS_NEAR_M is listed by name, with what
@@ -5036,6 +5039,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
     cmin = [CENSUS_MIN_MARKED if marked[g] else CENSUS_MIN for g in (0, 1)]
     n_unloaded = [0, 0]
     first_listed = [{i: min(t for t, _ in ts) for i, (n, ts) in C[g][4].items() if ts} for g in (0, 1)]
+    # (and to the moment, by the game's own line that an enemy's actor appeared there: a listing is up to a second late)
+    appeared = [{}, {}]
+    for g in (0, 1):
+        for l in log_lines(args[g]):
+            m = APPEARED.search(l) if 'the actor appeared' in l else None
+            if m:
+                appeared[g].setdefault('p' + m.group(1), int(m.group(2)) / 1e9)
 
     # (each game's no-maker makes by name, for the map-placed rule below)
     placed = [defaultdict(list), defaultdict(list)]
@@ -5185,6 +5195,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # claimed its Bokoblins and their camp meal made an Item_Meat_01 in hand, gone within 0.6 s as they saw the
             # Link; A's copies of them appeared 4 s later. Unpaired in every run, LAN too. A thing still there when the
             # other game loads its maker is judged as before)
+            # (build/pose58d/Bokoblin: three Item_Meat_01 of a camp's notice in game A, gone by 14709.36, the camp's actors made in game
+            # B at 14709.58, its first listing at 14710.0)
+            if mk_id.startswith('near:') and r.get('gone') is not None and appeared[o].get(mk_id[5:], 0) > r['gone']:
+                n_unloaded[g] += 1
+                continue
             if mk_id.startswith('near:') and mk_id[5:] in C[o][4]:
                 fl = first_listed[o].get(mk_id[5:])
                 if fl is not None and fl > (r.get('gone') if r.get('gone') is not None else r['t']) + 1.0:
