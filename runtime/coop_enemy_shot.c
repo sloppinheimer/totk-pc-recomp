@@ -1800,8 +1800,11 @@ void en_shot_phase0(void) {
         En *e = NULL;
         for (int k = 0; k < EN_N; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
         int id = e ? en_peer_id(e->owner) : 0;
+        // (one of an enemy this game runs waits only for the word of its new owner, which may be a few frames behind it: an
+        // archer given to this game as it shot and back 1.3 s on had its old arrow shot by its copy then, from where it
+        // stood by that time: build/rune2-1201/Golem_Fort, A's shot at 38224.910, B's at 38226.220)
         if (!e || e->owner == me || e->cell < 0) {
-            if (!e || en_now() - h->taken_ns > 2 * SEC) {
+            if (!e || en_now() - h->taken_ns > (e->owner == me ? SEC / 3 : 2 * SEC)) {
                 atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1);
                 static Enid missed[32];   // (each enemy whose shots find no copy here named once: its owner's log names it, "states its first shot")
                 static uint32_t missed_n[32];
