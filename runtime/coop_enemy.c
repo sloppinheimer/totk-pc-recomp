@@ -2281,7 +2281,8 @@ static void remake_pass(uint64_t now) {
         // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
         int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
         int coop_enemy_rel_pool_key(uint32_t key);   // coop_enemy_rel.c
-        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && coop_enemy_rel_pool_key((uint32_t)e->id.a);
+        int coop_enemy_rel_dummy_key(uint32_t key);   // coop_enemy_rel.c: an Evermean's, whose tree stands here
+        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && (coop_enemy_rel_pool_key((uint32_t)e->id.a) || (!strncmp(e->name, "Enemy_Treant", 12) && coop_enemy_rel_dummy_key((uint32_t)e->id.a)));
         // (a pool wait is held POOL_WAIT_NS at most, from its first pass for that enemy: an owner that never states its
         // count would leave the part unmade for good; past it the part is made by name as before, counted)
         static uint64_t pool_since[EN_N];
@@ -2290,14 +2291,14 @@ static void remake_pass(uint64_t now) {
         if (pool && !enid_eq(pool_for[i], e->id)) pool_for[i] = e->id, pool_since[i] = now;
         if (pool && now - pool_since[i] > POOL_WAIT_NS) {
             pool = 0;
-            if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);
+            if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record, or its tree's Evermean, not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);
         }
         if (known || pool) {   // (pool: a record of this game's enemy's Shooter not made yet here; its grow to its owner's count makes it)
             static int said_rk;
             static unsigned n_pool;
             n_pool += pool;
             if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation%s, not made by name (its parent's replay wakes this game's own; %u waits on a pool so far)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner),
-                                       pool ? " (a record of its Shooter's pool not made here yet)" : "", n_pool);
+                                       pool ? " (a record of its Shooter's pool, or its tree's Evermean, not made here yet)" : "", n_pool);
             e->remake_ns = now;
             continue;
         }

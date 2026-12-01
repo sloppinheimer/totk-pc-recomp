@@ -409,6 +409,10 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
 // [that this kept them asleep is inferred: the probe above was off]. So such a Dummy, and no other, is held out of that skip by
 // the hold lod_hold uses (bit LOD_HOLD_N + 3 of [comps+0xb0]+0x90, what main+0x4e6a4c and main+0x2b244fc set and clear [read]),
 // and its own graph wakes its Real; let go once the Real is awake or none runs elsewhere.
+// A tree whose Real is made and not yet in its holder's slot too (slot_real): the slot's link is taken in the tree's own calc
+// [inferred], so one skipped from its make on knew of no Real and was never held. In build/run3-1201/Treant_D, game A, the tree
+// 131addad stood at 49 m in state 4 with "its Real 0" from 37539 on, its child made at 37539.59, and the Evermean made by name
+// beside it trembled in it for 42 s, until the slot had the child (log 17571).
 #define DUMMY_LOD_BIT (1u << 0x13)
 static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase 0)
     uint64_t me = coop_ctr_me(), now = en_now();
@@ -421,13 +425,38 @@ static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase
     return 0;
 }
 uint32_t coop_enemy_rel_key(uint64_t child);
+static uint32_t dummy_real_key(uint64_t dm) {   // (the key its Real has here, made yet or not: walk_dummies')
+    uint64_t h = en_hash_of(dm);
+    uint32_t k = h ? 0 : coop_world_spawn_key(dm);
+    return h ? rel_key_of(h, en_life_no(), "Real", 0, 0) : k ? rel_key_of(k, EN_RT, "Real", 0, 0) : 0;
+}
+// 1: an Evermean of that key comes from a tree that stands here, awake and within the 80 m at which its graph makes its Real
+// (research R80): it is not made by name beside the tree (coop_enemy.c remake_pass, which waits POOL_WAIT_NS for it).
+int coop_enemy_rel_dummy_key(uint32_t key) {
+    static Dummies d;
+    uint64_t me = coop_player_actor();
+    float lp[3], dp[3];
+    if (!key || !me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return 0;
+    d.n = 0;
+    coop_actors_all(dummy_one, &d);
+    for (int i = 0; i < d.n; i++) {
+        int32_t ds = 0;
+        int ents = -1;
+        if (!coop_rd(d.a[i] + COOP_ACTOR_STATE, &ds, 4) || ds < 2 || ds > 5 || !coop_rd(d.a[i] + COOP_ACTOR_POS, dp, 12)) continue;
+        float x = dp[0] - lp[0], y = dp[1] - lp[1], z = dp[2] - lp[2];
+        if (x * x + y * y + z * z >= 80.f * 80.f || dummy_real_key(d.a[i]) != key) continue;
+        holder_slot(d.a[i], "Real", &ents);
+        return ents > 0;
+    }
+    return 0;
+}
 static void dummy_wake(const Dummies *d) {
     static struct { uint64_t dm, lod; } held[32];
     for (int i = 0; i < d->n; i++) {
         int ents = -1, slot = -1, has = -1;
         uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(en_comps(dm) + 0xb0);
-        uint32_t key = real ? coop_enemy_rel_key(real) : 0;
-        int32_t rs = 0, ds = 0;
+        uint32_t key = real ? coop_enemy_rel_key(real) : ents > 0 ? dummy_real_key(dm) : 0;
+        int32_t rs = real ? 0 : 3, ds = 0;
         coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);
         if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4);
         int want = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key);
