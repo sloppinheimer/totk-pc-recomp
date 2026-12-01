@@ -631,6 +631,7 @@ void rec_bond_req(Cpu *c, const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
     if (m->len < (int)sizeof q) return;
     memcpy(&q, m->d, sizeof q);
+    for (int i = 0; i < 12; i++) if (!isfinite(q.rel[i]) || fabsf(q.rel[i]) > 1e5f) return;   // (a pose that is none: README rule 7)
     for (int i = 0; i < 16; i++)   // a known operation gets the same answer again
         if (bond_mem[i].from == m->from && bond_mem[i].op == q.op && ent_ms() - bond_mem[i].ms < 30000) {
             bond_answer(m->from, q.op, bond_mem[i].ack, bond_mem[i].reason, bond_mem[i].who, bond_mem[i].epoch);

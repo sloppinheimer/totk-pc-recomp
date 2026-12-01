@@ -123,6 +123,17 @@ static int state_clean(NetState *st) {
         if ((m->off & 7) || m->off >= 0x800 || m->nb > 16 || m->nw > 16) memset(m, 0, sizeof *m);
     }
     if (!isfinite(st->blur_frame) || !isfinite(st->blur_start) || !isfinite(st->blur_param)) st->blur_on = 0, st->blur_frame = st->blur_start = st->blur_param = 0;
+    // (what goes on to the game's own calls: the shockwave's place and size, the weather's fades, this player's camera)
+    ok = isfinite(st->wave_scale) && fabsf(st->wave_scale) <= 1e3f;
+    for (int i = 0; i < 3; i++) ok &= isfinite(st->wave_pos[i]) && fabsf(st->wave_pos[i]) <= 1e5f;
+    if (!ok) memcpy(st->wave_pos, st->pos, sizeof st->wave_pos), st->wave_scale = 0;
+    if (!isfinite(st->wx_fade) || !isfinite(st->wx_rain)) st->wx_have = 0, st->wx_fade = st->wx_rain = -1;
+    if (!isfinite(st->wx_a_fade)) st->wx_a_from = st->wx_a_to = -1, st->wx_a_fade = -1;
+    if (!isfinite(st->wx_l_fade)) st->wx_l_from = st->wx_l_to = -1, st->wx_l_fade = -1;
+    for (int i = 0; i < 3; i++) {
+        if (!isfinite(st->cam_pos[i]) || fabsf(st->cam_pos[i]) > 1e5f || !isfinite(st->cam_dirz[i]) || fabsf(st->cam_dirz[i]) > 1e3f) st->cam_have &= ~1u;
+        for (int k = 0; k < 3; k++) if (!isfinite(st->cam_look[i][k]) || fabsf(st->cam_look[i][k]) > 1e3f) st->cam_have &= ~2u;
+    }
     if (st->world_us < -1 || st->world_us > (int64_t)1 << 50) st->world_us = -1;
     for (int k = 0; k < 6; k++) st->gear[k][31] = 0;
     for (int k = 0; k < 3; k++) st->fuse[k][COOP_FUSE_NAME - 1] = 0;
