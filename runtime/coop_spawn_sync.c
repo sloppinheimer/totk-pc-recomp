@@ -567,6 +567,7 @@ static int taken_has(uint32_t key) {
     return 0;
 }
 static void show_note(uint64_t a, const char *nm);   // (below: the radius an animal of its kind is shown in)
+static uint32_t asleep_own(const char *nm, const float p[3]);
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); return 0; }   // placed in the map: every game has it
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
@@ -659,6 +660,16 @@ static int spawn_send(uint64_t a, const char *nm) {
         rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one made here for player %d, which goes", nm,
                key, from);
         return 0;
+    }
+    if (!pkey && !strncmp(nm, "Animal_", 7)) {   // (one another game sent that waits here, out of both Links' sight then: this is that one)
+        uint32_t key = asleep_own(nm, p);
+        if (key) {
+            keyed_set(a, key);
+            taken_note(key);
+            show_note(a, nm);
+            rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one kept here for later", nm, key);
+            return 0;
+        }
     }
     // (a place key another live actor here holds already: several made at one spot at once take one key by name and
     // place, and the others got one copy for all. moves-r7's Bokoblin_D: B's Depths made three Enemy_Bokoblin_Bone_Junior
@@ -831,6 +842,7 @@ static void spawn_delete_test(Cpu *c) {
 // a pending request given up. Run by spawn_tick, and each frame with no other player by coop_spawn_sync_alone
 // (coop_world_tick, the one thread: coop_tick -> coop_players_tick -> coop_world_tick, which also runs spawn_tick through
 // peer_tick and coop_hitchan_tick [read: coop_spawn.c coop_tick, coop_players.c coop_players_tick, coop_world.c]).
+static void asleep_prune(void);   // (below)
 static void made_peer_check(Cpu *c) {
     uint32_t sess = coop_net_session();
     for (int k = 0; k < 32; k++) {
@@ -841,7 +853,7 @@ static void made_peer_check(Cpu *c) {
         made_clear(c, k);
     }
 }
-void coop_spawn_sync_alone(Cpu *c) { made_peer_check(c); }
+void coop_spawn_sync_alone(Cpu *c) { made_peer_check(c), asleep_prune(); }
 // A summon of this game's own sent once it is awake (above, "A summon held until it wakes"), twice a second. A send
 // spawn_send refuses (placed, a part of a copy, one made here for another game) is not asked again for that actor and
 // key (late_no, purged of any entry whose actor no longer carries that key), and said once; one it put off only (a read
@@ -1544,15 +1556,34 @@ static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: k
 static void asleep_gone(uint32_t key) {
     for (int k = 0; k < ASLEEP_N; k++) if (asleep[k].used && asleep[k].sp.key == key) asleep[k].used = 0, n_asleep_gone++;
 }
+// Let go of with its player or the session. Its player was here as it was kept (asleep_far), so any change of its presence since
+// is its going: its LEAVE, its seat's, or 6 s of silence (coop_net.c set_live). Here again or not: what it made may have gone
+// meanwhile, its GONE with it. Run with no other player too: a player that went and came back between two ticks was "here", and
+// an animal it had made before stayed kept for the rest of the session (the review of 2b9a3a3be).
+static void asleep_prune(void) {
+    uint32_t sess = coop_net_session();
+    for (int k = 0; k < ASLEEP_N; k++)
+        if (asleep[k].used && (asleep[k].sess != sess || coop_net_presence(asleep[k].from) != asleep[k].pres)) asleep[k].used = 0, n_asleep_gone++;
+}
+// This game's own one of that name where one waits: both games made it, and it takes the key the other sent (spawn_send), as
+// it would that of the copy made here. 0: none.
+static uint32_t asleep_own(const char *nm, const float p[3]) {
+    for (int k = 0; k < ASLEEP_N; k++) {
+        if (!asleep[k].used || strcmp(asleep[k].sp.name, nm) || dist3(asleep[k].sp.pos, p) > 3) continue;
+        asleep[k].used = 0;
+        return asleep[k].sp.key;
+    }
+    return 0;
+}
 static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 made in one
     static uint64_t last;
+    asleep_prune();
     if (now - last < 500000000ull) return;
     last = now;
     for (int k = 0, n = 0; k < ASLEEP_N && n < 8; k++) {
         if (!asleep[k].used) continue;
         NetState st;
         uint64_t age;
-        if (asleep[k].sess != coop_net_session() || (!coop_net_live(asleep[k].from) && coop_net_presence(asleep[k].from) != asleep[k].pres)) { asleep[k].used = 0, n_asleep_gone++; continue; }
         if (asleep_far(&asleep[k].sp, asleep[k].from)) continue;
         if (!coop_player_actor() || !coop_net_remote(asleep[k].from, &st, &age) || age >= 2000000000ull) continue;   // (a Link of the two is not known now: asked again)
         asleep[k].used = 0, n++, n_asleep_made++;
