@@ -68,6 +68,7 @@ typedef struct {
     uint8_t seen_st;              // copy: the world stood at phase 0's last look (its interval to the next counts as stood)
     uint64_t fa_pick;             // copy: a fused fruit's shot: the arrow's fruit its first try took (fruit_of_arrow), kept for its retries
     float va[3], vb[3];
+    float start[3];               // a held projectile's shoot: where its owner's body stood as it was shot (shot_start); 0 0 0 none
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t bare;                 // a shoot: its owner's record was not prepared before it (state +0xdf not 1), a shot with no prepare
     uint16_t seq;                 // its number among its enemy's stated shots in its owner's game (shot_seq)
@@ -82,6 +83,7 @@ typedef struct {
 // tour, build/moves-b1, Bokoblin_Bone: 79 NormalArrows woken in the owner's game only). A slot is 6.6 KB.
 #define SHOT_N 128
 static Shot shots[SHOT_N];
+static void shot_start(uint64_t r, float out[3]);   // (below: where a held projectile's body stands)
 static _Atomic uint32_t n_res_bound, n_res_late, n_res_made, n_res_refused, n_res_none;   // (the copy's prepares: "A record keeps its projectile")
 static _Atomic uint32_t n_grow_bind, n_grow_replay, n_grow_direct, n_grow_bad, n_grow_more, n_cnt_sent, n_cnt_taken, n_cnt_foreign;   // ("A copy's pool in step")
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take, n_shoot_req, n_shoot_req_ok, n_shoot_req_none;
@@ -91,7 +93,7 @@ static _Atomic uint32_t n_dr_cap, n_dr_refused, n_dr_done, n_dr_miss;   // (the 
 
 // (sub: 1 for a shot of a projectile's own Shooter, that projectile the one of record pkey/pidx of the Shooter via names:
 // "A projectile's own shots")
-typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, bare; uint16_t seq; uint8_t want, sub; uint32_t pkey; int32_t pidx; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
+typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3], start[3]; uint16_t len; uint8_t tgt, bare; uint16_t seq; uint8_t want, sub; uint32_t pkey; int32_t pidx; char bone[BONE_SZ]; uint8_t z[1020]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
 // A Shooter's sleep (fn main+0x1bfa698, 0x1bfa87c, 0x1bfa4e0: "A Shooter put to sleep" below), or its slot's records in
 // use (fn main+0x1bfd6a8: a1 the slot key, a2 the count; "A copy's pool in step").
@@ -420,6 +422,29 @@ static int texts_foreign(const uint8_t *q, uint64_t here, int co) {
 // is seen in a log and not in a play session.
 static void foreign_note(const Shot *h, int co, const char *who) {
     static _Atomic uint32_t seen[24];
+    // (a cell's value itself, of the five types whose value is not read: its own net, by type and name. The one below logs
+    // each place once, so a place taken first by what lies past a value hid it; PLAN.md D139)
+    static _Atomic uint32_t seen5[32];
+    int32_t cnt5 = 0;
+    if (co) memcpy(&cnt5, h->q + co - 8, 4);
+    for (int ci = 0; co && ci < cnt5 && ci < 32; ci++) {
+        uint32_t type = 0, hn = 2166136261u;
+        uint64_t v = 0;
+        uint8_t t[8];
+        char name[0x80] = "";
+        memcpy(&type, h->q + co + ci * 0xc8, 4), memcpy(&v, h->q + co + ci * 0xc8 + 0x98, 8), memcpy(name, h->q + co + ci * 0xc8 + 0x14, 0x7f);
+        if (type != 6 && type != 9 && type != 0xd && type != 0xe && type != 0x14) continue;
+        for (const char *s = name; *s; s++) hn = (hn ^ (uint8_t)*s) * 16777619u;
+        int addr = v >= 0x10000 && !(v >= h->q_addr && v < h->q_addr + Q_SZ) && !(v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull) && plat_mem_read(v, t, 8);
+        uint32_t tag = (hn ^ type * 2654435761u ^ (addr ? 0x5bd1e995u : 0)) | 1;
+        for (int i = 0; i < 32; i++) {
+            uint32_t have = atomic_load(&seen5[i]);
+            if (have == tag) break;
+            if (have || !atomic_compare_exchange_strong(&seen5[i], &have, tag)) continue;
+            rt_log("coop: en: shot: a %s block of %s: cell %d '%s' of type %u holds %llx: %s", h->kind == 2 ? "shoot" : "prepare", who, ci, name, type, (unsigned long long)v, addr ? "AN ADDRESS of this game" : "no address");
+            break;
+        }
+    }
     for (int k = 8; k + 8 <= Q_SZ; k += 8) {
         uint64_t v;
         uint8_t t[25] = {0};
@@ -918,6 +943,8 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         eu_ready(actor, nm, sizeof nm, &b33);
         if (rec_where(s, r, &k0, &i0)) fruit_noted(m, k0, i0, att, sizeof att);
     }
+    float start0[3] = {0};
+    if (off == FN_SHOOT && !sub && r > 0x10000) shot_start(r, start0);   // ("Where a held throw starts")
     if (off == FN_SHOOT && !sub && r > 0x10000) held_vel_say(0, r, 0);   // ("A held throw leaves its hand still": the owner's, to compare)
     deep = 1, c->pc = MOD_MAIN_BASE + off;
     rt_dispatch(c);
@@ -955,7 +982,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (h->kind == 2) sub_ok_set(rec_proj(r), tgt && tgt != 0xff);   // (its projectile's own shots: en_shot_sub_ok)
     if (h->kind == 1 && tl_in_eu && !sub) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
     if (h->kind == 2 && !via && !sub) arrow_say(m, h->key, h->idx, 0, att, b33);
-    memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
+    memcpy(h->va, va, 12), memcpy(h->vb, vb, 12), memcpy(h->start, start0, 12);
     h->cell = -1;
     atomic_fetch_add(&n_cap, 1);
     atomic_store(&h->state, 2);
@@ -1013,7 +1040,7 @@ int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = 0, h->fruit = 0, h->dragon = (uint8_t)(1 + i);
     h->ans = 1;   // (a dragon's is judged by coop_dragon.c's own lines, not the shot replay)
     h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns(), h->cell = -1;
-    memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
+    memcpy(h->va, va, 12), memcpy(h->vb, vb, 12), memset(h->start, 0, 12);
     atomic_fetch_add(&n_dr_cap, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -1164,6 +1191,36 @@ static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replay
     static _Alignas(16) const float zero[4] = {0};
     coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
 }
+// ---- Where a held throw starts (PLAN.md E27) ---------------------------------------------------------------------------
+// A held rock's body moves with the hand by its velocity, so as it is shot it stands a physics step behind its actor, and
+// its launch takes the actor's place as the start (main+0x1d2df0c, component +0x100) but leaves the body where it is: over
+// 578 shots of the kept records an owner's held one was 0.54 to 0.87 m from its launch place a frame on, a copy's 0.00 to
+// 0.02, its body being set to the hand. Half a metre at 29 m/s, and the two hit different things: the rocks of
+// build/bomb1130 end up to 5.0 m apart. So the owner states where its body stood, and the copy's is put there after its
+// shoot, its turn as it is (SetTransform main+0x25a450, queued with the velocity the shoot asked; the flush applies both).
+#define START_MAX_M 3.0f
+static _Atomic uint32_t n_start_given, n_start_far;
+static void shot_start(uint64_t r, float out[3]) {   // (the owner, at its shoot's entry) 0 0 0: not a held one
+    uint64_t p = r && coop_rd_ptr(r + 0x50) ? rec_proj(r) : 0, b = proj_body(p);
+    float m[12];
+    memset(out, 0, 12);
+    if (!b || !coop_rd(b + 0x98, m, sizeof m) || !isfinite(m[3]) || !isfinite(m[7]) || !isfinite(m[11])) return;
+    out[0] = m[3], out[1] = m[7], out[2] = m[11];
+}
+static void start_give(Cpu *c, uint64_t r, const float at[3]) {   // (the copy, after its replayed shoot)
+    uint64_t p = rec_proj(r), b = proj_body(p);
+    _Alignas(16) float m[12];
+    if (!(at[0] || at[1] || at[2]) || !isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2]) || !b || !coop_rd(b + 0x98, m, sizeof m)) return;
+    float dx = at[0] - m[3], dy = at[1] - m[7], dz = at[2] - m[11], d = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (!(d <= START_MAX_M)) { atomic_fetch_add(&n_start_far, 1); return; }
+    m[3] = at[0], m[7] = at[1], m[11] = at[2];
+    static __thread _Alignas(16) float v0[4], v1[4];   // (the shoot's velocity, asked again should the transform take it away)
+    int have = body_vel(b, v0);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, b, (uint64_t)(uintptr_t)m, 0, 0);
+    if (have && body_vel(b, v1) && (fabsf(v0[0] - v1[0]) > 0.01f || fabsf(v0[1] - v1[1]) > 0.01f || fabsf(v0[2] - v1[2]) > 0.01f)) coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)v0, 0, 0);
+    uint32_t n = atomic_fetch_add(&n_start_given, 1) + 1;
+    if (n <= 40 || !(n % 200)) rt_log("coop: en: shot: a copy's held projectile %llx started where its owner's body stood, %.2f m from where its own was (%u given, %u more than %.0f m off and not)", (unsigned long long)p, d, n, atomic_load(&n_start_far), START_MAX_M);
+}
 static void rec_say(int copy, const char *what, uint64_t r) {
     float a[9] = {0}, b[5] = {0};
     if (!r || atomic_fetch_add(&rec_said[copy], 1) >= 16 || !coop_rd(r + 0x58, a, sizeof a) || !coop_rd(r + 0xb8, b, sizeof b)) return;
@@ -1272,7 +1329,7 @@ static void shot_state(Shot *h, Enid id, const char *name) {
     static MShot ms;
     memset(&ms, 0, offsetof(MShot, z));
     ms.id = id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr, ms.tgt = h->tgt, ms.bare = h->bare, ms.seq = h->seq, ms.want = h->want, ms.sub = h->sub, ms.pkey = h->pkey, ms.pidx = h->pidx;
-    memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.bone, h->bone, BONE_SZ);
+    memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.start, h->start, 12), memcpy(ms.bone, h->bone, BONE_SZ);
     // The block's named parameters: a list header (capacity u32, pointer to the cells, count i32) at Q+8 in a
     // shoot's block and at Q+0x18 in a prepare's, then 32 cells of 0xc8 bytes (type u32 +0, pointer to the name
     // +8, the name's capacity 0x80 +0x10, the name +0x14, the value +0x98..0xc8). A shoot's are its InitPos,
@@ -1678,7 +1735,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     }
     h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr, h->tgt = ms->tgt, h->bare = ms->bare, h->seq = ms->seq, h->want = ms->want, h->sub = ms->sub == 1, h->pkey = ms->pkey, h->pidx = ms->pidx;
     if (ms->id.b != EN_DRAGON_B) cseq_taken(ms->id, m->from, ms->seq);
-    memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
+    memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->start, ms->start, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
     h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now(), h->dragon = 0, h->res_asked = 0, h->lie_tries = 0, h->stood_ns = 0, h->seen_ns = 0, h->due_ns = 0, h->seen_st = 0, h->fa_pick = 0;
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
@@ -1923,6 +1980,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     }
                     if (!h->sub) held_clear(c, r);   // ("A held throw leaves its hand still")
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
+                    if (!h->sub) start_give(c, r, h->start);   // ("Where a held throw starts")
                     if (fa_k >= 0) atomic_store(&fr_used[fa_k], 1);   // (its fruit's shot made: fruit_of_arrow passes it over from now)
                     sub_ok_set(rec_proj(r), tg > 0);
                 }
@@ -2996,6 +3054,14 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // pre-calc until it answers true, for at most FX_REFILL_MAX pre-calcs, ended by the next regenerate (which starts its
 // own). Its three float arguments the node does not set (it passes whatever its float registers hold; only a block in
 // state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
+// And the blocks it waits for are made here (PLAN.md D74). Its step main+0x1c3cfb8 asks the slot's entry whether its child lives
+// (vtable +0x30, main+0x4a246c) and answers false with none; it makes none. The owner's are made within 0.1 s of the regenerate
+// (five mk lines a tenth of a second after each of four, build/night-moves/Zonau_BlockMaster_D, the create node never run for
+// them), by its holder's own update [inferred], which a copy's reduced calc does not run: the copy made none and each refill stood
+// 600 pre-calcs ("stopped unfinished", 4 of 4). So each empty entry of the slots the refill goes through (the component's ring of
+// slot numbers +0x80, +0x88, +0x8c, +0x90; the numbers of main+0x2d08bb8 with the flag, else main+0x2d08cb4's five for the count)
+// is asked as the create node asks one: +0x38 (no live child and no create under way: main+0x1b12484), then +0x40 (main+0xd17b38),
+// three times 30 pre-calcs apart at most. The entries are the holder's under two keys, index 0 the first (main+0x1c34fc4).
 #define FX_REFILL 0x1c3cb04
 #define FX_REFILL_MAX 600
 // The refill puts blocks into the construct's slots and launches none: the slots' blocks are the construct's to the
@@ -3004,7 +3070,31 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // second [read]. So no keep is needed before each refill step; one is made as a refill ends, so the blocks it put in
 // are the construct's at once rather than at the next rebuild.
 static struct { uint64_t actor; Enid id; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
-static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout;
+static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout, n_fx_made_block;
+extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the create request refuses a create under a copy's action
+static void fx_refill_make(Cpu *c, uint64_t actor, uint64_t comp, int32_t n, int32_t flag) {
+    uint64_t ring = coop_rd_ptr(comp + 0x80);
+    int32_t cap = 0, start = 0, cnt = 0, want[16] = {0};
+    flag &= 1;
+    int nw = flag ? 16 : 5;
+    if (!ring || !coop_rd(comp + 0x88, &cap, 4) || !coop_rd(comp + 0x8c, &start, 4) || !coop_rd(comp + 0x90, &cnt, 4) || cnt <= 0 || cap <= 0 || cnt > 256) return;
+    if (flag ? !coop_rd(MOD_MAIN_BASE + 0x2d08bb8, want, 64)
+             : !coop_rd(MOD_MAIN_BASE + 0x2d08cb4 + 0x14ull * (uint32_t)(n >= 2 && n < 6 ? n - 2 : 0), want, 20)) return;   // (0 and 1 too: 1, 5, 3, 6, 14, the first row)
+    uint64_t ta = tl_act_actor;
+    tl_act_actor = 0;
+    for (int k = 0; k < nw; k++)
+        for (int s = 0; s < cnt; s++) {
+            int32_t i = start + s, v = 0;
+            if (i >= cap) i -= cap;
+            if (!coop_rd(ring + 4ull * (uint32_t)i, &v, 4) || v != want[k]) continue;
+            uint64_t e = coop_guest_call(c, MOD_MAIN_BASE + 0x1c34fc4, comp, (uint64_t)(uint32_t)s, 0, 0), vt = e > 0x10000 ? coop_rd_ptr(e) : 0;
+            uint64_t f38 = vt ? coop_rd_ptr(vt + 0x38) : 0, f40 = vt ? coop_rd_ptr(vt + 0x40) : 0;
+            if (f38 < MOD_MAIN_BASE || f38 >= MOD_MAIN_BASE + 0x2c00000 || f40 < MOD_MAIN_BASE || f40 >= MOD_MAIN_BASE + 0x2c00000) break;
+            if ((coop_guest_call(c, f38, e, 0, 0, 0) & 1) && (coop_guest_call(c, f40, e, actor, 0, 0) & 1)) atomic_fetch_add(&n_fx_made_block, 1);
+            break;
+        }
+    tl_act_actor = ta;
+}
 static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const char *nm) {
     if (!fx_refill[cell].on) return;
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
@@ -3017,6 +3107,7 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
     memset(&c->v[0], 0, sizeof c->v[0] * 3);
     int was = tl_flux;
     tl_flux = 1;
+    if (fx_refill[cell].frames % 30 == 5 && fx_refill[cell].frames < 90) fx_refill_make(c, actor, comp, fx_refill[cell].n, fx_refill[cell].flag);
     uint64_t done = coop_guest_call(c, MOD_MAIN_BASE + FX_REFILL, comp, (uint64_t)(uint32_t)fx_refill[cell].n, (uint64_t)(uint32_t)fx_refill[cell].flag, 0) & 1;
     tl_flux = was;
     c->v[0] = v[0], c->v[1] = v[1], c->v[2] = v[2];
@@ -3027,8 +3118,8 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
     uint32_t k = atomic_fetch_add(done ? &n_fx_refill_done : &n_fx_refill_timeout, 1) + 1;
     static _Atomic uint32_t said;
     if (atomic_fetch_add(&said, 1) < 40 || !(k % 100))
-        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d)", nm, (unsigned long long)actor, fx_refill[cell].n,
-               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX);
+        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d; %u blocks asked for, in all)", nm, (unsigned long long)actor, fx_refill[cell].n,
+               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX, atomic_load(&n_fx_made_block));
 }
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {

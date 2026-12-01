@@ -41,15 +41,22 @@ typedef struct {
     _Atomic uint64_t child;
     _Atomic uint32_t key;
     uint64_t parent, pa;
+    uint32_t cg, pg;              // the two actors' numbers (+0x10): another actor made at either's address is not it (PLAN.md A10)
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
     uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
 } Rel;
 uint32_t coop_world_name_hash(uint64_t a);   // coop_world.c
 int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
-static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor: alive, of the name it was found with
+static uint32_t rel_num(uint64_t a) {   // an actor's number, 0 not read
+    uint32_t g = 0;
+    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
+}
+static int rel_is(const Rel *r, uint64_t c) { return c && rel_num(c) == r->cg && coop_world_name_hash(c) == r->nh; }   // its child still that actor, of the name it was found with
+static int rel_of(const Rel *r, uint64_t parent) { return r->parent == parent && rel_num(parent) == r->pg; }            // its parent still that actor
+static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor, and alive
     int32_t st = 0;
-    return c && coop_rd(c + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_world_name_hash(c) == r->nh;
+    return c && coop_rd(c + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && rel_is(r, c);
 }
 static Rel rel[REL_N];
 static _Atomic int rel_n_used;
@@ -123,9 +130,9 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
                    coop_actor_name(parent, pn, sizeof pn), kname ? "holder slot" : "Shooter reserve", kname ? kname : "(by name hash)", idx, key);
     }
     Rel *r = &rel[f];
-    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
-    else if (atomic_load_explicit(&r->child, memory_order_relaxed) != child && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
-    r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child);
+    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child && r->cg == rel_num(child)) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
+    else if ((atomic_load_explicit(&r->child, memory_order_relaxed) != child || r->cg != rel_num(child)) && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
+    r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child), r->cg = rel_num(child), r->pg = rel_num(parent);
     snprintf(r->kname, sizeof r->kname, "%s", kname ? kname : "");
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
     atomic_store_explicit(&r->child, child, memory_order_release);
@@ -425,7 +432,7 @@ void en_rel_phase0(void) {
     if (frame - last_d >= 60) last_d = frame, walk_dummies(frame);
     for (int i = 0; i < REL_N; i++) {   // (a child gone, or another actor in its memory: let go of)
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
-        if (c && (coop_world_name_hash(c) != rel[i].nh || (!alive_st(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
+        if (c && (!rel_is(&rel[i], c) || (!alive_st(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
     }
     // (each child's spawn-sync key is its relation's: a child keyed before under another key, its place, is keyed again)
     void coop_spawn_key_child(uint64_t a, uint32_t key);   // coop_spawn_sync.c
@@ -437,7 +444,7 @@ void en_rel_phase0(void) {
 uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
-        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return atomic_load_explicit(&rel[i].key, memory_order_relaxed);
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_is(&rel[i], child)) return atomic_load_explicit(&rel[i].key, memory_order_relaxed);
     return 0;
 }
 // A holder child's parent actor here and its slot's name (into kn, n bytes), 0 when the child is no holder child keyed
@@ -445,7 +452,7 @@ uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
 uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n) {
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
-        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh && rel[i].kname[0]) {
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_is(&rel[i], child) && rel[i].kname[0] && rel_of(&rel[i], rel[i].parent)) {
             if (kn && n) snprintf(kn, n, "%s", rel[i].kname);
             return rel[i].parent;
         }
@@ -455,7 +462,7 @@ uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_
     if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        if (c && rel[i].parent == parent && !strcmp(rel[i].kname, kname) && rel_live(&rel[i], c)) {
+        if (c && rel_of(&rel[i], parent) && !strcmp(rel[i].kname, kname) && rel_live(&rel[i], c)) {
             if (key) *key = atomic_load_explicit(&rel[i].key, memory_order_relaxed);
             return c;
         }
@@ -469,7 +476,7 @@ int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t 
     if (!parent || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N && n < max; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        if (!c || rel[i].derived || rel[i].parent != parent || !rel[i].kname[0] || (kname && strcmp(rel[i].kname, kname)) || !rel_live(&rel[i], c)) continue;
+        if (!c || rel[i].derived || !rel_of(&rel[i], parent) || !rel[i].kname[0] || (kname && strcmp(rel[i].kname, kname)) || !rel_live(&rel[i], c)) continue;
         out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx;
         if (kn) snprintf(kn[n], sizeof kn[n], "%s", rel[i].kname);
         n++;
@@ -553,13 +560,13 @@ uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that rel
 int coop_enemy_rel_reserve(uint64_t child) {   // 1: a Shooter's reserve of its parent (walk_shooter), 0 a holder's child or none
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
-        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return !rel[i].kname[0];
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_is(&rel[i], child)) return !rel[i].kname[0];
     return 0;
 }
 int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the parent's identity in the enemy sync
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
-        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) { *pa = rel[i].pa, *pb = rel[i].pb; return 1; }
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_is(&rel[i], child)) { *pa = rel[i].pa, *pb = rel[i].pb; return 1; }
     return 0;
 }
 // ---- A holder child its owner's graph makes, carried (ENM_HOLDKID; the camp meat) ----
@@ -636,6 +643,26 @@ static int hk_live(uint64_t actor, const char *key, uint64_t *out, int max) {   
         if (ch && ch != actor) out[n++] = ch;
     }
     return n;
+}
+// (coop_enemy_copy.c's lift check) 1: body is the copy's own child under a key its owner's game told of, a meal this code made
+// on it: its lift is the copy's to make. Refused as any lift by a copy is, the meat was made and lay loose, put to its owner's
+// place by the carry sync every second, 0.2 to 1.3 m off each time (build/sessions/20261129-215655, 43726 to 43738, PLAN.md D14)
+int en_holdkid_own(uint64_t actor, uint64_t body) {
+    EnCell *m = en_cell_of(actor);
+    int16_t ei = m ? atomic_load(&m->en) : -1;
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !body) return 0;
+    Enid id = en_tab[ei].id;
+    char key[4][32];
+    int nk = 0, own = 0;
+    plat_mutex_lock(&hk_lk);
+    for (int j = 0; j < HK_IN && nk < 4; j++) if (hk_in[j].used && hk_in[j].live && enid_eq(hk_in[j].id, id)) memcpy(key[nk++], hk_in[j].key, 32);
+    plat_mutex_unlock(&hk_lk);
+    for (int k = 0; k < nk && !own; k++) {
+        uint64_t ch[4];
+        int n = hk_live(actor, key[k], ch, 4);
+        for (int i = 0; i < n; i++) if (ch[i] == body) own = 1;
+    }
+    return own;
 }
 static int hk_item(uint64_t ch, char *nm, size_t n) {
     coop_actor_name(ch, nm, n);

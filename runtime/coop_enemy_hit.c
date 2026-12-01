@@ -103,6 +103,34 @@ void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     }
 }
 
+// ---- A death whose owner's game left ------------------------------------------------------------------------------------
+// The owner's game makes a death's drops at its commit (phase 6 to 7) and gives the copies the signal; a copy has the
+// no-drop bit and waits at phase 3 for it. An owner gone before its commit did neither: the body lay for good and nothing
+// dropped. The game that sees it gone takes the enemy with the rest (own_pass; of two, the lower number), gives the drops back unless
+// its owner's last stated death had passed its commit (below: at the commit
+// they are made fresh when none were reserved, facts/enemies.md 9.4), and, as no Die action ends here, the signal after
+// ORPHAN_SIG_FRAMES. A copy whose own death had not begun is asked it as an enemy whose last life another game took.
+#define ORPHAN_SIG_FRAMES 240
+void en_orphan_take(En *e, int made) {   // (own_pass, after the take, before the actor's calc as this game's)
+    EnCell *m = &en_map[e->cell];
+    uint64_t dc = dc_of(e->actor);
+    uint32_t w = 0;
+    atomic_store(&m->orphan_made, (uint8_t)made), atomic_store(&m->orphan_frame, coop_sess_frame_no() | 1);
+    if (dc && coop_rd(dc + 0x20, &w, 4) && !(w & 1)) e->life = EN_LIVE, atomic_store(&m->kill_req, 1);
+    static int said;
+    if (said++ < 60) rt_log("coop: en: death: the owner of %s %016llx/%u left in its death (here phase %u, word %x): this game ends it, %s", e->name, (unsigned long long)e->id.a, e->id.b, (w >> 1) & 7, w, made ? "its drops made there already" : "its drops with it");
+}
+// (the owner's pre-calc) 1: the signal given now, no Die action having ended in time
+static void orphan_signal(uint64_t actor, EnCell *m, uint64_t dc) {
+    uint32_t f = atomic_load_explicit(&m->orphan_frame, memory_order_relaxed), w = 0;
+    if (!f || (int32_t)(coop_sess_frame_no() - f) < ORPHAN_SIG_FRAMES) return;
+    if (!dc || !coop_rd(dc + 0x20, &w, 4) || !(w & 1) || (w & 0xe) < 6) return;   // (not at its third phase yet: waited for)
+    atomic_store(&m->orphan_frame, 0);
+    uint32_t to = (w & ~0xeu) | 8;
+    if ((w & 0xe) == 6 && __atomic_compare_exchange_n((uint32_t *)(uintptr_t)(dc + 0x20), &w, to, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+        rt_log("coop: en: death: %llx, its owner gone in its death, is given the signal at phase 3", (unsigned long long)actor);
+}
+
 // ---- The actor's own thread ---------------------------------------------------------------------------------------------
 void en_hit_leave(uint64_t actor, EnCell *m) {
     uint64_t dc = dc_of(actor);
@@ -110,8 +138,10 @@ void en_hit_leave(uint64_t actor, EnCell *m) {
     uint32_t w = 0;
     uint16_t sw = 0;
     if (!dc || !m->dc_saved || !coop_rd(dc + 0x20, &w, 4) || !coop_rd(dc + 0x2c, &sw, 2)) { m->dc_saved = 0; return; }
-    if (!(w & 1)) {   // alive: it makes its drops and takes requests as before; dying: the owner's death made the drops
-        sw = (uint16_t)((sw & ~0x81u) | m->dc_bits);
+    int orphan = atomic_load(&m->orphan_frame) != 0, made = orphan && atomic_load(&m->orphan_made);
+    if (!(w & 1) || (orphan && !made && (w & 0xe) < 0xe)) {   // alive: it makes its drops and takes requests as before; dying: the owner's death made the drops, unless that game left before it
+        sw = (uint16_t)((sw & ~0x81u) | m->dc_bits | (made ? 1u : 0u));   // (asked its death here after its owner's made its drops: none)
+        if (w & 1) m->orphan_back = 1;
         memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);
     }
     m->dc_saved = 0, m->req_tries = 0;
@@ -201,6 +231,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         }
     }
     if (!off) {
+        orphan_signal(actor, m, dc);
         if (atomic_load_explicit(&m->kill_req, memory_order_relaxed) && dc) {   // the owner's enemy lost its last life to another game's hit
             uint32_t w = 0;
             if (coop_rd(dc + 0x20, &w, 4) && !(w & 1) && m->req_tries < 120) {
@@ -274,9 +305,10 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     uint16_t sw = 0;
     if (!coop_rd(dc + 0x20, &w, 4) || !coop_rd(dc + 0x2c, &sw, 2)) return;
     if (!m->dc_saved) m->dc_saved = 1, m->dc_bits = (uint8_t)(sw & 0x81);
-    if (!(w & 1) && (sw & 0x81) != 0x81) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);   // no drops, no request but this file's
+    if ((!(w & 1) || m->orphan_back) && (sw & 0x81) != 0x81) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);   // no drops, no request but this file's
     // (a copy its owner said woke for its next use is asked no death on a state shown a frame or two late, which can
     // still read the death its owner's actor had before its wake; only a new DEATH asks it: en_reserve_woke)
+    m->orphan_back = 0;
     int dying = atomic_load_explicit(&m->dying, memory_order_relaxed) || ((want & 1) && !atomic_load_explicit(&m->woke, memory_order_relaxed));
     // (a holder or reserve child's death stated by DEATH alone waits for its shown state: part_death_held above)
     if (dying && !(w & 1) && part_death_held(actor, m, (want & 1) != 0)) dying = 0;

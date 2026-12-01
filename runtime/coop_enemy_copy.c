@@ -218,9 +218,15 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // weapon and hold state its owner's in all but 0.2 %. So the owner states its slots' active nodes (index, own time,
 // length; slot 0's first, EN_ND_N in all) and the copy, before its AS update, compares each of its own active nodes of
 // the same slot and index with its owner's time at T: the stated time plus the node's speed x (the slot's clock at T less
-// the clock stated with it), wrapped by its length when it loops. Measured only, in the motion line: putting the nodes
-// there and steering the slot's catch-up by them drew a copy worse, 1,586 frames
-// off became 3,096, and is out; the clock is steered, and nodes_follow moves its nodes. Paired by the
+// the clock stated with it), wrapped by its length when it loops. Putting every node over a
+// quarter unit off there each frame and steering the slot's catch-up by them drew a copy worse, 1,586 frames
+// off became 3,096, and is out; the clock is steered, and nodes_follow moves its nodes. Only a slot whose nodes stood
+// ND_PUT_U units or more off their owner's for ND_PUT_FR frames running is put there (PLAN.md O16): what a copy's clip arms
+// comes at its nodes' times (facts/enemies.md 5.3), and the windows of nodes_follow miss some. A command its game played
+// while it stood left the copy of a Treant_E 44.5 units behind for its whole clip, its clock its owner's all the while,
+// and it armed at clock 92.5 what its owner armed at 48, 1.4 s late, and struck a Link (build/night-moves/Treant_D B,
+// 201307.33); 734 copies of 316 logs since 2026-11-26 stood more than 5 units off for two motion lines or more. At most
+// ND_PUTS times in one command: a node its own graph puts back each frame (a synchronised one) is left to it. Paired by the
 // node's definition, not its record: a node that enters takes the lowest free record of its slot's fixed pool (the clip node's enter main+0x8e0fe4 scans S+0x178 for the first record with flag bit
 // 0 clear and puts its index in the instance's +0x96, which the clip calc copies into the entry's +0x1a [read]), so in a
 // cross-fade the records hang on what played before; the entry's instance (+0x20) holds its definition at +0 (the
@@ -297,8 +303,16 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the rate its calc will step it at. Each paired node's error is in clock units (the node's own over its speed), against
 // where its step would put it; with put, each paired node over a quarter unit off is put at its owner's time (its time
 // before the step one step behind, its time played moved with it). Returns how many paired; *med their median error.
-static void nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate) {
+#define ND_PUT_U 3.f
+#define ND_PUT_FR 10
+#define ND_PUTS 4
+static _Atomic uint32_t n_nd_put, n_nd_gave;   // (slots whose nodes were put at their owner's; those off again after ND_PUTS)
+static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate) {
     uint64_t arr = 0;
+    int off = 0, put = 0, moved = 0;
+    float worst = 0;
+    if (m->nd_cmd[slot] != cmd) m->nd_cmd[slot] = cmd, m->nd_off[slot] = m->nd_puts[slot] = 0;
+    put = m->nd_off[slot] >= ND_PUT_FR && m->nd_puts[slot] < ND_PUTS;
     uint32_t n = node_list(g, &arr);
     float dc = clock - m->show_ndc[slot < EN_SLOT_N ? slot : 0];
     for (uint32_t k = 0; k < n; k++) {
@@ -327,7 +341,25 @@ static void nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate)
         atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
         if (fabsf(eu) <= 0.5f) atomic_fetch_add_explicit(&m->n_nd_in, 1, memory_order_relaxed);
         if (fabsf(eu) > m->nd_err_max) m->nd_err_max = fabsf(eu);
+        if (fabsf(eu) < ND_PUT_U) continue;
+        off = 1;
+        float nt = t + err, tb = 0, np = 0;
+        int loops = (nf & 2) && len > 0;
+        if (loops) nt = node_wrap(nt, len, 1);
+        if (!put || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) continue;   // (its owner's at the clip's end: the end's own handling is not ours to write)
+        tb = tb + err > 0 ? tb + err : 0, np = np + err > 0 ? np + err : 0;
+        memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        moved++, worst = fabsf(eu) > fabsf(worst) ? eu : worst;
     }
+    if (put && off) {
+        m->nd_off[slot] = 0, m->nd_puts[slot] = (uint8_t)(m->nd_puts[slot] + (moved > 0));
+        uint32_t n2 = moved ? atomic_fetch_add(&n_nd_put, 1) + 1 : 0;
+        if (moved && m->nd_puts[slot] == ND_PUTS) atomic_fetch_add(&n_nd_gave, 1);
+        if (moved && (n2 <= 60 || !(n2 % 200)))
+            rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s put at its owner's, %+.1f units, after %d frames off (%u such, %u slots given up after %d)", (unsigned long long)actor, slot, moved,
+                   moved == 1 ? "" : "s", (double)worst, ND_PUT_FR, n2, atomic_load(&n_nd_gave), ND_PUTS);
+    } else if (!off) m->nd_off[slot] = 0;
+    else if (m->nd_off[slot] < 255) m->nd_off[slot]++;
 }
 // ---- An enemy's element generators (the survey gate's batch 4, its ice Chuchu) -----------------------------------------
 // An element enemy's touch gives a Link its element: contacts of type 10 (fire), 11 (ice) or 12 (electric) at power 0
@@ -3951,6 +3983,86 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
 // list as the adopter's own last step does (opts: byte 0 set, the key at +4; main+0x1859d98), and 2 is returned, the
 // result of an update that switched nothing. 3 (as was returned) fails the module, and an entry left parked keeps
 // asking the action sequence to end (main+0x1865a64). Together (two_side) the switch is taken and becomes the choice.
+static uint8_t two_entry_who(uint64_t entry) {   // whom a parked entry names: brain_who's number
+    uint64_t ref = coop_rd_ptr(entry + 0x10);
+    uint32_t id = 0, rid = 1;
+    return brain_who(ref && coop_rd(entry + 0x18, &id, 4) && coop_rd(ref + 0x48, &rid, 4) && id == rid ? coop_rd_ptr(ref + 0x40) : 0);
+}
+// (1: an owned enemy's switch to player who is not its owner's choice, which is a player with an actor here now, while slot
+// 0 names a player: an enemy with slot 0 empty or on another actor takes whoever the game gives it, its own Link included,
+// and the choice is made afresh)
+static int two_not_choice(uint64_t actor, EnCell *m, uint8_t who) {
+    uint8_t ch = atomic_load(&m->two_choice), s0 = brain_who(brain_slot_actor(brain_slot(actor, 0)));
+    return !(!ch || who == ch || !s0 || s0 == 0xff || !two_actor(ch));
+}
+// A refused switch's raise, taken off at the end of its node's tick (PLAN.md E4). The module parks the player and raises
+// "transition desired" (BSA+0x21, main+0x1859dd0) in one calc while the action sequence runs (main+0x1865a64), and the adopter
+// above is asked only once the sequence has ended: so the raise cut the enemy's attack for a switch that was then refused.
+// The module's calc main+0x18658f8 has 14 callers, two each (enter +0xc8 and calc +0xd0) in the tables of these seven classes
+// and no others. What the rest of those tables do is not all read, and need not be: the node's tick runs once, from here, as
+// the game would run it, so nothing of it is done twice. Then: the
+// parked entry as main+0x1865a64 itself asks it (the module's slot +0x80, key 8), and when the adopter would refuse it, the
+// entry off as the adopter's last step takes it off (main+0x1859d98) and the raise down as main+0x1865a64 lowers it when the
+// entry is gone (main+0x1859df4, the module's +0x430 and the two low bits of +0x438). A node of another class, of no enemy
+// run here, or of one with no choice, is the game's own: one read and a switch a tick. A tick that does not come back here
+// leaves nothing behind: the mark is taken by its own entry, and the raise stays until the next tick's end. In a tick the
+// hook below refuses (a copy's), nothing ran and the mark is taken too.
+_Atomic uint32_t en_two_raise_off;
+static _Atomic uint32_t two_ticks;
+static __thread uint64_t tl_tick_node;   // (the node whose tick is run from here: its entry goes on)
+static __thread uint8_t tl_raise_was = 2;   // (in such a tick) whether a raise of its module's stood as it began: the attack was asked to end before the adopter is; 2 not in one
+static void two_raise_take_off(Cpu *c, uint64_t actor, EnCell *m, uint64_t mod) {
+    uint8_t f = 0;
+    uint64_t vt = coop_rd(mod + 0x438, &f, 1) && (f & 3) ? coop_rd_ptr(mod) : 0, fn = vt ? coop_rd_ptr(vt + 0x80) : 0;
+    if (fn < MOD_MAIN_BASE || fn >= MOD_MAIN_BASE + 0x2c00000) return;
+    static __thread _Alignas(16) uint64_t a[2];
+    a[0] = 8;
+    uint64_t pc = c->pc, e = coop_guest_call(c, fn, mod, (uint64_t)(uintptr_t)a, actor, 0);
+    uint8_t who = e > 0x10000 ? two_entry_who(e) : 0;
+    c->pc = pc;
+    if (!who || who == 0xff || !two_not_choice(actor, m, who) || two_side(who, atomic_load(&m->two_choice))) return;
+    a[0] = 8, a[1] = actor;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1859d98, (uint64_t)(uintptr_t)a, 0, 0, 0);
+    a[0] = actor;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1859df4, (uint64_t)(uintptr_t)a, 0, 0, 0);
+    c->pc = pc;
+    f &= 0xfc;
+    memcpy((void *)(uintptr_t)(mod + 0x430), &actor, 8), memcpy((void *)(uintptr_t)(mod + 0x438), &f, 1);
+    uint32_t n = atomic_fetch_add(&en_two_raise_off, 1) + 1;
+    char an[48] = "";
+    if (n <= 40 || !(n % 500))
+        rt_log("coop: en: two: %s %llx: the game's switch to player %u, not the owner's choice (player %u), taken off at its node's end, its attack not asked to end (%u so far, of %u ticks of such nodes run from here)",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1, atomic_load(&m->two_choice) - 1, n, atomic_load(&two_ticks));
+}
+void rt_dispatch(Cpu *c);
+int en_node_tick_hook(Cpu *c) {   // (coop_enemy_hooks.c, main+0x1920, x0 the node; hot) 1: the tick was run from here
+    uint64_t node = c->x[0];
+    if (tl_tick_node) {
+        int same = tl_tick_node == node;
+        tl_tick_node = 0;
+        if (same) return 0;
+    }
+    if (node <= 0x10000 || !coop_net_on()) return 0;
+    uint32_t at;
+    switch ((uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE)) {   // (the module in the node)
+    case 0x3740650: case 0x37c9748: case 0x37ca3c0: at = 0x38; break;   // EnemyCommonCommonSwitchBattleTargetIfNeeded, two local modules
+    case 0x3740770: case 0x37411b8: case 0x37c11e8: case 0x37c28e0: at = 0x28; break;   // ...InBattleConfuseTarget, EnemyCommon..., NPCCommon..., NpcSageChangebattletarget
+    case 0x38f5748: { void coop_mount_sel_tick(Cpu *c, uint64_t sel); coop_mount_sel_tick(c, node); return 0; }   // (SelectorPlayerSchedulerRide: this Link put off its mount picks its GetOff first, coop_mount.c; the tick goes on)
+    default: return 0;
+    }
+    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !atomic_load(&m->two_choice)) return 0;
+    atomic_fetch_add_explicit(&two_ticks, 1, memory_order_relaxed);
+    uint8_t rf = 0;
+    tl_raise_was = coop_rd(node + at + 0x438, &rf, 1) ? (rf & 3) != 0 : 2;
+    tl_tick_node = node;
+    c->pc = MOD_MAIN_BASE + 0x1920;
+    rt_dispatch(c);
+    tl_tick_node = 0, tl_raise_was = 2;
+    two_raise_take_off(c, actor, m, node + at);
+    return 1;
+}
 int en_two_adopt_hook(Cpu *c) {
     uint64_t actor = 0;
     if (!coop_rd(c->x[1] + 0x10, &actor, 8) || !actor) return 0;
@@ -3958,17 +4070,11 @@ int en_two_adopt_hook(Cpu *c) {
     if (!m) return 0;
     atomic_fetch_add(&en_two_calls, 1);   // (every call of the adopter on an enemy the mod knows: whether the door is reached at all)
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-    uint64_t ref = coop_rd_ptr(c->x[2] + 0x10);
-    uint32_t id = 0, rid = 1;
-    uint64_t ea = ref && coop_rd(c->x[2] + 0x18, &id, 4) && coop_rd(ref + 0x48, &rid, 4) && id == rid ? coop_rd_ptr(ref + 0x40) : 0;
-    uint8_t who = brain_who(ea);
+    uint8_t who = two_entry_who(c->x[2]);
     if (!who || who == 0xff) return 0;   // (another actor: the game's switch goes on)
     atomic_fetch_add(&en_two_calls_player, 1);   // (and on one run here whose parked actor is a player)
     uint8_t ch = atomic_load(&m->two_choice);
-    // (refused only while the choice is a player with an actor here now and slot 0 names a player: an enemy with slot 0
-    // empty or on another actor takes whoever the game gives it, its own Link included, and the choice is made afresh)
-    uint8_t s0 = brain_who(brain_slot_actor(brain_slot(actor, 0)));
-    if (!ch || who == ch || !s0 || s0 == 0xff || !two_actor(ch)) return 0;
+    if (!two_not_choice(actor, m, who)) return 0;
     int side = two_side(who, ch);
     uint8_t key_on = 0;
     uint32_t key = 0;
@@ -3982,9 +4088,9 @@ int en_two_adopt_hook(Cpu *c) {
         uint8_t code = 0, step = 0, code2 = 0;
         coop_rd(c->x[0] + 0x420, &code, 1), coop_rd(c->x[0] + 0x421, &step, 1);
         int common = coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x361e1f0 && coop_rd(c->x[0] + 0x870, &code2, 1);
-        rt_log("coop: en: two: %s %llx: the game's switch to player %u %s (the owner's choice is player %u): code %u, step %u, handler %d, key %d, from main+%#llx",
+        rt_log("coop: en: two: %s %llx: the game's switch to player %u %s (the owner's choice is player %u): code %u, step %u, handler %d, key %d, raise stood %d, from main+%#llx",
                coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1, side ? "taken, the two stand together" : "refused at its adopter", ch - 1,
-               code, step, common ? code2 : -1, key_on ? (int)key : -1, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+               code, step, common ? code2 : -1, key_on ? (int)key : -1, tl_raise_was == 2 ? -1 : tl_raise_was, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
     }
     if (side) {   // (the choice first: the owner's statement must not take it for a flicker, B.22)
         atomic_store(&m->two_choice, who), m->two_since_ns = en_now();
@@ -4897,6 +5003,17 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         int body_copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
         int lifter_copy = ml && atomic_load_explicit(&ml->state, memory_order_relaxed) == EM_COPY;
         if (!body_copy && !lifter_copy) return 0;
+        {   // (a copy's own meal, made on it by its owner's word: coop_enemy_rel.c)
+            int en_holdkid_own(uint64_t actor, uint64_t body);
+            if (lifter_copy && !body_copy && en_holdkid_own(la, body)) {
+                static _Atomic uint32_t said_m;
+                if (atomic_fetch_add(&said_m, 1) < 40) {
+                    char an[48];
+                    rt_log("coop: en: lift: the copy %s %llx lifts its own holder child %llx: let through", coop_actor_name(la, an, sizeof an), (unsigned long long)la, (unsigned long long)body);
+                }
+                return 0;
+            }
+        }
         // A copy body lifted by a lifter this game runs: the body's owner is asked for it (coop_enemy.c own_pass sends
         // ENM_LIFT, the owner offers it here as a hand-over does, PLAN.md 6.2's design item), and the lift waits for it.
         // The setup (main+0x1ba70c0, by key main+0x1ba6bb4: the check returns to +0x40 and +0x10c) is let through: the
@@ -5246,30 +5363,32 @@ static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 
 #define RIDE_HOLD_NS 300000000ull
 static void quat_slerp(const float a[4], const float b[4], float t, float out[4]);   // (below)
 static PlatMutex bc_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor; uint32_t frame; int n; uint64_t b[64]; } bcache[16];
+static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, PLAN.md A8)
 static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an actor's bodies, read again each second)
     int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
     uint32_t fr = coop_sess_frame_no();
     int k = -1, old = 0;
+    uint32_t ag = 0;
+    coop_rd(a + 0x10, &ag, 4);
     plat_mutex_lock(&bc_lk);
     for (int i = 0; i < 16; i++) {
         if (bcache[i].actor == a) { k = i; break; }
         if (fr - bcache[i].frame > fr - bcache[old].frame) old = i;
     }
-    int fresh = k >= 0 && fr - bcache[k].frame < 60;
+    int fresh = k >= 0 && bcache[k].gen == ag && fr - bcache[k].frame < 60;
     plat_mutex_unlock(&bc_lk);
     if (!fresh && c) {
         uint64_t b[64];
         int n = coop_life_bodies(c, a, b, 64);
         plat_mutex_lock(&bc_lk);
         if (k < 0) k = old;
-        bcache[k].actor = a, bcache[k].frame = fr, bcache[k].n = n;
+        bcache[k].actor = a, bcache[k].gen = ag, bcache[k].frame = fr, bcache[k].n = n;
         memcpy(bcache[k].b, b, sizeof(uint64_t) * (size_t)n);
         plat_mutex_unlock(&bc_lk);
     }
     if (k < 0) return 0;
     plat_mutex_lock(&bc_lk);
-    int n = bcache[k].actor == a ? bcache[k].n : 0;
+    int n = bcache[k].actor == a && bcache[k].gen == ag ? bcache[k].n : 0;
     if (n > max) n = max;
     memcpy(out, bcache[k].b, sizeof(uint64_t) * (size_t)n);
     plat_mutex_unlock(&bc_lk);
@@ -5798,10 +5917,14 @@ void en_take_warp_hook(Cpu *c) {
         if (atomic_fetch_add(&said_s, 1) < 60) rt_log("coop: en: take: %s %llx's warp skipped: its main body is static (%s, frame %u after its take-over, slot 0 %s)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since, ns ? cmd[0] : "-");
         return;
     }
+    // (with v0 to v7: the hooked main+0x257310, run after this, takes its step in s0 [read: 0x257344, fmov s12, s0], and
+    // a guest call keeps x0 to x30 alone; PLAN.md A11. Of the 230 hooked functions 15 take a float so, and this is the one
+    // hook of the enemy files that calls the game first and then lets the function run)
     uint64_t x[31], sp = c->sp, pc = c->pc;
-    memcpy(x, c->x, sizeof x);
+    __uint128_t v[8];
+    memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2962ee0, ctl, 0, 0, 0);
-    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 120)
         rt_log("coop: en: take: %llx's tracked bodies teleported to its own pose, %s, frame %u after its take-over (slot 0 %s)",
@@ -5997,6 +6120,13 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         uint64_t nd = nodes + (uint64_t)idx * 0x44;
         uint32_t nf = 0;
         float t = 0, tb = 0, sp = 0, len = 0, played = 0;
+        if (isnan(jump) && coop_rd(nd, &nf, 4) && coop_rd(nd + 4, &t, 4) && coop_rd(nd + 0xc, &sp, 4) && coop_rd(nd + 0x14, &len, 4)) {   // (a node behind its clock by ND_PUT_U or more that this follow leaves: which test leaves it, PLAN.md O16)
+            float dd = clock * sp - t;
+            const char *why = (nf & 0x808) ? "not stepped" : !(sp > 0) || !isfinite(t) ? "no speed" : (nf & 2) ? NULL : len > 0 && t + dd >= len ? "past its length" : NULL;
+            static _Atomic int said;
+            if (why && isfinite(dd) && dd > 3.f * (sp > 0 ? sp : 1) && atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: clip: a copy's slot %d after a play: a node %.1f behind its clock (%.1f, its time %.2f, speed %.2f, length %.2f, flags %x) is left: %s", slot, dd, clock, t, sp, len, nf, why);
+        }
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0xc, &sp, 4) ||
             !coop_rd(nd + 0x14, &len, 4) || !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
         float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
@@ -6317,7 +6447,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // (149.5 to 0.0, 89 to 0, 172 to 0). Not the stamp: pass 2's "played it again between two states" shows the later
         // state's clock under the earlier's stamp. A take-over's start (c0 NULL) has no stated clocks: the shown ones.
         float sc = c0 ? c0->sclk[i] : owc, swas = c0 ? m->was_sclk[i] : owas;
-        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && sc < swas - 6.f;
+        // (and a fall of any size over a unit to a play's first two frames, in what its owner stated: its AI played it again
+        // before 6 units had run (whatever controller: one that starts at its first frames is a play from the start [guess: a cross-fade by phase starts elsewhere]). A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
+        // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, PLAN.md E40)
+        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
         int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
         // change has no owner's clock before it to see a fall against, so a new owner that started the command again
@@ -6436,7 +6569,8 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
-        if (stated && !hold) nodes_meet(m, g, i, wantc, rate);   // (compared, for the motion line)
+        if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
+        else m->nd_off[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
@@ -7073,6 +7207,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED) m->eq_seen = 0xff;   // (what it holds is this game's own doing: no start's difference as a copy later)
+    if (st == EM_OWNED) { void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_fx_owned_late(c, actor, m); memcpy(c->v, v, sizeof v); }   // (its old owner's last emits: coop_enemy_fx.c)
     if (st == EM_OWNED) { void en_fx_owned(uint64_t actor, EnCell *m); en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
         // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
@@ -7317,7 +7453,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller given its owner's state, before its first calc as this game's: "The controller's state at a take-over")
         if (st == EM_OWNED) { void en_take_warp_arm(EnCell *m); en_take_warp_arm(m); }   // ("A take-over throws no one")
         if (st == EM_OWNED) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "taken over: its action starts afresh"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
-        if (st == EM_OWNED && m->show_verb) {   // this game runs it from here: its brain goes on where its owner's was
+        // (not of one taken over in its death, its owner gone: no brain of a dying enemy is started again, coop_enemy_hit.c)
+        if (st == EM_OWNED && m->show_verb && !atomic_load_explicit(&m->orphan_frame, memory_order_relaxed)) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
             discovered_give(c, actor, m);
@@ -7963,8 +8100,10 @@ _Static_assert(ST_PARTS * (ST_PART - ST_HDR) >= (ST_BODY_MAX + 3) / 4 / 8 + 1 + 
 // old, coop_enemy_pose.c "Keys the copies hold")
 #define ST_HELD 4
 typedef struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; } StKey;
-static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch, kept_since; uint64_t ns, epoch_ns; } st_tx[EN_N];
-static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
+// (by the enemy's id too: a table row used again for another enemy, at the same epoch and with a key of the same number,
+// had the first one's keys told against and read against; PLAN.md A18)
+static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch, kept_since; uint64_t ns, epoch_ns; Enid id; } st_tx[EN_N];
+static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; Enid id; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
 static uint32_t st_rx_refused[EN_N], st_rx_took[EN_N];
 static uint16_t st_rx_refused_key[EN_N];   // (the key the last refused state named, and when: its late arrival is said)
 static uint64_t st_rx_refused_ns[EN_N];   // (the copy's: the last state refused, and taken, by its number: counted once a state, not once a read)
@@ -7976,11 +8115,11 @@ int en_kack_say(int ei, uint32_t epoch, char *out, int max);
 // (the copy's state keys of an entry from player peer, of its newest key's epoch: their ids in ids, that epoch in *epoch;
 // how many, for its answer to the owner)
 int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch) {
-    if (ix < 0 || ix >= EN_N || !st_rx[ix][0].used || st_rx[ix][0].peer != peer) return 0;
+    if (ix < 0 || ix >= EN_N || !st_rx[ix][0].used || st_rx[ix][0].peer != peer || !enid_eq(st_rx[ix][0].id, en_tab[ix].id)) return 0;
     int n = 0;
     *epoch = st_rx[ix][0].epoch;
     for (int j = 0; j < ST_HELD; j++)
-        if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch) ids[n++] = st_rx[ix][j].keyid;
+        if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch && enid_eq(st_rx[ix][j].id, en_tab[ix].id)) ids[n++] = st_rx[ix][j].keyid;
     return n;
 }
 void en_st_counts(uint64_t *taken, uint64_t *refused) { *taken = atomic_load(&st_n_taken), *refused = atomic_load(&st_n_refused); }
@@ -8070,6 +8209,8 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     // (a new epoch: never told against a key of an earlier ownership; and every state of its first ST_KEY_FIRST_NS a key,
     // as the other game's copy entry may come a few frames after the change of owner: a new copy waited up to 0.25 s for
     // its first key, 2 to 8 states refused at each claim and take-over at the Horablin place, build/horab)
+    if (st_tx[ix].used && !enid_eq(st_tx[ix].id, e->id)) st_tx[ix].used = 0;   // (the row is another enemy's now)
+    st_tx[ix].id = e->id;
     if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) {   // (a new epoch's keys only: those kept of an earlier are let go)
         st_tx[ix].epoch_ns = now;
         for (int j = 0; j < ST_HELD; j++) st_tx[ix].k[j].used = 0;
@@ -8175,7 +8316,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         if (blen > 0 && blen <= ST_BODY_MAX && st_unstream(stream, sl, blen, NULL, (uint8_t *)&km.st)) {
             memcpy(&km, &h, offsetof(MState, st)), memset(km.pad, 0, sizeof km.pad), km.key = base, klen = h.len;
             int held = 0;
-            for (int j = 0; j < ST_HELD; j++) if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch) held = 1;
+            for (int j = 0; j < ST_HELD; j++) if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && enid_eq(st_rx[ix][j].id, e->id)) held = 1;
             if (!held && st_rx_refused_ns[ix] && st_rx_refused_key[ix] == h.keyid) {   // (the refused state's key, late)
                 static _Atomic uint32_t said;
                 if (atomic_fetch_add(&said, 1) < 300)
@@ -8185,7 +8326,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
             }
             if (!held && !(h.flags & ST_F_UNKEPT)) {   // (a key its owner does not keep: a state only)
                 memmove(&st_rx[ix][1], &st_rx[ix][0], sizeof st_rx[ix][0] * (ST_HELD - 1));
-                st_rx[ix][0].used = 1, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
+                st_rx[ix][0].used = 1, st_rx[ix][0].id = e->id, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
                 memcpy(st_rx[ix][0].body, &km.st, (size_t)blen);
                 atomic_fetch_add(&st_n_kept, 1);
             }
@@ -8217,7 +8358,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
             // owner's last delta, seconds old under the newer keys, was counted refused once each, build/kack-refuse)
             if (klen && kage < 2 * SEC && (int32_t)(h.seq - kseq) < 0) blen = -1;
             for (int j = 0; j < ST_HELD && k < 0 && blen > 0; j++)
-                if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen) k = j;
+                if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen && enid_eq(st_rx[ix][j].id, e->id)) k = j;
             if (blen < 0) atomic_fetch_add(&st_n_older_left, 1);
             else if (k < 0) {   // (each state once, however often it is read)
                 if (st_rx_refused[ix] != h.seq) {
@@ -8926,8 +9067,15 @@ void en_copy_phase0(Cpu *c) {
                     }
                 }
             }
-            if (!fell && !(k < 32 && stood >> k & 1))
-                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
+            if (!fell && !(k < 32 && stood >> k & 1)) {
+                // (between two states of one play never past what the later one states: the first frame of a slow motion, as
+                // an attacker's after its blow landed, is stated at the full rate by the state before it, so the copy ran half
+                // a unit ahead and armed 40 ms before its owner: build/pose58d/Bokoblin, 14747.53 and 14749.60, PLAN.md E40)
+                const EnSlot *x = &sl->sl[k], *y = a && b && sl == a && b->s.teleports == a->s.teleports && k < b->nslot ? &b->sl[k] : NULL;
+                float cap = y && x->cmd && x->cmd == y->cmd && x->cur == y->cur && x->cur < EN_CTRL_N && y->c[y->cur].clock >= x->c[x->cur].clock ? y->c[y->cur].clock - x->c[x->cur].clock : INFINITY;
+                float run = (float)(rate * ahead * 30.0);
+                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += run < cap ? run : cap;
+            }
         }
         m->show_on = 1;
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
@@ -8969,6 +9117,30 @@ void en_copy_phase0(Cpu *c) {
             if ((was[i][0] != f || was[i][1] != sl->binfo) && said++ < 80)
                 rt_log("coop: en: battle info: %s %016llx (copy) own flags %08x word %04x count %d; its owner's flags %08x word %04x count %d", e->name, (unsigned long long)e->id.a, f, w, (int)n, sl->binfo, sl->binfo2 & 0xffff, (int)(sl->binfo2 >> 16));
             was[i][0] = f, was[i][1] = sl->binfo;
+        }
+        // What a copy came with and its owner's does not hold (PLAN.md W19). Until a slot held once what its owner's does, the
+        // first difference in it is the start's, its own placement's thing, and none changed hands: let go of at once, not
+        // after the three looks below, which are for a weapon on its way between two states. A camp's Bokoblins had let
+        // their weapons go before the other player came; that game's copies came with theirs in hand and let them go 0.9 to
+        // 1.6 s later, the dropped ones shown on the ground meanwhile (build/star1130, seven). Two empty hands count as
+        // agreed only once its calc runs and it is two seconds old: its own thing may come later. The let-go alone: what its
+        // owner's holds and it does not may have its own create on the way.
+        if (m->eq_seen != 0xff && (frame & 3) == (uint32_t)(i & 3)) {
+            uint32_t eq[EN_EQ_N];
+            uint8_t drop = 0;
+            int ran = frame - m->born_frame >= 120 && frame - atomic_load_explicit(&m->frame, memory_order_relaxed) <= 2;
+            equip_read(e->actor, eq, 0);
+            for (int k = 0; k < EN_EQ_N; k++) {
+                if (m->eq_seen >> k & 1) continue;
+                if (eq[k] == sl->eq[k]) { if (eq[k] || ran) m->eq_seen |= (uint8_t)(1u << k); }
+                else if (eq[k] && !sl->eq[k]) drop |= (uint8_t)(1u << k);
+            }
+            if (drop && (!m->eq_start_frame || frame - m->eq_start_frame >= 16)) {
+                m->eq_start_frame = frame | 1;
+                atomic_fetch_or(&m->eq_drop, drop);
+                static _Atomic int said_f;
+                if (atomic_fetch_add(&said_f, 1) < 60) rt_log("coop: en: equip: %s %016llx: slots %02x held from its start, its owner's nothing there: let go, %.2f s after it was made", e->name, (unsigned long long)e->id.a, drop, (frame - m->born_frame) / 60.0);
+            }
         }
         if ((frame & 15) == (uint32_t)(i & 15)) {   // what the copy holds against what its owner's enemy holds
             uint32_t eq[EN_EQ_N];

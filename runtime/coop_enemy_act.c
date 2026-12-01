@@ -103,6 +103,7 @@ __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 |
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 extern __thread uint32_t tl_act_refused;
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
+static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
 
 static int family_listed(const char *name);
 // The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
@@ -360,10 +361,16 @@ void en_act_owner(Cpu *c) {
                 else if (now - was >= 10000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
                     uint32_t r = atomic_exchange(&n_rep, 0), s = atomic_exchange(&n_same, 0);
                     rt_log("coop: en: act: Main's repeats streamed: %u in %.1f s, %u of them the same request, variation and form as the enemy's one before", r, (now - was) / 1e9, s);
+                    rt_log("coop: en: act: since the start, by slot 0 to 4: told %u %u %u %u %u, of them interrupts %u %u %u %u %u; made on copies %u %u %u %u %u; forms given %u",
+                           atomic_load(&n_slot_told[0][0]) + atomic_load(&n_slot_told[1][0]), atomic_load(&n_slot_told[0][1]) + atomic_load(&n_slot_told[1][1]), atomic_load(&n_slot_told[0][2]) + atomic_load(&n_slot_told[1][2]),
+                           atomic_load(&n_slot_told[0][3]) + atomic_load(&n_slot_told[1][3]), atomic_load(&n_slot_told[0][4]) + atomic_load(&n_slot_told[1][4]), atomic_load(&n_slot_told[1][0]), atomic_load(&n_slot_told[1][1]),
+                           atomic_load(&n_slot_told[1][2]), atomic_load(&n_slot_told[1][3]), atomic_load(&n_slot_told[1][4]), atomic_load(&n_slot_made[0]), atomic_load(&n_slot_made[1]), atomic_load(&n_slot_made[2]),
+                           atomic_load(&n_slot_made[3]), atomic_load(&n_slot_made[4]), atomic_load(&n_form));
                 }
             }
         } else
             en_send_all(ENM_ACT, &a, sizeof a);
+        if ((changed || a.stop) && slot < 5) atomic_fetch_add_explicit(&n_slot_told[a.intr ? 1 : 0][slot], 1, memory_order_relaxed);
         if (changed || a.stop) {
             uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * slot), ct = sl ? coop_rd_ptr(sl + 0x70) : 0, ipo = ct ? coop_rd_ptr(ct + 0x20) : 0, ino = ipo ? coop_rd_ptr(ipo) : 0;
             int32_t rt = -1;
@@ -819,6 +826,7 @@ static uint64_t act_call(Cpu *c, uint64_t actor, uint64_t bsa, int k, int stop, 
     if (ctrl) coop_rd(ctrl + 0x19c, &root1, 4);
     if (sl) coop_rd(sl + 0x7c, &s7c1, 4), coop_rd(sl + 0x78, &s781, 4);
     if (inst) coop_rd(inst + 0x90, &q1, 4);
+    if (s < 5 && (mode || stop || !actq[k].said)) atomic_fetch_add_explicit(&n_slot_made[s], 1, memory_order_relaxed);
     if (mode || stop || !actq[k].said || (uint32_t)ret) {
         if (atomic_fetch_add(&n_made, 1) < 120) rt_log("coop: en: act: the copy %llx's slot %u is asked for %s verb %u, mode %u: the call answered %u, the slot's root %d -> %d; slot +0x7c %x -> %x, +0x78 %u -> %u, queue %u -> %u; under the call: the slot's graph run %u times, %u node ticks, %u other entries turned away (last main+%#llx from main+%#llx), %u engine calls refused", (unsigned long long)actor, s, stop ? (s ? "None, leaving" : "Wait, leaving") : "its owner's", v, (unsigned)mode, (unsigned)ret, root0, root1, s7c0, s7c1, s780, s781, q0, q1, tl_act_runs, tl_act_ticks, tl_act_other, (unsigned long long)(tl_act_lr >> 32), (unsigned long long)(tl_act_lr & 0xffffffffu), tl_act_refused);
         actq[k].said = 1;

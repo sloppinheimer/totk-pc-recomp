@@ -427,9 +427,10 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
-        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), atomic_store(&m->orphan_made, 0), m->orphan_back = 0, m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
         m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
+        for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
         m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
@@ -444,8 +445,11 @@ static EnCell *map_touch(uint64_t actor) {
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
         { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
+        m->eq_seen = 0, m->eq_start_frame = 0;
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
         { void en_arm_cell_reset(int cell); en_arm_cell_reset((int)(m - en_map)); }   // (nor its parts' flight counts: coop_enemy_arm.c)
+        { void en_arms_cell_reset(int cell); en_arms_cell_reset((int)(m - en_map)); }   // (nor the arms it stated or was to make: coop_enemy_arm.c)
+        { void en_look_cell_reset(int cell); en_look_cell_reset((int)(m - en_map)); }   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;
@@ -889,18 +893,26 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // that life at every change of owner)
     if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
+    if (e->cell >= 0 && owner != me) atomic_store(&en_map[e->cell].orphan_frame, 0), atomic_store(&en_map[e->cell].orphan_made, 0);   // (another game's after all: its death is not this game's to end, coop_enemy_hit.c)
     if (e->cell >= 0) en_map[e->cell].lp_left = 0;   // (what is left of a take-over's air write is of that take-over: coop_enemy_copy.c leap_write)
     if (e->cell >= 0) en_map[e->cell].ev_perf = 0, en_map[e->cell].ev_ease = 0;   // (a copy's story event is its role's: coop_enemy_copy.c "A copy in a story event")
     if (e->cell >= 0) {   // (a copy again after this game ran it: its first states judge a new play against its own clip, coop_enemy_copy.c slots_apply)
         EnCell *gm = &en_map[e->cell];
         gm->give_on = owner != me && was == me;
         if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
+        for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = 0, gm->nd_cmd[k] = 0;
         gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: coop_enemy_copy.c slots_apply)
         // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
         // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: coop_enemy_copy.c
         // "The AI's hide")
         if (owner == me && was && was != me) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
         atomic_store(&gm->ai_vis_app, 0);
+        // (and its AI's no-hit and perception the same: kept from when this game last ran it, the new owner stated its own old
+        // "no-hit" to the copies, which no Link of theirs could strike until its AI asked again; and a copy applies its
+        // owner's again, this game's AI having asked others since it last did: coop_enemy_copy.c nohit_apply)
+        if (owner == me && was && was != me)
+            atomic_store(&gm->ai_nohit, !gm->take_slots ? 0 : gm->show_nohit & 0x81), atomic_store(&gm->ai_percept, !gm->take_slots ? 0 : gm->show_percept & 0x81);
+        gm->nohit_app = gm->percept_app = 0;
         if (was == me && owner != me) gm->ai_bit = (atomic_load(&gm->ai_vis) & 0x81) == 0x80;   // (its own AI had it hidden)
         gm->gauge_seed = was == me && owner != me;   // ("A hidden life gauge")
         gm->show_bur = 0, gm->bur_seed = was == me && owner != me;   // (coop_enemy_copy.c "A buried enemy")
@@ -1076,6 +1088,12 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     int allowed = claims_allowed(now);
     uint32_t rf = atomic_load(&m->run_frame);
     if (st == EM_NEW && !rf && now - m->new_ns < SEC / 2) return;   // (a new actor: its runners have not come yet)
+    // (one made here for another game, the maker's claim still to come: held as it was made, the same five seconds as below,
+    // and not judged "not run" meanwhile. Two insects made here while this game sat in its menu were judged so, as no runner
+    // comes in a stand, ran free by this game's own AI for a second and a half after it, 1.7 and 6.7 m from their maker's,
+    // which stood still and did not run them, and were claimed there: the maker's stepped onto them, 1.74 and 7.47 m
+    // (build/pose58b/Lynel, 11901 to 11903.55, PLAN.md E38))
+    { int coop_spawn_made_for_other(uint64_t actor); if (st == EM_NEW && m->rt && now - m->new_ns < 5 * SEC && coop_spawn_made_for_other(actor)) return; }   // coop_spawn_sync.c
     if (frame - atomic_load(&m->frame) >= 30 || !en_gate_open(actor) || !rf || frame - rf >= 90) {   // not run here: the game's own, looked at again
         unclaimed_why(m, actor, frame - atomic_load(&m->frame) >= 30 ? "not seen for 30 frames" : !en_gate_open(actor) ? "its gate is shut" : !rf ? "never run here" : "not run for 90 frames");
         atomic_store(&m->state, EM_OWN);
@@ -2102,7 +2120,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
             // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of
             // PLAN.md step 4a item 7 ran to its bound in the first step 4a run). This game's copy is recovered at the
             // switch instead (en_apply_owner, rag_end).
-            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
+            // (not one this game's actor sits on while this game's world stands, as the stand's own offer, above: a paused
+            // rider's horse was offered 1.8 s into the pause, run half a second by the other game's AI under the rider, and
+            // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, PLAN.md E39)
+            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");
@@ -2141,6 +2162,23 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 continue;
             }
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
+        }
+        if (e->life == EN_DYING && r && e->cell >= 0 && e->actor) {   // (its owner's game left as it lay dying: coop_enemy_hit.c)
+            void en_orphan_take(En *e, int made);
+            int oid = en_peer_id(e->owner), first = 1;
+            if (!oid || coop_sess_peer(oid) == COOP_SESS_GONE) {
+                // (its owner's last stated death: at its commit, phase 7, or after it the drops are made and were that game's to
+                // tell; read before the take, which lets its states go)
+                uint32_t ds = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].dstate : 0;
+                // (of two games that stay, the lower number takes it, the other only if it has not within a second: both at once
+                // would give the drops back in both until one of the claims fell)
+                if (!e->orphan_ns || now - e->orphan_ns > 5 * SEC) e->orphan_ns = now;
+                for (int k = 1; k < coop_net_id(); k++) if (k != oid && coop_sess_peer(k) == COOP_SESS_RUNS) first = 0;
+                if (!first && now - e->orphan_ns < SEC) continue;
+                take(e, "its owner left as it lay dying", now);
+                if (e->owner == me) en_orphan_take(e, (ds & 1) && ((ds >> 1) & 7) == 7);   // (the take stood)
+            } else e->orphan_ns = 0;
+            continue;
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)

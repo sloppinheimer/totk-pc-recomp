@@ -75,6 +75,7 @@ typedef struct {
     _Atomic uint32_t gen, frame;      // frame: the frame number of its last calc
     _Atomic uint32_t run_frame;       // the frame a graph runner of it was last entered (let through or turned away): the game thinks it
     uint32_t born_frame;              // the frame its cell was made
+    uint8_t eq_seen; uint32_t eq_start_frame;   // (a copy) the equipment slots that held once what its owner's do, a bit each, all while this game runs it; the frame of its last let-go before that (coop_enemy_copy.c, against its owner's)
     uint32_t act_verb[5], act_key[5]; // (run here) per action slot, the verb and the variation and form (a hash) last told to its copies (B.38, PLAN.md step 3)
     uint8_t act_told;                 // (run here) the slots (a bit each) whose last request was told and not yet stopped
     uint8_t act_run;                  // (a copy) it runs its owner's action this frame: the arm replay and the held effects are its nodes' (B.38)
@@ -96,6 +97,7 @@ typedef struct {
     uint32_t as_d8, as_frame, sa_frame;   // (a copy) G+0xd8 as slots_apply last read it, the frame it last moved, and the frame slots_apply last ran as a copy's; 0 none yet
     uint32_t as_run;                  // (a copy) coop_sess_run_no at as_frame: how many of the gap's frames this game's world ran
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
+    uint8_t nd_off[EN_SLOT_N], nd_puts[EN_SLOT_N]; uint32_t nd_cmd[EN_SLOT_N];   // (a copy) frames running a slot's nodes stood off their owner's, puts of them in the command nd_cmd (nodes_meet)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)
     _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
@@ -233,6 +235,9 @@ typedef struct {
     uint8_t put_done, dc_saved, dc_bits, req_tries;
     _Atomic uint32_t death_word;      // (a copy) its owner's death word from DEATH, checked (0 none): the causes its death is asked with until a stated state has a valid word
     _Atomic uint32_t part_dw_at;      // (a copy of a holder or reserve child) the frame its death from its owner's DEATH began to wait for its shown state; 0 none (coop_enemy_hit.c part_death_held)
+    _Atomic uint32_t orphan_frame;    // (owned) taken over in its death, its owner gone: the frame that was, 0 not (coop_enemy_hit.c en_orphan_take)
+    _Atomic uint8_t orphan_made;      // (with it) 1: its owner's death had passed its commit, so its drops are made already
+    uint8_t orphan_back;              // (its own thread) the drop bits were put back while it lay dying: taken again if it is a copy after all
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
     uint32_t end_hold;                // (a copy freed at its owner's DEATH_END, its death here under way) the frame until which it stays a copy of no entry, as last shown (coop_enemy_hit.c, "A copy ends as its owner did"); 0 none
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
@@ -278,6 +283,7 @@ typedef struct {
     uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns, unst_ns;   // (unst_ns: since when a copy's holder child has waited on this entry with its owner's sleep not stated, 0 none: coop_enemy_rt_awake_elsewhere)   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
+    uint64_t orphan_ns;               // (lying dying here) when its owner was first seen gone
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
