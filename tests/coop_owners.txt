@@ -124,7 +124,7 @@ D39 | tester | play: each
 D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
-D43 | gaps-fuse | do: read
+D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
 D45 | gaps-world | do: read
 D46 | gaps-fuse | do: read a play's log
 D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records

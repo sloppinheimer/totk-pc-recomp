@@ -573,7 +573,8 @@ typedef struct {
     uint32_t burn_at[EL_MAX], said_round, hold_at[EL_MAX];
     uint8_t said[EL_MAX], holds[EL_MAX];
     uint8_t want_from;            // the player whose statement this game follows for it (0: none)
-    uint8_t enemy, skip;
+    uint8_t enemy, skip, was_copy;
+    uint32_t copy_at;             // the frame this enemy became another game's here (was_copy)
     uint8_t cond, cond_wanted;    // an enemy's condition (burn 1, shock 2, wet 4, frozen 8) as read; as its owner states it
     uint32_t cond_asked, cond_ended;   // the frames its shock was last written, and last ended
     uint8_t ice, ice_wanted, ice_put;   // an enemy's ice look (0..255) as read; as its owner states it; whether this game wrote it
@@ -688,6 +689,22 @@ static void shock_write(uint64_t actor, int on) {
         }
     }
 }
+// A copy's burn lasts as long as its owner states it: each slot that burns has its time left (+0x80) put back to its length (+0x7c, 0: no
+// end). The game does that itself while fire touches the actor (main+0x324b34, by main+0x262174), which a copy's elements, closed to this
+// world, never have; so the copy's burn ended after its 2 s while its owner's, standing in fire, went on, and was lit again when the half
+// second of "just ended by itself" was over (comp_hook): seen in build/bomb1130, owner's 6.3 s without a gap, copy's out at 2.0 and
+// 4.5 s for 0.52 s each.
+static void burn_hold(uint64_t actor) {
+    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    uint32_t n = 0;
+    if (!slots || !coop_rd(cc + 0x140, &n, 4)) return;
+    for (uint32_t i = 0; i < n && i < 8; i++) {
+        uint64_t sl = slots + i * 0x100;
+        uint32_t st = 0;
+        float len = 0;
+        if (coop_rd(sl + 0x2c, &st, 4) && (st & 1) && coop_rd(sl + 0x7c, &len, 4) && len > 0) wr(sl + 0x80, &len, 4);
+    }
+}
 // What a copy's element is asked to become (S 5.3): 0 nothing, else an ASK_*; and the asking, with the game's own
 // requests.
 enum { ASK_IGNITE = 1, ASK_BURN_OUT, ASK_FREEZE, ASK_PUT_OUT, ASK_THAW, ASK_CHARGE = 8 };
@@ -753,7 +770,7 @@ static int comp_hook(Cpu *c) {
     if (!actor) return 0;
     uint32_t frame = coop_sess_frame_no();
     uint8_t before[EL_MAX] = {0};
-    int n = el_read(comp, els, cur), copy = 0, ask = 0, changed = 0, what[EL_MAX] = {0}, ice_set = 0, shock_set = 0, cond_said = 0, link_changed = 0;
+    int n = el_read(comp, els, cur), copy = 0, ask = 0, changed = 0, what[EL_MAX] = {0}, ice_set = 0, shock_set = 0, cond_said = 0, link_changed = 0, burn_kept = 0;
     uint8_t ice_now = 0, cond_was = 0, cond_is = 0;
     if (!n) return 0;
     // (a projectile shot by an enemy another game runs is the copy's own actor, made by the same calls as the owner's
@@ -865,7 +882,15 @@ static int comp_hook(Cpu *c) {
                 ice_now = t->want_from ? t->ice_wanted : 0, ice_set = 1, t->ice_put = ice_now != 0;
         }
         copy = in || es == EM_COPY || (!t->enemy && t->want_from) || held;
-        if (es == EM_COPY && !t->want_from) memset(t->wanted, 0, sizeof t->wanted);   // an enemy copy nobody states is at rest
+        // An enemy copy nobody states is at rest: its owner states one that is not. But not in the first second after it became a copy: its
+        // new owner's first statement is on its way, and asked to be at rest until then it thawed or went out for that
+        // half second (a frozen Lizalfos's change of owner, build/sessions/20261129-225132, 46830.97 to 46831.48 s)
+        if ((es == EM_COPY) != t->was_copy) t->was_copy = es == EM_COPY, t->copy_at = frame;
+        if (es == EM_COPY && !t->want_from) {
+            if (frame - t->copy_at < 60) memcpy(t->wanted, cur, sizeof t->wanted);
+            else memset(t->wanted, 0, sizeof t->wanted);
+        }
+        if (es == EM_COPY && t->want_from) for (int i = 0; i < n; i++) burn_kept |= t->wanted[i] != EL_NONE && (t->wanted[i] & 7) == 2;
         ask = (es == EM_COPY || t->want_from) && !in;
         memcpy(wanted, t->wanted, sizeof wanted);
         if (ask) for (int i = 0; i < n; i++) {
@@ -880,6 +905,7 @@ static int comp_hook(Cpu *c) {
     plat_mutex_unlock(&lk);
     if (copy) for (int i = 0; i < n; i++) eset_put(els[i], frame);
     if (ice_set) ice_write(actor, ice_now);
+    if (burn_kept) burn_hold(actor);
     if (shock_set) shock_write(actor, shock_set > 0), atomic_fetch_add(&n_req, 1);
     if (cond_said) {
         char nm[48];

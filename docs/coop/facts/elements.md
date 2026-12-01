@@ -211,7 +211,16 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   (main+0x326434), and lasts by the slot's timer: on, the state bit, event bit 0x40 and the timer +0xac from its length
   +0xa8 (main+0x326464); off, the state bit cleared, bit 3 of +0x24 and the rest timer +0xb4 from +0xb0 (main+0x3264f0).
   **read**
-- What clears the frozen state bit: **open**.
+- Burn's end: the slot's time left (+0x80, its length +0x7c) runs down in main+0x324b34 and, at 0, the state bit is cleared and the
+  elements are asked to end burning (6); while fire touches the actor (main+0x262174: the frame's fire contacts of its elements) it is
+  put back to its length each frame. An enemy's element has no end of its own (`IsBurnOut` false). +0x88 of +0x84 is the next burn
+  damage (`BurnDamageInterval` 5), event bit 0x10. **read** 2026-12-01; **measured**: 2.0 s from an ignite alone, 6.3 s standing in fire
+  (build/bomb1130).
+- Freeze: the start is in main+0x322450 (state bit 3, event bit 1, the elements asked to freeze; +0x64 from +0x60, the length
+  `FrozenDuration`, +0x78 from +0x74); it lasts `FrozenDuration`, 900 frames of 30 a second for an enemy. **measured**: 30.0 s
+  (46768.55 to 46798.55 s, build/sessions/20261129-225132). What clears bit 3: **not found** by any store of the slot update or of
+  main+0x1c4c000..0x1c52000; no code of ours depends on it (a copy is asked to thaw by its owner's statement).
+- Shock lasts `ElectricShockDuration`, 60 frames; a rest of `ElectricShockInterval` 35. **read** (Enemy_Base's ConditionParam)
 - Frozen in ice is separate: X = [[actor+0x228]+0x3a0], frozen-in-ice when X+0x24 == 3 and X+0x2c == 3
   (QueryConditionIsFrozenInIce -> main+0x1b3dc20); main+0x1bc980c sets +0x2c to 2 with an effect; main+0x1bca2b4 is its
   exit. Who sets (3, 3): **open**. "IceActor" and "ExpandActorIce" are variant names in a parameter loader, not an ice
@@ -222,8 +231,8 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   (an enemy frozen without its look until the float was written).
 - The stun and weapon drop of a shocked enemy are behaviour-graph reactions to the shock bit. **read**
 - Damage: main+0x327968 is hit-driven bonus damage from an existing condition (called from the hit handler
-  main+0x1cd9380 and the damage step), not a per-tick burn. Per-tick burn, freeze or shock damage was not found in the
-  slot class. Wood burning alone loses no life and ends as death kind 9 when its element is burnt out. **read**
+  main+0x1cd9380 and the damage step), not a per-tick burn. What a burn's start and ticks, a freeze and a shock cost is the
+  damage step's **internal damage**, by the actor's own `InternalDamageParameters` (enemies.md 7.1). Wood burning alone loses no life and ends as death kind 9 when its element is burnt out. **read**
   (research elements/E2 6; corrects element-design 1.3, which called main+0x327968 the burn damage)
 - **Measured** 2026-11-16/17: a Bokoblin asked to ignite burned 2.0 s; a lightning strike 2 m from an enemy electrified
   its element for one frame and it died of the blast.
@@ -310,7 +319,7 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
 - The spread's listeners; `GrassWarm`'s consumer; the wind capsule detail.
 - A wetness block on the forced ignite's inline path; the transition route for a request on a frozen, burnt-out or
   detonated element; the sticky request bits' clear.
-- What clears a condition slot's frozen bit; who sets frozen-in-ice; the shock stun's nodes.
-- Per-tick element damage; condition durations (ConditionParam is data only; its counter is not found).
+- What clears a condition slot's frozen bit (section 4); who sets frozen-in-ice (+0x24 and +0x2c 3 of [comps+0x3a0]); the shock
+  stun's nodes. No code of ours depends on any of them: conditions, ice look and poses are the owner's statements.
 - Electricity through water and metal beyond the element flag; ice blocks; frozen water.
 - How the weather decides a storm's start; the blood-moon trigger (enemies.md).
