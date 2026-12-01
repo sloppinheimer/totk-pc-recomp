@@ -275,7 +275,7 @@ def judge(d, plan, exe=None, plans=None, busy=frozenset()):
             w = None if away else judge(ROOT / c['record'], c, ts[-1]['exe0'], plans, busy | {plan['name']})[0]
             if ts and tries and ts[-1]['exe0'] != tries[-1]['exe0']:
                 v.append(('plan', 'NOT JUDGED', f"its control {plan['control']} is of another build"))
-            elif w != 'PASS' or ts[-1]['rc'] != 0:
+            elif w != 'PASS':   # (its runner's own exit code is in it)
                 v.append(('plan', 'NOT JUDGED', f"its control {plan['control']} was not made, or not well"))
         for c in plan.get('checks') or []:
             a = check_ok(c, plan['record'])

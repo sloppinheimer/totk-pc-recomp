@@ -29,6 +29,7 @@ print('PASS')
 AUDIT = '''import sys
 t = open(sys.argv[1]).read() + open(sys.argv[2]).read()
 if 'AUDITBAD' in t: print('1 kind(s) of mismatch'); sys.exit(1)
+if 'FARPAIR' in t: print('0 paired snapshots'); [print('a line', i) for i in range(6)]; print('no mismatches'); sys.exit(0)
 if 'UNPAIRED' in t: print('0 paired snapshots'); print('no mismatches'); sys.exit(0)
 print('9 paired snapshots'); print('no mismatches')
 '''
@@ -327,7 +328,8 @@ def plans_refused(b):
                 refused(b, name='p4', record='build/r4', check=[]), refused(b, name='p5', record='build/r5', check=['tools/coop/mine_check.py build/r1/Giant/A x']),
                 refused(b, name='p6', record='build/r6', check=['-c pass']), refused(b, name='p7', record='build/r7', question=' ', check=['tools/coop/mine_check.py build/r7/A']),
                 refused(b, name='p8', record='build/r8', check=['tools/coop/mine_check.py --self-test build/r8/A']),
-                refused(b, name='p10', record='build/r10', check=['runtime/evil.py build/r10/A'])])
+                refused(b, name='p10', record='build/r10', check=['runtime/evil.py build/r10/A']),
+                refused(b, name='p11', record='build/r11', check=['tools/coop/mine_check.py --x'])])
 
 
 @case
@@ -360,6 +362,36 @@ PLACE = 'Depths -2050 -448 1159: Treant_E_Dummy p1cc2c06da40a7574, with 3 Treant
 bad('a survey line with a long place says FAIL', 'FAIL', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | FAIL (2 counted findings) | none'))
 bad('a survey line with a long place says VOID', 'VOID', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | VOID (run it again: fps) | none'))
 bad('a survey line says NOT JUDGED', 'NOT JUDGED', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | NOT JUDGED (no fight) | none'))
+
+
+bad('the audit paired nothing, said early', 'NOT JUDGED', 'Links, objects, weather', lambda b: good(b, extra='FARPAIR'))
+
+
+def later_record(b):
+    good(b)
+    t = (b.now + dt.timedelta(hours=3)).timestamp()
+    for g in 'AB':
+        os.utime(b.d / f'build/r1/Giant/{g}/totk.log', (t, t))
+
+
+bad('a file put in after the run', 'NOT JUDGED', 'not from the time `run` played it', later_record)
+
+
+def control_rc(b):
+    b.plan('c1', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('c1', rc=12, record='build/c1/Giant')
+    al = json.loads((b.s.DATA / 'attempts.json').read_text())
+    al[0]['judged'] = ['PASS', '']
+    (b.s.DATA / 'attempts.json').write_text(json.dumps(al))
+    b.plan(control='c1')
+    b.play()
+
+
+@case
+def a_control_whose_runner_was_void(b):
+    control_rc(b)
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'its control c1 was not made, or not well' in rest
 
 
 def old_record(b):
