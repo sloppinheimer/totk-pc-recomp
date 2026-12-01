@@ -31,9 +31,9 @@ S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
 E3 | tester | play: any: a frozen enemy that changes games
-E4 | lead | run: the two-game Hinox or Lynel fight with the Links apart (gap_check.py E4), before a play build
+E4 | lead | do: review 139c860b9 and fa3a3ffb5, build them apart, run 8; then the tester's word for main
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
-E6 | lead | run: two games claim one horse (TOTK_COOP_TEST_RIDE in both): "picks its GetOff", before a play build
+E6 | lead | do: review b7ab204f8 and ffcb5908c, build them apart, run 9; then the tester's word for main
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
 E9 | tester | play: none: no Link takes either seat
