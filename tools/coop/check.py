@@ -2570,6 +2570,44 @@ def own_masked_of(d):
     return out
 
 
+NODES_LINE = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): .*?nodes (?:\d+ put on and \d+ back, )?(\d+) paired \((\d+) within half a unit\), .*?largest node error ([\d.]+) units')
+NODES_OFF, NODES_SHARE, NODES_S = 5.0, 0.2, 2   # clip units; share of its paired nodes within half a unit; seconds running
+
+
+def nodes_off(lines, stood):
+    """the enemy copies whose clip nodes stood NODES_OFF units or more off their owner's, at most NODES_SHARE of them within
+    half a unit, in NODES_S motion lines running with the copy's game running: [(id, name, seconds, largest error, first at)].
+    What a copy's clip arms comes at its nodes' times, whatever its clock says: the Treant_E of build/night-moves/Treant_D
+    struck a Link in game B at 201307.33 with its clock its owner's and its nodes 44.5 units behind (PLAN.md O16)"""
+    runs, out, t = {}, {}, None
+    for l in lines:
+        m = CLOCK_LINE.search(l)
+        if m:
+            t = float(m.group(1))
+            continue
+        m = NODES_LINE.search(l)
+        if not m or not m.group(2).startswith('Enemy_'):
+            continue
+        n, w, e = int(m.group(3)), int(m.group(4)), float(m.group(5))
+        if n < 40 or w > NODES_SHARE * n or e < NODES_OFF or t is None or any(a - 2 <= t <= b + 2 for a, b in stood):
+            runs.pop(m.group(1), None)
+            continue
+        r = runs.setdefault(m.group(1), [0, 0.0, t])
+        r[0] += 1
+        r[1] = max(r[1], e)
+        if r[0] >= NODES_S:
+            out[(m.group(1), r[2])] = (m.group(1), m.group(2), r[0], r[1], r[2])
+    return list(out.values())
+
+
+def nodes_judged(args, stood, fail):
+    for g, d in enumerate(args[:2]):
+        bad = nodes_off(log_lines(d), stood[g])
+        print(f"Clip nodes in game {'AB'[g]}: {len(bad)} runs of {NODES_S} seconds or more in which an enemy copy's stood {NODES_OFF:.0f} units or more off its owner's")
+        for i, n, k, e, t in bad:
+            fail.append(f"{n} {i} (a copy in {'AB'[g]}): its clip nodes stood up to {e:.1f} units off its owner's for {k} s from {t:.0f}, so what its clip arms comes that far off (PLAN.md O16)")
+
+
 def takeovers_judged(args, SA, SB, FA, FB, fail):
     """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (PLAN.md "The take-over resumes
     the owner's step", cause D; judged in every run, cause E):
@@ -6665,6 +6703,7 @@ def main():
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
+    nodes_judged(args, stood, fail)
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
     held_judged(SA, SB, fail, stood, logs=[log_lines(d) for d in args[:2]])
