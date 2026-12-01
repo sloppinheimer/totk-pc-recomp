@@ -177,16 +177,17 @@ static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
 // code): each part's list is [[part comps+0x428]+0x50] (main+0x1cd497c, main+0x1cd0c80 and main+0x1cd1000), not the one at
 // [dc+0x1910]+0x50 contacts_filter looks at for a. (A part's own hit update comes to contacts_filter too, as what a part is, no enemy of
 // the sync; whether before a's step is not read.) They are the rows of [comps+0x500] (a Talus's ore; main+0x1cd4884) and the "CoreBlock" list
-// of the component [comps+0x528] (a Flux Construct's blocks; main+0x1b11da8: a tree by name, then count +0x28 and pointers at +0x30,
-// each asked by its calls +0x30 whether it counts and +0x98 for its actor, as main+0x1cd4db8 asks).
+// of the component [comps+0x528] (by its name a Flux Construct's blocks [guess]; main+0x1b11da8: a tree by name, then count +0x28 and
+// pointers at +0x30, each asked by its calls +0x30 whether it counts and +0x98 for its actor, as main+0x1cd4db8 asks). blocks: whether
+// those two are called here: only where the game is about to itself ([dc+0x1148] bit 5, main+0x300a30).
 #define PARTS_MAX 96
-static int parts_of(Cpu *c, uint64_t a, uint64_t *out) {
+static int parts_of(Cpu *c, uint64_t a, int blocks, uint64_t *out) {
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, tree = t ? coop_rd_ptr(t + 0x528) : 0, arr;
     int32_t n = 0;
     int got = 0;
     if (l && coop_rd(l + 0x20, &n, 4) && n > 0 && n <= 64 && (arr = coop_rd_ptr(l + 0x28)))
         for (int i = 0; i < n; i++) if ((out[got] = contact_link(arr + (uint64_t)i * 0x20))) got++;
-    uint64_t nd = tree && en_cell_state(a) ? coop_rd_ptr(tree + 0x28) : 0;
+    uint64_t nd = tree && blocks && en_cell_state(a) ? coop_rd_ptr(tree + 0x28) : 0;
     for (int hop = 0; nd && hop < 24; hop++) {
         char key[16] = "";
         uint64_t s = coop_rd_ptr(nd + 0x18);
@@ -215,7 +216,9 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
     void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
     int coop_ctn_emitter_of_followed(uint64_t a);
     uint64_t a = coop_net_on() ? coop_rd_ptr(dc + 0x198) : 0, part[PARTS_MAX];
-    int n = a && ct_is_link(a) != 2 ? parts_of(c, a, part) : 0;
+    uint16_t fl = 0;
+    coop_rd(dc + 0x1148, &fl, 2);
+    int n = a && ct_is_link(a) != 2 ? parts_of(c, a, fl >> 5 & 1, part) : 0;
     for (int i = 0; i < n; i++) {
         uint64_t l = part_list(part[i]), base;
         int left = fused_out(l, part[i], a);
