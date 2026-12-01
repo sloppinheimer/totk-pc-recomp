@@ -151,7 +151,7 @@ D72 | tester | play: Lizalfos: one shock fruit an arrow in both windows
 D73 | tester | play: Giant_Bone: its ribs and arms in both windows
 D74 | tester | play: Zonau_BlockMaster_D: the same blocks in both windows
 D75 | tester | play: Giant_Bone: the same trees fall in both windows (gaps-world's, if not)
-D76 | gaps-fuse | do: why game A decided of a barrel game B held to be its own (the row's lines)
+D76 | gaps-enemies | do: take carry-keep.patch in (coop_enemy_carry.c, one line moved); tester: play: Moriblin: let one lift a red barrel and throw it (log of the game with the copy: carry: moved by speed over 0, cached parts let go of not rising with the puts)
 D77 | tester | play: Lizalfos: no voice twice
 D78 | tester | play: Assassin_Rider: the rider on the copy makes no hurt voices by itself
 D79 | tester | play: any: nothing left to look at by name
