@@ -31,9 +31,9 @@ S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
 E3 | tester | play: any: a frozen enemy that changes games
-E4 | gaps-enemies | ask: the tester's own word to this session (its tool refused the edit); then do: the edit on this branch, a review, a run
+E4 | lead | run: the two-game Hinox or Lynel fight with the Links apart (gap_check.py E4), before a play build
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
-E6 | gaps-enemies | ask: the same word as E4; then do: the edit on this branch
+E6 | tester | play: two players on the same horse at once: the one put off gets down
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
 E9 | tester | play: none: no Link takes either seat
@@ -53,7 +53,7 @@ E22 | lead | run: survey.ps1 -Families Bokoblin with no session working on the P
 E23 | tester | play: Octorok: one that changes games while the other player is in a menu
 E24 | tester | play: Lynel: a bow or a sword in one window alone
 E25 | tester | play: an insect's wings in both windows
-E26 | lead | run: survey.ps1 -Families Zonau_BlockMaster_D,Bokoblin: a "drawn-pose" line at the same clip clock
+E26 | lead | run: survey.ps1 -Families Zonau_BlockMaster_D,Bokoblin (gap_check.py E26)
 E27 | tester | play: a Bokoblin that throws rocks, far from the other Link: where a rock comes to rest in both games
 E28 | lead | do: the held check changes (E30)
 E29 | lead | do: the held check changes (E30)
@@ -235,7 +235,7 @@ E36 | tester | play: any: nothing left to do
 E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
 E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
-E40 | tester | play: Bokoblin: a landing heard once, a flinch struck again
+E40 | lead | run: survey.ps1 -Families Bokoblin with no session working (gap_check.py E40)
 A1 | gaps-world | do: read the map before the return; what is to happen at a load
 A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
 A3 | tester | play: any: nothing to look at
