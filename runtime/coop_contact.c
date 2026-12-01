@@ -215,7 +215,9 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
     void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
     int coop_ctn_emitter_of_followed(uint64_t a);
     uint64_t a = coop_net_on() ? coop_rd_ptr(dc + 0x198) : 0, part[PARTS_MAX];
-    int n = a && ct_is_link(a) != 2 ? parts_of(c, a, part) : 0;
+    uint16_t fl = 0;   // (bit 5: the step takes its parts' contacts, main+0x300a30 asks it before its call of main+0x1cd0bd8: an actor
+                       // without it has no part list to look at, and its component +0x528 is not asked anything)
+    int n = a && ct_is_link(a) != 2 && coop_rd(dc + 0x1148, &fl, 2) && (fl >> 5 & 1) ? parts_of(c, a, part) : 0;
     for (int i = 0; i < n; i++) {
         uint64_t l = part_list(part[i]), base;
         int left = fused_out(l, part[i], a);
