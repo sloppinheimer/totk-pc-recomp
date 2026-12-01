@@ -236,7 +236,7 @@ E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
 E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
 E40 | lead | run: survey.ps1 -Families Bokoblin with no session working (gap_check.py E40)
-E41 | lead | do: read whether the place in the found list is used for more than the log, and tell the passenger's own place where it is known; run: any long play (log: "no calc took")
+E41 | lead | run: any play in which an enemy unloads while the other player's effects come (log: "no calc took"); none by itself
 A1 | tester | play: a shrine, a save loaded in it, the notices off once
 A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
 A3 | tester | play: any: nothing to look at
