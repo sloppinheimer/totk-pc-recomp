@@ -541,15 +541,17 @@ static void arrow_say(EnCell *m, uint32_t key, int32_t idx, int copy, const char
 // the Shooter's prepare main+0x1bf8df4 (which, given an index, prepares that record, main+0x1bf92cc, else picks one;
 // both reach the prepare our shot sync captures, main+0x1bf9af8), keeps the index at EU+0x3efc, moves a ready fruit
 // request (EU+0x15d8, state 3) into the link EU+0x15c0 unless EU+0x4600 bit 33 drops it, wakes the fruit
-// (main+0x9d5414) and asks for the next one (main+0xc48d68) [read: the function and its callees]. Its only caller is
-// the equipment user's own per-frame update (main+0x1b6e898), behind the gate main+0x1b7be9c (no equipment create in
+// (main+0x9d5414) and asks for the next one (main+0xc48d68) [read: the function and its callees]. An enemy's
+// own per-frame update (main+0x1b6e898) calls it, behind the gate main+0x1b7be9c (no equipment create in
 // flight, the weapon at EU+0x68 not mid-request, EU+0x4600 bit 45 clear) and the bow drawn (main+0x3e322c(EU, 3)) [read,
 // R61 4]; and that update runs on a copy too, so a copy prepared records of its own and woke its own fruit (16 of 25
 // copy arrows at the Boss camp made a field, one where its owner's had none), while our read at the shoot found every
 // owner's link empty (23 of its 25 arrows made a field, all logged "with -") [seen, R61].
 // So (a NEW HOOK on main+0x1b75888, a hook-list change): the game that runs the enemy runs it, then reads the link and
 // marks the prepare captured inside it (tl_cap) as woken with a fruit (MShot.fruit) and notes the fruit for the record's
-// shoot line; a copy's own call is refused (0: its caller ignores the answer) unless our replay makes it; and the
+// shoot line; a copy's own call is refused (0: main+0x1b6e898 ignores the answer. Of its three other callers the AI node's main+0x22287a4 and
+// the tail call main+0x1d02910 pass it on or drop it, and the AI node's main+0x25254d0 takes 0 as its failure, as a refusal of the
+// game's own: a copy's nodes decide nothing; tools/coop/callers.py) unless our replay makes it; and the
 // replay of a prepare with a fruit calls it in place of the bare prepare when the game's own conditions hold, with the
 // owner's record index given to the Shooter's prepare inside it (en_eu_force, from the v3 hook on main+0x1bf8df4) and
 // bit 33 cleared, so the copy's own reserved fruit is woken for the same record; otherwise the bare prepare, as before.

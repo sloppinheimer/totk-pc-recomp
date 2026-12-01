@@ -2844,8 +2844,8 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
 // at the frame it gave last ("a record's frame found other than the one given last").
 static __thread int asbr_inside;
 // From en_copy_hook at main+0x253cb0's entry: x0 the XLink component (its actor at +0x70, the users' holder at +0x80,
-// as main+0x253cb0 reads them), x1 the AS, w2 0 from main+0x2526e4. Its one other caller, the node
-// OneShotXLinkRequestChangeAction (main+0x25aae54), passes the same: the actor's XLink component (main+0x194fa44, null
+// as main+0x253cb0 reads them), x1 the AS, w2 0 from main+0x2526e4. The node
+// OneShotXLinkRequestChangeAction (main+0x25aae54) and the model phase's modifier (main+0x34526c, w2 1: w2 is not read here) pass the same: the actor's XLink component (main+0x194fa44, null
 // tested before the call) with its +0x70 the actor it reads [read]. The actor is read by coop_rd and looked up by
 // en_cell_of, a table search that reads no game memory, so a call on any other actor (a Link's bridge) is left at once.
 // 1: run here, its frames on copy_as_make's records put back.

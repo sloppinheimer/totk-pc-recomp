@@ -7778,9 +7778,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // not read: in the step 4a runs every create of a copy's sword that stayed empty past a second was made while
             // the copy took the reduced body every frame (60 a second, LOD +0xb6 40), and each such slot filled only
             // around the second the copy left it; every create on a copy in the full body filled within 0.6 s (the four
-            // step 4a runs, play2, play3). The update is the only code Ghidra's references find that reaches the equip
-            // (main+0x4997c0 from it alone); its one caller, main+0xb5aa84, is a vtable entry that makes it on every call.
-            // What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
+            // step 4a runs, play2, play3). The update is not the only way to the equip main+0x4997c0: the calc reaches
+            // it through main+0x44e860, and main+0x1b6e898 calls it. The update itself has three callers: the vtable entry
+            // main+0xb5aa84, main+0x619ccc and main+0x896190 (the lifted code's direct calls, tools/coop/callers.py). What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
             // update in that frame as well, the second moves nothing: each state moves once (1 to 2, 2 to done).
             uint8_t pend = atomic_load(&m->eq_pend);
             uint64_t eu = pend ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;

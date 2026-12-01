@@ -111,7 +111,7 @@ For a Bokoblin, the unit paths read at unit+0x28 were BSA 0 `Bokoblin.action.roo
 ### 2.3 The four runner bodies and who ticks what
 
 One runner body exists four times: main+0x50b404, main+0x42e0c8, main+0x2beb80, and a copy inlined in the calc
-(main+0x41bb20 from 0x41c6b8). Every graph tick ends in the node tick main+0x1920 (about 105 call sites; a generic
+(main+0x41bb20 from 0x41c6b8). Every graph tick ends in the node tick main+0x1920 (54 calling functions, 128 call sites; a generic
 subtree tick, not a per-actor gate). Node enter is main+0x1bb410; the root switch is main+0x565f74 / main+0x57f92c.
 **read**
 
@@ -200,7 +200,7 @@ games, which took the enemy away; it is void past its 12th second.)
 ### 2.7 Graph content: who decides and who does
 
 From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
-- **Brain**: brain verbs (OneShotBSABrainVerbSetter, 141 nodes for a Bokoblin, plus native brain modules; 65 call sites
+- **Brain**: brain verbs (OneShotBSABrainVerbSetter, 141 nodes for a Bokoblin, plus native brain modules; 66 call sites
   of requestBrainVerb), target search and every write of target slot 0, notice and alert, memory. Decides only.
 - **Utility**: look-at target, equipment search radius, the enemy-to-enemy messages (EnemyCoop reaction-damage,
   discover, investigate). Mostly decides; a Bokoblin's also makes effects, Shooter actors and basket game data.
@@ -312,7 +312,7 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
 
 ### 3.2 requestBrainVerb
 
-main+0xad9844(BSA, verb, force, caller), 65 call sites. The same verb only clears the queued one; a different verb is
+main+0xad9844(BSA, verb, force, caller), 56 calling functions, 66 call sites. The same verb only clears the queued one; a different verb is
 queued at +0x5c when force is 0 and the BSA is busy; otherwise the verb changes at once and the leave and enter
 procedures run (main+0xad9948). With force 1 no BSA tick is needed. **read** It tests nothing about whether the
 brain's graph has ever run (section 2.4).
@@ -403,9 +403,9 @@ R22 Q5, enemy/verify/06; spec A ("Shots"), B.9, B.13, B.14, B.17, B.35, B.36, 5.
 
 | Act | Function | Arguments, what it does | Mark |
 | --- | --- | --- | --- |
-| Make an actor | main+0x599670 (create request) | x1 &name, x2 the create argument block, x3 the handle cell. 75 callers, most of them not enemy spawners (weapons, drops, projectiles, pouch, horses, props); tell them by return address. Layout of the block: engine.md | read |
+| Make an actor | main+0x599670 (create request) | x1 &name, x2 the create argument block, x3 the handle cell. 95 calling functions, 108 sites (tools/coop/callers.py), most of them not enemy spawners (weapons, drops, projectiles, pouch, horses, props); tell them by return address. Layout of the block: engine.md | read |
 | Make equipment | main+0xaf100c | (component, slot, &name, w3, initial life, initial extra life, &attachment name, fade, ex-effect type, ex-effect value, flag, recorded extra life, flag, attachment life); calls the create at the owner's pose | read |
-| Finish a made piece of equipment | main+0x619fa0(component), the equipment user's update | the create keeps, per kind (its second argument), a pool record at +0x1430[kind], bit kind of +0x43a4 and +0x43a8[kind] = 1, +0x43ac[kind] = its fourth argument; a create first releases the kind's record, so a second cancels the first. The update turns 1 into 2 when the record's status is 3 (made), into 3 when it is 4 (failed: +0x4600 bit 45), and with the holder's state 4 calls main+0x4997c0, which takes each kind in 2 out of its record (main+0x4d2cbc), sets 0x2_0000_0000 and equips it (main+0x4f3834) or deletes it. Its one caller, main+0xb5aa84, is a vtable entry; what runs it is open. Copies in the reduced body never finished a create (step 4a's fourth runs, PLAN 4a) | read; the reduced-body gate seen |
+| Finish a made piece of equipment | main+0x619fa0(component), the equipment user's update | the create keeps, per kind (its second argument), a pool record at +0x1430[kind], bit kind of +0x43a4 and +0x43a8[kind] = 1, +0x43ac[kind] = its fourth argument; a create first releases the kind's record, so a second cancels the first. The update turns 1 into 2 when the record's status is 3 (made), into 3 when it is 4 (failed: +0x4600 bit 45), and with the holder's state 4 calls main+0x4997c0, which takes each kind in 2 out of its record (main+0x4d2cbc), sets 0x2_0000_0000 and equips it (main+0x4f3834) or deletes it. Its callers: main+0xb5aa84, a vtable entry (what runs it is open), main+0x619ccc (with actor+0x5ac bit 0) and main+0x896190 (from 0x893be0 and 0xea5ed0) (tools/coop/callers.py); main+0x4997c0 is called by main+0x44e860 (from the calc) and main+0x1b6e898 too. Copies in the reduced body never finished a create (step 4a's fourth runs, PLAN 4a) | read; the reduced-body gate seen |
 | Equipment mode | main+0x4f59ec(component, slot, mode) | 0 drop where it is (the drop record main+0x1b738e4 with a NaN transform), 1 draw (main+0x4f5700), 2 put away (main+0x4f5194); 1 and 2 make, delete and write nothing outside the holder (research enemy/gaps/R24; older notes gave 0 as "create") | read |
 | Drop a held thing | main+0x1b738e4 | a drop request with its velocity record (record +0xc0..+0xdc) | read |
 | Throw a held thing | main+0x1b73be4 | the same shape; the 4th and 5th arguments are flags (bit 0 of each); the 0x30-byte request is copied into the slot (+0xc0..) | read; what reads it there is open |
@@ -508,7 +508,7 @@ sleep entries.
   A null node pointer is accepted. **read**; **measured** 2026-11-15 (run 8: the command changed at once and the clip
   started in that frame's update).
 - Every animation play of AI nodes and native modules goes through main+0x4dc628 or its two older forms
-  (main+0x2935064, main+0x2935084). Every start ends in main+0x4dca24, of which main+0x4dc628 is one of 23 callers (the
+  (main+0x2935064, main+0x2935084). Every start ends in main+0x4dca24, of which main+0x4dc628 is one of 22 calling functions (the
   others unread). Both statements hold (C7: not a conflict). Native modules pass slot 0, rate 1.0, blend -1, start -1,
   ignore_same 1 (Defeat's repeats pass 0, a restart). **read**
 - Slot removal main+0x2934934; partial changes main+0x29361b4, main+0x29362e4, main+0x2936214. The model slot setter
@@ -722,7 +722,7 @@ physics controller set; the target slot's kind byte must keep matching its affil
   `EnemyCommon.brain.waitbeforeforcebattle` sets receiver bit 3 (main+0x2552530), searches sight into slot 0, then
   clears it; it runs only when the map-logic plug IsStartForceBattle is true (some Bokoblin, SocialEnemy and underwater
   Lizalfos wait brains; Lynel and Stal giants). **read**
-- main+0x1fc9f6c is a generic link-holder resolver; six callers pass the local ResidentActorMgr (scene module 13),
+- main+0x1fc9f6c is a generic link-holder resolver; eight functions call it at 16 sites (main+0x1b9ee20, 0x2239d54, 0x23941a0, 0x24c381c, 0x260aac8, 0x2661614, 0x273a718, 0x27a5aa8) (tools/coop/callers.py), and some pass the local ResidentActorMgr (scene module 13),
   that is, "the local player". Enemy users: the cave-boss family (QueryGetResidentPlayerPos) for sure, a Chuchu die
   module probably. **read** (research enemy/gaps/G2; settles the disagreement of verify 07 and 08)
 

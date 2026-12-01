@@ -133,8 +133,8 @@ contraption-sync.md, closing note; contraption-sync-v3 23; research: zonai/sync-
 **The maker** [read]
 - The bond maker main+0x1916830(bond manager, description) makes a bond edge (0x120 bytes, vtable main+0x392c2a0)
   wrapping a fixed constraint (main+0xa2cedc) from a pool slot; it returns 0 when the pool is empty and the caller
-  drops the bond with no trace. A pool mutex is held around it. Its two callers both run in actor-update jobs: the
-  direct call (main+0x1c05b84) and the glue tick (main+0x1d67060). A hook on the maker sees every bond.
+  drops the bond with no trace. A pool mutex is held around it. Four functions call it (tools/coop/callers.py): the
+  direct call (main+0x1c05b84) and the glue tick (main+0x1d67060), both in actor-update jobs, a part's own update (main+0x46fe60) and main+0x1915600. A hook on the maker sees every bond.
 - The description (0xc0 bytes): kind 0 (fixed, 6 degrees of freedom), body A +0x10, body B +0x18, frame A +0x20,
   frame B +0x50 (3x4 each, filled by main+0x8063ec), breakable +0x80 = 0, threshold +0x84 = 1000, soft linear and
   angular 0. The bond is rigid; the soft and breakable flags are 0.
@@ -301,8 +301,8 @@ update is main+0x1d58b78; its hold control main+0x1d58e80 (class B: main+0x1d5dc
 - Grab: the part sends 0x20510003 (payload the Link's handle). The SPR's handler main+0x1c0bf20 refuses with 0x20510006
   when main+0x9fb7fc(SPR, 1, 0) says so or the component lock refuses (main+0x1b65418, through `[comps+0x208]` from
   main+0x194f8dc: byte +0x508 set or the handle at +0x20 valid).
-- main+0x9fb7fc(SPR, kind, out) has ten callers; the grab handler's (return address main+0x1c0c228) is the only one of
-  kind 1. It answers 0 at once while SPR +0x20 bit 53 is clear; otherwise it asks a game-data flag "Owned" keyed by the
+- main+0x9fb7fc(SPR, kind, out) has 16 calling functions, 20 sites (tools/coop/callers.py). Kind 1 is asked by the grab handler (return address main+0x1c0c228) and by
+  main+0x43d100 (from the calc, five sites: with every answer it calls main+0x9fb7cc, which sets bit 54, or not [read]; what else they decide is not read). It answers 0 at once while SPR +0x20 bit 53 is clear; otherwise it asks a game-data flag "Owned" keyed by the
   actor's parameters (main+0x1a470b0, kinds 1 to 8). Answering 1 there makes the game send 0x20510006 and the part
   ends. The device switch asks it with kind 7, a glue with kind 8.
 - Accept: main+0x9fb7cc (bits 53, then 54 set), then main+0x1c0b83c: holder handle := Link at `[SPR+0x30]+0x10`,
