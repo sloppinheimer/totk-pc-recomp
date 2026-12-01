@@ -2908,6 +2908,39 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
     for (int k = 0; k < 12; k++) if (!isfinite(rel[k])) return 0;
     return 1;
 }
+// A copy whose owner's pose does not come (past the stream's range, 100 m) is drawn where it stood: with actor+0x5ac bit 5
+// set (the far or hidden model's cheap way [inferred]) the phase main+0x245030 writes the model's matrix from the actor's and
+// marks the model changed (L_7000245b34) only for an actor it saw move (its word at sp+0xd4), and a copy is put, not
+// moved; unmarked, its push is skipped too (L_7000245928) [read]. In build/star-wait a merchant's horse walked 27 m on (x
+// -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md W26); of the moving copies in five
+// records' audits, 38 of the 44 past 100 m are drawn over 1.5 m off their own place and none of the 954 nearer; of their
+// owners' none of 1,079. So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
+static _Atomic uint32_t n_mdl_far;
+static void model_follow(uint64_t actor, uint64_t model) {
+    uint32_t fl = 0;
+    float was[12], p[3], r[9], now[12], d = 0;
+    if (!model || !coop_rd(actor + 0x5ac, &fl, 4) || !(fl & 0x20)) return;
+    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+    int32_t rs = 0;
+    if (rg && coop_rd(rg + 0x20, &rs, 4) && rs) return;
+    if (!coop_rd(model + 0x1f8, was, sizeof was) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) now[i * 4 + k] = r[i * 3 + k];
+        now[i * 4 + 3] = p[i];
+    }
+    for (int k = 0; k < 12; k++) {
+        if (!isfinite(now[k])) return;
+        if (fabsf(now[k] - was[k]) > d) d = fabsf(now[k] - was[k]);
+    }
+    if (d < 0.005f) return;
+    memcpy((void *)(uintptr_t)(model + 0x1f8), now, sizeof now);
+    ST8(model + 0x240, LD8(model + 0x240) | 1);
+    uint32_t n = atomic_fetch_add(&n_mdl_far, 1) + 1;
+    char nm[48];
+    if (n <= 8 || !(n % 20000))
+        rt_log("coop: en: pose: model follow: the copy %s %llx's model stood %.2f m from its actor, put there (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+               sqrtf((now[3] - was[3]) * (now[3] - was[3]) + (now[7] - was[7]) * (now[7] - was[7]) + (now[11] - was[11]) * (now[11] - was[11])), n);
+}
 static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     static __thread int deep;
     static __thread uint8_t pa[POSE_MAX], pb[POSE_MAX];
@@ -2934,6 +2967,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     int strm = pose_stream_in(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
+        model_follow(actor, enemy_model(actor));
         int cell = (int)(m - en_map), fresh = 0;
         int brec = m->show_brn >= 0;
         {
