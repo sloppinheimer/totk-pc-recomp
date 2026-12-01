@@ -270,4 +270,4 @@ F16 | tester | play: any: both players strike one Talus's ore, with a sword and 
 F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
 F11 | gaps-world | do: cut the two lines
 F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
-W26 | lead | do: hand to the animals' session
+W26 | lead | run: star_wait again, or any record with an animal or enemy walking past 100 m (check.py drawn-pose; log: "model follow")
