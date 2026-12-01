@@ -17,6 +17,22 @@ runtime for this page, [inference] reasoned from that code, [unread] not read in
 Also in the list: Sage_Soul_Rito/_Gerudo/_Goron/_Zora/_Zonau, Sage_NormalArrow, SoulSage_NormalArrow,
 Sage_EventStarter, SageUnsummonArea and SageTransOrderArea.
 
+## The summoned avatar is Sage_Soul_* (read and built 2026-12-01, not run)
+
+What this page calls the vow is the avatar: the summon main+0xc6c700 makes `Sage_Soul_<k>` by name; its pack has the Sage's
+own model (Sage_Soul_Rito: Npc_Rito_Moto_Young, with Npc_Tulin_Sage's equipment and shooter; Sage_Soul_Zonau: the construct's model
+and RidableParam) and its skill's nodes. Npc_*_Sage is the Sage in person, in its temple's story. The owner's side sent only the second, so
+no summoned Sage was shown: records have "follower slots: 0 Sage_Soul_Rito: not the avatar". Both are sent and made
+now, by form (SageOne.soul).
+
+- The companion manager holds its avatar by its own create handle (+0x40), not by a search, so no copy is taken for it.
+- The abilities' effects and sounds on the avatar go as before (kind 2).
+- Mineru's construct is shown; a rider is at its owner's place, as the construct is at its own, both at the owner's time.
+- A copy's SageSoul component neither hides nor moves it (`coop_sage.c` soul_still).
+- Not carried: the actors an ability makes (ExpandField_GoronSage), the construct's attached parts.
+
+Below, "vow" and "no avatar" are the words of before.
+
 ## What the other game shows today
 
 - **No Sage avatar** [code]:

@@ -8,9 +8,11 @@
 // the manager taken as main+0xd3438c takes it: the scene [[main+0x3add238]+0x1e8], its component 0x16
 // ([[scene+0x58]+0xb0], present when the scene has more than 0x16), cast by its vtable's first function with the type
 // object [main+0x3963328] [read]. Slot k at manager+0x1c8+0x120*k is a handle {+8 reference, +0x10 serial}: the actor
-// [ref+0x40] while [ref+0x48] is that serial [read: main+0xd344a0]. A slot may hold the Sage's vow (Sage_Soul_*)
-// instead of its avatar (main+0xd344a0 puts both in one slot), so only an actor of the avatar's name is sent, and never
-// a copy of another player's. A Sage is sent while it is live (state 2..6), within SAGE_NEAR_M of this Link and drawn
+// [ref+0x40] while [ref+0x48] is that serial [read: main+0xd344a0]. A slot holds the Sage itself (Npc_*_Sage,
+// in its own temple's story) or the avatar the pouch's vow summons, Sage_Soul_* [read, 2026-12-01: its pack has the Sage's own
+// model, its skill's nodes (ExecuteTulinSageSkillWind) and, Mineru's, the construct's RidableParam; main+0xc6c700, the summon,
+// makes it by that name]: either is sent by its form (SageOne.soul; the Sage_Soul_* ones were left out until then, so no
+// summoned Sage was ever shown), and never a copy of another player's. A Sage is sent while it is live (state 2..6), within SAGE_NEAR_M of this Link and drawn
 // (its model controller's hidden byte [comps+0x280]+0x9b clear): its index, place, turn, the frame stamp and SAGE_ANIM
 // animation slots (coop_standin_anim.c coop_anim_pack_k), unreliable and latest-only (ENM_SAGE). There are five slots,
 // so at most five a player. Its place is read on the players' tick with that frame's stamp, not at phase 0 as the
@@ -43,6 +45,10 @@
 //   entries; [I+0x60], [I+0x58]) hold pointers to pointers to what is in reach, each with its actor at +8 and what it offers
 //   at +0x34, and an entry that offers 0 is passed over. So what a copy in those lists offers is written 0 (no_offer),
 //   counted with what it was: a copy whose offer comes back every tick would be seen there.
+// - An avatar's SageSoul component (vtable main+0x367c1d8, calc main+0x1b3954) has a walk of its own for when the actor is
+//   culled: it hides it and moves it after this game's Link, and shows it again by an answer of its AI's (main+0x1bf0e1c, +0x74
+//   bit 0). With +0x74's bit 6 (hidden already) and bit 4 (its test main+0x1b45cc: no walk) set it does neither: set on a
+//   copy at each calc (soul_still) [read].
 // - None is made, and those there are deleted, while this game loads or plays an event (a scene could take one for its own).
 // Not read: whether the copy's own animation graph writes its slots between two
 // plays (counted: "slots rewritten").
@@ -69,7 +75,9 @@
 #define SAGE_RETRY_NS 2000000000ull
 static const char *const sage_name[SAGE_N] = {"Npc_Tulin_Sage", "Npc_Goron_Yunbo_Sage", "Npc_Zora_Prince_Sage", "Npc_Gerudo_Queen_Young", "Npc_RaumiGolem_Sage"};
 
-typedef struct { uint8_t idx, pad[3]; float pos[3], q[4]; CoopAnim anim[SAGE_ANIM]; } SageOne;
+static const char *const soul_name[SAGE_N] = {"Sage_Soul_Rito", "Sage_Soul_Goron", "Sage_Soul_Zora", "Sage_Soul_Gerudo", "Sage_Soul_Zonau"};
+static const char *form_name(int k, int soul) { return soul ? soul_name[k] : sage_name[k]; }
+typedef struct { uint8_t idx, soul, pad[2]; float pos[3], q[4]; CoopAnim anim[SAGE_ANIM]; } SageOne;
 // kind 1, the state of one Sage, latest-only: the channel keeps the newest per (sender, type, the payload's first 8
 // bytes), so those bytes are SAGE_KEY(idx), the same for every state of that Sage (coop_ctr.c take_unreliable)
 #define SAGE_KEY(k) (0x5347410000000001ull | (uint64_t)(k) << 8)   // (kind 1 in the first byte, the index in the second)
@@ -132,7 +140,8 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         snprintf(own_why[k], sizeof own_why[k], "empty");
         if (!a) continue;
         if (coop_sage_is_copy(a)) { snprintf(own_why[k], sizeof own_why[k], "a copy"); continue; }
-        if (strcmp(coop_actor_name(a, nm, sizeof nm), sage_name[k])) { snprintf(own_why[k], sizeof own_why[k], "%s: not the avatar", nm); continue; }   // (the avatar only: not its vow, not a copy)
+        int soul = !strcmp(coop_actor_name(a, nm, sizeof nm), soul_name[k]);
+        if (!soul && strcmp(nm, sage_name[k])) { snprintf(own_why[k], sizeof own_why[k], "%s: not a Sage", nm); continue; }
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36) || (gmc && coop_rd(gmc + 0x9b, &hidden, 1) && hidden)) { snprintf(own_why[k], sizeof own_why[k], "%s: hidden", nm); continue; }
         float dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2];
         if (dx * dx + dy * dy + dz * dz > SAGE_NEAR_M * SAGE_NEAR_M || !isfinite(p[0])) { snprintf(own_why[k], sizeof own_why[k], "%s: far", nm); continue; }
@@ -142,7 +151,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         memset(&m, 0, sizeof m);
         m.key = SAGE_KEY(k), m.seq = ++seq, m.frame_ns = fns;
         SageOne *o = &m.s;
-        o->idx = (uint8_t)k, memcpy(o->pos, p, 12), mat_q(r, o->q);
+        o->idx = (uint8_t)k, o->soul = (uint8_t)soul, memcpy(o->pos, p, 12), mat_q(r, o->q);
         CoopAnim all[COOP_ANIM_SLOTS];
         void coop_anim_pack_k(uint64_t actor, CoopAnim *out, int k);
         coop_anim_pack_k(a, all, k + 1);
@@ -165,6 +174,7 @@ typedef struct {
     _Atomic uint64_t actor; // the copy here, 0 none (read by the hooks on any thread)
     uint32_t gen, last_seq;
     uint16_t played[SAGE_ANIM];
+    uint8_t soul;           // (tick) the form asked for: a summoned avatar's
 } SageCopy;
 static SageCopy sc[COOP_MAX_PLAYERS + 1][SAGE_N];
 static PlatMutex lk = PLAT_MUTEX_INIT;
@@ -192,7 +202,7 @@ static void states_take(void) {
             if (m.seq == s->last_seq) continue;
             s->last_seq = m.seq;
             const SageOne *o = &m.s;
-            int ok = o->idx == k;
+            int ok = o->idx == k && o->soul <= 1;
             for (int q = 0; q < 3 && ok; q++) ok = isfinite(o->pos[q]) && fabsf(o->pos[q]) < 100000.f;
             for (int q = 0; q < 4 && ok; q++) ok = isfinite(o->q[q]) && fabsf(o->q[q]) <= 1.01f;
             for (int q = 0; q < SAGE_ANIM && ok; q++) {
@@ -228,7 +238,7 @@ static void copy_drop(Cpu *c, SageCopy *s, const char *why, int id, int k) {
         uint32_t g = 0;
         if (coop_rd(a + 0x10, &g, 4) && g == s->gen) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
         atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), atomic_fetch_add(&n_deleted, 1), sfx_copy_users(id, k, 0);
-        rt_log("coop: sage: player %d's %s copy deleted here (%s)", id, sage_name[k], why);
+        rt_log("coop: sage: player %d's %s copy deleted here (%s)", id, form_name(k, s->soul), why);
     }
     s->have = 0;
 }
@@ -283,7 +293,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             uint64_t a = slot_actor(mgr, k);
             if (!a || !coop_sage_is_copy(a)) continue;
             uint32_t q = atomic_fetch_add(&n_in_slot, 1);
-            rt_log("coop: sage: a copy (%s %llx) holds this game's follower slot %d: deleted (%u so far)", sage_name[k], (unsigned long long)a, k, q + 1);
+            rt_log("coop: sage: a copy (%s %llx) holds this game's follower slot %d: deleted (%u so far)", soul_name[k], (unsigned long long)a, k, q + 1);
             for (int id = 1; id <= COOP_MAX_PLAYERS; id++) for (int j = 0; j < SAGE_N; j++) if (atomic_load(&sc[id][j].actor) == a) copy_drop(c, &sc[id][j], "found in this game's follower slot", id, j);
         }
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
@@ -299,6 +309,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             float dx = have_lp ? st.pos[0] - lp[0] : 0, dy = have_lp ? st.pos[1] - lp[1] : 0, dz = have_lp ? st.pos[2] - lp[2] : 0;
             const char *why = busy ? (busy == 1 ? "this game loads" : "this game plays an event") : now - heard > SAGE_GONE_NS ? "its owner states it no more" : coop_player_unshown(id) ? "its player's stand-in is not shown here" :
                               dx * dx + dy * dy + dz * dz > (SAGE_NEAR_M + 20) * (SAGE_NEAR_M + 20) ? "far from this Link" : NULL;
+            if (!why && s->have && s->soul != st.soul) why = "its owner's is of the other form now";
             if (why) {
                 if (s->have) copy_drop(c, s, why, id, k);
                 if (now - heard > SAGE_GONE_NS) atomic_store(&s->seq, 0);
@@ -309,7 +320,8 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             if (!s->have) {
                 if (now < s->retry_ns) continue;
                 memset(s->handle, 0, sizeof s->handle), memset(s->link, 0, sizeof s->link);
-                if (coop_request_create(c, sage_name[k], st.pos, r, s->handle)) s->have = 1;
+                s->soul = st.soul;
+                if (coop_request_create(c, form_name(k, s->soul), st.pos, r, s->handle)) s->have = 1;
                 else s->retry_ns = now + SAGE_RETRY_NS;
                 continue;
             }
@@ -332,7 +344,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
                 s->have = 2;
                 uint32_t n = atomic_fetch_add(&n_made, 1);
                 rt_log("coop: sage: player %d's %s made here as a copy, at %.1f %.1f %.1f (%u made; it never thinks: its brain emptied at each calc, its runners and its follower registration refused)",
-                       id, sage_name[k], st.pos[0], st.pos[1], st.pos[2], n + 1);
+                       id, form_name(k, s->soul), st.pos[0], st.pos[1], st.pos[2], n + 1);
             }
             int32_t ast = 0;
             uint32_t g = 0;
@@ -365,9 +377,25 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
 // At each calc's entry of a Sage copy (coop_enemy.c coop_enemy_calc, its own thread): its interrupt graph's runner
 // emptied as coop_enemy_copy.c four_writes empties an enemy copy's (the root index, the pending root, the queue count
 // and the run bit), from the first calc, when the runner record's actor is the copy. 1: it was one.
+#define SOUL_VT 0x367c1d8   // the SageSoul component's
+static void soul_still(uint64_t actor) {   // (the file's head)
+    static _Atomic int at;   // (where the component stands in a component table: the same for every actor)
+    uint64_t t = coop_rd_ptr(actor + 0x228);
+    int o = atomic_load_explicit(&at, memory_order_relaxed);
+    for (int i = 8; t && !o && i < 0x500; i += 8) {
+        uint64_t q = coop_rd_ptr(t + (uint64_t)i);
+        if (q > 0x10000 && coop_rd_ptr(q) == MOD_MAIN_BASE + SOUL_VT && coop_rd_ptr(q + 0x18) == actor) atomic_store(&at, i), o = i;
+    }
+    uint64_t q = t && o ? coop_rd_ptr(t + (uint64_t)o) : 0;
+    uint8_t b = 0;
+    if (q < 0x10000 || coop_rd_ptr(q) != MOD_MAIN_BASE + SOUL_VT || coop_rd_ptr(q + 0x18) != actor || !coop_rd(q + 0x74, &b, 1) || (b & 0x50) == 0x50) return;
+    b |= 0x50, memcpy((void *)(uintptr_t)(q + 0x74), &b, 1);
+}
 int coop_sage_calc(Cpu *c, uint64_t actor) {
     (void)c;
     if (!coop_sage_is_copy(actor)) return 0;
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+        for (int k = 0; k < SAGE_N; k++) if (atomic_load_explicit(&sc[id][k].actor, memory_order_relaxed) == actor && sc[id][k].soul) soul_still(actor);
     uint64_t bsa = en_bsa(actor), rec = bsa ? coop_rd_ptr(bsa + 0x2618) : 0, ctrl = rec ? coop_rd_ptr(rec + 0x18) : 0;
     uint64_t inst = ctrl ? coop_rd_ptr(coop_rd_ptr(ctrl + 0x20)) : 0;
     if (!ctrl || !inst || coop_rd_ptr(ctrl + 0x1f8) != actor) { atomic_fetch_add_explicit(&n_nobrain, 1, memory_order_relaxed); return 1; }
@@ -730,7 +758,7 @@ static void test_sage_tick(Cpu *c, uint64_t me) {
     sage_diag(c, mask ? "24 s after the summon" : "32 s in");
 }
 
-// The audit's line (coop_players.c audit_write, the players' tick): this game's Sages out (id 0), their vows (1), and the copies here.
+// The audit's line (coop_players.c audit_write, the players' tick): this game's Sages out (id 0; "vow" 1: a slot's actor that is none), and the copies here.
 void coop_sage_audit(FILE *f, Cpu *c) {
     uint64_t mgr = sages_on() && !coop_sess_loading() ? follow_mgr(c) : 0;
     int n = 0;
@@ -743,7 +771,7 @@ void coop_sage_audit(FILE *f, Cpu *c) {
         if (!a || coop_sage_is_copy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         coop_actor_name(a, nm, sizeof nm);
         if (gmc) coop_rd(gmc + 0x9b, &hid, 1);
-        fprintf(f, "%s{\"of\":0,\"k\":%d,\"vow\":%d,\"hid\":%d,\"p\":[%.2f,%.2f,%.2f]}", n++ ? "," : "", k, strcmp(nm, sage_name[k]) != 0, hid != 0, p[0], p[1], p[2]);
+        fprintf(f, "%s{\"of\":0,\"k\":%d,\"vow\":%d,\"hid\":%d,\"p\":[%.2f,%.2f,%.2f]}", n++ ? "," : "", k, strcmp(nm, sage_name[k]) && strcmp(nm, soul_name[k]) ? 1 : 0, hid != 0, p[0], p[1], p[2]);
     }
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
         for (int k = 0; k < SAGE_N; k++) {

@@ -243,7 +243,7 @@ static int yunobo_charge(uint64_t victim, uint64_t by, uint64_t e) {
     int coop_sage_is_copy(uint64_t actor);   // coop_sage.c
     char nm[48], vn[48];
     uint8_t f = 0;
-    return by && !strncmp(coop_actor_name(victim, vn, sizeof vn), "Enemy_DungeonBoss_Goron", 23) && !strncmp(coop_actor_name(by, nm, sizeof nm), "Npc_Goron_Yunbo", 15) &&
+    return by && !strncmp(coop_actor_name(victim, vn, sizeof vn), "Enemy_DungeonBoss_Goron", 23) && (!strncmp(coop_actor_name(by, nm, sizeof nm), "Npc_Goron_Yunbo", 15) || !strcmp(nm, "Sage_Soul_Goron")) &&
            coop_rd(e + 0x1b2, &f, 1) && (f & 4) && !coop_sage_is_copy(by);
 }
 static void contacts_filter(uint64_t dc) {

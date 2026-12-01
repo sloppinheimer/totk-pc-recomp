@@ -185,7 +185,7 @@ D106 | tester | play: Recall a build the other game runs, while it moves
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
-D110 | tester | play: with W17
+D110 | tester | play: with W17, a Sage by the pouch
 D111 | tester | play: a tower launch; F9, the story line
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
