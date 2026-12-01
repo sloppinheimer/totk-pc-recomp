@@ -384,7 +384,11 @@ static void phx_foot_landed(uint64_t actor) {
 // copy in A: the owner's Land at 11741.77, made here at 11741.78, the copy's two FootSteps at 11741.86; the same at every
 // landing of six Bokoblins, all of the 5 to 13 % of effects their owners had not). A foot's step comes only when the clock
 // is more than 2.0 from +0x98, either side [read: the foot loop takes the absolute difference], the clock's units 30 a
-// second, so +0x98 is put at the clock of the touch-down, that much ahead.
+// second, so +0x98 is put at the clock of the touch-down, that much ahead, and no further than FOOT_AHEAD: a copy's clock
+// stands at times (its update returns before it steps it; 76 of 225 looks at the copies of build/run2-1130/Bokoblin B read it
+// under 28 a second, down to 3.7), and +0x98 put 2.3 ahead of one that stood through the fall was itself more than 2.0 off:
+// 31 of 61 landings carried to the Bokoblins' copies in both games there were followed by the two steps all the same, every one of the jump
+// attack's (85be04c4), at 64 to 83 ms.
 static _Atomic uint32_t n_foot_carried;
 static void phx_foot_carried(uint64_t actor, int cell) {
     int64_t en_pose_T_of(int cell);   // coop_enemy_pose.c
@@ -394,7 +398,9 @@ static void phx_foot_carried(uint64_t actor, int cell) {
     if (lag < 0) lag = 0;
     if (lag > 500000000ll) lag = 500000000ll;
     if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
+    #define FOOT_AHEAD 1.9f
     float at = clk + (float)(lag / 1e9 * 30.0);
+    if (at > clk + FOOT_AHEAD) at = clk + FOOT_AHEAD;
     mem_guest_write(F + 0x98, &at, 4);
     uint32_t q = atomic_fetch_add_explicit(&n_foot_carried, 1, memory_order_relaxed);
     if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: a landing carried to a copy, its feet's last step put at its touch-down: %llx, clock %.2f, %.0f ms on (%u so far)", (unsigned long long)actor, clk, lag / 1e6, q + 1);
