@@ -294,6 +294,11 @@ static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
     if (type) coop_rd(rider + 0x44, type, 4);
     return a;
 }
+// What this game's Link sits on by its Rider (coop_players.c: a sand seal's sled), 0 nothing.
+uint64_t coop_mount_link_on(void) {
+    uint64_t link = coop_player_actor();
+    return link ? mount_of_rider(rider_of(link), NULL, NULL) : 0;
+}
 // The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
 // own Stal horse here, which then takes its owner's horse's key), 0 none.
 int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
@@ -355,6 +360,13 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
         my_mount = lm;
         seats[nseats].mount = lm, seats[nseats].rider_actor = link, seats[nseats].who = (uint8_t)(1 + coop_net_id()), seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
     }
+    // (and what that mount sits on itself: a sand seal's sled is towed as the seal's rider, and this Link sits on the sled
+    // [read: Obj_Sunazarashi_Sled has a Rider and a seat]. No entry is the sled, so a seal that towed this Link was anyone's to
+    // take, and went to the other game at each menu, as a horse does not. Stated as any other rider, not as this Link: the
+    // Link is shown on the sled (coop_players.c ride_carry))
+    uint64_t lm2 = lm ? mount_of_rider(rider_of(lm), &seat, &type) : 0;
+    if (lm2 && lm2 != lm && nseats < SEAT_N)
+        seats[nseats].mount = lm2, seats[nseats].rider_actor = lm, seats[nseats].who = 0xff, seats[nseats].seat = seat, seats[nseats].type = type, nseats++;
     for (int i = 0; i < EN_N && nseats < SEAT_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0 || e->life != EN_LIVE) continue;

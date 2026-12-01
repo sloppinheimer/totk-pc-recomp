@@ -36,7 +36,7 @@ E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
 E6 | lead | do: read 2026-11-30 by the lead, no defect found, not read by a second one: build b7ab204f8 and ffcb5908c apart in a worktree, run 9 when the GPU is free, then the tester's word for main
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
-E9 | tester | play: none: no Link takes either seat
+E9 | tester | play: none but the sand seal quest (a merchant's sled to pull): the other window shows the sled and the Link on it
 E10 | tester | play: Bokoblin: archers with a fruit arrow, the log must hold "ac" rows
 E11 | tester | play: any: nothing left to do
 E12 | tester | play: Zonau_Robot and Zonau_Golem: a Construct's death, both windows: its pieces lie on the ground
