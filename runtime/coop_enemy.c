@@ -2299,10 +2299,12 @@ static void remake_pass(uint64_t now) {
         int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && (coop_enemy_rel_pool_key((uint32_t)e->id.a) || (!strncmp(e->name, "Enemy_Treant", 12) && coop_enemy_rel_dummy_key((uint32_t)e->id.a)));
         // (a pool wait is held POOL_WAIT_NS at most, from its first pass for that enemy: an owner that never states its
         // count would leave the part unmade for good; past it the part is made by name as before, counted)
-        static uint64_t pool_since[EN_N];
+        static uint64_t pool_since[EN_N], pool_last[EN_N];
         static Enid pool_for[EN_N];
         static unsigned n_pool_late;
-        if (pool && !enid_eq(pool_for[i], e->id)) pool_for[i] = e->id, pool_since[i] = now;
+        // (a look comes every 10 s while it waits: a longer time since the last is a new wait, of the same enemy too)
+        if (pool && (!enid_eq(pool_for[i], e->id) || now - pool_last[i] > 15 * SEC)) pool_for[i] = e->id, pool_since[i] = now;
+        if (pool) pool_last[i] = now;
         if (pool && now - pool_since[i] > POOL_WAIT_NS) {
             pool = 0;
             if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record, or its tree's Evermean, not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);

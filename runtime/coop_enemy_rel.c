@@ -414,6 +414,7 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
 // 131addad stood at 49 m in state 4 with "its Real 0" from 37539 on, its child made at 37539.59, and the Evermean made by name
 // beside it trembled in it for 42 s, until the slot had the child (log 17571).
 #define DUMMY_LOD_BIT (1u << 0x13)
+#define EMPTY_HOLD_NS 20000000000ull
 static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase 0)
     uint64_t me = coop_ctr_me(), now = en_now();
     for (int i = 0; i < EN_N; i++) {
@@ -451,7 +452,7 @@ int coop_enemy_rel_dummy_key(uint32_t key) {
     return 0;
 }
 static void dummy_wake(const Dummies *d) {
-    static struct { uint64_t dm, lod; } held[32];
+    static struct { uint64_t dm, lod, since; uint8_t done; } held[32];   // (done: held EMPTY_HOLD_NS with its slot still empty, let go till its Evermean runs nowhere else)
     for (int i = 0; i < d->n; i++) {
         int ents = -1, slot = -1, has = -1;
         uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(en_comps(dm) + 0xb0);
@@ -459,19 +460,24 @@ static void dummy_wake(const Dummies *d) {
         int32_t rs = real ? 0 : 3, ds = 0;
         coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);
         if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4);
-        int want = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key);
+        int elsewhere = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key), want = elsewhere;
         for (int k = 0; k < 32; k++) { if (held[k].dm == dm) has = k; else if (!held[k].dm && slot < 0) slot = k; }
         if (has >= 0 && held[has].lod != lod) held[has].dm = 0, slot = has, has = -1;   // (another actor in its memory)
+        if (has >= 0 && real) held[has].done = 0, held[has].since = en_now();
+        else if (has >= 0 && !held[has].done && en_now() - held[has].since > EMPTY_HOLD_NS) held[has].done = 1;
+        if (has >= 0 && held[has].done) want = 0;
         if (want ? has < 0 && slot < 0 : has < 0) continue;
         // (asked anew each time: another tree made at the same address with the same component has no bit of it)
         if (want) __atomic_fetch_or((uint32_t *)(uintptr_t)(lod + 0x90), DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
         else __atomic_fetch_and((uint32_t *)(uintptr_t)(lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
         if (want && has >= 0) continue;
-        if (want) held[slot].dm = dm, held[slot].lod = lod;
-        else held[has].dm = 0;
+        if (want) held[slot].dm = dm, held[slot].lod = lod, held[slot].since = en_now(), held[slot].done = 0;
+        else if (!held[has].done || !elsewhere) held[has].dm = 0;   // (a done one stays noted, so it is not held anew)
+        else if (held[has].done == 2) continue;   // (said)
+        else held[has].done = 2;
         static unsigned said;
         if (said++ < 60) rt_log("coop: en: dummy: the tree %llx (state %d) %s: its Real %llx (%08x, state %d) %s", (unsigned long long)dm, (int)ds, want ? "held out of the LOD's skip" : "let go",
-                                (unsigned long long)real, key, (int)rs, want ? "sleeps here and runs in another game" : rs == 3 || rs == 6 ? "runs nowhere else" : "is awake");
+                                (unsigned long long)real, key, (int)rs, want ? "sleeps here and runs in another game" : elsewhere ? "did not come into its slot" : rs == 3 || rs == 6 ? "runs nowhere else" : "is awake");
     }
     for (int k = 0; k < 32; k++) {   // (a tree that is not in the list any more: let go of, when it is still there and is that tree)
         int here = 0;

@@ -39,7 +39,7 @@ E8 | tester | play: Gloom hands
 E9 | tester | play: none: no Link takes either seat
 E10 | tester | play: Bokoblin: archers with a fruit arrow, the log must hold "ac" rows
 E11 | tester | play: any: nothing left to do
-E12 | tester | play: Zonau_Robot: a Construct's death, both windows: its pieces lie on the ground
+E12 | tester | play: Zonau_Robot and Zonau_Golem: a Construct's death, both windows: its pieces lie on the ground
 E13 | tester | play: Golem
 E14 | tester | play: Giant: strike one as it falls
 E15 | tester | play: any

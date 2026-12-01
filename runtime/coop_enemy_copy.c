@@ -262,12 +262,13 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
 // The clip node that plays the model's material animation k of id `id` (coop_enemy_fx.c, "A copy's material animations"): the
 // list [G+0xf8] has the material nodes' entries at +0x18, their count at +0x10, beside the body's (+8, +0), and the slot
 // setter (main+0x441970) puts each one's frame (entry +0x10) into the animation's own, entry +0x1d the animation's index,
-// entry +0 the id's upper half; an entry's record is as a body node's (node_rec). 0: none, or none its own step moves.
+// entry +0 the id's upper half; an entry's record is as a body node's (node_rec). So in every mode of G+0x150, which the setter
+// does not look at [read: its material loop, main+0x441f74]; the byte picks the list the cheap step steps (main+0x3486c8), and
+// is given as the animation is made (main+0x7f3610). 0: none, or none its own step moves.
 uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops) {
     uint64_t g = anim_g(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
-    uint8_t mode = 1;
     uint32_t n = 0;
-    if (!arr || !coop_rd(g + 0x150, &mode, 1) || mode || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;   // (mode 1 keeps the body's there)
+    if (!arr || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;
     for (uint32_t i = 0; i < n; i++) {
         uint64_t e = coop_rd_ptr(arr + 8ull * i);
         uint16_t an = 0;

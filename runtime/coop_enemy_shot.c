@@ -430,11 +430,12 @@ static void rain_precalc(Cpu *c, int cell) {
     for (int k = 0; k < n; k++) rain_call(c, 0x6e34e8, (uint64_t)(uintptr_t)end[k], (uint64_t)(uint32_t)-1, 0, 0);
 }
 // (this game runs the enemy now: the mark list's limit given back, where no copy's pre-calc came between)
-static void rain_owned(uint64_t proj) {
+// (proj 0: every beam of that cell's enemy, at its take-over: a beam that shoots no more would keep the limit)
+static void rain_owned(uint64_t proj, int cell) {
     if (!atomic_load_explicit(&rain_any, memory_order_relaxed)) return;
     rain_lock();
     for (int i = 0; i < RAIN_N; i++)
-        if (rain[i].node && rain[i].proj == proj && rain[i].cap && rain_is(rain[i].node, proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
+        if (rain[i].node && (proj ? rain[i].proj == proj : rain[i].cell == cell) && rain[i].cap && rain_is(rain[i].node, proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
     rain_unlock();
 }
 // (before the replay's prepare of a projectile's own shot: the electric beam's lightnings of its last twelve put away)
@@ -1025,7 +1026,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
     // calls are routed here. Stated with its parent record ("A projectile's own shots").
     if (shooter != actor && !via) {
-        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1, rain_owned(shooter);
+        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1, rain_owned(shooter, -1);
         else {   // (no record of the enemy's names it: not stated, as below; each projectile's name logged once, the first 8)
             atomic_fetch_add(&n_sub_unparented, 1);
             static _Atomic uint64_t useen[8];
@@ -3016,6 +3017,7 @@ int en_shot_held_n(uint64_t actor) {
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
     charge_drop(c, actor, why);   // ("An arrow's charge")
     if (!actor) return 0;
+    { EnCell *rm = en_cell_of(actor); if (rm) rain_owned(0, (int)(rm - en_map)); }   // ("A copy's beam rains nothing of its own": its limit given back)
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0, ended = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
