@@ -4406,10 +4406,11 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
 typedef struct { uint32_t key[COOP_MAX_PLAYERS * COOP_OBJS]; uint64_t actor[COOP_MAX_PLAYERS * COOP_OBJS]; const char *name[COOP_MAX_PLAYERS * COOP_OBJS]; int n; } KeyFind;
 // (the key and the name: by key alone, another actor with that key was taken, then refused for its name every scan,
 // and forced to the place meanwhile; code review, 2026-11-06)
+int coop_is_copy(uint64_t a);   // (below)
 static void keyfind_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     KeyFind *kf = arg;
     for (int i = 0; i < kf->n; i++)
-        if (kf->key[i] == (key & ~COOP_OBJ_KEYED) && !kf->actor[i] && (!kf->name[i] || !strcmp(kf->name[i], nm))) kf->actor[i] = a;   // 31 bits sent
+        if (kf->key[i] == (key & ~COOP_OBJ_KEYED) && !kf->actor[i] && (!kf->name[i] || !strcmp(kf->name[i], nm)) && !coop_is_copy(a)) kf->actor[i] = a;   // 31 bits sent (a copy made where the thing first stood has its key: taken for it, it was deleted and made again in turn)
 }
 // Keys found here, kept while their actor still has that name: the scan of every actor runs only for new keys, and
 // an object once moved here is no longer where its key says.
@@ -6939,6 +6940,11 @@ static void props_receive(Cpu *c) {
             }
             continue;
         }
+        {   // only what that player's game may move: a kind it sends (prop_skip), here and going to within 100 m of its Link
+            float ap[3];   // (not so: not moved here, so its copy, if one is shown, stays)
+            if (deny_name(want[i]->name) || !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(want_from[i], ap, 100.0f) ||
+                !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
+        }
         // (its own one is here: no longer missing, so the copy made while it was not loaded goes. Kept missing for good, a
         // placed thing that loaded here after another player had moved it stood beside its copy, both at that player's place)
         for (int k = 0; k < missing_n; k++)
@@ -6948,11 +6954,6 @@ static void props_receive(Cpu *c) {
                 if (n_back++ < 20) rt_log("coop: %s (key %08x) is here now: no longer shown as a copy (%u such)", want[i]->name, kf.key[i], n_back);
                 break;
             }
-        {   // only what that player's game may move: a kind it sends (prop_skip), here and going to within 100 m of its Link
-            float ap[3];
-            if (deny_name(want[i]->name) || !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(want_from[i], ap, 100.0f) ||
-                !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
-        }
         if (part_or_followed(a)) continue;   // (a build's part, or a followed device: the core's, plan 44.2 item 1)
         if (coop_korok_left_of(a, want[i]->name, want[i]->pos, 0)) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
         { int coop_enemy_holds(uint64_t actor); if (coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
