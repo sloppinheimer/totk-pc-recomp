@@ -2001,8 +2001,8 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // (shark_stated): a game that takes the boss over may have its shark asleep and unbound from before, not yet readied, and
 // its old owner, told so, cleared a good bind. Nothing binds again but a prepare that wakes it, so the shark swam off in
 // a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
-// prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 23 m off at 174070 and
-// 250 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
+// prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 22 m off at 174069 and
+// 246 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
 static uint64_t link_actor(uint64_t link);   // (below)
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
     int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);   // coop_enemy_shot.c
