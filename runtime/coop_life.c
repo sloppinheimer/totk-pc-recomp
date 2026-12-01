@@ -249,6 +249,8 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
         int coop_fuse_held_att(uint64_t a);
         uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+        int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind);   // (a thing a copy threw breaks as its owner's does: coop_enemy_loot.c)
+        if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
         if (coop_fuse_held_att(a)) {
             static _Atomic uint32_t n;
             uint32_t k = atomic_fetch_add(&n, 1) + 1;
