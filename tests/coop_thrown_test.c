@@ -21,6 +21,7 @@ static _Atomic uint32_t n_hold, n_hold_word;
 #else
 static struct { _Atomic uint64_t actor; _Atomic uint32_t id; uint32_t frame, still; _Atomic uint32_t asked, done; uint32_t kind; char name[48]; } thrown[16];
 int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t k) { (void)a, (void)k; return 0; }
+int coop_enemy_loot_thrown_spent(uint64_t a) { (void)a; return 0; }
 int coop_enemy_loot_thrown_word(Cpu *c, const char *n, const float p[3]) { (void)c, (void)n, (void)p; return 0; }
 #endif
 static int bad;
@@ -35,8 +36,10 @@ int main(void) {
     float at[3] = {100, 0, 0}, near[3] = {110, 0, 0}, far[3] = {300, 0, 0};
     memcpy(act + COOP_ACTOR_POS, at, 12);
     threw("Trunk");
+    want(coop_enemy_loot_thrown_spent(a) == 0, "in flight: its blow is one");
     fr += 5;
     want(coop_enemy_loot_thrown_hold(a, 16) == 1, "it would break five frames after the throw: held");
+    want(coop_enemy_loot_thrown_spent(a) == 1, "held: its blows are none");
     fr += 40;
     want(coop_enemy_loot_thrown_hold(a, 16) == 1, "asked again: held");
     want(coop_enemy_loot_thrown_word(&c, "Trunk", near) == 1 && deaths == 1 && kind_of == 16, "its owner's broke: it breaks");

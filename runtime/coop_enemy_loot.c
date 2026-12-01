@@ -787,6 +787,11 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // 5706). So a break of it here (a death of kind 1, 8 or 16) waits for its owner's: for HOLD_F frames it is refused, and it is
 // done when the owner's word comes (a destroyed thing of its name, coop_players.c destroy_apply; a made one that broke,
 // made_died_apply) or when none has by then (its Link was too far off to tell it). Explosives go by their own rules: not held.
+// A trunk's break is such a death [read]: its graph (AI/LumberedTreeTrunk.root), let go of by a hand, asks kind 16 at its body's
+// first contact (OneShotDeathRequestDeath, main+0x251722c -> main+0x1b4b738), as the life update does for one with no life left
+// (main+0x440d4c), and nothing else starts a death: main+0x1b4fb9c, which writes its kind, is called by main+0x1b4b738 alone. The
+// graph asks once, so the end asks again. While it is held it would strike on where its owner's is gone: its blows on this
+// Link are taken out (coop_contact.c).
 #define HOLD_F 60
 static _Atomic uint32_t n_hold, n_hold_word, n_hold_late;
 int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind) {   // (any thread) 1: that death is refused
@@ -802,6 +807,11 @@ int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind) {   // (any thread) 1
         }
         return frame - none <= HOLD_F;
     }
+    return 0;
+}
+int coop_enemy_loot_thrown_spent(uint64_t a) {   // (any thread) its break is asked and held: it strikes nobody any more
+    for (int i = 0; a && i < 16; i++)
+        if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a && is_still(a, atomic_load(&thrown[i].id))) return atomic_load(&thrown[i].asked) != 0;
     return 0;
 }
 static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co-op tick)
