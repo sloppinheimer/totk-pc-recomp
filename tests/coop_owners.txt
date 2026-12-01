@@ -126,7 +126,7 @@ D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
 D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
 D45 | gaps-world | do: read
-D46 | gaps-fuse | do: read a play's log
+D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
 D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 D48 | tester | play: a burning board
 D49 | gaps-fuse | do: read the votes; tester: play F3

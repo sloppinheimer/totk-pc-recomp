@@ -381,6 +381,7 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
         st->state = keep_st.state, st->why = keep_st.why, st->passes = keep_st.passes, st->rung2_done = keep_st.rung2_done;
         st->backoff = keep_st.backoff, st->backoff_until = keep_st.backoff_until, st->layout_ms = keep_st.layout_ms, st->pass_ms = keep_st.pass_ms;
         st->my_digest = keep_st.my_digest, st->bond_step = keep_st.bond_step, st->bond_ms = keep_st.bond_ms, st->bond_now = keep_st.bond_now;
+        st->mk_fail = keep_st.mk_fail;
     }
 }
 static void island_in(const CoopCtrMsg *m) {

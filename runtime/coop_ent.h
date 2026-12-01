@@ -111,6 +111,7 @@ typedef struct {            // a statement of two or more members, or of one mem
     uint32_t my_digest;
     uint8_t bond_step; int64_t bond_ms, pass_ms;   // a bond being made over several frames (S 7.3 steps 1 to 5)
     Bond bond_now;                                 // the stated bond that make is for
+    uint8_t mk_fail;                               // the copy maker's runs for it that failed, one after another (coop_ent_rec.c)
 } Stated;
 
 enum { RQ_FREE, RQ_OPEN, RQ_GRANTED, RQ_REFUSED, RQ_EXPIRED };
@@ -262,6 +263,7 @@ uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, u
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec, Eid *rec_member);            // record parts, 0: none
 int ctn_make_start(Cpu *c, int st_i);                                                    // 0: the maker is busy or waits
 void ctn_make_pass(Cpu *c);
+#define MK_FAILS 2   // runs of the copy maker that fail before its island is made part by part
 int ctn_make_busy(void);
 int ctn_make_waits(const float root_m[12], float reach);                                 // a design selected, a preview open, the Link in the way
 // devices and the drive, from the group views

@@ -177,8 +177,10 @@ INDEX_END answer it.
    Autobuild part maker and confirm, run from the owner's record, at no cost to this player (`coop_ctn.c
    ctn_make_start`, `ctn_make_pass`; `coop_life.c coop_life_free_confirm`). It waits while another make runs, a design
    is selected or a preview is open (`ctn_make_waits`); where this Link stands in the way the copy is made that far
-   above its place (`ctn_make_lift`). It is not used when this player has no Autobuild build object, when a member
-   may be bound to an actor of the object mirror's, or when a member's name is one no statement makes.
+   above its place (`ctn_make_lift`). It is not used when a member
+   may be bound to an actor of the object mirror's, when a member's name is one no statement makes, or after two of its runs for
+   the island failed one after another (then step 4; until 2026-12-01 such an island was never tried another way). Every player has the
+   build object it needs, with or without the ability (facts/zonai.md 7, measured 2026-11-09); without it the island would wait.
 4. Otherwise each missing member is made by a plain create (`coop_request_create`, or `_autobuilt` for a green part),
    or bound to the actor the object mirror has for it.
 5. Bonds: an edge here that the statement lacks is broken (main+0x1cf54d4, `rec_break`); a stated bond with no edge
