@@ -146,7 +146,7 @@ D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
 D70 | lead | run: tools/coop/survey.ps1 -Families Bokoblin,Bokoblin_Bone_D,Golem_Fort,Keese_D,Horablin_D,Lizalfos,Toby_D,Zonau_Robot,Zonau_Robot_D,Zonau_Robot_S on the build of this branch; then gaps-enemies reads it
-D71 | tester | play: Gloom hands
+D71 | tester | play: any: nothing left to do
 D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of this branch; then gaps-enemies reads it
 D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
