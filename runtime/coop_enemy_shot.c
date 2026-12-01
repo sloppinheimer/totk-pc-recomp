@@ -435,7 +435,7 @@ static void rain_owned(uint64_t proj, int cell) {
     if (!atomic_load_explicit(&rain_any, memory_order_relaxed)) return;
     rain_lock();
     for (int i = 0; i < RAIN_N; i++)
-        if (rain[i].node && (proj ? rain[i].proj == proj : rain[i].cell == cell) && rain[i].cap && rain_is(rain[i].node, proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
+        if (rain[i].node && (proj ? rain[i].proj == proj : rain[i].cell == cell) && rain[i].cap && rain_is(rain[i].node, rain[i].proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
     rain_unlock();
 }
 // (before the replay's prepare of a projectile's own shot: the electric beam's lightnings of its last twelve put away)
