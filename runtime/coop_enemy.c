@@ -427,7 +427,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
-        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), atomic_store(&m->orphan_made, 0), m->orphan_back = 0, m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
         m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
         for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
@@ -893,6 +893,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // that life at every change of owner)
     if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
+    if (e->cell >= 0 && owner != me) atomic_store(&en_map[e->cell].orphan_frame, 0), atomic_store(&en_map[e->cell].orphan_made, 0);   // (another game's after all: its death is not this game's to end, coop_enemy_hit.c)
     if (e->cell >= 0) en_map[e->cell].lp_left = 0;   // (what is left of a take-over's air write is of that take-over: coop_enemy_copy.c leap_write)
     if (e->cell >= 0) en_map[e->cell].ev_perf = 0, en_map[e->cell].ev_ease = 0;   // (a copy's story event is its role's: coop_enemy_copy.c "A copy in a story event")
     if (e->cell >= 0) {   // (a copy again after this game ran it: its first states judge a new play against its own clip, coop_enemy_copy.c slots_apply)
@@ -2163,12 +2164,20 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
         }
         if (e->life == EN_DYING && r && e->cell >= 0 && e->actor) {   // (its owner's game left as it lay dying: coop_enemy_hit.c)
-            void en_orphan_take(En *e);
-            int oid = en_peer_id(e->owner);
+            void en_orphan_take(En *e, int made);
+            int oid = en_peer_id(e->owner), first = 1;
             if (!oid || coop_sess_peer(oid) == COOP_SESS_GONE) {
+                // (its owner's last stated death: at its commit, phase 7, or after it the drops are made and were that game's to
+                // tell; read before the take, which lets its states go)
+                uint32_t ds = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].dstate : 0;
+                // (of two games that stay, the lower number takes it, the other only if it has not within a second: both at once
+                // would give the drops back in both until one of the claims fell)
+                if (!e->orphan_ns || now - e->orphan_ns > 5 * SEC) e->orphan_ns = now;
+                for (int k = 1; k < coop_net_id(); k++) if (k != oid && coop_sess_peer(k) == COOP_SESS_RUNS) first = 0;
+                if (!first && now - e->orphan_ns < SEC) continue;
                 take(e, "its owner left as it lay dying", now);
-                if (e->owner == me) en_orphan_take(e);   // (the take stood)
-            }
+                if (e->owner == me) en_orphan_take(e, (ds & 1) && ((ds >> 1) & 7) == 7);   // (the take stood)
+            } else e->orphan_ns = 0;
             continue;
         }
         if (e->life != EN_LIVE || !r) continue;

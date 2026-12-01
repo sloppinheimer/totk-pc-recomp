@@ -236,6 +236,8 @@ typedef struct {
     _Atomic uint32_t death_word;      // (a copy) its owner's death word from DEATH, checked (0 none): the causes its death is asked with until a stated state has a valid word
     _Atomic uint32_t part_dw_at;      // (a copy of a holder or reserve child) the frame its death from its owner's DEATH began to wait for its shown state; 0 none (coop_enemy_hit.c part_death_held)
     _Atomic uint32_t orphan_frame;    // (owned) taken over in its death, its owner gone: the frame that was, 0 not (coop_enemy_hit.c en_orphan_take)
+    _Atomic uint8_t orphan_made;      // (with it) 1: its owner's death had passed its commit, so its drops are made already
+    uint8_t orphan_back;              // (its own thread) the drop bits were put back while it lay dying: taken again if it is a copy after all
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
     uint32_t end_hold;                // (a copy freed at its owner's DEATH_END, its death here under way) the frame until which it stays a copy of no entry, as last shown (coop_enemy_hit.c, "A copy ends as its owner did"); 0 none
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
@@ -281,6 +283,7 @@ typedef struct {
     uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns, unst_ns;   // (unst_ns: since when a copy's holder child has waited on this entry with its owner's sleep not stated, 0 none: coop_enemy_rt_awake_elsewhere)   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
+    uint64_t orphan_ns;               // (lying dying here) when its owner was first seen gone
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
