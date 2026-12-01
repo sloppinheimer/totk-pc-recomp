@@ -531,17 +531,13 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
       input at node+0x24 is 0. A paused host's phases are not moved on.
     - A node is keyed by its placement alone; one without a placement is skipped and counted.
     - A node seen up to 2 s ago is read only while its actor's state (2..6) and generation still hold, counted.
-- **RailLoop, parked (the lead, 2026-11-25: four loops in two shrines; writing the copy's matrices would overwrite its motion, not follow its cause):** 4, in Dungeon007 and 043. [read, partly]
-  - main+0x1cf0c04 is a logic node's update (vtable main+0x36917d8). It moves a current matrix (node+0x20) toward a
-    target matrix (node+0x50) at node+0x80 (linear) and +0x84 (angular), and puts it on the ground control.
-  - Its enter, main+0x1cf0b04, sets both matrices to the group's transform now.
-  - Nothing in that node picks the next rail point, so the target is set from outside it: where the rail cursor
-    lives is not read.
-  - **Not confirmed:** that this class is RailLoop's, not CommandMoveTo's or another move-to node's. The next read is
-    the logic node factory's entry for ActorLogicGroundControlRailLoop, and what writes node+0x50.
-  - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
-    both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
-    statement.
+- **RailLoop, built** (2026-12-01, not run; coop_ground.c "Ground on a rail"): 4, in Dungeon007 and 043. [read]
+  - Its logic node is main+0x1cefc9c (enter) and main+0x1cefe48 (update); main+0x1cf0c04, read before as a candidate, is a move-to
+    node's. The rail's cursor is at node+0x40: the rail point, the part of the way to the next, the direction and the wait at a point;
+    main+0x29508d8 moves it on, main+0x29513bc says where it stands.
+  - The map's host states it with the swaying ground's packets; the others take it, moved on to now by the game's own function, when it
+    stands more than 0.15 m from theirs. The update's read of its move byte (hooked already) is where it is taken: no new hook.
+  - Whether it moves at all is its own logic's move byte in each game, as a switch's (H).
 - **Everything else that moves on its own in a shrine** (parts-hang, 2026-11-25) [read: every actor placed in the 691
   Banc/SmallDungeon maps, and their packs' AI and blackboards]:
   - DgnObj_FloatingWaterTap_A_03, 5 taps in Dungeon069 only, is the one more clock. Its AI (CreateFloatingWater:
