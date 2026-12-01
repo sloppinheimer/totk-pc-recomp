@@ -128,7 +128,7 @@ D43 | gaps-fuse | do: read
 D45 | gaps-world | do: read
 D46 | gaps-fuse | do: read a play's log
 D47 | gaps-fuse | do: read with E18
-D48 | tester | play: a burning board
+D48 | tester | play: any: nothing left to do
 D49 | gaps-fuse | do: read the votes; tester: play F3
 D50 | tester | ask: with F1
 D51 | gaps-fuse | do: read a play's log
