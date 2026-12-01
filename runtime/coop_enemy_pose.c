@@ -2896,30 +2896,60 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
 // second) walked 27 m on (x -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md
 // W26): in view past 100 m 30 of its 34 samples are over 1.5 m off its own place; of copies nearer in five records none of 456,
 // of owners none of 494. So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
+// The model's own place and turn against its actor are kept: a Lynel's and a fox's stand off theirs, up to 0.3 m and 5 degrees,
+// as the ground slopes (48 of the 930 "model root (owner)" lines in the logs, 44 kinds; the rest the same to 2 cm, every row
+// a unit: no scale in it). So the model is carried by what its actor moved since it was last seen, and one the game itself
+// moved meanwhile is left and taken as it is, so nothing is fought: the game's write stands. Only a model first seen, or not
+// seen for 10 frames (a pose put until then, a ragdoll), over 0.3 m or 25 degrees off its actor, where none but a stale one was, is put on it.
 static _Atomic uint32_t n_mdl_far;
-static void model_follow(uint64_t actor, uint64_t model) {
+static struct { uint64_t actor, model; uint32_t gen, fr; float rel[12], last[12]; } mdl_at[4096];   // (by cell; its own phase's thread alone)
+static void mdl_rel(const float A[12], const float M[12], float rel[12]) {   // A^T M
+    float d[3] = {M[3] - A[3], M[7] - A[7], M[11] - A[11]};
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++) rel[r * 4 + k] = A[0 * 4 + r] * M[0 * 4 + k] + A[1 * 4 + r] * M[1 * 4 + k] + A[2 * 4 + r] * M[2 * 4 + k];
+        rel[r * 4 + 3] = A[0 * 4 + r] * d[0] + A[1 * 4 + r] * d[1] + A[2 * 4 + r] * d[2];
+    }
+}
+static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
     uint32_t fl = 0, red = 0;
-    float was[12], p[3], r[9], now[12], d = 0;
+    float was[12], p[3], r[9], A[12], now[12], d = 0;
     if (!model || !coop_rd(actor + 0x5ac, &fl, 4) || !coop_rd(actor + 0x3fc, &red, 4) || (!(fl & 0x20) && !(red & 3))) return;
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     if (rg && coop_rd(rg + 0x20, &rs, 4) && rs) return;
     if (!coop_rd(model + 0x1f8, was, sizeof was) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
     for (int i = 0; i < 3; i++) {
-        for (int k = 0; k < 3; k++) now[i * 4 + k] = r[i * 3 + k];
-        now[i * 4 + 3] = p[i];
+        for (int k = 0; k < 3; k++) A[i * 4 + k] = r[i * 3 + k];
+        A[i * 4 + 3] = p[i];
     }
-    for (int k = 0; k < 12; k++) {
-        if (!isfinite(now[k])) return;
-        if (fabsf(now[k] - was[k]) > d) d = fabsf(now[k] - was[k]);
+    for (int k = 0; k < 12; k++) if (!isfinite(A[k]) || !isfinite(was[k])) return;
+    typeof(mdl_at[0]) *s = &mdl_at[(m - en_map) & 4095];
+    uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+    uint32_t fr = coop_sess_frame_no(), gap = fr - s->fr;
+    s->fr = fr;
+    if (s->actor != actor || s->model != model || s->gen != gen || (gap > 10 && memcmp(was, s->last, sizeof was))) {   // (first seen)
+        s->actor = actor, s->model = model, s->gen = gen;
+        mdl_rel(A, was, s->rel), memcpy(s->last, was, sizeof was);
+        if (s->rel[3] * s->rel[3] + s->rel[7] * s->rel[7] + s->rel[11] * s->rel[11] <= 0.3f * 0.3f && s->rel[0] > 0.9f && s->rel[5] > 0.9f && s->rel[10] > 0.9f) return;
+        static const float unit[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        memcpy(s->rel, unit, sizeof unit);
+    } else if (memcmp(was, s->last, sizeof was)) {   // (moved by the game, or by a pose, since: as it is)
+        mdl_rel(A, was, s->rel), memcpy(s->last, was, sizeof was);
+        return;
     }
+    for (int i = 0; i < 3; i++) {   // A rel
+        for (int k = 0; k < 4; k++) now[i * 4 + k] = A[i * 4 + 0] * s->rel[0 * 4 + k] + A[i * 4 + 1] * s->rel[1 * 4 + k] + A[i * 4 + 2] * s->rel[2 * 4 + k];
+        now[i * 4 + 3] += A[i * 4 + 3];
+    }
+    for (int k = 0; k < 12; k++) if (fabsf(now[k] - was[k]) > d) d = fabsf(now[k] - was[k]);
     if (d < 0.005f) return;
     memcpy((void *)(uintptr_t)(model + 0x1f8), now, sizeof now);
+    memcpy(s->last, now, sizeof now);
     ST8(model + 0x240, LD8(model + 0x240) | 1);
     uint32_t n = atomic_fetch_add(&n_mdl_far, 1) + 1;
     char nm[48];
     if (n <= 8 || !(n % 20000))
-        rt_log("coop: en: pose: model follow: the copy %s %llx's model stood %.2f m from its actor, put there (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+        rt_log("coop: en: pose: model follow: the copy %s %llx's model stood %.2f m from where its actor has it, put there (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
                sqrtf((now[3] - was[3]) * (now[3] - was[3]) + (now[7] - was[7]) * (now[7] - was[7]) + (now[11] - was[11]) * (now[11] - was[11])), n);
 }
 static int en_pose_phase_in(Cpu *c, uint64_t addr) {
@@ -2948,7 +2978,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     int strm = pose_stream_in(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
-        model_follow(actor, enemy_model(actor));
+        model_follow(actor, m, enemy_model(actor));
         int cell = (int)(m - en_map), fresh = 0;
         int brec = m->show_brn >= 0;
         {
