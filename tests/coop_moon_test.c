@@ -1,0 +1,61 @@
+// A host test of runtime/coop_enemy.c moon_ask and en_moon_local (tests/coop_units_check.py): a game told of another's blood moon
+// puts its own on, once, and its own start then states nothing; one whose own has just begun does not begin it again.
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define SEC 1000000000ull
+#define MOD_MAIN_BASE 0x7000000000ull
+#define ENM_MOON 83
+typedef struct { uint32_t life_no, count; } MSyncEnd;
+typedef int PlatMutex;
+static PlatMutex en_lock;
+static _Atomic int en_active = 1;
+static uint32_t life_no = 1;
+static uint64_t now_ns = 1000 * SEC, moon_ns;
+static int sent;
+static uint8_t world[0x100], day[0x100], clock_[0x100];
+static uint64_t ptr;
+static uint64_t en_now(void) { return now_ns; }
+uint64_t coop_rd_ptr(uint64_t a) {
+    uint64_t v = 0;
+    if (a == MOD_MAIN_BASE + 0x395dc20) return (uint64_t)(uintptr_t)&ptr;
+    if (a > 0x10000) memcpy(&v, (void *)(uintptr_t)a, 8);
+    return v;
+}
+int coop_rd(uint64_t a, void *o, int n) { memcpy(o, (void *)(uintptr_t)a, (size_t)n); return 1; }
+static void coop_lock_wait(PlatMutex *m) { (void)m; }
+static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
+static void moon_apply(uint32_t no, const char *why) { (void)why; life_no = no, moon_ns = en_now(); }
+static void en_send_all(int t, const void *d, int n) { (void)t, (void)d, (void)n; sent++; }
+void rt_log(const char *f, ...) { (void)f; }
+static uint64_t moon_own_ns;
+static int moon_asked;
+#ifdef OLD
+static int moon_ask(uint64_t now) { (void)now; return 0; }
+#endif
+#include SRC
+static int bad;
+static void want(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }
+static uint32_t bits(void) { uint32_t f; memcpy(&f, day + 8, 4); return f; }
+int main(void) {
+    uint64_t d = (uint64_t)(uintptr_t)day, c = (uint64_t)(uintptr_t)clock_;
+    ptr = (uint64_t)(uintptr_t)world;
+    memcpy(world + 0x98, &d, 8), memcpy(world + 0xd0, &c, 8), memcpy(clock_ + 0x10, &d, 8);
+    moon_apply(2, ""), moon_ask(en_now());
+    want(bits() == (1u << 9 | 1u << 11), "told of another's moon: its own is put on");
+    now_ns += 900 * SEC;
+    en_moon_local();
+    want(!sent && life_no == 2, "it begins a quarter of an hour later (a shrine): nothing new is stated");
+    memset(day + 8, 0, 4), now_ns += 100 * SEC;
+    want(!moon_ask(en_now()) && !bits(), "told of one just after its own began: not once more");
+    now_ns += 8000 * SEC;
+    en_moon_local();
+    want(sent == 1 && life_no == 3, "its own next one is stated");
+    now_ns += 8000 * SEC;
+    uint64_t z = 1;
+    memcpy(clock_ + 0x10, &z, 8);
+    want(!moon_ask(en_now()) && !bits(), "a days' record that is not the clock's: nothing written");
+    printf(bad ? "FAIL\n" : "pass\n");
+    return bad;
+}

@@ -604,6 +604,28 @@ static void moon_apply(uint32_t no, const char *why) {
     rt_log("coop: en: moon: %s: life number %u now; %d tombstones, %d resting records and %d entries of the life before dropped", why, no, tombs, rests, ents);
 }
 
+// One moon for every game. Each game counts the days since its last moon by itself, in its save (W = [[main+0x395dc20]], the day
+// record D = [W+0x98]: the count +0x7c; +8 bit 11 six days are over, bit 9 the moon is now, bit 10 it waits for another night),
+// so two players' moons came on different nights: the enemies were made again in one game, and the other, whose save had
+// them dead, had no actor for what it was then told of. The world's update asks bit 9 each frame and, when the event is
+// allowed (main+0x5e1b94: no shrine, no other event), has DmF_SY_WorldReset played, whose end takes the bits and the count
+// back (main+0x21c8584) [read: main+0x68ad80, 0x68b2d4, 0x21c6700, 0x21c84c0]. So a game that is told of another's moon puts
+// its own on: the same event, as soon as its own rules let it, and the count is the same in both from then on. Its own start
+// then states nothing: it is the one it was told of. Not when its own began within five minutes (one moon, both counts up).
+// Under en_lock, in the enemies' message pass.
+static uint64_t moon_own_ns;
+static int moon_asked;   // (the next start here is another game's moon)
+static int moon_ask(uint64_t now) {
+    uint64_t pp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20), w = pp ? coop_rd_ptr(pp) : 0, day = w ? coop_rd_ptr(w + 0x98) : 0, clock = w ? coop_rd_ptr(w + 0xd0) : 0;
+    uint32_t f = 0;
+    if (moon_own_ns && now - moon_own_ns <= 300 * SEC) return 0;
+    if (!day || !clock || coop_rd_ptr(clock + 0x10) != day || !coop_rd(day + 8, &f, 4)) return 0;
+    f |= 1u << 9 | 1u << 11;
+    memcpy((void *)(uintptr_t)(day + 8), &f, 4);
+    moon_asked = 1;
+    return 1;
+}
+
 void en_log_own(const En *e, const char *what, const char *why) {
     // (its time on the clock of the "pos:" lines, coop_sess_frame_ns: check.py's step judge cuts a tour step at a change
     // of owner by it)
@@ -2560,7 +2582,10 @@ static void take_msg(const CoopCtrMsg *m) {
         const MSyncEnd *s = (const MSyncEnd *)m->d;
         // (at most 64 lives ahead: a number near the top freed every entry, refused every later claim, and its +1 then
         // wrapped; code review, 2026-11-17. A game that joined late is several moons behind, so not only the next.)
-        if (m->len == (int)sizeof *s && s->life_no <= life_no + 64) moon_apply(s->life_no, "another game's blood moon");
+        if (m->len == (int)sizeof *s && s->life_no > life_no && s->life_no <= life_no + 64) {
+            moon_apply(s->life_no, "another game's blood moon");
+            rt_log("coop: en: moon: %s", moon_ask(en_now()) ? "this game's own is asked for, as soon as its rules let it" : "this game's own is not asked for (its own just began, or its days' record did not read)");
+        }
         break;
     }
     case ENM_SYNC_END: {
@@ -2888,7 +2913,10 @@ int coop_enemy_calc(Cpu *c) {
 // five minutes ago does not raise the number again when its own moon begins.
 void en_moon_local(void) {
     coop_lock_wait(&en_lock);
-    if (atomic_load(&en_active) && (!moon_ns || en_now() - moon_ns > 300 * SEC)) {
+    int asked = moon_asked;   // (the moon it was told of: stated already)
+    moon_asked = 0, moon_own_ns = en_now();
+    if (asked) rt_log("coop: en: moon: the one another game told of begins here");
+    if (!asked && atomic_load(&en_active) && (!moon_ns || en_now() - moon_ns > 300 * SEC)) {
         MSyncEnd se = {life_no + 1, 0};
         moon_apply(se.life_no, "this game's blood moon");
         en_send_all(ENM_MOON, &se, sizeof se);
