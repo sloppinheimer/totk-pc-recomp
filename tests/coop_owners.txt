@@ -122,7 +122,7 @@ D37 | tester | play: an archer with fruit arrows
 D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
 D40 | animal2-builder | do: with O24
-D41 | tester | play: Drake_Mix
+D41 | tester | play: Drake_Mix: nothing left to look for
 D42 | tester | play: Drake_Mix
 D43 | gaps-fuse | do: read
 D45 | gaps-world | do: read
