@@ -274,6 +274,7 @@ F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on
 W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first
 F18 | tester | play: any: lift a barrel and throw it, hold a fruit out and throw it, the other beside (log: this Link's hands hold)
 E43 | tester | play: Treant (the log: "offered (this game's actor is gone)" within a second of "gone here")
+E44 | tester | play: Zombie: take the weapon off a Gibdo, the other player walks on with it: nothing new in it
 O30 | tester | play: any: nothing left to do
 O31 | gaps-enemies | do: whether a copy has a piece in state 2 its owner has not
 O32 | gaps-world | do: read when main+0x46fe60 and 0x1915600 make a bond

@@ -30,7 +30,7 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_enemy_fx.c` | Effects started by AI nodes, magic weather, a weapon picked up, the ambient-spawn veto. |
 | `runtime/coop_enemy_arm.c` | Attacks armed by AI nodes. |
 | `runtime/coop_enemy_pose.c` | Ragdoll poses sent as bones. |
-| `runtime/coop_enemy_zstuck.c` | A Gibdo's stuck arrows and weapon, stated by its owner and made or taken over on its copies (ENM_ZSTUCK); each entry knows its Gibdo by address and id (actor +0x10). |
+| `runtime/coop_enemy_zstuck.c` | A Gibdo's stuck arrows and weapon, stated by its owner and made or taken over on its copies (ENM_ZSTUCK); its owner says which slots are empty too, and a new owner gives up its own roll there; each entry knows its Gibdo by address and id (actor +0x10). |
 | `runtime/coop_enemy_loot.c` | Drops and thrown weapons noted for the object mirror; kill counters refused on copies. |
 | `runtime/coop_enemy_act.c`, `coop_enemy_act_deny.inc` | The action layer (off by default): a copy runs its owner's action, with its node classes denied by list and its calls into engine functions refused (`en_act_refuse`). |
 | `runtime/coop_contact.c` | Which contacts of a blow count, and where. |
