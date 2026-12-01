@@ -612,18 +612,30 @@ static void moon_apply(uint32_t no, const char *why) {
 // back (main+0x21c8584) [read: main+0x68ad80, 0x68b2d4, 0x21c6700, 0x21c84c0]. So a game that is told of another's moon puts
 // its own on: the same event, as soon as its own rules let it, and the count is the same in both from then on. Its own start
 // then states nothing: it is the one it was told of. Not when its own began within five minutes (one moon, both counts up).
+// That +0x7c counts days and is the save's is inferred; that it is the field the class of [W+0xd0] with main+0x21c54a8 asks is
+// read: the other four classes of that table answer 0 there, so in their maps the bit waits for the field.
+// At most one an hour (a game short of memory calls moon after moon), and an ask whose bit is gone with no start, a save loaded
+// over it, is dropped, so the next moon here is stated again (moon_watch).
 // Under en_lock, in the enemies' message pass.
-static uint64_t moon_own_ns;
+#define MOON_ASK_NS (3600 * SEC)
+static uint64_t moon_own_ns, moon_ask_ns;
 static int moon_asked;   // (the next start here is another game's moon)
 static int moon_ask(uint64_t now) {
     uint64_t pp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20), w = pp ? coop_rd_ptr(pp) : 0, day = w ? coop_rd_ptr(w + 0x98) : 0, clock = w ? coop_rd_ptr(w + 0xd0) : 0;
     uint32_t f = 0;
-    if (moon_own_ns && now - moon_own_ns <= 300 * SEC) return 0;
+    if ((moon_own_ns && now - moon_own_ns <= 300 * SEC) || (moon_ask_ns && now - moon_ask_ns <= MOON_ASK_NS)) return 0;
     if (!day || !clock || coop_rd_ptr(clock + 0x10) != day || !coop_rd(day + 8, &f, 4)) return 0;
     f |= 1u << 9 | 1u << 11;
     memcpy((void *)(uintptr_t)(day + 8), &f, 4);
-    moon_asked = 1;
+    moon_asked = 1, moon_ask_ns = now;
     return 1;
+}
+static void moon_watch(void) {   // (phase 0, each frame)
+    uint64_t pp = moon_asked ? coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20) : 0, w = pp ? coop_rd_ptr(pp) : 0, day = w ? coop_rd_ptr(w + 0x98) : 0;
+    uint32_t f = 0, wf = 0;
+    if (!day || !coop_rd(day + 8, &f, 4) || !coop_rd(w + 0x60, &wf, 4) || (f >> 9 & 1) || (wf >> 20 & 1)) return;
+    moon_asked = 0;
+    rt_log("coop: en: moon: the one another game told of was taken back here (a save loaded): this game's next is its own");
 }
 
 void en_log_own(const En *e, const char *what, const char *why) {
@@ -2839,6 +2851,7 @@ void coop_enemy_phase0(Cpu *c) {
             }
         }
     }
+    moon_watch();
     {   // The record: this game's Link's life at each change (what an owner's and a copy's attacks take from it).
         static int32_t was = -1;
         static int said;

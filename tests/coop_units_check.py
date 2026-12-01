@@ -21,7 +21,7 @@ TESTS = {
     'coop_switch_test': ('coop_switch.c', []),
     'coop_carry_test': ('coop_enemy_carry.c', ['carry_leave']),
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
-    'coop_moon_test': ('coop_enemy.c', ['moon_ask', 'en_moon_local']),
+    'coop_moon_test': ('coop_enemy.c', ['moon_ask', 'moon_watch', 'en_moon_local', '=MOON_ASK_NS']),
     'coop_props_test': ('coop_players.c', ['link_lifts', 'props_stays_moved', 'undrive', 'key_reported', 'key_yields', 'key_rests', 'key_adopt']),
     'coop_notices_test': ('coop_notices.c', ['shrine_own', 'travel_send', 'coop_notices_tick']),
     'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', '=GONE_KIDS', '=gone_kid', '=gone_kid_at', 'gone_kid_back', 'gone_kids_answer', 'gone_kids_tick', 'gone_children', '=my_trunks', '=cut_in', '=cut_in_n', 'trunk_note', 'trunk_tick', '=glog', 'glog_add_locked']),

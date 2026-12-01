@@ -29,7 +29,10 @@ static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static void moon_apply(uint32_t no, const char *why) { (void)why; life_no = no, moon_ns = en_now(); }
 static void en_send_all(int t, const void *d, int n) { (void)t, (void)d, (void)n; sent++; }
 void rt_log(const char *f, ...) { (void)f; }
-static uint64_t moon_own_ns;
+static uint64_t moon_own_ns, moon_ask_ns;
+#ifdef OLD
+static void moon_watch(void) {}
+#endif
 static int moon_asked;
 #ifdef OLD
 static int moon_ask(uint64_t now) { (void)now; return 0; }
@@ -56,6 +59,21 @@ int main(void) {
     uint64_t z = 1;
     memcpy(clock_ + 0x10, &z, 8);
     want(!moon_ask(en_now()) && !bits(), "a days' record that is not the clock's: nothing written");
+    memcpy(clock_ + 0x10, &d, 8);
+    now_ns += 8000 * SEC;
+    want(moon_ask(en_now()), "hours later another is told of: put on");
+    moon_watch();
+    en_moon_local();
+    want(sent == 1, "it starts: nothing stated");
+    memset(day + 8, 0, 4), now_ns += 1000 * SEC;
+    want(!moon_ask(en_now()) && !bits(), "another within the hour (a game short of memory): not put on");
+    now_ns += 8000 * SEC;
+    want(moon_ask(en_now()), "a third, hours later");
+    memset(day + 8, 0, 4);   // (a save loaded)
+    moon_watch();
+    now_ns += 8000 * SEC;
+    en_moon_local();
+    want(sent == 2, "a save loaded took it back: this game's next moon is stated");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }
