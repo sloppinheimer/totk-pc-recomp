@@ -53,6 +53,35 @@ CASES += [
     ('its owner dead already', rest(1003), 0),
     ('its owner dead seconds later', rest(1008), 1),
 ]
+def bow(undone, copy_at=1000.0):
+    """a Lynel's put-away of its bow 12 ms before its game heard the other's claim: its own sync drew the bow again 33 ms on, or not"""
+    p = lambda w, t, src: {'w': w, 't': t, 'a': 'p1', 'key': '3', 'src': src}
+    E = [p('p', 1000.0, '')] + ([p('d', 1000.033, 'sync')] if undone else [])
+    return int(check.given_up(E, E[0], [copy_at] if copy_at else []))
+
+
+CASES += [
+    ('a put-away undone as its game became the copy', bow(True), 1),
+    ('the same, not undone: the other game must make it', bow(False), 0),
+    ('the same, undone, but no change of owner about it', bow(True, None), 0),
+]
+
+
+def late(armed_to, frames=True):
+    """a blow at 1002.0 of a copy whose clip ran through its game's stand; its owner's attack armed from 1000.5 to armed_to"""
+    rows = [(1000 + k / 60.0, None, None, None, None, int(1000.5 <= 1000 + k / 60.0 <= armed_to)) for k in range(180)] if frames else []
+    v = check.stood_late(rows, 1002.0)
+    return None if v is None else round(v, 1)
+
+
+CASES += [
+    ("a blow through a stand while its owner's attack is armed", late(1002.5), 0),
+    ('the same just after it', late(1001.7), 0),
+    ("the same a second after its owner's attack ended", late(1001.0), 1.0),
+    ("the same with no frames of it in its owner's game", late(1001.0, False), None),
+]
+
+
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')
