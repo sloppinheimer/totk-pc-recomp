@@ -53,6 +53,93 @@ CASES += [
     ('its owner dead already', rest(1003), 0),
     ('its owner dead seconds later', rest(1008), 1),
 ]
+def bow(undone, copy_at=1000.0):
+    """a Lynel's put-away of its bow 12 ms before its game heard the other's claim: its own sync drew the bow again 33 ms on, or not"""
+    p = lambda w, t, src: {'w': w, 't': t, 'a': 'p1', 'key': '3', 'src': src}
+    E = [p('p', 1000.0, '')] + ([p('d', 1000.033, 'sync')] if undone else [])
+    return int(check.given_up(E, E[0], [copy_at] if copy_at else []))
+
+
+CASES += [
+    ('a put-away undone as its game became the copy', bow(True), 1),
+    ('the same, not undone: the other game must make it', bow(False), 0),
+    ('the same, undone, but no change of owner about it', bow(True, None), 0),
+]
+
+
+def late(armed_to, frames=True):
+    """a blow at 1002.0 of a copy whose clip ran through its game's stand; its owner's attack armed from 1000.5 to armed_to"""
+    rows = [(1000 + k / 60.0, None, None, None, None, int(1000.5 <= 1000 + k / 60.0 <= armed_to)) for k in range(180)] if frames else []
+    v = check.stood_late(rows, 1002.0)
+    return None if v is None else round(v, 1)
+
+
+CASES += [
+    ("a blow through a stand while its owner's attack is armed", late(1002.5), 0),
+    ('the same just after it', late(1001.7), 0),
+    ("the same a second after its owner's attack ended", late(1001.0), 1.0),
+    ("the same with no frames of it in its owner's game", late(1001.0, False), None),
+]
+
+
+def nodes(errs, name='Enemy_Treant_E', stood=()):
+    """a copy's motion lines, one a second, with its nodes' largest error and how many were within half a unit"""
+    L = []
+    for k, (e, w) in enumerate(errs):
+        L += ['[host] coop: clock: 22:14:13 t %.3f world 1.0 ms 1' % (1000 + k),
+              '[host] coop: en: motion: 000000004898f97a %s: delay 51 ms, x; nodes 120 paired (%d within half a unit), 0 with none or another length, the largest node error %.2f units; controller weights off by 0.00' % (name, w, e)]
+    return len(check.nodes_off(L, list(stood)))
+
+
+CASES += [
+    ('a copy whose clip nodes stood 44 units off for two seconds', nodes([(44.5, 4)] * 2), 1),
+    ('the same for one', nodes([(44.5, 4)]), 0),
+    ('three seconds with one of two nodes on its place', nodes([(44.5, 60)] * 3), 0),
+    ('three seconds while its game sat in a menu', nodes([(44.5, 4)] * 3, stood=[(999, 1003)]), 0),
+    ('an animal', nodes([(44.5, 4)] * 3, name='Animal_Fox_A'), 0),
+]
+
+def bounce(copy60, end, own60=(0.6, 0.4, 1.5), copy30=(-9.3, -4.1, -4.5)):
+    """a thrown rock, its owner's struck the ground after frame 30; the copy's velocity at frames 30 and 60 and how far from its owner's it lies at 90"""
+    fly, rest = (-9.35, 5.5, -4.54), (0.0, 0.0, 0.0)
+    rows = lambda c, vs, t, e: [{'k': 'e', 'w': 'j', 't': t + f / 60.0, 'a': 'p1', 'rec': 'r/0', 'no': 3, 'c': c, 'fr': f,
+                                 'p': [e, 0.0, 0.0] if f == 90 else [v[0] * f / 60, 0.0, v[2] * f / 60],
+                                 'aim': [0.0, 0.0, 0.0], 'vel': list(v)} for f, v in vs]
+    fail = []
+    check.shots_aim(rows(0, [(1, fly), (10, fly), (30, copy30), (60, own60), (90, rest)], 1000.0, 0.0),
+                    rows(1, [(1, fly), (10, fly), (30, copy30), (60, copy60), (90, rest)], 1000.08, end), {}, {'p1': 'Enemy_Bokoblin_Dark'}, fail)
+    return len(fail)
+
+
+CASES += [
+    ("a rock judged after both games' struck the ground, the two at one place at the end", bounce((-0.9, 0.2, -1.4), 0.4), 0),
+    ('the same, five metres apart at the end', bounce((-0.9, 0.2, -1.4), 5.0), 1),
+    ("the same, its copy's flying on", bounce((-9.35, -13.0, -4.54), 0.4), 1),
+    ("the same, its owner's still flying and the copy's struck", bounce((-0.9, 0.2, -1.4), 0.4, own60=(-9.35, -13.0, -4.54)), 1),
+]
+
+
+def touch(ty, cnd, armed=False):
+    """a copy's blow of entry kind ty on a Link in game A, its clip begun before A's stand; its owner's Condition bits, and whether its owner had an attack armed"""
+    import contextlib
+    import io
+    row = lambda t, arm: (t, (0, 0, 0), (0, 0, 0, 1), 'aa', 0.0, arm, None, None, None, None)
+    ser = [{'p1': [row(1000 + k / 60.0, 0) for k in range(200)]}, {'p1': [row(1000 + k / 60.0, int(1000.2 <= 1000 + k / 60.0 <= (1003 if armed else 1000.4))) for k in range(200)]}]
+    e = {'k': 'e', 'w': 'h', 't': 1002.5, 'a': 'L1', 'by': 'p1', 'aid': 7, 'cls': 0, 'ty': ty, 'shot': 0, 'b92': 1, 'nam': ''}
+    fail = []
+    with contextlib.redirect_stdout(io.StringIO()):
+        check.compare_events([e], [], {'p1': {t: 1 for t in range(995, 1010)}}, ser, {'p1': 'Enemy_Keese_Electric'}, fail, [1, 2], None, [[], []],
+                             stood=([(1000.5, 1001.5)], []), cnd_by=({}, {('p1', t): 0x80000000 | 1 << 24 | cnd for t in range(1000, 1005)}))
+    return len([f for f in fail if 'on a Link' in f])
+
+
+CASES += [
+    ("a Keese's shock on a Link through its game's stand, its owner's shock on", touch(12, 4), 0),
+    ("the same, its owner's shock off", touch(12, 0), 1),
+    ("a blow of its own through a stand, its owner's attack over two seconds before", touch(0, 0), 1),
+]
+
+
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')

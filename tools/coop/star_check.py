@@ -1,6 +1,6 @@
 """A shooting star for both players, and its Star Fragment for whoever comes to it, once (docs/coop/sky-drops.md).
 
-    python tools/coop/star_check.py A B [C ...] [--wait S]     (each game's record folder: audit.jsonl in each)
+    python tools/coop/star_check.py A B [C ...] [--wait S] [--untouched]     (each game's record folder: audit.jsonl in each)
     python tools/coop/star_check.py --selftest      (made records: what it must fail, and must pass)
 
 Judged by what each game sent and showed, never by what the record of it (coop_star.c) says:
@@ -11,7 +11,8 @@ Judged by what each game sent and showed, never by what the record of it (coop_s
             within REACH_M (x and z) of it then, MAKE_S on exactly one Star Fragment (Item_Ore_J) lies within NEAR_M of it,
             in one game, and each game with a Link within SEE_FRAG_M shows it. None: lost. Two: doubled.
   stays     a fragment that is no longer sent with no Link within PICK_M of it is there again, KEEP_S after a Link has come
-            within REACH_M of its place. One that a Link stood at counts as picked up, and must not come back.
+            within REACH_M of its place. One that a Link stood at counts as picked up (no record says
+            it was; said in the last line), and must not come back. With --untouched nobody pressed A: such a one is lost.
   alone     a star that lay still is sent until a Link is within REACH_M of it, for as long as one is within SENT_M: one that is
             no longer sent, its game in no load, ended by itself. With --wait S a star must have lain S seconds so, every Link
             over ALONE_M off (nearer, the game looks for what stands on it), before one came: else not judged.
@@ -56,7 +57,11 @@ def lies(G, p, t):   # (how many games' own fragments lie there, the games that 
     return sum(dist(s['p'], p) <= NEAR_M for l in ls if l for s in sent(l, FRAG)), [bool(l) and shows(l, FRAG, p, NEAR_M) > 0 for l in ls], ls
 
 
-def check(G, wait=0):
+picked = []   # (fragments that went with a Link at them: when)
+
+
+def check(G, wait=0, untouched=False):
+    picked.clear()
     bad, judged, said, waited, lay = [], 0, set(), 0.0, {}
     for x, X in enumerate(G):
         first = {}
@@ -100,7 +105,7 @@ def check(G, wait=0):
                 took = any(l and me(l) and dist(me(l), s['p']) <= PICK_M for Z in G for l in Z if a['t'] + 1 <= l['t'] <= a['t'] + MAKE_S)
                 if n > 1:
                     bad.append(f'fragment: {what}: {n} of it lie there')
-                elif n == 0 and not (took and any(shows(l, FRAG, s['p'], NEAR_M) for Z in G for l in Z if a['t'] <= l['t'] <= a['t'] + MAKE_S)):
+                elif n == 0 and (untouched or not (took and any(dist(o['p'], s['p']) < NEAR_M for Z in G for l in Z if a['t'] <= l['t'] <= a['t'] + MAKE_S for o in sent(l, FRAG)))):
                     bad.append(f'fragment: {what}: none lies there')
                 elif n:
                     for g, l in enumerate(ls):
@@ -118,6 +123,10 @@ def check(G, wait=0):
                 if taken:
                     again = next((l for l in later if any(dist(o['p'], s['p']) < NEAR_M for o in sent(l, FRAG))), None)
                     judged += 1
+                    if not untouched:
+                        picked.append(a['t'])
+                    else:
+                        bad.append(f"stays: the fragment gone at {a['t']:.1f} with a Link at it, and nobody picked it up")
                     if again:
                         bad.append(f"stays: the fragment picked up at {a['t']:.1f} lies there again at {again['t']:.1f}")
                     continue
@@ -140,7 +149,7 @@ def line(t, pid, p, sent=(), copies=()):
     return {'t': float(t), 'id': pid, 'me': {'p': p}, 'loading': 0, 'sent': list(sent), 'copies': list(copies)}
 
 
-def made(reached_by=2, frag='one', back='kept', hold=True, quick=False, ends=20):
+def made(reached_by=2, frag='one', back='kept', hold=True, quick=False, ends=20, at_it=False):
     """Game 1's star flies 0 to 10, lies at 900 from 10 on; a Link comes at 20; the fragment lies from 22; everybody leaves at
     40 (unloaded), and game 2's Link is back at 50."""
     at_p, a, b = [900.0, 0, 0], [], []
@@ -149,20 +158,21 @@ def made(reached_by=2, frag='one', back='kept', hold=True, quick=False, ends=20)
     for t in range(0, 70):
         if quick and 11 <= t <= 19:
             continue   # (the star's one line on the ground, then a Link put beside it)
-        there = 20 <= t < 40 or t >= 50
+        there = 20 <= t < 40 or t >= 50 or at_it is not False and t >= 20
         p1 = [900.0, 0, 10] if reached_by == 1 and there else [0.0, 0, 0]
-        p2 = [900.0, 0, 12] if there else [5.0, 0, 0]
+        p2 = [900.0, 0, 0.5 if at_it else 12] if there else [5.0, 0, 0]
         s1 = [star(t)] if t <= (10 if quick else ends) else []
         s2 = []
         if not hold and 3 <= t <= 20:
             s2 = [dict(star(t), id=3, p=[0, 500, t])]
-        lying = 22 <= t < 40 or (t >= 52 and back == 'kept')
+        lying = (t >= 22 and (not at_it or t < at_it)) if at_it is not False else 22 <= t < 40 or (t >= 52 and back == 'kept')
         if lying and frag != 'none':
-            (s1 if reached_by == 1 else s2).append(dict(fr))
+            if frag != 'copy':
+                (s1 if reached_by == 1 else s2).append(dict(fr))
             if frag == 'two':
                 (s2 if reached_by == 1 else s1).append(dict(fr, id=11))
         cp = lambda src, o: [{'owner': o, 'id': s['id'], 'name': s['name'], 'p': s['p']} for s in src]
-        a.append(line(t, 1, p1, s1, cp(s2, 2)))
+        a.append(line(t, 1, p1, s1, cp(s2, 2) + (cp([fr], 2) if frag == 'copy' and lying else [])))
         b.append(line(t, 2, p2, s2, cp(s1, 1) if frag != 'unshown' else [c for c in cp(s1, 1) if c['name'] != STAR]))
     if quick:
         for l in a + b:
@@ -181,7 +191,12 @@ def selftest():
                           ('reached as it lands, no fragment', made(quick=True, frag='none'), 1),
                           ('it ends by itself, every Link far', [[l for l in h if l['t'] < 19] for h in made(ends=15)], 1),
                           ('it waits 8 s, every Link far, and is reached', made(), 0, 8),
-                          ('it waits 8 s, 60 wanted', made(), 2, 60)):
+                          ('it waits 8 s, 60 wanted', made(), 2, 60),
+                          ('gone at once, a Link 0.5 m off, nobody pressed', made(at_it=23), 1, 0, True),
+                          ('gone later, a Link 0.5 m off, nobody pressed', made(at_it=45), 1, 0, True),
+                          ('never there, a Link 0.5 m off, the other game showing one', made(at_it=23, frag='copy'), 1, 0, False),
+                          ('it stays, a Link 0.5 m off, nobody pressed', made(at_it=99), 0, 0, True),
+                          ('picked up in a play, a Link 0.5 m off', made(at_it=45), 0)):
         bad, n = check(g, *w)
         got = 1 if bad else 0 if n else 2
         ok &= got == want
@@ -197,6 +212,8 @@ def main():
         i = sys.argv.index('--wait')
         wait = float(sys.argv[i + 1])
         del sys.argv[i:i + 2]
+    untouched = '--untouched' in sys.argv
+    sys.argv = [a for a in sys.argv if a != '--untouched']
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
@@ -205,10 +222,10 @@ def main():
     except OSError as e:
         print('not judged:', e)
         return 2
-    bad, n = check(G, wait)
+    bad, n = check(G, wait, untouched)
     for b in bad:
         print('FAIL', b)
-    print(f'{len(bad)} found; {n} stars and fragments judged')
+    print(f'{len(bad)} found; {n} stars and fragments judged' + (f'; {len(picked)} went with a Link at them and count as picked up, which no record says' if picked else ''))
     if not n and not bad:
         print('not judged: no star that lay still was reached, and no fragment went')
     return 1 if bad else 0 if n else 2
