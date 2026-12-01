@@ -850,6 +850,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
                 }
                 memcpy(fxq[k].key, f->key, sizeof f->key);
                 fxq[k].at = fa && fa->at <= 2 && !f->mode ? fa->at : 0;
+                for (int j = 0; j < 12 && fxq[k].at; j++) if (!isfinite(fxq[k].at == 2 ? fa->mtx[j] : fa->pos[j % 3]) || !isfinite(fa->aux[j % 3])) fxq[k].at = 0;   // (a place that is none: made at the copy)
                 if (fxq[k].at) memcpy(fxq[k].pos, fa->pos, sizeof fa->pos), memcpy(fxq[k].aux, fa->aux, sizeof fa->aux), memcpy(fxq[k].mtx, fa->mtx, sizeof fa->mtx);
                 atomic_store(&fxq[k].cell, en_tab[i].cell + 1);
                 break;

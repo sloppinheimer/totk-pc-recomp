@@ -634,6 +634,8 @@ static void en_hit_take_life(En *e) {
     if (!to && e->cell >= 0) atomic_store(&en_map[e->cell].kill_req, 1);
 }
 static void blow_take(const MBlow *b, int from) {   // (the net tick)
+    for (int j = 0; j < 7; j++)   // (a pose that is none: README rule 7)
+        if (!isfinite(b->pose[j]) || fabsf(b->pose[j]) > 1e5f) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: en: hit: player %d's blow with a pose that is none is not taken (%u so far)", from, k_); } return; }
     En *e = NULL;
     for (int i = 0; i < EN_N && !e; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, b->id)) e = &en_tab[i];
     uint64_t me = coop_ctr_me();

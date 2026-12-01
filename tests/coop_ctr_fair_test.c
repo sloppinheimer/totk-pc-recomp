@@ -7,6 +7,7 @@
 //  4. with eight players, each of seven others keeps its streamed keys beside one that streams 1500;
 //  5. player 2's reliable messages filling the inbox leave room for player 3's (its floor);
 //  6. an unreliable message to everyone goes as one packet to relay id 0, a reliable one once per player (seven).
+//  7. what a full inbox held back is handed on at the next tick, with no packet from its sender.
 // Build and run (MSYS2 UCRT64 clang): clang -std=gnu11 -I runtime tests/coop_ctr_fair_test.c -o build/coop_ctr_fair_test.exe
 #include <stdarg.h>
 #include <stdint.h>
@@ -116,6 +117,11 @@ int main(void) {
     int got2 = 0, got3 = 0;
     while (coop_ctr_recv(&m)) got2 += m.from_id == 2 && m.type == 202, got3 += m.from_id == 3 && m.type == 203;
     CHECK(got3 == 10 && got2 < INBOX && stat_inbox_fair > 0, "player 3's 10 reliable messages in the inbox beside player 2's %d of %d (%d; held for another's floor %u)", got2, INBOX, got3, stat_inbox_fair);
+    // 7. What that full inbox left kept in order is handed on at the next tick, with no packet from its sender.
+    flush();
+    int got7 = 0;
+    while (coop_ctr_recv(&m)) got7 += m.from_id == 2 && m.type == 202;
+    CHECK(got7 > 0, "what waited for room is handed on at the next tick, no packet coming (%d of player 2's)", got7);
     // 6. To everyone, with eight players.
     new_session(all);
     memset(sends_to, 0, sizeof sends_to);

@@ -8388,6 +8388,34 @@ static int st_gather(int id, uint64_t base, MStW *h, uint8_t *out, int *olen, ui
 }
 // The copy's latest MState of an entry from its owner's game (id): the old format as it came, or the wire decoded, the
 // newer of its latest state and its latest key. Its length as coop_ctr_latest's; 0 none.
+static int st_fin(const float *v, int n, float lim) {
+    for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > lim) return 0;
+    return 1;
+}
+// Another game's numbers, before anything is made of them (README rule 7): a place or a turn that is none refuses the
+// state, any other is left out of it. (The controller's, the rider's, the bone's and the animation floats are checked
+// where they are used.)
+static int st_numbers(MState *ms, int len) {
+    if (len < (int)(offsetof(MState, st) + offsetof(EnState, sl))) return 1;   // (too short: its readers refuse it)
+    EnState *s = &ms->st;
+    if (!st_fin(s->s.pos, 3, 1e5f) || !st_fin(s->s.quat, 4, 2.f)) return 0;
+    if (!st_fin(s->s.vel, 3, 1e5f)) memset(s->s.vel, 0, sizeof s->s.vel);
+    for (int k = 0; k < 4; k++) if (!isfinite(s->look[k])) { s->lk[3] = 0, memset(s->look, 0, sizeof s->look); break; }
+    for (int k = 0; k < 8; k++) if (s->bbn >> k & 1 && (!isfinite(s->bbv[k][0]) || !isfinite(s->bbv[k][1]) || !isfinite(s->bbv[k][2]))) s->bbn &= (uint8_t)~(1u << k);
+    if (!isfinite(s->g30) || !isfinite(s->stx)) s->gon = 0, s->g30 = s->stx = 0;
+    if (!isfinite(s->fd[0]) || !isfinite(s->fd[1])) s->fd[0] = -1, s->fd[1] = 0;
+    for (int k = 0; k < s->ndn && k < EN_ND_N; k++) if (!isfinite(s->nd[k].t) || !isfinite(s->nd[k].len)) s->ndn = 0;
+    int ns = (len - (int)(offsetof(MState, st) + offsetof(EnState, sl))) / (int)sizeof s->sl[0];
+    for (int k = 0; k < ns && k < EN_SLOT_N; k++) {
+        EnSlot *x = &s->sl[k];
+        if (!isfinite(x->rate)) x->rate = 0;
+        for (int j = 0; j < EN_CTRL_N; j++) {
+            if (!isfinite(x->c[j].clock)) x->c[j].clock = 0;
+            if (!isfinite(x->c[j].weight)) x->c[j].weight = 0;
+        }
+    }
+    return 1;
+}
 static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
     int ix = (int)(e - en_tab) & (EN_N - 1);
     uint64_t base = key_of(e->id);
@@ -8470,6 +8498,7 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         }
     }
     if (klen && kage < 2 * SEC && (!len || km.st.s.ns > ms->st.s.ns)) { memcpy(ms, &km, (size_t)klen); *age = kage; len = klen; }   // (the key is the newer)
+    if (len > 0 && !st_numbers(ms, len)) atomic_fetch_add(&st_n_bad, 1), len = 0;
     return len;
 }
 static void st_say(void) {   // (once a second with the sent line: the wire's counts)

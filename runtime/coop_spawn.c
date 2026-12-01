@@ -611,6 +611,7 @@ static int beam_hook(Cpu *c, uint64_t addr) {
     return 1;
 }
 int coop_hook(Cpu *c, uint64_t addr) {
+    if (rt_game_version != 143) return 0;   // (every address hooked is 1.4.3's: in another build it is some other function)
     // an effect or a sound started by key (ELink main+0xa98cf8, SLink main+0xa98d00), hot: the mismatch checker's record
     if (addr == MOD_MAIN_BASE + 0xa98cf8 || addr == MOD_MAIN_BASE + 0xa98d00) {
         void coop_check_emit(Cpu *c, int sound);   // coop_check.c
@@ -1007,6 +1008,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
 }
 
 void coop_tick(struct Cpu *c) {
+    if (rt_game_version != 143) return;   // (what it reads and calls is at 1.4.3's addresses: no co-op in another build, coop_net_join)
     static int trace_on = -1;   // (getenv once)
     if (trace_on < 0) trace_on = cfg_get("TOTK_COOP_TRACE") != NULL;
     if (trace_on) log_callers(c);

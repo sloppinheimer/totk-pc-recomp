@@ -143,8 +143,9 @@ place was judged not worth building (2026-11-08), so this PC's own character kee
 - **Material and eye animations** of a set's models: the game looks for `Model/<project>.anim.bfres` and
   `AnimationEvent/Animation/<project>.anim.baev` for the new project name, which the sets lack, and
   `Phive/EyeTextureScroll/Player_Link...` names the eye materials by their old names. A stand-in's eyes may not move.
-- **Two characters on one material prefix** (the same capital letter): if both are shown in one game their same-named
-  materials could clash again. The letter comes from the tag, so with few characters it is unlikely; not tested.
+- **Two characters on one material prefix** (the same capital letter) would have materials of one name. Since 2026-12-01
+  `charmod.py` gives each set a letter no other set or slot has, while there is one that keeps its dictionaries; sets
+  made before keep theirs until they are made again.
 - **The mod's game changes** (new weapons, Gerudo Town logic, events, GameData, its UI) are not in a set: they belong to
   whoever has the mod switched on. A party member's weapon that only their mod adds is not shown here.
 - **Code mods.** A mod with ExeFS is refused by the fetch. Installed by hand it works for this PC's own Link as before.

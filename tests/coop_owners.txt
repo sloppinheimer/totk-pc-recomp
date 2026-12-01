@@ -83,7 +83,7 @@ O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
 O23 | tester | play: any: nothing left to do
 O24 | tester | play: any walk about in both games (spawnkey_check.py on its record: PASS, and a line "stood: not that one" in a log is the case met)
-O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
+O25 | lead | ask: the tester, that it is closed: 63 of 63 in the copy's game
 O26 | lead | do: with O20
 O27 | tester | play: any: nothing left to do
 O28 | tester | play: a heron taking off, both windows
@@ -105,9 +105,9 @@ D14 | tester | play: any camp: a copy eating has its meat in its hand
 D15 | tester | play: any: nothing left to do
 D16 | lead | do: with O15
 D20 | lead | ask: the tester
-D21 | tester | do: play with a character mod
+D21 | tester | play: with a character mod: do the stand-in's eyes blink and move
 D22 | lead | ask: the tester which are used
-D25 | tester | play: a dragon
+D25 | tester | play: a dragon: both on its back, one hits it, one takes a back item (log: dragon: ride, dragon: items)
 D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reload, it is gone for both
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
@@ -120,7 +120,7 @@ D35 | tester | play: Assassin_Rider: its vehicle hangs still in both windows
 D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the log
 D37 | tester | play: any: nothing left to do
 D38 | tester | play: a horse and a Lynel
-D39 | tester | play: each
+D39 | tester | play: a Like Like swallows one of you; a bear, a deer, a Frox; a death on a mount
 D40 | tester | play: any: nothing left to do
 D41 | tester | play: Drake_Mix: nothing left to look for
 D42 | tester | play: Drake_Mix: the ice pillars and their marks at the same places in both windows
@@ -137,10 +137,10 @@ D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
 D56 | tester | play: any with -Follow: the follower held by a body
 D57 | tester | play: any with -Follow: knocked over
-D58 | tester | play: any
+D58 | tester | play: any, in follow mode: climb and glide; no name over this Link (log: follow: the last)
 D59 | tester | play: with E5
 D60 | tester | play: any: nothing left to do
-D61 | tester | do: play online
+D61 | tester | do: play online (log: coop: ctr: streams; audit net)
 D62 | tester | play: Lizalfos_D: no shield of a player flickers away as breaths fly
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
@@ -167,12 +167,12 @@ D88 | lead | do: drop or give with O22
 D89 | tester | play: each when a story or the list reaches it
 D90 | tester | play: Golem (nothing to build: let it throw and repair)
 D91 | lead | ask: the tester, with O13
-D92 | tester | play: any: an ambient weapon
+D92 | lead | ask: the tester, that it is closed: shown in both 27 times of 31
 D93 | tester | play: any walk about with insects (log: "out of both Links' sight")
 D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
 D95 | lead | do: review and merge claude/animals3 (1781dba0e is this row alone)
 D96 | lead | ask: the tester, that it is closed: read, it cuts nothing near a player
-D97 | tester | play: a thunderstorm (with O4)
+D97 | tester | play: a thunderstorm, player 2 in metal (with O4)
 D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them
 D99 | lead | ask: the tester, that it is closed: read
 D100 | tester | play: a shrine with a ball
@@ -239,9 +239,9 @@ E40 | tester | play: Bokoblin: no hit reaction twice, slow motion in both window
 E42 | tester | play: the Depths at -2050 -448 1159: a tree that trembles in one game trembles in the other, and none trembles inside a standing one
 E41 | tester | play: any stop (the log: "no calc took")
 A1 | tester | play: a shrine, a save loaded in it, the notices off once
-A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
+A2 | lead | do: merge (a build of 1.2.1, if one is ever made, refuses to join)
 A3 | tester | play: any: nothing to look at
-A4 | lead | do: move it at each tick too
+A4 | lead | do: merge (log: messages held for a full inbox)
 A5 | tester | play: any: a burning player leaves the session
 A6 | tester | play: any: devices made and broken in a row
 A7 | tester | play: a shrine with hit switches
@@ -251,8 +251,8 @@ A10 | tester | play: any: nothing to look at
 A11 | tester | play: any: nothing to look at
 A12 | tester | play: any: a window that is not 16:9 (black bars): the markers on the map and the notices at the bottom left of the picture
 A13 | tester | play: any: a player named in another script (Japanese, Korean, Chinese) joins; the name box in the co-op tab, Delete
-A14 | lead | do: read it with the chunked replay, or say it is not to be used together
-A15 | lead | ask: the tester, whether strangers are to join before it is done
+A14 | lead | do: merge
+A15 | lead | do: merge
 A16 | tester | play: any: nothing to look at
 A17 | lead | ask: the tester, that it is closed: read, no fault found
 A18 | tester | play: any: nothing to look at

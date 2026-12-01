@@ -217,7 +217,7 @@ void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T) {
             }
             continue;
         }
-        if (!enid_eq(f.id, id) || f.n > FLOCK_N || f.part != part || len != (int)(offsetof(MFlock, m) + f.n * sizeof(FMember))) { atomic_fetch_add(&n_bad, 1); continue; }
+        if (!enid_eq(f.id, id) || f.n > FLOCK_N || f.part != part || len != (int)(offsetof(MFlock, m) + f.n * sizeof(FMember)) || !isfinite(f.root[0]) || !isfinite(f.root[1]) || !isfinite(f.root[2])) { atomic_fetch_add(&n_bad, 1); continue; }
         int s = slot_of(cell, 1);
         if (s < 0) return;
         atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);

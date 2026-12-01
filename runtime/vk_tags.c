@@ -21,7 +21,7 @@
 // - the linear depth: the G-buffer's R32F target (view distance / far; vk_contact.c is_gbuffer), still whole at the
 //   HUD (the game's own dispatch after the bloom reads it). The vertex shader reads it around the anchor.
 // If no HUD start is found for 30 frames (another game version, a frame the dump did not show), vk_tags_live() turns 0
-// and the overlay draws the tags itself.
+// and the overlay draws the tags itself; so it does with TOTK_REPLAY_WORKERS (out_of_order).
 #include "vk.h"
 
 #include <math.h>
@@ -293,8 +293,18 @@ static int targets(const VkExec *ex, const VkTexImage *img) {
     return 0;
 }
 
+// The frame is followed pass by pass in one state (T), in the replay's order. With TOTK_REPLAY_WORKERS the passes are
+// recorded by several threads at once, out of order, so nothing is followed then: the HUD's start is never found,
+// vk_tags_live() is 0 and the overlay draws the tags itself (over the HUD, and not hidden by walls).
+static int out_of_order(void) {
+    if (vk_exec_replay_workers() <= 0) return 0;
+    static int said;
+    if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED)) rt_log("vk: co-op name tags: the passes are recorded by several threads, so the overlay draws them");
+    return 1;
+}
+
 void vk_tags_pass_begin(VkExec *ex) {
-    if (T.inside) return;
+    if (out_of_order() || T.inside) return;
     // the G-buffer: an R32F linear depth with a D32F depth at one size (vk_contact.c is_gbuffer)
     if (!ex->pass_noatt && ex->pass_w >= 640 && ex->depth.format == VK_FORMAT_D32_SFLOAT && !ex->depth.level)
         for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++) {
@@ -333,7 +343,7 @@ void vk_tags_frame(void) {
 static void record(VkExec *ex);
 
 void vk_tags_draw(VkExec *ex) {
-    if (T.inside) return;
+    if (out_of_order() || T.inside) return;
     if (T.zbuf && ex->depth.img == T.zbuf) {   // a scene draw: its camera blocks
         const p_bind_buf *b = &ex->ubo[0][1];
         if (b->addr && b->size == CAM_BLOCK) T.cam_vs = b->addr;

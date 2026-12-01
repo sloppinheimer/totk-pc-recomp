@@ -11,7 +11,8 @@
 //
 // Reliable messages travel in streams, one per (sender, receiver, channel), with two channels: control and bulk, so
 // control never waits behind bulk. A stream numbers its messages; the receiver keeps every message it acknowledges
-// until it has handed it on in order, and acknowledges nothing it could not keep, so the sender sends it again.
+// until it has handed it on in order, and acknowledges nothing it could not keep, so the sender sends it again. What a
+// full inbox holds back is handed on at the next tick that finds room (hand_on_all).
 // Unreliable messages (streamed state, HB, census) go to "latest per (sender, type, key)" slots instead of a queue;
 // their key is the payload's first 8 bytes.
 //
@@ -427,6 +428,35 @@ static void take_ack(int id, const CtrAck *a) {   // (lock held)
     fill_window(id, a->chan);
 }
 
+// What stream ch of player id kept in order goes into the inbox, while it has room (and the others' floors: "A fair
+// share"). Asked when a packet comes and at each tick: what a full inbox held back waited for the sender's next packet,
+// and the last message before a quiet time for its resend (80 ms to 1 s) [read].
+static void hand_on(int id, int ch, uint64_t now) {   // (lock held)
+    InStream *in = &peers[id].in[ch];
+    while (in->have[in->next % WIN] && inbox_n < INBOX &&
+           (inbox_of[id] < FAIR_INBOX || inbox_n < INBOX - fair_others(id, inbox_of, FAIR_INBOX) || (stat_inbox_fair++, 0))) {
+        int k = in->next % WIN;
+        if (now - in->arr_ns[k] > 1000000ull) {   // (it waited here for an earlier one, or for room)
+            win_held++;
+            if (now - in->arr_ns[k] > win_most_held_ns) win_most_held_ns = now - in->arr_ns[k];
+        }
+        int at = (inbox_head + inbox_n++) % INBOX;
+        inbox[at].inc = peers[id].inc, inbox[at].id = id, inbox[at].type = in->buf[k].type, inbox[at].flags = in->buf[k].flags;
+        inbox[at].len = in->buf[k].len, memcpy(inbox[at].d, in->buf[k].d, in->buf[k].len);
+        in->have[k] = 0, in->next++, inbox_of[id]++;
+        in->ack_owed = 1;   // (next moved: its sender is told)
+    }
+}
+static void hand_on_all(void) {   // (lock held) each tick, the starting player turned so that none is always first at the room
+    static int first;
+    uint64_t now = plat_now_ns();
+    first = first % COOP_MAX_PLAYERS + 1;
+    for (int n = 0; n < COOP_MAX_PLAYERS; n++) {
+        int id = (first - 1 + n) % COOP_MAX_PLAYERS + 1;
+        if (peers[id].inc) hand_on(id, 0, now), hand_on(id, 1, now);
+    }
+}
+
 static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) {   // (lock held)
     int ch = h->flags & COOP_CTR_BULK ? 1 : 0;
     InStream *in = &peers[id].in[ch];
@@ -441,19 +471,8 @@ static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) { 
         in->arr_ns[k] = in->last_arrival_ns;
     }
     in->ack_owed = 1;
-    while (in->have[in->next % WIN] && inbox_n < INBOX &&
-           (inbox_of[id] < FAIR_INBOX || inbox_n < INBOX - fair_others(id, inbox_of, FAIR_INBOX) || (stat_inbox_fair++, 0))) {   // in order into the inbox, while it has room (and the others' floors: "A fair share")
-        k = in->next % WIN;
-        if (in->last_arrival_ns - in->arr_ns[k] > 1000000ull) {   // (it waited here for an earlier one)
-            win_held++;
-            if (in->last_arrival_ns - in->arr_ns[k] > win_most_held_ns) win_most_held_ns = in->last_arrival_ns - in->arr_ns[k];
-        }
-        int at = (inbox_head + inbox_n++) % INBOX;
-        inbox[at].inc = peers[id].inc, inbox[at].id = id, inbox[at].type = in->buf[k].type, inbox[at].flags = in->buf[k].flags;
-        inbox[at].len = in->buf[k].len, memcpy(inbox[at].d, in->buf[k].d, in->buf[k].len);
-        in->have[k] = 0, in->next++, inbox_of[id]++;
-    }
-    // (the inbox is every player's: full, the next message waits here, unacknowledged, until it comes again; counted,
+    hand_on(id, ch, in->last_arrival_ns);
+    // (the inbox is every player's: full, the next message waits here until a tick finds room; counted,
     // since with more players than two it fills sooner)
     if (in->have[in->next % WIN] && inbox_n >= INBOX) stat_inbox_full++;
 }
@@ -690,6 +709,7 @@ void coop_ctr_tick(void) {
     if (!on) { plat_mutex_unlock(&lock); return; }
     if (my_inc) {
         presence_check();
+        hand_on_all();   // (before this tick's packets: what was read since the last tick made room)
         receive();
         hello();
         resend();

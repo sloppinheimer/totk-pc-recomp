@@ -622,13 +622,17 @@ by reading only):
   - The latest-only slots (`SLOTS` 1024) and the reliable inbox (`INBOX` 256) are every player's together. Each player
     now has a floor of each (`FAIR_SLOTS` 96, `FAIR_INBOX` 24): one over its floor takes a free one only while the
     others' unfilled floors stay free, and a full store gives up the oldest slot of the player most over its floor.
-    One player alone may still use all of both.
+    One player alone may still use all of both. What a full inbox holds back is handed on, and its ACK sent, at the next
+    tick that finds room (`hand_on_all`, since 2026-12-01); before, with its sender's next packet.
   - An unreliable message to everyone goes as one packet to relay id 0, which both relays hand to every other player.
     It went once per player. Reliable messages stay once per player (each has its own stream).
   - Counted on the ctr line: slots in use, slots under 2 s old given up, messages held for a full inbox, slots taken
     from a player over its floor, messages held for another's floor, sends to everyone at once.
   - `tests/coop_ctr_fair_test.c` checks the floors with a player streaming 1500 keys and filling the inbox, and the
     one send.
+- **Numbers that are none** (since 2026-12-01): a POSE whose matrix, a statement whose root, live member or bond, and a
+  bond request whose pose is not finite or is off the map is not taken (`pose_in`, `stmt_apply`, `rec_bond_req`); a
+  velocity or a device's value that is not is left out.
 - **Read, holds for N players:**
   - incarnations and routes by relay id (`coop_ctr_route`, `peers[COOP_MAX_PLAYERS + 1]`), with per-stream windows
     and resends per player;

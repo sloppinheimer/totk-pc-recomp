@@ -1382,6 +1382,7 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                     (!played_any[id] || (int32_t)(m.serial - played[id]) > 0) && (!have || (int32_t)(m.serial - best.serial) < 0)) best = m, have = 1;
             if (!have) break;
             played[id] = best.serial, played_any[id] = 1;
+            if (!(fabsf(best.pos[0]) <= 1e5f && fabsf(best.pos[1]) <= 1e5f && fabsf(best.pos[2]) <= 1e5f)) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: elem: player %d's strike at a place that is none is not shown (%u so far)", id, k_); } continue; }
             {   // (a strike from another map's frame: not shown here, peer_elsewhere)
                 float dy = 0;
                 if (peer_elsewhere(id, &dy)) {

@@ -146,7 +146,9 @@ static int pose_decode(const uint8_t *in, int len, PoseRec *r) {
         if (at + 14 > len) break;
         uint16_t bi = 0;
         memcpy(&bi, in + at, 2);
-        if (bi < n) memcpy(r->sc[bi], in + at + 2, 12);
+        float sc[3];
+        memcpy(sc, in + at + 2, 12);
+        if (bi < n && fabsf(sc[0]) <= 100 && fabsf(sc[1]) <= 100 && fabsf(sc[2]) <= 100) memcpy(r->sc[bi], sc, 12);   // (a NaN is not taken)
     }
     r->n = n;
     return 1;
