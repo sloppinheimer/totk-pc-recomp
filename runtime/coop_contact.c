@@ -227,8 +227,8 @@ static const char *part_others(uint64_t a, uint64_t by, uint64_t w) {
         if ((by && by != a && !mine && (coop_enemy_role(by) || (coop_enemy_holder(by) && coop_enemy_holder(by) != a))) ||
             (w && !recalled && ((!mine && ((coop_enemy_holder(w) && coop_enemy_holder(w) != a) || synced_other(w, a) || synced_other(shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))
             return "another enemy's, the game that runs the struck one counts it";
-        if (part) return "another player's part, its game counts it";
-        if (lk != 1 && (others_thing(by) || others_thing(w))) return "another player's object, its game counts it";
+        if (!mine && part) return "another player's part, its game counts it";
+        if (!mine && (others_thing(by) || others_thing(w))) return "another player's object, its game counts it";
         return NULL;
     }
     if (!mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !shooting_enemy(w) && !coop_hand_has(w, -1) && !coop_hand_has(by, -1) &&
@@ -455,12 +455,15 @@ static void contacts_filter(uint64_t dc) {
                 }
                 // A device another game runs (followed here), or its shot, striking a copy: the game that runs the
                 // device sees the same blow and counts it; kept here too, the copy's lost life went to the owner a
-                // second time.
+                // second time. (Not a blow that names this game's Link, which holds or shot the thing, or a rock it recalls:
+                // in the game that runs the device that blow names this Link's stand-in, by the same walk to a thing's owner
+                // (main+0x1d19380) [not seen], and is taken out there above; taken out here too nobody counted it)
                 int coop_ctn_emitter_of_followed(uint64_t a), coop_hand_has(uint64_t a, int site);   // coop_ctn.c
-                if (victim_copy && ((w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)))) {
+                if (victim_copy && !mine && ((w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)))) {
                     static _Atomic int said_d;
-                    char an[48];
-                    if (atomic_fetch_add(&said_d, 1) < 10) rt_log("coop: contact on the copy of %s by a followed device: taken out (the game that runs the device counts it)", coop_actor_name(a, an, sizeof an));
+                    char an[48], bn[48], wn[48];
+                    if (atomic_fetch_add(&said_d, 1) < 10) rt_log("coop: contact on the copy of %s by a followed device (%s with %s): taken out (the game that runs the device counts it)", coop_actor_name(a, an, sizeof an),
+                                                                  by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
                     continue;
                 }
                 // Another player's object here (a placed one this game forces to that player's report, or the copy of
@@ -473,7 +476,7 @@ static void contacts_filter(uint64_t dc) {
                 // died the same way by a barrel.
                 // (not a blow whose attacker is this game's Link: a thing it threw or swung that was another player's
                 // a moment before is still its blow)
-                if (victim_copy && ct_is_link(by) != 1 && (others_thing(by) || others_thing(w))) {
+                if (victim_copy && !mine && (others_thing(by) || others_thing(w))) {
                     static _Atomic int said_o;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_o, 1) < 20) rt_log("coop: contact on the copy of %s by another player's object (%s with %s): taken out (that player's game counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
