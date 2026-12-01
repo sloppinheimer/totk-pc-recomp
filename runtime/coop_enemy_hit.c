@@ -443,6 +443,14 @@ void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
         b->id = en_tab[ei].id, b->epoch = en_tab[ei].epoch, b->serial = blow_serial, b->wp = -1;
         en_pose_of(copy, b->pose);
         coop_rd(entry, b->e, sizeof b->e);
+        {   // (the struck leg of a Marbled Gohma, 1 + its number, in the entry's body pointer, which means nothing in another game)
+            int coop_gohma_leg(uint64_t actor, uint64_t body);   // coop_enemy_copy.c
+            uint64_t bd = 0;
+            memcpy(&bd, b->e + 0x58, 8);
+            uint64_t leg = strncmp(en_tab[ei].name, "Enemy_DungeonBoss_Goron", 23) ? 0 : (uint64_t)(coop_gohma_leg(copy, bd) + 1);
+            memcpy(b->e + 0x58, &leg, 8);
+            if (leg) rt_log("coop: en: legs: this player's blow %u is on the copy's leg body %llu", b->serial, (unsigned long long)leg - 1);
+        }
         blow_q_dc[blow_qn - 1] = coop_rd_ptr(en_comps(copy) + 0x2f8), blow_q_wd[blow_qn - 1] = 0;
         atomic_store(&m->blow_ns, en_now()), atomic_store(&m->blow_serial, b->serial & 0xffffffu);
     }
@@ -927,6 +935,15 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         if (coop_player_standin_vel(from, vel)) memcpy((void *)(uintptr_t)(sa + 0x320), vel, 12);
     }
     uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(a) + 0x50) + 0x20) + 0x150);
+    {   // (a Marbled Gohma's leg: this game's own body of that name, which its MetaAI reads)
+        uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i), leg = 0, lb;   // coop_enemy_copy.c
+        char gn[48];
+        memcpy(&leg, e + 0x58, 8);
+        if (leg >= 1 && leg <= 12 && !strncmp(coop_actor_name(a, gn, sizeof gn), "Enemy_DungeonBoss_Goron", 23) && (lb = coop_gohma_body(c, a, (int)leg - 1)) != 0) {
+            body = lb;
+            rt_log("coop: en: legs: player %d's blow %u is on leg body %llu here too", from, serial, (unsigned long long)leg - 1);
+        }
+    }
     memcpy(w + 0x58, &body, 8);
     {   // both handles the stand-in, by the game's link assign, from a link naming it (vtable, reference, id, hold 1)
         static __thread _Alignas(16) uint8_t lk[0x18];

@@ -2113,7 +2113,83 @@ static uint64_t hb_body(Cpu *c, uint64_t actor, EnCell *m, int k) {
     }
     return m->hb_body[k];
 }
+// ---- Marbled Gohma's legs (docs/coop/boss-fights.md gap 4) -------------------------------------------------------------
+// Yunobo's charge breaks a leg. ExecuteDungeonBossGoronMetaAI (update main+0x229b390) looks in its hit list for an entry with
+// bit 2 of +0x1b2 whose body (+0x58) is in a contact collection TgtLeg<Left|Right><Front|Back>[Root] (main+0x229c1d8; its Tgt
+// bodies TgtLeg..._4, and _3 and _2), and breaks that
+// leg (main+0x229bee8): it clears the leg's bit of the actor blackboard's U8 LegFlag (bits 1 to 4: left front, right front, right
+// back, left back) and counts LegNum down; in stages 4, 3, 2 main+0x229ba74(node, leg, stage) sets the animation
+// blackboard's IsBroken<leg><stage>, which shows it, puts that stage's Tgt body in no-hit and stops that foot's IK. Getting
+// its legs back clears all twelve bools, the no-hit (main+0x1b85e24([comps+0x258], 0, 0, 1)) and the IK (main+0x1c013c8) [read].
+// A copy runs no MetaAI, so its legs stayed whole. The owner states the broken ones (EnState.hitb, 0x80 | a bit a leg: the
+// Aerocuda's byte, no other enemy's); the copy makes the same calls, with a node of its own (they take the actor from it).
+// And a charge on a copy goes to the owner whole, its leg with it (coop_contact.c, coop_enemy_hit.c coop_blow_out).
+static int gohma(const char *nm) { return !strncmp(nm, "Enemy_DungeonBoss_Goron", 23) && !strstr(nm, "WeakPoint"); }
+static const char *const gohma_tgt[12] = {"TgtLegLeftFront_4", "TgtLegLeftFront_3", "TgtLegLeftFront_2", "TgtLegRightFront_4", "TgtLegRightFront_3", "TgtLegRightFront_2",
+                                          "TgtLegRightBack_4", "TgtLegRightBack_3", "TgtLegRightBack_2", "TgtLegLeftBack_4", "TgtLegLeftBack_3", "TgtLegLeftBack_2"};
+static struct { _Atomic uint64_t actor; uint64_t body[12]; uint32_t frame; } gohma_body[4];   // (the copies' Tgt leg bodies, found in their own calc)
+uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i) {
+    const char *pc = "Tgt", *pb = gohma_tgt[i % 12];
+    uint64_t b = coop_guest_call(c, MOD_MAIN_BASE + 0xb58168, actor, (uint64_t)(uintptr_t)&pc, (uint64_t)(uintptr_t)&pb, 0);
+    return b ? b : coop_guest_call(c, MOD_MAIN_BASE + 0xb5825c, actor, (uint64_t)(uintptr_t)&pc, (uint64_t)(uintptr_t)&pb, 0);
+}
+int coop_gohma_leg(uint64_t actor, uint64_t body) {   // (a copy's hit list) which of its leg bodies that is, -1 none
+    for (int k = 0; k < 4; k++)
+        if (atomic_load(&gohma_body[k].actor) == actor) for (int i = 0; i < 12; i++) if (body && gohma_body[k].body[i] == body) return i;
+    return -1;
+}
+static uint8_t gohma_read(Cpu *c, uint64_t actor) {   // (the owner) 0x80 | its broken legs
+    uint64_t bb = mem_bb(actor), vals;
+    if (!bb) return 0;
+    const char *key = "LegNum";
+    int32_t ix = (int32_t)coop_guest_call(c, MOD_MAIN_BASE + 0xce0858, bb, (uint64_t)(uintptr_t)&key, 0, 0);   // (its index among the S32s, as the node asks it)
+    int32_t n = 4;
+    if (ix < 0 || !(vals = coop_rd_ptr(bb + 0xb0)) || !coop_rd(vals + 4ull * (uint64_t)ix, &n, 4)) return 0;
+    uint8_t f = (uint8_t)coop_guest_call(c, MOD_MAIN_BASE + 0x229c5e0, bb, 0, 0, 0);   // (LegFlag)
+    if (!f && n) return 0x80;   // (its AI has not begun)
+    return (uint8_t)(0x80 | (~f >> 1 & 0xf));
+}
+static void gohma_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc) its owner's legs
+    uint8_t want = m->show_hitb;
+    uint32_t fr = coop_sess_frame_no();
+    int g = -1;
+    for (int k = 0; k < 4 && g < 0; k++) if (atomic_load(&gohma_body[k].actor) == actor) g = k;
+    for (int k = 0; k < 4 && g < 0; k++) if (!atomic_load(&gohma_body[k].actor) || fr - gohma_body[k].frame > 600) g = k;
+    if (g >= 0) {
+        if (atomic_load(&gohma_body[g].actor) != actor) {
+            atomic_store(&gohma_body[g].actor, 0);
+            for (int i = 0; i < 12; i++) gohma_body[g].body[i] = coop_gohma_body(c, actor, i);
+            atomic_store(&gohma_body[g].actor, actor);
+            int nb = 0;
+            for (int i = 0; i < 12; i++) nb += gohma_body[g].body[i] != 0;
+            rt_log("coop: en: legs: the copy %s %llx: %d of its 12 leg bodies found", name, (unsigned long long)actor, nb);
+        }
+        gohma_body[g].frame = fr;
+    }
+    if (m->hb_actor != actor) m->hb_actor = actor, m->hb_looked = 0;   // (hb_looked: the legs shown broken here)
+    uint8_t is = m->hb_looked & 0xf, w = want & 0xf;
+    uint64_t comps = en_comps(actor), as1 = comps ? coop_rd_ptr(comps + 0x40) : 0, as2 = as1 ? coop_rd_ptr(as1 + 0x18) : 0, as = as2 ? coop_rd_ptr(as2 + 0x18) : 0;
+    uint64_t abb = as ? coop_rd_ptr(as + 0x40) : 0;   // (main+0x2b08888's, and its +0x40: where main+0x229ba74 sets the bools)
+    if (!(want & 0x80) || is == w || !abb) return;
+    static __thread uint64_t nk[0x10], p1[4], p2[0x48];
+    if (w & ~is) {
+        memset(nk, 0, sizeof nk), memset(p1, 0, sizeof p1), memset(p2, 0, sizeof p2);
+        nk[1] = (uint64_t)(uintptr_t)p1, p1[1] = (uint64_t)(uintptr_t)p2, p2[0x1f8 / 8] = actor;
+        for (int l = 0; l < 4; l++)
+            if ((w & ~is) >> l & 1)
+                for (uint64_t stage = 4; stage >= 2; stage--) coop_guest_call(c, MOD_MAIN_BASE + 0x229ba74, (uint64_t)(uintptr_t)nk, (uint64_t)(l + 1), stage, 0);
+    } else if (!w) {   // (all of them back: a leg alone never is)
+        uint64_t vt = coop_rd_ptr(abb), set = vt ? coop_rd_ptr(vt + 0xb0) : 0, nh = coop_rd_ptr(comps + 0x258), ik = coop_guest_call(c, MOD_MAIN_BASE + 0x19511d0, actor, 0, 0, 0);
+        for (uint64_t o = 0x375f808; set && o <= 0x375f860; o += 8) coop_guest_call(c, set, abb, MOD_MAIN_BASE + o, 0, 0);   // (the twelve names, as the node passes them)
+        if (nh) coop_guest_call(c, MOD_MAIN_BASE + 0x1b85e24, nh, 0, 0, 1);
+        for (uint64_t k = 0; ik && k < 4; k++) coop_guest_call(c, MOD_MAIN_BASE + 0x1c013c8, ik, k, 1, 0);
+    } else return;
+    m->hb_looked = w;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: legs: the copy %s %llx's broken legs %x -> %x, as its owner's", name, (unsigned long long)actor, is, w);
+}
 static uint8_t hitb_read(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the owner) 0x80 | the bodies in the world, 0 none found
+    if (gohma(name)) return gohma_read(c, actor);
     if (strncmp(name, "Enemy_Toby", 10)) return 0;
     uint8_t v = 0x80, any = 0;
     for (int k = 0; k < 3; k++) {
@@ -2126,6 +2202,7 @@ static uint8_t hitb_read(Cpu *c, uint64_t actor, EnCell *m, const char *name) { 
 }
 static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc) its owner's bodies
     uint8_t want = m->show_hitb;
+    if (gohma(name)) { gohma_write(c, actor, m, name); return; }
     if (!(want & 0x80) || strncmp(name, "Enemy_Toby", 10)) return;
     uint32_t fr = coop_sess_frame_no();
     for (int k = 0; k < 3; k++) {
@@ -2900,6 +2977,10 @@ static const BkKey bk_keys[] = {
     {"Enemy_DungeonBoss_Zora", "SharkASName", BBT_STRIX},
     {"Enemy_DungeonBoss_Zora", "DungeonBossZoraSharkFinVisibleState", BBT_S32},
     {"Enemy_DungeonBoss_Zora", "DungeonBoss_Zora_IsWaitSplashDelivery", BBT_BOOL},
+    // (Marbled Gohma's legs left, and which went first and last: its MetaAI's enter counts from the first at a take-over)
+    {"Enemy_DungeonBoss_Goron", "LegNum", BBT_S32},
+    {"Enemy_DungeonBoss_Goron", "LastBrokenLeg", BBT_S32},
+    {"Enemy_DungeonBoss_Goron", "FirstBrokenLeg", BBT_S32},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},

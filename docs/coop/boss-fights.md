@@ -67,7 +67,11 @@ synced, which the code contradicts.
     lines). Needs a net version bump. Built, not run.
   - Counted: a boss's part (or a boss) the spawn sync sends by its place because no relation keys it ("sent by its
     place: no relation keys it to its boss"), so a temple play names any part linked some other way.
-  - Not done: Yunobo's leg breaks on Gohma, which are not actors.
+  - Built (2026-12-01, not run): Yunobo's leg breaks on Marbled Gohma (coop_enemy_copy.c "Marbled Gohma's legs"). They are no actors:
+    ExecuteDungeonBossGoronMetaAI reads which Tgt leg body a hit with bit 2 of +0x1b2 is on, and keeps the legs in the actor
+    blackboard's LegFlag and LegNum and the animation blackboard's twelve IsBroken bools [read: the code]. The owner states the broken
+    legs (EnState.hitb), the copy makes the node's own calls; a charge of the copy's player's Yunobo goes to the owner whole, on
+    the owner's body of that leg. After a change of owner the new one's AI counts the legs left from the first, not which.
   - Built (2026-12-01, not run): the Seized Construct's devices, and Kohga's golem's, whose pack holds the same ones. They are its
     ActorHolder's children, slots Cannon (8), ElectricRod (8), Rocket (3) and WindGenerator (8), all `SpObj_*`
     (AlwaysStrongReference; Cannon and ElectricRod IsCreateFirstWithHolder), each game's own. Its arms are weapons in five equipment

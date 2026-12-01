@@ -91,7 +91,7 @@ W20 | lead | ask: the tester, that it is closed: the test's own put (checked in 
 D1 | lead | ask: the tester (a story area, rule 1)
 D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
-D4 | tester | play: Marbled Gohma with Yunobo, F9: a leg broken in one window
+D4 | tester | play: Marbled Gohma with Yunobo: a leg broken by the one whose game does not run it
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
 D6 | tester | play: any: a perfect dodge by the one whose game does not run the enemy
 D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_Underground,Miasma on the build of this branch; then gaps-enemies reads it
