@@ -174,54 +174,90 @@ static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
 // hold [seen on a copy: its records were its owner's at the push, frame by frame, and it drew its own pieces: build/
 // rune2-1201/Zonau_Robot_D, B's phase-end lines; what writes them there is not read]. So the owner's records are not its
 // pieces, and a copy that let its own fall drew them 21 m under the floor. For an enemy whose pieces were told, each bone
-// that its final has elsewhere than its record and its parent's final say goes by the finals: the bone in its parent's
-// frame, as a record is. The parent is the skeleton resource's ([sk] +0x10, 0x58 a bone, +0x22), as main+0x289620 reads
-// it; a final is 0x40, its columns first, its place at floats 12 to 14. A root bone, and one where they agree to a
-// centimetre and a degree, keeps its record.
-static struct { uint64_t actor; uint32_t gen; } fell_apart[4096];
+// that its final has elsewhere than its record says goes by the finals: the turn and place, in its parent's frame, with which
+// the build of kind 2 (main+0x28408a0, as en_pose_bone_at runs it) puts it there. The chain is built here as the copy builds
+// it, from the records as they are told, so a scaled bone keeps its scale and what hangs on it its place: a Zonau_Golem's
+// are scaled, up to 0.98 off 1 (the kept logs' skeleton lines), a Zonau_Robot's not. No other enemy is told so: the node that
+// puts entries on the list is in two graphs, ZonauCommon.die.module (Zonau_Golem's) and Zonau_Robot.action.die.module
+// [read: every .ainb of AI.Global and of the actors' packs]; a Hinox's body is its ragdoll's. A final is 0x40, its columns
+// first, its place at floats 12 to 14; the parent is the skeleton resource's ([sk] +0x10, 0x58 a bone, +0x22), before its
+// child. A root bone, and one where they agree to a centimetre and a degree, keeps its record; a place that does not fit
+// the stream (60 m in its parent's frame, as of a bone under one scaled near to nothing) too.
+static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } fell_apart[4096];
+static int inv33(const float m[9], float o[9]) {
+    float c0 = m[4] * m[8] - m[5] * m[7], c1 = m[5] * m[6] - m[3] * m[8], c2 = m[3] * m[7] - m[4] * m[6], d = m[0] * c0 + m[1] * c1 + m[2] * c2;
+    if (!(fabsf(d) > 1e-9f)) return 0;
+    o[0] = c0 / d, o[1] = (m[2] * m[7] - m[1] * m[8]) / d, o[2] = (m[1] * m[5] - m[2] * m[4]) / d;
+    o[3] = c1 / d, o[4] = (m[0] * m[8] - m[2] * m[6]) / d, o[5] = (m[2] * m[3] - m[0] * m[5]) / d;
+    o[6] = c2 / d, o[7] = (m[1] * m[6] - m[0] * m[7]) / d, o[8] = (m[0] * m[4] - m[1] * m[3]) / d;
+    return 1;
+}
+static void mul33(const float a[9], const float b[9], float o[9]) {
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) o[r * 3 + k] = a[r * 3] * b[k] + a[r * 3 + 1] * b[3 + k] + a[r * 3 + 2] * b[6 + k];
+}
+static int unit_cols(float m[9]) {
+    for (int k = 0; k < 3; k++) {
+        float l = sqrtf(m[k] * m[k] + m[3 + k] * m[3 + k] + m[6 + k] * m[6 + k]);
+        if (!(l > 1e-4f)) return 0;
+        m[k] /= l, m[3 + k] /= l, m[6 + k] /= l;
+    }
+    return 1;
+}
 static void pieces_by_finals(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[24]) {
     EnCell *m = en_cell_of(a);
     int cl = m ? (int)(m - en_map) & 4095 : 0;
-    if (!m || fell_apart[cl].actor != a || fell_apart[cl].gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return;
-    static __thread float fin[PUP_BONES][16];
+    if (!m || atomic_load_explicit(&fell_apart[cl].actor, memory_order_acquire) != a || atomic_load_explicit(&fell_apart[cl].gen, memory_order_relaxed) != atomic_load_explicit(&m->gen, memory_order_relaxed)) return;
+    static __thread float fin[PUP_BONES][16], W[PUP_BONES][9], Wp[PUP_BONES][3];
     uint64_t fins = coop_rd_ptr(sk + 0x20), res = coop_rd_ptr(sk), bones = res ? coop_rd_ptr(res + 0x10) : 0;
-    if (!fins || !bones || !coop_rd(fins, fin, (size_t)n * 0x40)) return;
+    uint8_t kind = 0;
+    if (!fins || !bones || !coop_rd(sk + 9, &kind, 1) || (kind & 3) != 2 || !coop_rd(fins, fin, (size_t)n * 0x40)) return;
     int moved = 0;
     for (int b = 0; b < n; b++) {
         uint16_t par = 0xffff;
-        if (!coop_rd(bones + (uint64_t)b * 0x58 + 0x22, &par, 2) || par >= n || par == b) continue;
-        float x[3][3], y[3][3], d[3], R[9], t[3];   // (the parent's and the bone's axes, each a unit; the place between them)
-        int ok = 1;
-        for (int cl2 = 0; cl2 < 3; cl2++) {
-            float lp = 0, lb = 0;
-            for (int k = 0; k < 3; k++) x[cl2][k] = fin[par][cl2 * 4 + k], y[cl2][k] = fin[b][cl2 * 4 + k], lp += x[cl2][k] * x[cl2][k], lb += y[cl2][k] * y[cl2][k];
-            lp = sqrtf(lp), lb = sqrtf(lb);
-            if (!(lp > 0.98f && lp < 1.02f) || !(lb > 0.98f && lb < 1.02f)) ok = 0;   // (a scaled bone's chain is left to its records)
-            else for (int k = 0; k < 3; k++) x[cl2][k] /= lp, y[cl2][k] /= lb;
+        float Y[9], base[9], Rr[9], M[9], Pr[3], sb[3] = {1, 1, 1}, sp[3] = {1, 1, 1};
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) Y[r * 3 + k] = fin[b][k * 4 + r];
+        if (!coop_rd(bones + (uint64_t)b * 0x58 + 0x22, &par, 2) || par >= b) { memcpy(W[b], Y, sizeof Y), memcpy(Wp[b], fin[b] + 12, 12); continue; }
+        uint32_t w0, wp;
+        memcpy(&w0, rec[b], 4), memcpy(&wp, rec[par], 4);
+        int still = (w0 & BONE_STILL) == BONE_STILL, pone = (wp & BONE_ONE) == BONE_ONE, ok = 1;
+        for (int k = 0; k < 3; k++) {
+            if ((w0 & BONE_ONE) != BONE_ONE) sb[k] = rec[b][4 + k];
+            if (!pone) sp[k] = rec[par][4 + k];
+            if (sb[k] < 0) Y[k] = -Y[k], Y[3 + k] = -Y[3 + k], Y[6 + k] = -Y[6 + k];
         }
-        if (!ok) continue;
-        float far2 = 0, turn = 0;
-        for (int k = 0; k < 3; k++) d[k] = fin[b][12 + k] - fin[par][12 + k];
+        memcpy(base, W[par], sizeof base);
+        if ((w0 >> 23 & 1) && !pone)   // (its parent's scale taken out again; its place takes it: sp / sp, so it stays W's)
+            for (int k = 0; k < 3; k++) {
+                if (!(fabsf(sp[k]) > 1e-4f)) { ok = 0; break; }
+                base[k] /= sp[k], base[3 + k] /= sp[k], base[6 + k] /= sp[k];
+            }
         for (int r = 0; r < 3; r++) {
-            t[r] = x[r][0] * d[0] + x[r][1] * d[1] + x[r][2] * d[2];
-            for (int c = 0; c < 3; c++) R[r * 3 + c] = x[r][0] * y[c][0] + x[r][1] * y[c][1] + x[r][2] * y[c][2];
-            ok &= isfinite(t[r]) && fabsf(t[r]) < 60;
+            Pr[r] = Wp[par][r];
+            for (int k = 0; k < 3; k++) Rr[r * 3 + k] = still ? r == k : rec[b][8 + k * 4 + r], Pr[r] += still ? 0 : W[par][r * 3 + k] * rec[b][20 + k];
         }
-        uint32_t w0;
-        memcpy(&w0, rec[b], 4);
-        int still = (w0 & BONE_STILL) == BONE_STILL;
-        for (int r = 0; r < 3; r++) {
-            float o = t[r] - (still ? 0 : rec[b][20 + r]);
-            far2 += o * o;
-            for (int c = 0; c < 3; c++) turn += R[r * 3 + c] * (still ? r == c : rec[b][8 + c * 4 + r]);
+        mul33(base, Rr, M);
+        float U[9], IW[9], IB[9], R[9], t[3], d[3], far2 = 0, turn = 0;
+        memcpy(U, M, sizeof U);
+        ok = ok && unit_cols(U) && unit_cols(Y) && inv33(W[par], IW) && inv33(base, IB);
+        for (int k = 0; k < 3; k++) d[k] = fin[b][12 + k] - Pr[k], far2 += d[k] * d[k];
+        for (int k = 0; ok && k < 9; k++) turn += U[k] * Y[k];
+        if (ok && !(far2 < 0.0001f && turn > 2.9997f)) {   // (turn: 1 + 2 cos of the angle between the two)
+            for (int k = 0; k < 3; k++) d[k] = fin[b][12 + k] - Wp[par][k];
+            for (int r = 0; r < 3; r++) t[r] = IW[r * 3] * d[0] + IW[r * 3 + 1] * d[1] + IW[r * 3 + 2] * d[2], ok &= isfinite(t[r]) && fabsf(t[r]) < 60;
+            mul33(IB, Y, R);
+            ok &= unit_cols(R);
+            for (int k = 0; k < 9; k++) ok &= isfinite(R[k]);
+            if (ok) {
+                for (int r = 0; r < 3; r++) {
+                    rec[b][20 + r] = t[r], Pr[r] = fin[b][12 + r];
+                    for (int c = 0; c < 3; c++) rec[b][8 + c * 4 + r] = R[r * 3 + c];
+                }
+                w0 &= ~BONE_STILL, memcpy(rec[b], &w0, 4);
+                mul33(base, R, M);
+                moved++;
+            }
         }
-        if (!ok || (far2 < 0.0001f && turn > 2.9997f)) continue;   // (turn: 1 + 2 cos of the angle between the two)
-        for (int r = 0; r < 3; r++) {
-            rec[b][20 + r] = t[r];
-            for (int c = 0; c < 3; c++) rec[b][8 + c * 4 + r] = R[r * 3 + c];
-        }
-        w0 &= ~BONE_STILL, memcpy(rec[b], &w0, 4);
-        moved++;
+        for (int r = 0; r < 3; r++) { Wp[b][r] = Pr[r]; for (int k = 0; k < 3; k++) W[b][r * 3 + k] = M[r * 3 + k] * sb[k]; }
     }
     static _Atomic int said;
     char nm[48];
@@ -2711,8 +2747,8 @@ static void dynb_own(uint64_t actor, EnCell *m) {
     if (!rg || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) return;
     int cl = (int)(m - en_map) & 4095;
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
-    if (fell_apart[cl].actor == actor && fell_apart[cl].gen == gen) return;
-    fell_apart[cl].actor = actor, fell_apart[cl].gen = gen;
+    if (atomic_load_explicit(&fell_apart[cl].actor, memory_order_relaxed) == actor && atomic_load_explicit(&fell_apart[cl].gen, memory_order_relaxed) == gen) return;
+    atomic_store_explicit(&fell_apart[cl].gen, gen, memory_order_relaxed), atomic_store_explicit(&fell_apart[cl].actor, actor, memory_order_release);   // (read in its model phase of a later frame, by another worker)
     static _Atomic uint32_t said;
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: dynbody: %s %llx (run here): %d of its pieces' entries made dynamic: its copies draw what is drawn of it", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)n);
