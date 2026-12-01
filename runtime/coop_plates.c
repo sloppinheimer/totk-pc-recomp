@@ -20,7 +20,7 @@
 // as the plate is On, on_depth) says so five times a second (the hit switches' packet, coop_switch.c); the others push
 // their own button down (its body's velocity, against a motor of force 80 to 90) while that word is fresh. A game that has
 // pushed a button says nothing of it until it has come up of itself (a button pushed down may stay there: it is the other's press
-// still), or its own Link stands on it, which it then does not push but judge: so no two games hold a plate down for each
+// still), or its own Link stands on it (a small one), which it then does not push but judge: so no two games hold a plate down for each
 // other after the Link that pressed it has left. A pushed button that sleeps is woken: the flush (main+0x182eb0) hands the velocity to the
 // world's main+0x11c96ec with activation 0, which wakes the body before it writes; the setter itself only queues, so the tick may call it [read].
 #include <math.h>
@@ -112,8 +112,8 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
         plat_mutex_unlock(&hk);
         if (!push && !judge) { more[i].pushing = 0; continue; }
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != more[i].gen || a != more[i].actor || !button_at(c, a, bp)) continue;
-        float deep = on_depth(plates[i].name), r = deep > 1 ? 2.0f : 1.0f, dx = lp[0] - bp[0], dz = lp[2] - bp[2], dy = lp[1] - bp[1];
-        int mine = have_lp && dx * dx + dz * dz < r * r && dy > -0.3f && dy < 1.5f;   // (this Link stands on it)
+        float deep = on_depth(plates[i].name), dx = lp[0] - bp[0], dz = lp[2] - bp[2], dy = lp[1] - bp[1];
+        int mine = have_lp && deep < 1 && dx * dx + dz * dz < 1 && dy > -0.3f && dy < 1.5f;   // (this Link stands on it; a large one is pushed all the same, as a Link may be too light for it)
         if (push && !mine) {
             _Alignas(16) float v[4] = {0, -3.0f, 0, 0};
             coop_guest_call(c, MOD_MAIN_BASE + 0x567750, button_body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
