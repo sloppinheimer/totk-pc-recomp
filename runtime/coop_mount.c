@@ -1098,6 +1098,13 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     x->seated_on = on == want ? on : 0;
     return x->seated_on != 0;
 }
+// The tack call's create in flight for one kind (its second argument), as the game keeps it in the equipment user: bit kind of
+// +0x43a4 with the state +0x43a8 + kind * 8 at 1 (asked) or 2 (made, not yet taken) [read: main+0xc4961c, which the tack call
+// main+0xc48ac0 makes for each piece, and the equipment user's update main+0x619fa0; coop_enemy_copy.c eq_create_state].
+static int tack_pending(uint64_t eu, int kind) {
+    uint32_t bits = 0, st = 0;
+    return coop_rd(eu + 0x43a4, &bits, 4) && (bits >> kind & 1) && coop_rd(eu + 0x43a8 + (uint64_t)kind * 8, &st, 4) && (st == 1 || st == 2);
+}
 // After the animation is asked: the gait values and the tack (spec 7.1, 4.5).
 void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     MCell *x = &mc[cell - en_map];
@@ -1127,14 +1134,34 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     }
     if (kind != KIND_HORSE) return;
     // The tack: a slot its owner's horse fills and the copy's does not is filled by the game's tack call, once in a
-    // second, three tries a slot. (A copy made by name wears nothing: research H2 section 4.)
+    // second, three tries a slot, three more each half minute. (A copy made by name wears nothing: research H2 section 4.)
+    // Not again while a slot's create is in flight, for up to 10 s: a second one first gives the first's record back [read:
+    // main+0xc4961c], so asked once a second a create that takes longer is never done, and three of them were all a horse
+    // got. And a copy whose calc takes the reduced body (actor+0x3fc & 3: far, or its clip driven) is not given its
+    // equipment user's update, which takes a made piece in hand, so that is made here, as an enemy's copy's is
+    // (coop_enemy_copy.c): GameRomHorse01 3dd9fd9e of the play of 2026-11-30 (build/sessions/20261130-012910, game 2,
+    // 467651 to 468270) was asked for its reins and its saddle three times each, a second apart, the call answering 1
+    // each time, and had neither in its 17 s; a street vendor's horse its reins three times (build/star-wait, game B).
     uint32_t have[3];
     tack_read(actor, have);
     uint32_t fr = coop_sess_frame_no();
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    int flying = 0;
+    for (int s = 0; eu && s < 3; s++) flying |= tack_pending(eu, TACK_SLOT0 + s) << s;
+    uint8_t body = 0;
+    if (flying && coop_rd(actor + 0x3fc, &body, 1) && (body & 3)) {
+        uint64_t sp0 = c->sp;
+        c->sp = (sp0 - 0x100) & ~0xfull;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x619fa0, eu, 0, 0, 0);
+        c->sp = sp0;
+        static _Atomic uint32_t said;
+        uint32_t k = atomic_fetch_add(&said, 1) + 1;
+        if (k <= 4 || !(k % 2000)) rt_log("coop: mount: the copy %llx's tack (slots %x) is being made in the reduced body: its equipment's update made here (%u so far)", (unsigned long long)actor, flying, k);
+    }
+    if (fr - x->tack_frame >= 1800) memset(x->tack_tries, 0, sizeof x->tack_tries);
     for (int s = 0; eu && s < 3 && fr - x->tack_frame >= 60; s++) {
         const char *nm = m.tack[s] ? tname_of(m.tack[s]) : NULL;
-        if (!nm || tack_same(have[s], m.tack[s]) || x->tack_tries[s] >= 3) continue;
+        if (!nm || tack_same(have[s], m.tack[s]) || x->tack_tries[s] >= 3 || ((flying >> s & 1) && fr - x->tack_frame < 600)) continue;
         x->tack_frame = fr, x->tack_tries[s]++;
         static __thread _Alignas(16) uint8_t str[0x60];
         memset(str, 0, sizeof str);
