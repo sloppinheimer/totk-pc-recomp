@@ -498,9 +498,15 @@ is open. Source: re-notes "Proxy hair and clothes stay blown after a fan".
   the field of their own element. OneShotShooterShootShockwave (main+0x258ecd8) shoots by
   main+0x1bfc008: main+0x1bf8df4, or a shared pool's (main+0x1bf9160, 0x1fcd6fc, given the Shooter's own actor, +0x18), which
   writes that actor into the Shootable's link to its shooter (main+0x1d1c0f0, main+0x1b0e7c4: its component's +0x70).
-- **A delete may be declined.** main+0x63baa8 with reason 0, 3, 4, 6 or 8 does nothing but call vtable +0xe8 while some
-  and not all of eight bits of [[actor+0x1a8]+0x50] are set (a byte of it per reason: table main+0x2d88b98). An
-  attachment asked to be deleted with reason 3 lived on [seen once]; who sets the bits is not read.
+- **A delete may be declined.** main+0x63baa8 with reason 0, 3, 4, 6 or 8 does nothing but call vtable +0xe8 while the byte of
+  [[actor+0x1a8]+0x50] for that reason is neither 0 nor 0xff (reason 0 byte 2, 3 byte 3, 4 byte 4, 6 byte 6, 8 byte 5: table
+  main+0x2d88b98). **The byte is a count**, not eight votes (as said here before): how many holders keep the actor from that
+  kind of delete, 0xff for good. A holder is a lock handle with a mask of the bytes it counts in; main+0x15838 takes it and
+  main+0x1b9b8c gives it back, when the handle is cleared or set to another actor, or the actor dies; nothing ends it by time.
+  Byte 3, the far delete's, is the one most kinds of holder take (34 functions with that mask alone), byte 2 few. Reasons 1, 2, 5
+  and 7 ask no byte **[read]** (research zonai/sync-v3/m2/p7/delete-refused, main+0x1b9b8c again 2026-12-01). So an attachment asked
+  to be deleted with reason 3 lived on **[seen once]** because its item's link, or another holder of it, counted in byte 3
+  **[inferred: which handle an attachment's item takes, and with what mask, is not read]**.
 
 ### 9.1 A weapon's durability and modifier
 

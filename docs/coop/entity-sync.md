@@ -322,8 +322,8 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 - **No weapon create** named a material [seen], and none is made by a Fuse [read], so fuse_tick never started.
 - **What was left: one item had become two.** Game 2's Link picked its own up (43944.6). Game 1's copy was asked to be
   deleted 1.5 s after it left the listing (43946), and is not gone to the end of the record [seen: it has no "rm" line,
-  as the mirror's other deleted copy of that weapon has]. The delete call declines when some but not all of the eight
-  votes of its reason are set ([[actor+0x1a8]+0x50], main+0x63baa8) [read; that an attachment sets one is a guess]. No
+  as the mirror's other deleted copy of that weapon has]. The delete call declines while a holder counts in
+  its reason's byte of [[actor+0x1a8]+0x50] (main+0x63baa8, facts/player.md 9) [read; which holder an attachment has is inferred]. No
   longer driven, it stands on game 1's weapon: "the weapon on p1 showed as fused". Game 1's save has the fused weapon,
   game 2's has the other.
 - **A second fault in the same second.** Game 2's stand-in in game 1 was given `Weapon_Lsword_109` fused with

@@ -129,7 +129,7 @@ D45 | gaps-world | do: read
 D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
 D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 D48 | tester | play: a burning board
-D49 | gaps-fuse | do: read the votes; tester: play F3
+D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
 D50 | tester | ask: with F1
 D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
 D52 | lead | do: drop or measure
@@ -151,7 +151,7 @@ D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of th
 D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
 D75 | gaps-world | do: read night-moves/Giant_Bone_Night
-D76 | gaps-fuse | do: read a play of 2026-11-30
+D76 | tester | play: any: W6's barrel, and one an enemy or a player moved first (log: set off here too, one not to destroy, not here)
 D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
 D78 | tester | play: Assassin_Rider
 D79 | tester | play: any: nothing left to look at by name
