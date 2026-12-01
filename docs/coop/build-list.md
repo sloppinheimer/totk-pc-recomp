@@ -14,8 +14,8 @@ D95, D100, D104, D116, D117, D118, E9 (the sand seal's sled), E12, O10, O11, W19
 ## Read: nothing to write, or a limit
 
 D34, D73, D75, D81, D90, E14, W3, W4, W8, D6, D30, D37, D41, D46, D48, D49, D51, D71, D80, D85, D92, D94, D96, D98, D99, D101, D103,
-D105, D109, D120, D121, D150, A17, O4, O25, D156 (the game's own). A follower stands still about 0.75 s at each pause (D32), a limit the
-tester is asked about.
+D105, D109, D120, D121, D150, A17, O4, O25, D156 (the game's own). When one game pauses, its enemies stand about 0.75 s in the other before
+that one runs them (D32), a limit the tester is asked about.
 
 ## One fact that only a play gives
 
@@ -36,7 +36,7 @@ O12, O13, O14, O15, O18, D1, D5, D20, D22, D28, D32, D50, D53, D65, D91, and the
 
 ## Not settled
 
-- E26 (an arm drawn far off for 3 s, seen once) and E40 (its one real overrun of a frame; runs 2 and 3 had none).
+- E26 (an arm drawn far off for 3 s, seen once) and E40 (run 1b had five overruns of one frame each, before a later fix; runs 2 and 3 had none).
 - Two actors of one placement would have one key (W27; the reviewer, plausible). model_follow's table is written from a cell's phase, whose
   thread was not traced.
 - Reviewed on 2026-12-01: the merges 86493461c to a1ab0ee4d but the last two, which the lead alone read. Which of the older written rows
