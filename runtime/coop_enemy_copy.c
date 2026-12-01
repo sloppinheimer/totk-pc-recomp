@@ -4194,6 +4194,15 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     uint32_t v = 0;
     int filled = 0, asked = 0;
     if (!bsa || !slot0) return;
+    // (in a take-over's first frames its slot 0 that its own game turned to another player is put back once, no more often
+    // than any other write of it: the hold wrote it in each of its BRAIN_GRACE frames and the game's battle switch took it
+    // back each time, five changes of player in 0.1 s: build/run1b-1130/Bokoblin, B, 33562.39. B.22's put-back goes on from there)
+    if (want && !strcmp(when, "held") && brain_slot_actor(slot0) != want) {
+        uint8_t who = brain_who(brain_slot_actor(slot0));
+        uint32_t fr = coop_sess_frame_no();
+        if (who && who != 0xff && m->two_try_frame && fr - m->two_try_frame < TWO_WRITE_FRAMES) want = 0;
+        else m->two_try_frame = fr;
+    }
     if (want && brain_slot_actor(slot0) != want) {
         static __thread _Alignas(16) uint64_t link[4];
         static __thread _Alignas(16) uint8_t opts[16];
