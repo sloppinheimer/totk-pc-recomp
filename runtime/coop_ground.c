@@ -211,7 +211,200 @@ static void wave_take_host(int f, uint64_t helper) {   // a guest: the host's ph
     }
 }
 
+// ---- Ground on a rail (GroundControlActor_RailLoop): 3 in Dungeon007, 1 in Dungeon043 -----------------------------
+// [read, 2026-12-01] Its logic node (enter main+0x1cefc9c, update main+0x1cefe48: node+8 the actor) drives the rail helper
+// at node+0x38 (main+0x298b1bc(helper, {move byte, the rail +8, frame time +0x10}, out); node+0x20 the byte, node+0x28 the rail, as
+// its last update had them). Helper: +8 the cursor, which main+0x29508d8(speed, time, cursor, out, rail) moves on: +0 the
+// rail point's index, +4 the part of the way to the next, +8 a byte, the direction, +0xc the wait left at a point; +0x1c the
+// speed (MoveVel); +0x38 the ground control's index. Where it stands is main+0x29513bc(index + part, rail, place, direction).
+// Each game's cursor starts at its enter, so two games' platforms stand apart by their load times.
+// The update reads its move byte (main+0x1b13c9c, back to main+0x1cefea0) with the node in x20, before it moves the cursor, so
+// that read, hooked already, is where the host's cursor is taken: moved on to now by the game's own function, and only when
+// it stands more than RAIL_EPS from this game's. It is stated with the swaying ground's, by the actor's placement:
+// ph[0] the index over 100, ph[1] the part, ph[2] the direction, ph[3] the wait over 10, factor its move byte.
+#define RAIL_READ_LR 0x1cefea0
+#define RAIL_EPS 0.15f
+#define RAIL_N 8
+static struct { _Atomic uint64_t node, actor; _Atomic int64_t seen_us; _Atomic uint32_t key, gen; _Atomic uint8_t taken, unplaced; } rnodes[RAIL_N];
+static _Atomic uint32_t n_rail_adopt, n_rail_fix;
+typedef struct { uint32_t idx; float part; uint8_t dir, pad[3]; float wait; } RailCursor;
+static int rail_cursor(uint64_t node, RailCursor *o, uint64_t *rail, uint32_t *n) {
+    *rail = coop_rd_ptr(node + 0x28);
+    return *rail && coop_rd(*rail + 8, n, 4) && *n > 1 && *n < 600 && coop_rd(node + 0x40, o, sizeof *o) && o->idx < *n && isfinite(o->part) && isfinite(o->wait);
+}
+static void rail_at(Cpu *c, uint64_t rail, const RailCursor *q, float out[3]) {
+    static __thread float pd[6];
+    __uint128_t v0 = c->v[0];
+    float t = (float)q->idx + q->part;
+    uint32_t b;
+    memcpy(&b, &t, 4);
+    c->v[0] = b, memset(pd, 0, sizeof pd);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x29513bc, rail, (uint64_t)(uintptr_t)pd, (uint64_t)(uintptr_t)(pd + 3), 0);
+    c->v[0] = v0, memcpy(out, pd, 12);
+}
+static void rail_read(Cpu *c, uint64_t node) {   // the node's update, before its cursor moves
+    uint64_t a = node > 0x10000 ? coop_rd_ptr(node + 8) : 0;
+    if (!a) return;
+    int f = -1;
+    for (int i = 0; i < RAIL_N && f < 0; i++) if (atomic_load_explicit(&rnodes[i].node, memory_order_acquire) == node) f = i;
+    for (int i = 0; i < RAIL_N && f < 0; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&rnodes[i].node, &z, node)) f = i, atomic_store(&rnodes[i].key, 0), atomic_store(&rnodes[i].taken, 0), atomic_store(&rnodes[i].unplaced, 0);
+    }
+    if (f < 0) return;
+    uint32_t g = 0, key = atomic_load_explicit(&rnodes[f].key, memory_order_acquire), n;
+    coop_rd(a + 0x10, &g, 4);
+    if (atomic_load(&rnodes[f].actor) != a || atomic_load(&rnodes[f].gen) != g) key = 0, atomic_store(&rnodes[f].key, 0);   // (another actor's node at this address)
+    atomic_store(&rnodes[f].actor, a), atomic_store(&rnodes[f].gen, g);
+    atomic_store_explicit(&rnodes[f].seen_us, frame_step_world_us(), memory_order_release);
+    if (!key || ground_host_me()) return;
+    uint64_t now = plat_now_ns(), rail;
+    static __thread RailCursor q;
+    RailCursor me;
+    float speed = 0, at[3], mine[3], d2 = 0;
+    if (!rail_cursor(node, &me, &rail, &n) || !coop_rd(node + 0x38 + 0x1c, &speed, 4) || !isfinite(speed)) return;
+    for (int i = 0; i < WV_MAX; i++) {
+        uint64_t ns = atomic_load_explicit(&wave_in[i].ns, memory_order_acquire);
+        if (!ns || atomic_load_explicit(&wave_in[i].key, memory_order_relaxed) != key || now - ns > 1000000000ull) continue;
+        WaveState s = wave_in[i].s;
+        if (atomic_load_explicit(&wave_in[i].ns, memory_order_acquire) != ns) return;   // changed while read
+        memset(&q, 0, sizeof q);
+        q.idx = (uint32_t)(s.ph[0] * 100.0f + 0.5f), q.part = s.ph[1], q.dir = s.ph[2] > 0.5f, q.wait = s.ph[3] * 10.0f;
+        if (q.idx >= n || !(q.part >= 0 && q.part <= 1)) return;
+        if (s.factor != 0) {   // (the host's moves: on to now)
+            __uint128_t v0 = c->v[0], v1 = c->v[1];
+            float age = (float)(now - ns) / 1e9f;
+            uint32_t b0, b1;
+            static __thread uint8_t out[4];
+            memcpy(&b0, &speed, 4), memcpy(&b1, &age, 4);
+            c->v[0] = b0, c->v[1] = b1;
+            coop_guest_call(c, MOD_MAIN_BASE + 0x29508d8, (uint64_t)(uintptr_t)&q, (uint64_t)(uintptr_t)out, rail, 0);
+            c->v[0] = v0, c->v[1] = v1;
+        }
+        if (q.idx >= n || !isfinite(q.part) || !isfinite(q.wait)) return;
+        rail_at(c, rail, &q, at), rail_at(c, rail, &me, mine);
+        for (int k = 0; k < 3; k++) d2 += (at[k] - mine[k]) * (at[k] - mine[k]);
+        if (!(d2 > RAIL_EPS * RAIL_EPS)) return;
+        memcpy((void *)(uintptr_t)(node + 0x40), &q, 9);   // (its index, part and direction)
+        memcpy((void *)(uintptr_t)(node + 0x40 + 0xc), &q.wait, 4);
+        int first = !atomic_exchange(&rnodes[f].taken, 1);
+        uint32_t k = atomic_fetch_add(first ? &n_rail_adopt : &n_rail_fix, 1) + 1;
+        if (first || k <= 5 || k % 200 == 0) rt_log("coop: rail: %08x runs as the host's: its cursor %s, %.2f m off (point %u + %.2f; %u such)", key, first ? "taken" : "put right", sqrtf(d2), q.idx, q.part, k);
+        return;
+    }
+}
+static void rail_tick(int64_t now_us, WavePacket *p) {   // from wave_tick: each node keyed once, the host's cursors stated
+    for (int i = 0; i < RAIL_N; i++) {
+        uint64_t node = atomic_load_explicit(&rnodes[i].node, memory_order_acquire), a = atomic_load(&rnodes[i].actor), rail;
+        uint32_t g = 0, n, key = atomic_load(&rnodes[i].key);
+        int32_t st = 0;
+        if (!node || !a) continue;
+        if (now_us - atomic_load(&rnodes[i].seen_us) > 2000000) {
+            atomic_store(&rnodes[i].key, 0), atomic_store(&rnodes[i].actor, 0), atomic_store_explicit(&rnodes[i].node, 0, memory_order_release);
+            continue;
+        }
+        if (atomic_load(&rnodes[i].unplaced) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&rnodes[i].gen)) continue;
+        if (!key) {
+            char nm[64];
+            float home[3];
+            int coop_actor_placed(uint64_t a);   // coop_world.c
+            coop_actor_name(a, nm, sizeof nm);
+            if (!coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
+            if (!coop_actor_placed(a)) { atomic_store(&rnodes[i].unplaced, 1); continue; }
+            key = coop_world_actor_key(a, nm, home);
+            atomic_store_explicit(&rnodes[i].key, key, memory_order_release);
+            rt_log("coop: rail: %s %08x at %.1f %.1f %.1f runs on its rail here", nm, key, home[0], home[1], home[2]);
+        }
+        RailCursor q;
+        uint8_t mv = 0;
+        if (!ground_host_me() || p->n >= WV_MAX || !rail_cursor(node, &q, &rail, &n)) continue;
+        coop_rd(node + 0x20, &mv, 1);
+        WaveState *s = &p->w[p->n++];
+        memset(s, 0, sizeof *s);
+        s->key = key, s->ph[0] = (float)q.idx / 100.0f, s->ph[1] = fminf(1, fmaxf(0, q.part)), s->ph[2] = q.dir != 0;
+        s->ph[3] = fminf(6, fmaxf(0, q.wait) / 10.0f), s->factor = mv != 0;
+    }
+}
+
+// ---- A floating water tap (DgnObj_FloatingWaterTap_A_03: 5 in Dungeon069) --------------------------------------------
+// [read, 2026-12-01] Its ExecuteShootFloatingWater (vtable main+0x37ab310; enter main+0x2453ef0, update main+0x24545b0) shoots a
+// block of water each time the countdown at node+0x24 (30ths of a second, from IntervalTime, a float [node+0x58] points to, x 30) reaches
+// 0, and counts only while the byte at node+0x30 is set: the last block is 1 m off, or there is none. Both start at its enter,
+// so two games' taps shoot out of step by their load times. The map's host states both with the swaying ground's, by the tap's
+// placement (ph[0] the countdown as a part of its start, times 6; ph[1] the byte); the others' countdown, while both count, is
+// the host's moved on to now, taken when it stands more than TAP_EPS off. The node is seen at its tick, through the hit
+// switches' own list (coop_switch.c coop_switch_node): taps alone, and only where one is loaded.
+#define TAP_VT 0x37ab310
+#define TAP_EPS 2.0f
+#define TAP_N 8
+static struct { _Atomic uint64_t node, actor; _Atomic int64_t seen_us; _Atomic uint32_t key, gen; } taps[TAP_N];
+static _Atomic uint32_t n_tap;
+static int tap_state(uint64_t node, float *left, float *from, uint8_t *on) {
+    uint64_t ip = coop_rd_ptr(node + 0x58);
+    return ip && coop_rd(ip, from, 4) && (*from *= 30.0f, coop_rd(node + 0x24, left, 4)) && coop_rd(node + 0x30, on, 1) && isfinite(*left) && isfinite(*from) && *from >= 1 && *from < 36000;
+}
+void coop_ground_tap(uint64_t node, uint64_t actor) {   // (an AI node of a tap's is ticked)
+    if (!coop_world_role() || coop_rd_ptr(node) != MOD_MAIN_BASE + TAP_VT) return;
+    int f = -1;
+    for (int i = 0; i < TAP_N && f < 0; i++) if (atomic_load_explicit(&taps[i].node, memory_order_acquire) == node) f = i;
+    for (int i = 0; i < TAP_N && f < 0; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&taps[i].node, &z, node)) f = i, atomic_store(&taps[i].key, 0);
+    }
+    if (f < 0) return;
+    uint32_t g = 0, key = atomic_load_explicit(&taps[f].key, memory_order_acquire);
+    coop_rd(actor + 0x10, &g, 4);
+    if (atomic_load(&taps[f].actor) != actor || atomic_load(&taps[f].gen) != g) key = 0, atomic_store(&taps[f].key, 0);
+    atomic_store(&taps[f].actor, actor), atomic_store(&taps[f].gen, g);
+    atomic_store_explicit(&taps[f].seen_us, frame_step_world_us(), memory_order_release);
+    float left, from;
+    uint8_t on;
+    if (!key || ground_host_me() || !tap_state(node, &left, &from, &on) || !on) return;
+    uint64_t now = plat_now_ns();
+    for (int i = 0; i < WV_MAX; i++) {
+        uint64_t ns = atomic_load_explicit(&wave_in[i].ns, memory_order_acquire);
+        if (!ns || atomic_load_explicit(&wave_in[i].key, memory_order_relaxed) != key || now - ns > 1000000000ull) continue;
+        WaveState s = wave_in[i].s;
+        if (atomic_load_explicit(&wave_in[i].ns, memory_order_acquire) != ns) return;   // changed while read
+        float want = s.ph[0] / 6.0f * from - 30.0f * (float)(now - ns) / 1e9f;
+        if (s.ph[1] < 0.5f || want < 1 || fabsf(want - left) <= TAP_EPS) return;   // (the host's waits, or is shooting now)
+        memcpy((void *)(uintptr_t)(node + 0x24), &want, 4);
+        uint32_t k = atomic_fetch_add(&n_tap, 1) + 1;
+        if (k <= 10 || k % 200 == 0) rt_log("coop: tap: %08x shoots with the host's: its countdown %.1f -> %.1f of %.0f (%u such)", key, left, want, from, k);
+        return;
+    }
+}
+static void tap_tick(int64_t now_us, WavePacket *p) {   // from wave_tick
+    for (int i = 0; i < TAP_N; i++) {
+        uint64_t node = atomic_load_explicit(&taps[i].node, memory_order_acquire), a = atomic_load(&taps[i].actor);
+        uint32_t g = 0, key = atomic_load(&taps[i].key);
+        int32_t st = 0;
+        float left, from;
+        uint8_t on;
+        if (!node || !a) continue;
+        if (now_us - atomic_load(&taps[i].seen_us) > 2000000) {
+            atomic_store(&taps[i].key, 0), atomic_store(&taps[i].actor, 0), atomic_store_explicit(&taps[i].node, 0, memory_order_release);
+            continue;
+        }
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&taps[i].gen)) continue;
+        if (!key) {
+            char nm[64];
+            float home[3];
+            int coop_actor_placed(uint64_t a);   // coop_world.c
+            coop_actor_name(a, nm, sizeof nm);
+            if (!coop_rd(a + COOP_ACTOR_POS, home, 12) || !coop_actor_placed(a)) continue;
+            key = coop_world_actor_key(a, nm, home);
+            atomic_store_explicit(&taps[i].key, key, memory_order_release);
+        }
+        if (!ground_host_me() || p->n >= WV_MAX || !tap_state(node, &left, &from, &on)) continue;
+        WaveState *s = &p->w[p->n++];
+        memset(s, 0, sizeof *s);
+        s->key = key, s->ph[0] = 6.0f * fminf(1, fmaxf(0, left / from)), s->ph[1] = on != 0, s->factor = 1;
+    }
+}
+
 int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with the main offset entered
+    if (off == 0x1b13c9c && c->x[30] == MOD_MAIN_BASE + RAIL_READ_LR && coop_world_role()) rail_read(c, c->x[20]);   // (a rail's update reads its move byte)
     if (off == 0x1b13c9c && bb_slot < 0) return 0;   // (a read every system makes: out at once)
     if (off == 0x2329edc || off == 0x1cf0668) {   // the WaveLoop nodes' updates ("Swaying ground", above)
         if (!coop_world_role()) return 0;
@@ -439,6 +632,7 @@ static void wave_tick(int64_t now_us, uint64_t now) {
             if (ok) p.n++;
         }
     }
+    rail_tick(now_us, &p), tap_tick(now_us, &p);
     if (ground_host_me() && p.n && now - last_send > 100000000ull) {
         last_send = now;
         coop_net_hit_send(&p, (int)(offsetof(WavePacket, w) + p.n * sizeof p.w[0]));

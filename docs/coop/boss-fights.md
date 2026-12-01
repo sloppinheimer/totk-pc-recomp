@@ -15,7 +15,7 @@ Nothing here was run for this page.
 | 4 | **Weak points and parts are carried as life only.** Colgera's weak points are `Obj_ThinFilmBoard_WeakPoint_DungeonBoss_Rito` boards and their `_UpCover` and `_DownCover` ice, made at its bones (Weakpoint_A to _C, Ice_A_Up to Ice_C_Down) by its WeakPointUser in each game; as `Obj_` names they are neither enemies nor spawn-synced, so each game's boss has its own, and a board or ice broken in one game is not carried **[read: its pack's WeakPointUserParam]**. (`Enemy_DungeonBoss_Rito_Weakpoint` and its `_Up`, `_Down`, `_Spike` are sub-models of its model file, not actors **[read: the RomFS index]**.) Marbled Gohma's weak point sat 2.7 m off for 4 s, and nothing carries Yunobo's leg breaks **[seen; read]**. The Seized Construct's Zonai devices are not tied to the boss in the other game, and their activation isn't carried **[read]**. | Colgera, Gohma, Seized Construct | parts-hang next: the weak-point names and their relation keys |
 | 5 | **The finale is not shared.** The Demon Dragon (`Enemy_Dragon_Darkness`, a name from the pack list only) is in neither the enemy sync nor `coop_dragon.c`, which handles three dragons **[read]**. A stand-in riding the Light Dragon is drawn at its owner's absolute place, off the viewer's dragon **[read]**. `Enemy_Ganondorf_Miasma` and the phase change were never run, and nothing handles the Phantom Ganon army **[read]**. The Flurry Rush against Ganondorf is not carried: only the ordinary swift-attack bit is, so a perfect dodge by the player whose game doesn't run Ganondorf never reaches the game that does **[read; its effect in play is a guess]**. | Ganondorf, Demon Dragon | not started |
 | 6 | **Boss copies stray in the runs there are.** Mucktorok: shark and fin 7 to 22 m from the owner's, held projectiles matched in 63 % of seconds (b13), and no call is known that wakes or rebinds the shark after the copy puts it to sleep **[seen; read]**. Queen Gibdo, with game A as owner: the copy jumped 180 m, vanished from one game for 2 s and stuttered 4.5x **[seen; guess: its warp]**. Gloom: the swarm was missing from one game for about 100 s in every tour (b4, b5, b11) **[seen; cause not read]**. | Mucktorok, Queen Gibdo, Gloom | moblin-builder (Mucktorok, list item 2); the others not owned |
-| 7 | **Arena events.** The `DmT_*_BossIn/Out` cutscenes hide the stand-in; `SageOf*_BossAppear` and `BossBattle_Common` do not **[read]**. | the five temple bosses | pose-pack's story moments |
+| 7 | **Arena events.** The `DmT_*_BossIn/Out` cutscenes hide the stand-in; so do the `SageOf*BossAppear` rows and `BossBattle_Common`'s but its two playable ones (coop_story.c arena_demo; the playing entry's name is its row of RSDB/EventSetting **[read, 2026-12-01]**). | the five temple bosses | pose-pack's story moments |
 
 ## Per fight
 
@@ -31,14 +31,15 @@ Nothing here was run for this page.
 - **Queen Gibdo** (DungeonBoss_Gerudo, rematch Gerudo_Underground): her beam and tornadoes keyed alike **[seen]**. Gaps:
   #6 (the 180 m jump), #2 (Riju's lightning).
 - **Seized Construct** (Enemy_DungeonBoss_Zonau): only made by test spawn outside its arena; drawn pose 0.37 to 0.40 m
-  off; no Depths rematch **[seen]**. Gaps: #4 (its devices), #2 (Mineru), #1.
+  off **[seen]**. It has a Depths placement with no flag: MinusField G-8, 1372.3 -637.0 3297.7 **[read: the Banc files]**. Gaps: #4 (its devices), #2 (Mineru), #1.
 - **Gloom** (MiasmaSwarm, MiasmaTentacle): the swarm and its hands are synced by default, with pose streaming, wake, hand
   deaths, the spring into the Gloom Spawn body and the grab (gates B to D) **[read]**. No move tour reached the Gloom
   Spawn body; its shots and weapons were made in one game only in b4; no run has its death, drops or the sky clearing
   (stage 4 not built) **[seen; read]**. Gaps: #3, #6.
 - **Phantom Ganons** (Enemy_PhantomGanon): covered only as a test spawn (survey-boss1 FAIL on stutter, arm-extra; cand5
-  not judged); 5 to 7 owner changes in two minutes **[seen]**. The trio's meta AI is not synced while each member can
-  have a different owner **[read; its effect a guess]**. Gaps: #1, #5.
+  not judged); 5 to 7 owner changes in two minutes **[seen]**. There is no trio: they are placed in fives,
+  three times (the castle's own stage, MainField Castle -254 444 -1074 with no flag, the finale), each five linked to one
+  Enemy_Army_Manager_005, whose members one game runs (coop_enemy.c lg_refresh: the link is the ninth of nine, of 16 looked at) **[read]**. Gaps: #1, #5.
 - **Ganondorf and the Demon Dragon**: Ganondorf covered only as a test spawn (survey-boss1 FAIL, cand5 not judged)
   **[seen]**. Gaps: #5, #1.
 
@@ -67,21 +68,20 @@ synced, which the code contradicts.
     lines). Needs a net version bump. Built, not run.
   - Counted: a boss's part (or a boss) the spawn sync sends by its place because no relation keys it ("sent by its
     place: no relation keys it to its boss"), so a temple play names any part linked some other way.
-  - Not done: Yunobo's leg breaks on Gohma, which are not actors.
-  - Parked (the lead, 2026-11-25: one boss in one temple, after gap 1): the Seized Construct's devices. Read from its
-    pack: they are its ActorHolder's children, slots Cannon (8), ElectricRod (8), Rocket (3) and WindGenerator (8), all
-    `SpObj_*` (AlwaysStrongReference; Cannon and ElectricRod IsCreateFirstWithHolder). walk_holder finds them, but
-    rel_put keys only enemy or spawn-synced names, so each game's boss holds its own, unkeyed. Its own AI makes and uses
-    them: `ExecuteDungeonBossZonauScrabildCreate` takes a slot (ActorHolderKey_1 to _4) and attaches its device to the
-    equipment user's bones (Weapon_Top_L, Weapon_Top_R, Weapon_Front);
-    `OneShotEquipmentUserRequestActivateWait` fires it; `OneShotEquipmentSearchAndEmitFromDynamicEquipmentAttachment`
-    emits from it; `OneShotEquipmentUserRequestInactiveAttachment` and `...RequestDetachWait` drop it; GearAllBreak and
-    GearAllPurge end them. A copy runs none of it, so its arms stay bare while its owner's carry devices. The construct
-    code that exists does not reach it: the captain's fuse to a placed device (main+0x4fd1bc) and devon_write's on/off
-    both need a weapon in slot 0. The fix would be stal_head_follow's shape: the owner states, per holder slot, which
-    children are built, on which bone, and whether active; the copy makes the same build call on its own holder child and
-    the same activate and inactive requests. Needs first a read of the node class of ExecuteDungeonBossZonauScrabildCreate
-    and of the equipment user's activate request.
+  - Built (2026-12-01, not run): Yunobo's leg breaks on Marbled Gohma (coop_enemy_copy.c "Marbled Gohma's legs"). They are no actors:
+    ExecuteDungeonBossGoronMetaAI reads which Tgt leg body a hit with bit 2 of +0x1b2 is on, and keeps the legs in the actor
+    blackboard's LegFlag and LegNum and the animation blackboard's twelve IsBroken bools [read: the code]. The owner states the broken
+    legs (EnState.hitb), the copy makes the node's own calls; a charge of the copy's player's Yunobo goes to the owner whole, on
+    the owner's body of that leg. After a change of owner the new one's AI counts the legs left from the first, not which.
+  - Built (2026-12-01, not run): the Seized Construct's devices, and Kohga's golem's, whose pack holds the same ones. They are its
+    ActorHolder's children, slots Cannon (8), ElectricRod (8), Rocket (3) and WindGenerator (8), all `SpObj_*`
+    (AlwaysStrongReference; Cannon and ElectricRod IsCreateFirstWithHolder), each game's own. Its arms are weapons in five equipment
+    slots (0, 1, 5, 4, 6). `ExecuteDungeonBossZonauScrabildCreate` (main+0x22b4abc) wakes a free child of the holder slot at that
+    weapon's place and asks it to fit itself (main+0x1b74824); RequestDetachWait takes one off (main+0x4f5b50), RequestActivateWait
+    and its reset fire it (main+0x1b6f608) [read: the decompiles]. A copy ran none of it: the equipment follow let go of its arms and made
+    them again with the device by name, twice at most, and nothing fired. Now the owner's word (EnState.att, which device each slot has;
+    EnState.devon, which slots are fired) is carried out on the copy by those same calls (coop_enemy_copy.c boss_gear_write), and its
+    arms are never let go of for a device. A slot whose holder has no free child is not filled.
   Built, not run.
 - **#5, the Demon Dragon** (parts-hang, 2026-11-25): `Enemy_Dragon_Darkness` is a default kind (`kind_of`), so one game runs
   it and the other shows its copy. Its parts come by the generic path, read from its pack: its WeakPointUser's four

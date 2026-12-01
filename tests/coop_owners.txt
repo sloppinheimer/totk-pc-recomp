@@ -62,14 +62,14 @@ E31 | lead | ask: the tester, whether a changed game in their own session that c
 O1 | tester | play: any camp with F9: the log must hold "noticed by the other player only"
 O2 | tester | play: Lynel: does one that fights the other walk oddly
 O3 | lead | do: read the findings against today's code
-O4 | tester | play: any of them
-O5 | tester | ask: the go for it, after the enemies (rule 1)
-O6 | tester | ask: the go for it, after the enemies (rule 1)
-O7 | tester | ask: the go for it, after the enemies (rule 1)
-O8 | tester | ask: the go for it, after the enemies (rule 1)
-O9 | tester | ask: the go for it, after the enemies (rule 1)
-O10 | tester | play: any: talk to a disguised Yiga traveller
-O11 | tester | play: any: in a shrine with a floor plate, one player stands on it, the other watches its door (log: coop: plate: ... pressed by player, or ... its button is not down: then gaps-fuse carries the plate's state)
+O4 | tester | play: any of them, nothing left to do
+O5 | tester | play: a Molduga's chests, both at one: one is offered it at a time
+O6 | tester | play: the Seized Construct, or Kohga's golem
+O7 | tester | play: the Queen Gibdo, if a warp is seen
+O8 | tester | play: a rail platform in Dungeon007 or 043, both inside
+O9 | tester | play: Dungeon069, both inside, if the taps' blocks come out of step
+O10 | tester | play: any: talk to a disguised Yiga traveller, the other player beside
+O11 | tester | play: a shrine's floor plate, one Link on it, the other beside
 O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
 O14 | tester | ask: the go for it, after the enemies (rule 1)
@@ -91,12 +91,12 @@ W20 | lead | ask: the tester, that it is closed: the test's own put (checked in 
 D1 | lead | ask: the tester (a story area, rule 1)
 D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
-D4 | tester | play: Marbled Gohma with Yunobo, F9: a leg broken in one window
+D4 | tester | play: Marbled Gohma with Yunobo: a leg broken by the one whose game does not run it
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
 D6 | tester | play: any: nothing left to do
 D7 | tester | play: DungeonBoss_Underground: the Mucktorok's shark stays on it in both windows; Gloom swarm: there in both
 D8 | tester | play: any temple boss
-D9 | tester | play: each of the five once; F9 for the trio
+D9 | tester | play: the Phantom Ganons at the castle (-254 444 -1074) or the Depths' Seized Construct (1372 -637 3298); F9
 D10 | lead | ask: who keeps check.py
 D11 | lead | ask: the tester, that it is closed: read, the two numbers are known
 D12 | lead | do: drop, or read the newest tours
@@ -176,17 +176,17 @@ D97 | tester | play: a thunderstorm, player 2 in metal (with O4)
 D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them
 D99 | lead | ask: the tester, that it is closed: read
 D100 | tester | play: a shrine with a ball
-D101 | tester | play: with O4 and S2
+D101 | tester | play: with O4 and S2, nothing left to do
 D102 | tester | play: a shrine with a target
-D103 | tester | play: a pinwheel Korok (with W18)
-D104 | tester | play: such a shrine
-D105 | tester | play: any Korok found by one player while the other glides or fights (log: discovery event plays here N s after)
-D106 | tester | play: any: Recall an enemy's rock
+D103 | tester | play: a pinwheel Korok (with W18), nothing left to do
+D104 | tester | play: such a shrine; one comes in later than the other
+D105 | tester | play: nothing left to do
+D106 | tester | play: Recall an enemy's rock, and a build the other game runs
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
-D110 | tester | play: with W17
-D111 | tester | play: any: one talks to somebody, then a Skyview Tower, the other watching
+D110 | tester | play: with W17, a Sage by the pouch
+D111 | tester | play: a tower launch; F9, the story line
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back

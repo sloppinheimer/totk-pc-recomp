@@ -277,6 +277,15 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
     }
 }
 
+// A charge of this player's own Yunobo on a copy of Marbled Gohma, with the bit its MetaAI looks for (coop_enemy_copy.c
+// "Marbled Gohma's legs")
+static int yunobo_charge(uint64_t victim, uint64_t by, uint64_t e) {
+    int coop_sage_is_copy(uint64_t actor);   // coop_sage.c
+    char nm[48], vn[48];
+    uint8_t f = 0;
+    return by && !strncmp(coop_actor_name(victim, vn, sizeof vn), "Enemy_DungeonBoss_Goron", 23) && (!strncmp(coop_actor_name(by, nm, sizeof nm), "Npc_Goron_Yunbo", 15) || !strcmp(nm, "Sage_Soul_Goron")) &&
+           coop_rd(e + 0x1b2, &f, 1) && (f & 4) && !coop_sage_is_copy(by);
+}
 static void contacts_filter(uint64_t dc) {
     if (!coop_net_on()) return;
     uint64_t a = coop_rd_ptr(dc + 0x198), l, base;
@@ -491,7 +500,8 @@ static void contacts_filter(uint64_t dc) {
                 if (victim_copy) {   // (what a copy keeps: this game's Link's blows and its world's own things; 40 lines)
                     void coop_contact_kept_note(uint64_t copy), coop_blow_out(uint64_t copy, uint64_t entry);
                     coop_contact_kept_note(a);
-                    if (ct_is_link(by) == 1 || recalled) coop_blow_out(a, e);   // (this Link's blow, or a rock it recalled: to its owner whole, coop_enemy_hit.c)
+                    int sage = yunobo_charge(a, by, e);   // (this player's Yunobo on Marbled Gohma: which leg breaks is the owner's MetaAI's to say)
+                    if (ct_is_link(by) == 1 || recalled || sage) coop_blow_out(a, e);   // (this Link's blow, or a rock it recalled: to its owner whole, coop_enemy_hit.c)
                     if (recalled) {
                         static _Atomic uint32_t n_rh;
                         char an[48];

@@ -12,7 +12,9 @@
 // - The kind is taken from the name, as the event flows are named in Event/EventFlow (1,883 files of 1.4.3): "Dm",
 //   "DmT", "DmF" (513) are the cutscenes (DmF_SY_WarpOut and DmF_SY_WarpIn, a travel's, among them), "Npc" and "NPC"
 //   (763) the talks, the rest the other events (objects, shops, mini-games). That the playing entry's name is its
-//   flow's name is inferred from main+0x2b3b15c's use; the log line names each one, so a play shows it.
+//   flow's name is inferred from main+0x2b3b15c's use; the log line names each one, so a play shows it. The plays have
+//   (2026-11-30): 'Npc_HiddenKorokGround_D_T' is no flow and no entry of one but a row of RSDB/EventSetting, so the name is the
+//   row's (a row names its flow and entry; a cutscene's has its flow's name).
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -33,14 +35,16 @@ static const char *const ev_kinds[] = {"none", "a talk", "a cutscene", "another 
 // and each Sage's "SageOf<X>_BossAppear", the boss's entrance: an event camera, the Link warped to an anchor and played
 // by the event [read: the flows' strings in Event/EventFlow, 1.4.3]. Taken by those entries' names only: the flow
 // BossBattle_Common also holds BossBattle_CommonA and _CommonB and is marked WithPlayableEvent, so its name alone could
-// hide the stand-in through a fight (the lead's review). Which of the flow's and the entry's names the playing entry's
-// is was inferred, not read (above): if it is the flow's, the phase changes are not hidden; the story line names each
-// event, so a play shows it. Counted once per event ("arena cutscenes").
+// hide the stand-in through a fight (the lead's review). The playing entry's name is the row's (above), and the rows of these
+// have the entries' names: every row of RSDB/EventSetting whose flow is BossBattle_Common but its two playable ones, the
+// Seized Construct's being named Enemy_DungeonBoss_Zonau, and the BossAppear rows, the pyramid's named SageOfGerudo_PyramidBossAppear
+// and ...Again [read: the 7,263 rows, 2026-12-01]. Counted once per event ("arena cutscenes").
 static _Atomic uint32_t n_arena;
 static int arena_demo(const char *name) {
     size_t l = strlen(name);
     return (l > 14 && !strcmp(name + l - 14, "_TransformBoss")) ||
-           (!strncmp(name, "SageOf", 6) && strstr(name, "_BossAppear") != NULL);
+           !strcmp(name, "Enemy_DungeonBoss_Zonau") || !strcmp(name, "Enemy_DungeonBoss_Zonau_Uncleared") ||
+           (!strncmp(name, "SageOf", 6) && strstr(name, "BossAppear") != NULL);
 }
 // (any thread) 1 while this game plays an event (a cutscene, a talk, a quest's), the event manager's +0x58 (above)
 int coop_story_event_playing(void) {

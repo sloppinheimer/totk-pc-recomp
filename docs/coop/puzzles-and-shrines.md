@@ -209,11 +209,11 @@ code that I found [estimate].
 - **What the checks read:** a ball switch (Logic/AncientBallSwitch*_Logic) is a sensor area,
   `HoldActorObserverBySensorHitInfo` with ActorName DgnObj_AncientBall_03 and ActorNum 1, held 45 frames into
   `ActorLogicSwitchAS`. So the other game's switch fires from its own ball standing in its area.
-- **[estimate]** It fires when the forced actor's body is in the area, if the sensor hit system sees a body moved by
-  matrix. It does not fire when the key was missing and a copy stood there instead. The Korok answer checks
-  (KorokAnswerResponce, Area) are the same kind of area observer **[inferred from the names]**.
-- **The open risk is the missing-key case**: an object at rest that this game never updated. A run settles both
-  questions: roll a ball onto a switch in one game and read the other game's switch.
+- **Read, 2026-12-01: it fires.** The mirror moves the other game's own body by its velocity while it is under 0.5 m off, and sets the
+  body itself when it is farther (coop_players.c force_to), so the sensor has the body. The look for it goes over every actor, at
+  rest too (coop_world.c coop_actors_recent); "not updated here" is of 2026-11-05 and no longer so. A game that has none of that key
+  shows a copy, and the observer asks the actor's name alone (ActorName, ActorNum 1), so a copy of the ball counts as the ball.
+- **Mended there:** a key once missing stayed missing, so the copy stayed beside the game's own thing once that loaded.
 
 ### Read 4: the hidden Korok's reveal [read: the logic graphs]
 - **Every puzzle kind is a field-logic graph** in `Logic/HiddenKorok_<Kind>_*.logic.module.ainb`: 84 graphs. Their
@@ -506,6 +506,10 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
     what a contact leaves open.
   - Not read: the numbers of the layer matrix; that the solver takes a static body against a motor of 80 N so is how Havok
     works, not read here.
+- **Shared** (2026-12-01, not run; coop_plates.c): since only the slider's travel is read, whatever holds the button down is a press. A
+  game whose button is down of itself (a Link, a box, a stand-in) says so five times a second (the hit switches' packet), the
+  others in that shrine push their own button down while that word is fresh. A game that pushes, or did within 1.5 s, says
+  nothing of that plate, so no two hold it down for each other. Whether the stand-in's own body presses it no longer matters.
 - **The watch** (coop_plates.c): once a second, for each plate within 30 m of a
   stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); "pressed" is the plate's own
   On, 0.21 m down or more (1.15 m for a large one; until 2026-12-01 it was said from 1 cm on, so it could not fail); a stand-in standing
@@ -542,25 +546,22 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
       input at node+0x24 is 0. A paused host's phases are not moved on.
     - A node is keyed by its placement alone; one without a placement is skipped and counted.
     - A node seen up to 2 s ago is read only while its actor's state (2..6) and generation still hold, counted.
-- **RailLoop, parked (the lead, 2026-11-25: four loops in two shrines; writing the copy's matrices would overwrite its motion, not follow its cause):** 4, in Dungeon007 and 043. [read, partly]
-  - main+0x1cf0c04 is a logic node's update (vtable main+0x36917d8). It moves a current matrix (node+0x20) toward a
-    target matrix (node+0x50) at node+0x80 (linear) and +0x84 (angular), and puts it on the ground control.
-  - Its enter, main+0x1cf0b04, sets both matrices to the group's transform now.
-  - Nothing in that node picks the next rail point, so the target is set from outside it: where the rail cursor
-    lives is not read.
-  - **Not confirmed:** that this class is RailLoop's, not CommandMoveTo's or another move-to node's. The next read is
-    the logic node factory's entry for ActorLogicGroundControlRailLoop, and what writes node+0x50.
-  - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
-    both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
-    statement.
+- **RailLoop, built** (2026-12-01, not run; coop_ground.c "Ground on a rail"): 4, in Dungeon007 and 043. [read]
+  - Its logic node is main+0x1cefc9c (enter) and main+0x1cefe48 (update); main+0x1cf0c04, read before as a candidate, is a move-to
+    node's. The rail's cursor is at node+0x40: the rail point, the part of the way to the next, the direction and the wait at a point;
+    main+0x29508d8 moves it on, main+0x29513bc says where it stands.
+  - The map's host states it with the swaying ground's packets; the others take it, moved on to now by the game's own function, when it
+    stands more than 0.15 m from theirs. The update's read of its move byte (hooked already) is where it is taken: no new hook.
+  - Whether it moves at all is its own logic's move byte in each game, as a switch's (H).
 - **Everything else that moves on its own in a shrine** (parts-hang, 2026-11-25) [read: every actor placed in the 691
   Banc/SmallDungeon maps, and their packs' AI and blackboards]:
   - DgnObj_FloatingWaterTap_A_03, 5 taps in Dungeon069 only, is the one more clock. Its AI (CreateFloatingWater:
     ExecuteShootFloatingWater, IntervalTime 3 s) shoots a floating water block at an interval and moves it with a set
     velocity. Its frame counter (CreateCurrentFrame, CreateTotalFrame) is the graph's own variable, not a blackboard key:
     the tap's blackboard holds IntervalTime, OunceRestitutionScale, StartSpeed and two bools only. So two games' taps
-    shoot out of step, by their load times. Syncing it means first reading where that node keeps its frame. **Not built,
-    for the lead's call:** one shrine, as the Seized Construct. **Parked** (the lead, 2026-11-25): one shrine, and only its timing differs.
+    shoot out of step, by their load times. **Built**
+    (2026-12-01, not run; coop_ground.c "A floating water tap"): the node counts down at its own +0x24 and only while its last
+    block is 1 m off (+0x30); the map's host states both, the others count with it.
   - Water levels: the water planes (FldObj_WaterPlane_A_01 in 12 shrines, DgnObj_Small_WaterPlane_A_01) have no AI. They
     rise or fall only as GroundControl moves started by a switch, so they follow H.
   - Not clocks: the clock hands (DgnObj_Small_ClockHand_A_01, Dungeon063: SwitchGear AI) and the water wheels
@@ -608,12 +609,14 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
   - The old owner's game then makes its own actor the copy, as for a grab, and shows the flight back.
   - Counted per place: `coop: recall: ... rewound by this Link: this game's to move now`.
   - [estimate] The object's recorded track lives on its actor, which stays across the handover, so the rewind goes on.
-- **Open: an enemy's thrown rock sent back.**
-  - A copy enemy's throw makes the caster's game's own projectile (the shot sync replays it), so the caster can
-    already Recall it there.
-  - Its hit on the copy enemy reaches the owner through the hit sync.
-  - In the owner's game its own rock flies on toward the caster's stand-in: the two games show different rocks.
-  - Left by the lead's call (2026-11-25); the next item if the tester notices it.
+- **An enemy's thrown rock sent back** (built 2026-11-25, ENM_RECALL, `coop_enemy_shot.c` "A recalled projectile"; read again
+  2026-12-01):
+  - The caster's game states its projectile's pose while it is rewound and 3 s after; the others drive theirs of that record.
+  - The bit asked is the generic component's: those that take Recall (AcceptReverseRecorder: the Octoroks' rocks,
+    Enemy_MiddleBoss_Goron_Bullet, the Taluses' arms) have it, and Enemy_Octarock's own AI asks it of its rock by that
+    very query (OctarockWater.interruptseq).
+  - What sets that bit is not found (PLAN.md D106): the first "recall:" line shows it.
+  - The rewind runs on the caster's own actor, which no other game drives: nothing is handed over.
 
 ## One fight, not one story: boss phase flags (2026-11-25, read; built, not run)
 

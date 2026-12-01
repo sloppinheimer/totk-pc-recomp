@@ -17,8 +17,12 @@
 // - The game whose player opens a chest (its IsOpened set by its own event, not by this file) is that chest's opener.
 //   A copy's opener tells the owner (a record with flags bit 1, a claim, again each half second until the owner's
 //   record says opened). The owner takes the first opener, sets its own chest opened, and its record sets every copy
-//   opened. A later opener is logged as "opened twice": the press race (IsOpened is set inside the event, after the
-//   press), left open in PLAN.md.
+//   opened. A later opener is logged as "opened twice": IsOpened is set inside the event, after the press, so two presses
+//   within that second would each be given the content.
+// - So one player at a time is offered the press (the owner's record names them, "holder" below). The press is the chest's
+//   own AttentionSender's: while the word at its +0x20 is not 0 it offers none (the module switches bit 0 of it through
+//   OneShotAttentionSenderChangeValid, main+0xf54cd8, which leaves the other bits as they are), and the other games hold
+//   a bit of their own there [read: TreasureBox.module; the decompile].
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +32,7 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "platform/platform.h"
 
 #define CHEST_N 32
 #define KIND_CHEST 4           // the OBJS packet's header word 1 (coop_players.c objs_receive)
@@ -35,6 +40,12 @@
 #define F_CLAIM 2              // claim: this player's game opened its copy of the owner's chest
 #define IS_OPENED 0xbf903519u  // murmur3 of "IsOpened", the actor blackboard's bool (TreasureBox BlackboardParamTable)
 #define BB_BOOLS 0x198
+#define HOLD_BIT 0x40000000u   // this file's bit in the AttentionSender's +0x20
+#define HOLD_M 6.0f            // a Link this near may be offered the press (the prompt itself is within 1 m)
+#define HOLD_TURN_NS 3000000000ull   // the press stays with one player so long while another waits beside the chest
+#define HOLD_GRANT_NS 1500000000ull  // a copy offers the press so long after the last record that names its player
+#define HOLD_WAIT_NS 2500000000ull   // the owner names nobody else so long after the last record that named one
+#define HOLD_DEAF_NS 3000000000ull   // no record for so long (the owner's game stands still or is gone): offered as alone
 #define BB_SET_BOOL 0xb37cc0   // the game's bool setter (bb, index, &value)
 
 typedef struct {
@@ -48,6 +59,10 @@ typedef struct {
     uint8_t wrote;      // (a copy, or the owner's on a claim) IsOpened set here by this file, not by its own event
     uint8_t claim;      // (a copy) this game's player opened it; claimed until the owner's record says opened
     uint32_t sent, last;   // frames: the last record or claim sent; the last record heard (a copy)
+    uint8_t holder, prev;  // (the owner) the player offered the press, 0 none; who had it before
+    float pos[3];          // (the owner) where it stands
+    uint64_t since_ns, named_ns, free_ns, sent_ns;   // (the owner) the holder's turn began; last named in a record; nobody is named before; last record
+    uint64_t heard_ns, grant_ns;   // (a copy) the last record; the last one, if it named this player
 } Chest;
 static Chest chests[CHEST_N];
 
@@ -146,7 +161,76 @@ static void send_one(const Chest *e, uint8_t flags) {
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, (int)sizeof pk);
 }
-static uint8_t record_flags(const Chest *e) { return (uint8_t)((e->opened ? F_OPENED : 0) | (e->by << 4)); }
+static uint8_t record_flags(const Chest *e) { return (uint8_t)(e->opened ? F_OPENED | (e->by << 4) : e->holder << 4); }
+
+// ---- The press, one player at a time ----
+// The owner names one of the players within HOLD_M of the chest, the nearest first; its record carries the number where an
+// opened one carries its opener's. Only the named player's game offers the press. With another player beside the chest the
+// turn passes after HOLD_TURN_NS, so one who only stands there keeps nobody from it. Between two names there is a time in
+// which nobody has it, longer than a copy keeps the last grant, so a late or lost record never leaves two with it. While a
+// player beside it is in an event (the open's own, DmF_SY_Treasurebox, begins well within that time) the turn stays.
+static uint32_t n_turns;
+static uint64_t sender_of(uint64_t a) {   // its AttentionSender, whose +0x18 is the actor (as coop_lightroot.c)
+    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, s = t ? coop_rd_ptr(t + 0x130) : 0;
+    return s && coop_rd_ptr(s + 0x18) == a ? s : 0;
+}
+static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 does it for bit 0)
+    uint64_t s = sender_of(a), arr;
+    uint32_t w = 0, n = 0;
+    if (!s || !coop_rd(s + 0x20, &w, 4) || !(w & HOLD_BIT) == !!on) return;
+    if (on) {
+        __atomic_fetch_and((uint32_t *)(uintptr_t)(s + 0x20), ~HOLD_BIT, __ATOMIC_SEQ_CST);
+        if (w == HOLD_BIT) coop_guest_call(c, MOD_MAIN_BASE + 0xa657b4, s, 0, 0, 0);
+        return;
+    }
+    __atomic_fetch_or((uint32_t *)(uintptr_t)(s + 0x20), HOLD_BIT, __ATOMIC_SEQ_CST);
+    if (!w && (arr = coop_rd_ptr(s + 0xa0)) != 0 && coop_rd(s + 0x98, &n, 4) && n < 256)   // (its clients let go)
+        for (uint32_t i = 0; i < n; i++) __atomic_fetch_and((uint16_t *)(uintptr_t)(arr + (uint64_t)i * 0x88 + 0x20), (uint16_t)~1u, __ATOMIC_SEQ_CST);
+}
+static float dist2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
+static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) who is offered the press, and the record sent
+    uint16_t coop_map_here(void);
+    int coop_story_event_playing(void);
+    uint64_t now = plat_now_ns(), mine = coop_player_actor();
+    float p[3], best = 0;
+    int near = 0, busy = 0, n = 0, pick = 0;
+    if (live) coop_rd(e->actor + COOP_ACTOR_POS, e->pos, 12);
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
+        uint32_t ev = 0;
+        if (id == me) {
+            uint64_t s = sender_of(e->actor);
+            uint8_t res = 0;
+            if (!live || !mine || !coop_rd(mine + COOP_ACTOR_POS, p, 12)) continue;
+            ev = coop_story_event_playing() || (s && coop_rd(s + 0xb4, &res, 1) && res);   // (or pressed and not answered yet)
+        } else {
+            NetState st;
+            uint64_t age = 0;
+            if (!coop_net_remote(id, &st, &age) || age > 2000000000ull || st.map != coop_map_here()) continue;
+            memcpy(p, st.pos, 12), ev = st.flags >> 17 & 3;
+        }
+        float d = dist2(p, e->pos);
+        if (!(d <= HOLD_M * HOLD_M)) continue;
+        n++;
+        if (ev) busy = 1;
+        if (id == e->holder) near = 1;
+        // the nearest, but who had it last after all others
+        if (!pick || (pick == e->prev && id != e->prev) || (id != e->prev && d < best)) pick = id, best = d;
+    }
+    if (near && n == 1) e->since_ns = now;   // (its turn runs while another waits)
+    if (e->holder && (e->opened || !(busy || (near && now - e->since_ns < HOLD_TURN_NS)))) {
+        e->free_ns = e->holder == me ? now + 500000000ull : e->named_ns + HOLD_WAIT_NS;
+        e->prev = e->holder, e->holder = 0, e->sent_ns = 0;
+    }
+    if (!e->holder && !e->opened && !busy && pick && now >= e->free_ns) {
+        e->holder = (uint8_t)pick, e->since_ns = now, e->sent_ns = 0;
+        if (n_turns++ < 100) rt_log("coop: chest: %s (number %u): the press is player %d's (%d beside it; %u turns)", e->name, e->id, pick, n, n_turns);
+    }
+    if (now - e->sent_ns >= (e->holder && e->holder != me ? 250000000ull : 1000000000ull)) {
+        e->sent_ns = now, e->sent = coop_sess_frame_no();
+        if (e->holder) e->named_ns = now;
+        send_one(e, record_flags(e));
+    }
+}
 
 // (the owner) a chest of this game's, made as an enemy's drop and sent under number id (coop_players.c)
 void coop_chest_own(uint64_t a, uint32_t id) {
@@ -178,6 +262,7 @@ void coop_chest_move(int owner, uint32_t id, int to_owner, uint32_t to_id) {
         if (!e->opened && (claim || is_opened(e->actor) == 1)) e->opened = 1, e->by = (uint8_t)me;
         e->claim = 0;
     } else if (e->opened && e->by == me) e->claim = 1;   // (told to its owner, if it does not know)
+    e->holder = e->prev = 0, e->free_ns = plat_now_ns() + HOLD_WAIT_NS, e->heard_ns = e->grant_ns = 0;   // (who had the press before may be pressing)
     rt_log("coop: chest: %s (player %d's number %u) is player %d's now (number %u), opened %d by player %d", e->name, owner, id, to_owner, to_id, e->opened, e->by);
 }
 // (another game) whether its record for (owner, id) is in: the mirror makes no copy of a chest before it
@@ -263,6 +348,7 @@ void coop_chest_receive(Cpu *c, const CoopObj *o, int from) {
     if (lt + 1 < sizeof nm) snprintf(e->drop, sizeof e->drop, "%s", nm + lt + 1);
     int was = e->opened;
     e->opened = (o->flags & F_OPENED) != 0, e->by = (uint8_t)(o->flags >> 4);
+    e->heard_ns = plat_now_ns(), e->grant_ns = !e->opened && e->by == me ? e->heard_ns : 0;   // (not opened: the number is the holder's)
     if (!e->last) rt_log("coop: chest: player %d's chest record (number %u): table \"%s\", drop actor \"%s\", opened %d", from, o->id, e->table, e->drop, e->opened);
     e->last = coop_sess_frame_no();
     if (e->opened && !was) {
@@ -275,16 +361,20 @@ void coop_chest_receive(Cpu *c, const CoopObj *o, int from) {
 void coop_chest_tick(Cpu *c) {
     int me = coop_net_id();
     uint32_t now = coop_sess_frame_no();
-    if (!me) return;
+    uint64_t ns = plat_now_ns();
     for (int i = 0; i < CHEST_N; i++) {
         Chest *e = &chests[i];
         if (!e->id) continue;
+        if (!me) {   // (no session: the press is this player's, as alone)
+            if (alive(e)) press_offer(c, e->actor, 1);
+            continue;
+        }
         if (!e->owner) e->owner = me;   // (taken over between two sessions)
         int live = alive(e);
         if (e->owner == me) {
             int coop_away_has(uint32_t id);   // (coop_players.c: unloaded here, its taker not known yet: its record goes on)
             if (!live && coop_away_has(e->id)) {
-                if (now - e->sent >= 60) e->sent = now, send_one(e, record_flags(e));
+                hold_pick(e, me, 0);
                 continue;
             }
             if (!live) {   // (gone here: the mirror says it gone to the others)
@@ -297,11 +387,14 @@ void coop_chest_tick(Cpu *c) {
                 e->opened = 1, e->by = (uint8_t)me, e->sent = now - 60;
                 rt_log("coop: chest: this game's player opened this game's %s (number %u)", e->name, e->id);
             } else if (op == 0 && e->opened) set_opened(c, e->actor);   // (opened elsewhere: kept so)
-            if (now - e->sent >= 60) e->sent = now, send_one(e, record_flags(e));
+            if (now - e->sent >= 60) e->sent_ns = 0;   // (a change sets sent back, to be told at once)
+            hold_pick(e, me, 1);
+            press_offer(c, e->actor, e->opened || e->holder == me);
             continue;
         }
         if (!live) { e->actor = 0; continue; }   // (no copy here now; made again with the record when the mirror asks)
         int op = is_opened(e->actor);
+        press_offer(c, e->actor, e->opened || op == 1 || ns - e->heard_ns > HOLD_DEAF_NS || (e->grant_ns && ns - e->grant_ns < HOLD_GRANT_NS));
         if (e->opened && op == 0) {
             set_opened(c, e->actor), e->wrote = 1;
             rt_log("coop: chest: the copy of player %d's %s (number %u) set opened, as its owner's (opened by player %d)", e->owner, e->name, e->id, e->by);
