@@ -1917,7 +1917,9 @@ static int block_here(const Shot *h, uint8_t *q, int *co_out) {
 // than LIE_M from its shooter (one in hand is 1.5 m from its root) is put to sleep for the reason the prepare wakes, 5
 // (main+0x55251c(actor, 5): a request, made at the actor's next steps), and the prepare waits for it to read asleep, up
 // to LIE_WAIT frames, then is made as before. The lying arrow goes from the copy's game, as its owner's went from its.
-// Counted.
+// A record shot and not back (+0xdf 2) however near: a Construct's copy's rock lay 3.5 m from it, was prepared there and
+// thrown from the ground while its owner's was in the hand (build/rune2-1201/Zonau_Robot_S, A 39291.72 at 3625.15 1295.78
+// -520.06, B's 39291.65 at 3621.75 1297.17 -521.03). Counted.
 #define LIE_M 5.0f
 #define LIE_WAIT 10
 static _Atomic uint32_t n_lie_slept, n_lie_late;
@@ -1939,7 +1941,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     float a[3], b[3];
     if (!shooter || !coop_rd(rp + COOP_ACTOR_POS, a, 12) || !coop_rd(shooter + COOP_ACTOR_POS, b, 12)) return 0;
     float d = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-    if (!(d > LIE_M)) return 0;
+    if (!(d > LIE_M) && rs != 2) return 0;   // (rs 2: shot and not back yet, so never the one in the hand)
     if (h->lie_tries >= LIE_WAIT) {
         uint32_t n = atomic_fetch_add(&n_lie_late, 1) + 1;
         if (n <= 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx still awake (state %d) %u frames after its sleep was asked: prepared as it is (%u so far)", h->key, h->idx, (unsigned long long)rp, st, h->lie_tries, n);
