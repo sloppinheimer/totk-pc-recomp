@@ -97,6 +97,7 @@ typedef struct {
     uint32_t as_d8, as_frame, sa_frame;   // (a copy) G+0xd8 as slots_apply last read it, the frame it last moved, and the frame slots_apply last ran as a copy's; 0 none yet
     uint32_t as_run;                  // (a copy) coop_sess_run_no at as_frame: how many of the gap's frames this game's world ran
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
+    uint8_t clip_far;                 // (a copy) its last calc took the reduced body with no Link near it: clip_drive leaves its clip to this game (slots_apply)
     uint8_t nd_off[EN_SLOT_N], nd_puts[EN_SLOT_N]; uint32_t nd_cmd[EN_SLOT_N];   // (a copy) frames running a slot's nodes stood off their owner's, puts of them in the command nd_cmd (nodes_meet)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)

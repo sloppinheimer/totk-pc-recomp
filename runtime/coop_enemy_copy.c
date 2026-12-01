@@ -6523,6 +6523,25 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             else due_u = u >= 1;
         }
         if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
+        // A far enemy whose owner's clock stands (stated under a tenth of its rate): its game leaves it to the cheap step, which
+        // moves the clip's nodes, what is drawn, for an actor on its own screen, and the clock not; with the clock the copy's
+        // nodes stood too, its rate written 0, and a Moblin 97 m off stood frozen on one screen while it moved on the other (build/
+        // run1b-1130/Treant_D, fe54aa2cba892542: A's copy's bones the same at 33780, 33781 and 33782, and moving again once no game ran it).
+        // Beyond every Link's reach the clip runs at the stated rate in each game's own cheap step, its phase its own
+        // (stated once a second it could not be followed); the clock alone is kept the owner's.
+        int ei = atomic_load_explicit(&m->en, memory_order_relaxed);
+        if (m->clip_far && !played && !hold && o->pace && o->pace < 26 && o->rate > 0 && ei >= 0 && ei < EN_N && !en_kind_animal(en_tab[ei].kind)) {
+            if (fabsf(wantc - local) > 1.5f) {
+                memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);
+                __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
+            }
+            memcpy((void *)(uintptr_t)(s + 0xd0), &o->rate, 4);
+            m->nd_off[i] = 0;
+            static _Atomic uint32_t n_far;
+            uint32_t nf = atomic_fetch_add_explicit(&n_far, 1, memory_order_relaxed) + 1;
+            if (nf == 1 || !(nf % 20000)) rt_log("coop: en: clip: far: the copy %llx's slot %d left to this game's own cheap step at rate %.2f, its owner's clock standing (%u frames so far)", (unsigned long long)actor, i, o->rate, nf);
+            continue;
+        }
         float band = 0.5f * slow, e = wantc - (local + 0.5f * rate * own);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
         else m->nd_off[i] = 0;
@@ -6727,6 +6746,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     }
     else m->clip_have = 0;
     uint32_t a3fc = 0;
+    m->clip_far = 0;
     if (!coop_rd(actor + 0x3fc, &a3fc, 4)) return;
     int red = a3fc & 3, maskc = 0;
     if (!red && (a3fc & 0xc4) && !(a3fc >> 18 & 1)) {   // (gate C, and not gate B's IsAS mask, which is left to the game)
@@ -6773,7 +6793,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
         for (int i = 0; i < n && !near; i++)
             if ((p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= CLIP_NEAR_M * CLIP_NEAR_M) near = 1;
-        if (!near) return;
+        if (!near) { m->clip_far = !own && red; return; }
     }
     // The update, when it can be made: AS_update needs the player and a sane step, and returns at once when
     // G+0x126 & 6. The arm poll below does not depend on it: it reads the slots' hold events as they stand.
