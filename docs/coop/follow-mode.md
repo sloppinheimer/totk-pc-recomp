@@ -359,8 +359,8 @@ script ran 0.7 s after A's (above), so at each change of direction B's Link stil
 input came (compared at the same script time instead, it is no closer: 115 degrees at 95 %, as B's camera follows
 A's by the clock, not by the script). A put gives it A's facing; between puts its facing is its own input's. With one pad both get each press
 at once, which the scripts cannot show: the tester's hand play judges it. Also not covered: aiming, the scope, the
-abilities, climbing, gliding, riding (it waits) and fast travel (a put after it), and the other player's name tag,
-which still shows over the hidden stand-in.
+abilities, climbing, gliding, riding (it waits) and fast travel (a put after it). The other player's name tag is not
+drawn while its stand-in is hidden (since 2026-12-01; `coop_players.c` `players_publish`).
 
 ## The follower's Link takes no hit (2026-11-28)
 

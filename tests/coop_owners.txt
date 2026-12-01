@@ -137,7 +137,7 @@ D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
 D56 | tester | play: any with -Follow: the follower held by a body
 D57 | tester | play: any with -Follow: knocked over
-D58 | tester | play: any
+D58 | tester | play: any, in follow mode: climb and glide; no name over this Link (log: follow: the last)
 D59 | tester | play: with E5
 D60 | lead | do: fix or drop with the follow tests
 D61 | tester | do: play online

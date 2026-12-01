@@ -186,7 +186,7 @@ typedef struct { float x, y, dist, world[3]; int id; char name[17]; } CoopTag;
 // made under a lock at the end of each tick, instead of the live slots the tick rewrites (PLAN.md step 0: two threads
 // read the slots without a lock).
 static PlatMutex pub_lock = PLAT_MUTEX_INIT;
-static struct { int n, ids[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
+static struct { int n, ids[COOP_MAX_PLAYERS]; uint8_t no_tag[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
 // ("Another map") counts: changes of a player between this game's map and another, its reports while in another, and
 // the ticks it was left out of the published places (every rule that measures a player's distance reads those)
 static _Atomic uint32_t n_warps;   // stand-in reports taken as a warp (shown there at once, not blended to)
@@ -197,7 +197,8 @@ static void players_publish(void) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want && slots[i].away) atomic_fetch_add(&n_away_left_out, 1);
         else if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want) {
-            pub.ids[n] = slots[i].net_id, pub.actor[n] = slots[i].actor;
+            int coop_follow_hides(int net_id, uint64_t standin);   // coop_follow.c: the two Links stand as one, the stand-in not drawn: nor is its name
+            pub.ids[n] = slots[i].net_id, pub.actor[n] = slots[i].actor, pub.no_tag[n] = (uint8_t)coop_follow_hides(slots[i].net_id, slots[i].actor);
             memcpy(pub.pos[n], slots[i].want_pos, 12), memcpy(pub.rot[n], slots[i].want_rot, 36), n++;
         }
     pub.n = n;
@@ -215,7 +216,7 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
     int pn = 0, pid[COOP_MAX_PLAYERS];
     uint64_t pa[COOP_MAX_PLAYERS];
     plat_mutex_lock(&pub_lock);   // (the tick's copy: this runs on the overlay thread)
-    for (int i = 0; i < pub.n; i++) pid[pn] = pub.ids[i], pa[pn++] = pub.actor[i];
+    for (int i = 0; i < pub.n; i++) if (!pub.no_tag[i]) pid[pn] = pub.ids[i], pa[pn++] = pub.actor[i];
     plat_mutex_unlock(&pub_lock);
     for (int i = 0; i < pn && n < max; i++) {
         const char *nm = "";
