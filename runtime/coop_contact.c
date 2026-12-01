@@ -144,6 +144,97 @@ static int other_link_near(uint64_t a) {
     return 0;
 }
 
+// The list l of contacts waiting on a (an enemy's part when of is not 0: the enemy's name): what a stand-in has fused, or a shot of
+// it, striking by itself is taken out (the rule: contacts_filter). How many are left.
+static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
+    int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a), coop_fuse_shot_going(uint64_t w);
+    uint64_t base;
+    int32_t cnt = 0, cap = 0;
+    if (!l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return 0;
+    if (cnt > cap) cnt = cap;
+    if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return 0;
+    int keep = 0;
+    for (int k = 0; k < cnt; k++) {
+        uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
+        int lk = by ? ct_is_link(by) : 0;
+        int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_shot_going(w) || coop_fuse_held_att(w))) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))));
+        if (drop) {
+            static _Atomic uint32_t n[2];
+            uint32_t q = atomic_fetch_add(&n[!!of], 1) + 1;
+            char an[48], bn[48], wn[48], on[48];
+            if (q <= 20 || !(q & (q - 1)))
+                rt_log("coop: contact on %s%s%s by what a stand-in has fused (%s with %s): taken out (%u so far)", coop_actor_name(a, an, sizeof an), of ? ", a part of " : "", of ? coop_actor_name(of, on, sizeof on) : "",
+                       by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-", q);
+            continue;
+        }
+        if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
+        keep++;
+    }
+    if (keep != cnt) { int32_t nc = keep; memcpy((void *)(uintptr_t)(l + 0x18), &nc, 4); }
+    return keep;
+}
+// The parts of a whose contacts a's own damage step takes besides its own (main+0x300a30 -> main+0x1cd0bd8, its one caller in the lifted
+// code): each part's list is [[part comps+0x428]+0x50] (main+0x1cd497c, main+0x1cd0c80 and main+0x1cd1000), not the one at
+// [dc+0x1910]+0x50 contacts_filter looks at for a. (A part's own hit update comes to contacts_filter too, as what a part is, no enemy of
+// the sync; whether before a's step is not read.) They are the rows of [comps+0x500] (a Talus's ore; main+0x1cd4884) and the "CoreBlock" list
+// of the component [comps+0x528] (a Flux Construct's blocks; main+0x1b11da8: a tree by name, then count +0x28 and pointers at +0x30,
+// each asked by its calls +0x30 whether it counts and +0x98 for its actor, as main+0x1cd4db8 asks).
+#define PARTS_MAX 96
+static int parts_of(Cpu *c, uint64_t a, uint64_t *out) {
+    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, tree = t ? coop_rd_ptr(t + 0x528) : 0, arr;
+    int32_t n = 0;
+    int got = 0;
+    if (l && coop_rd(l + 0x20, &n, 4) && n > 0 && n <= 64 && (arr = coop_rd_ptr(l + 0x28)))
+        for (int i = 0; i < n; i++) if ((out[got] = contact_link(arr + (uint64_t)i * 0x20))) got++;
+    uint64_t nd = tree && en_cell_state(a) ? coop_rd_ptr(tree + 0x28) : 0;
+    for (int hop = 0; nd && hop < 24; hop++) {
+        char key[16] = "";
+        uint64_t s = coop_rd_ptr(nd + 0x18);
+        for (int i = 0; s && i < 15 && coop_rd(s + (uint64_t)i, &key[i], 1) && key[i]; i++) key[i + 1] = 0;
+        int o = strcmp("CoreBlock", key);
+        if (o) { nd = coop_rd_ptr(nd + (o < 0 ? 0 : 8)); continue; }
+        if (!coop_rd(nd + 0x28, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(nd + 0x30))) break;
+        typeof(c->v) sv;
+        memcpy(&sv, &c->v, sizeof sv);
+        for (int i = 0; i < n && got < PARTS_MAX; i++) {
+            uint64_t p = coop_rd_ptr(arr + (uint64_t)i * 8), vt = p ? coop_rd_ptr(p) : 0, f = vt ? coop_rd_ptr(vt + 0x30) : 0, g = vt ? coop_rd_ptr(vt + 0x98) : 0;
+            if (f && g && (coop_guest_call(c, f, p, 0, 0, 0) & 1) && (out[got] = coop_guest_call(c, g, p, a, 0, 0))) got++;
+        }
+        memcpy(&c->v, &sv, sizeof sv);
+        break;
+    }
+    return got;
+}
+static uint64_t part_list(uint64_t part) {
+    uint64_t t = part ? coop_rd_ptr(part + 0x228) : 0, o = t ? coop_rd_ptr(t + 0x428) : 0;
+    return o ? coop_rd_ptr(o + 0x50) : 0;
+}
+// What a stand-in has fused, striking a part: taken out before the enemy's step takes it. The other rules of contacts_filter are not
+// applied to a part (PLAN F16, no record of one): what is left on one that is not this Link's is logged, for that row.
+static void parts_contacts(Cpu *c, uint64_t dc) {
+    void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
+    int coop_ctn_emitter_of_followed(uint64_t a);
+    uint64_t a = coop_net_on() ? coop_rd_ptr(dc + 0x198) : 0, part[PARTS_MAX];
+    int n = a && ct_is_link(a) != 2 ? parts_of(c, a, part) : 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t l = part_list(part[i]), base;
+        int left = fused_out(l, part[i], a);
+        if (!left || !(base = coop_rd_ptr(l + 0x10))) continue;
+        for (int k = 0; k < left; k++) {
+            uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
+            coop_fuse_struck_rec(part[i], by, w);
+            int st = en_cell_state(a), lk = by ? ct_is_link(by) : 0;
+            if (lk == 1 || (st != EM_OWNED && st != EM_COPY)) continue;
+            static _Atomic uint32_t said;
+            char an[48], pn[48], bn[48], wn[48];
+            if (atomic_fetch_add(&said, 1) < 40)
+                rt_log("coop: contact: part: on %s, a part of %s %s, by %s%s with %s: left", coop_actor_name(part[i], pn, sizeof pn), st == EM_COPY ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+                       by ? coop_actor_name(by, bn, sizeof bn) : "-", lk == 2 ? " (a stand-in)" : (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)) ? " (another player's part)" : others_thing(by) || others_thing(w) ? " (another player's object)" : "",
+                       w ? coop_actor_name(w, wn, sizeof wn) : "-");
+        }
+    }
+}
+
 static void contacts_filter(uint64_t dc) {
     if (!coop_net_on()) return;
     uint64_t a = coop_rd_ptr(dc + 0x198), l, base;
@@ -166,25 +257,8 @@ static void contacts_filter(uint64_t dc) {
         // striking thing's topmost owner, and its walk (main+0x1d19380) goes from an attachment to its item (attachment
         // component +0x2f0) and on to the item's holder: a sensor of the material names the stand-in. So the striking object
         // decides, whoever the attacker is; a blow of the stand-in's own weapon keeps the rules of its blows.
-        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
-        int keep = 0;
-        for (int k = 0; k < cnt; k++) {
-            uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
-            int lk = by ? ct_is_link(by) : 0;
-            int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_held_att(w))) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))));
-            if (drop) {
-                static _Atomic uint32_t n;
-                uint32_t q = atomic_fetch_add(&n, 1) + 1;
-                char an[48], bn[48], wn[48];
-                if (q <= 20 || !(q & (q - 1)))
-                    rt_log("coop: contact on %s by what a stand-in has fused (%s with %s): taken out (%u so far)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",
-                           w ? coop_actor_name(w, wn, sizeof wn) : "-", q);
-                continue;
-            }
-            if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
-            keep++;
-        }
-        if (keep != cnt) { int32_t nc = keep; memcpy((void *)(uintptr_t)(l + 0x18), &nc, 4); cnt = keep; }
+        // A part of an enemy is struck in a list of its own: parts_contacts.
+        cnt = fused_out(l, a, 0);
         if (!cnt) return;
     }
     // A PlayerPuppet stand-in takes no hit here at all (TotK Online deletes every contact with an actor another game
@@ -638,6 +712,7 @@ void coop_hit_update(Cpu *c) {
     { void en_hitfx_strikers(uint64_t dc); en_hitfx_strikers(c->x[0]); }   // (what this Link struck with: coop_enemy_hitfx.c)
     contacts_filter(c->x[0]);
     contacts_rec(c->x[0]);
+    parts_contacts(c, c->x[0]);   // (an enemy's parts: their contacts are taken by its own step, after this)
     { void en_blow_verdict(Cpu *c, uint64_t dc); en_blow_verdict(c, c->x[0]); }   // (the weak point of this Link's blows kept on a copy: coop_enemy_hit.c)
     coop_blow_add(c, c->x[0]);   // (after the filter, which takes a stand-in's contacts out)
 }

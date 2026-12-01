@@ -53,8 +53,8 @@ int coop_fuse_dev_shown(const char *nm) {
 // Not among them, as they do nothing to the world while the device is fused (attachment state 4), in its holder's game either.
 // In any other state (being fused, coming off) they do not run here, as none of the list below does:
 // - ExecuteBeamDevice (main+0x2232ae0) makes no call but the Shooter's: the beam is a thing it shot (coop_fuse_held_shot), whose
-//   contacts and reactions go nowhere, and its second body, BeamCutting (main+0x1d30ebc, comps+0x358), takes a way off the
-//   enemies' map of where to walk;
+//   contacts and reactions go nowhere (nor while it is still lit as the device comes off: coop_fuse_shot_going), and its second
+//   body, BeamCutting (main+0x1d30ebc, comps+0x358), takes a way off the enemies' map of where to walk;
 // - ExecuteChaserControl (homing cart, main+0x225c52c): inert, or on a shield (component +0x428 bit 2) it leaves before its motors;
 // - CaterpillarWheelModule (large wheel, main+0x21e589c): its motor is put off, and "AttachmentOn" and "AttachmentOff" are
 //   played (main+0x21e6704); its attack sensors' contacts are taken out (coop_contact.c);
@@ -269,13 +269,26 @@ void coop_fuse_tick(Cpu *c) {   // (the co-op tick: what was not seen on for 6 f
     plat_mutex_unlock(&look_lk);
 }
 
-// What a held device's Shooter may shoot here (coop_life.c): the beam, whose node is run.
-// BEAM_SHOOTS: 1 once coop_life.c asks this at main+0x1bf8df4 (main has no such line yet). Until then a held beam's node does not
-// run, so this file can go into a build without that line.
-#define BEAM_SHOOTS 0
+// What a held device's Shooter may shoot here (coop_life.c, main+0x1bf8df4, which asks this and refuses the rest): the beam alone, whose
+// node is run. What it shoots strikes nothing here: its contacts are taken out (coop_contact.c fused_out), and it has no chemical element
+// (its ChemicalParam, NoChemicalShootable, is empty).
 int coop_fuse_may_shoot(uint64_t actor) {
     char nm[48];
     return actor && !strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_Beamos_A_01");
+}
+
+// w was shot by a device that is coming off a stand-in's item, or was on one in the last 2 s. The beam is ended by its node alone
+// (main+0x2232ae0: main+0x1bfa698 once it is off), which does not run in a state other than 4 nor for HOLD_F frames after, so the beam
+// stays lit then, with its shooter no held one any more (coop_fuse_held_shot asks for state 4). The table keeps a row 10 s.
+int coop_fuse_shot_going(uint64_t w) {   // (any thread)
+    if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
+    for (int hop = 0; w && hop < 2; hop++) {
+        uint64_t t = coop_rd_ptr(w + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
+        w = sb ? link_actor(sb + 0x70) : 0;
+        int i = w ? held_slot(w) : -1;
+        if (w && (held_before(w) || (i >= 0 && coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= 120))) return 1;
+    }
+    return 0;
 }
 
 // The emitter (component [comps+0x190]) of a flame or frost device.
@@ -369,7 +382,7 @@ int coop_fuse_node_hook(Cpu *c) {
     }
     int skip = 0;
     for (unsigned k = 0; k < sizeof skip_node / sizeof *skip_node; k++) skip |= vt == skip_node[k];
-    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && (att_state_of(actor) != 4 || (!k && !BEAM_SHOOTS));   // (0: the beam's)
+    for (unsigned k = 0; k < sizeof state4_node / sizeof *state4_node; k++) skip |= vt == state4_node[k] && (att_state_of(actor) != 4);
     if (skip) {
             static _Atomic uint32_t n;
             uint32_t q = atomic_fetch_add(&n, 1) + 1;
