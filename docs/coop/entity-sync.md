@@ -31,9 +31,9 @@ A joiner misses what is sent once and not kept. Each sync, read:
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
   (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
-  kept). Once the mover's game has unloaded it or left, the other game's stays where it was put until it is
-  unloaded there, while the mover's own is made again as it loads, at its place in the map [inferred: main+0x5993d0's callers
-  all take the placement]: PLAN.md F10.
+  kept). Once the mover's game has unloaded it, loads or has left, the game that still has it states it where it stands, so
+  the mover's own, made again as it loads at its place in the map [inferred: main+0x5993d0's callers all take the
+  placement], goes where it was left ("Two games and one placed thing"; loose bodies alone, no pick-ups: PLAN.md F10).
 - **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
   with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
   (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.

@@ -19,7 +19,7 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | lead | run: carry_test.ps1 -Records build/carry1 (carry_check.py judges), then gaps-world reads it; any Korok in a play
 W19 | tester | play: any camp: a weapon lying beside an enemy that holds its like
-F1 | gaps-world | do: take cannon-ball.patch in; tester: play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | tester | play: any: a cannon on a weapon shot at an enemy the other player runs (log: blast), a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
@@ -125,7 +125,7 @@ D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
 D43 | gaps-fuse | do: read
-D45 | gaps-world | do: read
+D45 | tester | play: with F10
 D46 | gaps-fuse | do: read a play's log
 D47 | gaps-fuse | do: read with E18
 D48 | tester | play: a burning board
@@ -254,7 +254,7 @@ A13 | lead | do: the names' letters into the builder; a whole letter deleted
 A14 | lead | do: read it with the chunked replay, or say it is not to be used together
 A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | tester | play: any: nothing to look at
-A17 | gaps-world | do: coop_enemy_carry.c cs, coop_players.c props and mir: read which threads use them
+A17 | lead | ask: the tester, that it is closed: read, no fault found
 A18 | tester | play: any: nothing to look at
 F8 | tester | play: any: a beam emitter fused to a sword, lit on an enemy, a Talus's ore, a crate and a beehive, the other player watching (does that player see the beam, as long as the holder's, and does it strike nothing there; log: a stand-in's device's shot BeamosBeam is not armed here; fuse_dev_check.py on both records: struck nothing)
 F9 | tester | play: any: a cart or large wheel fused to a sword beside the other player (log: its node of class main+3753968 or 373d318 not run here)
@@ -266,7 +266,7 @@ F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -R
 F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
 F15 | tester | play: any: freeze water with a frost emitter on a weapon, the other player watching (both logs: "coop: ice: the game makes NAME", an "I made NAME" and a copy of it or not, and what does the other see); then gaps-fuse, gaps-world and gaps-enemies by it
 F16 | tester | play: any: both players strike one Talus's ore, with a sword and with a bow (log: contact: part: ... left, and the life lost against what is told); then gaps-fuse by it
-F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
-F11 | gaps-world | do: cut the two lines
-F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
+F10 | tester | play: any: player 1 rolls a barrel or a crate and walks 30 m off, player 2 comes to it, lifts it and puts it elsewhere; player 1 travels away and back (log: told from here now)
+F11 | lead | ask: the tester, that it is closed: two lines of a comment
+F12 | tester | play: any: a tree cut by one player, grown back (Blood Moon, or a travel far off and back), then the other joins or travels to it: it stands
 W26 | lead | do: hand to the animals' session
