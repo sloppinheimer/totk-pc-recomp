@@ -64,7 +64,7 @@ O2 | tester | play: Lynel: does one that fights the other walk oddly
 O3 | lead | do: read the findings against today's code
 O4 | tester | play: any of them
 O5 | tester | play: a Molduga's chests, both at one: one is offered it at a time
-O6 | tester | ask: the go for it, after the enemies (rule 1)
+O6 | tester | play: the Seized Construct, or Kohga's golem
 O7 | tester | ask: the go for it, after the enemies (rule 1)
 O8 | tester | ask: the go for it, after the enemies (rule 1)
 O9 | tester | ask: the go for it, after the enemies (rule 1)

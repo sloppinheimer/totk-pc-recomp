@@ -2264,7 +2264,85 @@ static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon
 }
 int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
 void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
+// ---- The Seized Construct's devices (docs/coop/boss-fights.md gap 4), and Kohga's golem's, built the same --------------
+// Its arms are weapons in five equipment slots (0, 1, 5, 4, 6), and ExecuteDungeonBossZonauScrabildCreate (main+0x22b4abc)
+// fits them with its ActorHolder's children [read]: it takes the slot name's first free entry (main+0x1b1171c(holder,
+// &name)), wakes it at that weapon's place (the entry's vtable +0x18 (entry, &block, body)) and asks its attachment to fit
+// itself (main+0x1b74824(equipment user, [child+0x380], slot), message 0x75e9000e); the child's own update does the rest,
+// as for a captain's. OneShotEquipmentUserRequestDetachWait takes one off (main+0x4f5b50(equipment user, &1, slot, 1)), and
+// ...RequestActivateWait / ...ResetActivateWaitRequest fire it (main+0x1b6f608(equipment user, &1 or &0, slot): the slot's
+// byte eu+0x570 + slot * 0x100 + 0xf5) [read]. A copy runs none of them. Its arms were let go of and made again with the
+// device by name, twice at most (the attachment rule of the equipment follow), and nothing fired. So its owner's word,
+// which device each slot has (EnState.att) and which slots are fired (EnState.devon, 0x80 | a bit for each of the five),
+// is carried out on the copy by those calls, with its own holder's children.
+static const uint8_t bg_slot[5] = {0, 1, 5, 4, 6};
+static int boss_gear(const char *name) { return !strncmp(name, "Enemy_DungeonBoss_Zonau", 23) || !strncmp(name, "Enemy_Kohga_Golem", 17); }
+static uint64_t bg_link(uint64_t link) {   // an ActorLink's actor, alive (as link_actor, below)
+    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
+    uint32_t id = ~0u, rid = 0;
+    return ref && coop_rd(link + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
+}
+static uint8_t boss_gear_read(uint64_t actor) {   // (the owner)
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint8_t out = 0x80, b = 0;
+    if (!eu) return 0;
+    for (int i = 0; i < 5; i++) if (coop_rd(eu + 0x570 + bg_slot[i] * 0x100ull + 0xf5, &b, 1) && b) out |= (uint8_t)(1 << i);
+    return out;
+}
+static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
+    static struct { uint64_t actor; uint32_t want[5], frame[5]; uint8_t tries[5]; } st[8];
+    static const struct { const char *dev, *slot; } kinds[] = {{"SpObj_Cannon_A_01", "Cannon"}, {"SpObj_ElectricBoxGenerator", "ElectricRod"},
+                                                              {"SpObj_Rocket_A_01", "Rocket"}, {"SpObj_WindGenerator_A_01", "WindGenerator"}};
+    uint64_t t = en_comps(actor), eu = coop_rd_ptr(t + 0x230), holder = coop_rd_ptr(t + 0xc8);
+    if (!(m->show_devon & 0x80) || !boss_gear(name) || !eu || !holder) return;
+    int x = (int)(m - en_map) & 7;
+    uint32_t fr = coop_sess_frame_no();
+    if (st[x].actor != actor) memset(&st[x], 0, sizeof st[x]), st[x].actor = actor;
+    static __thread _Alignas(16) uint8_t arg[16], blk[0x50];
+    static _Atomic int said;
+    for (int i = 0; i < 5; i++) {
+        uint64_t k = bg_slot[i], w = bg_link(eu + 0x20 + k * 0x18), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+        uint64_t d = wc ? bg_link(wc + 0xb0) : 0;
+        uint32_t want = m->eq_att[k];
+        char dn[48] = "";
+        if (!wc) continue;
+        if (want != st[x].want[i]) st[x].want[i] = want, st[x].tries[i] = 0;
+        if (d) {   // fired as its owner's is
+            uint8_t b = 0, on = m->show_devon >> i & 1;
+            if (coop_rd(eu + 0x570 + k * 0x100 + 0xf5, &b, 1) && !b == !!on) arg[0] = on, coop_guest_call(c, MOD_MAIN_BASE + 0x1b6f608, eu, (uint64_t)(uintptr_t)arg, k, 0);
+        }
+        if (d ? want == fnv_str(coop_actor_name(d, dn, sizeof dn)) : !want) continue;
+        if (st[x].tries[i] >= 5 || (st[x].tries[i] && fr - st[x].frame[i] < 40)) continue;
+        if (d) {   // (another than its owner's, or none there)
+            if (strncmp(dn, "SpObj_", 6)) continue;
+            st[x].frame[i] = fr, st[x].tries[i]++, arg[0] = 1;
+            coop_guest_call(c, MOD_MAIN_BASE + 0x4f5b50, eu, (uint64_t)(uintptr_t)arg, k, 1);
+            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: gear: the copy %s %llx's slot %d: its %s taken off, as its owner's (try %u)", name, (unsigned long long)actor, (int)k, dn, st[x].tries[i]);
+            continue;
+        }
+        const char *slot = NULL;
+        for (unsigned j = 0; j < sizeof kinds / sizeof *kinds; j++) if (fnv_str(kinds[j].dev) == want) slot = kinds[j].slot;
+        if (!slot) continue;
+        st[x].frame[i] = fr, st[x].tries[i]++;
+        uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + 0x1b1171c, holder, (uint64_t)(uintptr_t)&slot, 0, 0), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
+        float p[3];
+        int woke = 0;
+        uint64_t kid = 0;
+        uint32_t box = 0;
+        if (wk && coop_rd(w + COOP_ACTOR_POS, p, 12)) {
+            memset(blk, 0, sizeof blk), memcpy(blk, p, 12), blk[0x48] = 1;   // (the place alone, as the node gives it)
+            woke = coop_guest_call(c, wk, ent, (uint64_t)(uintptr_t)blk, actor, 0) & 1;
+            kid = woke ? bg_link(ent + 0x28) : 0;
+            if (kid && coop_rd(kid + 0x380, &box, 4)) coop_guest_call(c, MOD_MAIN_BASE + 0x1b74824, eu, box, k, 0);
+        }
+        if (atomic_fetch_add(&said, 1) < 60)
+            rt_log("coop: en: gear: the copy %s %llx's slot %d: a %s asked of its holder for it, as its owner's has: %s (try %u)", name, (unsigned long long)actor, (int)k, slot,
+                   kid ? "woken and told to fit itself" : woke ? "woken, its actor not found" : ent ? "refused" : "none free", st[x].tries[i]);
+        return;   // (one a calc, as its message leaves from one place in the equipment user)
+    }
+}
 static uint8_t devon_read(uint64_t actor, const char *name) {   // (the owner)
+    if (boss_gear(name)) return boss_gear_read(actor);
     if (strncmp(name, "Enemy_Zonau_Golem", 17)) return 0;
     uint64_t d = slot0_device(actor);
     return d ? (uint8_t)(0x80 | (coop_ctn_dev_on(d) ? 1 : 0)) : 0;
@@ -7642,7 +7720,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
         tex_step(c, actor, m, 1);   // (the ground's texture on a Talus)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); boss_gear_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
@@ -9205,9 +9283,9 @@ void en_copy_phase0(Cpu *c) {
                 uint32_t att[EN_EQ_N];
                 uint8_t eqs[EN_EQ_N], drop = 0;
                 equip_read_more(e->actor, att, eqs, 0);
-                att_phase0(m, e->actor, sl);   // (its own placed device fused by the device's own call, when on: "A placed device")
+                if (!boss_gear(e->name)) att_phase0(m, e->actor, sl);   // (its own placed device fused by the device's own call, when on: "A placed device")
                 int fuse_k0 = sl->ati && !m->att_gave_up;   // (slot 0 then not let go of to be made again by name)
-                for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && sl->att[k] && !att[k] && m->eq_att_tries[k] < 2 && !(k == 0 && fuse_k0)) drop |= (uint8_t)(1u << k), m->eq_att_tries[k]++;
+                for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && sl->att[k] && !att[k] && m->eq_att_tries[k] < 2 && !(k == 0 && fuse_k0) && !boss_gear(e->name)) drop |= (uint8_t)(1u << k), m->eq_att_tries[k]++;
                 if (drop && ++e->eq_att_off >= 3) {
                     atomic_store(&m->eq_drop, drop), e->eq_att_off = 0;
                     for (int k = 0; k < EN_EQ_N; k++) if (drop >> k & 1) m->eq_try_frame[k] = frame;
