@@ -20,6 +20,8 @@ int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "SwitchHit"); return b; }
 uint16_t coop_map_here(void) { return 36; }
+void coop_ground_tap(uint64_t node, uint64_t actor) { (void)node, (void)actor; }
+void coop_plates_take(uint64_t hash) { (void)hash; }
 int coop_net_id(void) { return 1; }
 int coop_net_remote(int id, NetState *st, uint64_t *age) { (void)id; st->map = 36, *age = 0; return 1; }
 void coop_net_hit_send(const void *d, int n) { (void)d, (void)n; }
