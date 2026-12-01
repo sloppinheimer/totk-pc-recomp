@@ -544,8 +544,9 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
     ExecuteShootFloatingWater, IntervalTime 3 s) shoots a floating water block at an interval and moves it with a set
     velocity. Its frame counter (CreateCurrentFrame, CreateTotalFrame) is the graph's own variable, not a blackboard key:
     the tap's blackboard holds IntervalTime, OunceRestitutionScale, StartSpeed and two bools only. So two games' taps
-    shoot out of step, by their load times. Syncing it means first reading where that node keeps its frame. **Not built,
-    for the lead's call:** one shrine, as the Seized Construct. **Parked** (the lead, 2026-11-25): one shrine, and only its timing differs.
+    shoot out of step, by their load times. **Built**
+    (2026-12-01, not run; coop_ground.c "A floating water tap"): the node counts down at its own +0x24 and only while its last
+    block is 1 m off (+0x30); the map's host states both, the others count with it.
   - Water levels: the water planes (FldObj_WaterPlane_A_01 in 12 shrines, DgnObj_Small_WaterPlane_A_01) have no AI. They
     rise or fall only as GroundControl moves started by a switch, so they follow H.
   - Not clocks: the clock hands (DgnObj_Small_ClockHand_A_01, Dungeon063: SwitchGear AI) and the water wheels

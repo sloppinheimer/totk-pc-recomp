@@ -67,7 +67,7 @@ O5 | tester | play: a Molduga's chests, both at one: one is offered it at a time
 O6 | tester | play: the Seized Construct, or Kohga's golem
 O7 | tester | play: the Queen Gibdo, if a warp is seen
 O8 | tester | play: a rail platform in Dungeon007 or 043, both inside
-O9 | tester | ask: the go for it, after the enemies (rule 1)
+O9 | tester | play: Dungeon069, both inside, if the taps' blocks come out of step
 O10 | tester | play: any: talk to a disguised Yiga traveller
 O11 | gaps-fuse | do: after its F rows
 O12 | tester | ask: the go for it, after the enemies (rule 1)

@@ -47,6 +47,7 @@ static struct {
     _Atomic uint64_t actor, bb;   // (actor 0: a free slot)
     uint64_t hash;
     uint32_t gen;
+    uint8_t tap;                  // a floating water tap (sw_tap): has no "Active" here
     int32_t ix;                   // the index of "Active" in bb, -1 not looked up yet
     _Atomic int8_t last;          // the value last written here or seen written, -1 none yet (the set hook's thread and phase 0)
 } sw[SW_N];
@@ -54,7 +55,8 @@ static _Atomic int sw_n;          // (the slots up to the last one in use: free 
 static PlatMutex tl = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved, n_nowrite;
 
-static int sw_kind(const char *nm) { return strstr(nm, "SwitchHit") != NULL; }
+static int sw_tap(const char *nm) { return strstr(nm, "FloatingWaterTap") != NULL; }   // (no switch: its node's tick is coop_ground.c's, "A floating water tap")
+static int sw_kind(const char *nm) { return strstr(nm, "SwitchHit") != NULL || sw_tap(nm); }
 static int sw_find(uint64_t actor) {
     if (!actor) return -1;   // (0 marks a free slot)
     int n = atomic_load(&sw_n);
@@ -75,7 +77,7 @@ static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int n = atomic_load(&sw_n), i = 0;
     while (i < n && atomic_load(&sw[i].actor)) i++;   // (a free slot first, else a new one)
     if (i < SW_N) {
-        sw[i].hash = h, sw[i].gen = g, sw[i].ix = -1;
+        sw[i].hash = h, sw[i].gen = g, sw[i].ix = -1, sw[i].tap = (uint8_t)sw_tap(nm);
         atomic_store(&sw[i].last, -1), atomic_store(&sw[i].bb, 0);
         atomic_store(&sw[i].actor, a);
         if (i == n) atomic_store(&sw_n, n + 1);
@@ -106,6 +108,7 @@ void coop_switch_node(uint64_t node) {
     if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || node < 0x10000) return;
     uint64_t inst = coop_rd_ptr(node + 8), ctl = inst ? coop_rd_ptr(inst + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
     int i = a ? sw_find(a) : -1;
+    if (i >= 0 && sw[i].tap) { void coop_ground_tap(uint64_t node, uint64_t actor); coop_ground_tap(node, a); return; }
     if (i < 0 || atomic_load_explicit(&sw[i].bb, memory_order_relaxed)) return;
     uint64_t bb = coop_rd_ptr(inst + 0x20);
     if (!bb) return;
@@ -217,7 +220,7 @@ void coop_switch_phase0(Cpu *c) {
         int i = -1;
         for (int k = 0; k < n && i < 0; k++) if (in[done].hash && sw[k].hash == in[done].hash && atomic_load(&sw[k].actor)) i = k;
         uint64_t bb = i >= 0 ? atomic_load(&sw[i].bb) : 0;
-        if (i < 0 || !bb || (bb & 1) || sw[i].ix < 0) {   // (not here, or its blackboard not known yet: kept 10 s)
+        if (i < 0 || sw[i].tap || !bb || (bb & 1) || sw[i].ix < 0) {   // (not here, or its blackboard not known yet: kept 10 s)
             if (now - in[done].ns < 10000000000ull) { in[kept++] = in[done]; continue; }
             atomic_fetch_add(&n_nobb, 1);
             continue;
