@@ -206,7 +206,7 @@ def check_ok(c, record, controls=()):
     for x in a[1:]:
         if x.startswith('-') or not ('/' in x or '\\' in x):
             continue
-        if '..' in x or not any(inside(x, b) for b in (record, *controls)):
+        if not any(inside(x, b) for b in (record, *controls)):
             return None
         own |= inside(x, record)
     return a if own else None

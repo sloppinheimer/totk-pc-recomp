@@ -236,15 +236,25 @@ bad('a kind in name alone', 'NOT JUDGED', 'no Enemy_Lynel_', lambda b: (b.plan(k
 bad('two saves, none on record', 'NOT JUDGED', 'does not say which each game had', lambda b: (b.plan(saves='different'), b.play()))
 
 
-def dumps(b, n):
+def with_dumps(b, write):
     b.plan(saves='different')
+    real = b.record
+
+    def rec(*a, **k):
+        real(*a, **k)
+        for g in 'AB':
+            write(b.d / f'build/r1/Giant/{g}/gamedata-first.bin', g)
+    b.record = rec
     b.play()
-    for g in 'AB':
-        (b.d / f'build/r1/Giant/{g}/gamedata-first.bin').write_bytes(b''.join((i if g == 'A' or i >= n else i + 7).to_bytes(16, 'little') for i in range(1000)))
+    b.record = real
+
+
+def dumps(b, n):
+    with_dumps(b, lambda f, g: f.write_bytes(b''.join((i if g == 'A' or i >= n else i + 7).to_bytes(16, 'little') for i in range(1000))))
 
 
 bad('two saves, one played on', 'NOT JUDGED', 'two different saves were planned', lambda b: dumps(b, 20))
-bad('two saves, empty dumps', 'NOT JUDGED', 'does not say which', lambda b: (b.plan(saves='different'), b.play(), [b.put(f'build/r1/Giant/{g}/gamedata-first.bin', '') for g in 'AB']))
+bad('two saves, empty dumps', 'NOT JUDGED', 'does not say which', lambda b: with_dumps(b, lambda f, g: f.write_bytes(b'')))
 bad('another build there now', 'NOT JUDGED', 'played on another build', lambda b: (good(b), b.put('build/v143/totk.exe', 'exe two')))
 bad('the control never made', 'NOT JUDGED', 'its control c1', lambda b: (b.plan(control='c1'), b.play()))
 bad('its control is itself', 'NOT JUDGED', 'its control p1', lambda b: (b.plan(control='p1'), b.play()))
@@ -330,6 +340,7 @@ def refused(b, **k):
 
 @case
 def plans_refused(b):
+    b.put('runtime/evil.py', 'pass\n')
     b.plan()
     b.record('build/r9/Giant')
     return all([refused(b), refused(b, name='p2'), refused(b, name='p3', record='build/r9', check=['tools/coop/mine_check.py build/r9/A build/r9/B']),
@@ -570,6 +581,13 @@ def ways_round_to_another_record(b):
     ab = str(b.d / 'build/r2/Giant/A')
     return all(refused(b, name=f'w{i}', check=[f'tools/coop/mine_check.py {x} build/r1/Giant/A']) for i, x in enumerate(
         ['./build/r2/Giant/A', '"' + ab.replace('\\', '/') + '"', 'Build/r2/Giant/A', 'tools/../build/r2/Giant/A', 'build/r1/../r2/Giant/A']))
+
+
+@case
+def a_record_spelled_another_way_is_still_its_own(b):
+    b.plan(check=['tools/coop/mine_check.py ./build/r1/Giant/A build/r1/Giant/B'])
+    b.play()
+    return run_line(b.text())[0] == 'PASS'
 
 
 @case
