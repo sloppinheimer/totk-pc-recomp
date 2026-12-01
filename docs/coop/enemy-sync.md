@@ -423,6 +423,10 @@ own_pass`), so the game that runs a Talus wakes and throws its sleeping arms its
   from it, and that player's Link is within 80 m, nearer or not (an enemy turns on the player who strikes it from
   afar).
 
+An enemy that has noticed nobody (slots 0 and 6 of its target memory empty: `coop_enemy_copy.c en_idle_here`; animals
+have their own rule) goes to a Link within 15 m of it and nearer by 6 m or a third, for 2 s running, however near this
+game's Link stands and without the 20 s hold: it notices its own game's Link alone (two-player-fight.md 8; D116).
+
 Neither once it was offered to one game 3 times in the last 60 s (`HAND_BUDGET`; `En.hand_ns`, each such offer counted
 by the game that made it and the game it was for), until the oldest of those is 65 s old (60 s and `HAND_TAKE_S`, the
 offer's take: check.py times each change where it is taken), unless its player has left the place: this game's Link

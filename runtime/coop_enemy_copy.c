@@ -3900,6 +3900,10 @@ static int two_side(uint8_t a, uint8_t b) {
 // (the choice is cleared at every way out that does not end on a choice: an enemy that fights no player, a place not
 // read, no player with an actor here; and at every bind, coop_enemy.c bind, so a choice from an earlier time as owner
 // never comes back to refuse a fresh fight at the adopter)
+int en_idle_here(uint64_t actor) {   // (an enemy run here that has noticed nobody: no target, nothing investigated; coop_enemy.c handover)
+    uint64_t s0 = brain_slot(actor, 0), s6 = brain_slot(actor, 6);
+    return s0 && s6 && !brain_slot_actor(s0) && !brain_slot_actor(s6);
+}
 static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t cur = brain_who(brain_slot_actor(brain_slot(actor, 0)));
     uint64_t now = en_now();
