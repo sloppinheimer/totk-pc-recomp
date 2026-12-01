@@ -607,6 +607,19 @@ static int spawn_send(uint64_t a, const char *nm) {
         send_soft = 1;
         return 0;
     }
+    // A disguised Yiga's enemy: its NPC's holder makes it with the NPC, asleep, in every game (slot Identity; a slot that does
+    // not say IsCreateFirstWithHolder makes its children so, as a Stal's BoneHead does), and the reveal wakes it
+    // (EventReplaceWithActorInHolder: OneShotActorHolderTryCancelSleepActor) [read: the packs, NpcAssassin.event.root]. Its
+    // NPC is no enemy, so no relation keys it, and sent at its make it was made by name, awake, in a game that had not
+    // loaded that traveller yet or had it elsewhere. So a Yiga asleep is not sent; one the reveal woke is seen running by
+    // spawn_scan and goes then.
+    if (!pkey && !strncmp(nm, "Enemy_Assassin_", 15) && asleep_st(a)) {
+        static _Atomic uint32_t n_yiga;
+        uint32_t k = atomic_fetch_add(&n_yiga, 1);
+        if (k < 20) rt_log("coop: spawn sync: %s %llx is asleep (a disguised Yiga's, in its NPC's holder): not sent until it wakes (%u asks so far)", nm, (unsigned long long)a, k + 1);
+        send_soft = 1;
+        return 0;
+    }
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
     {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
         // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")

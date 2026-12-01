@@ -135,11 +135,10 @@ thing that one game's quest makes and the other game's story never makes, and a 
 - Many quest enemies are not made at run time at all. They are map placements waiting on a story flag (their Presence).
   The whole Ganondorf finale is built that way: its waves, the rematches, the Phantom Ganons and Ganondorf himself are
   placements in MinusField E-4 behind DefeatGanondorf_* flags (`coop_enemy_placed.c`'s notes) **[read]**.
-- A disguised Yiga (Npc_Assassin_*) holds its enemy in an ActorHolder slot "Identity" (Enemy_Assassin_Junior, MaxActors
-  1). The NPC's own AI is a three-node utility graph; its reveal is its own event flow (Npc_Assassin_001.bfevfl), which
-  names Enemy_Assassin_Junior as the event member NpcAssassin_Identity with an EventMemberCreateMethod, beside
-  Npc_Assassin_001_Appear and the cutscene Dm_SY_0004 **[read: the flow's strings]**. So the enemy is made as that
-  event's member at the reveal, not at the NPC's load **[read; the order of the flow's steps not parsed]**.
+- A disguised Yiga (Npc_Assassin_001 to _023, _Zelda) holds its enemy in an ActorHolder slot "Identity" (Enemy_Assassin_Junior,
+  MaxActors 1), made with the NPC, asleep, in every game: a slot that does not say IsCreateFirstWithHolder makes its children so, as a
+  Stal's BoneHead does. The reveal is the NPC's own event (Dm_SY_0004): EventReplaceWithActorInHolder wakes that child
+  (OneShotActorHolderTryCancelSleepActor) and deletes the NPC **[read, 2026-12-01: the packs, the flow's steps, NpcAssassin.event.root]**.
 
 **What the other game sees.**
 - **An enemy a quest makes at run time** (no map placement): the spawn sync announces every `Enemy_` it is handed with
@@ -151,8 +150,8 @@ thing that one game's quest makes and the other game's story never makes, and a 
 - **A quest enemy that is a flag-gated placement**, present in one game only because the players' flags differ: placed
   in the other game as a copy **[built]**. One saved as gone there (a player who already won
   it) is left out and counted.
-- **A Yiga revealed in one game**: its Identity child is an `Enemy_` made at run time, so it is announced and copied as
-  above **[read]**. Its NPC is no enemy of the sync, so the relation keying (`coop_enemy_rel.c`, which walks enemy
+- **A Yiga revealed in one game**: its Identity child is an `Enemy_` made at run time, announced and copied as above once
+  it is awake; asleep it is not sent (2026-12-01: sent at its make, it stood awake in a game that had not loaded that traveller) **[read]**. Its NPC is no enemy of the sync, so the relation keying (`coop_enemy_rel.c`, which walks enemy
   parents only) does not key it by its parent **[read]**. The reveal is the talking player's event alone, so the other
   game's own NPC, never revealed there, stood in disguise beside the copy: two figures, which the 3 m rule does not take
   (it acts only when that game's own reveal makes its own enemy) **[read]**. Now, while another game's Enemy_Assassin_*

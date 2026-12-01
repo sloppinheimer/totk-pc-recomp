@@ -1,9 +1,9 @@
 // Co-op: a disguised Yiga revealed in another game is not also shown here in disguise (docs/coop/story-moments.md,
 // "What a quest makes").
 //
-// A disguised Yiga is an NPC (Npc_Assassin_*) that holds its enemy in an ActorHolder slot "Identity"
-// (Enemy_Assassin_Junior), made as a member of the NPC's own event at its reveal (Npc_Assassin_001.bfevfl: the member
-// NpcAssassin_Identity, EventMemberCreateMethod, Npc_Assassin_001_Appear) [read: the RomFS]. The reveal plays only in
+// A disguised Yiga is an NPC (Npc_Assassin_001 to _023 and _Zelda) that holds its enemy in an ActorHolder slot "Identity"
+// (Enemy_Assassin_Junior), made with it, asleep, in every game; its own event's reveal (Dm_SY_0004, EventReplaceWithActorInHolder)
+// wakes it and deletes the NPC [read: the packs, NpcAssassin.event.root, the flow's steps]. The reveal plays only in
 // the game whose player talks to it; the enemy it makes is announced there (the spawn sync) and copied here, while this
 // game's own NPC, whose story never revealed, stands beside the copy in disguise: two figures where the other game has
 // one. So while an Enemy_Assassin_* that another game runs (an enemy sync copy, or one the spawn sync made here for
@@ -119,7 +119,7 @@ static void scan_fn(uint64_t a, void *arg) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     if (!strncmp(nm, "Enemy_Assassin_", 15) && s->ny < 32 && (coop_enemy_is_copy(a) || coop_spawn_made_for_other(a)) && coop_rd(a + COOP_ACTOR_POS, s->yp[s->ny], 12)) s->yiga[s->ny++] = a;
-    else if (!strncmp(nm, "Npc_Assassin_", 13) && s->nn < 64 && coop_rd(a + COOP_ACTOR_POS, s->np[s->nn], 12)) s->npc[s->nn++] = a;
+    else if (!strncmp(nm, "Npc_Assassin_", 13) && ((nm[13] >= '0' && nm[13] <= '9') || !strcmp(nm + 13, "Zelda")) && s->nn < 64 && coop_rd(a + COOP_ACTOR_POS, s->np[s->nn], 12)) s->npc[s->nn++] = a;
 }
 static float d2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 void coop_disguise_tick(Cpu *c) {
