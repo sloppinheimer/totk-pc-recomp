@@ -4107,6 +4107,35 @@ int en_two_ppos_hook(Cpu *c) {
     return 1;
 }
 
+// A Lynel's move to the front of its target (SelectorMoveToCameraFrontXZ, vtable main+0x38ef118, 34 placements; PLAN.md
+// D118). Its place is in front of this game's camera, and it counts as arrived only in this game's view, while its target's
+// kind byte (the slot's +0x93) is the Player's 6: main+0x277682c and main+0x2776edc both ask main+0x2777214 first. For any
+// other target the game has its own way: in front of where the target faces (the slot's +0x64, main+0x27773ec), no view
+// asked [read: Ghidra]. A stand-in's kind is 6 too [seen: 3901 of 3902 lines of the plays], so a Lynel fighting the other
+// player circled to the front of this game's camera. Its tick is run here with that slot's kind 0: the other Link's front.
+// The slot is read by this actor's own AI alone, on this thread.
+static __thread uint64_t tl_front_node;
+static int two_front_tick(Cpu *c) {
+    uint64_t node = c->x[0], actor = 0;
+    if (tl_front_node == node) return 0;
+    uint8_t who = two_node_other(node, &actor), kind = 0;
+    uint32_t idx = 0;
+    if (!who || !coop_rd(coop_rd_ptr(node + 0xa0) & ~3ull, &idx, 4) || idx > 0x11) return 0;
+    uint64_t sl = brain_slot(actor, (int)idx), ta = brain_slot_actor(sl);
+    if (!ta || ta != two_actor(who) || !coop_rd(sl + 0x93, &kind, 1) || kind != 6) return 0;
+    static _Atomic int said;
+    char an[48] = "";
+    if (atomic_fetch_add(&said, 1) < 20)
+        rt_log("coop: en: two: %s %llx moves to the front of player %u, not of this game's camera", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1);
+    *(volatile uint8_t *)(uintptr_t)(sl + 0x93) = 0;
+    uint64_t was = tl_front_node;
+    tl_front_node = node, c->pc = MOD_MAIN_BASE + 0x1920;
+    rt_dispatch(c);
+    tl_front_node = was;
+    if (brain_slot_actor(sl) == ta && coop_rd(sl + 0x93, &kind, 1) && !kind) *(volatile uint8_t *)(uintptr_t)(sl + 0x93) = 6;
+    return 1;
+}
+
 // The camera (two-player-fight.md section 11). Two AI queries read this game's camera:
 // - QueryCameraGetGameCameraWorldPosition (main+0x2603630) takes the camera block at [[main+0x395e090]]: its Position
 //   output [node+0x20] is the place its view matrix (+0x4380, 3x4) puts the eye at, its DIrZ [node+0x28] the vector at
@@ -5049,7 +5078,9 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x44ff30: actor = coop_rd_ptr(c->x[0] + 0xb70); break;
     case 0x50ad74: actor = coop_rd_ptr(c->x[0] + 0x18); break;
     case 0x1920: {   // a node's tick: none may run for a switched-off actor
-        if (c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
+        uint64_t nvt = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0]) : 0;
+        if (nvt == MOD_MAIN_BASE + 0x38ef118 && two_front_tick(c)) return 1;   // (SelectorMoveToCameraFrontXZ: a Lynel's, above)
+        if (nvt == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
         extern _Atomic int coop_zstuck_any;   // coop_enemy_zstuck.c: a Gibdo known here
         if (atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed) && c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37ba848) { void en_zstuck_tick(Cpu *c, uint64_t node); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_tick(c, c->x[0]); memcpy(c->v, v, sizeof v); }   // (ExecuteZombieStuckWeapon: a Gibdo's stuck items, coop_enemy_zstuck.c)
         { int coop_sage_node_tick(uint64_t node); if (coop_sage_node_tick(c->x[0])) return 1; }   // (a node of a Sage copy: refused, coop_sage.c; nothing read while none is made)
