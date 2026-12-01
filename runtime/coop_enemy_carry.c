@@ -448,7 +448,6 @@ void coop_enemy_carry_tick(Cpu *c) {
             }
             if (cs[s].part[i]) atomic_fetch_add(&n_byname, 1);
         }
-        for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey, cs[s].pkey[i] = part_key(cs[s].part[i]);
         for (int i = 0; i < cs[s].m.n; i++) miss |= !cs[s].part[i];
         if (miss && fr - cs[s].scan_at >= 60) {
             static int said;
@@ -463,6 +462,9 @@ void coop_enemy_carry_tick(Cpu *c) {
             cs[s].scan_at = fr;
             coop_actors_all(key_scan_fn, &ks);
         }
+        // (after the scan: a part it finds was noted a frame late, so the test above dropped it as another actor and the next scan
+        // found it again a second on. Between, nothing moved it: a barrel over a copy's head fell, and blew up in this game alone, PLAN.md D76)
+        for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey, cs[s].pkey[i] = part_key(cs[s].part[i]);
         cs[s].n = cs[s].m.n;
         uint64_t root = cs[s].part[0];
         float tp[CARRY_N][3], tr[CARRY_N][9];
