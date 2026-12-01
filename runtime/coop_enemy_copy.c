@@ -303,6 +303,16 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the rate its calc will step it at. Each paired node's error is in clock units (the node's own over its speed), against
 // where its step would put it; with put, each paired node over a quarter unit off is put at its owner's time (its time
 // before the step one step behind, its time played moved with it). Returns how many paired; *med their median error.
+// A node under a blender (the AS node of type 6, which is always synchronised) does not step by its own +4: the blender
+// keeps a phase of its own (its context's +0xb4, main+0x20c06c, stepped by its clips' +0x30) and hands it down, and a clip
+// given one sets +4 from it (main+0x57a408, the context's +0xb0; main+0x57b4c4) [read]. So a time written there was gone at
+// the next update: an Evermean's NoWeaponAttack, two clips blended, was put +27.5 four times in game B and stood 27.5 behind
+// after each, and its arm came at clock 77 for its owner's 48, 0.73 s late, on a Link (build/run1b-1130/Treant_D, 33743.8,
+// PLAN.md O16). The game has the way back: a node with flag bit 7 states its own time, (+4 less +0x10) over its length, when
+// its blender asks (main+0x5fbe98, which clears the bit), and the blender takes the mean of what is stated as its phase;
+// the cheap step sets it on every node whose time it puts back (main+0x348680) [read]. So each node written gets it.
+#define ND_STATED 0x80u
+static void node_stated(uint64_t nd) { __atomic_fetch_or((uint32_t *)(uintptr_t)nd, ND_STATED, __ATOMIC_SEQ_CST); }
 #define ND_PUT_U 3.f
 #define ND_PUT_FR 10
 #define ND_PUTS 4
@@ -349,6 +359,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         if (!put || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) continue;   // (its owner's at the clip's end: the end's own handling is not ours to write)
         tb = tb + err > 0 ? tb + err : 0, np = np + err > 0 ? np + err : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        node_stated(nd);
         moved++, worst = fabsf(eu) > fabsf(worst) ? eu : worst;
     }
     if (put && off) {
@@ -4183,6 +4194,15 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     uint32_t v = 0;
     int filled = 0, asked = 0;
     if (!bsa || !slot0) return;
+    // (in a take-over's first frames its slot 0 that its own game turned to another player is put back once, no more often
+    // than any other write of it: the hold wrote it in each of its BRAIN_GRACE frames and the game's battle switch took it
+    // back each time, five changes of player in 0.1 s: build/run1b-1130/Bokoblin, B, 33562.39. B.22's put-back goes on from there)
+    if (want && !strcmp(when, "held") && brain_slot_actor(slot0) != want) {
+        uint8_t who = brain_who(brain_slot_actor(slot0));
+        uint32_t fr = coop_sess_frame_no();
+        if (who && who != 0xff && m->two_try_frame && fr - m->two_try_frame < TWO_WRITE_FRAMES) want = 0;
+        else m->two_try_frame = fr;
+    }
     if (want && brain_slot_actor(slot0) != want) {
         static __thread _Alignas(16) uint64_t link[4];
         static __thread _Alignas(16) uint8_t opts[16];
@@ -6066,6 +6086,7 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         if (!(d > 0 || d < 0) || (len > 0 && nt >= len) || nt < 0) continue;
         float ntb = tb + d > 0 ? tb + d : 0, np = played + d > 0 ? played + d : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        node_stated(nd);
         moved++;
     }
     return moved;
@@ -6485,6 +6506,14 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate * (o->pace ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
+        // Its owner's slow motion (trate; the attacker's and the struck one's after a blow): the copy's slot plays at the rate
+        // its owner's does, in the step its own calc will make (en_abs_rate, its game's own slow), and the band it may stand
+        // ahead in shrinks with it. The band alone let it stand half a unit ahead all through, ten frames of a clip slowed
+        // to a tenth: a Junior's copy armed 0.03 s before its owner, 0.12 s before the moment it shows, and five copies' clips
+        // ran 0.4 to 0.8 units past their owners' ends (build/run1b-1130/Bokoblin, 33538 to 33544, PLAN.md E40).
+        float slow = o->trate && o->trate < 250 ? (o->trate - 1) / 254.f : 1.f, own = slow < 1 ? en_abs_rate(actor) : 1.f;
+        if (!(own > 0.01f)) own = 0.01f; else if (own > 1) own = 1;
+        if (slow < 1) rate *= slow < own ? slow / own : 1.f;
         int stated = 0;   // (its owner stated this slot's nodes)
         for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == i;
         int due_u = 0;   // (the window in AS updates: a play's or a gap's, from the update after its mark)
@@ -6494,10 +6523,29 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             else due_u = u >= 1;
         }
         if (((int32_t)(m->node_due[i] - frame) > 0 || due_u) && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
-        float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
+        // A far enemy whose owner's clock stands (stated under a tenth of its rate): its game leaves it to the cheap step, which
+        // moves the clip's nodes, what is drawn, for an actor on its own screen, and the clock not; with the clock the copy's
+        // nodes stood too, its rate written 0, and a Moblin 97 m off stood frozen on one screen while it moved on the other (build/
+        // run1b-1130/Treant_D, fe54aa2cba892542: A's copy's bones the same at 33780, 33781 and 33782, and moving again once no game ran it).
+        // Beyond every Link's reach the clip runs at the stated rate in each game's own cheap step, its phase its own
+        // (stated once a second it could not be followed); the clock alone is kept the owner's.
+        int ei = atomic_load_explicit(&m->en, memory_order_relaxed);
+        if (m->clip_far && !played && !hold && o->pace && o->pace < 26 && o->rate > 0 && ei >= 0 && ei < EN_N && !en_kind_animal(en_tab[ei].kind)) {
+            if (fabsf(wantc - local) > 1.5f) {
+                memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);
+                __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
+            }
+            memcpy((void *)(uintptr_t)(s + 0xd0), &o->rate, 4);
+            m->nd_off[i] = 0;
+            static _Atomic uint32_t n_far;
+            uint32_t nf = atomic_fetch_add_explicit(&n_far, 1, memory_order_relaxed) + 1;
+            if (nf == 1 || !(nf % 20000)) rt_log("coop: en: clip: far: the copy %llx's slot %d left to this game's own cheap step at rate %.2f, its owner's clock standing (%u frames so far)", (unsigned long long)actor, i, o->rate, nf);
+            continue;
+        }
+        float band = 0.5f * slow, e = wantc - (local + 0.5f * rate * own);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
         else m->nd_off[i] = 0;
-        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
+        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
@@ -6520,15 +6568,19 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 if (have_d8) m->node_d8[i] = d8, m->node_d8_on |= (uint8_t)(1u << i);   // (and from the update it makes, however late)
             }
             else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
-        } else if (e < -0.5f && rate > 0) {
+        } else if (e < -band && rate > 0) {
             // Ahead of its owner: the next calc's step (half a 30th times the rate per 60th of a second) is cut so the
             // clock lands at the edge of the half-unit band, never run backwards. So when the owner's clip stands (the
             // game's hit-stop of about 0.1 s after another player's blow), the copy's stands with it; bent by 10 % at
             // most, it ran on and armed its swing 43 ms before its owner (step 3's third gate run, research R34 4). That
             // a slot rate of 0 holds the clip for that calc is assumed from this file's use of +0xd0 as the clock's
             // step, not measured.
-            float r2 = rate + 2.f * (e + 0.5f);
+            float r2 = rate + 2.f * (e + band) / own;
             rate = r2 > 0 ? r2 : 0;
+            atomic_fetch_add_explicit(&m->n_soft, 1, memory_order_relaxed);
+        } else if (slow < 1 && e > band && rate > 0) {   // (behind in a slow motion: caught up in it, no faster than the clip's own rate, as a tenth of a tenth would not)
+            float r2 = rate + 2.f * (e - band) / own, most = o->rate * (o->pace ? (o->pace - 1) / 254.f : 1.f);
+            rate = r2 < most ? r2 : most > rate ? most : rate;
             atomic_fetch_add_explicit(&m->n_soft, 1, memory_order_relaxed);
         } else if (e > 0.5f || e < -0.5f) {   // (behind: caught up by 10 % at most)
             float k = e / 30.f;
@@ -6694,6 +6746,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     }
     else m->clip_have = 0;
     uint32_t a3fc = 0;
+    m->clip_far = 0;
     if (!coop_rd(actor + 0x3fc, &a3fc, 4)) return;
     int red = a3fc & 3, maskc = 0;
     if (!red && (a3fc & 0xc4) && !(a3fc >> 18 & 1)) {   // (gate C, and not gate B's IsAS mask, which is left to the game)
@@ -6740,7 +6793,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
         for (int i = 0; i < n && !near; i++)
             if ((p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= CLIP_NEAR_M * CLIP_NEAR_M) near = 1;
-        if (!near) return;
+        if (!near) { m->clip_far = !own && red; return; }
     }
     // The update, when it can be made: AS_update needs the player and a sane step, and returns at once when
     // G+0x126 & 6. The arm poll below does not depend on it: it reads the slots' hold events as they stand.
@@ -6873,6 +6926,14 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
     // (asked again once a second while it still holds the same reference, so a request that did not take is not the
     // last word; the commit review of 75991dcb)
     uint32_t fr = coop_sess_frame_no();
+    {   // (its own meal, which its owner holds too and whose lift was let through: kept. It was let fall in the next pass,
+        // and lay loose for its 10 s: build/run1b-1130/Bokoblin, B, "lifts its own holder child 15f106b10: let through" and
+        // then "held something in this game", PLAN.md D14. The held actor: the link's holder +0xd8, its +0x40)
+        int en_holdkid_own(uint64_t actor, uint64_t body);   // coop_enemy_rel.c
+        uint64_t h = coop_rd_ptr(lf + 0xd8), held = h > 0x10000 ? coop_rd_ptr(h + 0x40) : 0;
+        int32_t lid = -1, hid = 0;
+        if (held && coop_rd(lf + 0xe0, &lid, 4) && coop_rd(h + 0x48, &hid, 4) && lid == hid && en_holdkid_own(actor, held)) return;
+    }
     if (ref == m->lift_let && fr - m->lift_frame < 60) return;
     m->lift_let = ref, m->lift_frame = fr;
     int32_t mode0 = 0, mode1 = 0, ph1 = 0;

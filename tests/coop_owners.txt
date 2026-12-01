@@ -74,7 +74,7 @@ O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
 O14 | tester | ask: the go for it, after the enemies (rule 1)
 O15 | tester | ask: the go for it, after the enemies (rule 1)
-O16 | lead | run: survey.ps1 -Families Treant_D and Bokoblin before it goes into a play build (the hand-over has the question and the check)
+O16 | lead | run: survey.ps1 -Families Treant_D,Bokoblin again, before it goes into a play build (gap_check.py O16)
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | tester | play: any: nothing left to do
@@ -236,6 +236,7 @@ E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
 E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
 E40 | lead | run: survey.ps1 -Families Bokoblin with no session working (gap_check.py E40)
+E42 | lead | run: survey.ps1 -Families Treant_D with TOTK_COOP_TEST_DUMMY_PROBE=1 (check.py: missing Enemy_Treant_E)
 E41 | lead | run: any play in which an enemy unloads while the other player's effects come (log: "no calc took"); none by itself
 A1 | tester | play: a shrine, a save loaded in it, the notices off once
 A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
