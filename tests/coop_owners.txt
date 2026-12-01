@@ -78,14 +78,14 @@ O16 | lead | run: survey.ps1 -Families Treant_D,Bokoblin again, before it goes i
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | tester | play: any: nothing left to do
-O20 | lead | do: review and merge 9f90f0920: its places in coop_enemy_copy.c pass 2 are free (gaps-enemies changes the equipment look and st_latest there)
+O20 | lead | do: review and merge claude/animals3 (101b35e5b is this row alone); run: survey.ps1 -Families Animals_Horse_Mount, or any with birds: check.py stutter of the hawks, herons and insects
 O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
-O23 | animal2-builder | do: read each D row against today's code: still there, done (by which commit), or no fault
-O24 | animal2-builder | do: the compare-and-swap on claude/spawn-key-id2; then the lead's review, merge and run
+O23 | tester | play: any: nothing left to do
+O24 | tester | play: any walk about in both games (spawnkey_check.py on its record: PASS, and a line "stood: not that one" in a log is the case met)
 O25 | tester | play: a horse: its hoofs, reins and grass heard alike in both windows
-O26 | lead | do: as O20; the steps within 1 cm are animal2-builder's after it
-O27 | animal2-builder | do: what sets bit 10 on a copy
+O26 | lead | do: with O20
+O27 | tester | play: any: nothing left to do
 O28 | tester | play: a heron taking off, both windows
 W20 | lead | ask: the tester, that it is closed: the test's own put (checked in build/talus-bomb, both games' lines)
 D1 | lead | ask: the tester (a story area, rule 1)
@@ -102,7 +102,7 @@ D11 | gaps-world | do: read a play record
 D12 | lead | do: drop, or read the newest tours
 D13 | tester | play: any: nothing left to do
 D14 | tester | play: any camp: a copy eating has its meat in its hand
-D15 | lead | do: read en_bench.ps1
+D15 | tester | play: any: nothing left to do
 D16 | lead | do: with O15
 D20 | lead | ask: the tester
 D21 | tester | do: play with a character mod
@@ -121,7 +121,7 @@ D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the
 D37 | tester | play: an archer with fruit arrows
 D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
-D40 | animal2-builder | do: with O24
+D40 | tester | play: any: nothing left to do
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
 D43 | gaps-fuse | do: read
@@ -132,14 +132,14 @@ D48 | tester | play: a burning board
 D49 | gaps-fuse | do: read the votes; tester: play F3
 D50 | tester | ask: with F1
 D51 | gaps-fuse | do: read a play's log
-D52 | lead | do: drop or measure
+D52 | tester | play: any: nothing left to do
 D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
 D56 | tester | play: any with -Follow: the follower held by a body
 D57 | tester | play: any with -Follow: knocked over
 D58 | tester | play: any
 D59 | tester | play: with E5
-D60 | lead | do: fix or drop with the follow tests
+D60 | tester | play: any: nothing left to do
 D61 | tester | do: play online
 D62 | gaps-world | do: read night-moves/Lizalfos_D
 D63 | tester | play: any
@@ -161,16 +161,16 @@ D82 | tester | play: any: a clip that runs on past its owner's
 D83 | tester | play: any: nothing to look at
 D84 | lead | run: tools/coop/survey.ps1 -Families Zonau_Golem on the build of this branch; then gaps-enemies reads it
 D85 | lead | run: tools/coop/survey.ps1 -Families Lizalfos on the build of this branch; then gaps-enemies reads it
-D86 | lead | do: list from night-moves' summary
+D86 | lead | do: drop, or those six again with run 1 of gaps-enemies
 D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
-D89 | lead | do: compare with the stop list
+D89 | tester | play: each when a story or the list reaches it
 D90 | tester | play: Golem
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
-D93 | animal2-builder | do: read with O24
+D93 | lead | run: survey.ps1 -Families Bokoblin,Treant_D again (check.py: no "missing Animal_Insect" under 45 m; log: "out of both Links' sight")
 D94 | gaps-world | do: read
-D95 | animal2-builder | do: read
+D95 | lead | do: review and merge claude/animals3 (1781dba0e is this row alone)
 D96 | gaps-world | do: read
 D97 | tester | play: a thunderstorm (with O4)
 D98 | gaps-world | do: read the mirror's rule for it
@@ -211,7 +211,7 @@ D140 | tester | play: each family
 D141 | gaps-world | do: read on need
 D142 | gaps-world | do: read
 D143 | tester | play: with E6
-D144 | animal2-builder | do: read what the code rests on
+D144 | tester | play: any: nothing left to do
 D145 | tester | play: a horse (with E7)
 D146 | gaps-world | do: keep in facts, read on need
 D147 | gaps-fuse | do: keep in facts, read with O12
@@ -220,11 +220,12 @@ D149 | lead | do: close it with W4
 D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
-D154 | lead | do: read, or drop with the old check
-D153 | animal2-builder | do: whose re-make the two near ones were, and what stops it
+D154 | tester | play: any: nothing left to do
+D153 | lead | run: with D93's (no unkeyed animal listed over 1.5 s beside a Link)
 E32 | tester | play: Giant: a swing in both windows
 E33 | tester | play: any: the stand-in's body
-O29 | animal2-builder | do: each such line of docs and code against callers.py; what rested on a wrong one is a row for its owner
+O29 | tester | play: any: nothing left to do
+O30 | gaps-enemies | do: name the three classes; a node an enemy runs goes as QueryGetResidentPlayerPos does (two-player-fight.md)
 E34 | tester | play: any: an enemy that changes games
 E35 | tester | play: any: an enemy that changes games
 W21 | tester | play: any: throw a rock 100 m from the other, who then comes
@@ -234,7 +235,7 @@ D157 | tester | play: any: a falling sky block
 E36 | tester | play: any: nothing left to do
 E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
-E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
+E39 | tester | play: a wild horse ridden by one, the other beside it: is the strand of mane missed in the stand-in's hands? (no: the row closes)
 E40 | lead | run: survey.ps1 -Families Bokoblin again: no two FootSteps after a carried landing, no attack armed under 95 % (gap_check.py E40)
 E42 | lead | run: survey.ps1 -Families Treant_D with TOTK_COOP_TEST_DUMMY_PROBE=1 (check.py: missing Enemy_Treant_E)
 E41 | lead | run: any play in which an enemy unloads while the other player's effects come (log: "no calc took"); none by itself
