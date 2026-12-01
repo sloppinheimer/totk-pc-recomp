@@ -19,7 +19,7 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | lead | run: carry_test.ps1 -Records build/carry1 (carry_check.py judges), then gaps-world reads it; any Korok in a play
 W19 | tester | play: any camp: a weapon lying beside an enemy that holds its like
-F1 | gaps-world | do: take cannon-ball.patch in; tester: play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | tester | play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
@@ -112,7 +112,7 @@ D26 | gaps-world | do: read coop_dragon.c's cases
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: a thrown enemy that strikes after it lies still
-D31 | gaps-enemies | do: take internal-damage.patch in (a function and one line in coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none (log: life of its own world's causes ... a fall, not taken; no life lost in either game)
+D31 | gaps-enemies | do: take internal-damage.patch in (coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
 D34 | lead | run: tools/coop/survey.ps1 -Families Bokoblin_Bone,Moriblin_Bone on the build of this branch; then gaps-enemies reads it
@@ -127,7 +127,7 @@ D42 | tester | play: Drake_Mix
 D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
 D45 | gaps-world | do: read
 D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
-D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
+D47 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by another player's part ...: taken out; its life falls once)
 D48 | tester | play: a burning board
 D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
 D50 | tester | ask: with F1
