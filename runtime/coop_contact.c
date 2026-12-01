@@ -209,8 +209,35 @@ static uint64_t part_list(uint64_t part) {
     uint64_t t = part ? coop_rd_ptr(part + 0x228) : 0, o = t ? coop_rd_ptr(t + 0x428) : 0;
     return o ? coop_rd_ptr(o + 0x50) : 0;
 }
-// What a stand-in has fused, striking a part: taken out before the enemy's step takes it. The other rules of contacts_filter are not
-// applied to a part (PLAN F16, no record of one): what is left on one that is not this Link's is logged, for that row.
+// A contact (attacker by, striking object w) on a part of the enemy a, which a's own step takes: the reason it is another game's to
+// count, 0 it is this game's. The rules contacts_filter has for a contact on a itself, in its order; each is explained there. Until
+// 2026-12-01 a part had none of them (PLAN F16): a stand-in's blow on a Talus's ore was kept here, and its player's game, which has the same
+// blow from its own Link on its own actor of the Talus, counted it too and, if that is a copy, told what it lost.
+static const char *part_others(uint64_t a, uint64_t by, uint64_t w) {
+    int coop_enemy_role(uint64_t actor), coop_enemy_shot_mirror(uint64_t proj), coop_players_standin_shot(uint64_t a), coop_enemy_recalled_here(uint64_t a), coop_enemy_recall_followed(uint64_t a);
+    int coop_ctn_emitter_of_followed(uint64_t a), coop_hand_has(uint64_t a, int site);
+    uint64_t coop_enemy_holder(uint64_t actor);
+    int st = en_cell_state(a), lk = by ? ct_is_link(by) : 0;
+    if (st != EM_OWNED && st != EM_COPY) return NULL;
+    if (lk == 2 || coop_players_standin_shot(by) || coop_players_standin_shot(w)) return "a stand-in's blow, its player's game counts it";
+    int recalled = coop_enemy_recalled_here(w) || coop_enemy_recalled_here(by), mine = lk == 1 || recalled;
+    if (!recalled && ((w && coop_enemy_recall_followed(w)) || (by && coop_enemy_recall_followed(by)))) return "a projectile another game's Link recalls";
+    int part = (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by));
+    if (st == EM_COPY) {
+        if ((by && by != a && !mine && (coop_enemy_role(by) || (coop_enemy_holder(by) && coop_enemy_holder(by) != a))) ||
+            (w && !recalled && ((!mine && ((coop_enemy_holder(w) && coop_enemy_holder(w) != a) || synced_other(w, a) || synced_other(shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))
+            return "another enemy's, the game that runs the struck one counts it";
+        if (part) return "another player's part, its game counts it";
+        if (lk != 1 && (others_thing(by) || others_thing(w))) return "another player's object, its game counts it";
+        return NULL;
+    }
+    if (!mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !shooting_enemy(w) && !coop_hand_has(w, -1) && !coop_hand_has(by, -1) &&
+        (part || others_thing(by) || others_thing(w)) && other_link_near(a))
+        return part ? "another player's part, its game counts it on its copy" : "another player's object, its game counts it on its copy";
+    return NULL;
+}
+// The parts of an enemy: what a stand-in has fused, and what is another game's to count, taken out of each part's list before the enemy's
+// step takes it. What is left on one that is not this Link's is logged.
 static void parts_contacts(Cpu *c, uint64_t dc) {
     void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
     int coop_ctn_emitter_of_followed(uint64_t a);
@@ -220,20 +247,33 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
     int n = a && ct_is_link(a) != 2 && coop_rd(dc + 0x1148, &fl, 2) && (fl >> 5 & 1) ? parts_of(c, a, part) : 0;
     for (int i = 0; i < n; i++) {
         uint64_t l = part_list(part[i]), base;
-        int left = fused_out(l, part[i], a);
+        int left = fused_out(l, part[i], a), keep = 0;
         if (!left || !(base = coop_rd_ptr(l + 0x10))) continue;
         for (int k = 0; k < left; k++) {
             uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
-            coop_fuse_struck_rec(part[i], by, w);
+            const char *why = part_others(a, by, w);
             int st = en_cell_state(a), lk = by ? ct_is_link(by) : 0;
-            if (lk == 1 || (st != EM_OWNED && st != EM_COPY)) continue;
-            static _Atomic uint32_t said;
             char an[48], pn[48], bn[48], wn[48];
-            if (atomic_fetch_add(&said, 1) < 40)
-                rt_log("coop: contact: part: on %s, a part of %s %s, by %s%s with %s: left", coop_actor_name(part[i], pn, sizeof pn), st == EM_COPY ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
-                       by ? coop_actor_name(by, bn, sizeof bn) : "-", lk == 2 ? " (a stand-in)" : (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)) ? " (another player's part)" : others_thing(by) || others_thing(w) ? " (another player's object)" : "",
-                       w ? coop_actor_name(w, wn, sizeof wn) : "-");
+            if (why) {
+                static _Atomic uint32_t nt;
+                uint32_t q = atomic_fetch_add(&nt, 1) + 1;
+                if (q <= 40 || !(q & (q - 1)))
+                    rt_log("coop: contact: part: on %s, a part of %s %s, by %s with %s: taken out, %s (%u so far)", coop_actor_name(part[i], pn, sizeof pn), st == EM_COPY ? "the copy" : "this game's",
+                           coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-", why, q);
+                continue;
+            }
+            coop_fuse_struck_rec(part[i], by, w);
+            if (lk != 1 && (st == EM_OWNED || st == EM_COPY)) {
+                static _Atomic uint32_t said;
+                if (atomic_fetch_add(&said, 1) < 40)
+                    rt_log("coop: contact: part: on %s, a part of %s %s, by %s%s with %s: left", coop_actor_name(part[i], pn, sizeof pn), st == EM_COPY ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+                           by ? coop_actor_name(by, bn, sizeof bn) : "-", (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)) ? " (another player's part)" : others_thing(by) || others_thing(w) ? " (another player's object)" : "",
+                           w ? coop_actor_name(w, wn, sizeof wn) : "-");
+            }
+            if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
+            keep++;
         }
+        if (keep != left) { int32_t nc = keep; memcpy((void *)(uintptr_t)(l + 0x18), &nc, 4); }
     }
 }
 

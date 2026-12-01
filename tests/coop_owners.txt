@@ -265,7 +265,7 @@ W25 | lead | do: the sky check's change to the report checker (E30)
 F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
 F15 | gaps-world | do: take ice-mirror.patch in (one line in coop_players.c prop_fn); tester: play: any: freeze water with a frost emitter on a weapon and stand on it, the other player watching (is there ice under them in both windows, one block; log in both: coop: ice: the game makes NAME, and no "I made NAME")
-F16 | tester | play: any: both players strike one Talus's ore, with a sword and with a bow (log: contact: part: ... left, and the life lost against what is told); then gaps-fuse by it
+F16 | tester | play: any: both players strike one Talus's ore with a sword, at the same time (log of the game that runs it: contact: part: on ... by PlayerPuppet...: taken out, a stand-in's blow; its life falls once for each blow)
 F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on it shock each player, do its sparks show in both; log: coop: elem: asks ... the most it can hold of a charge N, in both); then gaps-fuse by it
 F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
 F11 | gaps-world | do: cut the two lines

@@ -349,6 +349,7 @@ passed on, at most twice.
 
 **Contacts** (`coop_contact.c contacts_filter`, run at each damage component's hit update main+0x300a30):
 
+- On an enemy's **part** (a Talus's ore): its step takes the part's own list, so the rules below are asked of that too (`part_others`, PLAN F16).
 - On a **stand-in**: every contact is removed. Its player's own game has the blow on the real Link.
 - On an enemy this sync knows: a stand-in's contacts are removed (that player's game counts the same blow on its own
   actor), and so are those of the Earthwake grave this game shot for a stand-in, named as attacker or as striking
