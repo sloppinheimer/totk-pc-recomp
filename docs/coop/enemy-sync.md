@@ -886,7 +886,7 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   | Horses: own, wild, tamed, giant, skeleton, after a Stal rider | fixed, the same path; one mount and owner change worked (seen, survey-horse-mount5) | fixed (failed there, seen) |
   | A horse an enemy rides | a Link's seat on it is refused in the other game (rider 0xff) | the copy rider sits by the game's own ride call |
   | Bear, deer | the horses' path, never seen | the horses' path, never seen |
-  | Like Like, Frox (the mouth) | the same rules; the seat is refused while another is in it | the seat bone, as above; never seen |
+  | Like Like, Frox (the mouth) | the same rules; the seat is refused while another is in it | the seat bone, as above, up to 15 m from its root (a Like Like's stood 4.0 to 6.9 m out, refused over 700 frames by the 4 m of the other mounts, build/sessions/20261127-151139; since 2026-12-01, not run) |
   | Ridable donkey, sand seals, wagon seat | unknown: their types are not in the Link's mask 0x101b (R42), so another claim seats it | unknown; a seal tows its rider |
   | Kohga, Yiga and construct seats | enemy riders: carried with the build (`coop_enemy_carry.c`) | the same |
   | Control sticks, dragons | the entity sync and `coop_dragon.c`, not this | not this |

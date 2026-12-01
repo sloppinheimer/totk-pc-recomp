@@ -120,7 +120,7 @@ D35 | tester | play: Assassin_Rider
 D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the log
 D37 | tester | play: an archer with fruit arrows
 D38 | tester | play: a horse and a Lynel
-D39 | tester | play: each
+D39 | tester | play: a Like Like swallows one of you; a bear, a deer, a Frox; a death on a mount
 D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix

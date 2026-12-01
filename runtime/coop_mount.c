@@ -1163,7 +1163,9 @@ int coop_mount_place(int net_id, float out[3]) {
         }
         if (!on) return 0;
         if (mt[i].sbone != 0xffff) {
-            if (!place_have[net_id]) return 0;
+            // (a place of this ride: kept from the last one, it put the stand-in wherever that ride had ended)
+            float dx = place_last[net_id][0] - pos[0], dy = place_last[net_id][1] - pos[1], dz = place_last[net_id][2] - pos[2];
+            if (!place_have[net_id] || dx * dx + dy * dy + dz * dz > 20.f * 20.f) return 0;
             memcpy(out, place_last[net_id], 12);
             return 1;
         }
@@ -1223,7 +1225,13 @@ uint64_t coop_mount_rides(int net_id) {
 // copy's frame (its least and most: a seat that moves with the gait, or one held still) and the frames whose copy showed
 // its pose streamed (coop_mount_player_ridden: the stream on, its pose put on the copy's model), so a run tells a still
 // seat on a streamed horse from one not streamed.
+// Not for a mouth: a Like Like's stretches out to its catch, and a Frox's is as far from its root as its body is long. In
+// the hand play of 2026-11-27 (build/sessions/20261127-151139/1, Enemy_LikeLike_Plane_RagdollShort 6f0a68cf) its seat stood
+// 4.0 to 6.9 m from its root for over 700 frames, every one refused, so the swallowed Link's stand-in stayed where it was
+// caught.
 #define SEAT_FAR_M 4.0f
+#define SEAT_FAR_MOUTH_M 15.0f   // (a margin: the most stated is 6.9; a Frox's was never in a record)
+static float seat_far(const char *name) { return !strncmp(name, "Enemy_LikeLike", 14) || !strncmp(name, "Enemy_Mogurudo", 14) ? SEAT_FAR_MOUTH_M : SEAT_FAR_M; }
 static _Atomic uint32_t n_seat_far;
 int coop_mount_seat(int net_id, float out[12]) {
     int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
@@ -1256,7 +1264,7 @@ int coop_mount_seat(int net_id, float out[12]) {
             if (got) {
                 d[0] = out[3] - cp[0], d[1] = out[7] - cp[1], d[2] = out[11] - cp[2];
                 ly = cr[1] * d[0] + cr[4] * d[1] + cr[7] * d[2];   // (R^T d's y: the height in the copy's frame)
-                if (sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > SEAT_FAR_M) {
+                if (sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > seat_far(en_tab[i].name)) {
                     uint32_t k = atomic_fetch_add(&n_seat_far, 1) + 1;
                     if (k <= 10 || !(k % 100)) rt_log("coop: mount: a seat %.1f m from %s's copy is not used: the last place held (%u so far)", sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), en_tab[i].name, k);
                     return 0;
