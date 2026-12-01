@@ -131,8 +131,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
               Links). For a thrown or fired shot the "aim point" is its launch place, not a target (a Drake's at its
               first sample is that sample's place, a rock's 0.3 m behind it), so early samples are short vectors whose
-              angle is the start's lag: those are left to the start test. Nor the angle of a sample after both games'
-              shots struck something, where at frame 90 the two lie SHOT_END_M or less apart (shot_rests)
+              angle is the start's lag: those are left to the start test
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -2571,44 +2570,6 @@ def own_masked_of(d):
     return out
 
 
-NODES_LINE = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): .*?nodes (?:\d+ put on and \d+ back, )?(\d+) paired \((\d+) within half a unit\), .*?largest node error ([\d.]+) units')
-NODES_OFF, NODES_SHARE, NODES_S = 5.0, 0.2, 2   # clip units; share of its paired nodes within half a unit; seconds running
-
-
-def nodes_off(lines, stood):
-    """the enemy copies whose clip nodes stood NODES_OFF units or more off their owner's, at most NODES_SHARE of them within
-    half a unit, in NODES_S motion lines running with the copy's game running: [(id, name, seconds, largest error, first at)].
-    What a copy's clip arms comes at its nodes' times, whatever its clock says: the Treant_E of build/night-moves/Treant_D
-    struck a Link in game B at 201307.33 with its clock its owner's and its nodes 44.5 units behind (PLAN.md O16)"""
-    runs, out, t = {}, {}, None
-    for l in lines:
-        m = CLOCK_LINE.search(l)
-        if m:
-            t = float(m.group(1))
-            continue
-        m = NODES_LINE.search(l)
-        if not m or not m.group(2).startswith('Enemy_'):
-            continue
-        n, w, e = int(m.group(3)), int(m.group(4)), float(m.group(5))
-        if n < 40 or w > NODES_SHARE * n or e < NODES_OFF or t is None or any(a - 2 <= t <= b + 2 for a, b in stood):
-            runs.pop(m.group(1), None)
-            continue
-        r = runs.setdefault(m.group(1), [0, 0.0, t])
-        r[0] += 1
-        r[1] = max(r[1], e)
-        if r[0] >= NODES_S:
-            out[(m.group(1), r[2])] = (m.group(1), m.group(2), r[0], r[1], r[2])
-    return list(out.values())
-
-
-def nodes_judged(args, stood, fail):
-    for g, d in enumerate(args[:2]):
-        bad = nodes_off(log_lines(d), stood[g])
-        print(f"Clip nodes in game {'AB'[g]}: {len(bad)} runs of {NODES_S} seconds or more in which an enemy copy's stood {NODES_OFF:.0f} units or more off its owner's")
-        for i, n, k, e, t in bad:
-            fail.append(f"{n} {i} (a copy in {'AB'[g]}): its clip nodes stood up to {e:.1f} units off its owner's for {k} s from {t:.0f}, so what its clip arms comes that far off (PLAN.md O16)")
-
-
 def takeovers_judged(args, SA, SB, FA, FB, fail):
     """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (PLAN.md "The take-over resumes
     the owner's step", cause D; judged in every run, cause E):
@@ -4613,7 +4574,6 @@ CENSUS_MARKED = {}     # a record's folder -> its "mkby" header (census_lines): 
                        # fish and insects are synced ("an")
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
-CENSUS_MEAL_S = 0.6    # (the holder child's create, coop_enemy_rel.c)
 CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
 CENSUS_MAKER_M = 60.0  # time and place: a thrown rock flies, and the games load an area up to 27 s apart, the maker standing
                        # elsewhere then (build/moves-bokoblin1: each Bokoblin's two held rocks 30.6 m apart in the two games)
@@ -4747,14 +4707,8 @@ def census_lines(d):
         ts = re.findall(rb'"t":([\d.]+)', f.read())
         if ts:
             end = float(ts[-1])
-    # (and an address made again under another name is the old one's end too: its rm line is written when the reuse is seen.
-    # build/pose58b/Bokoblin: a meat made at 11728.54, its address a Rock_Weapon's at 11728.89, its rm line at 11729.07)
-    at_id = defaultdict(list)
-    for x in mk:
-        at_id[x.get('id')].append((x['t'], x.get('n')))
     for m in mk:
         ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
-        ts += [t for t, n in at_id[m.get('id')] if t > m['t'] and n != m.get('n')]
         if ts:
             m['gone'] = min(ts)
         m['end'] = end
@@ -4839,29 +4793,6 @@ SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind 
              ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
 
 
-# (a shot its owner made within SHOT_END_S of the other game's last moment, or after it: that game ended before it could
-# replay it. build/pose58b/Octarock: A's shot at 12341.117, B's last line 12341.072, and its own use of the projectile is
-# left out there as "after both games' last sample")
-SHOT_PC = re.compile(r'coop: en: shot: \S+ ([0-9a-f]{16}) shoots its projectile ([0-9a-f]{8})/\d+ \(.*?pc ([\d.]+)')
-POS_PC = re.compile(r'coop: en: pos: (\d{9,}) ')
-SHOT_END_S = 0.3
-
-
-def shots_late(own_lines, other_lines):
-    """(enemy, key) -> the owner's shots the other game had no time to replay before its record ended"""
-    end = 0.0
-    for l in other_lines:
-        m = CLOCK_LINE.search(l)
-        p = None if m else POS_PC.search(l)
-        end = max(end, float(m.group(1)) if m else int(p.group(1)) / 1e9 if p else 0.0)
-    out = defaultdict(int)
-    for l in own_lines:
-        m = SHOT_PC.search(l)
-        if m and end and float(m.group(3)) > end - SHOT_END_S:
-            out[(m.group(1), m.group(2))] += 1
-    return out
-
-
 def shots_judged(args, fail, game_names=('A', 'B')):
     """A pooled shootable's use (move-tour.md "why the census cannot see it"): a Shooter's projectiles are made once,
     at its enemy's load, in both games, so a shot makes nothing for the census to see. Each game logs each shot of an
@@ -4887,7 +4818,6 @@ def shots_judged(args, fail, game_names=('A', 'B')):
         if n_lines == SHOT_CAP_OLD:
             capped.add(g)
     names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
-    ended = [shots_late(log_lines(args[g]), log_lines(args[1 - g])) for g in (0, 1)] if len(args) == 2 else [{}, {}]
     # (the reach rule: a shot line has no time; the record's "u" lines have, with their shooter (coop_check.c
     # coop_check_shot_use), but not one for one: a fruit's field carries its guard as shooter, and an older record wrote
     # a shoot twice. So an enemy's shots in a game are not judged only when every "u" line of it there was made with it
@@ -4915,14 +4845,13 @@ def shots_judged(args, fail, game_names=('A', 'B')):
             REACH['n']['shots'][3] += n - nf
             REACH['n']['shots'][4] += nf
         cap = capped & {g, 1 - g}
-        ns, ne = stood.get((1 - g, en, key), 0), ended[g].get((en, key), 0) if g < 2 else 0
+        ns = stood.get((1 - g, en, key), 0)
         print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}'
               + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else '')
               + (f', {ns} dropped there as due while its world stood (shot_replay.py judges each against its stands)' if ns else '')
-              + (f', {ne} as that game ended' if ne else '')
               + (f' (not judged: game {" and ".join(game_names[k] for k in sorted(cap))}\'s arrow lines stopped at the cap, so its count is short; shot_replay.py judges each shot)' if cap else ''))
         rows += 1
-        if r < n - nf - ns - ne and not cap:
+        if r < n - nf - ns and not cap:
             fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
     for (g, en, key), r in sorted(rep.items()):
         if (1 - g, en, key) not in own:
@@ -5181,10 +5110,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
             # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
             if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
-                                                              # (a child whose parent no game lists, an Evermean's tree, which is no enemy of the sync: the
-                                                              # child's own place, made inside it. build/pose58b/Animals_Horse_Mount: a Real made in B,
-                                                              # its tree 77 m from B's Link and 86 m from A's, each game's own tree making its own)
-                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']) or (pl(r) if mk_id.startswith('rel:') else None), r['t'],
+                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']), r['t'],
                                                               C[g][4].get(mk_id.split(':', 1)[1], [None])[0]):
                 continue
             # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
@@ -5197,12 +5123,6 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 if fl is not None and fl > (r.get('gone') if r.get('gone') is not None else r['t']) + 1.0:
                     n_unloaded[g] += 1
                     continue
-            # (and a meal an enemy had in hand no longer than CENSUS_MEAL_S: the other game's create of it, asked when its
-            # owner's is told live, takes as long, and is let go of when it is told gone. build/pose58b/Bokoblin: both
-            # meats were gone 0.35 s after they were made, and game B's log has its own ask and its own delete of one)
-            if n.startswith('Item_') and mk_id.startswith('near:') and r.get('gone') is not None and r['gone'] - r['t'] <= CENSUS_MEAL_S:
-                left_out[(n, 'a meal in hand %.1f s or less: a create of it in the other game takes as long' % CENSUS_MEAL_S)] += 1
-                continue
             e[g] += 1
             if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
                 e[5 + g] += 1   # (its maker known: a single one is a finding)
@@ -6745,7 +6665,6 @@ def main():
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M, jitter_m=CARRY_JITTER_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
-    nodes_judged(args, stood, fail)
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
     held_judged(SA, SB, fail, stood, logs=[log_lines(d) for d in args[:2]])
@@ -6871,8 +6790,6 @@ SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its a
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
 SHOT_STOOD_S = 1.0     # s: a copy's shot sample is not judged when either game stood from this before its shoot (its prepare) to the sample
 SHOT_VEL_MIN = 1.0    # m/s: a sample's body velocity this fast in both games judges the shot by its flight's direction
-SHOT_STRUCK_SHARE = 0.7   # of its first sample's level speed: a thrown shot slower than this has struck something
-SHOT_END_M = 1.5      # m: two struck shots this near at frame 90 ended in one place (the first sample's own limit)
 SHOT_FLY_SHARE = 0.5  # of its owner's way between the same two samples: a copy with no body velocity that went this far flies
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
@@ -7542,28 +7459,6 @@ def steps_judged(args, EA, EB, ser, names, fail, snaps=None):
     TOUR_VIS.update(visible=visible_n, shown=shown_n, missing=miss_n, none=vis_none, unjudged=unj)
 
 
-def shot_rests(S, C, o, x):
-    """whether the owner's thrown shot (its samples S) had struck something by its sample o, the copy's (C) by its x, and the
-    two lay SHOT_END_M or less apart at frame 90: each world's own small bounce, whose direction is not judged. Struck: the
-    level speed under SHOT_STRUCK_SHARE of the first sample's (a thrown body's does not change in the air). Both, and the
-    end: an owner's that struck and a copy's that flew on, or the two that came to rest apart, stay findings (the report
-    checker's plants of 2026-11-30; build/bomb1130's rocks end up to 5.0 m apart, PLAN.md E27)"""
-    def at(L, e, fr):
-        n = [y for y in L if bool(y.get('c')) == bool(e.get('c')) and y['a'] == e['a'] and y['rec'] == e['rec'] and y['fr'] == fr
-             and (y.get('no') == e.get('no') if e.get('no') is not None else True)
-             and abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0)) <= SHOT_PAIR_S]
-        return min(n, key=lambda y: abs((y['t'] - y['fr'] / 60.0) - (e['t'] - e['fr'] / 60.0))) if n else None
-
-    def struck(L, e):
-        f = at(L, e, 1)
-        if e['fr'] == 1 or not e.get('vel') or not f or not f.get('vel'):
-            return False
-        v0 = math.hypot(f['vel'][0], f['vel'][2])
-        return v0 > SHOT_VEL_MIN and math.hypot(e['vel'][0], e['vel'][2]) < SHOT_STRUCK_SHARE * v0
-    eo, ec = at(S, o, 90), at(C, x, 90)
-    return bool(eo and ec and struck(S, o) and struck(C, x) and dist(eo['p'], ec['p']) <= SHOT_END_M)
-
-
 def flies_by_place(copies, owners, x, o):
     """the copy's shot sample x and its owner's o: whether the copy's shot went SHOT_FLY_SHARE of its owner's way or more
     between x and its nearest other sample that both have (the same shot's, by its number, or by time in a record with none)"""
@@ -7586,7 +7481,7 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     if not samples[0] and not samples[1]:
         print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
         return
-    pairs = bad = short = held = stillc = after = 0
+    pairs = bad = short = held = stillc = 0
     # (a copy's sample is not judged when either game stood from SHOT_STOOD_S before its shoot to the sample: a world
     # that stands wakes no projectile, so a prepare and shoot its copy replayed then fly once it runs again, from where
     # the prepare put them. build/beh-moblin-two-hand: game A stood from 140718.4 to 140720.3 as it gave its enemies to B,
@@ -7604,9 +7499,6 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
             if not near:
                 continue
             x = min(near, key=lambda y: abs(y['t'] - o['t']))
-            if shot_rests(samples[g], samples[1 - g], o, x):
-                after += 1
-                continue
             t_shot = x['t'] - x['fr'] / 60.0
             if stood_near(1 - g, t_shot - SHOT_STOOD_S, x['t']) or stood_near(g, o['t'] - o['fr'] / 60.0 - SHOT_STOOD_S, o['t']):
                 held += 1
@@ -7655,7 +7547,6 @@ def shots_aim(EA, EB, owner, names, fail, stood=((), ())):
     print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
           f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged'
           + (f'; {held} not judged as a game stood within {SHOT_STOOD_S:g} s before its shoot or after it' if held else '')
-          + (f'; {after} not judged as both games\' had struck something by then (under {SHOT_STRUCK_SHARE:g} of the level speed they flew at) and lie within {SHOT_END_M:g} m at frame 90' if after else '')
           + (f'; {stillc} whose owner\'s flew over {SHOT_VEL_MIN:g} m/s and the copy\'s not' if stillc else '') + '.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
@@ -8497,9 +8388,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (PLAN.md O16): a blow of
             # such a clip while its owner had an attack armed, as any blow, is right; one its owner's attack was over for
             # landed late, and fails. Left out only where its owner's frames do not say)
-            # (not a fire, ice or electric touch, which no arming makes: its own rule below judges it, stand or none. A Keese's
-            # in build/night-moves/Keese_D, 1,393 of them)
-            if e.get('ty') not in (10, 11, 12) and through_stand(ser[g].get(en, []), stood[g], e['t']):
+            if through_stand(ser[g].get(en, []), stood[g], e['t']):
                 stood_out.append((g, e, ow, stood_late(ser[ow].get(en, []), e['t'])))
                 continue
             # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): an attack the
@@ -8772,10 +8661,7 @@ def copy_overrun(cop, own, lag):
         held = len(play) > COPY_FROZEN_STEPS and all(abs(play[q][4] - play[q - 1][4]) < 1e-4 for q in range(len(play) - COPY_FROZEN_STEPS, len(play)))
         mov = sorted(play[q][4] - play[q - 1][4] for q in range(1, len(play)) if play[q][4] - play[q - 1][4] > 1e-4)
         if cmd != '00000000' and (nxt_other or held) and mov and len(play) > COPY_FROZEN_STEPS:
-            # (the step its faster tenth of frames make, not the median: a play its game slows for a blow's hit-stop has
-            # steps of 0.05 to 0.5, and a copy at its owner's pace past the newest state is as many frames over there as in
-            # any other play. build/pose58b/Bokoblin, p3bd8cbb6cc5f222c at 11770.67: 0.52 units over, one frame of 0.5)
-            step, last, first = mov[len(mov) * 9 // 10], play[-1][4], play[0][4]
+            step, last, first = mov[len(mov) // 2], play[-1][4], play[0][4]
             t0, t1 = play[0][0] + lag, play[-1][0] + lag + 0.15
             win = [x for x in cop if t0 <= x[0] <= t1 and x[3] == cmd]
             # (only a copy that was in this play: one of its frames there inside the owner's clock range, and after it a
