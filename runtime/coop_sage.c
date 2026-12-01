@@ -388,7 +388,13 @@ static void soul_still(uint64_t actor) {   // (the file's head)
     }
     uint64_t q = t && o ? coop_rd_ptr(t + (uint64_t)o) : 0;
     uint8_t b = 0;
-    if (q < 0x10000 || coop_rd_ptr(q) != MOD_MAIN_BASE + SOUL_VT || coop_rd_ptr(q + 0x18) != actor || !coop_rd(q + 0x74, &b, 1) || (b & 0x50) == 0x50) return;
+    if (q < 0x10000 || coop_rd_ptr(q) != MOD_MAIN_BASE + SOUL_VT || coop_rd_ptr(q + 0x18) != actor || !coop_rd(q + 0x74, &b, 1)) {
+        static _Atomic uint32_t missed;
+        uint32_t k = atomic_fetch_add(&missed, 1);
+        if (k < 3 || !(k & (k + 1))) rt_log("coop: sage: the copy %llx: no SageSoul component found: its own walk is not off (%u so far)", (unsigned long long)actor, k + 1);
+        return;
+    }
+    if ((b & 0x50) == 0x50) return;
     b |= 0x50, memcpy((void *)(uintptr_t)(q + 0x74), &b, 1);
 }
 int coop_sage_calc(Cpu *c, uint64_t actor) {
