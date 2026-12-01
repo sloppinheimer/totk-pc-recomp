@@ -271,7 +271,7 @@ F11 | lead | ask: the tester, that it is closed: two lines of a comment
 F12 | tester | play: any: a tree cut by one player, grown back (Blood Moon, or a travel far off and back), then the other joins or travels to it: it stands
 W26 | tester | play: a merchant's horse or any animal walking 100 to 150 m off: it moves in both windows (log: "model follow")
 F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on it shock each player, do its sparks show in both; log: coop: elem: asks ... the most it can hold of a charge N, in both); then gaps-fuse by it
-W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first
+W27 | tester | play: any: player 1 carries a crate off and breaks it or burns it, the other beside (one set of drops; both logs: the same key, and no "not here")
 F18 | tester | play: any: lift a barrel and throw it, hold a fruit out and throw it, the other beside (log: this Link's hands hold)
 E43 | tester | play: Treant (the log: "offered (this game's actor is gone)" within a second of "gone here")
 O30 | tester | play: any: nothing left to do

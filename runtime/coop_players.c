@@ -4527,8 +4527,8 @@ static void worn_note(int i, uint64_t a) {
 #define TARGET_WATCH_M 120.0f
 static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Korok balloons and targets told as broken: destroy_watch; set off here
                                                        // by the nearest of the name, its key not found here: destroy_receive)
-// A Korok balloon or target on a pinwheel or a rail moves, and its key is its name and the place each game first saw it
-// (coop_world.c coop_actors_all), so the two games' keys differ for one that moved before each saw it. A told break whose
+// A Korok balloon or target on a pinwheel or a rail moves, and one made at run time is known by its name and the place each game
+// first saw it (coop_world.c actor_key; a placed one by its placement), so the two games' keys differ for it. A told break whose
 // key is not here sets off the nearest live one of that name within TARGET_NEAR_M of the told place instead, one not
 // already set off: a pinwheel's balloons are told apart by place, not by which one, so each told break takes one here and
 // the Korok's count of them holds.
@@ -5395,7 +5395,10 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             if (!a || dkilled_has(a) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
             float d2 = 0;
             for (int k = 0; k < 3; k++) d2 += (p[k] - near[i].o.pos[k]) * (p[k] - near[i].o.pos[k]);
-            if (d2 > GLOG_NEAR_M * GLOG_NEAR_M) continue;
+            // (a placed one is that very thing by its key, wherever each game has it: one that was moved and then destroyed stands at
+            // its old place here. And its key moved with it before 2026-12-01)
+            int coop_actor_placed(uint64_t a);   // coop_world.c
+            if (d2 > GLOG_NEAR_M * GLOG_NEAR_M && !coop_actor_placed(a)) continue;
             GLog *g = &near[i];
             int drop = 0, done = 0;
             if (g->here) {   // (done here, and standing again: back by the game's own rule)
@@ -8302,8 +8305,8 @@ static void ride_resolve(void) {
 // ---- an object's number across the games, for the glue sync (coop_glue.c). An object this game sends (made here, or
 // a placed one it moves): this player and its number (made) or COOP_OBJ_KEYED | its key. A copy of another player's:
 // that player and the number it sends. A placed one another player moves: that player and its key. Any other actor
-// with a name: COOP_OBJ_KEYED | its key from where it is (coop_world.c coop_actor_world_key: the key every game gives a
-// resting placed object), owner this player. 0 for none.
+// with a name: COOP_OBJ_KEYED | its key (coop_world.c coop_actor_world_key: by its placement, the same in every game, wherever it
+// is; one made at run time by where it is), owner this player. 0 for none.
 // Run on the co-op tick only (the tables are the tick's).
 // For coop_bonds.c (on the co-op tick): the objects this game sends (made here, or placed ones it moves) whose actor is
 // still that object; whether an actor is a copy of another player's object; and a copy made again (deleted here and

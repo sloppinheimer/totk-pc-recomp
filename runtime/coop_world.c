@@ -152,9 +152,12 @@ uint32_t coop_world_enemy_key(const char *name, const float home[3]) { return en
 // An actor placed in the map has its placement's hash, [actor+0x370]+0x88 (the same in 1.2.1 and 1.4.3, and the
 // same actor's in both games; TOTK_COOP_TEST_ACTORDUMP); 0 or all ones for one made at run time. TotK Online keys map
 // actors by it (read for behaviour only): it holds when the actor has moved before a game first sees it, and two of
-// one name placed half a metre apart get two keys. Folded with the name to 32 bits; 0: none. Enemies only
-// (enemy_of): the objects of coop_actors_keyed and coop_actors_all keep the name and place, as the hash was checked
-// on enemies alone, and an actor whose +0x370 is something else would be keyed apart in each game (code review).
+// one name placed half a metre apart get two keys. Folded with the name to 32 bits; 0: none.
+// Every actor's key since 2026-12-01 (PLAN.md W27); until then enemies' alone, and an object's was its name and where this game
+// first saw it run, or, the seen table having let go of it, where it was then: a crate that was moved had another key in
+// the game that let go, at another time in each, so its break was "not here" in the other and its drops came twice. The hash is
+// the map entity's, copied by the create from the placement's record, and all ones without one (facts/engine.md 3.4); a record
+// has one actor at a time (P+0x20).
 #define PLACE_HASH_PTR 0x370
 #define PLACE_HASH 0x88
 static uint64_t place_hash(uint64_t a) {
@@ -187,8 +190,8 @@ int coop_world_live_now(uint64_t a) {   // ran its calc in the last second (the 
     return 0;
 }
 
-// Calls fn for each actor updated in the last second, with its name, its key (the name and where this game first
-// saw it, as the enemies': a placed object has the same key in every game) and whether it was first seen just now.
+// Calls fn for each actor updated in the last second, with its name, its key (actor_key: a placed one's is the same in
+// every game, wherever it is) and whether it was first seen just now.
 void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key, int first, void *arg), void *arg) {
     int64_t now = frame_step_world_us();
     for (int i = 0; i < SEEN_N; i++) {
@@ -204,7 +207,7 @@ void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key
             atomic_store_explicit(&seen[i].home_ok, 1, memory_order_release);
         }
         if (first_of[i] != a) first_of[i] = a, first = 1;
-        fn(a, nm, enemy_key(nm, seen[i].home), first, arg);
+        fn(a, nm, actor_key(a, nm, seen[i].home), first, arg);
     }
 }
 
@@ -212,8 +215,8 @@ void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key
 // the actor, +0x48 its id, which is its entry number, so the Player's reference and id give the pool's start. About
 // 800 actors in the In-isa save, among them the resting rocks, trees and a sword on the ground that the live list
 // (actors that ran their calc) does not have (TOTK_COOP_TEST_REFPOOL, 2026-11-05). The scan ends after 4096 empty
-// entries in a row. fn gets the actor's name and its key: the enemies' key from where this game first saw it run,
-// else from where it is now (a resting placed object is where the map put it, in every game).
+// entries in a row. fn gets the actor's name and its key: a placed one's by its placement; one made at run time by where
+// this game first saw it run, else by where it is now.
 static int seen_home(uint64_t actor, float out[3]) {
     uint32_t h = (uint32_t)((actor >> 4) * 2654435761u) & (SEEN_N - 1);
     for (int k = 0; k < 32; k++, h = (h + 1) & (SEEN_N - 1))
@@ -274,7 +277,7 @@ static int acts_walk(int lo, void (*fn)(uint64_t actor, const char *name, uint32
         float home[3];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6) continue;
         if (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
-        fn(a, nm, enemy_key(nm, home), st, arg);
+        fn(a, nm, actor_key(a, nm, home), st, arg);
     }
     return i;
 }
@@ -349,12 +352,14 @@ void coop_actors_report(void) {
 }
 // One actor's key as coop_actors_all gives it (0: no name); for the glue sync's objects (coop_glue.c).
 uint32_t coop_actor_world_key(uint64_t a) {
-    char nm[48] = {0};
+    char nm[64] = {0};   // (the name as the walk reads it: cut at 40, a longer one had another key here)
     uint64_t np = 0;
     float home[3];
-    if (!a || !coop_rd(a + COOP_ACTOR_NAME, &np, 8) || !np || !coop_rd(np, nm, 40) || !name_ok(nm)) return 0;
-    if (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12)) return 0;
-    return enemy_key(nm, home);
+    if (!a || !coop_rd(a + COOP_ACTOR_NAME, &np, 8) || !np || !coop_rd(np, nm, 40)) return 0;
+    if (strnlen(nm, 40) == 40 && !coop_rd(np + 40, nm + 40, 23)) nm[40] = 0;
+    nm[63] = 0;
+    if (!name_ok(nm) || (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12))) return 0;
+    return actor_key(a, nm, home);
 }
 
 // The key of the actor of a cell (its name in nm).
