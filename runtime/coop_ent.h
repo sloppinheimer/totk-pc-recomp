@@ -137,7 +137,7 @@ typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64
 enum { DEC_NONE, DEC_OURS, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
 
 enum { EV_NONE, EV_GLUE, EV_STRUCT, EV_DELETE, EV_DEATH, EV_CREATED, EV_GRAB, EV_TOGGLE, EV_SWITCH };
-typedef struct {            // seq is written last, so the reader sees whole events only
+typedef struct {            // (the ring is under a mutex; seq is not read)
     _Atomic uint32_t seq; uint8_t kind, flag, decision, batch; uint32_t gen, reason; uint64_t actor, a2, lr, edge; float m[2][12];
 } Ev;
 
@@ -234,7 +234,7 @@ int rec_op_open_for(const Ent *e);                                 // an operati
 int rec_break(Cpu *c, const Bond *b);                              // the break message; read back by the caller
 int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float rel[12], uint8_t *why);   // S 7.3 steps 3 to 5
 int rec_part_count(Cpu *c, Ent *e);                                // max(game group count, our union) of its island
-void rec_owned_now(Cpu *c, Ent **members, int n);                  // strain fields zeroed (S 7.6)
+void rec_owned_now(Cpu *c, Ent **members, int n);                  // the strain fields stay as they are (S 7.6)
 extern Op ops[OP_N];
 
 // ---- coop_ctn.c: the kept code ---------------------------------------------------------------------------------------------
@@ -271,6 +271,7 @@ void ctn_owner_state(Cpu *c, Grp *g);      // at the owner: sw, on, fw, fk, fb, 
 void ctn_death_put(uint64_t actor, uint32_t gen, uint32_t kind);                         // replayed at phase 0
 void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits);
 void ctn_toggle_put(Cpu *c, uint64_t actor, int want);
+int ctn_part_on(uint64_t a);
 void ctn_teleport(Cpu *c, Grp *g);         // one SetTransform of a foreign island to its newest pose (S 12.1)
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]);   // one SetTransform of a main body, exempt from G1
 void ctn_follow_reset(struct FollowState *fs);              // a group view's drive state, for a row that is another island's now

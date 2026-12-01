@@ -58,7 +58,7 @@ static int stood_n;
 static PlatMutex stood_lock = PLAT_MUTEX_INIT;
 static _Atomic int stood_have;      // 1: taken, not read by phase 0 yet
 static _Atomic int stood_again;     // phase 0: a load is over, or another player is here again: take it again
-static int stood_lost;
+static int stood_lost, stood_dev;
 static void stood_fn(uint64_t a, void *arg) {
     (void)arg;
     char nm[48];
@@ -70,7 +70,7 @@ static void stood_fn(uint64_t a, void *arg) {
     if (k && coop_rd(k + 0x420, &fs, 4) && fs) return;   // (fused, or being fused)
     if (stood_n >= STOOD_N) { stood_lost++; return; }
     int dev = !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && !coop_obj_made_here(a);
-    stood[stood_n++] = (Stood){a, ctn_gen_of(a), (uint8_t)dev};
+    stood[stood_n++] = (Stood){a, ctn_gen_of(a), (uint8_t)dev}, stood_dev += dev;
 }
 // Test (TOTK_COOP_TEST_SAVED=[@<s>:]<name>,<x>,<y>,<z>[/<name>,...]; tools/coop/saved_test.ps1): at 14 s of this save's world the
 // things are made there with no identity and told to nobody, and only at 20 s is it looked what stood here: the players meet then.
@@ -113,7 +113,7 @@ void coop_ent_saved_tick(Cpu *c) {   // (runs only with another player there)
     if (took && !atomic_exchange(&stood_again, 0)) return;
     took = 1;
     plat_mutex_lock(&stood_lock);
-    stood_n = stood_lost = 0;
+    stood_n = stood_lost = stood_dev = 0;
     coop_actors_live(stood_fn, NULL);
     plat_mutex_unlock(&stood_lock);
     atomic_store(&stood_have, 1);
@@ -314,8 +314,8 @@ static void loose_enter(int held) {
     }
 }
 static void say(const char *what) {
-    rt_log("coop: ent: saved: %s: %d things stood here (%d not taken, the list is full); %u told first, %u one with another player's, %u told after the look, %u left in this game, %u of those taken in hand and told",
-           what, stood_n, stood_lost, n_told, n_same, n_shared, n_left, n_hand);
+    rt_log("coop: ent: saved: %s: %d things stood here, %d of them devices of this game (the others, a part a glue may name, are told by nothing here) (%d not taken, the list is full); %u told first, %u one with another player's, %u told after the look, %u left in this game, %u of those taken in hand and told",
+           what, stood_n, stood_dev, stood_lost, n_told, n_same, n_shared, n_left, n_hand);
 }
 void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
     int64_t now = ent_ms();

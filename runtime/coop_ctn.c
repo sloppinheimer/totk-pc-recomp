@@ -660,7 +660,7 @@ int coop_g1(Cpu *c, uint64_t off) {
 // sender main+0x32eb90 queues it: main+0x2b76c34(queue, {target key, id, 0}, 0), the queue an actor's +0x378 and the
 // key the device actor's +0x380. A DeviceSwitch request pair does not switch a device (the node never reads it), and
 // the toggle bit a hit sets flips it instead of setting it. Read from the game: research notes sync-v3/onoff/.
-// The on/off node of each device, noted when its calc runs (x0 = node; coop_autobuild.c): the game keeps no path
+// The on/off node of each device, noted when its calc runs (x0 = node; coop_ent_hooks.c): the game keeps no path
 // from an actor to its nodes (research notes sync-v3/m2/p5/engine-access, Q1). A node is used only while it still
 // names the actor.
 #define NODE_N 256
@@ -881,7 +881,7 @@ static void dev_follow(Cpu *c, Grp *e, int64_t now) {
     int np = e->n, due = now - e->toggled_us > 500000;
     memcpy(parts, e->parts, sizeof parts);
     plat_mutex_unlock(&grp_lock);
-    {   // (every 3 s: what the follow sees, each switched part's on bool here against the runner's)
+    {   // (once a second: what the follow sees, each switched part's on bool here against the runner's)
         static int64_t said;
         if (now - said > 1000000) {
             said = now;
@@ -952,7 +952,7 @@ int coop_ctn_sender_entry(uint64_t group) {   // 1: the sender sends nothing (co
     return hit;
 }
 // A toggle asked on a part of a build another game runs (a hit here): not made here, sent to the runner as the state
-// wanted. From the device's switch update main+0x4a3500 (coop_autobuild.c coop_phase0_hook).
+// wanted. From the device's switch update main+0x4a3500 (coop_ent_hooks.c coop_phase0_hook).
 void coop_ctn_toggle_asked(uint64_t comp, uint64_t actor) {
     (void)comp;
     if (!part_on(actor) && gauge_blocked()) {   // (switching on with a gauge that cannot pay: not asked, plan 43 note 17)
@@ -966,7 +966,7 @@ void coop_ctn_toggle_asked(uint64_t comp, uint64_t actor) {
 }
 
 // The wheels and sticks of the builds followed here shown as where they run (at actor phase 0 and at the co-op tick:
-// when in the frame the stick's own graph writes its floats is not read, so both)
+// the stick's own graph writes its floats somewhere between them, so both)
 static void floats_follow(Cpu *c) {
     // (what to write is taken under the registry lock, and written after it is let go: the game's float write runs game
     // code, and a hook in it that asks this file about a part would wait on the lock held here, findings 32, 76, 81)
@@ -1039,7 +1039,7 @@ static void deaths_put(Cpu *c) {   // actor phase 0
         }
     }
 }
-// The gauge manager of this game (x0 of its charge functions, noted by coop_autobuild.c), and whether it can pay:
+// The gauge manager of this game (x0 of its charge functions, noted by coop_ent_hooks.c), and whether it can pay:
 // blocked = byte +0x50 bit 0, or byte +0xe8 bit 0 clear (research notes sync-v3/m2/p5/energy, section 0.1).
 static _Atomic uint64_t gauge_mgr;
 void coop_ctn_gauge_seen(uint64_t mgr) { if (mgr) atomic_store_explicit(&gauge_mgr, mgr, memory_order_relaxed); }
@@ -1055,8 +1055,7 @@ static int gauge_blocked(void) {
 // "is any element burning" main+0x1b306fc(chemical component, -1), the component at [actor +0x228] +0x180) and a copy
 // that differs is given the request the game's own nodes give: ignite main+0x1b34a44(comp, 2, -1) (fire cause
 // "forced"), extinguish main+0xb2b804(comp, 0, -1). The burned-out end comes as the part's death (kind 9), sent with
-// the deaths above. Not shown by reading: that a request alone brings a copy to the same state (the step that takes
-// the game's decision into the element was not found).
+// the deaths above. The copy is compared again each 0.2 s, so a request that did not bring it there is given again.
 static uint64_t chem_comp(uint64_t a) {
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0;
     return t ? coop_rd_ptr(t + 0x180) : 0;
@@ -1067,7 +1066,9 @@ static uint64_t chem_comp(uint64_t a) {
 // m = 10 m_part / (10 + m_part), at most 10 kg. Another player's stand-in here is a static body kept out of contact with
 // builds (I16): it weighs nothing. So the game that runs the build adds that weight as a force at the stand-in's feet on
 // the ridden part's main body, main+0x29ae7a8 (body, &F, &P), which applies F times the physics step once per call: once
-// per frame here, so the weight is exact at one physics step per frame (not read: how many steps a frame has). Not done:
+// per frame here, as the game's own forces are. The step's time is its base times the frame's factor times the world's speed
+// ([[main+0x3ad27c8]+0xc8]+0x24, set at main+0x3e5b28 and main+0x3e71c0 [read]), so it grows with the frame: one step a frame,
+// and once a frame the whole weight [inferred: the loop that runs the steps is not read]. Not done:
 // a stand-in made a Dynamic body that touches the build (the mass reading found a null read in the game's foot-band test
 // for a character body without a controller holder, which a stand-in may lack), and the push of a walking rider.
 static void rider_weight(Cpu *c) {
@@ -1767,6 +1768,7 @@ void ctn_owner_state(Cpu *c, Grp *g) {
 }
 // A toggle another player asked of a device this game owns: every switched device of its island set to the state
 // wanted (the game keeps a build's devices in one state), and that player pays.
+int ctn_part_on(uint64_t a) { return part_switch(a) && part_on(a); }
 void ctn_toggle_put(Cpu *c, uint64_t actor, int want) {
     (void)c;
     coop_lock_wait(&grp_lock);

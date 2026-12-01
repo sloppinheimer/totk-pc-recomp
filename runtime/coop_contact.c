@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "coop_enemy.h"
 #include "coop_far.h"
 #include "coop_game.h"
 #include "coop_net.h"
@@ -72,7 +73,7 @@ static void enemy_blow_log(uint64_t e) {
     uint32_t aid = 0;
     coop_rd(e + 0x38, &aid, 4);
     // (a contact waits in several hit updates: one line per enemy and attack id; one with no id, per enemy and half
-    // second; the enemy is in the key in case attack ids are counted per attacker, which is not read)
+    // second; the enemy is in the key, so it does not matter whether attack ids are counted per attacker)
     uint64_t dk = (uint64_t)(aid ? aid : coop_sess_frame_no() / 30 | 0x80000000u) << 32 | (uint32_t)(en >> 4);
     static _Atomic uint64_t seen[16];
     static _Atomic uint32_t seen_w;
@@ -102,6 +103,45 @@ static void enemy_blow_log(uint64_t e) {
            by ? coop_actor_name(by, by_n, sizeof by_n) : "-", bp[0], bp[1], bp[2], by ? db : -1.f,
            w ? coop_actor_name(w, w_n, sizeof w_n) : "-", wp[0], wp[1], wp[2], w ? dw : -1.f, wh ? coop_actor_name(wh, wh_n, sizeof wh_n) : "nothing",
            (int)rs, (unsigned long long)coop_rd_ptr(e + 0x58), tl[0], tl[1], tl[2], tl[3], (int)power, aid, cls);
+}
+
+// The actor that shot x, by the handle at +0x70 of its Shootable component ([x +0x228] +0x440; as coop_ctn.c
+// coop_ctn_emitter_of_followed), 0 none.
+static uint64_t shooter_of(uint64_t x) {
+    uint64_t t = x ? coop_rd_ptr(x + 0x228) : 0, sb = t ? coop_rd_ptr(t + 0x440) : 0;
+    return sb ? contact_link(sb + 0x70) : 0;
+}
+// x, or the thing it was shot by, is another player's object here: a thrown material's field is no object of its own, its
+// shooter is.
+static int others_thing(uint64_t x) {
+    int coop_players_others_object(uint64_t a);   // coop_players.c
+    for (int hop = 0; x && hop < 3; hop++, x = shooter_of(x)) if (coop_players_others_object(x)) return 1;
+    return 0;
+}
+// The enemy of the enemy sync that shot x, 0 none.
+static uint64_t shooting_enemy(uint64_t x) {
+    int coop_enemy_role(uint64_t actor);
+    for (int hop = 0; x && hop < 3; hop++) if ((x = shooter_of(x)) && coop_enemy_role(x)) return x;
+    return 0;
+}
+// x is an enemy another than a that the games have alike. (Not a itself: its own shot sent back at it is whoever sent it back's.)
+static int synced_other(uint64_t x, uint64_t a) {
+    int st = x && x != a ? en_cell_state(x) : EM_FREE;
+    return st == EM_OWNED || st == EM_COPY;
+}
+// Another player's Link within 60 m of a: that player's game has a loaded, and so its copy of the enemy a. (My margin: the
+// shortest range an enemy or animal was read to be kept in is a fox's 90 m, enemy-sync.md "keep range"; a Bokoblin's is 160 m.)
+static int other_link_near(uint64_t a) {
+    uint64_t coop_player_standin(int net_id);   // coop_players.c
+    float p[3], q[3];
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
+        uint64_t s = coop_player_standin(id);
+        if (!s || !coop_rd(s + COOP_ACTOR_POS, q, 12)) continue;
+        float x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2];
+        if (x * x + y * y + z * z < 60.f * 60.f) return 1;
+    }
+    return 0;
 }
 
 static void contacts_filter(uint64_t dc) {
@@ -221,6 +261,8 @@ static void contacts_filter(uint64_t dc) {
                 // not read, so either. Only a block: an enemy's slot can keep naming a weapon this Link has taken up, and
                 // by its holder this Link's own blow on a crate would be taken for the copy's)
                 if (!h && by && !coop_enemy_role(by)) { uint64_t coop_enemy_block_holder(uint64_t actor); h = coop_enemy_block_holder(by); }
+                // (and a shot whose contact names no enemy: the one that shot it, by the shot's own link)
+                if (!h && w && !(by && coop_enemy_role(by))) h = shooting_enemy(w);
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
@@ -279,7 +321,7 @@ static void contacts_filter(uint64_t dc) {
                     if (atomic_fetch_add(&n_rf, 1) < 20) rt_log("coop: contact on %s by a projectile another game's Link recalls: taken out (that game counts it)", coop_actor_name(a, an, sizeof an));
                     continue;
                 }
-                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && !recalled && ((!mine && coop_enemy_holder(w)) || coop_enemy_shot_mirror(w))))) {
+                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && !recalled && ((!mine && (coop_enemy_holder(w) || synced_other(w, a) || synced_other(shooting_enemy(w), a))) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_e, 1) < 20) rt_log("coop: contact on the copy of %s by another enemy (%s with %s): taken out (the game that runs the struck one counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
@@ -287,10 +329,8 @@ static void contacts_filter(uint64_t dc) {
                 }
                 // A device another game runs (followed here), or its shot, striking a copy: the game that runs the
                 // device sees the same blow and counts it; kept here too, the copy's lost life went to the owner a
-                // second time. (A followed device striking an enemy this game runs is still counted in both: [open]. It
-                // is not left to the device's game, which has no copy of the enemy when it has not loaded it, and the
-                // blow would then do nothing at all; a run settles which happens, PLAN.md step 0.)
-                int coop_ctn_emitter_of_followed(uint64_t a);   // coop_ctn.c
+                // second time.
+                int coop_ctn_emitter_of_followed(uint64_t a), coop_hand_has(uint64_t a, int site);   // coop_ctn.c
                 if (victim_copy && ((w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by)))) {
                     static _Atomic int said_d;
                     char an[48];
@@ -305,14 +345,31 @@ static void contacts_filter(uint64_t dc) {
                 // its 2 life with no blow of A's Link, the Aerocuda dying at A's 45 s before either pause [guess: that
                 // contact; no record named it, and the kept-contact line below now does]. The third run's Aerocuda
                 // died the same way by a barrel.
-                int coop_players_others_object(uint64_t a);   // coop_players.c
                 // (not a blow whose attacker is this game's Link: a thing it threw or swung that was another player's
                 // a moment before is still its blow)
-                if (victim_copy && ct_is_link(by) != 1 && ((by && coop_players_others_object(by)) || (w && coop_players_others_object(w)))) {
+                if (victim_copy && ct_is_link(by) != 1 && (others_thing(by) || others_thing(w))) {
                     static _Atomic int said_o;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_o, 1) < 20) rt_log("coop: contact on the copy of %s by another player's object (%s with %s): taken out (that player's game counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
                     continue;
+                }
+                // The same two on an enemy this game runs, one rule: the game that runs the thing has the blow on its copy of
+                // the enemy, keeps it (below) and sends what it lost, so kept here too it counted twice [read]. Taken out
+                // while a Link of another game is near enough to have that copy; else this blow is the only one and stays. Not
+                // what an enemy holds or shot, and not what this Link holds or rewinds.
+                if (en_cell_state(a) == EM_OWNED && !mine && !coop_enemy_role(by) && !coop_enemy_holder(by) && !coop_enemy_holder(w) && !coop_enemy_shot_mirror(w) && !shooting_enemy(w) &&
+                    !coop_hand_has(w, -1) && !coop_hand_has(by, -1)) {
+                    int part = (w && coop_ctn_emitter_of_followed(w)) || (by && coop_ctn_emitter_of_followed(by));
+                    if (part || others_thing(by) || others_thing(w)) {
+                        static _Atomic uint32_t n_oo[2];
+                        char an[48], bn[48], wn[48];
+                        int near = other_link_near(a);
+                        uint32_t q = atomic_fetch_add(&n_oo[near], 1) + 1;
+                        if (q <= 20 || !(q & (q - 1))) rt_log("coop: contact on %s, run here, by another player's %s (%s with %s): %s (%u so far)", coop_actor_name(a, an, sizeof an), part ? "part" : "object",
+                                                              by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-",
+                                                              near ? "taken out, that player's game counts it on its copy" : "kept, no other Link within 60 m", q);
+                        if (near) continue;
+                    }
                 }
                 if (victim_copy) {   // (what a copy keeps: this game's Link's blows and its world's own things; 40 lines)
                     void coop_contact_kept_note(uint64_t copy), coop_blow_out(uint64_t copy, uint64_t entry);
@@ -381,8 +438,7 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // blast comes to nothing before this list where its elements are in coop_elem.c's eset (FN_REACT drops the reaction); in
 // the kept records this filter took out the blasts on a Molduga's copy (2026-11-30, eight) and one on an insect. An enemy
 // made of parts is not so (PLAN E18): its parts' lists are read by the enemy's own step and no test here knows a part, so
-// of a Talus's ore the shooter's loss is sent, and it comes out once: of 40 life in both games the owner lost 40, not 80,
-// with its own copy of the bomb going off 0.1 m from it and posting its hit (2026-11-26, the arm-bomb run). An enemy of one
+// a blast on a copy's part is taken out too (parts_blasts_skip). An enemy of one
 // actor is hurt by its owner's copy of the bomb, once: 25 to 0 at 0.8 m, 720 to 692 at 3.3 m, 25 to 22 at 4.6 m, each with
 // its line of blast_nodes_log, and no loss sent by the other game (2026-11-30, build/bomb1130); 720 to 672, 25 to 0 twice
 // (2026-11-23). Not explained: of six cases of no loss (2026-11-29) four were buried, and two Bokoblins rode a Talus's fort
@@ -401,11 +457,12 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // thunk main+0x18d4bb4, entry 0 of the vtable at main+0x3626048, offset-to-top 0): it returns the object itself, no
 // pointer adjustment, when the tag is one of its three, and 0 otherwise [read]. So the cast is the same as the check
 // that entry 0 is that thunk, and the source is [object+0x270]. Any other object gives 0 (not read).
-static uint64_t blast_source(uint64_t node) {
-    uint64_t h = coop_rd_ptr(node + 0x48), vt = h ? coop_rd_ptr(h) : 0;
+static uint64_t blast_end(uint64_t node, int at) {   // the actor at +0x48 (its source) or at +0x50 (what it struck), cast the same way
+    uint64_t h = coop_rd_ptr(node + (uint64_t)at), vt = h ? coop_rd_ptr(h) : 0;
     if (!vt || coop_rd_ptr(vt) != MOD_MAIN_BASE + 0x18d4bb4) return 0;
     return coop_rd_ptr(h + 0x270);
 }
+static uint64_t blast_source(uint64_t node) { return blast_end(node, 0x48); }
 static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t off) {
     int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_obj_breakable(const char *nm), coop_players_blast_others(uint64_t src);
     void coop_players_struck_by_mine(uint64_t a);
@@ -438,8 +495,7 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
 }
 // The record for row E18 (TOTK_COOP_DEBUG=1): the blasts on an enemy, its own list and its parts'. The damage step of an enemy
 // made of parts (a Talus and its ore) takes each part's own list, [part comps+0x180] (main+0x1cd4884 over [comps+0x500],
-// main+0x1cd497c), so nothing of it is in the list blasts_filter looks at. Not known: why the mirrored blast takes nothing from
-// an enemy in its owner's game. With a line for an owner's enemy and no loss, the loss is refused after the list; with none
+// main+0x1cd497c), so nothing of it is in the list blasts_filter looks at (parts_blasts_skip does). With a line for an owner's enemy and no loss, the loss is refused after the list; with none
 // though the blast was near (copy_set_off's line has its place), the reaction never came. Each node: its source, where that
 // is, whether it goes off on another game's word, its first byte (bit 2: skipped) and whether it has the struck element
 // (+0x50). A line per struck actor and source a second.
@@ -459,9 +515,17 @@ static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
         char an[48], pn[48], sn[48];
         coop_rd(node, &b, 1);
         if (src) coop_rd(src + COOP_ACTOR_POS, at, 12);
-        rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
+        // (what was struck: the actor the struck element leads to, its place, and its main body's, [[[comps+0x50]+0x20]+0x150]+0x98)
+        uint64_t st = blast_end(node, 0x50), ph = st ? coop_rd_ptr(st + 0x228) : 0, body;
+        float sp[3] = {0, 0, 0}, bm[12] = {0};
+        char tn[48];
+        if (st) coop_rd(st + COOP_ACTOR_POS, sp, 12);
+        ph = ph ? coop_rd_ptr(ph + 0x50) : 0, ph = ph ? coop_rd_ptr(ph + 0x20) : 0, body = ph ? coop_rd_ptr(ph + 0x150) : 0;
+        if (body) coop_rd(body + 0x98, bm, 48);
+        rt_log("coop: contact: e17: %s %s, %s: a blast of %s at %.2f %.2f %.2f (%s), first byte %02x, struck element %s: of %s at %.2f %.2f %.2f, its body at %.2f %.2f %.2f", role == 2 ? "the copy" : "this game's", coop_actor_name(a, an, sizeof an),
                part ? coop_actor_name(part, pn, sizeof pn) : "itself", src ? coop_actor_name(src, sn, sizeof sn) : "no source read", at[0], at[1], at[2],
-               src && coop_players_blast_others(src) ? "on another game's word" : "this game's own", b, coop_rd_ptr(node + 0x50) ? "given" : "none");
+               src && coop_players_blast_others(src) ? "on another game's word" : "this game's own", b, coop_rd_ptr(node + 0x50) ? "given" : "none",
+               st ? coop_actor_name(st, tn, sizeof tn) : "-", sp[0], sp[1], sp[2], bm[3], bm[7], bm[11]);
     }
 }
 static void parts_blast_log(uint64_t dc) {
@@ -479,9 +543,46 @@ static void parts_blast_log(uint64_t dc) {
         blast_nodes_log(a, part, pt ? coop_rd_ptr(pt + 0x180) : 0, role);
     }
 }
+// A blast on a part (a Talus's ore) of a copy: marked skipped, as one on the copy itself is. The part's list is pulled by the enemy's
+// own damage step, so the copy lost the life and sent it, and the owner's bomb took its own from the owner's ore besides. The owner's is
+// the one that is right, as for an enemy of one actor. What the copy lost was not what the game would take (the ore's place in both
+// games from check.jsonl, the life from "en: pos", 2026-11-26 to 30):
+// - the bomb 6.2 to 8.1 m from the ore, at the body (which no bomb hurts): the copy lost 40 in six of six (two of them one shot of a
+//   duplex bow, 0.14 s apart), the owner's enemy nothing from its own blast in all of them (at 8.6 m, build/talus-bomb, neither lost any);
+// - 1.3 m from the ore (build/ore-bomb): the owner's took 40, and the 40 sent came besides: 380 to 300;
+// - 2.0 and 2.4 m, the Talus in its LargeDamage of a hit just before: the owner's took nothing, the copy lost 40 all the same: it is
+//   in no damaged state of its own.
+// Not read: why a copy's ore takes a blast 7 m off (blast_nodes_log says what was struck, and where, for the next record).
+static void parts_blasts_skip(uint64_t dc) {
+    uint64_t a = coop_rd_ptr(dc + 0x198), t, l, arr;
+    int32_t n = 0;
+    if (!a || en_cell_state(a) != EM_COPY || !(t = coop_rd_ptr(a + 0x228)) || !(l = coop_rd_ptr(t + 0x500))) return;
+    if (!coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
+    for (int i = 0; i < n; i++) {
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
+        int32_t cnt = 0, off = 0;
+        if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
+        uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;
+        for (int k = 0; k < 32 && first && first != head; k++, first = coop_rd_ptr(first + 8)) {
+            uint64_t node = first - (uint64_t)off, src;
+            uint8_t b = 0;
+            if (!coop_rd(node, &b, 1)) break;
+            if (b & 4) continue;
+            b |= 4;
+            memcpy((void *)(uintptr_t)node, &b, 1);
+            static _Atomic uint32_t n_p;
+            char an[48], pn[48], sn[48];
+            uint32_t q = atomic_fetch_add(&n_p, 1) + 1;
+            if (q <= 20 || !(q & (q - 1)))
+                src = blast_source(node), rt_log("coop: contact: a blast of %s on the copy %s's %s: taken out, the game that runs it has the same blast (%u so far)", src ? coop_actor_name(src, sn, sizeof sn) : "no source read",
+                                                 coop_actor_name(a, an, sizeof an), coop_actor_name(part, pn, sizeof pn), q);
+        }
+    }
+}
 static void blasts_filter(uint64_t dc) {
     if (!coop_net_on()) return;
     parts_blast_log(dc);
+    parts_blasts_skip(dc);
     uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
     int32_t n = 0, off = 0;
     if (!o || !coop_rd(o + 0x120, &n, 4) || n <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400 || !(first = coop_rd_ptr(o + 0x118))) return;

@@ -31,6 +31,7 @@ void coop_ent_tick(Cpu *c, uint64_t me) {
     coop_ent_mirror_tick();   // the object mirror's answers to the entity sync (this is the tick its tables live on)
     coop_ent_drive(c);
     coop_ent_saved_tick(c);
+    { void coop_fuse_tick(Cpu *c); coop_fuse_tick(c); }   // coop_ent_fuse.c
     coop_ent_bench_tick(c, me);
     coop_ent_log_tick(c, me);
     coop_autobuild_tick(c, me);

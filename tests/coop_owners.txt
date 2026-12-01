@@ -19,14 +19,14 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | gaps-world | do: carry_test.ps1's pass is met by any cutscene; then the lead's run
 W19 | gaps-enemies | do: the copy's first look acts at once
-F1 | gaps-fuse | do: the cannon once the lead says yes to the bits; then play: any: a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | gaps-world | do: take cannon-ball.patch in; tester: play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
 F5 | tester | play: any: fuse a rock, the other far
 F6 | tester | play: any: fuse a part of a build (log: coop: ent: ... its glue to the build is still there)
-F7 | lead | run: saved_test.ps1 -Case again, once a489cd224 is merged and built (two and one are playing)
-S1 | tester | play: a lightroot
+F7 | lead | run: saved_test.ps1 -Case again -Records build/saved58-again (the place is level now)
+S1 | lead | run: gamedata_test.ps1 -Root build/root58 (far has a new stand, done its own control); then play: a lightroot
 S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
@@ -45,7 +45,7 @@ E14 | gaps-enemies | do: the missing half named in the row
 E15 | tester | play: any
 E16 | tester | play: Golem
 E17 | tester | play: Golem
-E18 | gaps-fuse | do: why the owner's blast took 40 in build/ore-bomb and nothing in the play of 2026-11-30 (a change of owner, a made bomb); 8e0344e91 only with that
+E18 | lead | run: survey.ps1 -Moves -Families Golem -Setup ore-bomb -Spawn -Records build/ore-bomb2 on a build with this rule, blast_check.py --ore on both folders: not into a play build before it says the owner's blast takes life; and survey.ps1 -Families Golem_Fort -ExtraB "TOTK_COOP_TEST_BOMB=45,BombFruit,Enemy_Bokoblin" -Records build/fort-bomb, blast_check.py (void without a "coop: contact: e17:" line in game A)
 E19 | tester | play: Golem_Little
 E20 | tester | play: Sandworm
 E21 | tester | play: Sandworm
@@ -254,9 +254,15 @@ A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | gaps-enemies | do: read what a change of owner leaves on its way
 A17 | gaps-enemies | do: read for each which threads use it; those that two do, locked
 A18 | gaps-enemies | do: the id beside them
-F8 | gaps-world | do: take fuse-beam-shoot.patch in, read; gaps-fuse: the beam's second body (comps+0x358)
-F9 | gaps-fuse | do: run them in state 4 alone, or read every state
+F8 | gaps-fuse | do: BEAM_SHOOTS 1, once gaps-world's 45bc2b81c is in main
+F9 | tester | play: any: a cart or large wheel fused to a sword beside the other player (log: its node of class main+3753968 or 373d318 not run here)
 W22 | gaps-world | do: the bit only with a delete that was taken, and back if it stands
 W23 | gaps-world | do: read each caller with an entity
 W24 | gaps-world | do: what each sees at a travel, a respawn, a joiner; a line when the offsets read nothing
 W25 | gaps-world | do: read build/star-wait
+F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
+F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
+F15 | tester | play: any: freeze water with a frost emitter on a weapon, the other player watching (both logs: "coop: ice: the game makes NAME", an "I made NAME" and a copy of it or not, and what does the other see); then gaps-fuse, gaps-world and gaps-enemies by it
+F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
+F11 | gaps-world | do: cut the two lines
+F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
