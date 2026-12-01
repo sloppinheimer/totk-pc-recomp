@@ -47,6 +47,7 @@ static struct {
     _Atomic uint64_t actor, bb;   // (actor 0: a free slot)
     uint64_t hash;
     uint32_t gen;
+    uint8_t flipped;              // it was turned since it loaded, here or on another's word (phase 0 and the set hook's thread)
     uint8_t tap;                  // a floating water tap (sw_tap): has no "Active" here
     int32_t ix;                   // the index of "Active" in bb, -1 not looked up yet
     _Atomic int8_t last;          // the value last written here or seen written, -1 none yet (the set hook's thread and phase 0)
@@ -77,7 +78,7 @@ static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int n = atomic_load(&sw_n), i = 0;
     while (i < n && atomic_load(&sw[i].actor)) i++;   // (a free slot first, else a new one)
     if (i < SW_N) {
-        sw[i].hash = h, sw[i].gen = g, sw[i].ix = -1, sw[i].tap = (uint8_t)sw_tap(nm);
+        sw[i].hash = h, sw[i].gen = g, sw[i].ix = -1, sw[i].tap = (uint8_t)sw_tap(nm), sw[i].flipped = 0;
         atomic_store(&sw[i].last, -1), atomic_store(&sw[i].bb, 0);
         atomic_store(&sw[i].actor, a);
         if (i == n) atomic_store(&sw_n, n + 1);
@@ -152,6 +153,7 @@ int coop_switch_set_hook(Cpu *c) {   // 0: the node runs as ever
     if (!atomic_load(&sw[i].bb) && bb) atomic_store(&sw[i].bb, bb | 1);
     int was = atomic_exchange(&sw[i].last, (int8_t)v);
     uint64_t h = sw[i].hash;
+    if (was >= 0 && was != v) sw[i].flipped = 1;
     plat_mutex_unlock(&tl);
     if (was < 0 || was == v) return 0;   // (its first write is where it starts: no news; nor the same value again)
     plat_mutex_lock(&lk);
@@ -240,6 +242,7 @@ void coop_switch_phase0(Cpu *c) {
         uint64_t vt = coop_rd_ptr(bb), fn = vt ? coop_rd_ptr(vt + SET_BOOL_VT) : 0;
         if (!fn) continue;
         coop_guest_call(c, fn, bb, (uint64_t)sw[i].ix, in[done].v, 0);
+        sw[i].flipped = 1;
         atomic_store(&sw[i].last, (int8_t)in[done].v);   // (its own later write of this value is no news: no echo)
         uint32_t t = atomic_fetch_add(&n_taken, 1) + 1;
         char an[48];
@@ -247,6 +250,31 @@ void coop_switch_phase0(Cpu *c) {
                in[done].v ? "on" : "off", coop_actor_name(atomic_load(&sw[i].actor), an, sizeof an), t);
     }
     in_n = kept;
+    {   // A player who comes into this shrine later: their switches stand as they were made, and were told of no turn before.
+        // What was turned here since is told again as they come (what they hear already so is no news: n_same). The lowest
+        // id of those inside tells it.
+        static uint16_t there[COOP_MAX_PLAYERS + 1];
+        uint16_t coop_map_here(void), here = coop_map_here();
+        int low = coop_net_id(), came = 0;
+        for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
+            NetState st;
+            uint64_t age = 0;
+            uint16_t m = id != coop_net_id() && coop_net_remote(id, &st, &age) && age < 3000000000ull ? st.map : 0;
+            if (here && m == here && there[id] == here && (!low || id < low)) low = id;   // (inside before now)
+            if (here && m == here && there[id] != here) came = id;
+            there[id] = m;
+        }
+        if (came && low == coop_net_id())
+            for (int i = 0, told = 0; i < n; i++) {
+                int8_t v = atomic_load(&sw[i].last);
+                if (!atomic_load(&sw[i].actor) || sw[i].tap || !sw[i].flipped || v < 0) continue;
+                int f = -1;
+                for (int k = 0; k < 16 && f < 0; k++) if (out[k].hash == sw[i].hash || !out[k].left) f = k;
+                if (f < 0) break;
+                out[f].hash = sw[i].hash, out[f].v = (uint8_t)v, out[f].left = 3, out[f].next_ns = now + 1000000000ull;
+                if (!told++) rt_log("coop: switch: player %d came into this map: the switches turned here are told (%016llx is %s, the first)", came, (unsigned long long)sw[i].hash, v ? "on" : "off");
+            }
+    }
     SwPacket p = {.kind = SW_KIND};
     uint16_t coop_map_here(void);
     p.map = coop_map_here();

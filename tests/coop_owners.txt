@@ -179,7 +179,7 @@ D100 | tester | play: a shrine with a ball
 D101 | tester | play: with O4 and S2
 D102 | tester | play: a shrine with a target
 D103 | tester | play: a pinwheel Korok (with W18)
-D104 | tester | play: such a shrine
+D104 | tester | play: such a shrine; one comes in later than the other
 D105 | gaps-world | do: read a play's log
 D106 | tester | play: any: Recall an enemy's rock
 D107 | tester | play: a temple boss
