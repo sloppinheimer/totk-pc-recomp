@@ -251,7 +251,7 @@ A10 | tester | play: any: nothing to look at
 A11 | tester | play: any: nothing to look at
 A12 | tester | play: any: a window that is not 16:9 (black bars): the markers on the map and the notices at the bottom left of the picture
 A13 | tester | play: any: a player named in another script (Japanese, Korean, Chinese) joins; the name box in the co-op tab, Delete
-A14 | lead | do: read it with the chunked replay, or say it is not to be used together
+A14 | lead | do: merge
 A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | tester | play: any: nothing to look at
 A17 | gaps-world | do: coop_enemy_carry.c cs, coop_players.c props and mir: read which threads use them
