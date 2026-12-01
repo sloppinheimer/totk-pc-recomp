@@ -8484,7 +8484,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             # then armed 1 s after its owner's and struck B's Link. Judged too since 2026-11-30 (PLAN.md O16): a blow of
             # such a clip while its owner had an attack armed, as any blow, is right; one its owner's attack was over for
             # landed late, and fails. Left out only where its owner's frames do not say)
-            if through_stand(ser[g].get(en, []), stood[g], e['t']):
+            # (not a fire, ice or electric touch, which no arming makes: its own rule below judges it, stand or none. A Keese's
+            # in build/night-moves/Keese_D, 1,393 of them)
+            if e.get('ty') not in (10, 11, 12) and through_stand(ser[g].get(en, []), stood[g], e['t']):
                 stood_out.append((g, e, ow, stood_late(ser[ow].get(en, []), e['t'])))
                 continue
             # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): an attack the

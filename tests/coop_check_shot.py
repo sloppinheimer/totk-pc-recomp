@@ -164,6 +164,27 @@ CASES += [
 ]
 
 
+def touch(ty, cnd, armed=False):
+    """a copy's blow of entry kind ty on a Link in game A, its clip begun before A's stand; its owner's Condition bits, and whether its owner had an attack armed"""
+    import contextlib
+    import io
+    row = lambda t, arm: (t, (0, 0, 0), (0, 0, 0, 1), 'aa', 0.0, arm, None, None, None, None)
+    ser = [{'p1': [row(1000 + k / 60.0, 0) for k in range(200)]}, {'p1': [row(1000 + k / 60.0, int(1000.2 <= 1000 + k / 60.0 <= (1003 if armed else 1000.4))) for k in range(200)]}]
+    e = {'k': 'e', 'w': 'h', 't': 1002.5, 'a': 'L1', 'by': 'p1', 'aid': 7, 'cls': 0, 'ty': ty, 'shot': 0, 'b92': 1, 'nam': ''}
+    fail = []
+    with contextlib.redirect_stdout(io.StringIO()):
+        check.compare_events([e], [], {'p1': {t: 1 for t in range(995, 1010)}}, ser, {'p1': 'Enemy_Keese_Electric'}, fail, [1, 2], None, [[], []],
+                             stood=([(1000.5, 1001.5)], []), cnd_by=({}, {('p1', t): 0x80000000 | 1 << 24 | cnd for t in range(1000, 1005)}))
+    return len([f for f in fail if 'on a Link' in f])
+
+
+CASES += [
+    ("a Keese's shock on a Link through its game's stand, its owner's shock on", touch(12, 4), 0),
+    ("the same, its owner's shock off", touch(12, 0), 1),
+    ("a blow of its own through a stand, its owner's attack over two seconds before", touch(0, 0), 1),
+]
+
+
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')
