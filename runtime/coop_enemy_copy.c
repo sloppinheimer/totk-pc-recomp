@@ -3983,6 +3983,82 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
 // list as the adopter's own last step does (opts: byte 0 set, the key at +4; main+0x1859d98), and 2 is returned, the
 // result of an update that switched nothing. 3 (as was returned) fails the module, and an entry left parked keeps
 // asking the action sequence to end (main+0x1865a64). Together (two_side) the switch is taken and becomes the choice.
+static uint8_t two_entry_who(uint64_t entry) {   // whom a parked entry names: brain_who's number
+    uint64_t ref = coop_rd_ptr(entry + 0x10);
+    uint32_t id = 0, rid = 1;
+    return brain_who(ref && coop_rd(entry + 0x18, &id, 4) && coop_rd(ref + 0x48, &rid, 4) && id == rid ? coop_rd_ptr(ref + 0x40) : 0);
+}
+// (1: an owned enemy's switch to player who is not its owner's choice, which is a player with an actor here now, while slot
+// 0 names a player: an enemy with slot 0 empty or on another actor takes whoever the game gives it, its own Link included,
+// and the choice is made afresh)
+static int two_not_choice(uint64_t actor, EnCell *m, uint8_t who) {
+    uint8_t ch = atomic_load(&m->two_choice), s0 = brain_who(brain_slot_actor(brain_slot(actor, 0)));
+    return !(!ch || who == ch || !s0 || s0 == 0xff || !two_actor(ch));
+}
+// A refused switch's raise, taken off at the end of its node's tick (PLAN.md E4). The module parks the player and raises
+// "transition desired" (BSA+0x21, main+0x1859dd0) in one calc while the action sequence runs (main+0x1865a64), and the adopter
+// above is asked only once the sequence has ended: so the raise cut the enemy's attack for a switch that was then refused.
+// The module's calc main+0x18658f8 has 14 callers, two each (enter +0xc8 and calc +0xd0) in the tables of these seven classes
+// and no others. What the rest of those tables do is not all read, and need not be: the node's tick runs once, from here, as
+// the game would run it, so nothing of it is done twice. Then: the
+// parked entry as main+0x1865a64 itself asks it (the module's slot +0x80, key 8), and when the adopter would refuse it, the
+// entry off as the adopter's last step takes it off (main+0x1859d98) and the raise down as main+0x1865a64 lowers it when the
+// entry is gone (main+0x1859df4, the module's +0x430 and the two low bits of +0x438). A node of another class, of no enemy
+// run here, or of one with no choice, is the game's own: one read and a switch a tick. A tick that does not come back here
+// leaves nothing behind: the mark is taken by its own entry, and the raise stays until the next tick's end. In a tick the
+// hook below refuses (a copy's), nothing ran and the mark is taken too.
+_Atomic uint32_t en_two_raise_off;
+static _Atomic uint32_t two_ticks;
+static __thread uint64_t tl_tick_node;   // (the node whose tick is run from here: its entry goes on)
+static void two_raise_take_off(Cpu *c, uint64_t actor, EnCell *m, uint64_t mod) {
+    uint8_t f = 0;
+    uint64_t vt = coop_rd(mod + 0x438, &f, 1) && (f & 3) ? coop_rd_ptr(mod) : 0, fn = vt ? coop_rd_ptr(vt + 0x80) : 0;
+    if (fn < MOD_MAIN_BASE || fn >= MOD_MAIN_BASE + 0x2c00000) return;
+    static __thread _Alignas(16) uint64_t a[2];
+    a[0] = 8;
+    uint64_t pc = c->pc, e = coop_guest_call(c, fn, mod, (uint64_t)(uintptr_t)a, actor, 0);
+    uint8_t who = e > 0x10000 ? two_entry_who(e) : 0;
+    c->pc = pc;
+    if (!who || who == 0xff || !two_not_choice(actor, m, who) || two_side(who, atomic_load(&m->two_choice))) return;
+    a[0] = 8, a[1] = actor;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1859d98, (uint64_t)(uintptr_t)a, 0, 0, 0);
+    a[0] = actor;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1859df4, (uint64_t)(uintptr_t)a, 0, 0, 0);
+    c->pc = pc;
+    f &= 0xfc;
+    memcpy((void *)(uintptr_t)(mod + 0x430), &actor, 8), memcpy((void *)(uintptr_t)(mod + 0x438), &f, 1);
+    uint32_t n = atomic_fetch_add(&en_two_raise_off, 1) + 1;
+    char an[48] = "";
+    if (n <= 40 || !(n % 500))
+        rt_log("coop: en: two: %s %llx: the game's switch to player %u, not the owner's choice (player %u), taken off at its node's end, its attack not asked to end (%u so far, of %u ticks of such nodes run from here)",
+               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1, atomic_load(&m->two_choice) - 1, n, atomic_load(&two_ticks));
+}
+void rt_dispatch(Cpu *c);
+int en_node_tick_hook(Cpu *c) {   // (coop_enemy_hooks.c, main+0x1920, x0 the node; hot) 1: the tick was run from here
+    uint64_t node = c->x[0];
+    if (tl_tick_node) {
+        int same = tl_tick_node == node;
+        tl_tick_node = 0;
+        if (same) return 0;
+    }
+    if (node <= 0x10000 || !coop_net_on()) return 0;
+    uint32_t at;
+    switch ((uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE)) {   // (the module in the node)
+    case 0x3740650: case 0x37c9748: case 0x37ca3c0: at = 0x38; break;   // EnemyCommonCommonSwitchBattleTargetIfNeeded, two local modules
+    case 0x3740770: case 0x37411b8: case 0x37c11e8: case 0x37c28e0: at = 0x28; break;   // ...InBattleConfuseTarget, EnemyCommon..., NPCCommon..., NpcSageChangebattletarget
+    default: return 0;
+    }
+    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !atomic_load(&m->two_choice)) return 0;
+    atomic_fetch_add_explicit(&two_ticks, 1, memory_order_relaxed);
+    tl_tick_node = node;
+    c->pc = MOD_MAIN_BASE + 0x1920;
+    rt_dispatch(c);
+    tl_tick_node = 0;
+    two_raise_take_off(c, actor, m, node + at);
+    return 1;
+}
 int en_two_adopt_hook(Cpu *c) {
     uint64_t actor = 0;
     if (!coop_rd(c->x[1] + 0x10, &actor, 8) || !actor) return 0;
@@ -3990,17 +4066,11 @@ int en_two_adopt_hook(Cpu *c) {
     if (!m) return 0;
     atomic_fetch_add(&en_two_calls, 1);   // (every call of the adopter on an enemy the mod knows: whether the door is reached at all)
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-    uint64_t ref = coop_rd_ptr(c->x[2] + 0x10);
-    uint32_t id = 0, rid = 1;
-    uint64_t ea = ref && coop_rd(c->x[2] + 0x18, &id, 4) && coop_rd(ref + 0x48, &rid, 4) && id == rid ? coop_rd_ptr(ref + 0x40) : 0;
-    uint8_t who = brain_who(ea);
+    uint8_t who = two_entry_who(c->x[2]);
     if (!who || who == 0xff) return 0;   // (another actor: the game's switch goes on)
     atomic_fetch_add(&en_two_calls_player, 1);   // (and on one run here whose parked actor is a player)
     uint8_t ch = atomic_load(&m->two_choice);
-    // (refused only while the choice is a player with an actor here now and slot 0 names a player: an enemy with slot 0
-    // empty or on another actor takes whoever the game gives it, its own Link included, and the choice is made afresh)
-    uint8_t s0 = brain_who(brain_slot_actor(brain_slot(actor, 0)));
-    if (!ch || who == ch || !s0 || s0 == 0xff || !two_actor(ch)) return 0;
+    if (!two_not_choice(actor, m, who)) return 0;
     int side = two_side(who, ch);
     uint8_t key_on = 0;
     uint32_t key = 0;

@@ -18,6 +18,7 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 
 // Every other hook of COOP_HOOKED_EN. Nonzero: the function is not run.
 int coop_enemy_hook(Cpu *c, uint64_t off) {
+    if (off == 0x1920) { int en_node_tick_hook(Cpu *c); if (en_node_tick_hook(c)) return 1; }   // (a node that holds a battle switch's module: run from here, its refused switch taken off after it; first, so that the tick inside goes through every line below once: coop_enemy_copy.c)
     // (a shrine's hit switch: its root blackboard noted from its nodes' ticks, its own write of "Active" sent: coop_switch.c)
     if (off == 0x1920) { void coop_switch_node(uint64_t node); coop_switch_node(c->x[0]); }
     if (off == 0x1920) { int coop_fuse_node_hook(Cpu *c); if (coop_fuse_node_hook(c)) return 1; }   // (a node of a device fused to what a stand-in holds, run so that it acts on nothing here: coop_ent_fuse.c)
