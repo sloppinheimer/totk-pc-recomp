@@ -598,12 +598,13 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
   - The old owner's game then makes its own actor the copy, as for a grab, and shows the flight back.
   - Counted per place: `coop: recall: ... rewound by this Link: this game's to move now`.
   - [estimate] The object's recorded track lives on its actor, which stays across the handover, so the rewind goes on.
-- **Open: an enemy's thrown rock sent back.**
-  - A copy enemy's throw makes the caster's game's own projectile (the shot sync replays it), so the caster can
-    already Recall it there.
-  - Its hit on the copy enemy reaches the owner through the hit sync.
-  - In the owner's game its own rock flies on toward the caster's stand-in: the two games show different rocks.
-  - Left by the lead's call (2026-11-25); the next item if the tester notices it.
+- **An enemy's thrown rock sent back** (built 2026-11-25, ENM_RECALL, `coop_enemy_shot.c` "A recalled projectile"; read again
+  2026-12-01):
+  - The caster's game states its projectile's pose while it is rewound and 3 s after; the others drive theirs of that record.
+  - The bit is the generic component's: those that take Recall (AcceptReverseRecorder: the Octoroks' rocks,
+    Enemy_MiddleBoss_Goron_Bullet, the Taluses' arms) have it, and Enemy_Octarock's own AI asks it of its rock by that
+    very query (OctarockWater.interruptseq).
+  - The rewind runs on the caster's own actor, which no other game drives: nothing is handed over.
 
 ## One fight, not one story: boss phase flags (2026-11-25, read; built, not run)
 

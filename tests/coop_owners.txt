@@ -181,7 +181,7 @@ D102 | tester | play: a shrine with a target
 D103 | tester | play: a pinwheel Korok (with W18), nothing left to do
 D104 | tester | play: such a shrine; one comes in later than the other
 D105 | tester | play: nothing left to do
-D106 | tester | play: any: Recall an enemy's rock
+D106 | tester | play: Recall a build the other game runs, while it moves
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
