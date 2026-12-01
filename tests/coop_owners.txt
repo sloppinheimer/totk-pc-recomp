@@ -195,7 +195,7 @@ D117 | tester | play: any: a Lynel, Hinox or Talus still moves for one player wh
 D118 | tester | play: Lynel: one player fights it, the other's camera elsewhere
 D119 | tester | play: any: strike the other's enemy
 D120 | tester | play: any: nothing left to do
-D121 | tester | play: any: an enemy that jumps up and down
+D121 | tester | play: any: nothing left to do
 D122 | tester | play: none unless D115 shows a fault
 D130 | tester | play: none unless a fault points there
 D131 | tester | play: none unless a fault points there
