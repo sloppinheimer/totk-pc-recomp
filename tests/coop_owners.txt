@@ -112,7 +112,7 @@ D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reloa
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: nothing left to do
-D31 | gaps-enemies | do: take internal-damage.patch in (coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
+D31 | tester | play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
 D34 | tester | play: Bokoblin_Bone: their roar heard in both windows
