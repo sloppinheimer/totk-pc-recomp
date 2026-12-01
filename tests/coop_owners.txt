@@ -169,24 +169,24 @@ D90 | tester | play: Golem
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
 D93 | animal2-builder | do: read with O24
-D94 | gaps-world | do: read
+D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
 D95 | animal2-builder | do: read
-D96 | gaps-world | do: read
+D96 | lead | ask: the tester, that it is closed: read, it cuts nothing near a player
 D97 | tester | play: a thunderstorm (with O4)
-D98 | gaps-world | do: read the mirror's rule for it
-D99 | gaps-world | do: read
+D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them
+D99 | lead | ask: the tester, that it is closed: read
 D100 | tester | play: a shrine with a ball
 D101 | tester | play: with O4 and S2
 D102 | tester | play: a shrine with a target
 D103 | tester | play: a pinwheel Korok (with W18)
 D104 | tester | play: such a shrine
-D105 | gaps-world | do: read a play's log
+D105 | tester | play: any Korok found by one player while the other glides or fights (log: discovery event plays here N s after)
 D106 | tester | play: any: Recall an enemy's rock
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
 D110 | tester | play: with W17
-D111 | gaps-world | do: read a play's log
+D111 | tester | play: any: one talks to somebody, then a Skyview Tower, the other watching
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back
@@ -202,22 +202,22 @@ D131 | tester | play: none unless a fault points there
 D132 | tester | play: with D116
 D133 | tester | play: none unless a fault points there
 D134 | tester | play: none unless a fault points there
-D135 | gaps-world | do: read the camp chest; the rest on need
-D136 | gaps-world | do: read
+D135 | lead | ask: the tester, that it is closed: facts, what a player sees is D136
+D136 | tester | play: any: a blood moon with both in the field (log: en: moon: in both); a camp cleared by one, both open its chest
 D137 | lead | run: a camp with two saves of different scores (S1's pair); then gaps-enemies reads it
 D138 | tester | play: any: an enemy's weapon that breaks in one window
 D139 | tester | play: any: the line "holds ...: AN ADDRESS" in a log
 D140 | tester | play: each family
-D141 | gaps-world | do: read on need
-D142 | gaps-world | do: read
+D141 | lead | ask: the tester, that it is closed: facts
+D142 | tester | play: any: player 1 stands in a fan's wind, walks out of it, player 2 looks at the hair and clothes
 D143 | tester | play: with E6
 D144 | animal2-builder | do: read what the code rests on
 D145 | tester | play: a horse (with E7)
-D146 | gaps-world | do: keep in facts, read on need
+D146 | lead | ask: the tester, that it is closed: facts
 D147 | gaps-fuse | do: keep in facts, read with O12
 D148 | gaps-fuse | do: read on need
 D149 | lead | do: close it with W4
-D150 | gaps-world | do: read
+D150 | lead | ask: the tester, that it is closed: facts
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check

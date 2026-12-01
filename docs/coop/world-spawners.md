@@ -238,6 +238,19 @@ Test: two Links together in a storm. Pass when each game logs only the roller's 
 game none of its own, except metal ones under (a)), and the census pairs every LightningStrike in both games at one
 place and time. The control (the hold off) must show both games' rolls, as in 20261122-204837.
 
+## The five reads of 2026-12-01
+
+- **Rupee rabbits:** placed in the map (97 Animal_RupeeRabbit_A and 7 of the Satori's, by a quest flag, in the Banc files), so each
+  has one key in every game and is one animal of the animals' sync (coop_mount.c's kinds). RupeeRabbitMgr makes nothing: its update
+  is the base's (vtable main+0x36d9c68). The ones a Bubbulfrog leaves are a kind of their own (Animal_RupeeRabbit_FromCaveMaster),
+  made at run time [their way into the other game not read].
+- **Brightblooms:** 71 LightBallBud_Small and one _Large placed. A thrown or shot seed blooms as it dies (LightBall.root, OneShotBloomLightBall,
+  main+0x1ba9188, through [comps+0x310]). Whether the bud it makes is its drop (sent as one, and the set-off copy's refused) is not
+  read; no kept record has a seed thrown.
+- **Sky gulls:** placed (93, and 4 swarms); SkyGullMgr makes the ones that follow a Link (IsFollowingSkyGullEnable), each game's own.
+- **Travellers:** TravelerMgr from Game/TravelerInfo/TravelerInfo.byml, each game's own people, as every NPC is.
+- **LimiterActorCountMgr:** cuts nothing near a Link (facts/engine.md 4.3). **Death Mountain:** no run-time maker found by name.
+
 ## Open questions (each needs a run or a deeper read)
 
 1. Settled below ("Storm lightning strikes twice"): yes, it is doubled.
