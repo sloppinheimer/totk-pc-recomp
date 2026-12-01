@@ -86,12 +86,16 @@ typedef struct {
     // Its parts and back items (dr_items, on the dragon's thread; dr_items_decide at phase 0). The words between the two
     // are atomic: what this game's dragon shows, and what phase 0 asks the dragon's thread to do.
     uint32_t tm_min; int tm_have; uint32_t tm_wrote;   // (dragon's thread) its next-drop time as last seen; the minute this file wrote
+    uint32_t hold_to, hold_len; uint64_t tm_actor;      // (dragon's thread) the minute this file held it off to and for how long, kept through a reload; the actor whose timer it is (its address and its number)
     uint32_t note_frame;                                // (dragon's thread) the frame a part's drop was last noted
     uint16_t bind_last; int bind_last_ok;               // (dragon's thread) the present mask last seen, and whether this file changed it since
     _Atomic uint32_t drops, hold_min;                   // what it shows: its own drops, the minutes its next is held off
     _Atomic uint32_t want_hold, want_hold_sn;           // phase 0's word: hold the next drop off for want_hold minutes (a new serial each time)
     uint32_t done_hold_sn;                              // (dragon's thread)
     _Atomic uint32_t taken_here, taken_there;           // the back items this game's Link took this session, and the other games' (kept)
+    uint32_t bind_at[12]; uint16_t bind_false;          // (dragon's thread) when this Link took it; its Bool since seen false
+    uint8_t bind_true[12];                              // ... and how often in a row it read true after that
+    uint16_t seen_bind[COOP_MAX_PLAYERS + 1], kept_bind;   // (phase 0) each peer's taken points as last stated, kept when it has gone; what a game before this one in its slot had taken
     uint16_t seen_drops[COOP_MAX_PLAYERS + 1];          // (phase 0) each peer's last drop count
     uint8_t seen_have[COOP_MAX_PLAYERS + 1];
     uint64_t seen_inc[COOP_MAX_PLAYERS + 1];            // (phase 0) the incarnation whose count it is: another in that slot starts again
@@ -218,8 +222,8 @@ static void body_list_say(int i) {
 //    in range (DM+0x99 0) the Bools are read into DM+0x9a; a point there whose item is not made yet is made (DM+0x9c
 //    made, DM+0x9e asked; slots at DM+0xb8, 0x18 bytes, +8 the holder's object, vcall +0x38 "gone", +0x68 let go);
 //    a made item that went (picked up) clears its point and writes its Bool false (main+0x1c6bc38). Out of range every
-//    item is let go. Nothing puts a Bool back while in range [read: no other writer in the module; the reset type
-//    0x150 suggests the Blood Moon, inferred].
+//    item is let go. Nothing puts a Bool back while in range [read: no other writer in the module]. Its reset type 0x150
+//    (bits 4, 6, 8) is not the Blood Moon's (bit 3) [read: docs/coop/facts/engine.md]; what asks for bit 8 is not read.
 // What this file does (the lead's rule, 2026-11-24: no game writes another player's save):
 //  - Parts: a part drops in the game whose own Link's hit makes one, by that game's own next-drop time [read: the
 //    other games' stand-ins have no hits there, and no other game's timer is asked]. It is noted as a drop
@@ -229,7 +233,7 @@ static void body_list_say(int i) {
 //    as long (DM+0x28 set to its own clock's now plus those minutes: the timer in memory, not its save), so a hit in
 //    the other game within that time drops nothing (refused, counted). Two hits in two games within one state's time
 //    (0.1 s) each drop one: counted as a double.
-//  - Back items: hidden for the session, never written. Each game states the points its own Link took in this
+//  - Back items: hidden until the taker's own save has the point again, never written. Each game states the points its own Link took in this
 //    session (the module's own pickup, which writes its own save's Bool as the game does); every game keeps the union
 //    of all the games' takes and shows those points empty: a made item there is let go (the module's own let-go) and
 //    its point's bit cleared in DM+0x9a only. The module reads DM+0x9a again from the save's Bools only on coming in
@@ -271,7 +275,7 @@ static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok) {
         const MDragon *m = &got[id];
         // (a player who left and another, or the same one after a restart, in that slot: its count is not the last one's,
         // so its first state only records it; the lead's review of a34829098)
-        if (d->seen_inc[id] != m->inc) d->seen_have[id] = 0, d->seen_inc[id] = m->inc;
+        if (d->seen_inc[id] != m->inc) d->seen_have[id] = 0, d->seen_inc[id] = m->inc, d->kept_bind |= d->seen_bind[id], d->seen_bind[id] = 0;
         if (d->seen_have[id] && m->drops != d->seen_drops[id] && m->hold_min) {   // another game dropped one: hold this game's next off as long
             // (at most a day: a hold is no longer than the param's interval, and a number from a packet holds nothing longer)
             atomic_store(&d->want_hold, m->hold_min > 1440 ? 1440u : m->hold_min), atomic_fetch_add(&d->want_hold_sn, 1);
@@ -279,9 +283,16 @@ static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok) {
             atomic_fetch_add(&n_part_held, 1);
         }
         d->seen_drops[id] = m->drops, d->seen_have[id] = 1;
-        if (m->bind_ok) atomic_fetch_or(&d->taken_there, (uint32_t)(m->bind & 0xfff));
+        // (a point a player no longer states as taken is theirs again: their save's own reset put it back, "back_again")
+        if (m->bind_ok) d->seen_bind[id] = (uint16_t)(m->bind & 0xfff);
     }
+    uint32_t all = d->kept_bind;
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) all |= d->seen_bind[id];
+    atomic_store(&d->taken_there, all);
 }
+
+// What is left of a hold of len minutes, to the minute `to`, at the minute now.
+static uint32_t dr_hold_left(uint32_t to, uint32_t len, uint32_t now) { return to <= now ? 0 : to - now > len ? len : to - now; }
 
 // At the entry of the dragon's component update, on its thread, before its drop module runs (coop_dragon_precalc).
 // Every register is put back after: the update runs next.
@@ -297,6 +308,21 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
     uint32_t frame = coop_sess_frame_no(), now = (uint32_t)coop_guest_call(c, ckf, ck, 0, 0, 0), tm = 0;
     // The parts: an own drop shows as its next-drop time moved on (not by this file).
     if (coop_rd(DM + DM_TIMER, &tm, 4)) {
+        // (a new actor, a save loaded or the dragon come back: its timer is its save's own, so what it shows is no drop, and the
+        // hold is put on it again for what is left of it, never for longer than it was: the loaded clock may be an earlier one)
+        uint32_t aid = 0;
+        coop_rd(a + 0x10, &aid, 4);
+        if (d->tm_actor != (a ^ (uint64_t)aid << 40)) {
+            d->tm_actor = a ^ (uint64_t)aid << 40, d->tm_have = 0;
+            uint32_t left = dr_hold_left(d->hold_to, d->hold_len, now);
+            if (left && (tm <= now || tm - now < left)) {
+                uint32_t to = now + left;
+                int32_t s0 = 0;
+                memcpy((void *)(uintptr_t)(DM + DM_TIMER), &to, 4), memcpy((void *)(uintptr_t)(DM + DM_TIMER + 4), &s0, 4);
+                d->tm_wrote = tm = to, d->hold_to = to, d->hold_len = left;
+                if (d->say++ < 16) rt_log("coop: dragon: %s: made anew here: its next part is held off for the %u minutes left of another game's drop", dr_name[i], left);
+            }
+        }
         if (d->tm_have && tm != d->tm_min && tm != d->tm_wrote && tm > now) {
             atomic_fetch_add(&d->drops, 1), atomic_fetch_add(&n_part_own, 1);
             uint32_t pf = atomic_load(&peer_drop_frame);
@@ -309,7 +335,7 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
                 uint32_t to = now + want;
                 int32_t s0 = 0;
                 memcpy((void *)(uintptr_t)(DM + DM_TIMER), &to, 4), memcpy((void *)(uintptr_t)(DM + DM_TIMER + 4), &s0, 4);
-                d->tm_wrote = tm = to;
+                d->tm_wrote = tm = to, d->hold_to = to, d->hold_len = want;
             }
         }
         d->tm_min = tm, d->tm_have = 1;
@@ -357,7 +383,7 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
         uint16_t av12 = av & 0xfff;
         if (d->bind_last_ok)
             for (int k = 0; k < BIND_N; k++)
-                if ((d->bind_last >> k & 1) && !(av12 >> k & 1)) atomic_fetch_or(&d->taken_here, 1u << k), atomic_fetch_add(&n_bind_mine, 1);   // (this Link's pickup)
+                if ((d->bind_last >> k & 1) && !(av12 >> k & 1)) atomic_fetch_or(&d->taken_here, 1u << k), d->bind_at[k] = frame, d->bind_false &= (uint16_t)~(1u << k), atomic_fetch_add(&n_bind_mine, 1);   // (this Link's pickup)
         uint16_t rm = (uint16_t)(av12 & hide);
         for (int k = 0; k < BIND_N && rm; k++) {
             if (!(rm >> k & 1)) continue;
@@ -376,6 +402,21 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
         d->bind_last = av & 0xfff, d->bind_last_ok = 1;
     }
     if (!inr) d->bind_last_ok = 0;
+    // What this Link took is there again once its own save says so: its Bool, false since the pickup, reads true (a reset of its
+    // save, or a save from before the pickup loaded), ten seconds long: a Bool that can't be read answers false
+    // (main+0x1c6bb74: main+0x1b02f8's success and the value), and one between a load's default and its save's is true for a moment.
+    // Until 2026-12-01 a taken point stayed hidden for the whole session.
+    if (atomic_load(&d->taken_here) && frame % 60 == (uint32_t)i)
+        for (int k = 0; k < BIND_N; k++) {
+            if (!(atomic_load(&d->taken_here) >> k & 1) || frame - d->bind_at[k] < 60) continue;
+            int has = coop_guest_call(c, MOD_MAIN_BASE + FN_BIND_HAS, DM, (uint64_t)k, 0, 0) & 1;
+            if (!has) d->bind_false |= (uint16_t)(1u << k), d->bind_true[k] = 0;
+            else if ((d->bind_false >> k & 1) && ++d->bind_true[k] >= 10) {
+                d->bind_true[k] = 0;
+                atomic_fetch_and(&d->taken_here, ~(1u << k)), d->bind_false &= (uint16_t)~(1u << k);
+                if (d->say++ < 16) rt_log("coop: dragon: %s: back item %d is there again by this save's own word", dr_name[i], k + 1);
+            }
+        }
     memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
 }
 

@@ -1051,8 +1051,15 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
 
 - World object W = [[main+0x395dc20]]. Start main+0x21cd650(W) sets W+0x60 |= 0x100000 (bit 20; the implementation
   is virtual +0x360); done main+0x21cd698(W). The moon forced by a memory shortage is W+0x60 |= 0x80000 (bit 19; node
-  enter main+0x1fdc8cc). What decides "tonight" (the object at W+0xd0, virtuals +0xe0, +0xe8, +0xf0, evaluated from the
-  world clock at hours 21 and 0): **open**. **read** (research enemy/gaps/R5, G3)
+  enter main+0x1fdc8cc). **read** (research enemy/gaps/R5, G3)
+- What decides "tonight" (**read**, the code of 1.4.3, 2026-12-01): the day record D = [W+0x98] = [[W+0xd0]+0x10]. +0x7c counts
+  the days since this game's last moon, in its own save; main+0x21c84c0, at the day's change, sets +8 bit 11 from the sixth day
+  on, and the midnight after it bit 9 (the moon is now) or, where the event is not allowed then, bit 10 (it waits). Allowed:
+  main+0x5e1b94(W+0x90, a, b): no shrine, no forbidding flag, no other event than the moon's own. The world's update
+  (main+0x68ad80) asks bit 9 each frame through [W+0xd0]'s virtual +0xf0 and, allowed, has the event DmF_SY_WorldReset played
+  (virtual +0x358, main+0x21c6700; the memory shortage's is DmF_SY_WorldResetForMemoryShortage). The event's node calls the start
+  above, its end the done, whose main+0x21c8584 takes the bits back and sets the count to 0. So two games' moons fall on
+  different nights unless their counts are alike (PLAN.md D136). That +0x7c counts days and is in the save: inferred.
 - The reset is applied inside GameDataMgr::calc main+0xa72b00: for each value type, entries whose ResetTypeValue has the
   reset bit are written back to their default directly in the table, not through the request ring. Then
   SeqExecuteUpdatePreActorFlag clears suppress bits and re-creates. **read** (research enemy/gaps/G3; enemy-system

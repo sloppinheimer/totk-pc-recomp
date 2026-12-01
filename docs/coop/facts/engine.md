@@ -298,7 +298,14 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   The radii of Zonai parts are in [zonai.md](zonai.md).
 - The far deletes arrive through main+0x63b6b0 from main+0x249174 and main+0x636994, asked again every frame while
   deferred [measured 2026-11-09] contraption-sync-v3 23. A plank teleported 150, 300, 600 and 1200 m away was not
-  deleted in 35 s: moving the actor does not unload it; why the test held is not read [measured 2026-11-09].
+  deleted in 35 s: moving the actor does not unload it; why the test held is not read [measured 2026-11-09]. Likely
+  the keep-near bits of the next item [inferred].
+- **LimiterActorCountMgr** (main+0x1fb61b4 its table, main+0x1fb6280 its update) caps twelve groups of kept-near things at 10, 21,
+  21, 20, 15, 1, 15, 5, 10, 10, 70 and 15 [read, 2026-12-01]. An actor's group is +0x66c (12 none), its place in the group's list
+  +0x670; it is put in by main+0x1fb66fc(manager, group, actor, refuse when full), 24 calls (group 11 an attachment being put on,
+  main+0x1b24ed8; the others' kinds are not named). Over the cap the oldest only gets +0x440 bit 26, which takes its exemption
+  from the far test away: nothing near a Link goes. But groups 8 and 11: the oldest is let go by its own component (8: a
+  shooter's shot, [comps+0x440], main+0x1b0e780; 11: main+0x1fb6020). No parameter file of it is in the romfs.
 - An actor made at run time (from the pouch, by Autobuild, glued by hand) is never made again after it unloads: no
   code was found that does it, and no save record of placed parts [read, absence]. Map actors come back from their
   placement record [read]. At the run-time pool's limit a new actor is simply not made; no oldest-first eviction
@@ -746,6 +753,10 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - **What is saved where**: GameDataList.Product.140 gives each entry a SaveFileIndex: 0 the progress save, 1 the
   options save, -1 never saved [read]. Reset types group entries for resets (the blood moon is type 3; see
   [enemies.md](enemies.md)).
+  The mask has a bit per type, and the Sequence graphs' SeqExecuteResetGameData asks for them [read, 2026-12-01]: 0 another
+  Banc or a save loaded, 1 and (by a condition) 5 the day's change, 2 the options', 3 the moon, 4 a new game or a save loaded,
+  6 the start (BeforeInitializeCommon), 7 the Zonai day, 9 the title's. None asks for 8 (items and ore deposits, 0x150): its
+  asker is in the code and not read (game::gmdreset::GameDataResetInfoParam, registered at main+0x1ca8460).
 - The Player's own entries are named PlayerStatus.* and families named by actor (EquipTime.*,
   EquipmentPouchTime.*, EquipmentDeathCount.*, RecipeCard.*, PictureBookData.*, OwnedParasailPattern.*) [read].
   Shrine states are Enums DungeonState.DungeonNNN [read].

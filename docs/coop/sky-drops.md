@@ -168,8 +168,11 @@ their timer from world second 30, 18 s after the travel.
 
 **What makes a star** (read: Ghidra and the lifted code of 1.4.3, the romfs):
 - The world's star object ([world]+0x230) runs its roll, main+0x62a574: one draw of the game's random (main+0xc8b920)
-  against a window of the day's time (main+0x21c28ac, the time from main+0x21c0b20 on the global main+0x3a21740). The
-  window's bounds and the draw's threshold are not read.
+  against a window of the day's time (main+0x21c28ac, the time from main+0x21c0b20 on the global main+0x3a21740).
+  **One star a night** [read 2026-12-01]: from 21:00 (75600 s) to 03:00 a time is drawn once, 21:00 plus a random part of
+  5 h 59 min (main+0x2d02294); when the clock is past it the place chooser is called, once, and bit 2 of +8 marks the night as
+  done, whether a star came of it or not. Not while three flags or one enum say so (hashes 0xbef515a3, 0xee03132d, 0x3ee80d28).
+  So a game held at its own time has had its star for that night.
 - On a hit it calls the place chooser main+0x21c29c8(star object): a game-state test (bit 1 of a byte at +0x463d of a
   global), the Link's place inside the map's bounds (x and z within 4000), a random place around the Link from two more
   draws (the figures 1000, 500 and 3200 m are in it; the exact spread is not read), then the create

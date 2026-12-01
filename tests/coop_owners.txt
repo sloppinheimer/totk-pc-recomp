@@ -7,8 +7,8 @@ W4 | tester | play: Giant
 W5 | tester | play: any: an axe and a Hinox at one tree in the same moment
 W6 | tester | play: any: a barrel blast 30 m off, both near
 W7 | tester | play: any: kill in game 2, close game 2
-W8 | tester | play: Giant
-W9 | tester | play: Giant
+W8 | tester | play: Giant (a thrown thing that rolls on: on both screens after five seconds)
+W9 | tester | play: Giant: its trunk thrown, looked at on both screens (log: held for its owner's word)
 W10 | tester | play: any
 W11 | tester | play: any: drop a weapon from the pouch with its like in hand
 W12 | tester | play: any camp
@@ -98,7 +98,7 @@ D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_
 D8 | tester | play: any temple boss
 D9 | tester | play: each of the five once; F9 for the trio
 D10 | lead | ask: who keeps check.py
-D11 | gaps-world | do: read a play record
+D11 | lead | ask: the tester, that it is closed: read, the two numbers are known
 D12 | lead | do: drop, or read the newest tours
 D13 | tester | play: any: nothing left to do
 D14 | tester | play: any camp: a copy eating has its meat in its hand
@@ -108,7 +108,7 @@ D20 | lead | ask: the tester
 D21 | tester | do: play with a character mod
 D22 | lead | ask: the tester which are used
 D25 | tester | play: a dragon
-D26 | gaps-world | do: read coop_dragon.c's cases
+D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reload, it is gone for both
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: a thrown enemy that strikes after it lies still
@@ -125,7 +125,7 @@ D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
 D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
-D45 | gaps-world | do: read
+D45 | tester | play: with F10
 D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
 D47 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by another player's part ...: taken out; its life falls once)
 D48 | tester | play: a burning board
@@ -141,7 +141,7 @@ D58 | tester | play: any
 D59 | tester | play: with E5
 D60 | lead | do: fix or drop with the follow tests
 D61 | tester | do: play online
-D62 | gaps-world | do: read night-moves/Lizalfos_D
+D62 | tester | play: any: a shield guarded with, the other player watching it (no flicker)
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
@@ -150,7 +150,7 @@ D71 | tester | play: Gloom hands
 D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of this branch; then gaps-enemies reads it
 D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
-D75 | gaps-world | do: read night-moves/Giant_Bone_Night
+D75 | tester | play: Giant, with W1
 D76 | tester | play: any: W6's barrel, and one an enemy or a player moved first (log: set off here too, one not to destroy, not here)
 D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
 D78 | tester | play: Assassin_Rider
@@ -169,24 +169,24 @@ D90 | tester | play: Golem
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
 D93 | animal2-builder | do: read with O24
-D94 | gaps-world | do: read
+D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
 D95 | animal2-builder | do: read
-D96 | gaps-world | do: read
+D96 | lead | ask: the tester, that it is closed: read, it cuts nothing near a player
 D97 | tester | play: a thunderstorm (with O4)
-D98 | gaps-world | do: read the mirror's rule for it
-D99 | gaps-world | do: read
+D98 | tester | play: any: a sky block falls, player 2 rides it up with Recall where player 1 made it fall, player 1 beside them
+D99 | lead | ask: the tester, that it is closed: read
 D100 | tester | play: a shrine with a ball
 D101 | tester | play: with O4 and S2
 D102 | tester | play: a shrine with a target
 D103 | tester | play: a pinwheel Korok (with W18)
 D104 | tester | play: such a shrine
-D105 | gaps-world | do: read a play's log
+D105 | tester | play: any Korok found by one player while the other glides or fights (log: discovery event plays here N s after)
 D106 | tester | play: any: Recall an enemy's rock
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
 D110 | tester | play: with W17
-D111 | gaps-world | do: read a play's log
+D111 | tester | play: any: one talks to somebody, then a Skyview Tower, the other watching
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back
@@ -202,22 +202,22 @@ D131 | tester | play: none unless a fault points there
 D132 | tester | play: with D116
 D133 | tester | play: none unless a fault points there
 D134 | tester | play: none unless a fault points there
-D135 | gaps-world | do: read the camp chest; the rest on need
-D136 | gaps-world | do: read
+D135 | lead | ask: the tester, that it is closed: facts, what a player sees is D136
+D136 | lead | ask: the tester: one blood moon for both games (its cutscene and the reset come in both), or each their own as now; then merge claude/gaps-world-moon or close
 D137 | lead | run: a camp with two saves of different scores (S1's pair); then gaps-enemies reads it
 D138 | tester | play: any: an enemy's weapon that breaks in one window
 D139 | tester | play: any: the line "holds ...: AN ADDRESS" in a log
 D140 | tester | play: each family
-D141 | gaps-world | do: read on need
-D142 | gaps-world | do: read
+D141 | lead | ask: the tester, that it is closed: facts
+D142 | tester | play: any: player 1 stands in a fan's wind, walks out of it, player 2 looks at the hair and clothes
 D143 | tester | play: with E6
 D144 | animal2-builder | do: read what the code rests on
 D145 | tester | play: a horse (with E7)
-D146 | gaps-world | do: keep in facts, read on need
+D146 | lead | ask: the tester, that it is closed: facts
 D147 | tester | play: O12's tour: Recall on a build glued of both players' parts (log: coop: recall: a part of a build ... rewound)
 D148 | tester | play: any: an electric fruit into water both players stand in (does it shock in both windows)
 D149 | lead | do: close it with W4
-D150 | gaps-world | do: read
+D150 | lead | ask: the tester, that it is closed: facts
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | lead | do: read, or drop with the old check
@@ -254,7 +254,7 @@ A13 | tester | play: any: a player named in another script (Japanese, Korean, Ch
 A14 | lead | do: read it with the chunked replay, or say it is not to be used together
 A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | tester | play: any: nothing to look at
-A17 | gaps-world | do: coop_enemy_carry.c cs, coop_players.c props and mir: read which threads use them
+A17 | lead | ask: the tester, that it is closed: read, no fault found
 A18 | tester | play: any: nothing to look at
 F8 | tester | play: any: a beam emitter fused to a sword, lit on an enemy, a Talus's ore, a crate and a beehive, the other player watching (does that player see the beam, as long as the holder's, and does it strike nothing there; log: a stand-in's device's shot BeamosBeam is not armed here; fuse_dev_check.py on both records: struck nothing)
 F9 | tester | play: any: a cart or large wheel fused to a sword beside the other player (log: its node of class main+3753968 or 373d318 not run here)
@@ -266,9 +266,10 @@ F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -R
 F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
 F15 | tester | play: any: freeze water with a frost emitter on a weapon and stand on it, the other player watching (is there ice under them in both windows, one block; log in both: coop: ice: the game makes Obj_FreezeBoard_A_02, and no "I made" of it)
 F16 | tester | play: any: both players strike one Talus's ore with a sword, at the same time (log of the game that runs it: contact: part: on ... by PlayerPuppet...: taken out, a stand-in's blow; its life falls once for each blow)
-F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
-F11 | gaps-world | do: cut the two lines
-F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
+F10 | tester | play: any: player 1 rolls a barrel or a crate and walks 30 m off, player 2 comes to it, lifts it and puts it elsewhere; player 1 travels away and back (log: told from here now)
+F11 | lead | ask: the tester, that it is closed: two lines of a comment
+F12 | tester | play: any: a tree cut by one player, grown back (Blood Moon, or a travel far off and back), then the other joins or travels to it: it stands
 W26 | lead | do: hand to the animals' session
 F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on it shock each player, do its sparks show in both; log: coop: elem: asks ... the most it can hold of a charge N, in both); then gaps-fuse by it
 W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first
+F18 | tester | play: any: lift a barrel and throw it, hold a fruit out and throw it, the other beside (log: this Link's hands hold)

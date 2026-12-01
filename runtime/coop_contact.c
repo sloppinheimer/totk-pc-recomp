@@ -337,7 +337,8 @@ static void contacts_filter(uint64_t dc) {
             uint64_t e = base + (uint64_t)k * CONTACT_SZ, r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
             uint8_t f1b2 = 0;
             coop_rd(e + 0x1b2, &f1b2, 1);
-            if (coop_swarm_contact_drop(by, f1b2)) continue;
+            int coop_enemy_loot_thrown_spent(uint64_t a);   // (what an enemy's copy threw and has struck something: coop_enemy_loot.c "A thrown thing breaks once")
+            if (coop_swarm_contact_drop(by, f1b2) || coop_enemy_loot_thrown_spent(contact_link(e + 0x60))) continue;
             if (kept != k) memmove((void *)(uintptr_t)(base + (uint64_t)kept * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
             kept++;
         }
