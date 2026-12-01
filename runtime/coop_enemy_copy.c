@@ -1376,6 +1376,21 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     memcpy(&bits, &m->show_stx, 4);
     c->v[0] = bits;
     coop_guest_call(c, set_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    // UserSpeed, the current gear as a float: the component writes it from its own Q+0x24 after the AS update of each calc
+    // (main+0x491ec8, the key's id Q+0x138, not while Q+0x68 is 1 [read: R45]), so the next AS update of a copy, whose
+    // component puts its gear back to 0, read 0. A Lynel's Move_Normal picks by it as RequestGear becomes 3: under a half it
+    // plays Move_Gear_0To3 first, the set-off from a stand, with no roar in it [read: the ASB's node 248]. So as its owner
+    // slowed from 4 to 3 the copy set off from a stand, 1.5 s each time: pose1130/Lynel, 68346.9, "its owner's word 14 -> 0;
+    // the frame last given 45", "gear 0/0 (its owner's 0/3)", two Vo_Roar_Move and their steps missing (PLAN.md D77).
+    int32_t us = -1;
+    uint32_t ev = 0x38;
+    if (coop_rd(q + 0x138, &us, 4) && us >= 0 && coop_rd(q + 0x68, &ev, 4) && ev != 1) {
+        float g = (float)m->show_gq[1];
+        nm = "UserSpeed";
+        memcpy(&bits, &g, 4);
+        c->v[0] = bits;
+        coop_guest_call(c, set_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    }
     c->v[0] = v0;
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
