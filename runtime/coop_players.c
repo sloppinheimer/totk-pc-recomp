@@ -3727,6 +3727,14 @@ static int link_lift_holds(uint64_t a) {
     return 0;
 }
 int coop_link_lift_holds(uint64_t a) { return link_lift_holds(a); }
+// A sand seal's sled this Link sits on: taken as this Link's made object, as a held thing is. The sled is its seal's holder's
+// child, made by a node of the seal's utility graph (ExecuteSunazarashiGenerateSled), which no copy of the seal runs, or by
+// the quest's event (JobSunazarashi), and one made in an event is left to its game: the other game had the seal alone, the
+// rider in the air behind it [read: the packs and the flows]. Its copy is frozen and put at its place, as any object's.
+static int link_rides(uint64_t a, const char *nm) {
+    uint64_t coop_mount_link_on(void);   // coop_mount.c
+    return a && !strcmp(nm, "Obj_Sunazarashi_Sled") && coop_mount_link_on() == a;
+}
 static int tree_whole(const char *nm);   // ("A tree's cut", below)
 static int tree_aligned(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 14 && !strcmp(nm + n - 14, "_Trunk_Aligned"); }
 static int tree_stump(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 6 && !strcmp(nm + n - 6, "_Stump"); }
@@ -3858,7 +3866,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             {
                 int coop_story_event_playing(void);   // coop_story.c
                 static _Atomic uint32_t n_story_obj;
-                if (mine && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !link_lift_holds(a)) {
+                if (mine && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !link_lift_holds(a) && !link_rides(a, nm)) {
                     uint32_t k = atomic_fetch_add(&n_story_obj, 1);
                     if (k < 40 || !((k + 1) % 100)) rt_log("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player holds it (%u so far)", nm, sqrtf(d2), k + 1);
                     mine = 0;
@@ -3886,7 +3894,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // game, which sends it). An object made at run time has a key of this game's alone: held here, it is taken
             // as this game's made object (sent by number), never sent by key.
             int coop_actor_placed(uint64_t a);   // coop_world.c
-            int held = coop_hand_has(a, RECALL_SITE_KEYED) || link_lift_holds(a);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: link_lift_holds)
+            int held = coop_hand_has(a, RECALL_SITE_KEYED) || link_lift_holds(a) || link_rides(a, nm);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: link_lift_holds)
             if (coop_actor_placed(a)) {
                 // (nor one that settles as an area comes in about this Link, 600 ticks after a load or a travel, unless this Link is
                 // at it: a thing made anew from the map went back there in the game that still had it where it was left)
@@ -8467,6 +8475,23 @@ static void ride_carry(Cpu *c, uint64_t me) {
             float o[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]};
             for (int j = 0; j < 3; j++) ride_off_now[j] = br[0 * 3 + j] * o[0] + br[1 * 3 + j] * o[1] + br[2 * 3 + j] * o[2];
             ride_owner_now = COOP_RIDE_DRAGON, ride_id_now = did, riding = 0;
+            return;
+        }
+    }
+    {   // On a sand seal's sled this game sends (link_rides): stated in its frame, so the stand-in sits on its copy, whatever
+        // the two lag (the sled's place and the Link's come in different packets); the seat itself carries this Link
+        uint64_t coop_mount_link_on(void), sled = coop_mount_link_on();   // coop_mount.c
+        char sn[48];
+        float bp[3], br[9];
+        int owner = 0;
+        uint32_t id = 0;
+        if (sled && link_rides(sled, coop_actor_name(sled, sn, sizeof sn)) && coop_obj_ident(sled, &owner, &id) && owner == coop_net_id() &&
+            !(id & COOP_OBJ_KEYED) && coop_rd(sled + COOP_ACTOR_POS, bp, 12) && coop_rd(sled + COOP_ACTOR_ROT, br, 36)) {
+            float o[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]};
+            for (int j = 0; j < 3; j++) ride_off_now[j] = br[0 * 3 + j] * o[0] + br[1 * 3 + j] * o[1] + br[2 * 3 + j] * o[2];
+            static int said_sled;
+            if (ride_id_now != id && said_sled++ < 10) rt_log("coop: ride: this Link sits on %s %llx (number %08x): its stand-in is put on its copy", sn, (unsigned long long)sled, id);
+            ride_owner_now = owner, ride_id_now = id, riding = 0;
             return;
         }
     }
