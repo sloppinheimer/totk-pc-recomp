@@ -6662,6 +6662,8 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         // (recorded before the blast is asked: one notice of a number makes one blast here, whatever its request does)
         if (near && bomb) blown[blown_n % 16].key = bkey, blown[blown_n++ % 16].until_ms = now_ms + 10000;
         int made = near && bomb && blast_make(c, o->name, o->pos, 0, 0);
+        int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]);   // (the thing a copy threw here is that one)
+        if (!bomb && near && coop_enemy_loot_thrown_word(c, o->name, o->pos)) return;
         static int said_nc;
         if (said_nc++ < 40) rt_log("coop: player %d's made %s (number %u) went off or broke there: no copy of it here, %s (at %.1f %.1f %.1f)", from, o->name, o->id,
                                    made ? "one made here to go off" : !bomb ? "no explosive: nothing made" : near ? "none could be asked" : "farther than 150 m: nothing made", o->pos[0], o->pos[1], o->pos[2]);
@@ -6758,6 +6760,8 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         return;
     }
     if (!named || !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, ktarget ? TARGET_WATCH_M + 10.0f : 40.0f)) {   // (a Korok target is told from up to TARGET_WATCH_M)
+        int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]);   // (what an enemy's copy threw here: its owner's broke)
+        if (!named && obj_finite(o) && near_sender(from, o->pos, 100.0f) && coop_enemy_loot_thrown_word(c, o->name, o->pos)) return;
         rt_log("coop: player %d destroyed %s (key %08x): not here (or its sender's Link far from it)", from, o->name, o->id & ~COOP_OBJ_KEYED);
         { void coop_enemy_loot_yield(const char *by, const float at[3], int from); if (obj_finite(o) && from < coop_net_id() && own_gone(o->id & ~COOP_OBJ_KEYED)) coop_enemy_loot_yield(o->name, o->pos, from); }   // (broken here too, in the same moment: theirs is the drop that stays)
         if (!ktarget && obj_finite(o)) glog_add(o, 0, from), atomic_fetch_add(&n_gl_took, 1);   // ("The session's destroys": set off when it stands here; held to its sender's cap, its Link unchecked)

@@ -7,8 +7,8 @@ W4 | tester | play: Giant
 W5 | tester | play: any: an axe and a Hinox at one tree in the same moment
 W6 | tester | play: any: a barrel blast 30 m off, both near
 W7 | tester | play: any: kill in game 2, close game 2
-W8 | tester | play: Giant
-W9 | tester | play: Giant
+W8 | tester | play: Giant (a thrown thing that rolls on: on both screens after five seconds)
+W9 | tester | play: Giant: its trunk thrown, looked at on both screens (log: held for its owner's word)
 W10 | tester | play: any
 W11 | tester | play: any: drop a weapon from the pouch with its like in hand
 W12 | tester | play: any camp
