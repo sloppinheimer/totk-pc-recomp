@@ -93,7 +93,7 @@ D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
 D4 | tester | play: Marbled Gohma with Yunobo, F9: a leg broken in one window
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
-D6 | tester | play: any: a perfect dodge by the one whose game does not run the enemy
+D6 | tester | play: any: nothing left to do
 D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_Underground,Miasma on the build of this branch; then gaps-enemies reads it
 D8 | tester | play: any temple boss
 D9 | tester | play: each of the five once; F9 for the trio
@@ -204,7 +204,7 @@ D133 | tester | play: none unless a fault points there
 D134 | tester | play: none unless a fault points there
 D135 | gaps-world | do: read the camp chest; the rest on need
 D136 | gaps-world | do: read
-D137 | lead | run: a camp with two saves of different scores (S1's pair); then gaps-enemies reads it
+D137 | lead | ask: with S1's pair of saves: a hook on the name lookup main+0x21c1a44 (Enemy_ names) that answers the name the placement's owner stated, or the owner's score in a message; both change the hook list or the net version
 D138 | tester | play: any: an enemy's weapon that breaks in one window
 D139 | tester | play: any: the line "holds ...: AN ADDRESS" in a log
 D140 | tester | play: each family
