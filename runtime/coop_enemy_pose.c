@@ -2864,7 +2864,7 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
 // as the ground slopes (48 of the 930 "model root (owner)" lines in the logs, 44 kinds; the rest the same to 2 cm, every row
 // a unit: no scale in it). So the model is carried by what its actor moved since it was last seen, and one the game itself
 // moved meanwhile is left and taken as it is, so nothing is fought: the game's write stands. Only a model first seen, or not
-// seen for 10 frames (a pose put until then, a ragdoll), over 0.3 m off its actor, where none but a stale one was, is put on it.
+// seen for 10 frames (a pose put until then, a ragdoll), over 0.3 m or 25 degrees off its actor, where none but a stale one was, is put on it.
 static _Atomic uint32_t n_mdl_far;
 static struct { uint64_t actor, model; uint32_t gen, fr; float rel[12], last[12]; } mdl_at[4096];   // (by cell; its own phase's thread alone)
 static void mdl_rel(const float A[12], const float M[12], float rel[12]) {   // A^T M
@@ -2894,7 +2894,7 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
     if (s->actor != actor || s->model != model || s->gen != gen || (gap > 10 && memcmp(was, s->last, sizeof was))) {   // (first seen)
         s->actor = actor, s->model = model, s->gen = gen;
         mdl_rel(A, was, s->rel), memcpy(s->last, was, sizeof was);
-        if (s->rel[3] * s->rel[3] + s->rel[7] * s->rel[7] + s->rel[11] * s->rel[11] <= 0.3f * 0.3f) return;
+        if (s->rel[3] * s->rel[3] + s->rel[7] * s->rel[7] + s->rel[11] * s->rel[11] <= 0.3f * 0.3f && s->rel[0] > 0.9f && s->rel[5] > 0.9f && s->rel[10] > 0.9f) return;
         static const float unit[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
         memcpy(s->rel, unit, sizeof unit);
     } else if (memcmp(was, s->last, sizeof was)) {   // (moved by the game, or by a pose, since: as it is)
