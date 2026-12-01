@@ -1654,13 +1654,30 @@ void en_ai_hide_calc(uint64_t node) { if (node > 0x10000) ai_hide_seen(node); }
 // classes_all.tsv: Bokoblins, Keese, Lynels, Zonai constructs, Wizzrobes, Gleeok, Chuchus, Moblins, Lizalfos, the temple
 // bosses, Hinoxes, Stal enemies, Ganondorf, Phantom Ganon, the Molduga among them); OneShotPerceptionSetEnableOrDisable
 // is in none of the census's enemy graphs and in the Gloom swarm's (R76).
+// ForceNoHit has four more inputs, bytes as IsNoHit's, at [node+0x20], +0x28, +0x38 and +0x40: the entity bodies, the sensor
+// bodies, IgnoreCharactorCtrl and IgnoreExternal. Only with both kinds and no IgnoreCharactorCtrl does it make the call above,
+// which takes the character controllers' bodies too; else it walks the kinds it was given and leaves those out [read: main+0xf58014].
+// A temple boss's warp (DungeonBossBase.action.warp) ignores the controllers, so it stands on the floor all the while. The
+// copy's call took them, and a game that took such a boss over before its owner's "can be hit" came ran it with a controller
+// that meets no floor: the Queen Gibdo's fall at a take-over (build/moves-b14). So the four go with the value, bits 1 to 4 of
+// ndpad[0], and the copy runs the node's own calc on a node of its own (as copy_sees does).
+#define NH_OTHER (1u << 1 | 1u << 2)   // (what a node that names no kind apart has: both kinds, nothing ignored)
 void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any thread)
     if (node <= 0x10000) return;
     uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, in = coop_rd_ptr(node + 0x30);
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     uint8_t v = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !in || !coop_rd(in, &v, 1)) return;
-    uint8_t want = (uint8_t)(0x80 | (v & 1)), was = atomic_exchange(perception ? &m->ai_percept : &m->ai_nohit, want);
+    uint8_t want = (uint8_t)(0x80 | (v & 1));
+    if (!perception) {
+        static const uint8_t at[4] = {0x20, 0x28, 0x38, 0x40};
+        for (int k = 0; k < 4; k++) {
+            uint8_t b = 0;
+            uint64_t q = coop_rd_ptr(node + at[k]);
+            if (q && coop_rd(q, &b, 1) ? b != 0 : (NH_OTHER >> (k + 1) & 1) != 0) want |= (uint8_t)(1u << (k + 1));
+        }
+    }
+    uint8_t was = atomic_exchange(perception ? &m->ai_percept : &m->ai_nohit, want);
     static _Atomic int said;
     char an[48];
     if (was != want && atomic_fetch_add(&said, 1) < 80)
@@ -2016,7 +2033,17 @@ static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     char an[48];
     if ((m->show_nohit & 0x80) && m->show_nohit != m->nohit_app) {
         uint64_t C = coop_rd_ptr(k + 0x258);
-        if (C) coop_guest_call(c, MOD_MAIN_BASE + 0x3cc9b4, C, 0, m->show_nohit & 1, 1);
+        if (C) {
+            static __thread uint64_t nk[0x10], p1[4], p2[0x48];
+            static __thread uint8_t in[5];
+            memset(nk, 0, sizeof nk), memset(p1, 0, sizeof p1), memset(p2, 0, sizeof p2);
+            nk[1] = (uint64_t)(uintptr_t)p1, p1[1] = (uint64_t)(uintptr_t)p2, p2[0x1f8 / 8] = actor;
+            for (int i = 0; i < 5; i++) {   // (its inputs: +0x20, +0x28, +0x30 the value, +0x38, +0x40)
+                in[i] = i == 2 ? m->show_nohit & 1 : m->show_nohit >> (i < 2 ? i + 1 : i) & 1;
+                nk[4 + i] = (uint64_t)(uintptr_t)&in[i];
+            }
+            coop_guest_call(c, MOD_MAIN_BASE + 0xf58014, (uint64_t)(uintptr_t)nk, 0, 0, 0);
+        }
         m->nohit_app = m->show_nohit;
         if (said++ < 80)
             rt_log("coop: en: no-hit: %s %llx (a copy) put %s as its owner's AI asked%s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
