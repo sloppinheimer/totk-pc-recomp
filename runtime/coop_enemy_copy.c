@@ -4046,6 +4046,7 @@ int en_node_tick_hook(Cpu *c) {   // (coop_enemy_hooks.c, main+0x1920, x0 the no
     switch ((uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE)) {   // (the module in the node)
     case 0x3740650: case 0x37c9748: case 0x37ca3c0: at = 0x38; break;   // EnemyCommonCommonSwitchBattleTargetIfNeeded, two local modules
     case 0x3740770: case 0x37411b8: case 0x37c11e8: case 0x37c28e0: at = 0x28; break;   // ...InBattleConfuseTarget, EnemyCommon..., NPCCommon..., NpcSageChangebattletarget
+    case 0x38f5748: { void coop_mount_sel_tick(Cpu *c, uint64_t sel); coop_mount_sel_tick(c, node); return 0; }   // (SelectorPlayerSchedulerRide: this Link put off its mount picks its GetOff first, coop_mount.c; the tick goes on)
     default: return 0;
     }
     uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
