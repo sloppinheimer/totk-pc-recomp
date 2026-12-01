@@ -8,7 +8,7 @@
 typedef struct { float pos[3]; } NetState;
 #define PROPS_N 4
 #define COOP_ACTOR_POS 0x40
-static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, far, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];
+static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, far, adopted, clash, clash_last, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];
 static struct { uint32_t key, gen; uint64_t actor; char name[48]; float pos[3], q[4], rep[3]; int last, from, rep_from, changed, rest; } key_found[4];
 static int prop_tick = 1000, my_id = 1, body = 2, heard = 1;
@@ -54,6 +54,9 @@ int main(void) {
     float p[3] = {10, 0, 0}, q[3] = {10, 0, 0.5f};
     key_found[0].actor = a, key_found[0].gen = 7, key_found[0].from = 2, strcpy(key_found[0].name, "Barrel"), key_found[0].key = 5;
     memcpy(thing + COOP_ACTOR_POS, p, 12);
+#ifndef KEY_S
+#define KEY_S 60
+#endif
     props[0].actor = a, props[0].gen = 7, props[0].touched = 1, props[0].moved = 500;
     want(!key_reported(0, 2, p), "first told: at rest");
     prop_tick += 1;
@@ -64,14 +67,21 @@ int main(void) {
     my_id = 2;
     want(!key_yields(a, 0, 1) && props[0].touched, "it moves here, at rest there: this game's, its number the higher");
     props[0].moved = 500;
-    want(key_yields(a, 0, 1), "at rest in both: the lower number");
+    want(!key_yields(a, 0, 1) && props[0].touched, "at rest in both: the other's number is lower, and may have kept it for this player: not at once");
+    for (int i = 0; i < KEY_S; i++) prop_tick++, key_yields(a, 0, 1);
+    want(!props[0].touched, "... after a second the lower number has it");
+    props[0].touched = 1, props[0].moved = prop_tick - 5 * KEY_S, props[0].adopted = prop_tick - 30, my_id = 1;
+    want(key_yields(a, 0, 2) && !props[0].touched, "kept here in a stall of its mover's, who states it again: theirs, the higher number too");
+    props[0].touched = 1, props[0].adopted = prop_tick - 20 * KEY_S, props[0].moved = prop_tick - 5 * KEY_S;
+    want(!key_yields(a, 0, 2), "kept for long: this game's as any");
+    my_id = 2, props[0].adopted = 0;
     props[0].actor = 0;
-    prop_tick += 100;
+    prop_tick += 2 * KEY_S;
     memcpy(link + COOP_ACTOR_POS, p, 12);
     key_reported(0, 2, p);
     want(!key_rests(0, a, p), "at rest there for a moment: held");
-    prop_tick += 400;
-    want(!key_reported(0, 2, p) && key_rests(0, a, p), "for five seconds, this Link beside it: let go, so it can be pushed");
+    prop_tick += 301;
+    want(!key_reported(0, 2, p) && key_rests(0, a, p), "at rest for long, this Link beside it: let go, so it can be pushed");
     others = 4;
     want(!key_rests(0, a, p), "the other Link beside it too: held");
     others = 1e6f, body = 1;

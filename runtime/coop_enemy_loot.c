@@ -143,7 +143,7 @@ static struct {
 } let_go[LOOT_N];
 // What a copy threw here (B.14): this game's own flying thing. It is no loose object of anyone's while it flies, and it
 // is deleted once it rests (or after 10 s): the owner's game's thrown thing, at rest, is the one object that stays.
-static struct { _Atomic uint64_t actor; _Atomic uint32_t id; uint32_t frame, still; _Atomic uint32_t asked, done; uint32_t kind; float last[3]; char name[48]; } thrown[16];   // (asked..kind: "A thrown thing breaks once")
+static struct { _Atomic uint64_t actor; _Atomic uint32_t id; uint32_t frame, still; _Atomic uint32_t asked, done; uint32_t kind, del; float last[3]; char name[48]; } thrown[16];   // (asked..kind: "A thrown thing breaks once"; done: the frame its end was last asked for; del: its delete)
 static int letgo_is(int i, uint64_t a) {   // let_go[i] is a, that very actor
     return atomic_load(&let_go[i].actor) == a && is_still(a, atomic_load_explicit(&let_go[i].id, memory_order_relaxed));
 }
@@ -770,7 +770,7 @@ void en_loot_thrown(uint64_t actor) {
     int i = 0;
     while (i < 16 && atomic_load(&thrown[i].actor)) i++;
     if (i < 16) {   // (its actor last: phase 0 and the mirror read an entry by it)
-        thrown[i].frame = coop_sess_frame_no(), thrown[i].still = 0, memset(thrown[i].last, 0, 12), thrown[i].kind = 0;
+        thrown[i].frame = coop_sess_frame_no(), thrown[i].still = 0, memset(thrown[i].last, 0, 12), thrown[i].kind = thrown[i].del = 0;
         atomic_store(&thrown[i].asked, 0), atomic_store(&thrown[i].done, 0);
         coop_actor_name(actor, thrown[i].name, sizeof thrown[i].name);
         atomic_store(&thrown[i].id, id_of(actor)), atomic_store(&thrown[i].actor, actor);
@@ -791,8 +791,13 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // first contact (OneShotDeathRequestDeath, main+0x251722c -> main+0x1b4b738), as the life update does for one with no life left
 // (main+0x440d4c), and nothing else starts a death: main+0x1b4fb9c, which writes its kind, is called by main+0x1b4b738 alone. The
 // graph asks once, so the end asks again. While it is held it would strike on where its owner's is gone: its blows on this
-// Link are taken out (coop_contact.c).
+// Link are taken out (coop_contact.c), no longer than the 300 frames after which it goes anyway.
+// The end is asked for from the co-op tick too: phase 0 is not run for enemies while no game is joined, and a session that ended in
+// the hold would have left it unbroken. An end that is not taken (a death row that ignores it, a hook's refusal) is asked for again
+// every END_AGAIN_F frames, and so is the delete of one at rest, until it is gone: an entry goes with its actor alone, when an
+// enemy has it in hand again, or when its end was declined once and a Link has it by now (held, built with or fused: theirs).
 #define HOLD_F 60
+#define END_AGAIN_F 30
 static _Atomic uint32_t n_hold, n_hold_word, n_hold_late;
 int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind) {   // (any thread) 1: that death is refused
     for (int i = 0; i < 16; i++) {
@@ -811,15 +816,34 @@ int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind) {   // (any thread) 1
 }
 int coop_enemy_loot_thrown_spent(uint64_t a) {   // (any thread) its break is asked and held: it strikes nobody any more
     for (int i = 0; a && i < 16; i++)
-        if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a && is_still(a, atomic_load(&thrown[i].id))) return atomic_load(&thrown[i].asked) != 0;
+        if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) == a && is_still(a, atomic_load(&thrown[i].id))) return atomic_load(&thrown[i].asked) != 0 && coop_sess_frame_no() - thrown[i].frame < 300;
     return 0;
+}
+static int thrown_taken_up(uint64_t a) {   // (a Link's by now: asked no second time)
+    int coop_held_here(uint64_t a), coop_ctn_part(uint64_t a), coop_fuse_held_att(uint64_t a), coop_link_lift_holds(uint64_t a), coop_contraption_follower(uint64_t a);   // coop_ctn.c, coop_players.c
+    return coop_contraption_follower(a) || coop_held_here(a) || coop_ctn_part(a) || coop_fuse_held_att(a) || coop_link_lift_holds(a);
 }
 static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co-op tick)
     uint64_t a = atomic_load(&thrown[i].actor);
-    uint32_t asked = atomic_load(&thrown[i].asked);
-    if (!a || !is_still(a, atomic_load(&thrown[i].id)) || atomic_exchange(&thrown[i].done, 1)) return;
-    rt_log("coop: en: loot: the %s a copy threw is ended here %u frames after the throw: %s", thrown[i].name, coop_sess_frame_no() - thrown[i].frame, why);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, a, asked ? thrown[i].kind : 16, 0, 0);
+    uint32_t asked = atomic_load(&thrown[i].asked), frame = coop_sess_frame_no(), was = atomic_load(&thrown[i].done);
+    if (!a || !is_still(a, atomic_load(&thrown[i].id)) || (was && frame - was < END_AGAIN_F) || !atomic_compare_exchange_strong(&thrown[i].done, &was, frame ? frame : 1)) return;
+    if (!was) rt_log("coop: en: loot: the %s a copy threw is ended here %u frames after the throw: %s", thrown[i].name, frame - thrown[i].frame, why);
+    if (coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, a, asked ? thrown[i].kind : 16, 0, 0) & 1) return;
+    if (!asked) thrown[i].kind = 16, atomic_store(&thrown[i].asked, frame ? frame : 1);   // (asked for again by thrown_watch)
+    static uint32_t n;
+    if (!was && n++ < 20) rt_log("coop: en: loot: the %s a copy threw: its end was not taken (%u such): asked for again until it is gone", thrown[i].name, n);
+}
+static void thrown_watch(Cpu *c, int i) {   // (the hold is over, or an end was not taken)
+    int32_t st = 0;
+    uint64_t a = atomic_load(&thrown[i].actor);
+    uint32_t asked = atomic_load(&thrown[i].asked), frame = coop_sess_frame_no();
+    if (!a || !asked || (!atomic_load(&thrown[i].done) && frame - asked <= HOLD_F) || !is_still(a, atomic_load(&thrown[i].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st > 6) return;
+    if (atomic_load(&thrown[i].done) && thrown_taken_up(a)) { atomic_store(&thrown[i].actor, 0); return; }
+    if (!atomic_load(&thrown[i].done)) atomic_fetch_add(&n_hold_late, 1);
+    thrown_end(c, i, "no word of its owner's");
+}
+void coop_enemy_loot_thrown_tick(Cpu *c) {   // (the co-op tick: coop_players.c)
+    for (int i = 0; i < 16; i++) thrown_watch(c, i);
 }
 int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]) {   // (the owner's broke) 1: there was one here
     int best = -1;
@@ -868,18 +892,24 @@ void en_loot_phase0(Cpu *c) {
         int32_t st = 0;
         float p[3];
         if (!a) continue;
-        if (atomic_load(&thrown[i].asked) && !atomic_load(&thrown[i].done) && frame - atomic_load(&thrown[i].asked) > HOLD_F) atomic_fetch_add(&n_hold_late, 1), thrown_end(c, i, "no word of its owner's");
-        if (!is_still(a, atomic_load(&thrown[i].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { atomic_store(&thrown[i].actor, 0); continue; }
+        thrown_watch(c, i);
+        // (gone: another actor at its address, or one going away, 7 to 11, which no state leaves (facts/engine.md 1.3). Below 2
+        // or a place that does not read is no end: looked at again)
+        if (!is_still(a, atomic_load(&thrown[i].id)) || (coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st > 6)) { atomic_store(&thrown[i].actor, 0); continue; }
+        if (st < 2 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
         float dx = p[0] - thrown[i].last[0], dy = p[1] - thrown[i].last[1], dz = p[2] - thrown[i].last[2];
         memcpy(thrown[i].last, p, 12);
         thrown[i].still = dx * dx + dy * dy + dz * dz < 0.01f * 0.01f ? thrown[i].still + 1 : 0;
-        if (frame - thrown[i].frame < 20 || (thrown[i].still < 20 && frame - thrown[i].frame < 300) || coop_enemy_holder(a)) continue;
+        if (frame - thrown[i].frame < 20 || (thrown[i].still < 20 && frame - thrown[i].frame < 300)) continue;
+        if (coop_enemy_holder(a)) { if (frame - thrown[i].frame >= 300) atomic_store(&thrown[i].actor, 0); continue; }   // (in a hand again: an enemy's, no thrown thing)
+        if (thrown[i].del && frame - thrown[i].del < END_AGAIN_F) continue;
+        if (thrown[i].del && thrown_taken_up(a)) { atomic_store(&thrown[i].actor, 0); continue; }
         char an[48];
         void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed
         coop_deleted_here(a);
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
-        rt_log("coop: en: loot: the %s a copy threw here rests: deleted (the answer %llu); its owner's game's is the one that stays", coop_actor_name(a, an, sizeof an), (unsigned long long)(r & 1));
-        atomic_store(&thrown[i].actor, 0);
+        if (!thrown[i].del) rt_log("coop: en: loot: the %s a copy threw here rests: deleted (the answer %llu); its owner's game's is the one that stays", coop_actor_name(a, an, sizeof an), (unsigned long long)(r & 1));
+        thrown[i].del = frame ? frame : 1;   // (a delete may be declined: asked for again; the entry goes with the actor)
     }
 }
 
