@@ -90,6 +90,20 @@ static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
 #define OWN_N 16
 static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a stand-in's blow on an enemy, an enemy's on a stand-in, this game's own calc posted, and when)
 
+// And the other way round: this game's own post for a blow of an enemy on a stand-in, after that blow's replay was posted here.
+// A swing that strikes both Links: its own hit-stop in this game (a tenth for 0.1 s, as it struck this Link) keeps the enemy's
+// attack from the other Link's stand-in past HOLD_NS, and the spark played twice, 39 ms apart (build/run3-1201/Treant_D, B, S1 at
+// 37581.166 and T1 at 37581.205; the owner's G1 at 37581.029). So that own post is not made within REP_NS of the replay. The
+// post's answer is read by nobody [read: main+0x1b91ca8 overwrites x0, main+0x2b4f008 sets none].
+#define REP_NS 250000000ull
+static struct { _Atomic uint64_t enemy, tgt, ns; } rep_t[OWN_N];   // (a replay of an enemy's blow on a stand-in posted here: that enemy, the stand-in's user, when)
+static _Atomic uint64_t n_rep;
+static int replayed(uint64_t e, uint64_t tgt) {
+    uint32_t h = (uint32_t)(e >> 4) % OWN_N;
+    if (atomic_load(&rep_t[h].enemy) != e || atomic_load(&rep_t[h].tgt) != tgt || en_now() - atomic_load(&rep_t[h].ns) >= REP_NS) return 0;
+    atomic_store(&rep_t[h].enemy, 0);   // (one for one: a second blow's is made)
+    return 1;
+}
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
 // Which enemy this game's Link struck, and when, by the struck actor's received-hit list (coop_contact.c
@@ -275,6 +289,11 @@ int en_hitfx_hook(Cpu *c) {
     if (mine_src && et) e = et, kind = 0;
     else if (mu && tgt == mu && es) e = es, kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
+        if (!posting && es && !et && replayed(es, tgt)) {
+            uint64_t q = atomic_fetch_add(&n_rep, 1) + 1;
+            if (q <= 20 || !(q % 200)) rt_log("coop: en: hit fx: this game's own post of the enemy %llx's blow on a stand-in not made: that blow's replay was posted here already (%llu so far)", (unsigned long long)es, (unsigned long long)q);
+            return 1;
+        }
         if (et || es) {
             char k[40];
             snprintf(k, sizeof k, "%c%d:%08x", posting ? 'S' : 'T', et ? 0 : 1, sig_of(req));
@@ -382,6 +401,7 @@ void en_hitfx_phase0(Cpu *c) {
         posting = 1;
         coop_guest_call(c, MOD_MAIN_BASE + FN_REACT_POST, mgr + 0x30, (uint64_t)(uintptr_t)req, 0, 0);
         posting = 0;
+        if (m->kind == 1) atomic_store(&rep_t[h].ns, en_now()), atomic_store(&rep_t[h].tgt, su), atomic_store(&rep_t[h].enemy, e);
         atomic_fetch_add(&n_posted, 1);
     }
     atomic_store(&hq_r, r);

@@ -348,6 +348,136 @@ static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key
     return 0;
 }
 
+// A copy's beam rains nothing of its own (PLAN.md D42). Refusing its calls is not all: the beam's AI still runs its node.
+//   - The King Gleeok's ice beam (ExecuteDrakeBurstBeamLargeIce, vtable main+0x375e7d8) marks the ground (Fall_Point, by
+//     main+0x2292464) where it would have rained, whether or not its prepare was made (main+0x22903c4), so the copy's
+//     marks stood where no pillar falls and none where one does.
+//   - Before its prepare the game may put the pool's oldest projectile to sleep for it (main+0x1bf988c), and the electric
+//     beam (vtable main+0x375e6b8, update main+0x228e6bc) puts all its lightnings to sleep as it starts each twelve
+//     (main+0x1bfa4e0): its owner's, shown here, at this game's own moments [all read].
+// So the node's wait for its next shot (+0x28, the electric's +0x38, in 30ths of a second) is kept from running out while
+// the beam is a copy's. The node is found at a refused call: its caller keeps it in x19, which is on the guest stack by
+// then; the class and the actor are checked at each use. That first call's mark is kept out by the list's own limit
+// (+0x84 put at its count, +0x80), given back at the next pre-calc. The marks are made by the replay, at the owner's
+// place: the request's FallPos cell (type 5, its three floats at +0x98), 45 of those units long as the node's own
+// (main+0x2292614), and the sleep before each twelve as a shot comes over 2 s after the last (the node waits 250 units).
+#define RAIN_N 8
+#define RAIN_ELEC 0x9b378be6u   // (the electric beam's lightnings: the record name its node gives)
+static const struct { uint32_t vt, wait; } rain_class[2] = {{0x375e7d8, 0x28}, {0x375e6b8, 0x38}};
+static struct { uint64_t node, proj; int64_t shot_ns; int cell, kind; int32_t cap; } rain[RAIN_N];   // (shot_ns: its owner's last shot's, the session's clock)
+static struct { _Alignas(16) uint8_t pair[16]; uint64_t until; } rain_mark[32];
+static _Atomic int rain_lk, rain_any;   // (the lock of both tables: an enemy's pre-calc and its beam's AI run on several threads)
+static void rain_lock(void) { while (atomic_exchange_explicit(&rain_lk, 1, memory_order_acquire)) {} }
+static void rain_unlock(void) { atomic_store_explicit(&rain_lk, 0, memory_order_release); }
+static int rain_is(uint64_t node, uint64_t proj, int kind) {
+    uint64_t a = node > 0x10000 && coop_rd_ptr(node) == MOD_MAIN_BASE + rain_class[kind].vt ? coop_rd_ptr(node + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
+    return b && coop_rd_ptr(b + 0x1f8) == proj;
+}
+static void rain_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, MOD_MAIN_BASE + fn, a0, a1, a2, a3);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+}
+// (a refused call of a copy's projectile's Shooter)
+static void rain_refused(Cpu *c, uint64_t proj, int cell, int prepare) {
+    char nm[48];
+    coop_actor_name(proj, nm, sizeof nm);
+    int kind = !strcmp(nm, "Drake_Burst_Beam_Large_Ice") ? 0 : !strcmp(nm, "Drake_Burst_Beam_Large_Electric") ? 1 : -1;
+    if (kind < 0) return;
+    int at = -1;
+    rain_lock();
+    for (int i = 0; i < RAIN_N && at < 0; i++) if (rain[i].node && rain[i].proj == proj && rain[i].kind == kind && rain_is(rain[i].node, proj, kind)) at = i;
+    if (at < 0) {
+        static __thread uint64_t st[0x80];
+        uint64_t node = 0;
+        for (int j = 19; j <= 28 && !node; j++) if (c->x[j] > 0x100000 && !(c->x[j] & 7) && rain_is(c->x[j], proj, kind)) node = c->x[j];
+        for (int k = 0; k < 0x600 && !node && coop_rd(c->sp + (uint64_t)k * 8, st, sizeof st); k += 0x80)   // (a Shooter's prepare keeps a block of 0x1980 bytes there)
+            for (int j = 0; j < 0x80 && !node; j++) if (st[j] > 0x100000 && !(st[j] & 7) && rain_is(st[j], proj, kind)) node = st[j];
+        for (int i = 0; node && i < RAIN_N && at < 0; i++) if (!rain[i].node || !rain_is(rain[i].node, rain[i].proj, rain[i].kind)) at = i;
+        if (at >= 0) rain[at].node = node, rain[at].proj = proj, rain[at].kind = kind, rain[at].shot_ns = (int64_t)coop_sess_frame_ns(), rain[at].cap = 0;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: shot: the copy's %s %llx would rain its own: its node %s", nm, (unsigned long long)proj, at >= 0 ? "held" : node ? "found, no slot" : "not found on the stack");
+    }
+    if (at >= 0) {
+        int32_t lim[2];
+        rain[at].cell = cell;
+        atomic_store(&rain_any, 1);
+        if (!kind && prepare && !rain[at].cap && coop_rd(rain[at].node + 0x80, lim, 8) && lim[0] >= 0 && lim[0] < lim[1])
+            rain[at].cap = lim[1], atomic_store((_Atomic int32_t *)(uintptr_t)(rain[at].node + 0x84), lim[0]);
+    }
+    rain_unlock();
+}
+// (each copy's pre-calc: its beams' nodes held, the marks ended at their time)
+static void rain_precalc(Cpu *c, int cell) {
+    if (!atomic_load_explicit(&rain_any, memory_order_relaxed)) return;
+    static __thread _Alignas(16) uint8_t end[32][16];
+    int n = 0;
+    uint64_t now = en_now();
+    rain_lock();
+    for (int i = 0; i < RAIN_N; i++) {
+        uint64_t node = rain[i].node;
+        if (!node || rain[i].cell != cell) continue;
+        if (!rain_is(node, rain[i].proj, rain[i].kind)) { rain[i].node = 0; continue; }
+        if (rain[i].cap) atomic_store((_Atomic int32_t *)(uintptr_t)(node + 0x84), rain[i].cap), rain[i].cap = 0;
+        float wait = 30.0f;
+        uint32_t w;
+        memcpy(&w, &wait, 4);
+        atomic_store((_Atomic uint32_t *)(uintptr_t)(node + rain_class[rain[i].kind].wait), w);
+    }
+    for (int i = 0; i < 32; i++) if (rain_mark[i].until && now > rain_mark[i].until) memcpy(end[n++], rain_mark[i].pair, 16), rain_mark[i].until = 0;
+    rain_unlock();
+    for (int k = 0; k < n; k++) rain_call(c, 0x6e34e8, (uint64_t)(uintptr_t)end[k], (uint64_t)(uint32_t)-1, 0, 0);
+}
+// (this game runs the enemy now: the mark list's limit given back, where no copy's pre-calc came between)
+static void rain_owned(uint64_t proj) {
+    if (!atomic_load_explicit(&rain_any, memory_order_relaxed)) return;
+    rain_lock();
+    for (int i = 0; i < RAIN_N; i++)
+        if (rain[i].node && rain[i].proj == proj && rain[i].cap && rain_is(rain[i].node, proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
+    rain_unlock();
+}
+// (before the replay's prepare of a projectile's own shot: the electric beam's lightnings of its last twelve put away)
+// (by the time its owner made the shot, so one tried again, or a twelve that comes late in pieces, is not taken for a new)
+static void rain_before(Cpu *c, uint64_t proj, uint64_t s, uint32_t key, int cell, int64_t ns) {
+    int first = 0;
+    if (key != RAIN_ELEC) return;
+    rain_lock();
+    for (int i = 0; i < RAIN_N; i++)
+        if (rain[i].node && rain[i].cell == cell && rain[i].proj == proj && rain[i].kind == 1 && ns > rain[i].shot_ns) first = ns - rain[i].shot_ns > 2 * (int64_t)SEC, rain[i].shot_ns = ns;
+    rain_unlock();
+    if (first) rain_call(c, 0x1bfa4e0, s, key, 0, 0);
+}
+// (after it: the ice beam's mark, at its owner's place)
+static void rain_after(Cpu *c, uint64_t proj, const uint8_t *q, int co) {
+    char nm[48];
+    int32_t n = 0, at = -1;
+    if (!co || strcmp(coop_actor_name(proj, nm, sizeof nm), "Drake_Burst_Beam_Large_Ice")) return;
+    memcpy(&n, q + co - 8, 4);
+    static __thread _Alignas(16) float pos[4];
+    static __thread _Alignas(16) uint8_t pair[16];
+    static __thread const char *key;
+    for (int k = 0; k < n && k < 32 && at < 0; k++) {
+        uint32_t type = 0;
+        memcpy(&type, q + co + k * 0xc8, 4);
+        if (type == 5 && !strncmp((const char *)q + co + k * 0xc8 + 0x14, "FallPos", 8)) at = k, memcpy(pos, q + co + k * 0xc8 + 0x98, 12);
+    }
+    uint64_t user = at >= 0 && isfinite(pos[0]) && isfinite(pos[1]) && isfinite(pos[2]) ? coop_rd_ptr(en_comps(proj) + 0x68) : 0;
+    if (!user) return;
+    static const uint8_t empty[16] = {0xff, 0, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0, 0xff, 0xff, 0, 0, 0, 0};   // (two handles as main+0x2292614 starts them)
+    memcpy(pair, empty, 16), pos[3] = 0, key = "Fall_Point";
+    rain_call(c, 0x6d24a4, user, (uint64_t)(uintptr_t)&key, (uint64_t)(uintptr_t)pair, 2);
+    rain_call(c, 0x6d2354, (uint64_t)(uintptr_t)pair, (uint64_t)(uintptr_t)pos, 0, 0);
+    int slot = -1;
+    rain_lock();
+    for (int i = 0; i < 32 && slot < 0; i++) if (!rain_mark[i].until) slot = i;
+    if (slot >= 0) memcpy(rain_mark[slot].pair, pair, 16), rain_mark[slot].until = en_now() + 1500000000ull, atomic_store(&rain_any, 1);
+    rain_unlock();
+    if (slot < 0) rain_call(c, 0x6e34e8, (uint64_t)(uintptr_t)pair, (uint64_t)(uint32_t)-1, 0, 0);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: shot: the copy's ice beam %llx: its owner's mark at %.2f %.2f %.2f%s", (unsigned long long)proj, pos[0], pos[1], pos[2], slot < 0 ? " (no slot: ended)" : "");
+}
+
 // Where a request block's 32 parameter cells start (0: the block is not laid out as known). The list header sits at Q+8 in
 // a shoot's block and at Q+0x18 in a prepare's; its pointer to the cells points just past itself.
 static int cells_at(const uint8_t *q, uint64_t q_addr, int kind) {
@@ -573,6 +703,9 @@ static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
     uint32_t id = ~0u, rid = 0;
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
+    void en_held_add(uint64_t actor, uint64_t holder);   // (its enemy's from now, not from the held set's next rebuild: a copy's
+    en_held_add(a, actor);                               // fruit the object sync met first went out as this game's made one, and
+                                                         // the owner's game showed a second beside its archer: build/rune2-1201/Lizalfos, 38046.26)
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
     atomic_store(&fr_say[k], 0), fr_key[k] = key, fr_idx[k] = idx;
     atomic_store(&fr_used[k], 0), atomic_store(&fr_fly[k], 0), atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
@@ -848,6 +981,7 @@ int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
         uint8_t pv = 0; uint32_t pk = 0; int32_t pi = 0;
         if (sub_parent(actor, shooter, &pv, &pk, &pi)) {
             uint32_t k = atomic_fetch_add(&n_sub_refused, 1);
+            rain_refused(c, shooter, (int)(m - en_map), off == FN_PREPARE);   // ("A copy's beam rains nothing of its own")
             char an[48], sn[48];
             if (k < 8) rt_log("coop: en: shot: the copy %s %llx's projectile %s (record %08x/%d, shooter %u) %s on its own Shooter: refused (its owner's comes by the shot replay)",
                               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, coop_actor_name(shooter, sn, sizeof sn), pk, (int)pi, pv, off == FN_SHOOT ? "shoots" : "prepares");
@@ -889,7 +1023,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
     // calls are routed here. Stated with its parent record ("A projectile's own shots").
     if (shooter != actor && !via) {
-        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1;
+        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1, rain_owned(shooter);
         else {   // (no record of the enemy's names it: not stated, as below; each projectile's name logged once, the first 8)
             atomic_fetch_add(&n_sub_unparented, 1);
             static _Atomic uint64_t useen[8];
@@ -1666,8 +1800,11 @@ void en_shot_phase0(void) {
         En *e = NULL;
         for (int k = 0; k < EN_N; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
         int id = e ? en_peer_id(e->owner) : 0;
+        // (one of an enemy this game runs waits only for the word of its new owner, which may be a few frames behind it: an
+        // archer given to this game as it shot and back 1.3 s on had its old arrow shot by its copy then, from where it
+        // stood by that time: build/rune2-1201/Golem_Fort, A's shot at 38224.910, B's at 38226.220)
         if (!e || e->owner == me || e->cell < 0) {
-            if (!e || en_now() - h->taken_ns > 2 * SEC) {
+            if (!e || en_now() - h->taken_ns > (e->owner == me ? SEC / 3 : 2 * SEC)) {
                 atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1);
                 static Enid missed[32];   // (each enemy whose shots find no copy here named once: its owner's log names it, "states its first shot")
                 static uint32_t missed_n[32];
@@ -1783,7 +1920,9 @@ static int block_here(const Shot *h, uint8_t *q, int *co_out) {
 // than LIE_M from its shooter (one in hand is 1.5 m from its root) is put to sleep for the reason the prepare wakes, 5
 // (main+0x55251c(actor, 5): a request, made at the actor's next steps), and the prepare waits for it to read asleep, up
 // to LIE_WAIT frames, then is made as before. The lying arrow goes from the copy's game, as its owner's went from its.
-// Counted.
+// A record shot and not back (+0xdf 2) however near: a Construct's copy's rock lay 3.5 m from it, was prepared there and
+// thrown from the ground while its owner's was in the hand (build/rune2-1201/Zonau_Robot_S, A 39291.72 at 3625.15 1295.78
+// -520.06, B's 39291.65 at 3621.75 1297.17 -521.03). Counted.
 #define LIE_M 5.0f
 #define LIE_WAIT 10
 static _Atomic uint32_t n_lie_slept, n_lie_late;
@@ -1805,7 +1944,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     float a[3], b[3];
     if (!shooter || !coop_rd(rp + COOP_ACTOR_POS, a, 12) || !coop_rd(shooter + COOP_ACTOR_POS, b, 12)) return 0;
     float d = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-    if (!(d > LIE_M)) return 0;
+    if (!(d > LIE_M) && rs != 2) return 0;   // (rs 2: shot and not back yet, so never the one in the hand)
     if (h->lie_tries >= LIE_WAIT) {
         uint32_t n = atomic_fetch_add(&n_lie_late, 1) + 1;
         if (n <= 20) rt_log("coop: en: shot: the copy's %08x/%d: its lying projectile %llx still awake (state %d) %u frames after its sleep was asked: prepared as it is (%u so far)", h->key, h->idx, (unsigned long long)rp, st, h->lie_tries, n);
@@ -1950,7 +2089,12 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     if (!eu_done) atomic_fetch_add(&n_eu_bare, 1);
                 }
                 if (eu_done) {}
-                else if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
+                else if (h->kind == 1) {
+                    uint64_t pj = h->sub ? coop_rd_ptr(s + 0x18) : 0;
+                    if (h->sub) rain_before(c, pj, s, h->key, cell, h->ns);   // ("A copy's beam rains nothing of its own")
+                    ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
+                    if (h->sub && (ret & 1)) rain_after(c, pj, q, co);
+                }
                 else {   // (the target first, as the game's shoot at a target assigns it before its shoot: rec_target's notes)
                     int tg = tgt_give(c, r, h->tgt, h->tries >= TGT_WAIT);
                     if (tg < 0) {   // (the player's actor is not here yet: the shoot waits a frame for it)
@@ -2799,6 +2943,7 @@ static void aim_beam_write(Cpu *c, uint64_t s, uint32_t key, int32_t idx, const 
 void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     uint32_t fr = coop_sess_frame_no();
+    rain_precalc(c, cell - 1);   // ("A copy's beam rains nothing of its own")
     for (int k = 0; k < AIMQ; k++) {
         if (atomic_load_explicit(&aimq[k].cell, memory_order_acquire) != cell) continue;
         if (fr - aimq[k].frame > 30) { int c0 = cell; atomic_compare_exchange_strong(&aimq[k].cell, &c0, 0); continue; }   // (its owner stopped moving it)

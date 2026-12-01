@@ -2123,7 +2123,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
             // (not one this game's actor sits on while this game's world stands, as the stand's own offer, above: a paused
             // rider's horse was offered 1.8 s into the pause, run half a second by the other game's AI under the rider, and
             // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, PLAN.md E39)
-            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
+            // (nor held ten seconds after a take when its actor is gone here, deleted by its own game: it can run it no more,
+            // and the other game's copy stood unstated till then, 7 s: a fly taken over at 37602.86 and gone at 37605.5,
+            // build/run3-1201/Treant_D, 2b2f74aebc1767d0, PLAN.md E43. The wait is for one that comes and goes here: half a second)
+            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && (now >= e->no_offer_until_ns || (e->cell < 0 && now - e->notrun_ns >= SEC / 2)) && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");
@@ -2278,7 +2281,8 @@ static void remake_pass(uint64_t now) {
         // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
         int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
         int coop_enemy_rel_pool_key(uint32_t key);   // coop_enemy_rel.c
-        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && coop_enemy_rel_pool_key((uint32_t)e->id.a);
+        int coop_enemy_rel_dummy_key(uint32_t key);   // coop_enemy_rel.c: an Evermean's, whose tree stands here
+        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && (coop_enemy_rel_pool_key((uint32_t)e->id.a) || (!strncmp(e->name, "Enemy_Treant", 12) && coop_enemy_rel_dummy_key((uint32_t)e->id.a)));
         // (a pool wait is held POOL_WAIT_NS at most, from its first pass for that enemy: an owner that never states its
         // count would leave the part unmade for good; past it the part is made by name as before, counted)
         static uint64_t pool_since[EN_N];
@@ -2287,14 +2291,14 @@ static void remake_pass(uint64_t now) {
         if (pool && !enid_eq(pool_for[i], e->id)) pool_for[i] = e->id, pool_since[i] = now;
         if (pool && now - pool_since[i] > POOL_WAIT_NS) {
             pool = 0;
-            if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);
+            if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record, or its tree's Evermean, not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);
         }
         if (known || pool) {   // (pool: a record of this game's enemy's Shooter not made yet here; its grow to its owner's count makes it)
             static int said_rk;
             static unsigned n_pool;
             n_pool += pool;
             if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation%s, not made by name (its parent's replay wakes this game's own; %u waits on a pool so far)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner),
-                                       pool ? " (a record of its Shooter's pool not made here yet)" : "", n_pool);
+                                       pool ? " (a record of its Shooter's pool, or its tree's Evermean, not made here yet)" : "", n_pool);
             e->remake_ns = now;
             continue;
         }

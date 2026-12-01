@@ -1912,6 +1912,11 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // stamp) when it is more than 0.1 s behind, through the loop's end when it is ahead by more and the loop is known (one
 // wrap, as its own would make). With no loop known it is only moved forward: a frame lower than the record's last is
 // the action gone back to the trigger pass, which fires the slot's frame-0 triggers again.
+// Where it is moved (PLAN.md D84): that float is an output. Each AS update the slot setter (main+0x441970) puts the material
+// node's frame into it, so a frame written there was gone by the next: of a copy's four Constructs in build/rune2-1201/
+// Zonau_Robot_D none was moved in 90 s, 19 to 95 frames behind its owner, but for the seconds its game stood in a menu,
+// and those were taken back as it ran again (A's 187.8 at 39029, 128.5 at 39030). So the node's own time is put there
+// (coop_enemy_copy.c en_mat_node), and the loop is the node's length, known at once.
 // On by default since build/matph-zr (Zonau_Robot_D, 2026-11-26): the four Construct copies owned in A at -0.14 to
 // -0.27 s from their owner's glow phase over 35 pairs each, against +4.63 to +4.69 s without it (build/zr-fan).
 #define MATPH_N 4
@@ -1920,7 +1925,7 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64
 static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]; float last[MATPH_N], rate[MATPH_N], cand[MATPH_N], loop[MATPH_N]; uint8_t n; } mat_trk[4096];
 static struct { uint64_t actor; uint32_t sent_at; } mat_own[4096];
 static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
-static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_loops, n_mat_forgot;
+static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_nonode, n_mat_loops, n_mat_forgot;
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
     uint64_t c8 = en_comps(actor) ? coop_rd_ptr(en_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
     // (main+0x2be374 returns the unit's +0x28 when its +0xf0 virtual is the plain one, main+0xb2d7c0; any other is not read)
@@ -2010,7 +2015,7 @@ static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     for (int k = 0; k < np; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_MATPH, 0, &q, sizeof q);
     mat_own[cell].actor = actor, mat_own[cell].sent_at = fr;
     uint32_t ns = atomic_fetch_add_explicit(&n_mat_sent, 1, memory_order_relaxed);
-    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id; %u loops known, %u forgotten)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other), atomic_load(&n_mat_loops), atomic_load(&n_mat_forgot)); }
+    if (ns < 3 || !((ns + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): its %d material animations told to its copies (%u told; copies moved to it %u times, %u through the loop's end, %u entries of another id, %u with no node of their own step; %u loops known, %u forgotten)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, ns + 1, atomic_load(&n_mat_moved), atomic_load(&n_mat_wrapped), atomic_load(&n_mat_other), atomic_load(&n_mat_nonode), atomic_load(&n_mat_loops), atomic_load(&n_mat_forgot)); }
 }
 static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc)
     int16_t i = atomic_load(&m->en);
@@ -2046,18 +2051,24 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
         while (j < q.n && (q.mid[j] != id || (used >> j & 1))) j++;
         if (j >= q.n) { atomic_fetch_add_explicit(&n_mat_other, 1, memory_order_relaxed); continue; }
         used |= (uint8_t)(1u << j);
-        float rt = q.rate[j], L = q.loop[j];
-        if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[j]) || !isfinite(L) || L < 0.0f) continue;
+        float rt = q.rate[j], L = 0, t = 0;
+        int loops = 0;
+        uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops);   // coop_enemy_copy.c
+        void en_mat_node_put(uint64_t nd, float t, float nt, float len);
+        uint64_t nd = en_mat_node(actor, k, id, &t, &L, &loops);
+        if (!nd) { atomic_fetch_add_explicit(&n_mat_nonode, 1, memory_order_relaxed); continue; }
+        if (!(rt > 0.0f && rt < 480.0f) || !isfinite(q.frame[j]) || !(L > 1.0f)) continue;
+        cur = t;
         float want = q.frame[j] + rt * dt, slack = 0.1f * rt, d;
-        if (L >= 1.0f) {
+        if (loops) {
             want = fmodf(want, L);
             if (want < 0.0f) want += L;
             d = fmodf(want - cur, L);
             if (d < 0.0f) d += L;
             if (d <= slack || d >= L - slack) continue;   // (in step, or a little ahead: left)
             if (want < cur) atomic_fetch_add_explicit(&n_mat_wrapped, 1, memory_order_relaxed);
-        } else if (want < 0.0f || (d = want - cur) <= slack) continue;   // (no loop known: only moved forward)
-        memcpy((void *)(uintptr_t)fa, &want, 4);
+        } else if (want < 0.0f || want >= L || (d = want - cur) <= slack) continue;   // (one that does not loop: only moved forward)
+        en_mat_node_put(nd, t, want, loops ? L : 1e9f);
         atomic_fetch_add_explicit(&n_mat_moved, 1, memory_order_relaxed);
     }
 }
@@ -2290,7 +2301,7 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 // "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; uint8_t rose; } rag_own[4096];   // (the owner's: its record's last name and frame)
 static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
@@ -2346,7 +2357,13 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     // Construct's owner in the re-tour (moves-r1, game A) flinched 12 times and told 10 starts, its copy's voices 4
     // short. A frame that steps back under the same name, with an action, is told as a start again; the copy's game
     // names "no action" first and then the name, as it does for a start of the name it already holds)
-    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr;
+    // (once a fall: a frame that steps back again before it has risen is the same reaction's. The Construct of build/rune2-1201/
+    // Zonau_Robot_D was struck eleven times in three seconds in A, its effects once a blow, and its copy named the reaction in
+    // two frames running at eight of them, 39060.842 and 39060.859 the first, its owner having told it twice: its log's
+    // "told 3" and "told 4")
+    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr && rag_own[cell].rose;
+    if (crc != rag_own[cell].crc || again) rag_own[cell].rose = 0;
+    else if (fr > rag_own[cell].fr) rag_own[cell].rose = 1;
     rag_own[cell].fr = fr;
     if (crc == rag_own[cell].crc && !again) return;
     rag_own[cell].crc = crc;

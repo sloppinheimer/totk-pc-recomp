@@ -259,6 +259,31 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
     *slot = sl, *def = dx;
     return nodes + (uint64_t)ix * 0x44;
 }
+// The clip node that plays the model's material animation k of id `id` (coop_enemy_fx.c, "A copy's material animations"): the
+// list [G+0xf8] has the material nodes' entries at +0x18, their count at +0x10, beside the body's (+8, +0), and the slot
+// setter (main+0x441970) puts each one's frame (entry +0x10) into the animation's own, entry +0x1d the animation's index,
+// entry +0 the id's upper half; an entry's record is as a body node's (node_rec). 0: none, or none its own step moves.
+uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops) {
+    uint64_t g = anim_g(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
+    uint8_t mode = 1;
+    uint32_t n = 0;
+    if (!arr || !coop_rd(g + 0x150, &mode, 1) || mode || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;   // (mode 1 keeps the body's there)
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t e = coop_rd_ptr(arr + 8ull * i);
+        uint16_t an = 0;
+        uint8_t at = 0xff;
+        uint32_t nf = 0;
+        float f = 0;
+        int sl = -1, ix = -1;
+        uint64_t nd = node_rec(g, e, &sl, &ix);
+        if (!nd || !coop_rd(e, &an, 2) || an != id >> 16 || !coop_rd(e + 0x1d, &at, 1) || at != k) continue;
+        if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, t, 4) || !coop_rd(nd + 0x14, len, 4) || !coop_rd(e + 0x10, &f, 4)) return 0;
+        if (!isfinite(*t) || !isfinite(f) || fabsf(*t - f) > 1.5f) return 0;   // (its curve is not one frame a unit: its frames are not its time)
+        *loops = (nf & 2) && *len > 0;
+        return nd;
+    }
+    return 0;
+}
 static float node_wrap(float t, float len, int loops) {
     if (!(len > 0)) return t;
     if (loops) { t = fmodf(t, len); return t < 0 ? t + len : t; }
@@ -313,6 +338,15 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the cheap step sets it on every node whose time it puts back (main+0x348680) [read]. So each node written gets it.
 #define ND_STATED 0x80u
 static void node_stated(uint64_t nd) { __atomic_fetch_or((uint32_t *)(uintptr_t)nd, ND_STATED, __ATOMIC_SEQ_CST); }
+// (a material's node put at time nt: its time before the step and its time played moved with it, as a body node's are)
+void en_mat_node_put(uint64_t nd, float t, float nt, float len) {
+    float tb = 0, np = 0, d = nt - t;
+    if (d < -len / 2) d += len; else if (d > len / 2) d -= len;
+    if (!coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) return;
+    tb = tb + d > 0 ? tb + d : 0, np = np + d > 0 ? np + d : 0;
+    memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+    node_stated(nd);
+}
 #define ND_PUT_U 3.f
 #define ND_PUT_FR 10
 #define ND_PUTS 4
@@ -1963,7 +1997,12 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // next): bit 0 asleep (its Shootable's state 0), bit 1 its bind cleared (the ModelBind's link +0x70 empty). The copy's game
 // applies each on its change from 0 to 1 to its own boss's shark. What undoes them (a rebind, a wake) was not found [R82],
 // so a bit going back to 0 is not applied; it is logged while the copy's shark still is asleep or unbound, so a stuck one
-// shows in the tester's log.
+// shows in the tester's log. A bit is stated only once its game, since it runs the boss, has seen its shark without it
+// (shark_stated): a game that takes the boss over may have its shark asleep and unbound from before, not yet readied, and
+// its old owner, told so, cleared a good bind. Nothing binds again but a prepare that wakes it, so the shark swam off in
+// a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
+// prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 22 m off at 174069 and
+// 246 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
 static uint64_t link_actor(uint64_t link);   // (below)
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
     int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);   // coop_enemy_shot.c
@@ -1977,6 +2016,14 @@ static uint8_t shark_state(uint64_t shark) {
     if (!k) return 0;
     if (sh && coop_rd(sh + 0x20, &f20, 4) && (f20 & 1)) coop_rd(sh + 0x24, &st, 4);   // (state: +0x24 while +0x20 bit 0, else 6)
     return (uint8_t)(0x80 | (st == 0) | (mb && !link_actor(mb + 0x70)) << 1);
+}
+static uint8_t shark_stated(uint64_t shark, EnCell *m, uint32_t epoch) {   // (the owner's, as it states)
+    static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[4096];
+    int k = (int)(m - en_map) & 4095;
+    uint8_t v = shark_state(shark);
+    if (seen[k].actor != shark || seen[k].epoch != epoch) seen[k].actor = shark, seen[k].epoch = epoch, seen[k].off = 0;
+    seen[k].off |= ~v & 3;
+    return (uint8_t)(v & (0x80 | seen[k].off));
 }
 static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
     if (!(m->show_shark & 0x80)) return;
@@ -8553,7 +8600,7 @@ void en_copy_phase0(Cpu *c) {
                 }
                 {   // (a Mucktorok's shark: "The shark's sleep and bind")
                     uint64_t shk = !strncmp(e->name, "Enemy_DungeonBoss_Zora", 22) ? shark_of(e->actor) : 0;
-                    uint8_t sv = shk ? shark_state(shk) : 0;
+                    uint8_t sv = shk ? shark_stated(shk, m, e->epoch) : 0;
                     if (sv != s->akpad) e->send_burst = 3;
                     s->akpad = sv;
                 }

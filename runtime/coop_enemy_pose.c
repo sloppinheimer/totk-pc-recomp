@@ -169,6 +169,64 @@ static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
     }
     return 1;
 }
+// The pieces of a body that falls apart (PLAN.md E12). A Construct's death makes its pieces' bodies dynamic ("A death's pieces
+// made dynamic", below), and what is drawn of them is put into the finals after the model's push, whatever the records
+// hold [seen on a copy: its records were its owner's at the push, frame by frame, and it drew its own pieces: build/
+// rune2-1201/Zonau_Robot_D, B's phase-end lines; what writes them there is not read]. So the owner's records are not its
+// pieces, and a copy that let its own fall drew them 21 m under the floor. For an enemy whose pieces were told, each bone
+// that its final has elsewhere than its record and its parent's final say goes by the finals: the bone in its parent's
+// frame, as a record is. The parent is the skeleton resource's ([sk] +0x10, 0x58 a bone, +0x22), as main+0x289620 reads
+// it; a final is 0x40, its columns first, its place at floats 12 to 14. A root bone, and one where they agree to a
+// centimetre and a degree, keeps its record.
+static struct { uint64_t actor; uint32_t gen; } fell_apart[4096];
+static void pieces_by_finals(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[24]) {
+    EnCell *m = en_cell_of(a);
+    int cl = m ? (int)(m - en_map) & 4095 : 0;
+    if (!m || fell_apart[cl].actor != a || fell_apart[cl].gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return;
+    static __thread float fin[PUP_BONES][16];
+    uint64_t fins = coop_rd_ptr(sk + 0x20), res = coop_rd_ptr(sk), bones = res ? coop_rd_ptr(res + 0x10) : 0;
+    if (!fins || !bones || !coop_rd(fins, fin, (size_t)n * 0x40)) return;
+    int moved = 0;
+    for (int b = 0; b < n; b++) {
+        uint16_t par = 0xffff;
+        if (!coop_rd(bones + (uint64_t)b * 0x58 + 0x22, &par, 2) || par >= n || par == b) continue;
+        float x[3][3], y[3][3], d[3], R[9], t[3];   // (the parent's and the bone's axes, each a unit; the place between them)
+        int ok = 1;
+        for (int cl2 = 0; cl2 < 3; cl2++) {
+            float lp = 0, lb = 0;
+            for (int k = 0; k < 3; k++) x[cl2][k] = fin[par][cl2 * 4 + k], y[cl2][k] = fin[b][cl2 * 4 + k], lp += x[cl2][k] * x[cl2][k], lb += y[cl2][k] * y[cl2][k];
+            lp = sqrtf(lp), lb = sqrtf(lb);
+            if (!(lp > 0.98f && lp < 1.02f) || !(lb > 0.98f && lb < 1.02f)) ok = 0;   // (a scaled bone's chain is left to its records)
+            else for (int k = 0; k < 3; k++) x[cl2][k] /= lp, y[cl2][k] /= lb;
+        }
+        if (!ok) continue;
+        float far2 = 0, turn = 0;
+        for (int k = 0; k < 3; k++) d[k] = fin[b][12 + k] - fin[par][12 + k];
+        for (int r = 0; r < 3; r++) {
+            t[r] = x[r][0] * d[0] + x[r][1] * d[1] + x[r][2] * d[2];
+            for (int c = 0; c < 3; c++) R[r * 3 + c] = x[r][0] * y[c][0] + x[r][1] * y[c][1] + x[r][2] * y[c][2];
+            ok &= isfinite(t[r]) && fabsf(t[r]) < 60;
+        }
+        uint32_t w0;
+        memcpy(&w0, rec[b], 4);
+        int still = (w0 & BONE_STILL) == BONE_STILL;
+        for (int r = 0; r < 3; r++) {
+            float o = t[r] - (still ? 0 : rec[b][20 + r]);
+            far2 += o * o;
+            for (int c = 0; c < 3; c++) turn += R[r * 3 + c] * (still ? r == c : rec[b][8 + c * 4 + r]);
+        }
+        if (!ok || (far2 < 0.0001f && turn > 2.9997f)) continue;   // (turn: 1 + 2 cos of the angle between the two)
+        for (int r = 0; r < 3; r++) {
+            rec[b][20 + r] = t[r];
+            for (int c = 0; c < 3; c++) rec[b][8 + c * 4 + r] = R[r * 3 + c];
+        }
+        w0 &= ~BONE_STILL, memcpy(rec[b], &w0, 4);
+        moved++;
+    }
+    static _Atomic int said;
+    char nm[48];
+    if (moved && atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: pose: %s %llx fell apart: %d of its %u bones told by its finals", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, moved, n);
+}
 static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
     uint16_t n = 0;
@@ -176,6 +234,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     // (the records themselves: a ragdoll's bodies are read back into the pose in the actor's model phase, main+0x2752c8
     // inside main+0x245030, and main+0x289620 turns the pose into these records; research R12b. Read after that phase.)
     if (!recs || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > PUP_BONES || POSE_ROOT + n * POSE_BONE > max || !coop_rd(recs, rec, (size_t)n * 0x60)) return 0;
+    pieces_by_finals(a, sk, n, rec);
     memcpy(out, &n, 2);
     {   // (bone 0's record is from the actor's matrix: the pose is whole only with the actor's place and turn of the instant)
         float rp[3] = {0}, rr[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, rq[4];
@@ -2639,140 +2698,26 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
 // (+0x20) stays 0, so the pose stream's ragdoll branch never sees it. A copy runs none of its AI's nodes, so its list
 // stays empty and its pieces stay on the Die clip: the copy "falls its own way, the same each time" (work-log.md, "The
 // tester's construct deaths").
-// The owner's real event goes to the copy, and the copy plays its own: at the owner's model phase entry, before the
-// phase drains it, each entry on the list is told (ENM_DYNBODY, reliable); at the copy's model phase entry its game puts
-// the same entries on the copy's own list, as the node does, and the copy's own phase makes its own pieces dynamic with
-// the same vector. Not streamed: the pieces are physics bodies the owner's bone records do not hold (the stream put on
-// every frame of the 2026-11-22 deaths, and the copy's pieces still followed its clip) [guess: where the drawn pieces
-// come from is not read], and their random spread differs between any two deaths, the owner's own included.
+// The copy's own pieces were made dynamic too (ENM_DYNBODY, 2026-11-25): its put carries its bodies with its actor, the
+// owner's rises 2.6 m as it dies, and the pieces, carried up and let fall, went through the floor, 21 m under it before the
+// corpse was gone [seen: build/rune2-1201/Zonau_Robot_D, B from 39067.09]. So the copy's stay what they are and it draws its
+// owner's: the owner notes here that its enemy falls apart, at its model phase's entry, before the phase drains the list,
+// and its pose goes by what is drawn from then on (pieces_by_finals). The message's number stays, unused.
 // Generic: any enemy whose AI puts an entry on that list (R19: the soldier and captain Constructs, families F04, F31,
 // F52, F95, and CDungeon_Practice, F57).
-typedef struct { uint32_t ent; float v[3]; } DynbEntry;
-typedef struct { Enid id; uint32_t seq; uint8_t n, pad[3]; DynbEntry e[4]; } MDynb;
-static struct { _Atomic int cell; uint32_t frame; MDynb q; } dynbq[16];   // (told, waiting for the copy's phase: cell + 1, 0 free, -1 being filled or taken)
-static uint32_t dynb_seq[4096];
-static _Atomic uint32_t n_dynb_sent, n_dynb_taken, n_dynb_put, n_dynb_full, n_dynb_stale, n_dynb_norag, n_dynb_bad;
-#define DYNB_MAX_V 100.0f   // (m/s: a piece's speed at most; the data's vectors are not read [guess: a few m/s])
-static void dynb_line(const char *what, uint64_t actor, const MDynb *q) {
-    static _Atomic uint32_t said;
-    uint32_t s = atomic_fetch_add(&said, 1);
-    if (s >= 40 && (s + 1) % 100) return;
-    char nm[48];
-    rt_log("coop: en: dynbody: %s %llx %s: %u entries, the first entity %u, vector %.2f %.2f %.2f (told %u, taken %u, put on copies %u, queue full %u, stale %u, no ragdoll component %u, refused: an entity not the copy's or a vector out of bounds %u)",
-           coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, what, q->n, q->n ? q->e[0].ent : 0, q->n ? q->e[0].v[0] : 0, q->n ? q->e[0].v[1] : 0, q->n ? q->e[0].v[2] : 0,
-           atomic_load(&n_dynb_sent), atomic_load(&n_dynb_taken), atomic_load(&n_dynb_put), atomic_load(&n_dynb_full), atomic_load(&n_dynb_stale), atomic_load(&n_dynb_norag), atomic_load(&n_dynb_bad));
-}
-// (the list as last told, per cell: the drain sits on the phase's main path, after the tests of actor+0x3fc's bits 0x3
-// and 0xc4 [read: f_7000245030 to L_700024661c], so a phase that skips it leaves the same entries for the next; they are
-// told once. The list empty at an entry clears it, so a later request is told even in a reused entry)
-// (all DYNB_SENT entries that are told are compared, not the first four only: the reviewer's point, 2026-11-25)
-#define DYNB_SENT 16
-static struct { int32_t n; uint64_t p[DYNB_SENT]; DynbEntry e[DYNB_SENT]; } dynb_last[4096];
-static void dynb_own(uint64_t actor, EnCell *m) {   // (the owner's model phase entry, before the phase drains the list)
-    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8), arr = rg ? coop_rd_ptr(rg + 0x1a8) : 0;
+static void dynb_own(uint64_t actor, EnCell *m) {
+    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t n = 0;
+    if (!rg || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) return;
     int cl = (int)(m - en_map) & 4095;
-    if (!arr || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) { dynb_last[cl].n = 0; return; }
-    {
-        int same = dynb_last[cl].n == n;
-        uint64_t p[DYNB_SENT] = {0};
-        DynbEntry e[DYNB_SENT];
-        memset(e, 0, sizeof e);
-        for (int k = 0; k < n && k < DYNB_SENT; k++) {
-            p[k] = coop_rd_ptr(arr + 8ull * (uint32_t)k);
-            if (p[k] > 0x10000) coop_rd(p[k], &e[k], sizeof e[k]);
-        }
-        same = same && !memcmp(p, dynb_last[cl].p, sizeof p) && !memcmp(e, dynb_last[cl].e, sizeof e);
-        dynb_last[cl].n = n, memcpy(dynb_last[cl].p, p, sizeof p), memcpy(dynb_last[cl].e, e, sizeof e);
-        if (same) return;
-    }
-    int16_t i = atomic_load(&m->en);
-    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
-    void coop_lock_wait(PlatMutex *mx);   // coop_spawn.c
-    for (int k0 = 0; k0 < n && k0 < DYNB_SENT; k0 += 4) {
-        MDynb q;
-        memset(&q, 0, sizeof q);
-        for (int k = k0; k < n && k < k0 + 4; k++) {
-            uint64_t ep = coop_rd_ptr(arr + 8ull * (uint32_t)k);
-            if (ep > 0x10000 && coop_rd(ep, &q.e[q.n], sizeof q.e[0])) q.n++;
-        }
-        if (!q.n) continue;
-        q.id = en_tab[i].id, q.seq = ++dynb_seq[(m - en_map) & 4095];
-        coop_lock_wait(&en_lock);   // (an actor's update thread: the outbox is the co-op tick's)
-        en_send_all(ENM_DYNBODY, &q, sizeof q);
-        plat_mutex_unlock(&en_lock);
-        atomic_fetch_add(&n_dynb_sent, 1);
-        dynb_line("(run here) tells its pieces made dynamic", actor, &q);
-    }
+    uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+    if (fell_apart[cl].actor == actor && fell_apart[cl].gen == gen) return;
+    fell_apart[cl].actor = actor, fell_apart[cl].gen = gen;
+    static _Atomic uint32_t said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: dynbody: %s %llx (run here): %d of its pieces' entries made dynamic: its copies draw what is drawn of it", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)n);
 }
-int en_dynb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread; coop_enemy_copy.c) 1: it was one
-    if (m->type != ENM_DYNBODY) return 0;
-    const MDynb *q = (const MDynb *)m->d;
-    if (m->len != (int)sizeof *q || q->n == 0 || q->n > 4) return 1;
-    uint32_t now = coop_sess_frame_no();
-    for (int k = 0; k < 16; k++) {   // (one its copy never took in 300 frames: freed)
-        int c = atomic_load(&dynbq[k].cell);
-        if (c > 0 && now - dynbq[k].frame > 300 && atomic_compare_exchange_strong(&dynbq[k].cell, &c, 0)) atomic_fetch_add(&n_dynb_stale, 1);
-    }
-    uint64_t me = coop_ctr_me();
-    for (int i = 0; i < EN_N; i++) {
-        if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
-        int put = 0;
-        for (int k = 0; k < 16 && !put; k++) {
-            int z = 0;
-            if (!atomic_compare_exchange_strong(&dynbq[k].cell, &z, -1)) continue;
-            dynbq[k].q = *q, dynbq[k].frame = now;
-            atomic_store(&dynbq[k].cell, en_tab[i].cell + 1);
-            put = 1;
-        }
-        atomic_fetch_add(put ? &n_dynb_taken : &n_dynb_full, 1);
-        break;
-    }
-    return 1;
-}
-static void dynb_copy(uint64_t actor, EnCell *m) {   // (the copy's model phase entry: its owner's entries on its own list)
-    int cell = (int)(m - en_map);
-    for (int k = 0; k < 16; k++) {
-        int mine = cell + 1;
-        if (atomic_load_explicit(&dynbq[k].cell, memory_order_acquire) != mine || !atomic_compare_exchange_strong(&dynbq[k].cell, &mine, -1)) continue;
-        MDynb q = dynbq[k].q;
-        atomic_store(&dynbq[k].cell, 0);
-        // (the cell's enemy now must be the one told: a cell freed and reused within the queue's 300 frames would take
-        // another enemy's word; dropped, counted stale. The reviewer's point, 2026-11-25)
-        int16_t ei = atomic_load(&m->en);
-        if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !enid_eq(en_tab[ei].id, q.id)) { atomic_fetch_add(&n_dynb_stale, 1); continue; }
-        uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
-        if (!rg) { atomic_fetch_add(&n_dynb_norag, 1); continue; }
-        int put = 0;
-        uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), sets = ctl ? coop_rd_ptr(ctl + 0x20) : 0;
-        int32_t nsets = 0;
-        if (!sets || !coop_rd(ctl + 0x18, &nsets, 4) || nsets <= 0 || nsets > 64) nsets = 0;
-        for (int j = 0; j < q.n; j++) {   // (as main+0x2571558 does: an entry off the free list, filled, on the list)
-            // (only an entity the copy's own physics has: main+0x1b94030 matches the number against the first word of
-            // each of its entity sets, [ctl+0x20] ([ctl+0x18] of them) [read]; and a vector finite and under DYNB_MAX_V,
-            // the bodies' speed. One that fails is not put, counted)
-            float vl = sqrtf(q.e[j].v[0] * q.e[j].v[0] + q.e[j].v[1] * q.e[j].v[1] + q.e[j].v[2] * q.e[j].v[2]);
-            int known = 0;
-            for (int k2 = 0; k2 < nsets && !known; k2++) {
-                uint64_t sp = coop_rd_ptr(sets + 8ull * (uint32_t)k2);
-                uint32_t sid = 0;
-                known = sp > 0x10000 && coop_rd(sp, &sid, 4) && sid == q.e[j].ent;
-            }
-            if (!known || !isfinite(vl) || vl > DYNB_MAX_V) { atomic_fetch_add(&n_dynb_bad, 1); continue; }
-            int32_t n = 0, cap = 0;
-            uint64_t arr = coop_rd_ptr(rg + 0x1a8), fe = coop_rd_ptr(rg + 0x1b0);
-            if (!arr || fe < 0x10000 || !coop_rd(rg + 0x1a0, &n, 4) || !coop_rd(rg + 0x1a4, &cap, 4) || n < 0 || n >= cap) break;
-            uint64_t next = coop_rd_ptr(fe);
-            memcpy((void *)(uintptr_t)(rg + 0x1b0), &next, 8);
-            memcpy((void *)(uintptr_t)fe, &q.e[j], sizeof q.e[j]);
-            memcpy((void *)(uintptr_t)(arr + 8ull * (uint32_t)n), &fe, 8);
-            n++, memcpy((void *)(uintptr_t)(rg + 0x1a0), &n, 4);
-            put++;
-        }
-        atomic_fetch_add(&n_dynb_put, (uint32_t)put);
-        dynb_line(put == q.n ? "(copy) given its owner's pieces made dynamic" : "(copy) given its owner's pieces made dynamic, its list full", actor, &q);
-    }
-}
+int en_dynb_msg(const CoopCtrMsg *m) { return m->type == ENM_DYNBODY; }   // (the enemy reader, coop_enemy_copy.c: nobody tells it now)
 
 // The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
 // Each enemy's first entry of a frame (not the phase's own re-entries below) carries its death's pieces first: "A
@@ -2783,9 +2728,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (db_deep || tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030) return en_pose_phase_run(c, addr);
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : EM_FREE;
-    if (st == EM_OWNED) dynb_own(actor, m);
-    else if (st == EM_COPY) dynb_copy(actor, m);
+    if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) dynb_own(actor, m);
     db_deep = 1;
     int r = en_pose_phase_run(c, addr);
     db_deep = 0;
