@@ -80,8 +80,8 @@ int main(void) {
     memcpy(link + COOP_ACTOR_POS, p, 12);
     key_reported(0, 2, p);
     want(!key_rests(0, a, p), "at rest there for a moment: held");
-    prop_tick += 6 * KEY_S;
-    want(!key_reported(0, 2, p) && key_rests(0, a, p), "for five seconds, this Link beside it: let go, so it can be pushed");
+    prop_tick += 301;
+    want(!key_reported(0, 2, p) && key_rests(0, a, p), "at rest for long, this Link beside it: let go, so it can be pushed");
     others = 4;
     want(!key_rests(0, a, p), "the other Link beside it too: held");
     others = 1e6f, body = 1;

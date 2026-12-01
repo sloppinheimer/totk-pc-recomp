@@ -3331,13 +3331,13 @@ static int dtick;
 // destroyed, so the other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test,
 // 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
 // of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
-void coop_deleted_here(uint64_t a) { dkilled_put(a); }
 static int dkilled_has(uint64_t a) {
     uint32_t no = a ? act_id(a) : 0;
     for (int i = 0; no && i < 64; i++)
         if (atomic_load_explicit(&dkilled[i].a, memory_order_acquire) == a && atomic_load_explicit(&dkilled[i].no, memory_order_relaxed) == no) return 1;
     return 0;
 }
+void coop_deleted_here(uint64_t a) { if (!dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
 int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
@@ -3888,7 +3888,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             int coop_actor_placed(uint64_t a);   // coop_world.c
             int held = coop_hand_has(a, RECALL_SITE_KEYED) || link_lift_holds(a);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: link_lift_holds)
             if (coop_actor_placed(a)) {
-                // (nor one that settles as an area comes in about this Link, ten seconds after a load or a travel, unless this Link is
+                // (nor one that settles as an area comes in about this Link, 600 ticks after a load or a travel, unless this Link is
                 // at it: a thing made anew from the map went back there in the game that still had it where it was left)
                 if (held || (dco > 9 && (d2 < 9 || prop_tick >= made_quiet_until))) props[e].touched = 1;
                 if (held || d2 < 9) props[e].adopted = 0;   // (this Link's doing: this game's own word from here)
@@ -6836,7 +6836,7 @@ static void lowfell_tick(Cpu *c) {
 //     the other, held at the first one's place each frame by the lower number's word. Both: the lower number at once. Neither:
 //     the lower number after a second, so that a game which only kept it for its mover (below) has given it back by then.
 //   - Lifted by this Link, it is put nowhere by another's word.
-//   - At rest in its mover's game for five seconds and here where it is there, this Link within 3 m of it and no other: it is
+//   - At rest in its mover's game for 300 ticks (two and a half seconds) and here where it is there, this Link within 3 m of it and no other: it is
 //     not held, so this Link can push it, and then this game states it.
 //   - Its mover's game has no word of it any more and its Link is not near it, or is not heard (unloaded, loading, gone): the
 //     game that still has it states it from then on, where it stands. The mover's own is made anew from the map [inferred:
@@ -6860,15 +6860,15 @@ static void undrive(uint64_t a) {
 static int key_reported(int k, int from, const float pos[3]) {
     float d2 = 0;
     for (int j = 0; j < 3; j++) d2 += (pos[j] - key_found[k].rep[j]) * (pos[j] - key_found[k].rep[j]);
-    if (key_found[k].rep_from != from) key_found[k].rep_from = from, key_found[k].changed = prop_tick - KEY_S, memcpy(key_found[k].rep, pos, 12);
+    if (key_found[k].rep_from != from) key_found[k].rep_from = from, key_found[k].changed = prop_tick - 60, memcpy(key_found[k].rep, pos, 12);
     else if (d2 > 4e-4f) key_found[k].changed = prop_tick, memcpy(key_found[k].rep, pos, 12);
-    return prop_tick - key_found[k].changed < KEY_S;
+    return prop_tick - key_found[k].changed < 60;
 }
 // This game states it too: whether it follows player `from`'s word of it now (then it is this game's no more).
 static int key_yields(uint64_t a, int theirs, int from) {
     for (int e = 0; e < PROPS_N; e++) {
         if (!prop_is(e, a)) continue;
-        int mine = prop_tick - props[e].moved < KEY_S;
+        int mine = prop_tick - props[e].moved < 60;
         if (props[e].adopted && prop_tick - props[e].adopted < ADOPT_GIVE) {   // (kept for its mover, who states it again)
             props[e].touched = props[e].adopted = 0;
             continue;
@@ -6886,7 +6886,7 @@ static int key_yields(uint64_t a, int theirs, int from) {
 static int key_rests(int k, uint64_t a, const float pos[3]) {
     float p[3], me[3], d2 = 0, m2 = 0;
     uint64_t l = coop_player_actor();
-    if (prop_tick - key_found[k].changed < 5 * KEY_S || !l || !coop_rd(l + COOP_ACTOR_POS, me, 12) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
+    if (prop_tick - key_found[k].changed < 300 || !l || !coop_rd(l + COOP_ACTOR_POS, me, 12) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
     for (int j = 0; j < 3; j++) d2 += (p[j] - pos[j]) * (p[j] - pos[j]), m2 += (p[j] - me[j]) * (p[j] - me[j]);
     return d2 < 0.09f && m2 < 9 && near2_net(p) > 9 && props_stays_moved(a, key_found[k].name);
 }

@@ -820,8 +820,8 @@ int coop_enemy_loot_thrown_spent(uint64_t a) {   // (any thread) its break is as
     return 0;
 }
 static int thrown_taken_up(uint64_t a) {   // (a Link's by now: asked no second time)
-    int coop_held_here(uint64_t a), coop_ctn_part(uint64_t a), coop_fuse_held_att(uint64_t a), coop_link_lift_holds(uint64_t a);   // coop_ctn.c, coop_players.c
-    return coop_held_here(a) || coop_ctn_part(a) || coop_fuse_held_att(a) || coop_link_lift_holds(a);
+    int coop_held_here(uint64_t a), coop_ctn_part(uint64_t a), coop_fuse_held_att(uint64_t a), coop_link_lift_holds(uint64_t a), coop_contraption_follower(uint64_t a);   // coop_ctn.c, coop_players.c
+    return coop_contraption_follower(a) || coop_held_here(a) || coop_ctn_part(a) || coop_fuse_held_att(a) || coop_link_lift_holds(a);
 }
 static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co-op tick)
     uint64_t a = atomic_load(&thrown[i].actor);
