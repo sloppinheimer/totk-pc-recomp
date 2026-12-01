@@ -160,6 +160,7 @@ static struct {
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
+    uint64_t kid; uint32_t kid_at;   // (copies) an item its owner holds, alone, and when it was first this one (carry_leave)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
@@ -385,6 +386,27 @@ void coop_props_carry_hold(uint64_t a);                                         
 // message), every part of the build is put at its owner's place in one step, so no bond is stretched, at most twice a
 // second. A part its owner states that is glued to no part of this game's build (a part broken off here) is moved on
 // its own, as a loose part is (coop_props_carry_put: by speed, put when far).
+// What a copy lifts itself is its own lifter's to place: a camp meal, made on the copy on its owner's word, whose lift by it is let
+// through (gaps-enemies, coop_enemy_rel.c en_holdkid_own). 1: neither moved nor put here. Held in its own hand, always; an item its
+// owner holds and it does not yet, for CARRY_KID_F frames, so it is where the copy reaches for it. After those it is put as before,
+// 0.5 to 1.3 m once a second in build/sessions/20261129-215655, where the lift was refused and it lay loose: nothing holds it then.
+#define CARRY_KID_F 120
+static _Atomic uint32_t n_left;
+static int carry_leave(int s, uint64_t enemy, uint64_t root, uint32_t fr) {
+    char nm[48];
+    if (!root) return 0;
+    if (lifted_by(enemy) == root) {
+        if (cs[s].kid != root || cs[s].kid_at) {
+            uint32_t k = atomic_fetch_add(&n_left, 1) + 1;
+            if (k <= 20) rt_log("coop: en: carry: %s is in the hand of the copy %llx: left to its lifter (%u so far)", coop_actor_name(root, nm, sizeof nm), (unsigned long long)enemy, k);
+        }
+        cs[s].kid = root, cs[s].kid_at = 0;
+        return 1;
+    }
+    if (cs[s].m.n != 1 || strncmp(coop_actor_name(root, nm, sizeof nm), "Item_", 5)) return 0;
+    if (cs[s].kid != root) cs[s].kid = root, cs[s].kid_at = fr ? fr : 1;
+    return cs[s].kid_at && fr - cs[s].kid_at < CARRY_KID_F;   // (one that was in its hand and is not any more: not left)
+}
 void coop_enemy_carry_tick(Cpu *c) {
     uint32_t fr = coop_sess_frame_no();
     int64_t now = frame_step_world_us();
@@ -461,6 +483,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             if (said++ < 20) rt_log("coop: en: carry: the put at once of %d bodies: %d pending right after, %d teleported in the step after; its own build %d parts 40 frames on", cs[s].n_put, cs[s].put_pend, cs[s].put_tel, cs[s].nl);
         }
         float rp[3], rr[9];
+        if (carry_leave(s, enemy, root, fr)) { cs[s].lt_us = 0; continue; }
         if (!root || !pose_of(root, rp, rr) || now < 0) continue;
         if (cs[s].lt_us == now) continue;   // (the tick runs twice at one world time: once a frame)
         float off[3] = {rp[0] - tp[0][0], rp[1] - tp[0][1], rp[2] - tp[0][2]}, turn[3];
