@@ -37,7 +37,7 @@ ORDER = {'PASS': 0, 'NOT JUDGED': 1, 'VOID': 2, 'FAIL': 3}
 STATES = ('open', 'read', 'written', 'blocked')
 PLAY = ('v143', 'v143b', 'v143c', 'v143d', 'v143play', 'status', 'sessions')
 START = '2026-11-29T00:00:00'   # (what is asked of the history begins here)
-NOTHING = re.compile(r'nothing (?:to judge|compared)|0 paired snapshots|not judged: no|no star lay|no .{0,40} in either', re.I)
+NOTHING = re.compile(r'nothing (?:to judge|compared|judged)|\b0 (?:\w+ )*judged\b|0 paired snapshots|not judged: no|no star lay|no .{0,40} in either|^\s*(?:VOID|SKIP)\b', re.I)
 
 
 def git(*a, ok=True):
@@ -105,7 +105,10 @@ def verdict(rc, out):
     if any(x.startswith('Traceback (most recent call last)') for x in out):
         return 'NOT JUDGED'
     if rc == 0:
-        return 'NOT JUDGED' if not out or NOTHING.search(out[-1]) else 'PASS'
+        # (the last lines: a warning or a word of its own may come after what it judged; a finding said and 0 answered is not believed)
+        if not out or any(NOTHING.search(x) for x in out[-4:]):
+            return 'NOT JUDGED'
+        return 'FAIL' if any(x.startswith('FAIL') for x in out) else 'PASS'
     return 'FAIL' if rc == 1 else 'NOT JUDGED'
 
 
@@ -190,14 +193,28 @@ def check_ok(c, record):
     a = a[1:] if a and a[0].lower().startswith('python') else a
     if not a or not re.match(r'(tools/coop/\w+|build/status/checks/[\w.-]+/\w+)\.py$', a[0]) or any('self' in x.lower() for x in a):
         return None
+    # (a record of another run, or a way round to one, is none of it)
+    at = [x for x in a[1:] if x.startswith(('build/', '.claude/', 'build\\'))]
+    if any('..' in x or x != record and not x.startswith(record + '/') for x in at):
+        return None
     return a if any(x == record or x.startswith(record + '/') for x in a[1:]) else None
+
+
+def script_sha(c):
+    f = ROOT / next((x for x in shlex.split(c) if x.endswith('.py')), 'none')
+    return sha(f)[:16] if f.exists() else ''
+
+
+def changed_checks():
+    st = git('status', '--porcelain', '--', 'tools/coop', ok=False).splitlines()
+    return [x[3:] for x in st if not x.startswith('??') and x[3:].strip('"').endswith(('check.py', 'sync_audit.py'))]
 
 
 def attempts(name):
     return [a for a in load('attempts.json') if a['plan'] == name]
 
 
-def judge(d, plan, exe=None, plans=None):
+def judge(d, plan, exe=None, plans=None, busy=frozenset()):
     """(verdict, [(who, verdict, why)], [notes]) of one run."""
     d, v, notes = Path(d), [], []
     exe = exe_sha() if exe is None else exe
@@ -221,6 +238,15 @@ def judge(d, plan, exe=None, plans=None):
                 v.append((f'attempt {k + 1}', 'NOT JUDGED', 'it did not end'))
             if a['exe0'] != a['exe1']:
                 v.append((f'attempt {k + 1}', 'NOT JUDGED', 'the exe changed while it played'))
+        for k, a in enumerate(tries[:-1]):   # (what an earlier attempt's record gave as it ended: a later good one does not take it away)
+            if (a.get('judged') or ['PASS'])[0] != 'PASS':
+                v.append((f'attempt {k + 1}, as its record was', a['judged'][0], (a['judged'][1] or 'not a pass')[:170]))
+        if tries and prs:
+            fs = [q.stat().st_mtime for p in prs for q in p.glob('[AB]/*') if q.name in ('totk.log', 'check.jsonl', 'audit.jsonl')]
+            if fs and (min(fs) < stamp(tries[0]['start']) - 2 or tries[-1].get('end') and max(fs) > stamp(tries[-1]['end']) + 60):
+                v.append(('record', 'NOT JUDGED', 'its files are not from the time `run` played it: another record was put there, or one was added'))
+        for x in changed_checks():
+            v.append(('its checks', 'NOT JUDGED', f'{x} has changes that are in no commit'))
         if tries and tries[-1]['exe0'] != exe:
             v.append(('plan', 'NOT JUDGED', f"played on another build ({tries[-1]['exe0'][:8]}) than the one there now ({exe[:8]})"))
         if stamp(plan['written']) > min(t0, stamp(tries[0]['start']) if tries else 9e18):
@@ -241,13 +267,16 @@ def judge(d, plan, exe=None, plans=None):
                 elif s[0] * 20 < s[1]:
                     v.append(('plan', 'NOT JUDGED', f'two different saves were planned; {s[0]} of {s[1]} entries differ as they start, as two ends of one save do'))
         if plan.get('control'):
-            c = next((x for x in (load('plans.json') if plans is None else plans) if x['name'] == plan['control']), None)
-            w = judge(ROOT / c['record'], c, exe, plans) if c and c['name'] != plan['name'] else None
-            t = attempts(c['name']) if c else []
-            if not w or not t or t[-1]['rc'] != 0:
-                v.append(('plan', 'NOT JUDGED', f"its control {plan['control']} was not made, or not well"))
-            elif tries and t[-1]['exe0'] != tries[-1]['exe0']:
+            # (named by its plan or by its record's folder. It is judged on the build it was played on, and must be a PASS whole)
+            all_p = load('plans.json') if plans is None else plans
+            c = next((x for x in all_p if x['name'] == plan['control']), None) or next((x for x in all_p if Path(x['record']).name == Path(plan['control']).name), None)
+            ts = attempts(c['name']) if c else []
+            away = not c or c['name'] in busy | {plan['name']} or not ts
+            w = None if away else judge(ROOT / c['record'], c, ts[-1]['exe0'], plans, busy | {plan['name']})[0]
+            if ts and tries and ts[-1]['exe0'] != tries[-1]['exe0']:
                 v.append(('plan', 'NOT JUDGED', f"its control {plan['control']} is of another build"))
+            elif w != 'PASS' or ts[-1]['rc'] != 0:
+                v.append(('plan', 'NOT JUDGED', f"its control {plan['control']} was not made, or not well"))
         for c in plan.get('checks') or []:
             a = check_ok(c, plan['record'])
             if not a:
@@ -258,6 +287,9 @@ def judge(d, plan, exe=None, plans=None):
             if gone or not (ROOT / a[0]).exists():
                 v.append((Path(a[0]).name, 'NOT JUDGED', f'{(gone or a)[0]} is not there, or has no log of a game'))
                 continue
+            was = (plan.get('check_shas') or {}).get(c)
+            if was and was != script_sha(c):
+                v.append((Path(a[0]).name, 'NOT JUDGED', 'it was changed since its plan was written'))
             rc, out = run_py(a)
             v.append((Path(a[0]).name, verdict(rc, out), (out or ['no output'])[-1][:170]))
         if not plan.get('checks'):
@@ -370,7 +402,7 @@ def cmd_plan(a):
     if len(a.question.strip()) < 15:
         raise SystemExit('refused: a run whose question is not written is not planned')
     plans.append({'name': a.name, 'record': rec, 'question': a.question, 'rows': [x for x in a.rows.split(',') if x], 'kinds': [x for x in a.kinds.split(',') if x],
-                  'saves': a.saves, 'control': a.control, 'checks': a.check, 'written': dt.datetime.now().isoformat(timespec='seconds'),
+                  'saves': a.saves, 'control': a.control, 'checks': a.check, 'check_shas': {c: script_sha(c) for c in a.check}, 'written': dt.datetime.now().isoformat(timespec='seconds'),
                   'head': git('rev-parse', '--short', 'HEAD').strip()})
     save('plans.json', plans)
     print('planned', a.name)
@@ -395,15 +427,27 @@ def cmd_run(a):
         e['rc'] = p.wait()
     ls = [x.strip() for x in log.read_text(encoding='utf8', errors='replace').splitlines() if x.strip()]
     e['last'], e['exe1'] = (ls or [''])[-1], exe_sha()
-    # (a runner that says VOID or FAIL and exits 0, as survey.ps1 does, is not believed)
-    if e['rc'] == 0 and any(re.match(r'VOID\b|GUARD:', x) for x in ls):
-        e['rc'] = 10
-    elif e['rc'] == 0 and any(re.match(r'.{0,60}\| FAIL\b|FAIL\b|.{0,40}: FAIL$', x) for x in ls):
-        e['rc'] = 1
+    # (a runner that says VOID, FAIL or NOT JUDGED and exits 0 is not believed. A survey's line is "family | place | VERDICT (...)", with
+    # the place as long as it likes: the word is looked for after any bar, and the worst one counts)
+    if e['rc'] == 0:
+        has = {w for x in ls for w in re.findall(r'(?:^|\| )(FAIL|VOID|NOT JUDGED)\b', x)}
+        if 'FAIL' in has or any(re.match(r'.{0,40}: FAIL$', x) for x in ls):
+            e['rc'] = 1
+        elif 'VOID' in has or any(x.startswith('GUARD:') for x in ls):
+            e['rc'] = 10
+        elif 'NOT JUDGED' in has:
+            e['rc'] = 3
+    e['end'] = dt.datetime.now().isoformat(timespec='seconds')
     al = load('attempts.json')
     i = next(n for n, x in enumerate(al) if x['log'] == e['log'])
     al[i] = e
     save('attempts.json', al)
+    if (ROOT / plan['record']).exists():   # (as its record stands now: judged before another attempt can take its place)
+        w, vs, _ = judge(ROOT / plan['record'], plan)
+        e['judged'] = [w, '; '.join(f'{who}: {why}' for who, got, why in vs if got == w and got != 'PASS')[:400]]
+        al = load('attempts.json')
+        al[next(n for n, x in enumerate(al) if x['log'] == e['log'])] = e
+        save('attempts.json', al)
     print(f'attempt {k} of {a.name}: exit {e["rc"]}')
     return e['rc']
 

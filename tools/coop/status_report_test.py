@@ -355,6 +355,96 @@ def the_ledger_is_printed(b):
     return 'fell 12 m' in b.text()
 
 
+# ---- the third check of this script (2026-11-30) --------------------------------------------------------------------------
+PLACE = 'Depths -2050 -448 1159: Treant_E_Dummy p1cc2c06da40a7574, with 3 Treant_E_Dummy; puts 4 m off, their height from 0 objects within 8 m'
+bad('a survey line with a long place says FAIL', 'FAIL', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | FAIL (2 counted findings) | none'))
+bad('a survey line with a long place says VOID', 'VOID', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | VOID (run it again: fps) | none'))
+bad('a survey line says NOT JUDGED', 'NOT JUDGED', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | NOT JUDGED (no fight) | none'))
+
+
+def old_record(b):
+    good(b)
+    for g in 'AB':
+        for n in ('totk.log', 'check.jsonl', 'audit.jsonl'):
+            os.utime(b.d / f'build/r1/Giant/{g}/{n}', (1e9, 1e9))
+
+
+bad('a record from another time put in', 'NOT JUDGED', 'not from the time `run` played it', old_record)
+
+
+def control_bad(b):
+    b.plan('c1', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('c1', extra='BAD', record='build/c1/Giant')
+    b.plan(control='c1')
+    b.play()
+
+
+@case
+def a_control_whose_record_fails(b):
+    control_bad(b)
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'its control c1 was not made, or not well' in rest
+
+
+@case
+def controls_that_name_each_other(b):
+    for n, r, c in (('c1', 'build/c1', 'c2'), ('c2', 'build/c2', 'c1')):
+        b.plan(n, r, kinds='', control=c, check=[f'tools/coop/mine_check.py {r}/Giant/A {r}/Giant/B'])
+        b.play(n, record=f'{r}/Giant')
+    v, _ = run_line(b.text(), 'build/c1')
+    return v == 'NOT JUDGED'
+
+
+@case
+def a_control_named_by_its_folder(b):
+    b.plan('cc', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('cc', record='build/c1/Giant')
+    b.plan(control='build/c1')
+    b.play()
+    return run_line(b.text())[0] == 'PASS'
+
+
+@case
+def another_runs_folder_in_a_check(b):
+    b.put('build/r2/Giant/A/check.jsonl', 'x')
+    b.put('build/r2/Giant/B/check.jsonl', 'x')
+    return (refused(b, name='x1', check=['tools/coop/mine_check.py build/r2/Giant/A build/r1/Giant/A']) and
+            refused(b, name='x2', check=['tools/coop/mine_check.py build/r1/../r2/Giant/A build/r1/Giant/A']))
+
+
+@case
+def a_check_changed_after_its_plan(b):
+    b.put('tools/coop/mine_check.py', MINE)
+    b.commit('the check')
+    good(b)
+    b.put('tools/coop/mine_check.py', MINE + '\n# looser\n')
+    b.commit('looser')
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'changed since its plan was written' in rest
+
+
+@case
+def a_check_with_changes_in_no_commit(b):
+    good(b)
+    b.put('tools/coop/check.py', CHECK + '\n# looser\n')
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'has changes that are in no commit' in rest
+
+
+bad('a check that judged nothing, a word after it', 'NOT JUDGED', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('0 found; 0 judged'); print('a word of its own')\n"), b.commit('m'), good(b)))
+bad('a check that says no pair in either', 'NOT JUDGED', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('no rider in either record'); print('0 findings: PASS')\n"), b.commit('m'), good(b)))
+bad('a check that says FAIL and answers 0', 'FAIL', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('FAIL: a thing'); print('1 found')\n"), b.commit('m'), good(b)))
+
+
+def earlier_judged(b):
+    good(b, extra='BAD')
+    shutil.rmtree(b.d / 'build/r1')
+    b.play()
+
+
+bad('an earlier record that failed, taken away', 'FAIL', 'as its record was', earlier_judged)
+
+
 # ---- seen --------------------------------------------------------------------------------------------------------------
 def seen_is(name, words, want, minutes=5):
     def c(b):
