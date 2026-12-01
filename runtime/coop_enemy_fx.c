@@ -3098,8 +3098,9 @@ void en_fx_phase0(Cpu *c) {
     // another in between is put back as it was.
     for (int k = 0; k < FXQ; k++) {
         int w = atomic_load(&fxq[k].cell);
-        if (w <= 0 || frame - fxq[k].frame <= FXQ_OLD || !atomic_compare_exchange_strong(&fxq[k].cell, &w, -1)) continue;
-        int old = frame - fxq[k].frame > FXQ_OLD;
+        // (signed, and the frame now: one told after this function read the frame is newer than it, and no age of it is old)
+        if (w <= 0 || (int32_t)(coop_sess_frame_no() - fxq[k].frame) <= (int32_t)FXQ_OLD || !atomic_compare_exchange_strong(&fxq[k].cell, &w, -1)) continue;
+        int old = (int32_t)(coop_sess_frame_no() - fxq[k].frame) > (int32_t)FXQ_OLD;
         if (old) fxq[k].late = 0;
         atomic_store(&fxq[k].cell, old ? 0 : w);
         static _Atomic uint32_t n_old;
