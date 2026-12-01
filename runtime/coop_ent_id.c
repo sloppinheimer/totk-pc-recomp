@@ -69,7 +69,7 @@ static void pend_set(uint64_t r, uint32_t info) {
 // Ice on water (PLAN.md F15): each game makes its own, out of the same pieces: a build's frost emitter, a captain's, a fruit's field and
 // what a stand-in has fused give off theirs in every game, and the manager takes a piece's order within 3 m of a block it has as that
 // block's (main+0x1fb1b94 -> 0x1fb1f78), so no second one comes of it. So none is sent: the mirror would make a block no manager knows.
-// Its name is taken from the manager's own create, below (it has one, "Obj_FreezeBoard_A_02", written at main+0xea538c).
+// Its name is the data's: taken from the manager's own create, below.
 static char ice_nm[64];
 static _Atomic int ice_have, ice_unsent;
 int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's scan asks it of what it would send: coop_players.c prop_fn)
@@ -87,7 +87,7 @@ int coop_ent_create_hook(Cpu *c, uint64_t addr) {
     uint64_t np = coop_rd_ptr(c->x[1]), x3 = c->x[3], x5 = c->x[5], lr = c->x[30] - MOD_MAIN_BASE;
     int ours = creating;
     if (np) coop_rd(np, nm, sizeof nm - 1);
-    if (lr == 0x1fb2924) {   // the record for PLAN.md F15: the ice manager's create (main+0x1fb2858, from its update main+0xea494c)
+    if (lr == 0x1fb2924) {   // the record for PLAN.md F15: the ice manager's create (main+0x1fb2858, from its update main+0xea494c), whose name is data's
         static _Atomic uint32_t n;
         uint32_t q = atomic_fetch_add(&n, 1) + 1;
         if (q <= 40 || !(q & (q - 1))) rt_log("coop: ice: the game makes %s here, t %.3f (%u so far)", nm[0] ? nm : "an unnamed one", plat_now_ns() / 1e9, q);

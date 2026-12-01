@@ -19,7 +19,7 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | lead | run: carry_test.ps1 -Records build/carry1 (carry_check.py judges), then gaps-world reads it; any Korok in a play
 W19 | tester | play: any camp: a weapon lying beside an enemy that holds its like
-F1 | tester | play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | tester | play: any: a cannon on a weapon shot at an enemy the other player runs (log: blast), a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
