@@ -9,6 +9,7 @@
 
 #include "imgui.h"
 #include "coop_colour.h"
+#include "coop_picture.h"
 
 extern "C" {
 #include "coop_notices.h"
@@ -21,7 +22,9 @@ extern "C" void coop_notices_draw(float w, float h, float scale, bool menu_open)
     if (!n) return;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *f = ImGui::GetFont();
-    float size = ImGui::GetFontSize() * 0.9f, pad = 6 * scale, x = w * 0.025f, y = h * 0.93f;   // y: the lowest line's bottom
+    float size = ImGui::GetFontSize() * 0.9f, pad = 6 * scale, x, y;   // y: the lowest line's bottom
+    const CoopPicture pic = coop_picture(w, h);   // (in the picture: with black bars the window's corner is not the picture's)
+    x = pic.x + pic.w * 0.025f, y = pic.y + pic.h * 0.93f;
     for (int i = n - 1; i >= 0; i--) {   // newest (last) at the bottom, going up
         float a = ns[i].age_s, k = fminf(fminf(a / 0.25f, (COOP_NOTICE_SECONDS - a) / 1.0f), 1.0f);
         if (k <= 0) continue;
