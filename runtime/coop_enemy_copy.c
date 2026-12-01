@@ -6489,6 +6489,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
+            m->nd_cmd[i] = 0;   // (nodes_meet: its puts are counted by the play, not the command: a command played again and again, an Evermean's WaitTremble, had used its four up, build/run2-1130/Treant_D b327bc0d)
             // (a play that took, for copy_as_make's "played again unseen": on a change of command, or the same command
             // again after its owner's clock fell to its play's start (again_start, at or under AS_FROM_START). Not the
             // other plays of the same command again above: a fall that ends far from the start (a cross-fade's: the
