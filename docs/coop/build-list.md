@@ -29,7 +29,8 @@ World and devices
 - Ice on water one player makes: the other may see them stand on water (F15).
 - Both striking one Talus's ore may count the blow twice (F16).
 - A travelling merchant's horse drawn up to 5 m apart for half a minute (W26).
-- Map markers and notices out of place in a window with black bars (A12). A name in letters the font lacks shows as boxes (A13).
+- Map markers and notices out of place in a window with black bars (A12), a name in letters the font lacks shown as boxes (A13):
+  written on 2026-12-01, not seen.
 - A ridden horse: the rider a little off, effects the other player does not have (E39). An animal that died in one game is there again in
   the other (D153).
 
