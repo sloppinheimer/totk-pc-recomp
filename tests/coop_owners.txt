@@ -30,7 +30,7 @@ S1 | lead | run: gamedata_test.ps1 -Root build/root58 (far has a new stand, done
 S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
-E3 | gaps-enemies | do: read what reads LiftedBattleState; tester: play: an enemy another holds, as the game that runs it changes
+E3 | tester | play: an enemy another holds (a Moblin's Bokoblin), as the game that runs it changes
 E4 | lead | do: read 2026-11-30 by the lead, no defect found, not read by a second one: build 139c860b9 and fa3a3ffb5 apart in a worktree, run 8 when the GPU is free, then the tester's word for main
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
 E6 | lead | do: read 2026-11-30 by the lead, no defect found, not read by a second one: build b7ab204f8 and ffcb5908c apart in a worktree, run 9 when the GPU is free, then the tester's word for main
