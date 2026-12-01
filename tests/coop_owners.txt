@@ -105,7 +105,7 @@ D14 | tester | play: any camp: a copy eating has its meat in its hand
 D15 | lead | do: read en_bench.ps1
 D16 | lead | do: with O15
 D20 | lead | ask: the tester
-D21 | tester | do: play with a character mod
+D21 | tester | play: with a character mod: do the stand-in's eyes blink and move
 D22 | lead | ask: the tester which are used
 D25 | tester | play: a dragon
 D26 | gaps-world | do: read coop_dragon.c's cases

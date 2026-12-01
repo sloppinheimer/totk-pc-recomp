@@ -220,18 +220,19 @@ def dicts_ok(bf):
     return 1
 
 
-def prefixes(tag):
+def prefixes(tag, avoid=()):
     """Material prefixes for a tag: a capital letter (the tag's first, then the others) and "t". The second character
     of "Mt" has to stay: with Lt, Xt and WW the game made Link's stand-in, with Ln, LN and Mn it refused it, though every
-    dictionary lookup still worked (2026-11-08; some lookup tests bit 3 of that character)."""
+    dictionary lookup still worked (2026-11-08; some lookup tests bit 3 of that character). The letters in avoid, those
+    of another character's materials, come last: two characters with one letter would have materials of one name."""
     letters = [c for c in tag.upper() if c.isalpha()] + list('ABCDEFGHJKLNPQRSUVWXYZ')
     seen = []
-    for c in letters:
+    for c in [c for c in letters if c not in avoid] + [c for c in letters if c in avoid]:
         if c + 't' not in seen and c != 'M': seen.append(c + 't')
     return seen
 
 
-def retexture(bfres, tag, texture_exists):
+def retexture(bfres, tag, texture_exists, avoid=()):
     """bfres with every texture it names renamed (the tag in place of the first four characters) and every material
     renamed (material_name with the first of prefixes(tag) that keeps its dictionaries' lookups working); returns it,
     {texture name: new name} and the prefix. Same lengths: the string pool is patched in place."""
@@ -244,7 +245,7 @@ def retexture(bfres, tag, texture_exists):
             data[o:o + len(s)] = renamed[s].encode()
         elif s.startswith('Mt_'): mats.append((o, s))
     if not mats: return bytes(data), renamed, ''
-    for p in prefixes(tag):
+    for p in prefixes(tag, avoid):
         for o, s in mats: data[o:o + len(s)] = material_name(s, p).encode()
         if dicts_ok(data): return bytes(data), renamed, p
     raise SystemExit('no material prefix keeps the model\'s dictionaries working')
@@ -271,8 +272,9 @@ def pack_write(rom, members):
 # ---- a character's set
 
 
-def build_set(rom, src, key, out, log, tag=None):
-    """Writes the character's set into out (a RomFS folder); returns its entry for characters.json."""
+def build_set(rom, src, key, out, log, tag=None, avoid=()):
+    """Writes the character's set into out (a RomFS folder); returns its entry for characters.json. avoid: the letters of
+    the other characters' materials (prefixes)."""
     byml = byml_mod()
     tag = tag or tag_of(key)
     files = {}   # RomFS path -> bytes
@@ -289,7 +291,7 @@ def build_set(rom, src, key, out, log, tag=None):
         raw = src.get(f'Model/{project}.{fmdb}.bfres.mc')
         if raw is None: return None
         newp = tag + project[4:] if len(project) > 4 else tag
-        bf, ren, material_prefix[fmdb] = retexture(mc_unpack(raw, rom.zstd), tag, tex_exists)
+        bf, ren, material_prefix[fmdb] = retexture(mc_unpack(raw, rom.zstd), tag, tex_exists, avoid)
         textures.update(ren)
         files[f'Model/{newp}.{fmdb}.bfres.mc'] = mc_pack(bf, raw, rom.zstd)
         return newp
@@ -407,7 +409,8 @@ def build_set(rom, src, key, out, log, tag=None):
             except OSError: shutil.copyfile(data, t)
         else: t.write_bytes(data)
     log(f'{key}: tag {tag}, actor {actor}, {len(files)} files ({added} the mod adds), material prefixes {material_prefix}')
-    return dict(key=key, tag=tag, actor=actor, bare=bare, rows=rows)
+    letters = ''.join(sorted({p[0] for p in material_prefix.values() if p}))
+    return dict(key=key, tag=tag, actor=actor, bare=bare, rows=rows, letters=letters)
 
 
 def find_romfs(folder):
@@ -476,12 +479,14 @@ def cmd_sets(args):
     rf.mkdir(parents=True)
     log = lambda m: print(m, file=sys.stderr)
     entries = [build_set(rom, Source(rom, args.overlay), 'Link', rf, log) | dict(folder='', name='Link')]
+    taken = {t[0] for t in SLOT_TAGS} | set(entries[0]['letters'])   # (a slot's set takes its tag's letter: cmd_slot)
     for folder, key, r, info in characters(args.mods):
         try:
-            e = build_set(rom, Source(rom, args.overlay, r), key, rf, log)
+            e = build_set(rom, Source(rom, args.overlay, r), key, rf, log, avoid=taken)
         except Exception as ex:   # one bad character does not stop the others
             log(f'{folder}: left out: {ex!r}')
             continue
+        taken |= set(e['letters'])
         entries.append(e | dict(folder=folder, name=info.get('name') or folder, page=info.get('page', ''),
                                 file_id=info.get('file_id', 0), mod_id=info.get('mod_id', 0)))
     # The slots' rows: those of Link's set under each slot's tag (its files are not kept).
@@ -523,8 +528,12 @@ def cmd_slot(args):
     key = f'gb:{info["file_id"]}' if info.get('file_id') else folder.name
     if args.out.exists(): shutil.rmtree(args.out)
     (args.out / 'romfs').mkdir(parents=True)
+    # (not a letter of another slot, nor of a set made at the start: characters.json, which an older one names none in)
+    avoid = {t[0] for t in SLOT_TAGS if t != args.tag}
+    made = args.mods / SETS / 'characters.json'
+    if made.is_file(): avoid |= {c for e in json.loads(made.read_text(encoding='utf-8'))['characters'] for c in e.get('letters', '')}
     e = build_set(rom, Source(rom, args.overlay, r), key, args.out / 'romfs', lambda m: print(m, file=sys.stderr),
-                  tag=args.tag)
+                  tag=args.tag, avoid=avoid)
     e |= dict(folder=folder.name, name=info.get('name') or folder.name, page=info.get('page', ''),
               file_id=info.get('file_id', 0), mod_id=info.get('mod_id', 0))
     (args.out / 'slot.tsv').write_text(entry_line(e), encoding='utf-8')
