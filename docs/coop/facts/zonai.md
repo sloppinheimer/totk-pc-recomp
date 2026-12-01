@@ -913,7 +913,10 @@ What our code rests on of these (looked for in runtime/coop_*.c by name and addr
   parts from colliding is the game's own business there); the mark's bits, written as the confirm's end state was read; G+0x878 bits 11
   and 21, read; a part's death, the rocket's included, which its owner states; Recall: a part rewound by a Link is that game's to move
   (coop_ctn.c coop_rewound_here) and the other shows its way back; Fuse: section 9 of player.md; Ascend: moves a Link, no part;
-  the hydrant, made in no play.
+  the hydrant, made in no play; the group's list, read as the pointer [G+0x60] with its count at +0x58 and refused when the count is
+  not the island's (coop_ctn.c), whatever the links at +0x78 are; the strand's check, list add and cap, hooked by the strand itself
+  (coop_ent_rec.c), in whatever thread they run; an autobuilt create's type object and callback, as the game's own call has them
+  (coop_game.c); the direct bond call, asked again until its objects are there (WHY_BOND_NOT_READY), 5 s at most a pass.
 - one thing not known that a player would see: what Recall does to a build glued to another player's: O12's tour.
 Source: contraption-game-facts 32.2, 34.2 and the "not read" lines of 35-50; research: zonai/*/open-questions.md,
 zonai/sync-v3/review3/facts.md G.
