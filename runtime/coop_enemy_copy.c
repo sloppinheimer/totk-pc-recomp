@@ -259,6 +259,31 @@ static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
     *slot = sl, *def = dx;
     return nodes + (uint64_t)ix * 0x44;
 }
+// The clip node that plays the model's material animation k of id `id` (coop_enemy_fx.c, "A copy's material animations"): the
+// list [G+0xf8] has the material nodes' entries at +0x18, their count at +0x10, beside the body's (+8, +0), and the slot
+// setter (main+0x441970) puts each one's frame (entry +0x10) into the animation's own, entry +0x1d the animation's index,
+// entry +0 the id's upper half; an entry's record is as a body node's (node_rec). 0: none, or none its own step moves.
+uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, int *loops) {
+    uint64_t g = anim_g(actor), lst = g ? coop_rd_ptr(g + 0xf8) : 0, arr = lst ? coop_rd_ptr(lst + 0x18) : 0;
+    uint8_t mode = 1;
+    uint32_t n = 0;
+    if (!arr || !coop_rd(g + 0x150, &mode, 1) || mode || !coop_rd(lst + 0x10, &n, 4) || n > 64) return 0;   // (mode 1 keeps the body's there)
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t e = coop_rd_ptr(arr + 8ull * i);
+        uint16_t an = 0;
+        uint8_t at = 0xff;
+        uint32_t nf = 0;
+        float f = 0;
+        int sl = -1, ix = -1;
+        uint64_t nd = node_rec(g, e, &sl, &ix);
+        if (!nd || !coop_rd(e, &an, 2) || an != id >> 16 || !coop_rd(e + 0x1d, &at, 1) || at != k) continue;
+        if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, t, 4) || !coop_rd(nd + 0x14, len, 4) || !coop_rd(e + 0x10, &f, 4)) return 0;
+        if (!isfinite(*t) || !isfinite(f) || fabsf(*t - f) > 1.5f) return 0;   // (its curve is not one frame a unit: its frames are not its time)
+        *loops = (nf & 2) && *len > 0;
+        return nd;
+    }
+    return 0;
+}
 static float node_wrap(float t, float len, int loops) {
     if (!(len > 0)) return t;
     if (loops) { t = fmodf(t, len); return t < 0 ? t + len : t; }
@@ -313,6 +338,15 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the cheap step sets it on every node whose time it puts back (main+0x348680) [read]. So each node written gets it.
 #define ND_STATED 0x80u
 static void node_stated(uint64_t nd) { __atomic_fetch_or((uint32_t *)(uintptr_t)nd, ND_STATED, __ATOMIC_SEQ_CST); }
+// (a material's node put at time nt: its time before the step and its time played moved with it, as a body node's are)
+void en_mat_node_put(uint64_t nd, float t, float nt, float len) {
+    float tb = 0, np = 0, d = nt - t;
+    if (d < -len / 2) d += len; else if (d > len / 2) d -= len;
+    if (!coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) return;
+    tb = tb + d > 0 ? tb + d : 0, np = np + d > 0 ? np + d : 0;
+    memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+    node_stated(nd);
+}
 #define ND_PUT_U 3.f
 #define ND_PUT_FR 10
 #define ND_PUTS 4
