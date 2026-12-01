@@ -5,10 +5,12 @@
 // slider; its On or Off is the button's travel [read: research zonai/gear-physics body_layers table; coverage2's read
 // of the switch]. A stand-in's main body is made static every tick and put at its owner's place (coop_players.c),
 // where its owner's Link stands on the pressed button in its own game; so here it overlaps
-// the raised button, which the solver can only push down [guess: it presses by penetration; not seen].
+// the raised button, which the solver can only push down [read: docs/coop/puzzles-and-shrines.md, "Floor plates"; not seen].
 // This watch says so in the next play: once a second, for each plate near a stand-in or this Link, the button's height
 // against its rest height (its highest while no Link or stand-in is within 3 m), and for a stand-in standing on it (its
-// place within 1 m across and 0 to 1.5 m above the button) whether the button is down (over 1 cm), logged by the
+// place within 1 m across and 0 to 1.5 m above the button) whether the plate is On: its button within 15 cm of its lowest
+// (SelectorSwitchStepOnOff main+0x279c76c, DistanceThreshold 0.15 in every plate's graph), so down by the travel less that:
+// 0.36 m of travel, 1.30 m for a large plate (SliderLimitMin of SwitchStep and SwitchStepL). Logged by the
 // plate's name and the stand-in's player: pressed once per plate per stand-in, "should be down but is not" at most once
 // per plate a minute. Counted.
 #include <math.h>
@@ -30,10 +32,18 @@ int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_
 static struct { uint64_t actor; float rest; int have_rest; uint64_t up_said_ns; uint32_t down_said; char name[48]; } plates[PLATE_N];
 static uint32_t n_on, n_down, n_up;
 typedef struct { uint64_t found[PLATE_N]; int n; float who[COOP_MAX_PLAYERS + 1][3]; int nw; } Scan;
+// Every actor pack with a "SwitchSlider" and SelectorSwitchStepOnOff (by name; counted in the packs, 1.4.3).
+static int is_plate(const char *n) {
+    return strstr(n, "SwitchStep") || strstr(n, "SteppingSwitch") || !strncmp(n, "FldObj_AncientPillarSwitch", 26) || !strcmp(n, "SkyObj_Structure_Parts_Variant_B_85");
+}
+static float on_depth(const char *n) {   // how far down the button is when the plate is On
+    int large = strstr(n, "SwitchStepL") || strstr(n, "SwitchStepOnce_B") || strstr(n, "SwitchStepOnce_A_L") || !strcmp(n, "SkyObj_Structure_Parts_Variant_B_85");
+    return (large ? 1.30f : 0.36f) - 0.15f;
+}
 static void scan_fn(uint64_t a, void *arg) {
     Scan *s = arg;
     char nm[48];
-    if (s->n >= PLATE_N || !strstr(coop_actor_name(a, nm, sizeof nm), "SwitchStep")) return;
+    if (s->n >= PLATE_N || !is_plate(coop_actor_name(a, nm, sizeof nm))) return;
     float p[3];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     for (int i = 0; i < s->nw; i++) {
@@ -97,7 +107,7 @@ void coop_plates_tick(Cpu *c) {
         if (on_by < 0 || !plates[pi].have_rest) continue;
         n_on++;
         float depth = plates[pi].rest - bp[1];
-        if (depth > 0.01f) {
+        if (depth >= on_depth(plates[pi].name)) {
             n_down++;
             if (!(plates[pi].down_said & (1u << (on_by & 31))))
                 plates[pi].down_said |= 1u << (on_by & 31),

@@ -69,7 +69,7 @@ O7 | tester | ask: the go for it, after the enemies (rule 1)
 O8 | tester | ask: the go for it, after the enemies (rule 1)
 O9 | tester | ask: the go for it, after the enemies (rule 1)
 O10 | tester | play: any: talk to a disguised Yiga traveller
-O11 | gaps-fuse | do: after its F rows
+O11 | tester | play: any: in a shrine with a floor plate, one player stands on it, the other watches its door (log: coop: plate: ... pressed by player, or ... its button is not down: then gaps-fuse carries the plate's state)
 O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
 O14 | tester | ask: the go for it, after the enemies (rule 1)

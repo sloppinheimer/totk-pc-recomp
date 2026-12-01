@@ -336,7 +336,7 @@ They stood under "Open items", "Parked" and "Open risks", which nobody worked fr
 | O8 | Rail platforms in two shrines (four of them) | Parked by the lead 2026-11-25 | open |
 | O9 | Dungeon069's floating water tap | Timing only, one shrine; parked by the lead 2026-11-25 | open |
 | O10 | The Yiga reveal | A guess ([story-moments.md](story-moments.md)) | open |
-| O11 | Whether the other player's stand-in presses a shrine's floor plate | Not read | open |
+| O11 | Whether the other player's stand-in presses a shrine's floor plate | Read 2026-12-01: it does, by all that is read. The button (25 kg, no gravity, held up by a motor of 80 N) is On at 0.15 m or less above its lowest (main+0x279c76c), whatever holds it down; the stand-in's static body is put on it every tick by a transform request, whose flush wakes what it meets (main+0x182eb0 -> 0x184530), and it stays where its owner's Link stands on the pressed one (puzzles-and-shrines.md, "Floor plates"). The watch (coop_plates.c) called a button 1 cm down pressed, so it could not fail, and knew seven of the ten kinds: it now asks for the plate's own On, 0.21 m (1.15 m for a large one), and knows them all. Not seen: no kept play was at a plate | read |
 | O12 | Contraptions: a census of their parts and device states, and a scripted tour | The tester, 2026-11-25: "last I checked it was in a decent state": later | open |
 | O13 | World spawners not synced: birds, fish, insects and fairies, rupee rabbits, travellers and merchants, Brightbloom buds | [world-spawners.md](world-spawners.md), read 2026-11-28 | open |
 | O14 | Internet play: a Talus both Links stand on changes owner more often over the link; the census at 150 ms is unread | [internet-play.md](internet-play.md) | open |
