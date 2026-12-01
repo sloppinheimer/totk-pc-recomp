@@ -2301,7 +2301,7 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 // "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; uint8_t rose; } rag_own[4096];   // (the owner's: its record's last name and frame)
 static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
@@ -2357,7 +2357,13 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     // Construct's owner in the re-tour (moves-r1, game A) flinched 12 times and told 10 starts, its copy's voices 4
     // short. A frame that steps back under the same name, with an action, is told as a start again; the copy's game
     // names "no action" first and then the name, as it does for a start of the name it already holds)
-    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr;
+    // (once a fall: a frame that steps back again before it has risen is the same reaction's. The Construct of build/rune2-1201/
+    // Zonau_Robot_D was struck eleven times in three seconds in A, its effects once a blow, and its copy named the reaction in
+    // two frames running at eight of them, 39060.842 and 39060.859 the first, its owner having told it twice: its log's
+    // "told 3" and "told 4")
+    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr && rag_own[cell].rose;
+    if (crc != rag_own[cell].crc || again) rag_own[cell].rose = 0;
+    else if (fr > rag_own[cell].fr) rag_own[cell].rose = 1;
     rag_own[cell].fr = fr;
     if (crc == rag_own[cell].crc && !again) return;
     rag_own[cell].crc = crc;
