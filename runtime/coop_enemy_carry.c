@@ -157,7 +157,7 @@ static struct {
     uint32_t gone_key[CARRY_GONE]; uint64_t gone_ns[CARRY_GONE];   // (owner) its parts destroyed lately, told for CARRY_GONE_NS
     uint32_t done_key[8]; int done_n;   // (copies) gone keys already applied here
     uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
-    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
+    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go, all;   // (all: copies, the whole build moved by one rigid motion, not its root alone)
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t kid; uint32_t kid_at;   // (copies) an item its owner holds, alone, and when it was first this one (carry_leave)
@@ -176,7 +176,7 @@ static int slot_of(int cell, int make) {
     return free;
 }
 static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_gone_told, n_gone_applied, n_gone_missing, n_held_destroy,
-                        n_far_speed, n_put_still;
+                        n_far_speed, n_put_still, n_all;
 // (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
@@ -366,6 +366,8 @@ void coop_props_carry_hold(uint64_t a);                                         
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
+#define CARRY_ALL_M 0.2f      // the root this far below its place: the whole build moved with it, not the root alone
+#define CARRY_ALL_OK_M 0.02f  // until it is this near
 #define CARRY_PULL_MPS 15.f   // the pull toward the target, at most (a root far off between two puts)
 // A build nothing holds up in the copy's game. The Yiga rider's vehicle hangs in the air in its owner's game, held there by
 // its rider's own AI (its Vehicle_Magic, made by main+0x249021c in the owner's record; a copy runs no AI), and fell in the
@@ -539,13 +541,30 @@ void coop_enemy_carry_tick(Cpu *c) {
             for (int j = 0; j < 3; j++) tv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
             rot_delta(tr[0], cs[s].lt_r, tw);
             for (int j = 0; j < 3; j++) tw[j] /= dt;
-            if (len3(tv) < CARRY_REST_MPS && len3(tw) < CARRY_REST_MPS && gap < CARRY_REST_M) atomic_fetch_add(&n_rest, 1);   // (at rest, in place)
+            if (!cs[s].all && len3(tv) < CARRY_REST_MPS && len3(tw) < CARRY_REST_MPS && gap < CARRY_REST_M) atomic_fetch_add(&n_rest, 1);   // (at rest, in place)
             else {
                 float v[3], w[3], pull[3];
                 for (int j = 0; j < 3; j++) pull[j] = -off[j] * 5;
                 float pl = len3(pull);
                 if (pl > CARRY_PULL_MPS) for (int j = 0; j < 3; j++) pull[j] *= CARRY_PULL_MPS / pl;
                 for (int j = 0; j < 3; j++) v[j] = tv[j] + pull[j], w[j] = tw[j] + turn[j] * 5;
+                // A build that hangs in the air (its owner's is held by its rider's AI): the root's speed alone does not carry
+                // it, for the glue shares it with every part that falls, so it hung where its pull held it: 2.4 m low in the
+                // middle, put back 25 times in 11 s, in the play of 2026-11-27 (891bc8a30f631ce3 in build/sessions/
+                // 20261127-151139, game 2, its 6 parts; check.py "carried": it shakes). So from CARRY_ALL_M low (one that rests on its
+                // wheels is not low, and keeps them turning), until it is
+                // within CARRY_ALL_OK_M again, every part glued to it has the one rigid motion: the
+                // root's speed and turn, and its place about the root. Not each its own pull, which fights the glue.
+                if (off[1] < -CARRY_ALL_M) cs[s].all = 1;
+                else if (gap < CARRY_ALL_OK_M) cs[s].all = 0;
+                for (int j = 0; cs[s].all && j < cs[s].nl && in_local(s, root); j++) {
+                    uint64_t a = cs[s].local[j];
+                    float q[3], S[9];
+                    if (!a || a == root || !pose_of(a, q, S)) continue;
+                    float d[3] = {q[0] - rp[0], q[1] - rp[1], q[2] - rp[2]};
+                    float pv[3] = {v[0] + w[1] * d[2] - w[2] * d[1], v[1] + w[2] * d[0] - w[0] * d[2], v[2] + w[0] * d[1] - w[1] * d[0]};
+                    if (coop_props_carry_speed(c, a, pv, w)) atomic_fetch_add(&n_all, 1);
+                }
                 if (coop_props_carry_speed(c, root, v, w)) {
                     atomic_fetch_add(&n_speed, 1);
                     if (gap > CARRY_SNAP_M) atomic_fetch_add(&n_far_speed, 1);
@@ -557,6 +576,7 @@ void coop_enemy_carry_tick(Cpu *c) {
     static uint32_t said;
     if (fr - said >= 600) {
         said = fr | 1;
+        if (atomic_load(&n_all)) rt_log("coop: en: carry: the root alone did not hold a build: its other parts moved with it %llu times", (unsigned long long)atomic_load(&n_all));
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
             rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than %.1f m %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a part held here %llu",
                    (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),

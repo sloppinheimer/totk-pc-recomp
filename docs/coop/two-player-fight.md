@@ -88,8 +88,8 @@ What then takes slot 0 back to this game's Link, on the game that runs the enemy
 | | Link | stand-in (PlayerPuppet, default pack) | effect on a fight |
 | --- | --- | --- | --- |
 | perception emitter | the Player's, resident, PerceptionPlayer | the same, resident (non-resident only with make_puppet_pack.py --target-fix, a test, off) | never in an ordinary enemy's sight list: never noticed, never a switch candidate **read** |
-| DefaultAffiliation (GameActorInfo) | Player | none (Player only with make_puppet_pack.py --game-fields DefaultAffiliation or --target-fix, tests, off; section 8) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
-| Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c coop_an_standin_terror gives off that terror for it (off, not run) |
+| DefaultAffiliation (GameActorInfo) | Player | none (Player only with make_puppet_pack.py --game-fields DefaultAffiliation or --target-fix, tests, off; section 8) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule); the stand-in's is 6, the Player's, from its AffiliationParam **seen** (3901 of 3902 "kinds 6 2" lines of the plays of 2026-11-20 to 30, emitter 43) |
+| Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c coop_an_standin_terror gives off that terror for it (on since 0d96ef593, 20 to 31 a second **seen**) |
 | life / death components | yes | left out | reads as alive to the switch's death test (section 3) **read**; its hits are taken out in the owner's game (contacts_filter), so damage reaches the real player only through the copy's own attack in that player's game **read** (R21 3b) |
 | Rider, brain, camera | yes | left out | camera-reading enemy nodes and QueryGetResidentPlayerPos use the local player **read** (R21 2b) |
 
@@ -239,7 +239,8 @@ What decides it, for the Bokoblin family:
 - **Other families not read.** Only the Bokoblin Junior's LODParam was read. A family with a NoCalcSkipUtility graph
   (Lynel, Hinox, Frox, Talus, Gleeok: G1-runners) enters main+0x50b404 on the paused path (G1 step 16), which may keep
   run_frame fresh: cell_runs would then never fail, and no offer would be made. It would be a frozen enemy, not a
-  hand-over. **not read**
+  hand-over. **read** (the lifted calc, the call that returns to main+0x429490); since 2026-12-01 that entry and slot 51's
+  (main+0x19508ec) no longer mark it run (D117), so it is offered as a Bokoblin is.
 - **Seen in two-notice1.** Game A's Link stood 56 to 83 m from the camp's ten enemies. A's game stopped running every
   one of them within seconds of its put, the nearest at 56 m. They stood idle, and nothing had noticed anyone. In the
   camp fights both Links were within about 15 m and both games ran the enemies. **seen**
@@ -258,8 +259,7 @@ enemy is offered at its next gap between attacks.
 ## 7. Open, and what settles each
 
 - That the stand-in really holds through a battle with the adopter refused (no run): the one-line slot log above.
-- The stand-in's affiliation type and kind byte (+0x93) with no DefaultAffiliation row: read the emitter record of a
-  held stand-in once (it must stay equal or LoseSight's time runs).
+- The stand-in's kind byte (+0x93) with no DefaultAffiliation row: 6 in the plays' records, settled (D120).
 - What an enemy's UnidentifiedTerrorDiscovered graph does with slot 6, and whether the stand-in's terror reaches a
   given enemy's sense list 3 at all (the receiver's filters): a slot log of an idle Bokoblin near a stand-in (below).
 
@@ -471,7 +471,7 @@ Chuchus and Octoroks, are not in that count). **read** (data), unless marked.
 | QueryCameraGetGameCameraWorldPosition (OctarockBase_SpringOutPrepare) | Octorok (190) | the eye of the camera block [[main+0x395e090]] (from its view matrix, +0x4380) and the vector at +0x43d0 (DIrZ): the Octorok comes up within 30 m of that place, turned by DIrZ's XZ **read** (Ghidra, the graph) | **fixed** (below) |
 | QueryCameraGetCameraWorldDirectionVector (Wizzrobe nocalcskip utility; a Hinox local module) | Wizzrobe (72), Hinox (70) | three rows of the "3D" camera's matrix (found through [[main+0x395eea8]]+0x28), LookVector first: the Wizzrobe inverts it for a place before the camera, the Hinox dots it with the line from slot 0's place to its bone ("is it looked at") **read** (machine code, the graphs) | **fixed** (below) |
 | OneShotPerceptionsetSetIsReceiveResidentEmitters (EnemyCommon waitbeforeforcebattle) | 130 actors of 15 families reach it, but the plug IsStartForceBattle is wired in 55 placements in 7 Depths map sections only | at the plug's rise, one sight search with resident emitters: slot 0 = this game's Link; then the brain's verb, where the choice's hold takes over **guess** | rare; left |
-| SelectorMoveToCameraFrontXZ (a Lynel local module) | Lynel (34) | moves toward the front of the local camera from slot 0: its functions (main+0x277682c, +0x2776edc, +0x2776fa4) read the camera block inline, two fields of it and its whole view frustum (+0x42e0..+0x44a4) **read** (Ghidra) | left: a pose does not answer a frustum |
+| SelectorMoveToCameraFrontXZ (a Lynel local module) | Lynel (34) | moves toward the front of the local camera from slot 0: its functions (main+0x277682c, +0x2776edc, +0x2776fa4) read the camera block inline, two fields of it and its whole view frustum (+0x42e0..+0x44a4) **read** (Ghidra) | **written** (D118, 2026-12-01): the camera is asked only while the slot's kind byte is the Player's 6 (main+0x2777214); for another player's stand-in the tick runs with the kind 0, and the game's own other way, the front of where the target faces, is taken |
 | QueryZonauBlockMasterCalcShotBaseHeightInCamera, QueryIsNearDungeonBossRitoThornsToPlayer | Flux Construct, the Rito boss | the local camera; the resident player | bosses; left |
 
 No Keese placement wires the force battle, and no Keese graph has another of these nodes; flee from a player goes

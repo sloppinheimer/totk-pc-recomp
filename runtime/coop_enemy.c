@@ -1622,9 +1622,16 @@ static void handover(En *e, uint64_t now) {
             return;
         }
     }
+    // (An enemy that has noticed nobody goes to a Link that walks up to it, however near this game's stands. It notices its
+    // own game's Link alone: a stand-in is in no enemy's sight list, and its terror does not pass the notice's affiliation
+    // test (two-player-fight.md 8), so behind this game's Link at 12 m, or within 20 s of a claim, the other player stood in
+    // front of it and it did nothing (PLAN.md D116). No fight is moved: slots 0 and 6 name nobody. The margin, its 2 s, the
+    // 6 s since a change and the budget stay.)
+    int en_idle_here(uint64_t actor);   // coop_enemy_copy.c
+    int idle = !struck && !an && best <= HAND_FAR_M && !e->tgt_cur && en_idle_here(e->actor);
     {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
-        if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
+        if (!gone && !idle && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
         if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
@@ -1650,7 +1657,7 @@ static void handover(En *e, uint64_t now) {
         e->near_since_ns = 0;
         return;
     }
-    if (!pk && !(struck && (struck_any || an)) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (!pk && !(struck && (struck_any || an)) && ((dm <= HAND_FAR_M && !idle) || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (!struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }

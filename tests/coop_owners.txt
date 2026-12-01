@@ -39,7 +39,7 @@ E8 | tester | play: Gloom hands
 E9 | tester | play: none: no Link takes either seat
 E10 | tester | play: Bokoblin: archers with a fruit arrow, the log must hold "ac" rows
 E11 | tester | play: any: nothing left to do
-E12 | tester | play: Zonau_Robot: a Construct's death
+E12 | tester | play: Zonau_Robot: a Construct's death, both windows: its pieces lie on the ground
 E13 | tester | play: Golem
 E14 | tester | play: Giant: strike one as it falls
 E15 | tester | play: any
@@ -93,7 +93,7 @@ D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
 D4 | tester | play: Marbled Gohma with Yunobo, F9: a leg broken in one window
 D5 | lead | ask: the tester, whether the finale is wanted before the families are done
-D6 | tester | play: any: a perfect dodge by the one whose game does not run the enemy
+D6 | tester | play: any: nothing left to do
 D7 | tester | play: DungeonBoss_Underground: the Mucktorok's shark stays on it in both windows; Gloom swarm: there in both
 D8 | tester | play: any temple boss
 D9 | tester | play: each of the five once; F9 for the trio
@@ -111,24 +111,24 @@ D25 | tester | play: a dragon
 D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reload, it is gone for both
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
-D30 | tester | play: any: a thrown enemy that strikes after it lies still
+D30 | tester | play: any: nothing left to do
 D31 | gaps-enemies | do: take internal-damage.patch in (coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
 D34 | tester | play: Bokoblin_Bone: their roar heard in both windows
-D35 | tester | play: Assassin_Rider
+D35 | tester | play: Assassin_Rider: its vehicle hangs still in both windows
 D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the log
-D37 | tester | play: an archer with fruit arrows
+D37 | tester | play: any: nothing left to do
 D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
 D40 | animal2-builder | do: with O24
-D41 | tester | play: Drake_Mix
+D41 | tester | play: Drake_Mix: nothing left to look for
 D42 | tester | play: Drake_Mix: the ice pillars and their marks at the same places in both windows
 D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
 D45 | tester | play: with F10
 D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
 D47 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by another player's part ...: taken out; its life falls once)
-D48 | tester | play: a burning board
+D48 | tester | play: any: nothing left to do
 D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
 D50 | tester | ask: with F1
 D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
@@ -146,21 +146,21 @@ D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
 D70 | tester | play: Zonau_Robot: rocks and arrows in both windows
-D71 | tester | play: Gloom hands
+D71 | tester | play: any: nothing left to do
 D72 | tester | play: Lizalfos: one shock fruit an arrow in both windows
 D73 | tester | play: Giant_Bone: its ribs and arms in both windows
 D74 | tester | play: Zonau_BlockMaster_D: the same blocks in both windows
 D75 | tester | play: Giant_Bone: the same trees fall in both windows (gaps-world's, if not)
 D76 | gaps-fuse | do: why game A decided of a barrel game B held to be its own (the row's lines)
 D77 | tester | play: Lizalfos: no voice twice
-D78 | tester | play: Assassin_Rider
+D78 | tester | play: Assassin_Rider: the rider on the copy makes no hurt voices by itself
 D79 | tester | play: any: nothing left to look at by name
-D80 | tester | play: any: an enemy that changes games in a fight
+D80 | tester | play: any: nothing left to do
 D81 | tester | play: Giant_Bone: the part in its hand does not jump
 D82 | tester | play: any: a clip that runs on past its owner's
 D83 | tester | play: any: nothing to look at
 D84 | tester | play: Zonau_Robot: the glow in step in both windows
-D85 | tester | play: Lizalfos: no sound twice
+D85 | tester | play: any: a Lizalfos' roar heard in both windows, none in one alone
 D86 | lead | do: list from night-moves' summary
 D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
@@ -190,12 +190,12 @@ D111 | tester | play: any: one talks to somebody, then a Skyview Tower, the othe
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back
-D116 | tester | play: any camp with F9, player 2 alone near it
-D117 | tester | play: any: an enemy that stops when one walks away
-D118 | tester | play: Lynel
+D116 | tester | play: any camp: one player stands off or behind, the other walks up to an enemy that saw nobody
+D117 | tester | play: any: a Lynel, Hinox or Talus still moves for one player when the other, who had it, walks off and looks away
+D118 | tester | play: Lynel: one player fights it, the other's camera elsewhere
 D119 | tester | play: any: strike the other's enemy
-D120 | tester | play: any: a deer or a wolf that sees the other player alone
-D121 | tester | play: any: an enemy that jumps up and down
+D120 | tester | play: any: nothing left to do
+D121 | tester | play: any: nothing left to do
 D122 | tester | play: none unless D115 shows a fault
 D130 | tester | play: none unless a fault points there
 D131 | tester | play: none unless a fault points there
@@ -204,7 +204,7 @@ D133 | tester | play: none unless a fault points there
 D134 | tester | play: none unless a fault points there
 D135 | lead | ask: the tester, that it is closed: facts, what a player sees is D136
 D136 | lead | ask: the tester: one blood moon for both games (its cutscene and the reset come in both), or each their own as now; then merge claude/gaps-world-moon or close
-D137 | gaps-enemies | do: read what a flagged placement becomes in another save (facts/enemies.md 13.2, 13.3)
+D137 | lead | ask: with S1's pair of saves: a hook on the name lookup main+0x21c1a44 (Enemy_ names) that answers the name the placement's owner stated, or the owner's score in a message; both change the hook list or the net version
 D138 | tester | play: any: an enemy's weapon that breaks in one window
 D139 | tester | play: any: the line "holds ...: AN ADDRESS" in a log
 D140 | tester | play: each family

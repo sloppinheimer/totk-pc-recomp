@@ -45,7 +45,8 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   game. An enemy near more than one player stays with the game that has it (a player who was fighting alone
   keeps the fight). It moves to another player's game when that player's Link is at least 6 m nearer to it than the
   owner's Link and within 35 m, after the owner has had it for 6 s; or sooner when that player strikes it (within
-  80 m, after 3 s). It also moves when its owner leaves, loads, or stays in a menu. An enemy fights the player of the
+  80 m, after 3 s). An enemy that has noticed nobody moves to a player who walks up to it (within 15 m, 6 m nearer),
+  so it notices that player. It also moves when its owner leaves, loads, or stays in a menu. An enemy fights the player of the
   game that runs it. Your blows, arrows and bombs on a copy count: the life they take is sent to its owner. A copy's
   blows on you count, knock-back included, and are decided in your own game, so a raised shield and a perfect guard
   work as the game decides them there. Death, drops and kill counts happen once, in the owner's game. Enemies made at

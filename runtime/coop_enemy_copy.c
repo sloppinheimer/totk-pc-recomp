@@ -3947,6 +3947,10 @@ static int two_side(uint8_t a, uint8_t b) {
 // (the choice is cleared at every way out that does not end on a choice: an enemy that fights no player, a place not
 // read, no player with an actor here; and at every bind, coop_enemy.c bind, so a choice from an earlier time as owner
 // never comes back to refuse a fresh fight at the adopter)
+int en_idle_here(uint64_t actor) {   // (an enemy run here that has noticed nobody: no target, nothing investigated; coop_enemy.c handover)
+    uint64_t s0 = brain_slot(actor, 0), s6 = brain_slot(actor, 6);
+    return s0 && s6 && !brain_slot_actor(s0) && !brain_slot_actor(s6);
+}
 static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t cur = brain_who(brain_slot_actor(brain_slot(actor, 0)));
     uint64_t now = en_now();
@@ -4147,6 +4151,35 @@ int en_two_ppos_hook(Cpu *c) {
     if (atomic_fetch_add(&said, 1) < 30)
         rt_log("coop: en: two: %s %llx asked the resident player's place: answered with player %u's (its choice), not this game's Link's",
                coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1);
+    return 1;
+}
+
+// A Lynel's move to the front of its target (SelectorMoveToCameraFrontXZ, vtable main+0x38ef118, 34 placements; PLAN.md
+// D118). Its place is in front of this game's camera, and it counts as arrived only in this game's view, while its target's
+// kind byte (the slot's +0x93) is the Player's 6: main+0x277682c and main+0x2776edc both ask main+0x2777214 first. For any
+// other target the game has its own way: in front of where the target faces (the slot's +0x64, main+0x27773ec), no view
+// asked [read: Ghidra]. A stand-in's kind is 6 too [seen: 3901 of 3902 lines of the plays], so a Lynel fighting the other
+// player circled to the front of this game's camera. Its tick is run here with that slot's kind 0: the other Link's front.
+// The slot is read by this actor's own AI alone, on this thread.
+static __thread uint64_t tl_front_node;
+static int two_front_tick(Cpu *c) {
+    uint64_t node = c->x[0], actor = 0;
+    if (tl_front_node == node) return 0;
+    uint8_t who = two_node_other(node, &actor), kind = 0;
+    uint32_t idx = 0;
+    if (!who || !coop_rd(coop_rd_ptr(node + 0xa0) & ~3ull, &idx, 4) || idx > 0x11) return 0;
+    uint64_t sl = brain_slot(actor, (int)idx), ta = brain_slot_actor(sl);
+    if (!ta || ta != two_actor(who) || !coop_rd(sl + 0x93, &kind, 1) || kind != 6) return 0;
+    static _Atomic int said;
+    char an[48] = "";
+    if (atomic_fetch_add(&said, 1) < 20)
+        rt_log("coop: en: two: %s %llx moves to the front of player %u, not of this game's camera", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1);
+    *(volatile uint8_t *)(uintptr_t)(sl + 0x93) = 0;
+    uint64_t was = tl_front_node;
+    tl_front_node = node, c->pc = MOD_MAIN_BASE + 0x1920;
+    rt_dispatch(c);
+    tl_front_node = was;
+    if (brain_slot_actor(sl) == ta && coop_rd(sl + 0x93, &kind, 1) && !kind) *(volatile uint8_t *)(uintptr_t)(sl + 0x93) = 6;
     return 1;
 }
 
@@ -5092,7 +5125,9 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x44ff30: actor = coop_rd_ptr(c->x[0] + 0xb70); break;
     case 0x50ad74: actor = coop_rd_ptr(c->x[0] + 0x18); break;
     case 0x1920: {   // a node's tick: none may run for a switched-off actor
-        if (c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
+        uint64_t nvt = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0]) : 0;
+        if (nvt == MOD_MAIN_BASE + 0x38ef118 && two_front_tick(c)) return 1;   // (SelectorMoveToCameraFrontXZ: a Lynel's, above)
+        if (nvt == MOD_MAIN_BASE + 0x37f7c80) ai_hide_seen(c->x[0]);   // (OneShotModelSetVisible: "The AI's hide")
         extern _Atomic int coop_zstuck_any;   // coop_enemy_zstuck.c: a Gibdo known here
         if (atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed) && c->x[0] > 0x10000 && coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x37ba848) { void en_zstuck_tick(Cpu *c, uint64_t node); __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_tick(c, c->x[0]); memcpy(c->v, v, sizeof v); }   // (ExecuteZombieStuckWeapon: a Gibdo's stuck items, coop_enemy_zstuck.c)
         { int coop_sage_node_tick(uint64_t node); if (coop_sage_node_tick(c->x[0])) return 1; }   // (a node of a Sage copy: refused, coop_sage.c; nothing read while none is made)
@@ -5257,7 +5292,12 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return 1;
     }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
-    atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
+    // (not marked run by the two graphs the game ticks for an enemy whose calc it skips: the calc's paused path enters its
+    // NoCalcSkipUtility (the return main+0x429490) and slot 51 its PostSensorUtility (main+0x19508ec), where no brain, action
+    // or Utility graph runs. A Lynel, Hinox, Talus or Gleeok has them and read as run for ever: skipped by its owner's LOD, out of
+    // its camera's view past 50 m, it stood still and was offered to nobody (PLAN.md D117). Run, one is marked by its Utility)
+    if (!(off == 0x50b404 && (c->x[30] == MOD_MAIN_BASE + 0x429490 || c->x[30] == MOD_MAIN_BASE + 0x19508ec)))
+        atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (tl_ev_actor && tl_ev_actor == actor && (off == 0x42e0c8 || off == 0x2beb80 || off == 0x50b404) && ev_c90(actor) && c->x[0] == coop_rd_ptr(ev_c90(actor) + 0x48))
         return 0;   // (inside its own event controller's run, that controller only: "A copy in a story event")
     if (is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) && ev_runner_pass(c, off, actor, m)) {   // (its event controller: run, marked)
