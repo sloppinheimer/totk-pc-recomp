@@ -255,7 +255,7 @@ A15 | lead | ask: the tester, whether strangers are to join before it is done
 A16 | tester | play: any: nothing to look at
 A17 | gaps-world | do: coop_enemy_carry.c cs, coop_players.c props and mir: read which threads use them
 A18 | tester | play: any: nothing to look at
-F8 | tester | play: any: a beam emitter fused to a sword, lit on an enemy, a Talus's ore and a crate, the other player watching (log: by what a stand-in has fused; fuse_dev_check.py on both records: struck nothing)
+F8 | lead | ask: a hook on main+0x1a52548, for what has no damage component (gaps-fuse writes it); tester: play: any: a beam emitter fused to a sword, lit on an enemy, a Talus's ore and a crate, the other player watching (log: by what a stand-in has fused; fuse_dev_check.py on both records: struck nothing)
 F9 | tester | play: any: a cart or large wheel fused to a sword beside the other player (log: its node of class main+3753968 or 373d318 not run here)
 W22 | tester | play: any: a bee nest or the like broken by the other player
 W23 | tester | play: any: a placed device fused or broken by the other player

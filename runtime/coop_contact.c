@@ -177,7 +177,7 @@ static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
 // code): each part's list is [[part comps+0x428]+0x50] (main+0x1cd497c, main+0x1cd0c80 and main+0x1cd1000), not the one at
 // [dc+0x1910]+0x50 contacts_filter looks at for a. (A part's own hit update comes to contacts_filter too, as what a part is, no enemy of
 // the sync; whether before a's step is not read.) They are the rows of [comps+0x500] (a Talus's ore; main+0x1cd4884) and the "CoreBlock" list
-// of the component [comps+0x528] (a Flux Construct's blocks; main+0x1b11da8: a tree by name, then count +0x28 and pointers at +0x30,
+// of the component [comps+0x528] (by its name a Flux Construct's blocks [guess]; main+0x1b11da8: a tree by name, then count +0x28 and pointers at +0x30,
 // each asked by its calls +0x30 whether it counts and +0x98 for its actor, as main+0x1cd4db8 asks).
 #define PARTS_MAX 96
 static int parts_of(Cpu *c, uint64_t a, uint64_t *out) {
@@ -215,8 +215,8 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
     void coop_fuse_struck_rec(uint64_t victim, uint64_t by, uint64_t w);
     int coop_ctn_emitter_of_followed(uint64_t a);
     uint64_t a = coop_net_on() ? coop_rd_ptr(dc + 0x198) : 0, part[PARTS_MAX];
-    uint16_t fl = 0;   // (bit 5: the step takes its parts' contacts, main+0x300a30 asks it before its call of main+0x1cd0bd8: an actor
-                       // without it has no part list to look at, and its component +0x528 is not asked anything)
+    uint16_t fl = 0;   // (bit 5: main+0x300a30 asks it before its call of main+0x1cd0bd8; without it the step takes none of its parts'
+                       // contacts. Who sets it is not read: set after this look, in the step itself, that frame's contacts pass by)
     int n = a && ct_is_link(a) != 2 && coop_rd(dc + 0x1148, &fl, 2) && (fl >> 5 & 1) ? parts_of(c, a, part) : 0;
     for (int i = 0; i < n; i++) {
         uint64_t l = part_list(part[i]), base;
