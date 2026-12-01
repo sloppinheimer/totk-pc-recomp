@@ -607,6 +607,13 @@ void coop_net_leave(void) {
 void coop_net_join(const char *relay, const char *name) {
     coop_net_leave();
     started = 1;
+    // (the hooks' addresses and what the syncs read are 1.4.3's; every co-op layer waits for a session, so with none the
+    // game runs as alone: coop_spawn.c coop_hook and coop_tick do nothing either)
+    if (rt_game_version != 143) {
+        snprintf(last_error, sizeof last_error, "co-op needs game version 1.4.3 (this is %d.%d.%d)", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
+        rt_log("coop net: %s", last_error);
+        return;
+    }
     // "host[:port] CODE": the address, then (after a space) the host's session code
     snprintf(target, sizeof target, "%s", relay);
     my_code[0] = 0;
