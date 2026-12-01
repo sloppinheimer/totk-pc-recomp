@@ -62,6 +62,7 @@ extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
 #define ZN_L 0x68                  // + 0x18k: the item's owning link
 #define ZN_DONE 0xb0               // + k: the attach done
 #define ZN_N 0xb4                  // the count
+#define ZN_TOLD 0xb8               // its "all gone" told (main+0x24975ac): not again
 // The game's calls
 #define FN_BODY 0x98b050           // (item) its body
 #define FN_BODY_OK 0x4e7670        // (body) bit 0
@@ -146,6 +147,18 @@ static _Atomic uint32_t n_said, n_rel, n_gone, n_taken, n_made, n_fail, n_att, n
 // ---- The owner: its slots stated ----
 static struct { uint64_t actor; Enid id; char name[40]; uint32_t gen, life, dw, end_at; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[4096];
 static uint32_t zo_lives;
+// An owner's slots with nothing in them (PLAN.md E44). A Gibdo with nothing stuck in it, or whose items were taken, left
+// no word at its copies, so a new owner's node kept the roll its enter makes: items came out of nothing in both games. No
+// word is no proof of that (an owner whose enemy is skipped says nothing either), so the owner says it: a gone of one of its
+// empty slots, pad ZS_EMPTY | a bit a slot, at each change and every 10 s. Not while it dies, nor before its node has ticked
+// ZS_EMPTY_TICKS times, nor of a slot whose create or link still stands. A reader that does not know it has nothing in
+// that slot, or an item that is gone.
+#define ZS_EMPTY 0x80
+#define ZS_EMPTY_TICKS 120
+static uint32_t zn_seen[4096];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
+static struct { uint8_t mask; uint32_t at; uint64_t actor; uint32_t life; } zo_empty[4096];   // (what was said last, under zs_lk)
+static int zi_is(int j, Enid id);   // (entry j is held for that Gibdo, under zs_lk)
+#define ZI_N 48
 static void zs_send(const MZStuck *q, int n) {
     if (!n) return;
     coop_lock_wait(&en_lock);
@@ -180,7 +193,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     if (look[cell] && f - look[cell] < 5 && !death16) return;
     look[cell] = f ? f : 1;
     uint64_t node = zs_node_of(actor, cell);
-    MZStuck q[ZS_SLOTS];
+    MZStuck q[ZS_SLOTS + 1];   // (+ 1: the empty slots' word)
     int nq = 0;
     plat_mutex_lock(&zs_lk);
     if (zo[cell].actor != actor || zo[cell].gen != en_tab[ei].gen) memset(&zo[cell], 0, sizeof zo[cell]), zo[cell].actor = actor, zo[cell].gen = en_tab[ei].gen, zo[cell].life = ++zo_lives;
@@ -188,9 +201,9 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     if (node && (!coop_rd(node + ZN_N, &n, 4) || n < 0 || n > ZS_SLOTS)) n = 0;
     zo[cell].id = en_tab[ei].id, memcpy(zo[cell].name, en_tab[ei].name, sizeof zo[cell].name - 1);
     // (each change of the death word while it dies is logged with every slot: linked or not, its item alive or not, and where)
-    char dline[400] = "", rname[ZS_SLOTS][40];
-    float rpos[ZS_SLOTS][3];
-    uint64_t ritem[ZS_SLOTS] = {0};
+    char dline[400] = "", rname[ZS_SLOTS + 1][40];
+    float rpos[ZS_SLOTS + 1][3];
+    uint64_t ritem[ZS_SLOTS + 1] = {0};
     memset(rname, 0, sizeof rname), memset(rpos, 0, sizeof rpos);
     static _Atomic int dsaid;
     if (dw != zo[cell].dw && dying && atomic_fetch_add(&dsaid, 1) < 60) {
@@ -242,6 +255,22 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
         zo[cell].k[k].st = w->st;
         atomic_fetch_add(lives ? &n_rel : &n_gone, 1);
     }
+    if (node && !dying && zn_seen[cell] >= ZS_EMPTY_TICKS) {   // ("An owner's slots with nothing in them")
+        uint8_t empty = 0;
+        int taking = 0;   // (its copy's items not moved into the node yet)
+        for (int j = 0; j < ZI_N && !taking; j++) taking = zi_is(j, en_tab[ei].id);
+        for (int k = 0; k < ZS_SLOTS; k++)
+            if (zo[cell].k[k].st != ZS_ATT && (k >= n || (!coop_rd_ptr(node + ZN_H + 8ull * k) && !zs_link_actor(node + ZN_L + 0x18ull * k)))) empty |= (uint8_t)(1u << k);
+        if (zo_empty[cell].actor != actor || zo_empty[cell].life != zo[cell].life) zo_empty[cell].actor = actor, zo_empty[cell].life = zo[cell].life, zo_empty[cell].mask = 0, zo_empty[cell].at = 0;
+        if (!taking && empty && (empty != zo_empty[cell].mask || f - zo_empty[cell].at >= 600)) {
+            int k = empty & 1 ? 0 : empty & 2 ? 1 : 2;
+            MZStuck *w = &q[nq++];
+            memset(w, 0, sizeof *w);
+            w->id = en_tab[ei].id, w->seq = ++zo[cell].k[k].seq, w->life = zo[cell].life, w->slot = (uint8_t)k, w->st = ZS_GONE, w->n = (uint8_t)n, w->pad = (uint8_t)(ZS_EMPTY | empty);
+            zo_empty[cell].at = f;
+        }
+        if (!taking) zo_empty[cell].mask = empty;
+    }
     plat_mutex_unlock(&zs_lk);
     zs_send(q, nq);
     // (only a weapon let go of by its death is noted: one a Link took off a live Gibdo is in that Link's hands)
@@ -250,8 +279,10 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     for (int i = 0; i < nq; i++) {
         // (the hold lines and the let-go / gone lines capped apart: the holds used the one cap up before any death,
         // build/zstuck-proof Zombie and Zombie_D)
-        static _Atomic int said, said_end;
-        if (q[i].st == ZS_ATT) {
+        static _Atomic int said, said_end, said_none;
+        if (q[i].st == ZS_GONE && (q[i].pad & ZS_EMPTY)) {
+            if (atomic_fetch_add(&said_none, 1) < 20) rt_log("coop: en: zstuck: %s %llx (run here) has nothing in slots %x (count %u), told to its copies", en_tab[ei].name, (unsigned long long)actor, q[i].pad & 7, q[i].n);
+        } else if (q[i].st == ZS_ATT) {
             if (q[i].seq == 1 && atomic_fetch_add(&said, 1) < 40)
                 rt_log("coop: en: zstuck: %s %llx (run here) slot %u of %u holds %s, told to its copies (bone %s)", en_tab[ei].name, (unsigned long long)actor, q[i].slot, q[i].n, q[i].name, q[i].bone[0] ? q[i].bone : "-");
         } else if (atomic_fetch_add(&said_end, 1) < 200) {
@@ -277,7 +308,6 @@ int en_zstuck_held(int cell, uint64_t actor) {
 // thread, or the sweep's): every field under zs_lk, the item's handle and link buffers only by the thread that holds
 // it busy. A thread takes an entry busy under zs_lk, works on a snapshot, and writes its results back under zs_lk only
 // when the reader has not started the entry over meanwhile (wgen); no thread frees or takes an entry another holds.
-#define ZI_N 48
 typedef struct {
     Enid id; uint64_t from, gibdo; uint32_t life, seq, at, tried_at, made_at, wgen;
     uint8_t used, busy, slot, st, n, pass, tries, let_go, claim_fail;   // pass: 0 none, 1 the attach's first run made, 2 attached, 0xff another item: delete and make again
@@ -290,6 +320,22 @@ typedef struct {
     _Alignas(16) uint8_t link[0x40];
 } ZIn;
 static ZIn zi[ZI_N];
+static int zi_is(int j, Enid id) { return zi[j].used && enid_eq(zi[j].id, id); }
+// The empty slots each owner said of its Gibdo, kept for a take-over of it (under zs_lk); the oldest word gives up its place.
+#define ZE_N 64
+static struct { Enid id; uint32_t at; uint8_t mask, used; } ze[ZE_N];
+static int ze_find(Enid id) {
+    for (int i = 0; i < ZE_N; i++) if (ze[i].used && enid_eq(ze[i].id, id)) return i;
+    return -1;
+}
+static void ze_word(const MZStuck *q, uint32_t f) {
+    int i = ze_find(q->id);
+    if (q->st == ZS_ATT) { if (i >= 0) ze[i].mask &= (uint8_t)~(1u << q->slot); return; }   // (held again: another roll of its owner's)
+    if (q->st != ZS_GONE || !(q->pad & ZS_EMPTY)) return;
+    for (int k = 0; i < 0 && k < ZE_N; k++) if (!ze[k].used) i = k;
+    if (i < 0) { i = 0; for (int k = 1; k < ZE_N; k++) if ((int32_t)(ze[k].at - ze[i].at) < 0) i = k; }
+    ze[i].used = 1, ze[i].id = q->id, ze[i].at = f, ze[i].mask = q->pad & 7;
+}
 
 // The names the roll can make (the 9 weapon name pointers at main+0x37ba7e8, the arrow's at main+0x37ba830: the
 // enter's tables [read]): a word naming anything else is refused, and its weapon slot must name the weapon its record's
@@ -335,6 +381,7 @@ int en_zstuck_msg(const CoopCtrMsg *m) {
     if (!ok && q->st == ZS_ATT) return 1;
     uint32_t f = coop_sess_run_no();
     plat_mutex_lock(&zs_lk);
+    if (ok) ze_word(q, f);
     int at = -1, fr = -1;
     for (int j = 0; j < ZI_N; j++) {
         if (zi[j].used && enid_eq(zi[j].id, q->id) && zi[j].slot == q->slot) { at = j; break; }
@@ -877,7 +924,6 @@ static void zs_unmake(Cpu *c, uint64_t H) {
 
 // ---- The node's tick (coop_enemy_copy.c en_copy_hook, main+0x1920, x0 the node): its node noted, and at a take-over
 // the items this game held as a copy moved into it before its update runs, once its enter has rolled ----
-static uint32_t zn_seen[4096];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
 void en_zstuck_tick(Cpu *c, uint64_t node) {
     uint64_t actor = node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
@@ -893,10 +939,13 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used) return;
     Enid id = en_tab[ei].id;
     int any = 0, held = 0;
+    uint8_t none = 0;   // (the slots its owner before said are empty: "An owner's slots with nothing in them")
     plat_mutex_lock(&zs_lk);
     for (int j = 0; j < ZI_N; j++) if (zi[j].used && enid_eq(zi[j].id, id)) any = 1, held |= zi[j].busy;
+    int ze_at = ze_find(id);
+    if (ze_at >= 0) none = ze[ze_at].mask;
     plat_mutex_unlock(&zs_lk);
-    if (!any || held) return;   // (one held by another thread (the sweep): the adoption waits for the next tick, so no slot is skipped)
+    if ((!any && !none) || held) return;   // (one held by another thread (the sweep): the adoption waits for the next tick, so no slot is skipped)
     int32_t n0 = 0;
     coop_rd(node + ZN_N, &n0, 4);
     uint64_t h[ZS_SLOTS];
@@ -914,6 +963,10 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
     rt_log("coop: en: zstuck: %s %llx taken over: its node %llx at tick %u: count %d; handles %llx %llx %llx; links live %d %d %d; done %u %u %u", gnm, (unsigned long long)actor,
            (unsigned long long)node, seen, n0, (unsigned long long)h[0], (unsigned long long)h[1], (unsigned long long)h[2], lv[0], lv[1], lv[2], dn[0], dn[1], dn[2]);
     int top = 0, nst = -1;   // (top: one past the highest slot adopted)
+    plat_mutex_lock(&zs_lk);
+    ze_at = ze_find(id);
+    if (ze_at >= 0) ze[ze_at].used = 0;   // (used once: from here this game says its own)
+    plat_mutex_unlock(&zs_lk);
     for (int j = 0; j < ZI_N; j++) {
         ZIn w;
         if (!zs_take(j, id, 0, &w)) continue;
@@ -957,5 +1010,27 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
         for (int k = 0; k < want; k++) gap += !coop_rd_ptr(node + ZN_H + 8ull * k) && !zs_link_actor(node + ZN_L + 0x18ull * k);
         if (want != n0) *(volatile int32_t *)(uintptr_t)(node + ZN_N) = want;
         rt_log("coop: en: zstuck: %llx taken over: its node's count %d (its roll's %d, its owner's %d)%s", (unsigned long long)actor, want, n0, nst, gap ? "; a slot under it holds nothing (the update will take it as all gone)" : "");
+    }
+    // The slots its owner said are empty: the roll's create or item there given up. With no slot of the roll left the
+    // count is 0, as a roll of nothing has it; else the emptied slot under it would have the update tell its "all gone" to
+    // the Gibdo (main+0x24975ac, an event, once by node+0xb8), which its owner told when it lost it: node+0xb8 is set here.
+    if (none && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
+        int32_t n = 0;
+        int cut = 0, left = 0;
+        coop_rd(node + ZN_N, &n, 4);
+        for (int k = 0; k < ZS_SLOTS; k++) {
+            uint64_t L = node + ZN_L + 0x18ull * k, H = node + ZN_H + 8ull * k, it = zs_link_actor(L);
+            if (!(none >> k & 1)) { if (k < n && (it || coop_rd_ptr(H))) left = k + 1; continue; }
+            if (!it && !coop_rd_ptr(H)) continue;
+            zs_unmake(c, H);
+            if (it) zs_delete(c, it), coop_guest_call(c, g(FN_LINK_FREE), L, 0, 0, 0);
+            cut++;
+        }
+        if (cut && n >= 0 && n <= ZS_SLOTS && coop_rd_ptr(node) == g(ZS_VT)) {
+            if (left < n) *(volatile int32_t *)(uintptr_t)(node + ZN_N) = left;
+            if (left) *(volatile uint8_t *)(uintptr_t)(node + ZN_TOLD) = 1;
+        }
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: zstuck: %llx taken over: its owner had nothing in slots %x: %d of the roll's given up, its count %d -> %d", (unsigned long long)actor, none, cut, n, cut ? left : n);
     }
 }

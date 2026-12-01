@@ -277,3 +277,4 @@ E43 | tester | play: Treant (the log: "offered (this game's actor is gone)" with
 O30 | tester | play: any: nothing left to do
 O31 | gaps-enemies | do: whether a copy has a piece in state 2 its owner has not
 O32 | gaps-world | do: read when main+0x46fe60 and 0x1915600 make a bond
+E44 | tester | play: Zombie: take the weapon off a Gibdo, the other player walks on with it: nothing new in it
