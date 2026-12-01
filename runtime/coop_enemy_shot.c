@@ -703,6 +703,9 @@ static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
     uint32_t id = ~0u, rid = 0;
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
+    void en_held_add(uint64_t actor, uint64_t holder);   // (its enemy's from now, not from the held set's next rebuild: a copy's
+    en_held_add(a, actor);                               // fruit the object sync met first went out as this game's made one, and
+                                                         // the owner's game showed a second beside its archer: build/rune2-1201/Lizalfos, 38046.26)
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
     atomic_store(&fr_say[k], 0), fr_key[k] = key, fr_idx[k] = idx;
     atomic_store(&fr_used[k], 0), atomic_store(&fr_fly[k], 0), atomic_store(&fr_by[k], actor), atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
