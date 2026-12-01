@@ -948,56 +948,15 @@ void coop_mount_forget(int i, int cell) {
 }
 
 // This Link put off its horse when two mounts crossed (spec 4.6); from phase 0, which has a Cpu.
-// A get-off called from phase 0 alone left this Link in its riding pose till it swam or was struck: no node of the Player
-// leaves the ride because nothing is ridden (ExecutePlayerRide sets no result, and SelectorPlayerSchedulerRide asks for its
-// GetOff child only while riding: PLAN.md E6). So the selector's own pick of that child (main+0xd3c800, the child's number at
-// selector+0x21, as main+0x2787564 makes it for the button) is made at its tick, before it runs: the ride's leave
-// (main+0x24044d0) gets off, and the child is the dismount. With it what main+0x2787564 gives the child: the side there is room
-// on (main+0x1bec20c, the right, then the left; its angle at [comps+0x3a8]+0xb0c) and bit 24 of +0xaf0. With no such tick in
-// half a second, or the selector in another child than Ride, the plain get-off as before.
-#define PUT_OFF_FRAMES 30
-static _Atomic uint32_t put_off_frame;   // the frame this Link was asked off its mount, 0 not
-void coop_mount_sel_tick(Cpu *c, uint64_t sel) {   // (the node tick's hook, the selector's node: coop_enemy_copy.c en_node_tick_hook)
-    if (!atomic_load_explicit(&put_off_frame, memory_order_relaxed)) return;
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(sel + 8) + 8), actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, k = actor ? en_comps(actor) : 0;
-    uint8_t child[4] = {0}, st = 0;   // (+0x1e the running child; +0x20 Ride, +0x21 GetOff: main+0x103b2c4)
-    if (!k || actor != coop_player_actor() || !coop_rd(sel + 0x1e, child, 4) || !coop_rd(sel + 0x19, &st, 1)) return;
-    uint64_t r = rider_of(actor), bb = coop_rd_ptr(k + 0x3a8);
-    if ((st & 0x20) || child[0] != child[2] || child[3] == 0xff || !bb || !mount_of_rider(r, NULL, NULL)) return;
-    static __thread _Alignas(16) float side[4];
-    uint64_t pc = c->pc;
-    int room = 0;
-    for (int s = 1; s >= -1 && !room; s -= 2) side[0] = 0, room = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1bec20c, r, 0, (uint64_t)(uintptr_t)side, (uint32_t)s) & 1);
-    if (!room || !isfinite(side[0])) side[0] = 0;
-    uint32_t w = 0;
-    memcpy((void *)(uintptr_t)(bb + 0xb0c), side, 4);
-    if (coop_rd(bb + 0xaf0, &w, 4)) w |= 0x1000000u, memcpy((void *)(uintptr_t)(bb + 0xaf0), &w, 4);
-    coop_guest_call(c, MOD_MAIN_BASE + 0xd3c800, sel, child[3], 0, 0);
-    c->pc = pc;
-    // (by the child it runs then: the pick answers whether another was asked for, taken or not. Taken, the plain get-off waits
-    // three seconds for the dismount; what is ridden by then is let go of by it. That this ride's leave or the child gets off is
-    // the button's own way, its byte +0x152 not read)
-    uint8_t now = 0xff;
-    int took = coop_rd(sel + 0x1e, &now, 1) && now == child[3];
-    if (took) atomic_store(&put_off_frame, (coop_sess_frame_no() + 150) | 1);
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: mount: this Link's ride %s its GetOff (side %.2f%s): put off its mount", took ? "picks" : "did not take", side[0], room ? "" : ", no room on either");
-}
 static void ride_test(Cpu *c);
 void coop_mount_phase0(Cpu *c) {
     if (!ride_on()) return;
     ride_test(c);
     held_bone_note();
-    uint32_t asked = atomic_load(&put_off_frame);
-    if (!off_ask && !asked) return;
+    if (!off_ask) return;
+    off_ask = 0;
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
-    if (!r || !mount_of_rider(r, NULL, NULL)) { off_ask = 0, atomic_store(&put_off_frame, 0); return; }
-    if (off_ask) {
-        off_ask = 0;
-        if (!asked) { atomic_store(&put_off_frame, coop_sess_frame_no() | 1); return; }
-    }
-    if ((int32_t)(coop_sess_frame_no() - asked) < PUT_OFF_FRAMES) return;
-    atomic_store(&put_off_frame, 0);
+    if (!r) return;
     coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
     rt_log("coop: mount: this Link is put off its horse: another player's game runs it with that player on it");
 }
