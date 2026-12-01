@@ -25,7 +25,7 @@ def wake(w):   # (a wake: its time, or (time, its line's "by", its place))
     return {'k': 'wk', 't': t, 'n': N, 'p': p, 'id': '1', 'by': by, 'byn': 'Enemy_X'}
 
 
-def game(d, wakes=(), throws=(), makes=()):
+def game(d, wakes=(), throws=(), makes=(), inside=()):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, 'check.jsonl'), 'w', encoding='utf-8') as f:
         line = lambda r: f.write(json.dumps(r, separators=(',', ':')) + '\n')
@@ -40,6 +40,8 @@ def game(d, wakes=(), throws=(), makes=()):
             line({'k': 'mk', 't': t, 'n': PLACED, 'p': Q, 'id': f'a{i}', 'st': 4})
             if gone is not None:
                 line({'k': 'rm', 't': gone, 'n': PLACED, 'id': f'a{i}'})
+        for i, (t, p) in enumerate(inside):   # (a make of PLACED at p by a tree the sync has no line of, its relation known)
+            line({'k': 'mk', 't': t, 'n': PLACED, 'p': p, 'id': f'b{i}', 'st': 4, 'by': 'rel:p00000000cccccccc', 'byn': 'Obj_Tree'})
     open(os.path.join(d, 'totk.log'), 'w').close()
 
 
@@ -50,7 +52,7 @@ def judge(a, b, census=False):
         game(args[1], **b)
         for g, x in enumerate(args):
             check.COPY_AT[g] = check.copies_of(check.log_lines(x))
-        check.REACH['L'] = [[], []]
+        check.REACH['L'] = [[(1000.0 + t, 15.0, 10.0) for t in range(41)] for _ in (0, 1)] if a.get('inside') else [[], []]   # (each game's own Link, by second)
         check.REACH['n'].clear(); check.REACH['copy'].clear()
         check.REACH['owner'] = {}
         check.REACH['subj'] = check.record_subject(args)
@@ -94,6 +96,10 @@ CASES = [
     # in one game against one in the other fail)
     ('map-placed: B loads and unloads it three times, A once', T(makes=[(1001.0, None)]), T(makes=[(1002.0, 1009.0), (1012.0, 1019.0), (1030.0, None)]), '', 1),
     ('map-placed count mismatch: five at once in A, one in B', T(makes=[(1001.0 + i / 10, None) for i in range(5)]), T(makes=[(1030.0, None)]), 'A', 1),
+    # (a tree's child, its tree no enemy of the sync: judged by the child's own place, made inside it. The other game's Link
+    # at 15 0 10)
+    ('a child of a tree 77 m from the other game\'s Link', T(inside=[(1010.0, [92.0, 0.0, 10.0])]), T(), '', 1),
+    ('a child of a tree 20 m from it', T(inside=[(1010.0, [35.0, 0.0, 10.0])]), T(), 'A', 1),
 ]
 bad = 0
 for name, a, b, want, census in CASES:

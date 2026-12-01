@@ -5174,7 +5174,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
             # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
             if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
-                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']), r['t'],
+                                                              # (a child whose parent no game lists, an Evermean's tree, which is no enemy of the sync: the
+                                                              # child's own place, made inside it. build/pose58b/Animals_Horse_Mount: a Real made in B,
+                                                              # its tree 77 m from B's Link and 86 m from A's, each game's own tree making its own)
+                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']) or (pl(r) if mk_id.startswith('rel:') else None), r['t'],
                                                               C[g][4].get(mk_id.split(':', 1)[1], [None])[0]):
                 continue
             # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
