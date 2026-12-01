@@ -78,7 +78,7 @@ O16 | lead | run: survey.ps1 -Families Treant_D,Bokoblin again, before it goes i
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
 O18 | lead | ask: the tester, whether hits are still inconsistent
 O19 | tester | play: any: nothing left to do
-O20 | lead | do: review and merge claude/animals3 (101b35e5b is this row alone); run: survey.ps1 -Families Animals_Horse_Mount, or any with birds: check.py stutter of the hawks, herons and insects
+O20 | lead | do: merge 101b35e5b (with claude/animals3, or alone); play: a hawk circling 60 m off, both windows
 O21 | lead | do: the branch dropped once A1 to A18 are done
 O22 | lead | do: merge or drop, branch by branch
 O23 | tester | play: any: nothing left to do
@@ -168,7 +168,7 @@ D89 | tester | play: each when a story or the list reaches it
 D90 | tester | play: Golem
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
-D93 | lead | run: survey.ps1 -Families Bokoblin,Treant_D again (check.py: no "missing Animal_Insect" under 45 m; log: "out of both Links' sight")
+D93 | tester | play: any walk about with insects (log: "out of both Links' sight")
 D94 | gaps-world | do: read
 D95 | lead | do: review and merge claude/animals3 (1781dba0e is this row alone)
 D96 | gaps-world | do: read
@@ -221,7 +221,7 @@ D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
 D152 | lead | do: drop, or read on need
 D154 | tester | play: any: nothing left to do
-D153 | lead | run: with D93's (no unkeyed animal listed over 1.5 s beside a Link)
+D153 | tester | play: kill an animal, the other looking on: it is gone in both
 E32 | tester | play: Giant: a swing in both windows
 E33 | tester | play: any: the stand-in's body
 O29 | tester | play: any: nothing left to do
@@ -237,7 +237,7 @@ D157 | tester | play: any: a falling sky block
 E36 | tester | play: any: nothing left to do
 E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
-E39 | tester | play: a wild horse ridden by one, the other beside it: is the strand of mane missed in the stand-in's hands? (no: the row closes)
+E39 | tester | play: a horse with reins and saddle that the other player brings: both on it in your window; open the menu on it: it stands
 E40 | lead | run: survey.ps1 -Families Bokoblin again: no two FootSteps after a carried landing, no attack armed under 95 % (gap_check.py E40)
 E42 | lead | run: survey.ps1 -Families Treant_D with TOTK_COOP_TEST_DUMMY_PROBE=1 (check.py: missing Enemy_Treant_E)
 E41 | lead | run: any play in which an enemy unloads while the other player's effects come (log: "no calc took"); none by itself
@@ -272,4 +272,4 @@ F16 | tester | play: any: both players strike one Talus's ore, with a sword and 
 F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
 F11 | gaps-world | do: cut the two lines
 F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
-W26 | lead | run: star_wait again, or any record with an animal or enemy walking past 100 m (check.py drawn-pose; log: "model follow")
+W26 | tester | play: a merchant's horse or any animal walking 100 to 150 m off: it moves in both windows (log: "model follow")
