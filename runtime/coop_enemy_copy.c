@@ -7663,9 +7663,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
         on = 0;
     }
-    int en_dynb_down(uint64_t actor, const EnCell *m);   // coop_enemy_pose.c
-    int16_t di = atomic_load_explicit(&m->en, memory_order_relaxed);
-    int pieces = st == EM_COPY && di >= 0 && di < EN_N && en_tab[di].life != EN_LIVE && en_dynb_down(actor, m);
     if (st == EM_COPY && on) {
         if (m->pinned == 2) {   // was it where it was put a frame ago?
             float p[3];
@@ -7680,13 +7677,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         if (!coop_mount_precalc_ride(c, actor, m)) {   // (a rider seated on a horse here is placed by its seat: coop_mount.c)
             ho_ease(actor, m, pos, quat, tele & 2);
-            // (its pieces lie about: left where it is while its owner's is within 3 m of there, coop_enemy_pose.c dynb_down)
-            float px = pos[0] - m->pin[0], py = pos[1] - m->pin[1], pz = pos[2] - m->pin[2];
-            if (pieces && px * px + py * py + pz * pz <= 9.0f) m->pinned = 0;
-            else {
-                put(c, actor, pos, quat);
-                memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
-            }
+            put(c, actor, pos, quat);
+            memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
         tex_step(c, actor, m, 1);   // (the ground's texture on a Talus)
@@ -8063,7 +8055,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 0x200u, __ATOMIC_SEQ_CST);
             }
         }
-    } else if (!pieces) {   // held: it stands where it was when the hold began
+    } else {   // held: it stands where it was when the hold began
         if (!m->pinned) en_pose_of(actor, m->pin), m->pinned = 1;
         put(c, actor, m->pin, m->pin + 3);
     }
