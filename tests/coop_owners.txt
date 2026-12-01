@@ -183,7 +183,7 @@ D106 | tester | play: Recall an enemy's rock, and a build the other game runs
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
-D110 | lead | do: in the build after this one (the tester's word, 2026-12-01): cherry-pick ac7d5cdde and 0e679dcd0 (claude/next-build)
+D110 | tester | play: with W17, a Sage by the pouch (in the build after this one, the tester's word 2026-12-01)
 D111 | tester | play: a tower launch; F9, the story line
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
