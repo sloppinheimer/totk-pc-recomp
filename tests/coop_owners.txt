@@ -62,7 +62,7 @@ E31 | lead | ask: the tester, whether a changed game in their own session that c
 O1 | tester | play: any camp with F9: the log must hold "noticed by the other player only"
 O2 | tester | play: Lynel: does one that fights the other walk oddly
 O3 | lead | do: read the findings against today's code
-O4 | tester | play: any of them
+O4 | tester | play: any of them, nothing left to do
 O5 | tester | play: a Molduga's chests, both at one: one is offered it at a time
 O6 | tester | play: the Seized Construct, or Kohga's golem
 O7 | tester | play: the Queen Gibdo, if a warp is seen
