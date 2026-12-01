@@ -317,7 +317,17 @@ static void node_stated(uint64_t nd) { __atomic_fetch_or((uint32_t *)(uintptr_t)
 #define ND_PUT_FR 10
 #define ND_PUTS 4
 static _Atomic uint32_t n_nd_put, n_nd_gave;   // (slots whose nodes were put at their owner's; those off again after ND_PUTS)
-static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate) {
+// slow: its owner's time rate. In a slow motion a node ahead of its owner's is not stepped (flag bit 3, which the node's next
+// step takes off without stepping it: main+0x349444, main+0x57a408 [read]) until its owner's is there: half a unit ahead, a frame
+// at full speed, is ten frames at a tenth, and a Moblin's copy took its attack off six frames before its owner did (clock 20.55
+// for 21.3, build/run2-1130/Bokoblin, 36007.346). Not put back, which would raise what it had just raised.
+// A node given its time (by its blender's phase: its instance's +0xa0 bit 7) is stepped by nothing that takes the bit off: left.
+static int node_given(uint64_t e) {
+    uint64_t inst = e ? coop_rd_ptr(e + 0x20) : 0;
+    uint32_t f = 0;
+    return !inst || !coop_rd(inst + 0xa0, &f, 4) || (f & 0x80);
+}
+static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t cmd, float clock, float rate, float slow) {
     uint64_t arr = 0;
     int off = 0, put = 0, moved = 0;
     float worst = 0;
@@ -351,6 +361,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
         if (fabsf(eu) <= 0.5f) atomic_fetch_add_explicit(&m->n_nd_in, 1, memory_order_relaxed);
         if (fabsf(eu) > m->nd_err_max) m->nd_err_max = fabsf(eu);
+        if (slow < 0.5f && eu < -0.5f * step / sp && eu > -1.5f && !(nf & 0xfd000) && !node_given(coop_rd_ptr(arr + 8ull * k))) __atomic_fetch_or((uint32_t *)(uintptr_t)nd, 8u, __ATOMIC_SEQ_CST);
         if (fabsf(eu) < ND_PUT_U) continue;
         off = 1;
         float nt = t + err, tb = 0, np = 0;
@@ -6478,6 +6489,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
+            m->nd_cmd[i] = 0;   // (nodes_meet: its puts are counted by the play, not the command: a command played again and again, an Evermean's WaitTremble, had used its four up, build/run2-1130/Treant_D b327bc0d)
             // (a play that took, for copy_as_make's "played again unseen": on a change of command, or the same command
             // again after its owner's clock fell to its play's start (again_start, at or under AS_FROM_START). Not the
             // other plays of the same command again above: a fall that ends far from the start (a cross-fade's: the
@@ -6543,7 +6555,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             continue;
         }
         float band = 0.5f * slow, e = wantc - (local + 0.5f * rate * own);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
-        if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate);   // (compared, for the motion line; put at its owner's when they stand off)
+        if (stated && !hold) nodes_meet(actor, m, g, i, o->cmd, wantc, rate * own, slow);   // (compared, for the motion line; put at its owner's when they stand off)
         else m->nd_off[i] = 0;
         if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -band && rate > 0 ? CT_CUT : e > 0.5f || e < -band ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
