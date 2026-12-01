@@ -4010,6 +4010,7 @@ static int two_not_choice(uint64_t actor, EnCell *m, uint8_t who) {
 _Atomic uint32_t en_two_raise_off;
 static _Atomic uint32_t two_ticks;
 static __thread uint64_t tl_tick_node;   // (the node whose tick is run from here: its entry goes on)
+static __thread uint8_t tl_raise_was = 2;   // (in such a tick) whether a raise of its module's stood as it began: the attack was asked to end before the adopter is; 2 not in one
 static void two_raise_take_off(Cpu *c, uint64_t actor, EnCell *m, uint64_t mod) {
     uint8_t f = 0;
     uint64_t vt = coop_rd(mod + 0x438, &f, 1) && (f & 3) ? coop_rd_ptr(mod) : 0, fn = vt ? coop_rd_ptr(vt + 0x80) : 0;
@@ -4053,10 +4054,12 @@ int en_node_tick_hook(Cpu *c) {   // (coop_enemy_hooks.c, main+0x1920, x0 the no
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !atomic_load(&m->two_choice)) return 0;
     atomic_fetch_add_explicit(&two_ticks, 1, memory_order_relaxed);
+    uint8_t rf = 0;
+    tl_raise_was = coop_rd(node + at + 0x438, &rf, 1) ? (rf & 3) != 0 : 2;
     tl_tick_node = node;
     c->pc = MOD_MAIN_BASE + 0x1920;
     rt_dispatch(c);
-    tl_tick_node = 0;
+    tl_tick_node = 0, tl_raise_was = 2;
     two_raise_take_off(c, actor, m, node + at);
     return 1;
 }
@@ -4085,9 +4088,9 @@ int en_two_adopt_hook(Cpu *c) {
         uint8_t code = 0, step = 0, code2 = 0;
         coop_rd(c->x[0] + 0x420, &code, 1), coop_rd(c->x[0] + 0x421, &step, 1);
         int common = coop_rd_ptr(c->x[0]) == MOD_MAIN_BASE + 0x361e1f0 && coop_rd(c->x[0] + 0x870, &code2, 1);
-        rt_log("coop: en: two: %s %llx: the game's switch to player %u %s (the owner's choice is player %u): code %u, step %u, handler %d, key %d, from main+%#llx",
+        rt_log("coop: en: two: %s %llx: the game's switch to player %u %s (the owner's choice is player %u): code %u, step %u, handler %d, key %d, raise stood %d, from main+%#llx",
                coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, who - 1, side ? "taken, the two stand together" : "refused at its adopter", ch - 1,
-               code, step, common ? code2 : -1, key_on ? (int)key : -1, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+               code, step, common ? code2 : -1, key_on ? (int)key : -1, tl_raise_was == 2 ? -1 : tl_raise_was, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
     }
     if (side) {   // (the choice first: the owner's statement must not take it for a flicker, B.22)
         atomic_store(&m->two_choice, who), m->two_since_ns = en_now();
