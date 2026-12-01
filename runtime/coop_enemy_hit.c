@@ -185,6 +185,41 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
     return 0;
 }
 
+// What the copy's own damage step of the frame before has for causes of its own, let go of before the calc takes it from the life: the
+// "internal damage" at L+0x1218 (amount L+0x1230, kinds by bit L+0x122c, what it was L+0x1240), as the life update's own end clears it
+// (main+0x440824: the record's virtual +0x20, then the two words). Those causes it has, and why they are the owner's to count:
+// - a fall (main+0x313e50, kind 4, 0x80 and 0x40000 of what it was): the owner's falls itself, or its action forbids the damage (L+0x1784
+//   bit 0, which a copy's unrun nodes do not set);
+// - a burn's start and ticks (2), a shock (0x400), a freeze (0x8000), of a condition (main+0x327968, kind 9): a copy has no condition but by
+//   its owner's statement (coop_elem.c: its elements take no reaction of this world, its shock is written), and the owner's took its own
+//   as it got it. What a blow or an arrow itself takes is another sum (L+0x1a8) and stays.
+// Counted here it was lost life with no contact, and went to the owner as this player's hit; a burn's or a shock's within 0.25 s of a blow
+// still did (below). [seen: build/sessions/20261129: a Horriblin's copy landing from the ceiling lost 10, eight times, its owner's none; a
+// Blue Bokoblin's fell 21 m, its owner's 72 -> 20 by itself and the copy's 20 more, dead.]
+// Left, the sum whole, when anything else is in it: lightning (0x10000, 0x20000: a strike another game shows does nothing there,
+// coop_elem.c strike_blast, so this game's on its copy is the one that counts), drowning, tar, light, water: what the owner's has of them is
+// not read.
+static void own_cause_drop(Cpu *c, uint64_t actor, EnCell *m) {
+    enum { KINDS = 1u << 4 | 1u << 9, WHAT = 2u | 0x80u | 0x400u | 0x8000u | 0x40000u };
+    uint64_t l = coop_rd_ptr(en_comps(actor) + 0x2f8), vt = l ? coop_rd_ptr(l + 0x1218) : 0, fn = vt ? coop_rd_ptr(vt + 0x20) : 0;
+    int32_t n = 0;
+    uint32_t kinds = 0, what = 0;
+    if (!fn || !coop_rd(l + 0x1230, &n, 4) || n <= 0 || !coop_rd(l + 0x122c, &kinds, 4) || !coop_rd(l + 0x1240, &what, 4)) return;
+    int owners = kinds && !(kinds & ~(uint32_t)KINDS) && what && !(what & ~(uint32_t)WHAT);
+    static _Atomic uint32_t nd[2];
+    uint32_t q = atomic_fetch_add(&nd[owners], 1) + 1;
+    int16_t ei = atomic_load(&m->en);
+    if (q <= 60 || !(q & (q - 1)))
+        rt_log("coop: en: hit: the copy of %s %016llx: %d life of its own world's causes (kinds %08x, %08x: a fall 80, a burn 2, a shock 400, a freeze 8000): %s (%u so far)", ei >= 0 ? en_tab[ei].name : "?",
+               ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, n, kinds, what, owners ? "not taken, its owner's game counts its own" : "left", q);
+    if (!owners) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, fn, l + 0x1218, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    uint32_t z = 0;
+    memcpy((void *)(uintptr_t)(l + 0x122c), &z, 4), memcpy((void *)(uintptr_t)(l + 0x1230), &z, 4);
+}
 void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     uint64_t dc = dc_of(actor);
     // (a copy freed at its owner's DEATH_END: it thinks again; a Gibdo's stuck items let go of in this same pre-calc,
@@ -262,6 +297,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         return;
     }
     // A copy: its life is its owner's.
+    own_cause_drop(c, actor, m);
     // What the copy lost since its life was last written is this game's hits: the game takes a hit's damage from the
     // life in the calc after the damage step that found it (two-game run: the life did not change inside the step).
     int32_t hp = m->show_hp, cur = en_hp_of(actor);
@@ -280,13 +316,15 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // (for a hot copy only a contact kept on this copy is this player's: this Link's blow on anything, which counts
         // for an enemy's part such as a weak point, is near every burn tick in a fight)
         uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
-        (void)coop_contact_link_blow_ns;
+        // (or, now that a burn's ticks are dropped above, a blow of this Link on anything just before: its blow on the ore of a
+        // Talus that burns is a contact on no copy, and what it took was put back and told to nobody)
+        uint64_t lb = coop_contact_link_blow_ns();
         // (a hot copy's loss is this player's only in the calcs just after a contact kept on it: a blow's damage comes in
         // the calc after the step that found it, 0.04 to 0.05 s after its contact in the survey's gate batch 1, while
         // the element's tick comes on its own beat. Within the 2 s window of any contact, a burning Bokoblin_Dark's own
         // ticks were held as this player's, its copy 3 below its owner for 5 s (A 699 B 696) as blows renewed it)
         int hot = coop_elem_hot_recently(actor);
-        int mine = kn && now >= kn && now - kn < (hot ? SEC / 4 : 2 * SEC);
+        int mine = (kn && now >= kn && now - kn < (hot ? SEC / 4 : 2 * SEC)) || (hot && lb && now >= lb && now - lb < SEC / 4);
         if (!mine && hot) {
             static _Atomic int said_own;
             int16_t ei = atomic_load(&m->en);
