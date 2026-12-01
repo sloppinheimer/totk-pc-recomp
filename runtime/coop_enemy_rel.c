@@ -402,6 +402,50 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
     rt_log("coop: en: dummy probe: Dummy %llx (%s %08x) state %d sleep mask %08x at %.1f %.1f %.1f, %.1f m from this Link; its Real %llx state %d sleep mask %08x (slot Real: %d entries, -1 no slot)",
            (unsigned long long)dm, placed ? "placed" : "made at run time", key, ds, dmask, dp[0], dp[1], dp[2], d, (unsigned long long)real, rs, rmask, ents);
 }
+// A tree whose Real runs in another game and sleeps here (PLAN.md E42). Each game's Dummy wakes its own Real by its own graph, with
+// the parameter block the Real's death needs, within 70 m of a Link (research R80). In build/run1b-1130/Treant_D five of B's ran
+// while A's, 29 to 49 m from A's Link, slept 13 to 58 s on, and three of them woke within four seconds as A's Link was put
+// elsewhere: the LOD skips the calc of what no camera of its own game sees (lod_hold, coop_enemy_copy.c), the Dummy's with it
+// [that this kept them asleep is inferred: the probe above was off]. So such a Dummy, and no other, is held out of that skip by
+// the hold lod_hold uses (bit LOD_HOLD_N + 3 of [comps+0xb0]+0x90, what main+0x4e6a4c and main+0x2b244fc set and clear [read]),
+// and its own graph wakes its Real; let go once the Real is awake or none runs elsewhere.
+#define DUMMY_LOD_BIT (1u << 0x13)
+static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase 0)
+    uint64_t me = coop_ctr_me(), now = en_now();
+    for (int i = 0; i < EN_N; i++) {
+        const En *e = &en_tab[i];
+        if (!e->used || e->id.a != key || e->id.b != EN_RT || e->life != EN_LIVE || !e->owner || e->owner == me || !e->snap_w) continue;
+        uint8_t sl = e->st[(e->snap_w - 1) % EN_SNAP_N].slp;
+        return (sl & 0x80) && !(sl & 1) && e->st_new_ns && now - e->st_new_ns < 3000000000ull;
+    }
+    return 0;
+}
+uint32_t coop_enemy_rel_key(uint64_t child);
+static void dummy_wake(const Dummies *d) {
+    static struct { uint64_t dm, lod; } held[32];
+    for (int i = 0; i < d->n; i++) {
+        int ents = -1, slot = -1, has = -1;
+        uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(en_comps(dm) + 0xb0);
+        uint32_t key = real ? coop_enemy_rel_key(real) : 0;
+        int32_t rs = 0, ds = 0;
+        coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);
+        if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4);
+        int want = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key);
+        for (int k = 0; k < 32; k++) { if (held[k].dm == dm) has = k; else if (!held[k].dm && slot < 0) slot = k; }
+        if (has >= 0 && held[has].lod != lod) held[has].dm = 0, slot = has, has = -1;   // (another actor in its memory)
+        if (want == (has >= 0) || (want && slot < 0)) continue;
+        if (want) __atomic_fetch_or((uint32_t *)(uintptr_t)(lod + 0x90), DUMMY_LOD_BIT, __ATOMIC_SEQ_CST), held[slot].dm = dm, held[slot].lod = lod;
+        else __atomic_fetch_and((uint32_t *)(uintptr_t)(lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST), held[has].dm = 0;
+        static unsigned said;
+        if (said++ < 60) rt_log("coop: en: dummy: the tree %llx (state %d) %s: its Real %llx (%08x, state %d) %s", (unsigned long long)dm, (int)ds, want ? "held out of the LOD's skip" : "let go",
+                                (unsigned long long)real, key, (int)rs, want ? "sleeps here and runs in another game" : rs == 3 || rs == 6 ? "runs nowhere else" : "is awake");
+    }
+    for (int k = 0; k < 32; k++) {   // (a tree that went away: nothing to let go of)
+        int here = 0;
+        for (int i = 0; i < d->n && !here; i++) here = d->a[i] == held[k].dm;
+        if (!here) held[k].dm = 0;
+    }
+}
 static void walk_dummies(uint32_t frame) {
     static Dummies d;
     d.n = 0;
@@ -413,6 +457,7 @@ static void walk_dummies(uint32_t frame) {
         else if (k) walk_holder(d.a[i], k, EN_RT, frame);
         dummy_probe(d.a[i], h ? (uint32_t)h : k, h != 0);
     }
+    dummy_wake(&d);
 }
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
 void en_rel_phase0(void) {
