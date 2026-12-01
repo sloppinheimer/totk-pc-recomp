@@ -54,8 +54,9 @@ batches, and the tester's time goes to how the game feels.
   lead first. The move tour still visits each family once to find misses. Looks go to the tester's hand play.
 - **What the tester is told about a state comes from `tools/coop/status_report.py`, as it prints it** (2026-11-30: a report by
   hand had called two failed runs a match). A run is planned in it before it is made, with its kinds, saves, control and
-  checks; a row is seen only by the tester's typed words; a session that did none of the work reads the result before
-  the tester gets it. `known-bad` is the report it must catch.
+  checks, and played by its `run`; a row is seen only when the tester types "seen E13"; a session that did none of the work reads the result before
+  the tester gets it. `known-bad` is the report it must catch; status_report_test.py its rules on made records, status_report_mutate.py
+  101 faults in it that those must notice.
 - **One GPU slot.** Runs take the slot through `build\gpu-slot.ps1`; builds go through `build\build-queue.ps1`;
   every run is logged in the run ledger. The share of runs that answer their question is meant to be at least 90 %.
 - **The lead hands out enemy message numbers** (below), and keeps this page current at every batch.
