@@ -972,9 +972,14 @@ void coop_mount_sel_tick(Cpu *c, uint64_t sel) {   // (the node tick's hook, the
     uint32_t w = 0;
     memcpy((void *)(uintptr_t)(bb + 0xb0c), side, 4);
     if (coop_rd(bb + 0xaf0, &w, 4)) w |= 0x1000000u, memcpy((void *)(uintptr_t)(bb + 0xaf0), &w, 4);
-    int took = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0xd3c800, sel, child[3], 0, 0) & 1);
+    coop_guest_call(c, MOD_MAIN_BASE + 0xd3c800, sel, child[3], 0, 0);
     c->pc = pc;
-    if (took) atomic_store(&put_off_frame, 0);
+    // (by the child it runs then: the pick answers whether another was asked for, taken or not. Taken, the plain get-off waits
+    // three seconds for the dismount; what is ridden by then is let go of by it. That this ride's leave or the child gets off is
+    // the button's own way, its byte +0x152 not read)
+    uint8_t now = 0xff;
+    int took = coop_rd(sel + 0x1e, &now, 1) && now == child[3];
+    if (took) atomic_store(&put_off_frame, (coop_sess_frame_no() + 150) | 1);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: mount: this Link's ride %s its GetOff (side %.2f%s): put off its mount", took ? "picks" : "did not take", side[0], room ? "" : ", no room on either");
 }
