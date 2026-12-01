@@ -467,10 +467,23 @@ static void walk_dummies(uint32_t frame) {
     }
     dummy_wake(&d);
 }
+// An Evermean another game runs awake with no actor here: the trees are looked at then, ten times a second while it lasts and
+// not at the next second's look (2 of them were 1.8 and 2.5 s late, build/run2-1130/Treant_D).
+static int treant_wanted(void) {
+    uint64_t me = coop_ctr_me(), now = en_now();
+    for (int i = 0; i < EN_N; i++) {
+        const En *e = &en_tab[i];
+        if (!e->used || e->id.b != EN_RT || e->cell >= 0 || e->life != EN_LIVE || !e->owner || e->owner == me || !e->snap_w || strncmp(e->name, "Enemy_Treant", 12)) continue;
+        uint8_t sl = e->st[(e->snap_w - 1) % EN_SNAP_N].slp;
+        if ((sl & 0x80) && !(sl & 1) && e->st_new_ns && now - e->st_new_ns < 3000000000ull) return 1;
+    }
+    return 0;
+}
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
 void en_rel_phase0(void) {
     uint32_t frame = coop_sess_frame_no();
-    static uint32_t last;
+    static uint32_t last, last_d;
+    if (frame - last_d >= 6 && treant_wanted()) last_d = frame, walk_dummies(frame);
     if (frame - last < 10) return;
     last = frame;
     for (int i = 0; i < EN_N; i++) {
@@ -481,7 +494,6 @@ void en_rel_phase0(void) {
         walk_weakpoints(e->actor, e->id.a, e->id.b, frame);
         wpb_watch(e, frame);   // ("A weak point's break, carried")
     }
-    static uint32_t last_d;
     if (frame - last_d >= 60) last_d = frame, walk_dummies(frame);
     for (int i = 0; i < REL_N; i++) {   // (a child gone, or another actor in its memory: let go of)
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
