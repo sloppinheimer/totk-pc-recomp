@@ -94,6 +94,7 @@ typedef struct {
     uint32_t done_hold_sn;                              // (dragon's thread)
     _Atomic uint32_t taken_here, taken_there;           // the back items this game's Link took this session, and the other games' (kept)
     uint32_t bind_at[12]; uint16_t bind_false;          // (dragon's thread) when this Link took it; its Bool since seen false
+    uint8_t bind_true[12];                              // ... and how often in a row it read true after that
     uint16_t seen_bind[COOP_MAX_PLAYERS + 1], kept_bind;   // (phase 0) each peer's taken points as last stated, kept when it has gone; what a game before this one in its slot had taken
     uint16_t seen_drops[COOP_MAX_PLAYERS + 1];          // (phase 0) each peer's last drop count
     uint8_t seen_have[COOP_MAX_PLAYERS + 1];
@@ -402,13 +403,16 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
     }
     if (!inr) d->bind_last_ok = 0;
     // What this Link took is there again once its own save says so: its Bool, false since the pickup, reads true (a reset of its
-    // save, or a save from before the pickup loaded). Until 2026-12-01 a taken point stayed hidden for the whole session.
+    // save, or a save from before the pickup loaded), ten seconds long: a Bool that can't be read answers false
+    // (main+0x1c6bb74: main+0x1b02f8's success and the value), and one between a load's default and its save's is true for a moment.
+    // Until 2026-12-01 a taken point stayed hidden for the whole session.
     if (atomic_load(&d->taken_here) && frame % 60 == (uint32_t)i)
         for (int k = 0; k < BIND_N; k++) {
             if (!(atomic_load(&d->taken_here) >> k & 1) || frame - d->bind_at[k] < 60) continue;
             int has = coop_guest_call(c, MOD_MAIN_BASE + FN_BIND_HAS, DM, (uint64_t)k, 0, 0) & 1;
-            if (!has) d->bind_false |= (uint16_t)(1u << k);
-            else if (d->bind_false >> k & 1) {
+            if (!has) d->bind_false |= (uint16_t)(1u << k), d->bind_true[k] = 0;
+            else if ((d->bind_false >> k & 1) && ++d->bind_true[k] >= 10) {
+                d->bind_true[k] = 0;
                 atomic_fetch_and(&d->taken_here, ~(1u << k)), d->bind_false &= (uint16_t)~(1u << k);
                 if (d->say++ < 16) rt_log("coop: dragon: %s: back item %d is there again by this save's own word", dr_name[i], k + 1);
             }

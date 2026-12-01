@@ -1050,7 +1050,7 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   (main+0x68ad80) asks bit 9 each frame through [W+0xd0]'s virtual +0xf0 and, allowed, has the event DmF_SY_WorldReset played
   (virtual +0x358, main+0x21c6700; the memory shortage's is DmF_SY_WorldResetForMemoryShortage). The event's node calls the start
   above, its end the done, whose main+0x21c8584 takes the bits back and sets the count to 0. So two games' moons fall on
-  different nights unless their counts are alike: coop_enemy.c moon_ask.
+  different nights unless their counts are alike (PLAN.md D136). That +0x7c counts days and is in the save: inferred.
 - The reset is applied inside GameDataMgr::calc main+0xa72b00: for each value type, entries whose ResetTypeValue has the
   reset bit are written back to their default directly in the table, not through the request ring. Then
   SeqExecuteUpdatePreActorFlag clears suppress bits and re-creates. **read** (research enemy/gaps/G3; enemy-system
