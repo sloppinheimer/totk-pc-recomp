@@ -160,11 +160,15 @@ the calls of the table).
 - An element that is burnt out or detonated does not burn again. **read**
 - The sb+0x42 bits are one-shot: the element's update clears the whole word (el+0x92, main+0x547cb8; main+0x79d954), as it does the
   request bytes. **read** 2026-12-01 (was: "look sticky", no store found). A charge shows in el+0x95 bit 1 for one frame:
-  **measured**, 50 of them in the plays of 2026-11-29 and -30, 16 to 19 ms each. No copy ever showed one in these records though
-  a charge was asked of 35; a copy's shock is its condition slot's (section 4), which took 18 of 18.
-- What the game did of the element sync's requests (16 records of 2026-11-26 to 12-01, the state changed after the ask): freeze 4 of 4,
-  thaw 4 of 4, burn out 4 of 4, go out 42 of 44, ignite 79 of 93. Of the 14 ignites not taken nine were asked of a Fire Lizalfos,
-  fireproof in single play too, the rest of things held, whose lines are named apart. **measured**
+  **measured** (52 of Link's, 16 to 19 ms each). A copy's shock is its condition slot's (section 4), which took 18 of 18.
+- What the game did of the element sync's requests, the kind asked against the next line of that element (32 logs of 16 runs,
+  2026-11-26 to 12-01; things with a placement's name alone): freeze 4 of 5, thaw 4 of 4, burn out 2 of 2, go out 21 of 21,
+  ignite 40 of 57. Of the 17 ignites 12 were asked of a Fire Lizalfos (fireproof [guess]), five of a Lynel. **measured**
+- **A charge asked**: the request sets the charge's time to the owner object's most (virtual +0x108, by default [[el+0x60]+0x38]),
+  and the element is charged when that is over 0 (main+0x54a6ec, 0x54b284). **read** Asked of the enemies their game ran, each
+  that was not shocked yet was shocked 0.05 to 0.2 s after in nine of ten; but the same fruit or arrow goes off there too, so whether the
+  ask did it is not known. Asked of copies: 280 times of an Electric Lizalfos's and an Electric Keese's, every half second, and no
+  copy ever showed it (0 of the 75 'electrified' lines of these logs is a copy's): PLAN F17. **measured**
 
 ### 3.3 Frozen
 

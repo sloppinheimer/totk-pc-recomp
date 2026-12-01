@@ -727,8 +727,11 @@ static void ask_do(Cpu *c, uint64_t comp, uint64_t el, int i, int what) {
         coop_rd(el + 0x90, &f90, 2), coop_rd(comp + 0x20, &word, 8);
         // (the game's setters drop a request when bit 0 of the element's word +0x90 is clear: said here, for a copy
         // that does not take one)
-        rt_log("coop: elem: asks %s (hash %llx) element %d to %s%s (element flags %x, component word %llx)", coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an),
-               (unsigned long long)hash_of(coop_rd_ptr(comp + 0x18)), i, nm[k], what & ASK_CHARGE ? " and take a charge" : "", f90, (unsigned long long)word);
+        // (a charge asked is the owner object's most, [[el+0x60]+0x38], and none where that is 0: main+0x54b284; PLAN F17)
+        uint64_t oo = coop_rd_ptr(el + 0x60);
+        rt_log("coop: elem: asks %s (hash %llx) element %d to %s%s (element flags %x, component word %llx; the most it can hold of a charge %.1f, word +50 %x)", coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an),
+               (unsigned long long)hash_of(coop_rd_ptr(comp + 0x18)), i, nm[k], what & ASK_CHARGE ? " and take a charge" : "", f90, (unsigned long long)word, oo ? rdf(oo + 0x38) : -1.0f,
+               (unsigned)(oo ? coop_rd_ptr(oo + 0x50) & 0xffffffffu : 0));
     }
     if (k == ASK_IGNITE) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)i, 0);
     else if (k == ASK_BURN_OUT) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 2, (uint64_t)i, 0);
