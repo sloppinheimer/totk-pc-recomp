@@ -79,6 +79,7 @@ static void keyboard(float scale) {
     ImGui::SameLine();
     if (ImGui::Button(menu_text(UI_MENU_COOP_KEY_DELETE), ImVec2(wide, kh))) {
         size_t l = strlen(kb_buf);
+        while (l && ((unsigned char)kb_buf[l - 1] & 0xc0) == 0x80) l--;   // (a whole letter: the bytes that go on a letter before it)
         if (l) kb_buf[l - 1] = 0;
     }
     ImGui::SameLine();
@@ -91,6 +92,7 @@ static void keyboard(float scale) {
             size_t l = strlen(kb_buf), cn = strlen(clip);
             while (cn && (clip[cn - 1] == ' ' || clip[cn - 1] == '\t' || clip[cn - 1] == '\r' || clip[cn - 1] == '\n')) cn--;
             if (cn > kb_cap - 1 - l) cn = kb_cap - 1 - l;
+            while (cn && ((unsigned char)clip[cn] & 0xc0) == 0x80) cn--;   // (not in the middle of a letter)
             memcpy(kb_buf + l, clip, cn), kb_buf[l + cn] = 0;
             // (control characters left out: a line break inside the clipboard's text went into totk.ini as a line
             // of its own when the field was saved)

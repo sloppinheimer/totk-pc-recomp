@@ -363,6 +363,7 @@ static int fonts_up(float scale) {
             if (const ModInfo *mi = mods_at(k); mi) b.AddText(mi->name);
         // and the place names the co-op notices show, when the game speaks this language (coop_notices.c)
         coop_notices_glyphs(kCjk[i].lang, add_row_glyphs, &b);
+        coop_names_glyphs(add_row_glyphs, &b);   // and this player's and the others' names
         // Add amiibo filenames so they display correctly in the menu
         amiibo_collect_filenames(add_row_glyphs, &b);
         b.BuildRanges(&ranges[i]);
@@ -1695,7 +1696,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     float scale = menu_scale(t->height);
     // Check if amiibo page requested font rebuild (e.g., after refreshing directory with new files)
     bool amiibo_rebuild = amiibo_check_font_rebuild();
-    if (!vk_up(t) || (g_font_scale != scale && !fonts_up(scale)) || (amiibo_rebuild && !fonts_up(scale))) {
+    bool names_new = coop_names_rebuild();   // co-op: a player's name with letters the atlas does not have came
+    if (!vk_up(t) || (g_font_scale != scale && !fonts_up(scale)) || ((amiibo_rebuild || names_new) && g_font_scale == scale && !fonts_up(scale))) {
         rt_log("menu: Dear ImGui Vulkan back end set-up failed; the menu stays closed");
         g_failed.store(1);
         set_open(0);

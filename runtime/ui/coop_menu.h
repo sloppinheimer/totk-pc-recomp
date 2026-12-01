@@ -13,6 +13,8 @@ void coop_overlay_draw(float w, float h, float scale, bool menu_open);
 const char *coop_overlay_shot(uint64_t frame);   // a test's screenshot file for this frame, or NULL
 // The place names the co-op notices show, for the font of lang (coop_notices.c).
 void coop_notices_glyphs(const char *lang, void (*visit)(void *ctx, const char *text), void *ctx);
+void coop_names_glyphs(void (*visit)(void *ctx, const char *text), void *ctx);   // every name told of so far (ui/coop_menu.cpp)
+bool coop_names_rebuild(void);                                                    // 1: one came with letters the menu's font does not draw
 // The menu's font atlas (an ImFontAtlas *), built: the name tags the replay draws into the frame take a copy (vk_tags.c).
 void coop_menu_font(void *atlas);
 uint32_t menu_font_gen(void);   // that copy's generation

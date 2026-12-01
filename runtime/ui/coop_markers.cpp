@@ -9,6 +9,7 @@
 
 #include "imgui.h"
 #include "coop_colour.h"
+#include "coop_picture.h"
 
 extern "C" {
 #include "cfg.h"
@@ -33,12 +34,16 @@ extern "C" void coop_markers_draw(float w, float h, float scale, bool menu_open)
     if (menu_open || !coop_markers_wanted()) return;
     CoopMarker mk[COOP_MAX_PLAYERS + 1];
     CoopMarkView v;
-    int n = coop_markers(mk, COOP_MAX_PLAYERS + 1, w, h, &v);
+    // (the map is in the picture, not in the window: placed by the picture's size, then moved to where it is)
+    const CoopPicture pic = coop_picture(w, h);
+    int n = coop_markers(mk, COOP_MAX_PLAYERS + 1, pic.w, pic.h, &v);
     if (!n || !v.mode) return;
+    v.x0 += pic.x, v.x1 += pic.x, v.y0 += pic.y, v.y1 += pic.y;
+    for (int i = 0; i < n; i++) mk[i].x += pic.x, mk[i].y += pic.y;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     dl->PushClipRect(ImVec2(v.x0, v.y0), ImVec2(v.x1, v.y1), false);
     bool mini = v.mode == 2;
-    float k = h / 1080.0f, r = (mini ? 7.0f : 11.0f) * k;
+    float k = pic.h / 1080.0f, r = (mini ? 7.0f : 11.0f) * k;
     int alpha = (int)(255 * fminf(fmaxf(v.alpha, 0.0f), 1.0f));
     ImFont *f = ImGui::GetFont();
     float fs = ImGui::GetFontSize() * (mini ? 0.75f : 1.0f);
