@@ -98,7 +98,7 @@ D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_
 D8 | tester | play: any temple boss
 D9 | tester | play: each of the five once; F9 for the trio
 D10 | lead | ask: who keeps check.py
-D11 | gaps-world | do: read a play record
+D11 | lead | ask: the tester, that it is closed: read, the two numbers are known
 D12 | lead | do: drop, or read the newest tours
 D13 | tester | play: any: nothing left to do
 D14 | tester | play: any camp: a copy eating has its meat in its hand
@@ -108,7 +108,7 @@ D20 | lead | ask: the tester
 D21 | tester | do: play with a character mod
 D22 | lead | ask: the tester which are used
 D25 | tester | play: a dragon
-D26 | gaps-world | do: read coop_dragon.c's cases
+D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reload, it is gone for both
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: a thrown enemy that strikes after it lies still
@@ -141,7 +141,7 @@ D58 | tester | play: any
 D59 | tester | play: with E5
 D60 | lead | do: fix or drop with the follow tests
 D61 | tester | do: play online
-D62 | gaps-world | do: read night-moves/Lizalfos_D
+D62 | tester | play: any: a shield guarded with, the other player watching it (no flicker)
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
@@ -150,7 +150,7 @@ D71 | tester | play: Gloom hands
 D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of this branch; then gaps-enemies reads it
 D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
-D75 | gaps-world | do: read night-moves/Giant_Bone_Night
+D75 | tester | play: Giant, with W1
 D76 | gaps-fuse | do: read a play of 2026-11-30
 D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
 D78 | tester | play: Assassin_Rider

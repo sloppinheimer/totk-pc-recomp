@@ -746,6 +746,10 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - **What is saved where**: GameDataList.Product.140 gives each entry a SaveFileIndex: 0 the progress save, 1 the
   options save, -1 never saved [read]. Reset types group entries for resets (the blood moon is type 3; see
   [enemies.md](enemies.md)).
+  The mask has a bit per type, and the Sequence graphs' SeqExecuteResetGameData asks for them [read, 2026-12-01]: 0 another
+  Banc or a save loaded, 1 and (by a condition) 5 the day's change, 2 the options', 3 the moon, 4 a new game or a save loaded,
+  6 the start (BeforeInitializeCommon), 7 the Zonai day, 9 the title's. None asks for 8 (items and ore deposits, 0x150): its
+  asker is in the code and not read (game::gmdreset::GameDataResetInfoParam, registered at main+0x1ca8460).
 - The Player's own entries are named PlayerStatus.* and families named by actor (EquipTime.*,
   EquipmentPouchTime.*, EquipmentDeathCount.*, RecipeCard.*, PictureBookData.*, OwnedParasailPattern.*) [read].
   Shrine states are Enums DungeonState.DungeonNNN [read].

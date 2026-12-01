@@ -104,7 +104,8 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    - **The back items: one set for the session, each save its own.**
      - Each game states the points its own Link took in this session (MDragon bind). The pickup is the game's own,
        which writes its own save's Bool false, as the game does.
-     - Every game keeps the union of all the games' takes for the session, also after a game has left, and shows those
+     - Every game keeps the union of all the games' takes, also after a game has left, until the taker's game states the
+       point no more (its own save's Bool, false since the pickup, reads true again: 2026-12-01), and shows those
        points empty. A made item there is let go (the module's own let-go), and its bit cleared in DM+0x9a only: its
        Bool is untouched.
      - The module reads its Bools again only on coming within 80 m (DM+0x99 0), not each frame [read:
@@ -117,11 +118,13 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    - Counted: "dragon: items: parts: made here, announced, refused, holds taken, within a second of another's; back
      items: taken by this Link, hidden here, reads masked".
    - Not covered:
-     - A reload in the session: the held-off timer is not saved, so a reloaded game drops on its own saved time.
-     - A copy arrow's hit, if the game counts it as the Link's [open: what type a mirror's arrow has as attacker].
-     - A back item knocked loose rather than picked up.
-     - A Blood Moon in the session: the taken points stay hidden until the session ends, though a save's own reset
-       may bring its items back [inferred: the Bools' reset type].
+     - Covered since (2026-12-01): a reload or the dragon made anew in the session: the hold is put on the new actor's timer
+       for what is left of it. A taken back item is there again once the taker's save has it again: its reset type 0x150 has
+       not the Blood Moon's bit (facts/engine.md, "What is saved where"), so the moon brings none back.
+     - A copy arrow strikes nothing, so it drops no part [read: coop_players.c arrow_trail, its body 300 m under it and its
+       calc frozen]. A back item can't be knocked loose: no node of its graph unbinds it (Item_Enemy_DragonRock.root), and
+       it ignores the special powers while the dragon's (IsDragonGenerate) [read]; fused where it is, it is taken as by hand
+       [inferred].
 6. **Its shots** (piece 2, built): the AI's only work is to shoot. Its graph's module DragonShootBullet.module
    prepares a fireball (ExecuteShooterPrepareWithTarget, target slot 0: this game's Link) and shoots it
    (OneShotShooterShoot), through the Shooter's two calls an enemy's shot uses (main+0x1bf9af8, main+0x1bfbc44)
@@ -160,9 +163,8 @@ one dragon each in both games, a Link on its back shown there in both, its parts
      others (counted "not: a mode or mover off").
    - Not covered: which rail each quest step enables, and whether the mover's own re-find undoes a trim on a rail edge.
 
-**Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's
-place comes from (a game that saves while holding a copy); the attacker type of a mirror's arrow (whether a copy arrow
-can drop a part); the shots' target; the Light Dragon's events and its free flight (mode 2: ExecuteDragonHoldDisableRailMove,
-ExecuteDragonSetTargetPos). The dragons stay out of the enemy sync (kind_of): an enemy copy's held calc would hold the
+**Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's place
+comes from: seen by a player only in a later game played alone, as where that save's dragon starts. Free flight (mode 2) and
+the Light Dragon's events are each player's own story (the decision of 2026-11-25). The dragons stay out of the enemy sync (kind_of): an enemy copy's held calc would hold the
 Dragon component's update, which is what flies it.
 
