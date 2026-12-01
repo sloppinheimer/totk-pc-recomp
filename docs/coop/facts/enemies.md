@@ -1338,7 +1338,7 @@ main+0x21c1a44) from one global score. The score (main+0x22bde4 per PointDefine 
 per element Point times min(DefeatedNum, cap), plus skill terms from NoDamage, GuardJust, JustAvoid and HeadShot
 counts (capped by the defeat term; times 0.1 for bosses). The enemy score (+0xc) is the total times 0.01, the weapon
 score (+8) times 0.0075. Inputs are GameData Ints and the parameter file only. It is recomputed in full only through
-the virtual main+0x21c7974 -> main+0x21c2660 (a parameter reload, inferred), not per kill or frame; who calls it is
+the virtual main+0x21c7974 (its one reference the vtable entry 0x3738d60) -> main+0x21c2660 (a parameter reload, inferred), not per kill or frame; who calls it is
 **open**. So two games with equal Ints can differ until it runs. **read** (research enemy/gaps/G3, R5)
 
 Which placements it swaps: those whose Dynamic fields hold `IsLevelSensorTarget` true. In the camp save the Bokoblin
@@ -1431,6 +1431,15 @@ the gate is open when BSA+0x26ad bit 5 is set, or [A+0x41] bit 0 or [X+0x2d2] bi
 negative, or [[comps+0xb0]+0x84] <= [X+0x264]^2. **Measured** 2026-11-15: the gate read open for an enemy 70 m off for
 which no graph runner was entered.
 
+The calc's two entries of a skipped enemy: its paused path enters the NoCalcSkipUtility graph (the runner call returning to
+main+0x429490) and slot 51 the PostSensorUtility (main+0x19508ec); neither means that its brain, Utility or actions ran.
+**read** 2026-12-01 (the lifted calc, research G1)
+
+A Lynel's SelectorMoveToCameraFrontXZ (vtable main+0x38ef118, its work main+0x27761ac): the camera's front and view are asked
+only while its target slot's kind byte +0x93 is 6, the Player (main+0x2777214); any other target's own facing (the slot's
++0x64, main+0x27773ec). The byte is the affiliation component's +0x28 (main+0x461d2c; 0xc gives 0); a stand-in's is 6.
+**read**, **measured** (3901 of 3902 log lines) 2026-12-01
+
 ## 14. Movement
 
 - AI movement never writes the position. Nodes push a direction and speed into the character controller; its vtable:
@@ -1463,6 +1472,9 @@ which no graph runner was entered.
   +0x2f0. **read**
 - ForceSetMatrix main+0x45ce70(actor, m[12], 0) queues a pose for the controller or rigid body (a NaN drops it;
   velocity untouched); the next step mirrors it into the actor. **read**; **measured** 2026-11-15 (run 7).
+- The warp a teleport leaves (main+0x269b88) moves every dynamic body of the actor with its main body, by SetTransform
+  (main+0x2a61c4, "ExecWarp_Dynamic"; WarpMode 2 is left alone). An actor teleported each frame so takes its loose pieces'
+  contacts: a Construct copy's fell through the ground. **read**; **measured** 2026-12-01 (build/rune2-1201/Zonau_Robot_D)
 - Motion type main+0xae4300(body, 0 static / 1 keyframed / 2 dynamic); body = [[[comps+0x50]+0x20]+0x150]. A static
   main body under ForceSetMatrix each frame: actor and body at the pose asked the next frame, to the millimetre,
   upright. A keyframed body sank 3.3 m through the floor. **measured** 2026-11-15 (runs 6, 7).

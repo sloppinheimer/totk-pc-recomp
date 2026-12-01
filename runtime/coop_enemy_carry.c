@@ -366,7 +366,7 @@ void coop_props_carry_hold(uint64_t a);                                         
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
-#define CARRY_ALL_M 0.2f      // the root this far off: the whole build moved with it, not the root alone
+#define CARRY_ALL_M 0.2f      // the root this far below its place: the whole build moved with it, not the root alone
 #define CARRY_ALL_OK_M 0.02f  // until it is this near
 #define CARRY_PULL_MPS 15.f   // the pull toward the target, at most (a root far off between two puts)
 // A build nothing holds up in the copy's game. The Yiga rider's vehicle hangs in the air in its owner's game, held there by
@@ -551,10 +551,11 @@ void coop_enemy_carry_tick(Cpu *c) {
                 // A build that hangs in the air (its owner's is held by its rider's AI): the root's speed alone does not carry
                 // it, for the glue shares it with every part that falls, so it hung where its pull held it: 2.4 m low in the
                 // middle, put back 25 times in 11 s, in the play of 2026-11-27 (891bc8a30f631ce3 in build/sessions/
-                // 20261127-151139, game 2, its 6 parts; check.py "carried": it shakes). So from CARRY_ALL_M off, until it is
+                // 20261127-151139, game 2, its 6 parts; check.py "carried": it shakes). So from CARRY_ALL_M low (one that rests on its
+                // wheels is not low, and keeps them turning), until it is
                 // within CARRY_ALL_OK_M again, every part glued to it has the one rigid motion: the
                 // root's speed and turn, and its place about the root. Not each its own pull, which fights the glue.
-                if (gap > CARRY_ALL_M) cs[s].all = 1;
+                if (off[1] < -CARRY_ALL_M) cs[s].all = 1;
                 else if (gap < CARRY_ALL_OK_M) cs[s].all = 0;
                 for (int j = 0; cs[s].all && j < cs[s].nl && in_local(s, root); j++) {
                     uint64_t a = cs[s].local[j];
