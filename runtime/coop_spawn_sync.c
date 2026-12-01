@@ -755,7 +755,8 @@ static void spawn_scan(void) {
         if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
         for (int k = 0; k < nseen; k++) if (seen[k] == a) was = seen_n[k];
-        // (an animal at its second scan: it has no parent whose relation must be waited for. Sent at the fourth, one the create
+        // (an animal at its second scan: the four were to let the other games' world packets come first (79271fcb3), which are
+        // no more; a part's relation to its parent, which an animal has not, comes in that time too. Sent at the fourth, one the create
         // mark did not hand over stood in one game alone for 1 to 3 s: 268 of 283 stretches of an unkeyed animal in the records up
         // to 2026-11-30, 200 at an address that never had a mark, PLAN.md D153)
         if (was + 1 >= (strncmp(nm, "Animal_", 7) ? SCAN_SETTLE : 2)) { spawn_send(a, nm); continue; }
@@ -1469,7 +1470,8 @@ static void remake_tick(Cpu *c) {
     }
 }
 // An animal its maker's game has asleep is made here only once a Link is near enough to see it. The auto placement makes its
-// animals up to 180 m off and leaves each in state 3 till that game's Link is within its kind's radius; a copy made here by
+// animals up to 180 m off and leaves each in state 3 till that game's Link is within its kind's radius [inferred: the census
+// lists what ran in the last second, and no such one was ever listed]; a copy made here by
 // request is awake from birth. So an insect stood in one game alone past that radius, run by that game's own AI with no
 // owner. In runs 1b to 3 of 2026-11-30 and 12-01 (build/run1b-1130, run2-1130, run3-1201) 14 of 14 insects made within 45 m
 // of their maker's Link were listed there within 2.4 s, and none of the 103 made at 46 m and more in the minute after.

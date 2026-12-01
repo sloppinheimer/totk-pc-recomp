@@ -2912,9 +2912,10 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
 // set (the far or hidden model's cheap way [inferred]) the phase main+0x245030 writes the model's matrix from the actor's and
 // marks the model changed (L_7000245b34) only for an actor it saw move (its word at sp+0xd4), and a copy is put, not
 // moved; unmarked, its push is skipped too (L_7000245928) [read]. In build/star-wait a merchant's horse walked 27 m on (x
-// -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md W26); of the moving copies in five
-// records' audits, 38 of the 44 past 100 m are drawn over 1.5 m off their own place and none of the 954 nearer; of their
-// owners' none of 1,079. So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
+// -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md W26); its samples
+// in view past 100 m are over 1.5 m off its own place 30 times of 34; of copies nearer in five records none of 456, of owners none of 494, 39
+// past 100 m. The matrix is the actor's place and turn: so the model of every copy in the logs' "model root (copy)" lines stood.
+// So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
 static _Atomic uint32_t n_mdl_far;
 static void model_follow(uint64_t actor, uint64_t model) {
     uint32_t fl = 0;

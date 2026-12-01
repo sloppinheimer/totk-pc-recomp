@@ -226,6 +226,8 @@ E32 | tester | play: Giant: a swing in both windows
 E33 | tester | play: any: the stand-in's body
 O29 | tester | play: any: nothing left to do
 O30 | gaps-enemies | do: name the three classes; a node an enemy runs goes as QueryGetResidentPlayerPos does (two-player-fight.md)
+O31 | gaps-enemies | do: whether a copy has a piece in state 2 its owner has not
+O32 | gaps-world | do: read when main+0x46fe60 and 0x1915600 make a bond
 E34 | tester | play: any: an enemy that changes games
 E35 | tester | play: any: an enemy that changes games
 W21 | tester | play: any: throw a rock 100 m from the other, who then comes
