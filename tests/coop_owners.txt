@@ -214,8 +214,8 @@ D143 | tester | play: with E6
 D144 | animal2-builder | do: read what the code rests on
 D145 | tester | play: a horse (with E7)
 D146 | gaps-world | do: keep in facts, read on need
-D147 | gaps-fuse | do: keep in facts, read with O12
-D148 | gaps-fuse | do: read on need
+D147 | tester | play: O12's tour: Recall on a build glued of both players' parts (log: coop: recall: a part of a build ... rewound)
+D148 | tester | play: any: an electric fruit into water both players stand in (does it shock in both windows)
 D149 | lead | do: close it with W4
 D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish

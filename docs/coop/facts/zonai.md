@@ -904,5 +904,16 @@ zonai/player-physics.
 - Harm: the step that stores an element's status; a status replay API.
 - When the objects the direct bond call needs exist on a new actor, and the call against the physics step.
 - Which loads run the delete-all step; how NPC and enemy vehicles are joined; what Recall and Fuse do to parts.
+
+What our code rests on of these (looked for in runtime/coop_*.c by name and address, 2026-12-01):
+- nothing: SPR +0x2e6, [main+0x395f700], SPR bits 53 and 55, DeviceSwitch +0x8d bit 6, the gauge manager's +0x50, +0xe8 and +0xe9, the
+  battery's life, the wheels' tuning [main+0x395f3a0], the shake detector, the glue tick's caller, the candidate search, a flame
+  sensor's owner, hold state 11, a status replay, the solver off a pose, NPC and enemy vehicles' joints as made.
+- by what was measured, not by the unread part: the part maker and confirm, run whole by the copy maker (section 7; what keeps its
+  parts from colliding is the game's own business there); the mark's bits, written as the confirm's end state was read; G+0x878 bits 11
+  and 21, read; a part's death, the rocket's included, which its owner states; Recall: a part rewound by a Link is that game's to move
+  (coop_ctn.c coop_rewound_here) and the other shows its way back; Fuse: section 9 of player.md; Ascend: moves a Link, no part;
+  the hydrant, made in no play.
+- one thing not known that a player would see: what Recall does to a build glued to another player's: O12's tour.
 Source: contraption-game-facts 32.2, 34.2 and the "not read" lines of 35-50; research: zonai/*/open-questions.md,
 zonai/sync-v3/review3/facts.md G.

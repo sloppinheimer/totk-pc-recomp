@@ -158,8 +158,13 @@ the calls of the table).
   out and detonated go another route). A wetness check on the inline path is **open**. **read** (research elements/E1
   Q3)
 - An element that is burnt out or detonated does not burn again. **read**
-- The sb+0x42 bits look sticky: no store that clears them was found, so a full charge would keep an element charged
-  and a full wet would beat a dry. **inferred**; not run.
+- The sb+0x42 bits are one-shot: the element's update clears the whole word (el+0x92, main+0x547cb8; main+0x79d954), as it does the
+  request bytes. **read** 2026-12-01 (was: "look sticky", no store found). A charge shows in el+0x95 bit 1 for one frame:
+  **measured**, 50 of them in the plays of 2026-11-29 and -30, 16 to 19 ms each. No copy ever showed one in these records though
+  a charge was asked of 35; a copy's shock is its condition slot's (section 4), which took 18 of 18.
+- What the game did of the element sync's requests (16 records of 2026-11-26 to 12-01, the state changed after the ask): freeze 4 of 4,
+  thaw 4 of 4, burn out 4 of 4, go out 42 of 44, ignite 79 of 93. Of the 14 ignites not taken nine were asked of a Fire Lizalfos,
+  fireproof in single play too, the rest of things held, whose lines are named apart. **measured**
 
 ### 3.3 Frozen
 
@@ -318,8 +323,11 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
 - Writers of comp+0x20 bits 13, 22, 28, 15, 32; what the bits of actor+0x3fc mean one by one.
 - The spread's listeners; `GrassWarm`'s consumer; the wind capsule detail.
 - A wetness block on the forced ignite's inline path; the transition route for a request on a frozen, burnt-out or
-  detonated element; the sticky request bits' clear.
+  detonated element. (Nothing of ours was refused by either in the records: section 3.2.)
 - What clears a condition slot's frozen bit (section 4); who sets frozen-in-ice (+0x24 and +0x2c 3 of [comps+0x3a0]); the shock
   stun's nodes. No code of ours depends on any of them: conditions, ice look and poses are the owner's statements.
 - Electricity through water and metal beyond the element flag; ice blocks; frozen water.
+What our code rests on of these (looked for in runtime/coop_*.c, 2026-12-01): none by name or address, but the requests of section 3.2,
+which are measured there. GrassWarm, the spread, the burnt grass and its navigation mesh are each game's own, made out of a cell's
+state, which is stated; electricity between things in water or metal, and ice on water, are each game's own (ice: PLAN F15).
 - How the weather decides a storm's start; the blood-moon trigger (enemies.md).
