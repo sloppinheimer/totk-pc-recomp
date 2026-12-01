@@ -119,6 +119,33 @@ CASES += [
 ]
 
 
+def ended(missing, last):
+    """an Octorok of game A that shoots twice, the second at `missing` not replayed in game B, whose last line is at `last`"""
+    import contextlib
+    import io
+    import tempfile
+    shot = lambda who, t: ('[host] coop: en: shot: arrow: %sEnemy_Octarock_Forest c2e93ce6ce141fac %sshoots c28fdcad/0\n' % (('the copy ', '') if who else ('', '(run here) ')))
+    stated = lambda t: '[host] coop: en: shot: Enemy_Octarock_Forest c2e93ce6ce141fac shoots its projectile c28fdcad/0 (shooter 0, number 18, pc %.3f, at 1 2): stated (125 bytes; answered 1)\n' % t
+    with tempfile.TemporaryDirectory() as td:
+        d = [os.path.join(td, g) for g in 'AB']
+        for x in d:
+            os.makedirs(x)
+            open(os.path.join(x, 'check.jsonl'), 'w').write('{"k":"s","v":2,"t":12300.0,"me":1,"world":1,"links":[[0,0,0]],"a":[]}\n')
+        open(os.path.join(d[0], 'totk.log'), 'w').write(shot(0, 0) + stated(12310.0) + shot(0, 0) + stated(missing))
+        open(os.path.join(d[1], 'totk.log'), 'w').write(shot(1, 0) + '[host] coop: en: pos: %d c2e93ce6ce141fac c 1 2 3\n' % int(last * 1e9))
+        fail = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            check.shots_judged(d, fail)
+        return len([f for f in fail if 'shots:' in f])
+
+
+CASES += [
+    ("a shot as the other game's record ended", ended(12341.117, 12341.033), 0),
+    ('a shot half a second before, never replayed', ended(12340.5, 12341.033), 1),
+    ('a shot in the middle of the run, never replayed', ended(12320.0, 12341.033), 1),
+]
+
+
 bad = [(n, got, want) for n, got, want in CASES if got != want]
 for n, got, want in bad:
     print(f'FAIL {n}: {got}, not {want}')
