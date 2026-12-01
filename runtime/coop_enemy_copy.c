@@ -1997,7 +1997,12 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // next): bit 0 asleep (its Shootable's state 0), bit 1 its bind cleared (the ModelBind's link +0x70 empty). The copy's game
 // applies each on its change from 0 to 1 to its own boss's shark. What undoes them (a rebind, a wake) was not found [R82],
 // so a bit going back to 0 is not applied; it is logged while the copy's shark still is asleep or unbound, so a stuck one
-// shows in the tester's log.
+// shows in the tester's log. A bit is stated only once its game, since it runs the boss, has seen its shark without it
+// (shark_stated): a game that takes the boss over may have its shark asleep and unbound from before, not yet readied, and
+// its old owner, told so, cleared a good bind. Nothing binds again but a prepare that wakes it, so the shark swam off in
+// a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
+// prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 23 m off at 174070 and
+// 250 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
 static uint64_t link_actor(uint64_t link);   // (below)
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
     int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);   // coop_enemy_shot.c
@@ -2011,6 +2016,14 @@ static uint8_t shark_state(uint64_t shark) {
     if (!k) return 0;
     if (sh && coop_rd(sh + 0x20, &f20, 4) && (f20 & 1)) coop_rd(sh + 0x24, &st, 4);   // (state: +0x24 while +0x20 bit 0, else 6)
     return (uint8_t)(0x80 | (st == 0) | (mb && !link_actor(mb + 0x70)) << 1);
+}
+static uint8_t shark_stated(uint64_t shark, EnCell *m, uint32_t epoch) {   // (the owner's, as it states)
+    static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[4096];
+    int k = (int)(m - en_map) & 4095;
+    uint8_t v = shark_state(shark);
+    if (seen[k].actor != shark || seen[k].epoch != epoch) seen[k].actor = shark, seen[k].epoch = epoch, seen[k].off = 0;
+    seen[k].off |= ~v & 3;
+    return (uint8_t)(v & (0x80 | seen[k].off));
 }
 static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
     if (!(m->show_shark & 0x80)) return;
@@ -8587,7 +8600,7 @@ void en_copy_phase0(Cpu *c) {
                 }
                 {   // (a Mucktorok's shark: "The shark's sleep and bind")
                     uint64_t shk = !strncmp(e->name, "Enemy_DungeonBoss_Zora", 22) ? shark_of(e->actor) : 0;
-                    uint8_t sv = shk ? shark_state(shk) : 0;
+                    uint8_t sv = shk ? shark_stated(shk, m, e->epoch) : 0;
                     if (sv != s->akpad) e->send_burst = 3;
                     s->akpad = sv;
                 }
