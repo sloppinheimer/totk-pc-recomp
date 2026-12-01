@@ -2460,7 +2460,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 rt_log("coop: fuse: the copy of player %d's object %u (%s) stands at attachment state %d for 5 s: driven again", s->net_id, s->mir[k].id, s->mir[k].name, s->mir[k].att);
         }
         int still = 0;
-        for (int j = 0; j < COOP_OBJS && !still; j++) still = s->objs_want[j].id == s->mir[k].id;
+        for (int j = 0; j < COOP_OBJS && !still; j++) still = s->objs_want[j].id == s->mir[k].id && !((s->mir[k].id & COOP_OBJ_KEYED) && !key_missing(s->mir[k].id));   // (a keyed one's copy goes as its own one is here)
         if (still) { s->mir[k].pick_wait = 0, s->mir[k].fuse_until = 0; continue; }   // (listed again, as after its owner's next drop: a later wait starts anew)
         if (s->mir[k].state == 3 && copy_alive(s, k)) {   // (a Fuse of it under way: settled in a tick or two, kept 2 s at most)
             int fst = att_state(s->mir[k].actor);
@@ -3083,9 +3083,9 @@ static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // acto
 static int prop_tick;
 static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
 static int blast_theirs(uint64_t a, const char *nm, const float p[3]);   // ("A blast made here", below)
-// Keys another game moves that this game does not update (an object at rest runs no per-actor calc, so it is not in
-// the live list: only about 70 actors were, none of the placed ones around the Link, 2026-11-05). Those are shown
-// as a copy instead; this game's own one stays where it was, so the object can show twice.
+// Keys another game moves that this game has no actor of (not loaded here, or keyed otherwise: its key is its name and the
+// place this game first saw it at; the look for it goes over every actor, at rest too, since 2026-11-05). Those are shown as a
+// copy instead, until its own one is here (props_receive).
 static uint32_t missing_key[64];
 static int missing_n;
 static int key_missing(uint32_t id) {
@@ -6838,11 +6838,20 @@ static void props_receive(Cpu *c) {
         if (!a) {
             if (last_scan == prop_tick && !key_missing(kf.key[i])) {   // a scan of every actor found none
                 static int missing_next;   // (a ring: once full, each new key took slot 0, code review 2026-11-06)
-                missing_key[missing_next++ % 64] = kf.key[i];
-                if (missing_n < 64) missing_n++;
+                if (missing_n < 64) missing_key[missing_n++] = kf.key[i];
+                else missing_key[missing_next++ % 64] = kf.key[i];
             }
             continue;
         }
+        // (its own one is here: no longer missing, so the copy made while it was not loaded goes. Kept missing for good, a
+        // placed thing that loaded here after another player had moved it stood beside its copy, both at that player's place)
+        for (int k = 0; k < missing_n; k++)
+            if (missing_key[k] == kf.key[i]) {
+                missing_key[k] = missing_key[--missing_n];
+                static uint32_t n_back;
+                if (n_back++ < 20) rt_log("coop: %s (key %08x) is here now: no longer shown as a copy (%u such)", want[i]->name, kf.key[i], n_back);
+                break;
+            }
         if (coop_net_id() < want_from[i] && my_report(a)) continue;   // this game sends it too, and wins
         {   // only what that player's game may move: a kind it sends (prop_skip), here and going to within 100 m of its Link
             float ap[3];

@@ -209,11 +209,11 @@ code that I found [estimate].
 - **What the checks read:** a ball switch (Logic/AncientBallSwitch*_Logic) is a sensor area,
   `HoldActorObserverBySensorHitInfo` with ActorName DgnObj_AncientBall_03 and ActorNum 1, held 45 frames into
   `ActorLogicSwitchAS`. So the other game's switch fires from its own ball standing in its area.
-- **[estimate]** It fires when the forced actor's body is in the area, if the sensor hit system sees a body moved by
-  matrix. It does not fire when the key was missing and a copy stood there instead. The Korok answer checks
-  (KorokAnswerResponce, Area) are the same kind of area observer **[inferred from the names]**.
-- **The open risk is the missing-key case**: an object at rest that this game never updated. A run settles both
-  questions: roll a ball onto a switch in one game and read the other game's switch.
+- **Read, 2026-12-01: it fires.** The mirror moves the other game's own body by its velocity while it is under 0.5 m off, and sets the
+  body itself when it is farther (coop_players.c force_to), so the sensor has the body. The look for it goes over every actor, at
+  rest too (coop_world.c coop_actors_recent); "not updated here" is of 2026-11-05 and no longer so. A game that has none of that key
+  shows a copy, and the observer asks the actor's name alone (ActorName, ActorNum 1), so a copy of the ball counts as the ball.
+- **Mended there:** a key once missing stayed missing, so the copy stayed beside the game's own thing once that loaded.
 
 ### Read 4: the hidden Korok's reveal [read: the logic graphs]
 - **Every puzzle kind is a field-logic graph** in `Logic/HiddenKorok_<Kind>_*.logic.module.ainb`: 84 graphs. Their
