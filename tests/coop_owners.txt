@@ -28,6 +28,7 @@ F6 | tester | play: any: fuse a part of a build (log: coop: ent: ... its glue to
 F7 | lead | run: saved_test.ps1 -Case again -Records build/saved58-again (the place is level now)
 F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
+F15 | tester | play: any: freeze water with a frost emitter on a weapon, the other player watching (both logs: "coop: ice: the game makes NAME", an "I made NAME" and a copy of it or not, and what does the other see); then gaps-fuse, gaps-world and gaps-enemies by it
 F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
 F11 | gaps-world | do: cut the two lines
 F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
