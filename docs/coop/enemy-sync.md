@@ -335,9 +335,10 @@ the flinch and the numbers show at once. Before the next calc `en_hit_precalc` s
 wrote; the difference goes into `hit_dmg`. Phase 0 sends it to the owner as **HIT** (reliable, `en_hit_phase0`). Its
 line says whether this game's player struck in the 2 s before: a contact kept on the copy (`coop_contact.c`, whose
 filter leaves only this Link's blows and this world's own things on a copy) or a blow of this Link on anything, an
-enemy's part among them. Life lost with neither is often the copy's own world's doing (a carried barrel, the element
-sync's burning or freezing of the copy), but whether a bomb, fire, shock or a Zonai device of this player's makes a
-contact is not read, so it is still sent. For
+enemy's part among them. Life lost with neither is never this player's blow [read 2026-12-01, and the 19 such losses of the
+five plays of 2026-11-29 and -30]: a bomb makes no contact (it is in the list of blasts, all taken off a copy; on a Talus's ore, E18:
+ten of the 19), and a fall, fire, ice, shock, lightning and deep water are the copy's own step's internal damage (facts/enemies.md 7.1;
+nine of the 19, all falls), which its owner's enemy has from its own. They are still sent until the patch of PLAN D31 is in. For
 1.5 s the copy shows the lower of the stated life and its life after that hit, so the life does not jump back while
 the hit travels.
 

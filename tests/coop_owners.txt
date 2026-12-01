@@ -112,7 +112,7 @@ D26 | gaps-world | do: read coop_dragon.c's cases
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: a thrown enemy that strikes after it lies still
-D31 | gaps-fuse | do: read with E18
+D31 | gaps-enemies | do: take internal-damage.patch in (a function and one line in coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none (log: life of its own world's causes ... not taken; no life lost in either game)
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
 D34 | lead | run: tools/coop/survey.ps1 -Families Bokoblin_Bone,Moriblin_Bone on the build of this branch; then gaps-enemies reads it
@@ -127,7 +127,7 @@ D42 | tester | play: Drake_Mix
 D43 | gaps-fuse | do: read
 D45 | gaps-world | do: read
 D46 | gaps-fuse | do: read a play's log
-D47 | gaps-fuse | do: read with E18
+D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 D48 | tester | play: a burning board
 D49 | gaps-fuse | do: read the votes; tester: play F3
 D50 | tester | ask: with F1
