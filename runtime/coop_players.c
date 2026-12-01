@@ -3077,14 +3077,15 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 // SKY_SEND_M (3D) of a Link from its make on, not from when it is 100 m off: made then, it would appear in the other game in
 // mid-fall near the ground.
 #define SKY_SEND_M 800.0f   // (STAR_SEND_M, a shooting star's alone, is defined above, at the far rule)
-static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, far, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];   // (gen: its actor's id, act_id; far: touched, and no Link is near it now)
+static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, far, adopted, clash, clash_last, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];   // (gen: its actor's id, act_id; far: touched, and no Link is near it now)
 static int prop_is(int e, uint64_t a) { return a && props[e].actor == a && props[e].gen == act_id(a); }   // (that very actor, not another in its memory)
 static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) && props[e].gen == act_id(props[e].actor); }
 // (drop: loot that is no auto placement's: what stays when its owner's player leaves, COOP_OBJ_DROP)
 // (fuse_wait: since when a new object of a name that is fused to a Link's gear waits to be called made here, 0 not: a new
 // attachment is on its item within a second, and is then nobody's loose object; report_props)
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // actors this game forces to another's report
-static int prop_tick;
+static int prop_tick;             // (the co-op tick's own count: two a frame)
+static int made_quiet_until;      // (report_props: until when a new object here is the world's)
 static uint64_t main_body(uint64_t a);
 static int props_stays_moved(uint64_t a, const char *nm);   // ("Two games and one placed thing")
 static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
@@ -3725,6 +3726,7 @@ static int link_lift_holds(uint64_t a) {
     }
     return 0;
 }
+int coop_link_lift_holds(uint64_t a) { return link_lift_holds(a); }
 static int tree_whole(const char *nm);   // ("A tree's cut", below)
 static int tree_aligned(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 14 && !strcmp(nm + n - 14, "_Trunk_Aligned"); }
 static int tree_stump(const char *nm) { size_t n = strlen(nm); return !strncmp(nm, "Obj_Tree", 8) && n > 6 && !strcmp(nm + n - 6, "_Stump"); }
@@ -3886,7 +3888,10 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             int coop_actor_placed(uint64_t a);   // coop_world.c
             int held = coop_hand_has(a, RECALL_SITE_KEYED) || link_lift_holds(a);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: link_lift_holds)
             if (coop_actor_placed(a)) {
-                if (held || dco > 9) props[e].touched = 1;
+                // (nor one that settles as an area comes in about this Link, ten seconds after a load or a travel, unless this Link is
+                // at it: a thing made anew from the map went back there in the game that still had it where it was left)
+                if (held || (dco > 9 && (d2 < 9 || prop_tick >= made_quiet_until))) props[e].touched = 1;
+                if (held || d2 < 9) props[e].adopted = 0;   // (this Link's doing: this game's own word from here)
             } else if (held && !props[e].made && !coop_ctn_part(a))
                 props[e].made = 1, props[e].id = next_arrow_id++, props[e].born = prop_tick - 10;
         }
@@ -4196,7 +4201,6 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     // comes in over several seconds, a few at a time).
     static uint64_t last_me;
     static float last_p[3];
-    static int made_quiet_until;
     float jump = (ps.me[0] - last_p[0]) * (ps.me[0] - last_p[0]) + (ps.me[1] - last_p[1]) * (ps.me[1] - last_p[1]) +
                  (ps.me[2] - last_p[2]) * (ps.me[2] - last_p[2]);
     if (me != last_me || jump > 30 * 30) made_quiet_until = prop_tick + 600;
@@ -6829,14 +6833,22 @@ static void lowfell_tick(Cpu *c) {
 // ---- Two games and one placed thing (a barrel, a crate, a boulder: every game has its own, its key alike). ----------------
 // The game whose Link moved it states it (props[].touched) while it has it loaded and any Link is within 20 m, at rest too.
 //   - Stated by two, the one in which it moves now has it: a thing one player moved and left could not be lifted or pushed by
-//     the other, held at the first one's place each frame by the lower number's word. Both or neither: the lower number.
+//     the other, held at the first one's place each frame by the lower number's word. Both: the lower number at once. Neither:
+//     the lower number after a second, so that a game which only kept it for its mover (below) has given it back by then.
 //   - Lifted by this Link, it is put nowhere by another's word.
 //   - At rest in its mover's game for five seconds and here where it is there, this Link within 3 m of it and no other: it is
 //     not held, so this Link can push it, and then this game states it.
 //   - Its mover's game has no word of it any more and its Link is not near it, or is not heard (unloaded, loading, gone): the
 //     game that still has it states it from then on, where it stands. The mover's own is made anew from the map [inferred:
-//     main+0x5993d0's callers all take the placement] and is put where it was left as its Link comes back.
+//     main+0x5993d0's callers all take the placement] and is put where it was left as its Link comes back. One game at a time
+//     takes it so (the lower number first, the next half a second on). For ADOPT_GIVE ticks after that its mover's word, however
+//     the numbers are, is followed at once, unless this game's Link is at it: a stall of the link, or of its mover's game, is
+//     over, the mover may have put it elsewhere meanwhile, and the place kept here must not win.
 //   - Only a loose body (dynamic): a door or a lift one game's mechanism moved is not handed on.
+#define KEY_S 120             // a second of ticks
+#define ADOPT_AT 150          // ticks with no word of it
+#define ADOPT_NEXT 60
+#define ADOPT_GIVE (10 * KEY_S)
 static int props_stays_moved(uint64_t a, const char *nm) {
     int coop_enemy_body_type(uint64_t body);
     return coop_enemy_body_type(main_body(a)) == 2 && !put_item(nm) && !tree_whole(nm);
@@ -6848,24 +6860,33 @@ static void undrive(uint64_t a) {
 static int key_reported(int k, int from, const float pos[3]) {
     float d2 = 0;
     for (int j = 0; j < 3; j++) d2 += (pos[j] - key_found[k].rep[j]) * (pos[j] - key_found[k].rep[j]);
-    if (key_found[k].rep_from != from) key_found[k].rep_from = from, key_found[k].changed = prop_tick - 60, memcpy(key_found[k].rep, pos, 12);
+    if (key_found[k].rep_from != from) key_found[k].rep_from = from, key_found[k].changed = prop_tick - KEY_S, memcpy(key_found[k].rep, pos, 12);
     else if (d2 > 4e-4f) key_found[k].changed = prop_tick, memcpy(key_found[k].rep, pos, 12);
-    return prop_tick - key_found[k].changed < 60;
+    return prop_tick - key_found[k].changed < KEY_S;
 }
 // This game states it too: whether it follows player `from`'s word of it now (then it is this game's no more).
 static int key_yields(uint64_t a, int theirs, int from) {
     for (int e = 0; e < PROPS_N; e++) {
         if (!prop_is(e, a)) continue;
-        int mine = prop_tick - props[e].moved < 60;
-        if (mine != theirs ? mine : coop_net_id() < from) return 0;
-        props[e].touched = 0;
+        int mine = prop_tick - props[e].moved < KEY_S;
+        if (props[e].adopted && prop_tick - props[e].adopted < ADOPT_GIVE) {   // (kept for its mover, who states it again)
+            props[e].touched = props[e].adopted = 0;
+            continue;
+        }
+        if (mine != theirs ? mine : coop_net_id() < from) { props[e].clash = 0; return 0; }
+        if (!mine && !theirs) {
+            if (!props[e].clash || prop_tick - props[e].clash_last > KEY_S / 2) props[e].clash = prop_tick ? prop_tick : 1;
+            props[e].clash_last = prop_tick;
+            if (prop_tick - props[e].clash < KEY_S) return 0;
+        }
+        props[e].touched = props[e].adopted = props[e].clash = 0;
     }
     return 1;
 }
 static int key_rests(int k, uint64_t a, const float pos[3]) {
     float p[3], me[3], d2 = 0, m2 = 0;
     uint64_t l = coop_player_actor();
-    if (prop_tick - key_found[k].changed < 300 || !l || !coop_rd(l + COOP_ACTOR_POS, me, 12) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
+    if (prop_tick - key_found[k].changed < 5 * KEY_S || !l || !coop_rd(l + COOP_ACTOR_POS, me, 12) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
     for (int j = 0; j < 3; j++) d2 += (p[j] - pos[j]) * (p[j] - pos[j]), m2 += (p[j] - me[j]) * (p[j] - me[j]);
     return d2 < 0.09f && m2 < 9 && near2_net(p) > 9 && props_stays_moved(a, key_found[k].name);
 }
@@ -6886,6 +6907,7 @@ static void key_adopt(int k) {
     if (e < 0 || (prop_is(e, a) && (props[e].made || props[e].touched))) return;
     memset(&props[e], 0, sizeof props[e]);
     props[e].actor = a, props[e].gen = act_id(a), props[e].key = key_found[k].key, props[e].seen = prop_tick - 1, props[e].moved = -1000, props[e].touched = 1, props[e].said = 1;
+    props[e].adopted = prop_tick ? prop_tick : 1;
     memcpy(props[e].last, p, 12), snprintf(props[e].name, sizeof props[e].name, "%s", key_found[k].name);
     undrive(a);
     static uint32_t n;
@@ -6979,10 +7001,12 @@ static void props_receive(Cpu *c) {
 static void props_hold(Cpu *c) {
     for (int k = 0; k < 128; k++) {
         int age = prop_tick - key_found[k].last;
-        if (!key_found[k].actor || !key_found[k].last || age < 1 || age > 160) continue;
+        int turn = ADOPT_AT + ADOPT_NEXT * coop_net_id();   // (when this game may take it: the lower number first)
+        if (!key_found[k].actor || !key_found[k].last || age < 1 || age > turn + 10) continue;
         if (!key_cached(key_found[k].key, key_found[k].name) || part_or_followed(key_found[k].actor)) continue;
         if (my_report(key_found[k].actor)) { key_found[k].last = 0; continue; }   // (this game's word of it now)
-        if (age > 150) { key_adopt(k); continue; }
+        if (age > turn) { key_adopt(k); continue; }
+        if (age > ADOPT_AT) continue;
         if (link_lifts() == key_found[k].actor || key_found[k].rest == key_found[k].last) { undrive(key_found[k].actor); continue; }
         // (nor one this Link holds or rewinds: held at the other game's last place for 5 s, a grab or a Recall of it in
         // that time was pulled back every tick)
@@ -9882,6 +9906,7 @@ void coop_players_tick(Cpu *c) {
         if (me != me_was) rt_log("coop: this PC's Link is the Player at %llx%s", (unsigned long long)me, me_was ? " (a new one)" : "");
         me_was = me;
     }
+    { void coop_enemy_loot_thrown_tick(Cpu *c); coop_enemy_loot_thrown_tick(c); }   // (what a copy threw and whose break is held: coop_enemy_loot.c)
     { void coop_plates_tick(Cpu *c); coop_plates_tick(c); }       // (whether a stand-in presses a floor plate here: coop_plates.c)
     { void coop_disguise_tick(Cpu *c); coop_disguise_tick(c); }   // (a disguised Yiga revealed in another game: coop_disguise.c)
     {   // TOTK_COOP_TEST_MODELTRACE=<t0>,<on>,<off>,<end> (a test): at t0 world seconds the Player actor and the heap
