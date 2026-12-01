@@ -187,7 +187,7 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
 
 // What the copy's own damage step of the frame before has for causes of its own, let go of before the calc takes it from the life: the
 // "internal damage" at L+0x1218 (amount L+0x1230, kinds by bit L+0x122c, what it was L+0x1240), as the life update's own end clears it
-// (main+0x440824: the record's virtual +0x20, then the two words). Those causes it has, and why they are the owner's to count:
+// (main+0x440824: the record's virtual +0x20, then the two words; the update takes it and L+0x1a8 together, main+0x440380). Those causes it has, and why they are the owner's to count:
 // - a fall (main+0x313e50, kind 4, 0x80 and 0x40000 of what it was): the owner's falls itself, or its action forbids the damage (L+0x1784
 //   bit 0, which a copy's unrun nodes do not set);
 // - a burn's start and ticks (2), a shock (0x400), a freeze (0x8000), of a condition (main+0x327968, kind 9): a copy has no condition but by
@@ -309,8 +309,8 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // a tick, and A's copy, burning by B's statement, took the same ticks of its own; held at its own lower life for
         // 1.5 s after each as if this player had struck it, it read 10 below its owner at each tick, check.py's "life"
         // (A 42 B 52) [read: both records and logs]. Such a loss is neither counted nor held: the copy's life is its
-        // owner's again in this same frame, by the write below. (The game's tick still takes it for that one frame: what
-        // applies element damage, L+0x1230 and the condition bits L+0x1780, is not read, so it is not stopped there.)
+        // owner's again in this same frame, by the write below. (A tick alone is let go of
+        // before it, own_cause_drop above; this is for one that came with another cause.)
         uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
         int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
         // (for a hot copy only a contact kept on this copy is this player's: this Link's blow on anything, which counts
