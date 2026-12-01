@@ -263,7 +263,6 @@ static void pieces_by_finals(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[2
     char nm[48];
     if (moved && atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: pose: %s %llx fell apart: %d of its %u bones told by its finals", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, moved, n);
 }
-static void req_bone_by_final(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[24]);   // ("A request's bone in the streamed pose")
 static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
     uint16_t n = 0;
@@ -272,7 +271,6 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     // inside main+0x245030, and main+0x289620 turns the pose into these records; research R12b. Read after that phase.)
     if (!recs || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > PUP_BONES || POSE_ROOT + n * POSE_BONE > max || !coop_rd(recs, rec, (size_t)n * 0x60)) return 0;
     pieces_by_finals(a, sk, n, rec);
-    req_bone_by_final(a, sk, n, rec);
     memcpy(out, &n, 2);
     {   // (bone 0's record is from the actor's matrix: the pose is whole only with the actor's place and turn of the instant)
         float rp[3] = {0}, rr[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, rq[4];
@@ -1898,81 +1896,6 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
 }
-// ---- A request's bone in the streamed pose (a Molduga drawn 8 m high) ---------------------------------------------------
-// A streamed copy takes its owner's pose, bone_req_put's bone with it. In the tester's play of 2026-11-30 (build/sessions/
-// 20261130-024712) the Molduga's copy, 103 to 118 m from both Links and streamed (its poses put 60 times a second, each before
-// the phase's own push, and no line of bone_req_put), was drawn with its body exactly its sand offset too high in 30 of the 31
-// seconds looked at that were wrong, 62124 to 62196: 8.0 m swimming, 4.0 m in its dive, the place right. So that bone (Skl_Root,
-// record 3) had no offset in what was drawn, in some frames and not in others [that they alternate is inferred]. Which game
-// lost it is not in the record; the owner's statement of the same bone, read at phase 0, had it (game 1's "unit" lines,
-// 62118 to 62122: -8.08 over this game's -0.06). So three things, each with its line:
-//   - the owner packs that bone as it is drawn when its record says another place by over half a metre;
-//   - the copy takes the stated record for that bone where the streamed one is over 2 m from it (a dive goes under a metre in
-//     the states' step);
-//   - after the copy's phase the bone's final, by its parent's, is looked at, and if it is not where its record says by over
-//     a metre, or the record was put back, it is written and pushed once more.
-static _Atomic uint32_t n_rq[3];   // (the owner's by its final, the copy's by the statement, its push made again)
-static void rq_say(int which, uint64_t a, int bone, float d, const char *what) {
-    uint32_t k = atomic_fetch_add(&n_rq[which], 1);
-    char nm[48];
-    if (k < 20 || !((k + 1) % 2000)) rt_log("coop: en: unit: %s %llx: its request's bone %d %s, %.2f m off (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, bone, what, d, k + 1);
-}
-static int rq_parent(uint64_t sk, int b, uint16_t n, float fp[16], float fb[16]) {   // its parent's final and its own, 0 not read
-    uint64_t fins = coop_rd_ptr(sk + 0x20), res = coop_rd_ptr(sk), bones = res ? coop_rd_ptr(res + 0x10) : 0;
-    uint16_t par = 0xffff;
-    return fins && bones && coop_rd(bones + (uint64_t)b * 0x58 + 0x22, &par, 2) && par < n && par != b && coop_rd(fins + par * 0x40ull, fp, 0x40) && coop_rd(fins + b * 0x40ull, fb, 0x40);
-}
-static float rq_off(const float fp[16], const float fb[16], const float t[3], float d[3]) {   // how far the final is from its parent's times t
-    float l = 0;
-    for (int r = 0; r < 3; r++) d[r] = fb[12 + r] - (fp[12 + r] + fp[r] * t[0] + fp[4 + r] * t[1] + fp[8 + r] * t[2]), l += d[r] * d[r];
-    return sqrtf(l);
-}
-static void req_bone_by_final(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[24]) {
-    int16_t pb = -1;
-    int b = req_body_record(a, sk, &pb);
-    float fp[16], fb[16], d[3], F[9], I[9];
-    if (b < 0 || b >= n || !rq_parent(sk, b, n, fp, fb)) return;
-    uint32_t w;
-    memcpy(&w, rec[b], 4);
-    float off = (w & BONE_STILL) == BONE_STILL ? 0 : rq_off(fp, fb, rec[b] + 20, d);
-    if (!(off > 0.5f) || !isfinite(off)) return;
-    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) F[r * 3 + k] = fp[k * 4 + r];
-    if (!inv33(F, I)) return;
-    float t[3];
-    for (int r = 0; r < 3; r++) t[r] = rec[b][20 + r] + I[r * 3] * d[0] + I[r * 3 + 1] * d[1] + I[r * 3 + 2] * d[2];
-    for (int r = 0; r < 3; r++) if (!isfinite(t[r]) || fabsf(t[r]) > 60) return;
-    memcpy(rec[b] + 20, t, 12);
-    rq_say(0, a, b, off, "told as it is drawn");
-}
-static int req_bone_stated(uint64_t a, EnCell *m, uint64_t sk, uint64_t recs) {   // (a streamed copy's) 1 written
-    int b = m->show_brn;
-    uint16_t n = 0;
-    float t[3], off = 0;
-    if (b < 0 || !recs || !coop_rd(sk + 0x48, &n, 2) || b >= n) return 0;
-    for (int k = 0; k < 16; k++) if (!isfinite(m->show_brv[k])) return 0;
-    if (fabsf(m->show_brv[0]) + fabsf(m->show_brv[1]) + fabsf(m->show_brv[2]) < 0.5f) return 0;   // (as bone_req_put)
-    uint64_t r = recs + (uint64_t)b * 0x60;
-    if (!coop_rd(r + 20 * 4, t, sizeof t)) return 0;
-    for (int k = 0; k < 3; k++) off += (t[k] - m->show_brv[12 + k]) * (t[k] - m->show_brv[12 + k]);
-    off = sqrtf(off);
-    if (!(off > 2.f)) return 0;
-    memcpy((void *)(uintptr_t)(r + 8 * 4), m->show_brv, 16 * 4);
-    ST32(r, LD32(r) & 0xf0ffffffu);
-    rq_say(1, a, b, off, "written as stated over the streamed pose's");
-    return 1;
-}
-static void req_bone_after(Cpu *c, uint64_t a, EnCell *m, int push) {   // (a streamed copy's, after its phase; push: the put was made after it)
-    int b = m->show_brn;
-    uint64_t sk = b >= 0 ? enemy_skeleton(a) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
-    uint16_t n = 0;
-    float fp[16], fb[16], d[3], t[3], off = 0;
-    if (!recs || !model || !coop_rd(sk + 0x48, &n, 2) || b >= n) return;
-    int put = req_bone_stated(a, m, sk, recs);
-    if (!put && rq_parent(sk, b, n, fp, fb) && coop_rd(recs + (uint64_t)b * 0x60 + 20 * 4, t, sizeof t) && (LD32(recs + (uint64_t)b * 0x60) & BONE_STILL) != BONE_STILL) off = rq_off(fp, fb, t, d);
-    if (!put && !(off > 1.f)) return;
-    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
-    if (!push) rq_say(2, a, b, off, put ? "put back in its phase: written and pushed again" : "drawn elsewhere after its push: pushed again");
-}
 // ---- An owner's looks, on its copies (the Hinox's upper-body twist: research enemy/gaps/R54, R56) ---------------------
 // A copy runs its own look controllers (LookIK: a Hinox's Head, Waist and Eyeball, which its battle verb's start procs
 // switch on) on its own target slots, which its owner's game does not state: in the Giant repro the copy's Spine_1 turned
@@ -2274,7 +2197,6 @@ int en_pose_push(Cpu *c) {
     }
     if (!pre.model || pre.done || c->x[0] != pre.model || c->x[30] != MOD_MAIN_BASE + 0x245968) return 0;
     if (!coop_enemy_bones_put(c, pre.actor, pre.pa, pre.pb, pre.f, 0)) { pre.model = 0; return 0; }   // (another number of bones: the old way's count)
-    { uint64_t sk = enemy_skeleton(pre.actor); if (sk) req_bone_stated(pre.actor, pre.m, sk, coop_rd_ptr(sk + 0x18)); }   // ("A request's bone in the streamed pose")
     pre.done = 1, trk.model = pre.model, trk.n = 0;
     {
         static _Atomic uint8_t said[4096];
@@ -3147,7 +3069,6 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
-    if (strm) req_bone_after(c, actor, m, !done);
     if (pose_test() && have) wp_note(actor);   // (test: its held weapon, to be measured in its own placement)
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
     if (strm) rebuild_test(c, actor, m, 2);   // (test: what the copy draws against its records after the put)
