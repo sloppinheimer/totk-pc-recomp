@@ -226,13 +226,19 @@ int64_t coop_test_script_us(int64_t w) {
 static _Atomic uint32_t saves_loaded;
 uint32_t coop_sess_saves_loaded(void) { return atomic_load_explicit(&saves_loaded, memory_order_relaxed); }
 static void saves_watch(void) {
-    static int reading;
+    static int reading, said;
+    static uint64_t from_ns;
     uint64_t S = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc70)), list = S ? coop_rd_ptr(S + 0x1e8) : 0, arr = list ? coop_rd_ptr(list + 0x58) : 0;
     int32_t n = 0, st = 0, type = -1;
     uint32_t w = 0;
-    if (!arr || !coop_rd(list + 0x50, &n, 4) || n < 11) return;
-    uint64_t M = coop_rd_ptr(arr + 0x50), L = M ? coop_rd_ptr(M + 0x140) : 0;
-    if (!L || !coop_rd(L + 8, &st, 4) || !coop_rd(L + 0xc, &type, 4) || !coop_rd(M + 0x14c, &w, 4)) return;
+    uint64_t M = arr && coop_rd(list + 0x50, &n, 4) && n >= 11 ? coop_rd_ptr(arr + 0x50) : 0, L = M ? coop_rd_ptr(M + 0x140) : 0;
+    int ok = L && coop_rd(L + 8, &st, 4) && coop_rd(L + 0xc, &type, 4) && coop_rd(M + 0x14c, &w, 4);
+    if (ok && said != 1) said = 1, rt_log("coop: sess: the save's loader is read (state %d, type %d): a loaded save is seen", st, type);
+    if (!from_ns) from_ns = plat_now_ns();
+    if (!ok && !said && plat_now_ns() - from_ns > 60000000000ull)
+        said = 2, rt_log("coop: sess: the save's loader is NOT read (%s): no loaded save is seen, so the Koroks' finds, the map and the travel notices keep what was before it",
+                         !arr ? "no list" : !M ? "no component 11" : "not its fields");
+    if (!ok) return;
     if (st >= 3 && st <= 6 && type == 0) { reading = 1; return; }
     if (!reading || (st >= 1 && st <= 8)) return;
     reading = 0;

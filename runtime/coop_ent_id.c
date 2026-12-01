@@ -115,11 +115,16 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     void coop_actor_marked(uint64_t a);
     int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
     if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8)) return 0;
+    // (main+0x54cb00 is the actor's state machine: it makes one, and it ends one, +0x28's bit 17 asked by the delete
+    // (main+0x63baa8). One asked to go is no make: a thing made before the record began, whose making record is still at
+    // +0x1b8, came here as its place was left and read "made in this game alone", build/root-both's eight at 67925.015)
+    uint32_t asked = 0;
+    coop_rd(actor + 0x28, &asked, 4);
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
     if (spm) coop_actor_marked(actor);
-    if (cen) coop_census_created(actor);
+    if (cen && !(asked >> 17 & 1)) coop_census_created(actor);
     if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;

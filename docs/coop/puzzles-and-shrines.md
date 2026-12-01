@@ -443,36 +443,39 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - The 300 m test of the Links' heights stays only as the fallback for a cell stated without its height (its record
     not set up), counted apart.
 
-## Carry pairs (2026-11-25, read; a watch built, not run)
+## Carry pairs (read 2026-11-30: a talk clears one, no touch)
 
-- **The pair** [read: the packs' AI, Logic/KorokCarry_Pair_*]:
-  - A placed passenger (KorokCarryPassenger_Pair, a physics actor with a constraint, so it rides a back or a
-    contraption).
-  - Its friend (KorokCarry_Destination), with a tent (_Backpack).
-  - A ProgressKeeper that writes the save's `KorokCarryProgress[its instance id]` = InProgress, then Clear. Both
-    Koroks leave on a load once it reads Clear.
-  - The friend clears the pair by a physics contact: HoldSendMessageToKorokCarryBySensorHitInfo messages the
-    passenger, whose ExecuteKorokCarryStartReceiver runs KorokCarryProcessWhenClear (ExecuteKorokCarryOnComplete). The
-    pair's event gives the seed.
-  - The passenger's blackboard bools include IsInProgress, IsInClearDist and IsClear. The friend has IsInClearDist and
-    NearClearDist (20 m).
-- **Shown on the carrier's stand-in, and the reward in both, by what exists** [estimate: read, not run]:
-  - The passenger is a placed object a Link moves, so the object mirror (coop_players.c prop_fn) reports it as moved
-    ("touched", by its key; its name is not denied). The other game moves its own passenger to match, so the passenger
-    follows the carrier's stand-in.
-  - Delivered, the other game's own passenger reaches its own friend. That contact clears the other game's own pair,
-    with its own event and seed: the reward in both, as G gives it.
-  - No new sync is written for the show or the reveal.
+Read: KorokCarryPassenger_Pair and KorokCarry_Destination (pack AI and event flows), KorokCarry_EventStarter.event.root in
+Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-30 this page said that the friend's touch clears the pair
+(HoldSendMessageToKorokCarryBySensorHitInfo): no AI of the pair has that node.
+
+- **The pair:** a placed passenger (KorokCarryPassenger_Pair), its friend (KorokCarry_Destination, with a tent _Backpack) and a
+  KorokCarryProgressKeeper, found from each other by the links of their placement records (record +0xf0; main+0x253f4b0).
+- **The start:** a talk with the passenger: its events SetInProgress and GetGoalPos (the keeper gets message 0x52790000).
+- **Near:** the passenger's own AI (ExecuteKorokCarryStartKorok, main+0x2352790) sets IsInClearDist on itself and, by message 0x52790007,
+  on the friend, within ClearDist 10 m of the point 4 m before the friend (GoalAreaDiff) and no more than 2.5 m under it; past
+  NotClearDist 13 m it takes both back (0x52790008).
+- **The clear:** a talk with either of the two while that one reads IsInClearDist: the event KorokCarry_Destination_D_T or
+  KorokCarryPassenger_Pair_D_T (one name for every talk with them, cleared or not). The flow gives the seed
+  (GetPouchContentByActorName, Npc_HiddenKorokGround<AfterGreeting_KorokCarry>), then EventKorokCarryDoOnClear1 sends 0x52790001 to the
+  keeper, which writes the save's `KorokCarryProgress[its instance id]` = Clear and sets its logic's output IsClear (main+0x2351914,
+  main+0x23519c0). Started at the friend, the passenger is sent messages and waited for by nothing: it need not be loaded.
+- **Two players:** each needs their own talk. With their own passenger loaded the mirror brings it (a placed thing a Link moved, by its
+  key), but its AI knows where the friend is only once that player has talked with it (IsAlreadyGetGoalPos; main+0x2352850 to 0x235287c
+  and 0x2353698), so it makes the friend ready for one who has, and for nobody else. The mirror's copy of the other's passenger (their own unloaded
+  at home) has no placement and no calc after its first ticks (copy_place): it makes nobody ready, so who waited at the friend with it
+  beside them could not clear theirs [read].
+- **So (2026-11-30, written, not seen):** a clear heard from another game, its player with this one (200 m, same map), sets IsInClearDist on
+  this game's own friend of that pair, by its link to the passenger's placement hash, until the pair is clear here (the keeper): the
+  player talks to it and gets theirs. A pair that reads clear within 3 s of being seen first is a save's, not told.
 - **The watch** (coop_korok.c carry_phase):
-  - Each game reads its passengers' IsInProgress and IsClear by placement hash and logs "carried here" and "cleared
-    here".
+  - Each game reads its passengers' IsInProgress and IsClear, its friends and their keepers' IsClear, and logs "carried here" and
+    "cleared here".
   - A game's own clear is told to the others in ENM_KOROK with kind 1 (in the message's former padding).
   - The other game counts whether its own pair also cleared within 15 s, or logs why not: not loaded, reads clear now,
     or "stands here, not delivered".
   - A 30 s line gives the counts (`coop: korok: carry:`).
-- **If the play shows "not delivered":** the mirror did not bring the other game's passenger to its friend. The
-  next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
-  ExecuteKorokCarryGoal / StartReceiver first.
+- **Check:** `carry_test.ps1`, `carry_check.py` (the keepers and the talks, by name).
 
 ## Floor plates and the other player's stand-in (2026-11-25, moblin-builder: read; a watch built, not run)
 
@@ -687,11 +690,8 @@ there when it happened. It replaces the "both" reward of 2026-11-25 and its catc
   - Every other part lies within 116 m of its Korok, but a flower chase's (161 m) and a race's start (median 77 m, nine in ten
     within 167 m, the longest 288 m, a sky race's 185 m): a player who waits at the start of one of the few longest races is
     not there.
-  - A carried friend: there is where it is delivered, the pair's Korok. The one who was there gets theirs by their own passenger's
-    contact with their own friend (as before). One who waits at the friend, their own passenger unloaded at its home up to 907 m off,
-    sees the mirror's copy of the other's. Read 2026-11-30: the contact's message (0x52790001) goes to the passenger that touches the
-    friend, whichever it is, and the progress is written by a third actor (KorokCarryProgressKeeper) that friend and passenger find by
-    their own placements' links (main+0x26932cc), the friend's being there. Whether the event plays then: `carry_test.ps1`.
+  - A carried friend: there is where it is delivered, the pair's Korok. The one who was there gets theirs by their own talk with their own
+    friend ("Carry pairs"), their passenger loaded or not.
 - **What gives it: the Korok's own brain, asked by IsChecked** [read, 2026-11-30, after the run korok1]. The brain asks for
   the discovery event while Found OR IsChecked, but only while its logic outputs say Hide, not Appear; Appear it takes from the
   save. So a Korok the save has found asks for nothing, whatever is written. korok1 was played on the camp save, which has every
