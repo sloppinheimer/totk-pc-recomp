@@ -3737,9 +3737,11 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
         int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         int coop_enemy_loot_ours(uint64_t a, const char *nm);    // coop_enemy_loot.c
+        int coop_ent_ice_made(uint64_t a, const char *nm);       // coop_ent_id.c: a block the ice manager made
         int late = gear_loose_long(a, nm, first);
         if (late) first = 1;
         const char *why = prop_skip_send(nm) && !late && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) && !(coop_enemy_loot_ours(a, nm) && gear_loose(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+                          : coop_ent_ice_made(a, nm) ? "ice on water: each game makes its own"
                           // (any strike's blast, this game's own too: the element sync makes every strike in each game,
                           // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
                           // strike's blast, made beside a Bokoblin, was sent as "I made LightningStrike" and game B had

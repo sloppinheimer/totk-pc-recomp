@@ -66,6 +66,18 @@ static void pend_set(uint64_t r, uint32_t info) {
         }
     atomic_fetch_add(&pend_full, 1);
 }
+// Ice on water (PLAN.md F15): each game makes its own, out of the same pieces: a build's frost emitter, a captain's, a fruit's field and
+// what a stand-in has fused give off theirs in every game, and the manager takes a piece's order within 3 m of a block it has as that
+// block's (main+0x1fb1b94 -> 0x1fb1f78), so no second one comes of it. So none is sent: the mirror would make a block no manager knows.
+// Its name is the data's: taken from the manager's own create, below.
+static char ice_nm[64];
+static _Atomic int ice_have, ice_unsent;
+int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's scan asks it of what it would send: coop_players.c prop_fn)
+    int coop_actor_placed(uint64_t a);   // coop_world.c
+    if (!atomic_load_explicit(&ice_unsent, memory_order_relaxed)) atomic_store(&ice_unsent, 1);
+    return atomic_load_explicit(&ice_have, memory_order_acquire) == 2 && !strcmp(nm, ice_nm) && !coop_actor_placed(a);
+}
+int coop_ent_ice_unsent(void) { return atomic_load_explicit(&ice_unsent, memory_order_relaxed); }   // (that scan has the line)
 // main+0x599670, the asynchronous create request: (mgr, &name, arg, handle x3, lane, placement record x5, ...). It is
 // run inside the hook; afterwards [x3] is the pool record R the request made.
 int coop_ent_create_hook(Cpu *c, uint64_t addr) {
@@ -79,6 +91,8 @@ int coop_ent_create_hook(Cpu *c, uint64_t addr) {
         static _Atomic uint32_t n;
         uint32_t q = atomic_fetch_add(&n, 1) + 1;
         if (q <= 40 || !(q & (q - 1))) rt_log("coop: ice: the game makes %s here, t %.3f (%u so far)", nm[0] ? nm : "an unnamed one", plat_now_ns() / 1e9, q);
+        int none = 0;
+        if (nm[0] && atomic_compare_exchange_strong(&ice_have, &none, 1)) memcpy(ice_nm, nm, sizeof ice_nm), atomic_store_explicit(&ice_have, 2, memory_order_release);
     }
     uint32_t dec = DEC_NONE;
     static _Atomic uint32_t batch = 1;
