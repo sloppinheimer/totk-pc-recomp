@@ -31,14 +31,15 @@ Nothing here was run for this page.
 - **Queen Gibdo** (DungeonBoss_Gerudo, rematch Gerudo_Underground): her beam and tornadoes keyed alike **[seen]**. Gaps:
   #6 (the 180 m jump), #2 (Riju's lightning).
 - **Seized Construct** (Enemy_DungeonBoss_Zonau): only made by test spawn outside its arena; drawn pose 0.37 to 0.40 m
-  off; no Depths rematch **[seen]**. Gaps: #4 (its devices), #2 (Mineru), #1.
+  off **[seen]**. It has a Depths placement with no flag: MinusField G-8, 1372.3 -637.0 3297.7 **[read: the Banc files]**. Gaps: #4 (its devices), #2 (Mineru), #1.
 - **Gloom** (MiasmaSwarm, MiasmaTentacle): the swarm and its hands are synced by default, with pose streaming, wake, hand
   deaths, the spring into the Gloom Spawn body and the grab (gates B to D) **[read]**. No move tour reached the Gloom
   Spawn body; its shots and weapons were made in one game only in b4; no run has its death, drops or the sky clearing
   (stage 4 not built) **[seen; read]**. Gaps: #3, #6.
 - **Phantom Ganons** (Enemy_PhantomGanon): covered only as a test spawn (survey-boss1 FAIL on stutter, arm-extra; cand5
-  not judged); 5 to 7 owner changes in two minutes **[seen]**. The trio's meta AI is not synced while each member can
-  have a different owner **[read; its effect a guess]**. Gaps: #1, #5.
+  not judged); 5 to 7 owner changes in two minutes **[seen]**. There is no trio: they are placed in fives,
+  three times (the castle's own stage, MainField Castle -254 444 -1074 with no flag, the finale), each five linked to one
+  Enemy_Army_Manager_005, whose members one game runs (coop_enemy.c lg_refresh: the link is the ninth of nine, of 16 looked at) **[read]**. Gaps: #1, #5.
 - **Ganondorf and the Demon Dragon**: Ganondorf covered only as a test spawn (survey-boss1 FAIL, cand5 not judged)
   **[seen]**. Gaps: #5, #1.
 

@@ -96,7 +96,7 @@ D5 | lead | ask: the tester, whether the finale is wanted before the families ar
 D6 | tester | play: any: a perfect dodge by the one whose game does not run the enemy
 D7 | lead | run: tools/coop/survey.ps1 -Families DungeonBoss_Underground,Gerudo_Underground,Miasma on the build of this branch; then gaps-enemies reads it
 D8 | tester | play: any temple boss
-D9 | tester | play: each of the five once; F9 for the trio
+D9 | tester | play: the Phantom Ganons at the castle (-254 444 -1074) or the Depths' Seized Construct (1372 -637 3298); F9
 D10 | lead | ask: who keeps check.py
 D11 | gaps-world | do: read a play record
 D12 | lead | do: drop, or read the newest tours
