@@ -236,7 +236,7 @@ E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
 E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
 E40 | tester | play: Bokoblin: no hit reaction twice, slow motion in both windows (the clip line is the report checker's)
-E42 | tester | play: the Depths at -2050 -448 1159: a tree that trembles in one game trembles in the other
+E42 | tester | play: Treant: no tree trembles inside another, none stands where the other window's walks
 E43 | tester | play: Treant (the log: "offered (this game's actor is gone)" within a second of "gone here")
 E41 | tester | play: any stop (the log: "no calc took")
 A1 | tester | play: a shrine, a save loaded in it, the notices off once
