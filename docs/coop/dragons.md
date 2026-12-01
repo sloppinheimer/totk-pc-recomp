@@ -84,8 +84,9 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    not the sensor sets or the extra holder's linked lists, whose order is the order nodes were added [read: coop_life.c
    all_bodies' sources; inferred: each array is filled in the pack's order]. Every entry keeps its slot, an empty one
    too, none merged, so one game's missing body moves no other's (the lead's review); "dragon: <name> bodies: N slots;
-   empty ...; from slot 0 (dm) ..." is logged in each game when the count changes, to check the order [open until a run
-   lays two games' lines side by side]. The ride lasts while the contact is unbroken (a frame's gap), not the touch
+   empty ...; from slot 0 (dm) ..." is logged in each game when the count changes, to check the order: the same in every game (928 lines
+   of 315 logs, read 2026-12-01: 52 slots, the Light Dragon 53, none empty; of the 506 lines taken as it lay near its start, 505 have every slot
+   within 6 m of the median shape). The ride lasts while the contact is unbroken (a frame's gap), not the touch
    scan's 1 s hold, which stated an offset of tens of metres after the Link had left. Counted ("dragon: ride: ...").
 5. **Parts and back items** (built, not run; coop_dragon.c dr_items, dr_items_decide; the three elemental dragons).
    No game writes another player's save (the lead's rule, 2026-11-24: the tester plays from locked saves).
