@@ -2908,19 +2908,20 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
     for (int k = 0; k < 12; k++) if (!isfinite(rel[k])) return 0;
     return 1;
 }
-// A copy whose owner's pose does not come (past the stream's range, 100 m) is drawn where it stood: with actor+0x5ac bit 5
-// set (the far or hidden model's cheap way [inferred]) the phase main+0x245030 writes the model's matrix from the actor's and
-// marks the model changed (L_7000245b34) only for an actor it saw move (its word at sp+0xd4), and a copy is put, not
-// moved; unmarked, its push is skipped too (L_7000245928) [read]. In build/star-wait a merchant's horse walked 27 m on (x
-// -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md W26); its samples
-// in view past 100 m are over 1.5 m off its own place 30 times of 34; of copies nearer in five records none of 456, of owners none of 494, 39
-// past 100 m. The matrix is the actor's place and turn: so the model of every copy in the logs' "model root (copy)" lines stood.
-// So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
+// A copy whose owner's pose does not come (past the stream's range, 100 m) is drawn where it stood. With actor+0x3fc & 3 set,
+// as a copy's is, the phase main+0x245030 is the reduced one main+0x34526c, and that writes the model's matrix (+0x1f8) and marks
+// the model changed (+0x240 bit 0) only when it moved the actor itself: not for one with +0x3fc bit 0, which it does not move at
+// all (L_7000345634). Its push main+0x24cc30 comes each time, and builds no finals for a model not marked. The full phase is
+// alike for one with actor+0x5ac bit 5 that it did not see move (L_7000245b34). [all read in the lifted code; the matrix holds no
+// scale, which the push takes from +0x228 and +0x234.] In build/star-wait a merchant's horse (+0x3fc 0x901, 60 reduced calcs a
+// second) walked 27 m on (x -490 to -517) while game B drew it where it had stood (13815 to 13840, both Links 106 m off: PLAN.md
+// W26): in view past 100 m 30 of its 34 samples are over 1.5 m off its own place; of copies nearer in five records none of 456,
+// of owners none of 494. So for such a copy the two are done here, before its phase. Not in a ragdoll, whose model is its own.
 static _Atomic uint32_t n_mdl_far;
 static void model_follow(uint64_t actor, uint64_t model) {
-    uint32_t fl = 0;
+    uint32_t fl = 0, red = 0;
     float was[12], p[3], r[9], now[12], d = 0;
-    if (!model || !coop_rd(actor + 0x5ac, &fl, 4) || !(fl & 0x20)) return;
+    if (!model || !coop_rd(actor + 0x5ac, &fl, 4) || !coop_rd(actor + 0x3fc, &red, 4) || (!(fl & 0x20) && !(red & 3))) return;
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     if (rg && coop_rd(rg + 0x20, &rs, 4) && rs) return;
