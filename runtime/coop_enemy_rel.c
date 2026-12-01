@@ -433,17 +433,25 @@ static void dummy_wake(const Dummies *d) {
         int want = key && lod && (rs == 3 || rs == 6) && ds >= 2 && ds <= 5 && real_runs_elsewhere(key);
         for (int k = 0; k < 32; k++) { if (held[k].dm == dm) has = k; else if (!held[k].dm && slot < 0) slot = k; }
         if (has >= 0 && held[has].lod != lod) held[has].dm = 0, slot = has, has = -1;   // (another actor in its memory)
-        if (want == (has >= 0) || (want && slot < 0)) continue;
-        if (want) __atomic_fetch_or((uint32_t *)(uintptr_t)(lod + 0x90), DUMMY_LOD_BIT, __ATOMIC_SEQ_CST), held[slot].dm = dm, held[slot].lod = lod;
-        else __atomic_fetch_and((uint32_t *)(uintptr_t)(lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST), held[has].dm = 0;
+        if (want ? has < 0 && slot < 0 : has < 0) continue;
+        // (asked anew each time: another tree made at the same address with the same component has no bit of it)
+        if (want) __atomic_fetch_or((uint32_t *)(uintptr_t)(lod + 0x90), DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
+        else __atomic_fetch_and((uint32_t *)(uintptr_t)(lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
+        if (want && has >= 0) continue;
+        if (want) held[slot].dm = dm, held[slot].lod = lod;
+        else held[has].dm = 0;
         static unsigned said;
         if (said++ < 60) rt_log("coop: en: dummy: the tree %llx (state %d) %s: its Real %llx (%08x, state %d) %s", (unsigned long long)dm, (int)ds, want ? "held out of the LOD's skip" : "let go",
                                 (unsigned long long)real, key, (int)rs, want ? "sleeps here and runs in another game" : rs == 3 || rs == 6 ? "runs nowhere else" : "is awake");
     }
-    for (int k = 0; k < 32; k++) {   // (a tree that went away: nothing to let go of)
+    for (int k = 0; k < 32; k++) {   // (a tree that is not in the list any more: let go of, when it is still there and is that tree)
         int here = 0;
         for (int i = 0; i < d->n && !here; i++) here = d->a[i] == held[k].dm;
-        if (!here) held[k].dm = 0;
+        if (here || !held[k].dm) continue;
+        char nm[48] = "";
+        if (strstr(coop_actor_name(held[k].dm, nm, sizeof nm), "Dummy") && coop_rd_ptr(en_comps(held[k].dm) + 0xb0) == held[k].lod)
+            __atomic_fetch_and((uint32_t *)(uintptr_t)(held[k].lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
+        held[k].dm = 0;
     }
 }
 static void walk_dummies(uint32_t frame) {
