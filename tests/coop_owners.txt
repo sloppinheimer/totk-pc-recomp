@@ -53,7 +53,7 @@ E22 | lead | run: survey.ps1 -Families Bokoblin with no session working on the P
 E23 | tester | play: Octorok: one that changes games while the other player is in a menu
 E24 | tester | play: Lynel: a bow or a sword in one window alone
 E25 | tester | play: an insect's wings in both windows
-E26 | lead | run: survey.ps1 -Families Zonau_BlockMaster_D,Bokoblin (gap_check.py E26)
+E26 | lead | run: survey.ps1 -Families Zonau_BlockMaster_D (gap_check.py E26)
 E27 | tester | play: a Bokoblin that throws rocks, far from the other Link: where a rock comes to rest in both games
 E28 | lead | do: E30: the new check changes to the report checker
 E29 | lead | do: E30: the new check changes to the report checker
@@ -123,7 +123,7 @@ D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
 D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
-D42 | tester | play: Drake_Mix
+D42 | lead | run: survey.ps1 -Families Drake_Mix (the log: "its node held", "its owner's mark at"; the same places in both windows)
 D43 | gaps-fuse | do: read
 D45 | gaps-world | do: read
 D46 | gaps-fuse | do: read a play's log
@@ -141,7 +141,7 @@ D58 | tester | play: any
 D59 | tester | play: with E5
 D60 | lead | do: fix or drop with the follow tests
 D61 | tester | do: play online
-D62 | gaps-world | do: read night-moves/Lizalfos_D
+D62 | lead | run: survey.ps1 -Families Lizalfos_D on a slow link: no "is fused with" line of a shield nobody fused
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
 D65 | lead | ask: the tester
@@ -165,7 +165,7 @@ D86 | lead | do: list from night-moves' summary
 D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
 D89 | lead | do: compare with the stop list
-D90 | tester | play: Golem
+D90 | tester | play: Golem (nothing to build: let it throw and repair)
 D91 | lead | ask: the tester, with O13
 D92 | tester | play: any: an ambient weapon
 D93 | animal2-builder | do: read with O24
