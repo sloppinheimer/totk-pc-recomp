@@ -28,6 +28,8 @@ now, by form (SageOne.soul).
 - The companion manager holds its avatar by its own create handle (+0x40), not by a search, so no copy is taken for it.
 - The abilities' effects and sounds on the avatar go as before (kind 2).
 - Mineru's construct is shown; a rider is at its owner's place, as the construct is at its own, both at the owner's time.
+- Only OneShotAddFollowPlayer's calc calls the register function (main+0xd344a0's one reference), and it is refused for a copy.
+- Sidon's shield's own node is still unread.
 - A copy's SageSoul component neither hides nor moves it (`coop_sage.c` soul_still).
 - Not carried: the actors an ability makes (ExpandField_GoronSage), the construct's attached parts.
 
