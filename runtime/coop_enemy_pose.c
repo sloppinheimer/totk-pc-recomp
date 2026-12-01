@@ -2730,6 +2730,15 @@ int en_dynb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread; c
     }
     return 1;
 }
+// The copies whose pieces lie about, by cell: not put any more (coop_enemy_copy.c en_copy_precalc). A put is a warp, and the
+// warp moves every dynamic body of the actor too, by SetTransform (main+0x2a61c4's ExecWarp_Dynamic [read]): moved so each
+// frame a piece keeps no contact. The copy's of build/rune2-1201/Zonau_Robot_D (99866b80ed6fd499, B, 39066 to 39068.6) slid
+// at 2 m/s, sank 0.3 m in a second and fell through the ground, 27 m down as its owner's lay still on it [seen].
+static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } dynb_down[4096];
+int en_dynb_down(uint64_t actor, const EnCell *m) {
+    int cl = (int)(m - en_map) & 4095;
+    return atomic_load(&dynb_down[cl].actor) == actor && atomic_load(&dynb_down[cl].gen) == atomic_load_explicit(&m->gen, memory_order_relaxed);
+}
 static void dynb_copy(uint64_t actor, EnCell *m) {   // (the copy's model phase entry: its owner's entries on its own list)
     int cell = (int)(m - en_map);
     for (int k = 0; k < 16; k++) {
@@ -2770,6 +2779,7 @@ static void dynb_copy(uint64_t actor, EnCell *m) {   // (the copy's model phase 
             put++;
         }
         atomic_fetch_add(&n_dynb_put, (uint32_t)put);
+        if (put) atomic_store(&dynb_down[cell & 4095].gen, atomic_load_explicit(&m->gen, memory_order_relaxed)), atomic_store(&dynb_down[cell & 4095].actor, actor);
         dynb_line(put == q.n ? "(copy) given its owner's pieces made dynamic" : "(copy) given its owner's pieces made dynamic, its list full", actor, &q);
     }
 }
