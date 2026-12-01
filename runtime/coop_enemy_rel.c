@@ -644,6 +644,26 @@ static int hk_live(uint64_t actor, const char *key, uint64_t *out, int max) {   
     }
     return n;
 }
+// (coop_enemy_copy.c's lift check) 1: body is the copy's own child under a key its owner's game told of, a meal this code made
+// on it: its lift is the copy's to make. Refused as any lift by a copy is, the meat was made and lay loose, put to its owner's
+// place by the carry sync every second, 0.2 to 1.3 m off each time (build/sessions/20261129-215655, 43726 to 43738, PLAN.md D14)
+int en_holdkid_own(uint64_t actor, uint64_t body) {
+    EnCell *m = en_cell_of(actor);
+    int16_t ei = m ? atomic_load(&m->en) : -1;
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !body) return 0;
+    Enid id = en_tab[ei].id;
+    char key[4][32];
+    int nk = 0, own = 0;
+    plat_mutex_lock(&hk_lk);
+    for (int j = 0; j < HK_IN && nk < 4; j++) if (hk_in[j].used && hk_in[j].live && enid_eq(hk_in[j].id, id)) memcpy(key[nk++], hk_in[j].key, 32);
+    plat_mutex_unlock(&hk_lk);
+    for (int k = 0; k < nk && !own; k++) {
+        uint64_t ch[4];
+        int n = hk_live(actor, key[k], ch, 4);
+        for (int i = 0; i < n; i++) if (ch[i] == body) own = 1;
+    }
+    return own;
+}
 static int hk_item(uint64_t ch, char *nm, size_t n) {
     coop_actor_name(ch, nm, n);
     return !strncmp(nm, "Item_", 5) && !coop_enemy_spawn_synced(nm);

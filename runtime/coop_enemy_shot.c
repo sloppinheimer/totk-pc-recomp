@@ -3054,6 +3054,14 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // pre-calc until it answers true, for at most FX_REFILL_MAX pre-calcs, ended by the next regenerate (which starts its
 // own). Its three float arguments the node does not set (it passes whatever its float registers hold; only a block in
 // state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
+// And the blocks it waits for are made here (PLAN.md D74). Its step main+0x1c3cfb8 asks the slot's entry whether its child lives
+// (vtable +0x30, main+0x4a246c) and answers false with none; it makes none. The owner's are made within 0.1 s of the regenerate
+// (five mk lines a tenth of a second after each of four, build/night-moves/Zonau_BlockMaster_D, the create node never run for
+// them), by its holder's own update [inferred], which a copy's reduced calc does not run: the copy made none and each refill stood
+// 600 pre-calcs ("stopped unfinished", 4 of 4). So each empty entry of the slots the refill goes through (the component's ring of
+// slot numbers +0x80, +0x88, +0x8c, +0x90; the numbers of main+0x2d08bb8 with the flag, else main+0x2d08cb4's five for the count)
+// is asked as the create node asks one: +0x38 (no live child and no create under way: main+0x1b12484), then +0x40 (main+0xd17b38),
+// three times 30 pre-calcs apart at most. The entries are the holder's under two keys, index 0 the first (main+0x1c34fc4).
 #define FX_REFILL 0x1c3cb04
 #define FX_REFILL_MAX 600
 // The refill puts blocks into the construct's slots and launches none: the slots' blocks are the construct's to the
@@ -3062,7 +3070,31 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // second [read]. So no keep is needed before each refill step; one is made as a refill ends, so the blocks it put in
 // are the construct's at once rather than at the next rebuild.
 static struct { uint64_t actor; Enid id; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
-static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout;
+static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout, n_fx_made_block;
+extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the create request refuses a create under a copy's action
+static void fx_refill_make(Cpu *c, uint64_t actor, uint64_t comp, int32_t n, int32_t flag) {
+    uint64_t ring = coop_rd_ptr(comp + 0x80);
+    int32_t cap = 0, start = 0, cnt = 0, want[16] = {0};
+    flag &= 1;
+    int nw = flag ? 16 : 5;
+    if (!ring || !coop_rd(comp + 0x88, &cap, 4) || !coop_rd(comp + 0x8c, &start, 4) || !coop_rd(comp + 0x90, &cnt, 4) || cnt <= 0 || cap <= 0 || cnt > 256) return;
+    if (flag ? !coop_rd(MOD_MAIN_BASE + 0x2d08bb8, want, 64)
+             : !coop_rd(MOD_MAIN_BASE + 0x2d08cb4 + 0x14ull * (uint32_t)(n >= 2 && n < 6 ? n - 2 : 0), want, 20)) return;   // (0 and 1 too: 1, 5, 3, 6, 14, the first row)
+    uint64_t ta = tl_act_actor;
+    tl_act_actor = 0;
+    for (int k = 0; k < nw; k++)
+        for (int s = 0; s < cnt; s++) {
+            int32_t i = start + s, v = 0;
+            if (i >= cap) i -= cap;
+            if (!coop_rd(ring + 4ull * (uint32_t)i, &v, 4) || v != want[k]) continue;
+            uint64_t e = coop_guest_call(c, MOD_MAIN_BASE + 0x1c34fc4, comp, (uint64_t)(uint32_t)s, 0, 0), vt = e > 0x10000 ? coop_rd_ptr(e) : 0;
+            uint64_t f38 = vt ? coop_rd_ptr(vt + 0x38) : 0, f40 = vt ? coop_rd_ptr(vt + 0x40) : 0;
+            if (f38 < MOD_MAIN_BASE || f38 >= MOD_MAIN_BASE + 0x2c00000 || f40 < MOD_MAIN_BASE || f40 >= MOD_MAIN_BASE + 0x2c00000) break;
+            if ((coop_guest_call(c, f38, e, 0, 0, 0) & 1) && (coop_guest_call(c, f40, e, actor, 0, 0) & 1)) atomic_fetch_add(&n_fx_made_block, 1);
+            break;
+        }
+    tl_act_actor = ta;
+}
 static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const char *nm) {
     if (!fx_refill[cell].on) return;
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
@@ -3075,6 +3107,7 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
     memset(&c->v[0], 0, sizeof c->v[0] * 3);
     int was = tl_flux;
     tl_flux = 1;
+    if (fx_refill[cell].frames % 30 == 5 && fx_refill[cell].frames < 90) fx_refill_make(c, actor, comp, fx_refill[cell].n, fx_refill[cell].flag);
     uint64_t done = coop_guest_call(c, MOD_MAIN_BASE + FX_REFILL, comp, (uint64_t)(uint32_t)fx_refill[cell].n, (uint64_t)(uint32_t)fx_refill[cell].flag, 0) & 1;
     tl_flux = was;
     c->v[0] = v[0], c->v[1] = v[1], c->v[2] = v[2];
@@ -3085,8 +3118,8 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
     uint32_t k = atomic_fetch_add(done ? &n_fx_refill_done : &n_fx_refill_timeout, 1) + 1;
     static _Atomic uint32_t said;
     if (atomic_fetch_add(&said, 1) < 40 || !(k % 100))
-        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d)", nm, (unsigned long long)actor, fx_refill[cell].n,
-               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX);
+        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d; %u blocks asked for, in all)", nm, (unsigned long long)actor, fx_refill[cell].n,
+               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX, atomic_load(&n_fx_made_block));
 }
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {

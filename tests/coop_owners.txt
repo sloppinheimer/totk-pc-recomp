@@ -101,7 +101,7 @@ D10 | lead | ask: who keeps check.py
 D11 | gaps-world | do: read a play record
 D12 | lead | do: drop, or read the newest tours
 D13 | tester | play: any: nothing left to do
-D14 | tester | play: any camp: nothing left to do
+D14 | tester | play: any camp: a copy eating has its meat in its hand
 D15 | lead | do: read en_bench.ps1
 D16 | lead | do: with O15
 D20 | lead | ask: the tester

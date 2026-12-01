@@ -5003,6 +5003,17 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         int body_copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
         int lifter_copy = ml && atomic_load_explicit(&ml->state, memory_order_relaxed) == EM_COPY;
         if (!body_copy && !lifter_copy) return 0;
+        {   // (a copy's own meal, made on it by its owner's word: coop_enemy_rel.c)
+            int en_holdkid_own(uint64_t actor, uint64_t body);
+            if (lifter_copy && !body_copy && en_holdkid_own(la, body)) {
+                static _Atomic uint32_t said_m;
+                if (atomic_fetch_add(&said_m, 1) < 40) {
+                    char an[48];
+                    rt_log("coop: en: lift: the copy %s %llx lifts its own holder child %llx: let through", coop_actor_name(la, an, sizeof an), (unsigned long long)la, (unsigned long long)body);
+                }
+                return 0;
+            }
+        }
         // A copy body lifted by a lifter this game runs: the body's owner is asked for it (coop_enemy.c own_pass sends
         // ENM_LIFT, the owner offers it here as a hand-over does, PLAN.md 6.2's design item), and the lift waits for it.
         // The setup (main+0x1ba70c0, by key main+0x1ba6bb4: the check returns to +0x40 and +0x10c) is let through: the
