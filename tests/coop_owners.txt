@@ -118,7 +118,7 @@ D33 | tester | play: any: nothing left to do
 D34 | lead | run: tools/coop/survey.ps1 -Families Bokoblin_Bone,Moriblin_Bone on the build of this branch; then gaps-enemies reads it
 D35 | tester | play: Assassin_Rider
 D36 | tester | play: Bokoblin: the line "since the start, by slot 0 to 4" in the log
-D37 | tester | play: an archer with fruit arrows
+D37 | tester | play: any: nothing left to do
 D38 | tester | play: a horse and a Lynel
 D39 | tester | play: each
 D40 | animal2-builder | do: with O24
