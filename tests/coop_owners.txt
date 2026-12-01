@@ -191,7 +191,7 @@ D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
 D115 | tester | play: any camp with F9: an enemy that turns back
 D116 | tester | play: any camp: one player stands off or behind, the other walks up to an enemy that saw nobody
-D117 | tester | play: any: an enemy that stops when one walks away
+D117 | tester | play: any: a Lynel, Hinox or Talus still moves for one player when the other, who had it, walks off and looks away
 D118 | tester | play: Lynel
 D119 | tester | play: any: strike the other's enemy
 D120 | tester | play: any: a deer or a wolf that sees the other player alone

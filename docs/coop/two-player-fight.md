@@ -239,7 +239,8 @@ What decides it, for the Bokoblin family:
 - **Other families not read.** Only the Bokoblin Junior's LODParam was read. A family with a NoCalcSkipUtility graph
   (Lynel, Hinox, Frox, Talus, Gleeok: G1-runners) enters main+0x50b404 on the paused path (G1 step 16), which may keep
   run_frame fresh: cell_runs would then never fail, and no offer would be made. It would be a frozen enemy, not a
-  hand-over. **not read**
+  hand-over. **read** (the lifted calc, the call that returns to main+0x429490); since 2026-12-01 that entry and slot 51's
+  (main+0x19508ec) no longer mark it run (D117), so it is offered as a Bokoblin is.
 - **Seen in two-notice1.** Game A's Link stood 56 to 83 m from the camp's ten enemies. A's game stopped running every
   one of them within seconds of its put, the nearest at 56 m. They stood idle, and nothing had noticed anyone. In the
   camp fights both Links were within about 15 m and both games ran the enemies. **seen**

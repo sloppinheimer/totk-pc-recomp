@@ -5214,7 +5214,12 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return 1;
     }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
-    atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
+    // (not marked run by the two graphs the game ticks for an enemy whose calc it skips: the calc's paused path enters its
+    // NoCalcSkipUtility (the return main+0x429490) and slot 51 its PostSensorUtility (main+0x19508ec), where no brain, action
+    // or Utility graph runs. A Lynel, Hinox, Talus or Gleeok has them and read as run for ever: skipped by its owner's LOD, out of
+    // its camera's view past 50 m, it stood still and was offered to nobody (PLAN.md D117). Run, one is marked by its Utility)
+    if (!(off == 0x50b404 && (c->x[30] == MOD_MAIN_BASE + 0x429490 || c->x[30] == MOD_MAIN_BASE + 0x19508ec)))
+        atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (tl_ev_actor && tl_ev_actor == actor && (off == 0x42e0c8 || off == 0x2beb80 || off == 0x50b404) && ev_c90(actor) && c->x[0] == coop_rd_ptr(ev_c90(actor) + 0x48))
         return 0;   // (inside its own event controller's run, that controller only: "A copy in a story event")
     if (is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) && ev_runner_pass(c, off, actor, m)) {   // (its event controller: run, marked)
