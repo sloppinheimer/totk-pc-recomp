@@ -1290,6 +1290,8 @@ static void asb_say(uint64_t actor, int k, const char *how, const char *nm, int3
     rt_log("coop: en: fx: AS step back given: the copy %s %llx slot %d (%s): its owner's word %d -> %d; the frame last given %d, this one %d, the record's %d; %s (%u so far)",
            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nm, (int)was, (int)fr, (int)lu, (int)u, (int)rf, how, q + 1);
 }
+static _Atomic uint32_t n_as_over;
+static uint32_t as_over[4096];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
@@ -1389,6 +1391,25 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         float clk = -1;
         if (cx && coop_rd(cx + 0x95, &ci, 1) && ci < 8) ctx = coop_rd_ptr(cx + 0x28 + 8ull * ci);
         if (!ctx || !coop_rd(ctx + 0x68, &clk, 4) || !isfinite(clk)) ctx = 0, clk = -1;
+        // (and never past its owner's last clock of a command the show has left: the copy's own step of the frame before this
+        // pre-calc's play takes it up to a frame further, and a trigger its owner never came to fired there: the Guard
+        // Lizalfos' roar at its Wait's 30, its owner's last clock 29.5, the copy's 30.001 (build/rune2-1201/Lizalfos,
+        // 929126e4b6467c12 in B, 38044.647); a Moriblin's the same way, PLAN.md D85)
+        {
+            uint32_t en_cmd_hash(const char *s);   // coop_enemy_copy.c
+            float over = ctx && ecmd[k] && ec[k] >= 0 && ecur[k] == ci && fno - efr[k] <= 2 ? clk - ec[k] : 0.f;
+            if (over > 0 && over <= AS_TAIL_MAX && !strcmp(nt, asp[cell].last[k]) && en_cmd_hash(nt) == ecmd[k]) {
+                float to = fr - over + 1e-3f;
+                uint32_t uc = to > 0 ? (uint32_t)to : 0u;
+                if (uc < u && (int32_t)uc >= asp[cell].lastu[k]) {
+                    u = uc, fr = fr - over, clk = ec[k], as_over[cell] = fno ? fno : 1;
+                    uint32_t q = atomic_fetch_add_explicit(&n_as_over, 1, memory_order_relaxed);
+                    char an[48];
+                    if (q < 20 || !((q + 1) % 500))
+                        rt_log("coop: en: fx: the copy %s %llx: its slot %d's %s %.2f past its owner's last clock: its users given frame %u (%u so far)", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nt, over, (unsigned)u, q + 1);
+                }
+            }
+        }
         // (the wait ended on the name given last, another command held between: "A command left and played again". Only
         // while the kept name still reads as kept, as it is given first: else naming the same name again would be nothing)
         int again = asp[cell].missp[k] && asp[cell].last[k][0] && !strcmp(nt, asp[cell].last[k]) && strcmp(asp[cell].missn[k], nt)
@@ -1781,7 +1802,8 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         act_copy[cell].nskl = (int8_t)skl_count(eu, su, &first), act_copy[cell].skl_rec = (int8_t)first;
         act_copy[cell].rec = -1, act_copy[cell].wrote = -1;   // (wrote: the frame this game last wrote, -1 none)
     }
-    if (act_copy[cell].nskl > 0) {
+    uint32_t fno = coop_sess_frame_no();
+    if (act_copy[cell].nskl > 0 && as_over[cell] != (fno ? fno : 1)) {
         _Alignas(16) uint8_t fp[0x90] = {0};   // (our poll: what main+0x2b80194 reads of one, above)
         uint32_t base = (uint32_t)act_copy[cell].skl_rec, cnt = (uint32_t)act_copy[cell].nskl;
         uint64_t last = (uint64_t)(uintptr_t)act_copy[cell].skl_last;

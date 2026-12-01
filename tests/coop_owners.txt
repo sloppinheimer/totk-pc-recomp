@@ -155,12 +155,12 @@ D76 | gaps-fuse | do: read a play of 2026-11-30
 D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
 D78 | tester | play: Assassin_Rider: the rider on the copy makes no hurt voices by itself
 D79 | tester | play: any: nothing left to look at by name
-D80 | tester | play: any: an enemy that changes games in a fight
+D80 | tester | play: any: nothing left to do
 D81 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone on the build of this branch; then gaps-enemies reads it
 D82 | tester | play: any: a clip that runs on past its owner's
 D83 | tester | play: any: nothing to look at
 D84 | lead | run: tools/coop/survey.ps1 -Families Zonau_Golem on the build of this branch; then gaps-enemies reads it
-D85 | lead | run: tools/coop/survey.ps1 -Families Lizalfos on the build of this branch; then gaps-enemies reads it
+D85 | tester | play: any: a Lizalfos' roar heard in both windows, none in one alone
 D86 | lead | do: list from night-moves' summary
 D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
