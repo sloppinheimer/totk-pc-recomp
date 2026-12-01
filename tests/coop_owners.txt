@@ -235,8 +235,9 @@ E36 | tester | play: any: nothing left to do
 E37 | tester | play: any: the line "pose: not put on the copy" in a log
 E38 | tester | play: any walk about with insects
 E39 | animal2-builder | do: the strand of mane in the stand-in's hands (the offer in the menu is written; play: ride a horse, open the menu on it)
-E40 | lead | run: survey.ps1 -Families Bokoblin again: no two FootSteps after a carried landing, no attack armed under 95 % (gap_check.py E40)
-E42 | lead | run: survey.ps1 -Families Treant_D with TOTK_COOP_TEST_DUMMY_PROBE=1 (check.py: missing Enemy_Treant_E)
+E40 | lead | run: survey.ps1 -Families Treant_D,Bokoblin: no hit reaction twice (check.py); the clip line is the report checker's
+E42 | tester | play: the Depths at -2050 -448 1159: a tree that trembles in one game trembles in the other
+E43 | lead | run: survey.ps1 -Families Treant_D (the log: "offered (this game's actor is gone)" within a second of "gone here")
 E41 | lead | run: any play in which an enemy unloads while the other player's effects come (log: "no calc took"); none by itself
 A1 | tester | play: a shrine, a save loaded in it, the notices off once
 A2 | lead | do: the test of rt_game_version at coop_hook's entry, with the hook change it needs
