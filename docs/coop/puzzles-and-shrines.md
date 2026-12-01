@@ -497,6 +497,10 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
   here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
   penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
   behind its owner) or if their layers did not meet.
+- **Shared** (2026-12-01, not run; coop_plates.c): since only the slider's travel is read, whatever holds the button down is a press. A
+  game whose button is down of itself (a Link, a box, a stand-in) says so five times a second (the hit switches' packet), the
+  others in that shrine push their own button down while that word is fresh. A game that pushes, or did within 1.5 s, says
+  nothing of that plate, so no two hold it down for each other. Whether the stand-in's own body presses it no longer matters.
 - **The watch** (coop_plates.c): once a second, for each plate within 30 m of a
   stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
   on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and

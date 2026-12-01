@@ -11,6 +11,13 @@
 // place within 1 m across and 0 to 1.5 m above the button) whether the button is down (over 1 cm), logged by the
 // plate's name and the stand-in's player: pressed once per plate per stand-in, "should be down but is not" at most once
 // per plate a minute. Counted.
+//
+// What presses a plate in one game presses it in the others in that shrine (2026-12-01): the selector that turns a plate On
+// reads its slider's travel and nothing else (SelectorSwitchStepOnOff, main+0x279c76c), so whatever holds the button down is
+// a press. A game whose button is down of itself (a Link, a box, a stand-in: 0.25 m of the small kind's 0.36 m, 0.9 m of the
+// large kind's 1.3 m, the packs' SliderLimitMin) says so five times a second (the hit switches' packet, coop_switch.c); the others push
+// their own button down (its body's velocity, against a motor of force 80 to 90) while that word is fresh. A game that pushes, or did within PLATE_AFTER,
+// says nothing of that plate, so two games never hold a plate down for each other.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -27,6 +34,22 @@ uint64_t coop_player_standin(int net_id);                           // coop_play
 int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
 
 #define PLATE_N 64
+#define PLATE_HOLD 700000000ull    // a press heard holds the button so long
+#define PLATE_AFTER 1500000000ull  // a button pushed here is not judged pressed of itself until so long after
+uint64_t en_hash_of(uint64_t actor);                                // coop_enemy.c: the placement hash
+static struct { uint64_t hash, ns; } heard[16];                     // (the net thread's; hk)
+static PlatMutex hk = PLAT_MUTEX_INIT;
+static uint32_t n_told, n_pushed;
+static struct { uint64_t hash, push_ns; uint32_t gen; uint8_t pushing; } more[64];   // (plates[]'s, beside it)
+void coop_plates_take(uint64_t hash) {   // (coop_switch.c: another game in this map says that plate is down there)
+    uint64_t now = plat_now_ns();
+    int f = -1;
+    plat_mutex_lock(&hk);
+    for (int i = 0; i < 16 && f < 0; i++) if (heard[i].hash == hash) f = i;
+    for (int i = 0; i < 16 && f < 0; i++) if (now - heard[i].ns > PLATE_HOLD) f = i;
+    if (f >= 0) heard[f].hash = hash, heard[f].ns = now;
+    plat_mutex_unlock(&hk);
+}
 static struct { uint64_t actor; float rest; int have_rest; uint64_t up_said_ns; uint32_t down_said; char name[48]; } plates[PLATE_N];
 static uint32_t n_on, n_down, n_up;
 typedef struct { uint64_t found[PLATE_N]; int n; float who[COOP_MAX_PLAYERS + 1][3]; int nw; } Scan;
@@ -45,20 +68,59 @@ static int is_dynamic(uint64_t body) {   // (as coop_enemy_copy.c body_type read
     uint64_t f = coop_rd_ptr(body + 0x68);
     return body && !(f & 0x40) && !(f & 0x80);
 }
+static uint64_t button_body;   // (button_at's last)
 static int button_at(Cpu *c, uint64_t plate, float out[3]) {   // its first dynamic body's place (its 3x4 pose at +0x98)
     uint64_t b[32];
     int nb = coop_life_bodies(c, plate, b, 32);
     for (int i = 0; i < nb; i++) {
         float m[12];
         if (!b[i] || !is_dynamic(b[i]) || !coop_rd(b[i] + 0x98, m, sizeof m)) continue;
-        out[0] = m[3], out[1] = m[7], out[2] = m[11];
+        out[0] = m[3], out[1] = m[7], out[2] = m[11], button_body = b[i];
         return 1;
     }
     return 0;
 }
+static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses heard pushed; ten times a second, those here judged and told
+    static uint64_t last_judge, last_sent;
+    uint64_t h[8];
+    int n = 0, judge = now - last_judge >= 100000000ull, send = now - last_sent >= 200000000ull;
+    if (judge) last_judge = now;
+    for (int i = 0; i < PLATE_N; i++) {
+        uint64_t a = plates[i].actor;
+        int32_t st = 0;
+        uint32_t g = 0;
+        float bp[3];
+        if (!a || !more[i].hash || !plates[i].have_rest) continue;
+        int push = 0;
+        plat_mutex_lock(&hk);
+        for (int k = 0; k < 16 && !push; k++) push = heard[k].hash == more[i].hash && now - heard[k].ns < PLATE_HOLD;
+        plat_mutex_unlock(&hk);
+        if (!push && !judge) { more[i].pushing = 0; continue; }
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != more[i].gen || !button_at(c, a, bp)) continue;
+        if (push) {
+            _Alignas(16) float v[4] = {0, -3.0f, 0, 0};
+            coop_guest_call(c, MOD_MAIN_BASE + 0x567750, button_body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
+            more[i].push_ns = now;
+            if (!more[i].pushing && n_pushed++ < 60) rt_log("coop: plate: %s %016llx is down in another game: pushed down here too (from %.1f cm; %u so far)", plates[i].name, (unsigned long long)more[i].hash, (plates[i].rest - bp[1]) * 100.f, n_pushed);
+            more[i].pushing = 1;
+            continue;
+        }
+        more[i].pushing = 0;
+        int large = strstr(plates[i].name, "_L_") || strstr(plates[i].name, "StepLOnce") || strstr(plates[i].name, "StepOnce_B");
+        if (!send || now - more[i].push_ns < PLATE_AFTER || plates[i].rest - bp[1] < (large ? 0.9f : 0.25f) || n >= 8) continue;
+        h[n++] = more[i].hash;
+    }
+    if (!judge || !send) return;
+    last_sent = now;
+    if (!n) return;
+    void coop_switch_plates_send(const uint64_t *hash, int n);   // coop_switch.c
+    coop_switch_plates_send(h, n);
+    if (n_told++ < 20) rt_log("coop: plate: %d plate(s) down here: told to the players in this map (%u such)", n, n_told);
+}
 void coop_plates_tick(Cpu *c) {
     static uint64_t last;
     uint64_t now = plat_now_ns();
+    plates_share(c, now);
     if (now - last < 1000000000ull) return;
     last = now;
     static Scan s;
@@ -87,13 +149,18 @@ void coop_plates_tick(Cpu *c) {
         for (int i = 0; i < PLATE_N && pi < 0; i++) if (plates[i].actor == a) pi = i;
         for (int i = 0; i < PLATE_N && pi < 0; i++) if (!plates[i].actor) pi = i, memset(&plates[i], 0, sizeof plates[i]), plates[i].actor = a, coop_actor_name(a, plates[i].name, sizeof plates[i].name);
         if (pi < 0) continue;
+        {
+            uint32_t g = 0;
+            coop_rd(a + 0x10, &g, 4);
+            if (!more[pi].hash || more[pi].gen != g) memset(&more[pi], 0, sizeof more[pi]), more[pi].hash = en_hash_of(a), more[pi].gen = g;
+        }
         int near = 0, on_by = -2;
         for (int i = 0; i < s.nw; i++) {
             float dx = s.who[i][0] - bp[0], dz = s.who[i][2] - bp[2], dy = s.who[i][1] - bp[1];
             if (dx * dx + dz * dz < 9.f) near = 1;
             if (who_id[i] >= 0 && dx * dx + dz * dz < 1.f && dy > -0.3f && dy < 1.5f) on_by = who_id[i];
         }
-        if (!near && (!plates[pi].have_rest || bp[1] > plates[pi].rest)) plates[pi].rest = bp[1], plates[pi].have_rest = 1;
+        if (!near && !more[pi].pushing && (!plates[pi].have_rest || bp[1] > plates[pi].rest)) plates[pi].rest = bp[1], plates[pi].have_rest = 1;
         if (on_by < 0 || !plates[pi].have_rest) continue;
         n_on++;
         float depth = plates[pi].rest - bp[1];

@@ -179,6 +179,7 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
     if (!here || !coop_net_remote(from, &st, &age) || st.map != here) { atomic_fetch_add(&n_notmap, p->n); return 1; }   // (a shrine or stage, and the sender in it as this game sees it)
     plat_mutex_lock(&lk);
     for (int k = 0; k < p->n; k++) {
+        if (p->e[k].pad[0] == 1) { void coop_plates_take(uint64_t hash); coop_plates_take(p->e[k].hash); continue; }   // (a floor plate that is down there: coop_plates.c)
         int w = 0;
         while (w < in_n && in[w].hash != p->e[k].hash) w++;
         if (w < in_n) {   // (one of this switch waits: the newer word takes its place, its wait new when it says another thing)
@@ -191,6 +192,16 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
     }
     plat_mutex_unlock(&lk);
     return 1;
+}
+
+// The floor plates down here, for the others in this map (coop_plates.c; from the co-op tick)
+void coop_switch_plates_send(const uint64_t *hash, int n) {
+    uint16_t coop_map_here(void);
+    SwPacket p;
+    memset(&p, 0, sizeof p);
+    p.kind = SW_KIND, p.map = coop_map_here();
+    for (int i = 0; i < n && p.n < 8; i++) p.e[p.n].hash = hash[i], p.e[p.n].v = 1, p.e[p.n++].pad[0] = 1;
+    if (p.map && p.n) coop_net_hit_send(&p, (int)offsetof(SwPacket, e) + p.n * (int)sizeof p.e[0]);
 }
 
 // ---- phase 0 (coop_enemy_copy.c en_copy_phase0): scan, check blackboards, apply, send ----
