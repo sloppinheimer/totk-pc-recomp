@@ -303,6 +303,16 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
 // the rate its calc will step it at. Each paired node's error is in clock units (the node's own over its speed), against
 // where its step would put it; with put, each paired node over a quarter unit off is put at its owner's time (its time
 // before the step one step behind, its time played moved with it). Returns how many paired; *med their median error.
+// A node under a blender (the AS node of type 6, which is always synchronised) does not step by its own +4: the blender
+// keeps a phase of its own (its context's +0xb4, main+0x20c06c, stepped by its clips' +0x30) and hands it down, and a clip
+// given one sets +4 from it (main+0x57a408, the context's +0xb0; main+0x57b4c4) [read]. So a time written there was gone at
+// the next update: an Evermean's NoWeaponAttack, two clips blended, was put +27.5 four times in game B and stood 27.5 behind
+// after each, and its arm came at clock 77 for its owner's 48, 0.73 s late, on a Link (build/run1b-1130/Treant_D, 33743.8,
+// PLAN.md O16). The game has the way back: a node with flag bit 7 states its own time, (+4 less +0x10) over its length, when
+// its blender asks (main+0x5fbe98, which clears the bit), and the blender takes the mean of what is stated as its phase;
+// the cheap step sets it on every node whose time it puts back (main+0x348680) [read]. So each node written gets it.
+#define ND_STATED 0x80u
+static void node_stated(uint64_t nd) { __atomic_fetch_or((uint32_t *)(uintptr_t)nd, ND_STATED, __ATOMIC_SEQ_CST); }
 #define ND_PUT_U 3.f
 #define ND_PUT_FR 10
 #define ND_PUTS 4
@@ -349,6 +359,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
         if (!put || nt < 0 || (!loops && len > 0 && nt >= len) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0x20, &np, 4)) continue;   // (its owner's at the clip's end: the end's own handling is not ours to write)
         tb = tb + err > 0 ? tb + err : 0, np = np + err > 0 ? np + err : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &tb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        node_stated(nd);
         moved++, worst = fabsf(eu) > fabsf(worst) ? eu : worst;
     }
     if (put && off) {
@@ -6066,6 +6077,7 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         if (!(d > 0 || d < 0) || (len > 0 && nt >= len) || nt < 0) continue;
         float ntb = tb + d > 0 ? tb + d : 0, np = played + d > 0 ? played + d : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        node_stated(nd);
         moved++;
     }
     return moved;
