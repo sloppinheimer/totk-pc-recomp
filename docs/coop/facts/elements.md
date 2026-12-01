@@ -158,8 +158,17 @@ the calls of the table).
   out and detonated go another route). A wetness check on the inline path is **open**. **read** (research elements/E1
   Q3)
 - An element that is burnt out or detonated does not burn again. **read**
-- The sb+0x42 bits look sticky: no store that clears them was found, so a full charge would keep an element charged
-  and a full wet would beat a dry. **inferred**; not run.
+- The sb+0x42 bits are one-shot: the element's update clears the whole word (el+0x92, main+0x547cb8; main+0x79d954), as it does the
+  request bytes. **read** 2026-12-01 (was: "look sticky", no store found). A charge shows in el+0x95 bit 1 for one frame:
+  **measured** (52 of Link's, 16 to 19 ms each). A copy's shock is its condition slot's (section 4), which took 18 of 18.
+- What the game did of the element sync's requests, the kind asked against the next line of that element (32 logs of 16 runs,
+  2026-11-26 to 12-01; things with a placement's name alone): freeze 4 of 5, thaw 4 of 4, burn out 2 of 2, go out 21 of 21,
+  ignite 40 of 57. Of the 17 ignites 12 were asked of a Fire Lizalfos (fireproof [guess]), five of a Lynel. **measured**
+- **A charge asked**: the request sets the charge's time to the owner object's most (virtual +0x108, by default [[el+0x60]+0x38]),
+  and the element is charged when that is over 0 (main+0x54a6ec, 0x54b284). **read** Asked of the enemies their game ran, each
+  that was not shocked yet was shocked 0.05 to 0.2 s after in nine of ten; but the same fruit or arrow goes off there too, so whether the
+  ask did it is not known. Asked of copies: 280 times of an Electric Lizalfos's and an Electric Keese's, every half second, and no
+  copy ever showed it (0 of the 75 'electrified' lines of these logs is a copy's): PLAN F17. **measured**
 
 ### 3.3 Frozen
 
@@ -211,7 +220,16 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   (main+0x326434), and lasts by the slot's timer: on, the state bit, event bit 0x40 and the timer +0xac from its length
   +0xa8 (main+0x326464); off, the state bit cleared, bit 3 of +0x24 and the rest timer +0xb4 from +0xb0 (main+0x3264f0).
   **read**
-- What clears the frozen state bit: **open**.
+- Burn's end: the slot's time left (+0x80, its length +0x7c) runs down in main+0x324b34 and, at 0, the state bit is cleared and the
+  elements are asked to end burning (6); while fire touches the actor (main+0x262174: the frame's fire contacts of its elements) it is
+  put back to its length each frame. An enemy's element has no end of its own (`IsBurnOut` false). +0x88 of +0x84 is the next burn
+  damage (`BurnDamageInterval` 5), event bit 0x10. **read** 2026-12-01; **measured**: 2.0 s from an ignite alone, 6.3 s standing in fire
+  (build/bomb1130).
+- Freeze: the start is in main+0x322450 (state bit 3, event bit 1, the elements asked to freeze; +0x64 from +0x60, the length
+  `FrozenDuration`, +0x78 from +0x74); it lasts `FrozenDuration`, 900 frames of 30 a second for an enemy. **measured**: 30.0 s
+  (46768.55 to 46798.55 s, build/sessions/20261129-225132). What clears bit 3: **not found** by any store of the slot update or of
+  main+0x1c4c000..0x1c52000; no code of ours depends on it (a copy is asked to thaw by its owner's statement).
+- Shock lasts `ElectricShockDuration`, 60 frames; a rest of `ElectricShockInterval` 35. **read** (Enemy_Base's ConditionParam)
 - Frozen in ice is separate: X = [[actor+0x228]+0x3a0], frozen-in-ice when X+0x24 == 3 and X+0x2c == 3
   (QueryConditionIsFrozenInIce -> main+0x1b3dc20); main+0x1bc980c sets +0x2c to 2 with an effect; main+0x1bca2b4 is its
   exit. Who sets (3, 3): **open**. "IceActor" and "ExpandActorIce" are variant names in a parameter loader, not an ice
@@ -222,8 +240,8 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
   (an enemy frozen without its look until the float was written).
 - The stun and weapon drop of a shocked enemy are behaviour-graph reactions to the shock bit. **read**
 - Damage: main+0x327968 is hit-driven bonus damage from an existing condition (called from the hit handler
-  main+0x1cd9380 and the damage step), not a per-tick burn. Per-tick burn, freeze or shock damage was not found in the
-  slot class. Wood burning alone loses no life and ends as death kind 9 when its element is burnt out. **read**
+  main+0x1cd9380 and the damage step), not a per-tick burn. What a burn's start and ticks, a freeze and a shock cost is the
+  damage step's **internal damage**, by the actor's own `InternalDamageParameters` (enemies.md 7.1). Wood burning alone loses no life and ends as death kind 9 when its element is burnt out. **read**
   (research elements/E2 6; corrects element-design 1.3, which called main+0x327968 the burn damage)
 - **Measured** 2026-11-16/17: a Bokoblin asked to ignite burned 2.0 s; a lightning strike 2 m from an enemy electrified
   its element for one frame and it died of the blast.
@@ -309,8 +327,11 @@ decides. The reaction's source (x3) is a chemical object; its actor is found as 
 - Writers of comp+0x20 bits 13, 22, 28, 15, 32; what the bits of actor+0x3fc mean one by one.
 - The spread's listeners; `GrassWarm`'s consumer; the wind capsule detail.
 - A wetness block on the forced ignite's inline path; the transition route for a request on a frozen, burnt-out or
-  detonated element; the sticky request bits' clear.
-- What clears a condition slot's frozen bit; who sets frozen-in-ice; the shock stun's nodes.
-- Per-tick element damage; condition durations (ConditionParam is data only; its counter is not found).
+  detonated element. (Nothing of ours was refused by either in the records: section 3.2.)
+- What clears a condition slot's frozen bit (section 4); who sets frozen-in-ice (+0x24 and +0x2c 3 of [comps+0x3a0]); the shock
+  stun's nodes. No code of ours depends on any of them: conditions, ice look and poses are the owner's statements.
 - Electricity through water and metal beyond the element flag; ice blocks; frozen water.
+What our code rests on of these (looked for in runtime/coop_*.c, 2026-12-01): none by name or address, but the requests of section 3.2,
+which are measured there. GrassWarm, the spread, the burnt grass and its navigation mesh are each game's own, made out of a cell's
+state, which is stated; electricity between things in water or metal, and ice on water, are each game's own (ice: PLAN F15).
 - How the weather decides a storm's start; the blood-moon trigger (enemies.md).

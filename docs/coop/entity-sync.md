@@ -177,8 +177,10 @@ INDEX_END answer it.
    Autobuild part maker and confirm, run from the owner's record, at no cost to this player (`coop_ctn.c
    ctn_make_start`, `ctn_make_pass`; `coop_life.c coop_life_free_confirm`). It waits while another make runs, a design
    is selected or a preview is open (`ctn_make_waits`); where this Link stands in the way the copy is made that far
-   above its place (`ctn_make_lift`). It is not used when this player has no Autobuild build object, when a member
-   may be bound to an actor of the object mirror's, or when a member's name is one no statement makes.
+   above its place (`ctn_make_lift`). It is not used when a member
+   may be bound to an actor of the object mirror's, or when a member's name is one no statement makes. Every player has the
+   build object it needs, with or without the ability (facts/zonai.md 7, measured 2026-11-09); without it the island would wait. An
+   island whose runs of the maker fail is given back to it, 2 to 30 s apart, and tried no other way (PLAN.md D46).
 4. Otherwise each missing member is made by a plain create (`coop_request_create`, or `_autobuilt` for a green part),
    or bound to the actor the object mirror has for it.
 5. Bonds: an edge here that the statement lacks is broken (main+0x1cf54d4, `rec_break`); a stated bond with no edge
@@ -320,8 +322,8 @@ drop) onto `Weapon_Lsword_168` (build/play-20261129-fuse).
 - **No weapon create** named a material [seen], and none is made by a Fuse [read], so fuse_tick never started.
 - **What was left: one item had become two.** Game 2's Link picked its own up (43944.6). Game 1's copy was asked to be
   deleted 1.5 s after it left the listing (43946), and is not gone to the end of the record [seen: it has no "rm" line,
-  as the mirror's other deleted copy of that weapon has]. The delete call declines when some but not all of the eight
-  votes of its reason are set ([[actor+0x1a8]+0x50], main+0x63baa8) [read; that an attachment sets one is a guess]. No
+  as the mirror's other deleted copy of that weapon has]. The delete call declines while a holder counts in
+  its reason's byte of [[actor+0x1a8]+0x50] (main+0x63baa8, facts/player.md 9) [read; which holder an attachment has is inferred]. No
   longer driven, it stands on game 1's weapon: "the weapon on p1 showed as fused". Game 1's save has the fused weapon,
   game 2's has the other.
 - **A second fault in the same second.** Game 2's stand-in in game 1 was given `Weapon_Lsword_109` fused with
@@ -449,7 +451,7 @@ compiled or run.** The node numbers are derived from the name getter's slot, che
 | Device | On the stand-in | What its nodes do, and how each is held [read] | Not shown, and the missing fact |
 |---|---|---|---|
 | Flame | its fire | FirePillarSwitchModule runs (main+0x249cf7c, the emitter main+0x1b3882c): attack sensors off by the emitter's +0x20 bit 0 (main+0x1b3a908, main+0x1b3aa30), reactions and ground by class | - |
-| Frost | its ice breath | the flame's node, reactions and ground by class. Ice: each piece's own cast, its +0x48 bit 1 (main+0x18f47d4) cleared right after the node that made it; and the emitter's look ahead (main+0x1b383b0, with IsIceMagic, param +0x47), hooked and not run for it (coop_ent_fuse.c coop_fuse_emitter_hook): the pieces cast for themselves | the ice: none is made here, and the holder's is sent at most within 6 m of the holder, if at all: PLAN.md F15. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
+| Frost | its ice breath | the flame's node, reactions and ground by class. Ice: its pieces make it here as the holder's do there, each game its own and none sent (PLAN.md F15), by the piece's own cast and the emitter's look ahead (main+0x1b383b0). Both are held back while the object mirror would send a block (coop_ent_fuse.c ice_held) | where a piece's shot falls otherwise here, its ice does. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
 | Shock | lit, its sparks: "Chemical_Electricity", which the chemical system plays on what is electrified (main+0x6ebd00 kind 5) and the device's ELink2 and SLink2 users have, played here by key (coop_ent_fuse.c look_tick) | OneShotChemicalSwitchGenerator not run: no element of it is electrified | `Chemical_ElecConnect`, the arc to what it touches: nothing it touches is electrified by it here |
 | Light, hover stone | whole | as before (ExecuteFlashLightAI, main+0x23096e8; main+0x230a3fc, main+0x2309b88) | - |
 | Rocket | its flame | ExecuteRocketMotion's calls read: body writes refused, it lets go of its own bonds (main+0x455e10), no kick node is on its graph; its end (death kind 16) refused, its owner's comes | - |

@@ -111,6 +111,7 @@ typedef struct {            // a statement of two or more members, or of one mem
     uint32_t my_digest;
     uint8_t bond_step; int64_t bond_ms, pass_ms;   // a bond being made over several frames (S 7.3 steps 1 to 5)
     Bond bond_now;                                 // the stated bond that make is for
+    uint8_t mk_fail;                               // the copy maker's runs for it that failed, one after another (coop_ent_rec.c)
 } Stated;
 
 enum { RQ_FREE, RQ_OPEN, RQ_GRANTED, RQ_REFUSED, RQ_EXPIRED };

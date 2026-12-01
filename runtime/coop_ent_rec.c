@@ -204,8 +204,9 @@ static void backoff(Stated *st, uint8_t why) {
     st->backoff = st->backoff ? (st->backoff * 2 > 30000 ? 30000 : st->backoff * 2) : 2000;
     st->backoff_until = now + st->backoff, st->passes = 0;
     char b[24];
-    rt_log("coop: ent: %lld the island %s of %04x is not shown here (reason %u): tried again in %lld s", (long long)now, ent_eid_str(st->root, b),
-           (unsigned)(st->from & 0xffff), why, (long long)(st->backoff / 1000));
+    static const char *nm[] = {"none", "a create failed", "a bond's objects are not ready", "a bond's pose", "22 parts", "no recipe", "a member of the map", "a member of this game's", "the copy maker failed", "a table is full"};
+    rt_log("coop: ent: %lld the island %s of %04x (%u parts, %u bonds) is not shown here (reason %u, %s): tried again in %lld s", (long long)now, ent_eid_str(st->root, b),
+           (unsigned)(st->from & 0xffff), st->n, st->nb, why, why < sizeof nm / sizeof *nm ? nm[why] : "?", (long long)(st->backoff / 1000));
 }
 // A Korok's puzzle this player is not at, or one solved without them ("Only if there", coop_korok.c coop_korok_left): the
 // island is left whole. Nothing of it is replayed, made, bound, glued or driven here; what this game had glued by its
@@ -303,7 +304,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
     if (st->state == ST_NOT_SHOWN && now < st->backoff_until) return;   // (before the maker's guard: a failed make keeps its back-off)
     { int ctn_make_is(Eid root); if (ctn_make_is(st->root)) { st->state = ST_MAKING, st->pass_ms = now; return; } }   // (the maker has it: coop_ctn.c)
     if (missing && !in_range) { st->state = ST_FAR, st->why = WHY_NONE, st->passes = 0; return; }
-    if (st->state == ST_FAR) st->passes = 0, st->backoff = 0, st->rung2_done = 0;   // (came into range)
+    if (st->state == ST_FAR) st->passes = 0, st->backoff = 0, st->rung2_done = 0, st->mk_fail = 0;   // (came into range)
     if (missing && !making && ent_saved_waits()) { st->state = ST_WAIT_MAKER; return; }   // (this game's own things are looked at first: coop_ent_saved.c)
     if (missing && !making) {
         // a create waits when the newest pose is old, a POSE has been seen for the root, and the owner is not paused
@@ -326,6 +327,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
                 return;
             }
             if (ctn_make_start(c, st_i)) { st->state = ST_MAKING, st->pass_ms = now; return; }
+            if (st->mk_fail < 255) st->mk_fail++;
             backoff(st, WHY_MAKER_FAILED);
             return;
         }
@@ -424,7 +426,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
                 ctn_m34_mul(rr, inv, e->m);
                 if (m34_dist(rr, st->m[k].rel_root) > 0.3f || m34_angle_deg(rr, st->m[k].rel_root) > 15) off = k;
             }
-        if (off < 0) { st->state = ST_AGREE, st->why = WHY_NONE, st->passes = 0, st->layout_ms = 0, st->backoff = 0; return; }
+        if (off < 0) { st->state = ST_AGREE, st->why = WHY_NONE, st->passes = 0, st->layout_ms = 0, st->backoff = 0, st->mk_fail = 0; return; }
         if (!st->layout_ms) st->layout_ms = now;
         if (now - st->layout_ms < 1000) { st->state = ST_AGREE; return; }
         if (!st->rung2_done) {   // rung 2: the stated bonds of the member that is off are broken; the make then places it

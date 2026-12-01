@@ -488,20 +488,31 @@ Pack/AI.Global.Product.140, the keeper's AI, and the code named. Until 2026-11-3
   at or under DistanceThreshold for FrameThreshold frames running, and Off again past it unless IsOnce. No actor, no
   contact and no weight is read. So whatever holds the button down presses the plate, whether a Link, a box or a
   stand-in, and the stand-in presses it exactly when its body pushes the button down.
-- **Whether the stand-in's body does** is not settled by reading [guess]. The stand-in is Player.pack without the
-  Player component (tools/coop/make_puppet_pack.py), so it has Link's bodies. Which of them stands on the ground, and
-  whether its layer meets GroundObject once its main body is made static, is not read. A static body has no weight
-  to give; it can only push the button out of an overlap.
-- **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
-  (coop_players.c) **[read]**. Its owner's Link stands on the pressed button in its own game, so
-  here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
-  penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
-  behind its owner) or if their layers did not meet.
+- **The stand-in's body does, by all that is read** (2026-12-01; not seen). The plate: the button is a Dynamic body of 25 kg with
+  no gravity, held up by the slider's motor (80 N, the cave's and the large ones 90 N; travel 0.36 m, large ones 1.30 m),
+  On at 0.15 m or less above its lowest for 6 frames (`DistanceThreshold`, `FrameThreshold`; the Once graph 0 frames), the same
+  in every graph of the ten packs that have one (SwitchStep, SwitchStepOnce, SwitchStepLOnce, DgnObj_SwitchStepOnce_B,
+  DgnObj_Small_SwitchStepOnce_A_L_02, DgnObj_Electric_SwitchStepOnce_A_01, FldObj_SwitchStep_Cave,
+  FldObj_AncientPillarSwitch_A_01, SkyObj_Structure_Parts_Variant_B_85, TwnObj_HyruleCastleObject_SteppingSwitch_A_01).
+  - Awake: the stand-in is put in place every tick by main+0x45ce70 -> 0x25a450, a transform request, and the flush
+    (main+0x182eb0 -> 0x184530) wakes every body its own filter meets within its box and 1 cm (main+0x189550). So a button at rest is
+    woken. The broadphase then has it as moved (main+0x185ea0).
+  - Meets: its main body is on the layer Player with the Player's own masks (the pack's MainMatterRigidBody, kept by
+    make_puppet_pack.py), in the world (the same body shoved a steering stick, and 13,016 of its pairs were let in before
+    coop_life.c refused them). The button is on GroundObject, where it meets the Player that stands on it in one game. The one
+    thing of ours that refuses a pair of the stand-in's is I16, for a contraption's part; a plate is none.
+  - Wins: the body is static, so nothing the motor gives moves it; it lies where its owner's Link stands on the pressed
+    button, up to the whole travel inside a raised one, and it goes down with it, 60 ms behind. 0.15 m is far over
+    what a contact leaves open.
+  - Not read: the numbers of the layer matrix; that the solver takes a static body against a motor of 80 N so is how Havok
+    works, not read here.
 - **The watch** (coop_plates.c): once a second, for each plate within 30 m of a
-  stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
+  stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); "pressed" is the plate's own
+  On, 0.21 m down or more (1.15 m for a large one; until 2026-12-01 it was said from 1 cm on, so it could not fail); a stand-in standing
   on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and
   player, or "<plate>: player <n>'s stand-in stands on it here but its button is not down" at most once per plate a
-  minute, with the counts. If the next play shows the second line, the plate's state is carried as one share with H.
+  minute, with the counts. If the next play shows the second line, the plate's state is carried as one share with H. (No kept
+  log of 2026-11-29 or -30 has either line: no play was at a plate.)
 
 ## Shrine machinery on a clock (2026-11-25, read; WaveLoop built, not run)
 

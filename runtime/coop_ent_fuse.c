@@ -6,8 +6,9 @@
 // - a node of skip_node, which makes, shoots, strikes or pushes something, does not run;
 // - every other node of the device runs with its body writes refused (coop_ent_hooks.c, the six setters a device node
 //   moves its own body by);
-// - the flame's and the frost's node (FirePillarSwitchModule) runs with the emitter's attack sensors off and what it
-//   emits making no ice. What that gives off reaches nothing (coop_elem.c: main+0x3628988 is its class).
+// - the flame's and the frost's node (FirePillarSwitchModule) runs with the emitter's attack sensors off. What that gives off reaches
+//   nothing (coop_elem.c: main+0x3628988 is its class), but that the frost's makes ice on water, as its holder's does in its
+//   own game: each game makes its own (coop_ent_id.c coop_ent_ice_made). Held back while the object mirror would send a block.
 // A class's number here is what the node holds at +0: the name getter is its slot +0x88, the calc +0xd0, a one-shot's +0x110
 // (checked on OneShotModelSetVisible, 0x37f7c80, whose number the running game gave: coop_enemy_copy.c).
 #include <math.h>
@@ -30,10 +31,13 @@ __thread int coop_fuse_in_node;   // (this thread is inside a node of a held dev
 // The kinds shown on a stand-in. Every way a kind on this list acts on the world is read and held back, or its node does
 // not run; what of its look goes with that node is in entity-sync.md's table. A kind that is not here is blocked: it stays off.
 // The frost emitter's ice has two askers. One is each piece's own cast (main+0x18f45c8, with the piece's +0x48 bit 1 as the order to
-// make ice: main+0x18f47d4), cleared below (emitter_no_ice). The other is the emitter's update in its actor's model phase
+// make ice: main+0x18f47d4), cleared below (emitter_no_ice) while ice is held back (ice_held). The other is the emitter's update in its actor's model phase
 // (main+0x245030 -> main+0x1b383b0 -> main+0x1b3b3dc), which makes the same cast for each piece beforehand, with the emitter's
 // IsIceMagic (param +0x47) as that order, and leaves the result at the piece's record +0x34 for the piece's own, which casts when
-// there is none. So it does not run for a held frost emitter (coop_fuse_emitter_hook): the pieces cast for themselves.
+// there is none. So while ice is held back it does not run for a held frost emitter (coop_fuse_emitter_hook): the pieces cast for
+// themselves.
+int coop_ent_ice_unsent(void);   // coop_ent_id.c
+static int ice_held(void) { return !coop_ent_ice_unsent(); }   // (the mirror's scan has not asked what is ice: it would send it, and a stand-in's would be a second block)
 static _Atomic int emitter_hook_seen;   // (that hook was called: without its address in coop_hooks.h the frost stays off)
 int coop_fuse_emitter_hook(Cpu *c);
 static _Atomic int node_seen;   // (a node's tick came here: without that line in coop_enemy_hooks.c nothing is held, so nothing is shown)
@@ -345,7 +349,7 @@ static void emitter_no_ice(uint64_t e) {
 // own by then cast for themselves, so nothing is lost by it.
 int coop_fuse_emitter_hook(Cpu *c) {
     if (!atomic_load_explicit(&emitter_hook_seen, memory_order_relaxed)) atomic_store(&emitter_hook_seen, 1);
-    if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
+    if (!atomic_load_explicit(&held_any, memory_order_relaxed) || !ice_held()) return 0;
     uint64_t e = c->x[0], actor = e > 0x10000 ? coop_rd_ptr(e + 0x18) : 0;
     char nm[48];
     if (!actor || emitter_of(actor) != e || strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_SnowMachine_A_01")) return 0;
@@ -420,7 +424,7 @@ int coop_fuse_node_hook(Cpu *c) {
     rt_dispatch(c);
     inner = 0;   // (its own entry took it, but when the last held device went in between)
     coop_fuse_in_node = was;
-    if (e) emitter_no_ice(e);
+    if (e && ice_held()) emitter_no_ice(e);
     return 1;
 }
 

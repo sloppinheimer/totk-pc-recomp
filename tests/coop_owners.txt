@@ -19,7 +19,7 @@ W16 | tester | play: any night: a star left alone, the other player comes
 W17 | tester | play: any: call a Sage by the pouch
 W18 | lead | run: carry_test.ps1 -Records build/carry1 (carry_check.py judges), then gaps-world reads it; any Korok in a play
 W19 | tester | play: any camp: a weapon lying beside an enemy that holds its like
-F1 | gaps-world | do: take cannon-ball.patch in; tester: play: any: a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
+F1 | tester | play: any: a cannon on a weapon shot at an enemy the other player runs (log: blast), a frost emitter on a sword swung over water (log: look ahead is not run), a spring on a shield, raised and surfed (log: coop: fdev)
 F2 | tester | play: any: a material with a field on a weapon
 F3 | tester | play: any: a fused blow
 F4 | tester | play: any: fuse a bomb flower
@@ -69,7 +69,7 @@ O7 | tester | ask: the go for it, after the enemies (rule 1)
 O8 | tester | ask: the go for it, after the enemies (rule 1)
 O9 | tester | ask: the go for it, after the enemies (rule 1)
 O10 | tester | play: any: talk to a disguised Yiga traveller
-O11 | gaps-fuse | do: after its F rows
+O11 | tester | play: any: in a shrine with a floor plate, one player stands on it, the other watches its door (log: coop: plate: ... pressed by player, or ... its button is not down: then gaps-fuse carries the plate's state)
 O12 | tester | ask: the go for it, after the enemies (rule 1)
 O13 | tester | ask: the go for it, after the enemies (rule 1)
 O14 | tester | ask: the go for it, after the enemies (rule 1)
@@ -112,7 +112,7 @@ D26 | gaps-world | do: read coop_dragon.c's cases
 D28 | tester | ask: with W15
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: a thrown enemy that strikes after it lies still
-D31 | gaps-fuse | do: read with E18
+D31 | gaps-enemies | do: take internal-damage.patch in (coop_enemy_hit.c); tester: play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
 D32 | tester | play: any: nothing left to do
 D33 | tester | play: any: nothing left to do
 D34 | lead | run: tools/coop/survey.ps1 -Families Bokoblin_Bone,Moriblin_Bone on the build of this branch; then gaps-enemies reads it
@@ -124,14 +124,14 @@ D39 | tester | play: each
 D40 | animal2-builder | do: with O24
 D41 | tester | play: Drake_Mix
 D42 | tester | play: Drake_Mix
-D43 | gaps-fuse | do: read
+D43 | tester | play: any: stand a burning enemy in fire, the other player watching (does it burn without a gap; log: elem ... condition 1 -> 0 of a copy only with its owner's), and freeze one the other game then takes over
 D45 | gaps-world | do: read
-D46 | gaps-fuse | do: read a play's log
-D47 | gaps-fuse | do: read with E18
+D46 | tester | play: any: build a cart of five parts, one of them a thing that stood there, beside the other player, then with them far off and coming (log: is not shown here (reason ...), the copy maker's run ... failed)
+D47 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by another player's part ...: taken out; its life falls once)
 D48 | tester | play: a burning board
-D49 | gaps-fuse | do: read the votes; tester: play F3
+D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
 D50 | tester | ask: with F1
-D51 | gaps-fuse | do: read a play's log
+D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
 D52 | lead | do: drop or measure
 D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
@@ -151,7 +151,7 @@ D72 | lead | run: tools/coop/survey.ps1 -Families Zonau_Robot on the build of th
 D73 | lead | run: tools/coop/survey.ps1 -Families Giant_Bone,Giant_Bone_Night,Giant_D on the build of this branch; then gaps-enemies reads it
 D74 | lead | run: tools/coop/survey.ps1 -Families Zonau_BlockMaster,Zonau_BlockMaster_D,Zonau_BlockMaster_S on the build of this branch; then gaps-enemies reads it
 D75 | gaps-world | do: read night-moves/Giant_Bone_Night
-D76 | gaps-fuse | do: read a play of 2026-11-30
+D76 | tester | play: any: W6's barrel, and one an enemy or a player moved first (log: set off here too, one not to destroy, not here)
 D77 | lead | run: tools/coop/survey.ps1 -Families Treant_D,Moriblin_Bone_D,Gerudo_Underground,Lizalfos,Zonau_Golem,Zonau_Robot_D,Mogurudo,Toby,Horablin_D on the build of this branch; then gaps-enemies reads it
 D78 | tester | play: Assassin_Rider
 D79 | tester | play: any: nothing left to look at by name
@@ -214,8 +214,8 @@ D143 | tester | play: with E6
 D144 | animal2-builder | do: read what the code rests on
 D145 | tester | play: a horse (with E7)
 D146 | gaps-world | do: keep in facts, read on need
-D147 | gaps-fuse | do: keep in facts, read with O12
-D148 | gaps-fuse | do: read on need
+D147 | tester | play: O12's tour: Recall on a build glued of both players' parts (log: coop: recall: a part of a build ... rewound)
+D148 | tester | play: any: an electric fruit into water both players stand in (does it shock in both windows)
 D149 | lead | do: close it with W4
 D150 | gaps-world | do: read
 D151 | tester | play: any: catch a fish
@@ -264,9 +264,11 @@ W24 | tester | play: any: a wipe; the log's line of the save's loader
 W25 | lead | do: the sky check's change to the report checker (E30)
 F13 | lead | run: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -Spawn -Records build/part-hit, then part_hit_check.py on both records
 F14 | tester | play: any: a shock fruit thrown beside an enemy the other player runs (log: run here, by another player's object: taken out; its life falls once, and it is still stunned)
-F15 | tester | play: any: freeze water with a frost emitter on a weapon, the other player watching (both logs: "coop: ice: the game makes NAME", an "I made NAME" and a copy of it or not, and what does the other see); then gaps-fuse, gaps-world and gaps-enemies by it
-F16 | tester | play: any: both players strike one Talus's ore, with a sword and with a bow (log: contact: part: ... left, and the life lost against what is told); then gaps-fuse by it
+F15 | tester | play: any: freeze water with a frost emitter on a weapon and stand on it, the other player watching (is there ice under them in both windows, one block; log in both: coop: ice: the game makes Obj_FreezeBoard_A_02, and no "I made" of it)
+F16 | tester | play: any: both players strike one Talus's ore with a sword, at the same time (log of the game that runs it: contact: part: on ... by PlayerPuppet...: taken out, a stand-in's blow; its life falls once for each blow)
 F10 | gaps-world | do: say its place again when it loads here, or put the other game's back
 F11 | gaps-world | do: cut the two lines
 F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
 W26 | lead | do: hand to the animals' session
+F17 | tester | play: any: an Electric Keese or Lizalfos near both (does metal on it shock each player, do its sparks show in both; log: coop: elem: asks ... the most it can hold of a charge N, in both); then gaps-fuse by it
+W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first

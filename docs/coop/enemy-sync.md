@@ -335,9 +335,11 @@ the flinch and the numbers show at once. Before the next calc `en_hit_precalc` s
 wrote; the difference goes into `hit_dmg`. Phase 0 sends it to the owner as **HIT** (reliable, `en_hit_phase0`). Its
 line says whether this game's player struck in the 2 s before: a contact kept on the copy (`coop_contact.c`, whose
 filter leaves only this Link's blows and this world's own things on a copy) or a blow of this Link on anything, an
-enemy's part among them. Life lost with neither is often the copy's own world's doing (a carried barrel, the element
-sync's burning or freezing of the copy), but whether a bomb, fire, shock or a Zonai device of this player's makes a
-contact is not read, so it is still sent. For
+enemy's part among them. Life lost with neither was no blow of this player's in any of the 19 such losses of the five plays of
+2026-11-29 and -30 [read 2026-12-01]: ten by their numbers a bomb's blast on a Talus's ore (E18; a bomb makes no contact, it is in the list
+of blasts, all taken off a copy otherwise), nine a fall. A fall, fire, ice, shock, lightning and deep water are the copy's own step's
+internal damage (facts/enemies.md 7.1); that its owner's enemy has the same from its own is seen for a fall, and rests for fire, ice
+and shock on what coop_elem.c asks of it. They are still sent until the patch of PLAN D31 is in. For
 1.5 s the copy shows the lower of the stated life and its life after that hit, so the life does not jump back while
 the hit travels.
 
@@ -347,6 +349,7 @@ passed on, at most twice.
 
 **Contacts** (`coop_contact.c contacts_filter`, run at each damage component's hit update main+0x300a30):
 
+- On an enemy's **part** (a Talus's ore): its step takes the part's own list, so the rules below are asked of that too (`part_others`, PLAN F16).
 - On a **stand-in**: every contact is removed. Its player's own game has the blow on the real Link.
 - On an enemy this sync knows: a stand-in's contacts are removed (that player's game counts the same blow on its own
   actor), and so are those of the Earthwake grave this game shot for a stand-in, named as attacker or as striking

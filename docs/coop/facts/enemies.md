@@ -769,8 +769,17 @@ native manager does (parameter list CommonEnemyBattleBGMBrainVerbs, loader main+
   entry becomes L+0x1a8), main+0x1cd0c80 (entries of kind 0 or 3 and up). Internal sources (burn ticks and the like) go
   to L+0x1230. The life update main+0x4400b0 adds both into L+0x18e8. ExtraLife takes damage first; BreakLife caps life
   at maximum minus BreakLife. **read**
-- The step also applies damage that is not in the list: impacts ([L+0x1900]+0x120) and condition damage (bits of
-  L+0x1780). **read**; their detail is **open**.
+- The step also applies damage that is not in the list: the blasts ([L+0x1900]+0x110, entity-sync.md), and the **internal
+  damage**, its record at L+0x1218 (amount L+0x1230, kinds by bit L+0x122c, what it shows L+0x124c, "none is taken" L+0x1228
+  bits 0 and 1): made anew each step out of the bits of L+0x1780, each a cause with its own numbers in the actor's
+  `InternalDamageParameters`: a fall, a burn's start and its ticks, a freeze, a shock, a lightning strike, light, tar, drowning. A
+  Horriblin's (Enemy_Horablin_Junior): a fall of 5 m or more 10, 5 more a metre above 15 m, 80 m kills; burn 10 and 5 a tick; freeze 10;
+  shock 20. The fall is measured from the highest y since it left the ground (L+0x1778, main+0x300a30 and 0x1cd8500), not from its
+  speed, and taken as the in-air state ends (L+0x1785 1 to 0, main+0x313e50, kind 4: bit 0x10 of L+0x122c); L+0x1784 bit 0 forbids it
+  [that ExecuteBSAForbidInterruptFallAndFallDamage sets that bit: by its name]. None of it has a contact. What it was is in L+0x1240, made anew with it: a fall 0x80 or 0x40000; by the condition step
+  main+0x327968 (kind 9, out of the condition slots' event bits) a burn 2, a freeze 0x8000, a shock 0x400, lightning 0x10000 and
+  0x20000, light 0x80000 [by its three numbers], drowning 4. The life update clears it at its end (main+0x440824: the record's virtual +0x20, then +0x122c and
+  +0x1230). **read** 2026-12-01; **measured**: the falls of copies in build/sessions 20261129 (PLAN D31).
 - Frame timing: a hit entered in frame N gives the calculator fields in phase A of N; the reaction selector picks the
   verb in the calc of N+1 (the AI run), and the life update applies the damage later in the same calc. **read**
   (research enemy/gaps/G7). **Measured** 2026-11-15: the damage is taken at the next calc, not in the step.
