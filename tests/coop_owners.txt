@@ -131,7 +131,7 @@ D47 | lead | run: F13's: survey.ps1 -Moves -Families Bokoblin -Setup part-hit -S
 D48 | tester | play: a burning board
 D49 | gaps-fuse | do: read the votes; tester: play F3
 D50 | tester | ask: with F1
-D51 | gaps-fuse | do: read a play's log
+D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
 D52 | lead | do: drop or measure
 D53 | tester | do: ask, with O12
 D55 | tester | play: any with -Follow: a fast travel
@@ -270,3 +270,4 @@ F10 | gaps-world | do: say its place again when it loads here, or put the other 
 F11 | gaps-world | do: cut the two lines
 F12 | gaps-world | do: a return told to the others' logs, or an older entry not taken where the thing came back
 W26 | lead | do: hand to the animals' session
+W27 | gaps-world | do: a placed thing's key by its placement (actor_key in coop_world.c's three); the lead allows the ids first
