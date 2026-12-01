@@ -31,8 +31,9 @@ A joiner misses what is sent once and not kept. Each sync, read:
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
   (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
-  kept). Not covered: once the mover's game has unloaded it or left; whether the game puts a moved placed object back
-  at its place on its own reload is not read.
+  kept). Once the mover's game has unloaded it or left, the other game's stays where it was put until it is
+  unloaded there, while the mover's own is made again as it loads, at its place in the map [inferred: main+0x5993d0's callers
+  all take the placement]: PLAN.md F10.
 - **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
   with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
   (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
@@ -232,8 +233,10 @@ motion. What a physics step takes off the written vertical velocity (gravity, da
   check (main+0x190f034), the glue manager's list add (main+0x191642c) and the cap's kill (main+0x190d924) are skipped
   (`coop_ent_rec.c coop_ent_strand_hook`).
 - A copy's device striking an enemy that is a copy here is left to the game that runs that enemy
-  (`coop_contact.c contacts_filter`, via `coop_ctn_emitter_of_followed`). Striking an enemy this game runs, it counts
-  in both games ([open]: left to the device's game, it would do nothing when that game has not loaded the enemy).
+  (`coop_contact.c contacts_filter`, via `coop_ctn_emitter_of_followed`). So is one striking an enemy this game runs,
+  while another player's Link is within 60 m of it: the game that runs the part counts the blow on its copy and sends the
+  loss. With no Link that near, that game may have no copy, and the blow here stays. Built, not run
+  (`survey.ps1 -Setup part-hit`, `part_hit_check.py`).
 
 ## Devices
 
@@ -250,8 +253,8 @@ At a copy whose statement agrees, `dev_follow` (on the co-op tick) and the phase
 - **Time bombs**: the fuse.
 - **Springs**: the joint's limit and enables by the game's own setters, and the head placed at the owner's extension
   (`springs_phase0`).
-- **Burning**: a copy that differs is ignited or put out with the game's own requests (`burning_phase0`). Not shown by
-  reading that this alone brings the copy to the same state (the file says so).
+- **Burning**: a copy that differs is ignited or put out with the game's own requests (`burning_phase0`). It is compared again
+  each 0.2 s.
 - A toggle asked of the owner sets every switched device of the island to the state wanted, and the asking player pays
   (`ctn_toggle_put`). Off for 2 s, whoever switches it on next pays.
 
@@ -396,7 +399,7 @@ Marks: **read** in the code or the game, **seen** in a record, **guess**. Nothin
 | The same, another game's entity | works: REQ_FUSED | read |
 | A chest's item | goes to the pouch, no world object of it is fused | read |
 | What anyone holds, carries or has fused | no source: refused while someone's hand or lift has it, or in states 2 to 4 (main+0x1b22a04, main+0x1b23ed0) | read |
-| A shop's or a stand's item | if the game lets it be fused: told as a placed or keyed object, the other game's own of it goes | read (ours); whether the game lets it, not read |
+| A shop's or a stand's item | one an NPC owns (a map link "Owned", in the RomFS: 900 things, among them Item_Fruit_H, Item_Ore_L and the *_OwnedByNpc kinds; their owners Npc_HatenoVillage023 and others) is asked of the owner instead of fused (main+0x1b23ed0, main+0x1a470b0, message 0x3dc60002; that kind 2 is the Fuse: inferred from the caller). Any other: told as a placed or keyed object, the other game's own of it goes | read |
 
 | Target or moment | Both games | Mark |
 |---|---|---|
@@ -446,15 +449,15 @@ compiled or run.** The node numbers are derived from the name getter's slot, che
 | Device | On the stand-in | What its nodes do, and how each is held [read] | Not shown, and the missing fact |
 |---|---|---|---|
 | Flame | its fire | FirePillarSwitchModule runs (main+0x249cf7c, the emitter main+0x1b3882c): attack sensors off by the emitter's +0x20 bit 0 (main+0x1b3a908, main+0x1b3aa30), reactions and ground by class | - |
-| Frost | its ice breath | the same graph and node as the flame's. Ice on water: each piece's +0x48 bit 1 (main+0x18f45c8) cleared right after the node that made it; main+0x1fb1e30, the queue of ice actors, has that one caller | -. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
-| Shock | its sparks (the effect's property, OneShotXLinkSearchAndSetProperty) | OneShotChemicalSwitchGenerator not run: no element of it is electrified | whether the sparks need the generator too |
+| Frost | its ice breath | the flame's node, reactions and ground by class. Ice: each piece's own cast, its +0x48 bit 1 (main+0x18f47d4) cleared right after the node that made it; and the emitter's look ahead (main+0x1b383b0, with IsIceMagic, param +0x47), hooked and not run for it (coop_ent_fuse.c coop_fuse_emitter_hook): the pieces cast for themselves | the ice: none is made here, and the holder's is sent at most within 6 m of the holder, if at all: PLAN.md F15. (The node writes and kills its live pieces with no lock, main+0x18f3854 and 0x18dd51c, and the ring's job main+0x1902568 steps nothing: so no step runs beside the node [inferred]) |
+| Shock | lit, its sparks: "Chemical_Electricity", which the chemical system plays on what is electrified (main+0x6ebd00 kind 5) and the device's ELink2 and SLink2 users have, played here by key (coop_ent_fuse.c look_tick) | OneShotChemicalSwitchGenerator not run: no element of it is electrified | `Chemical_ElecConnect`, the arc to what it touches: nothing it touches is electrified by it here |
 | Light, hover stone | whole | as before (ExecuteFlashLightAI, main+0x23096e8; main+0x230a3fc, main+0x2309b88) | - |
 | Rocket | its flame | ExecuteRocketMotion's calls read: body writes refused, it lets go of its own bonds (main+0x455e10), no kick node is on its graph; its end (death kind 16) refused, its owner's comes | - |
 | Wheel | its turning | the motion's inert branch; ExecuteFastWheelModelControlAttached (main+0x22f98bc) sets a bone alone | - |
-| Fan | blades, glow, sound, its lines of wind (the graph's effect) | the wind's node (main+0x24e0ed0: a wind object and message 0x08e50014; no effect in it) not run | nothing: only the push is left out, on purpose |
-| Beam | its beam | ExecuteBeamDevice (main+0x2232ae0) makes the Shooter's calls alone; the beam is a thing it shot, held as the rest. Its second body, BeamCutting, takes a way off the enemies' map of where to walk (main+0x1d30ebc, comps+0x358: navigation), no grass | - |
-| Cannon | lit | ExecuteCanonMotionPostCalc not run | the ball: its blast is a blast of this game's; the holder's ball is no object that is sent |
-| Hydrant | lit, its sound, its jet (ExecuteWaterPumpSwitchAI, main+0x248557c, plays it and puts it at the spout) | ExecuteChemicalEmitWaterObj, ...OnWeaponAttachment, ExecuteActorWaterPompApplyForce not run: what wets and pushes | nothing that is seen [likely: the jet is that node's effect] |
+| Fan | blades, glow, sound; its lines of wind: "Chemical_Wind", which the wind object itself plays (main+0x18fcc20; not the graph, as said here before), played here and placed as that does | the wind's node (main+0x24e0ed0: the wind object and message 0x08e50014) not run | the lines are not shortened at what they blow on (main+0x24e1300); the push, on purpose |
+| Beam | lit, and its beam: ExecuteBeamDevice (main+0x2232ae0) runs, and its Shooter's prepare is let through (coop_life.c, coop_fuse_may_shoot) | the beam is a thing it shot, held as the rest: it is not armed here (main+0x1bf20cc, coop_fuse_arm_hook), and its contacts are taken out of the struck actor's list, of an enemy's parts' lists (coop_contact.c parts_contacts) and while the device comes off (coop_fuse_shot_going); no chemical element. Its second body, BeamCutting, is kinematic, layer NoHit, sub-layer AttackHitEnemy: it pushes nothing and meets enemies alone | what it paints on the enemies' navigation and its BeamTerror act here, as the flame's does |
+| Cannon | lit; where its ball goes off, a ball is made here and set off (cannon-ball.patch, gaps-world's file: OBJS kind 8, no new message, no bit of the state) | ExecuteCanonMotionPostCalc not run | the ball's flight (80 m/s, under a second) |
+| Hydrant | lit, its sound; its jet: each drop's "Chemical_Water..." (main+0x18fa450, main+0x18fb430; not ExecuteWaterPumpSwitchAI's, as said here before), played here along the drop's way from the emit node's own place and velocity | ExecuteChemicalEmitWaterObj, ...OnWeaponAttachment, ExecuteActorWaterPompApplyForce not run: what wets and pushes | the splash where a drop hits: a drop passes through and ends after a second. How fast it falls is a guess |
 | Spring | lit | its motion and attack nodes not run | the head, if the holder's own game moves it while fused: recorded (`coop: fdev: ... a spring's head`) |
 | Large wheel | its turning ("AttachmentOn", main+0x21e6704) | CaterpillarWheelModule runs: while fused its motor is put off (main+0x21e589c) and its attack sensors' contacts are taken out. That SpObj_SwitchWheel_B_01 is it: guess | - |
 | Homing cart | whole | ExecuteChaserControl runs: fused it is inert, or on a shield leaves before its motors (main+0x225c52c). The shield's attack node not run | nothing: its wheels turn in no game while fused |
@@ -509,8 +512,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     more than 4 going in one scan is an area going away, for the struck objects below.
   - A whole tree or a stump first seen near this Link is never taken as its made object (prop_fn): a tree runs only once it
     is touched, so it was "new" then, and the other game was sent a second one.
-  - Not covered: both players cutting one tree in the same moment (each game's trunk is sent to the other, so two lie
-    there); a tree back in one game while another game's gone log still has it cut.
+  - Both players cutting one tree in the same moment: PLAN.md W5. A tree back in one game while another game's gone
+    log still has it cut: PLAN.md F12.
 - **A copy's blow on a placed object** (coop_contact.c contacts_filter):
   - A contact on a placed breakable that the enemy sync does not know is taken out, counted. That covers a contact
     whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
@@ -555,10 +558,8 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
     or an enemy copy's mirrored shot. That game breaks its own and tells it.
   - This game's own blast on one is noted for the struck path, so its break is told from anywhere loaded.
   - Counted: taken out, this game's own noted, sources not read.
-- Not covered:
-  - a shot of this game's enemy whose contact names no enemy as its attacker (only the attacker and the striking
-    object's holder are read), when it breaks a placed object far from this Link;
-  - a strike shown from another game still fells nothing, by design (the felling game tells it).
+- A shot whose contact names no enemy goes by the enemy that shot it (the shot's link to its shooter).
+- A strike shown from another game fells nothing, by design (the felling game tells it).
 - Built, not run.
 
 ## Messages
@@ -634,7 +635,7 @@ by reading only):
   - player arrays: per-slot arrays hold 8 and per-id arrays 9 (`coop_players.c`, `coop_elem.c`, `coop_enemy.c`).
     The only "first other player" uses are test hooks (`TOTK_COOP_EN_TEST_OFFER_*`, `TOTK_COOP_TEST_FAR_COPY`, the
     spawn tests).
-- **Not covered:**
+- **Not covered** (PLAN.md O15, with the go for more than two players):
   - the census and the checker pair game A against game B only (`tools/coop/check.py`);
   - the relay itself;
   - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
@@ -682,11 +683,4 @@ Read 2026-11-25, without new runs.
 
 ## Leftovers in the code
 
-- Comments that no longer match: `coop_ent.h` says `rec_owned_now` zeroes the strain fields (the code leaves
-  them); `coop_ent.h`'s `Ev.seq` comment describes a lock-free ring (the ring is under a mutex and `seq` is unused);
-  `coop_autobuild.c`'s header says the sync is `coop_bonds.c` (removed); `coop_ctn.c` says the on/off node is noted
-  from `coop_autobuild.c` (it is `coop_ent_hooks.c`); `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`,
-  which nothing reads now.
-- `coop_ent_own.c ent_apply_owner` has a statement that does nothing (`e->flags |= ... ? 0 : 0`).
-- The switch-update log in `coop_phase0_hook` prints a constant 0 as "ours".
-- `coop_ctn.c dev_follow` says "every 3 s" for a log made once a second.
+- `coop_life.c`'s header names `TOTK_COOP_TEST_X15` and `_X6`, which nothing reads now (PLAN.md F11).

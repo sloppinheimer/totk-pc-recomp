@@ -16,8 +16,8 @@
 //   map, both Links within ROOT_AT_M of it by this game's own view, the root loaded and still offering its press. Else nothing,
 //   and nothing is kept for later: no list, no catch-up at a join or a load. While this player is in an event or a menu, it
 //   waits up to 15 s.
-// ROOT_AT_M: the light's own radius [read: MinusFieldCheckPoint's LightObjectParam, EnvMaskRadius 30]; how far its glow is
-// seen past that is not read. A player farther off sees their own root dark until they light it.
+// ROOT_AT_M: the light's own radius [read: MinusFieldCheckPoint's LightObjectParam, EnvMaskRadius 30]. A player
+// farther off sees their own root dark until they light it: decided so ("only if there").
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -48,6 +48,8 @@ static int roots;
 static struct { uint64_t hash, next_ns; int left; } out;   // (one Link lights one at a time)
 static struct { uint64_t hash, ns; int from; } in[4];
 static PlatMutex in_lock = PLAT_MUTEX_INIT;
+static struct { uint64_t hash, ns; } done[8];   // (the last ones answered here: the other two packets of one telling are not answered again)
+static int ndone;
 static uint64_t mine[16], asked[16];   // (the last ones told, and asked here on another's word; since the last load)
 static int nmine, nasked;
 static _Atomic uint32_t n_told, n_heard, n_asked, n_far, n_lit, n_gone, n_busy, n_began;
@@ -79,14 +81,18 @@ int coop_lightroot_take(const void *data, int n, int from) {   // the HIT channe
     if (n != (int)sizeof p) return 0;
     memcpy(&p, data, sizeof p);
     if (p.kind != ROOT_KIND) return 0;
+    uint64_t now = plat_now_ns();
     if (!p.hash || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
     plat_mutex_lock(&in_lock);
     int f = -1, have = 0;
     for (int i = 0; i < 4; i++) {
         have |= in[i].hash == p.hash;
+    }
+    for (int i = 0; i < 8; i++) have |= done[i].hash == p.hash && now - done[i].ns < 5000000000ull;   // (three packets, 0.6 s from first to last)
+    for (int i = 0; i < 4; i++) {
         if (f < 0 && !in[i].hash) f = i;
     }
-    if (!have && f >= 0) in[f].hash = p.hash, in[f].from = from, in[f].ns = plat_now_ns();
+    if (!have && f >= 0) in[f].hash = p.hash, in[f].from = from, in[f].ns = now;
     plat_mutex_unlock(&in_lock);
     return 1;
 }
@@ -144,7 +150,7 @@ void coop_lightroot_phase0(Cpu *c) {
         out.left = 0, roots = 0, nmine = nasked = 0, was[0] = 0;
         memset(mine, 0, sizeof mine), memset(asked, 0, sizeof asked);
         plat_mutex_lock(&in_lock);
-        memset(in, 0, sizeof in);
+        memset(in, 0, sizeof in), memset(done, 0, sizeof done);
         plat_mutex_unlock(&in_lock);
         return;
     }
@@ -191,7 +197,7 @@ void coop_lightroot_phase0(Cpu *c) {
         atomic_fetch_add(&n_heard, 1);
         judged[i] = 0;
         plat_mutex_lock(&in_lock);
-        in[i].hash = 0;
+        in[i].hash = 0, done[ndone].hash = h, done[ndone].ns = now, ndone = (ndone + 1) % 8;
         plat_mutex_unlock(&in_lock);
     }
     static uint64_t said;

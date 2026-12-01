@@ -47,6 +47,7 @@ void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, 
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
 #define FXQ 32
+#define FXQ_OLD 700u   // (frames; en_fx_phase0)
 static int rag_msg(const CoopCtrMsg *m);   // (below, "A copy's RagdollReaction slot")
 static int asb_msg(const CoopCtrMsg *m);   // (below, "An owner's AS slot frame stepping back")
 static void en_jav_copy(Cpu *c, uint64_t actor, int want);   // (below: the perfect dodge's permission)
@@ -3090,6 +3091,22 @@ void en_fx_phase0(Cpu *c) {
         atomic_store(&held[j].cell, 0);
     }
     uint32_t frame = coop_sess_frame_no();
+    // A told effect no calc takes any more: its enemy was unloaded, or left its cell, before its next calc. Nothing else frees
+    // its place, and with all FXQ held so no told effect is made again in this session (found by a review, 2026-11-30; not
+    // seen in a record). FXQ_OLD is past every age the calcs above make one at (600 a held one, 60 the others), so a calc that
+    // has such a one in its hands only lets it go. Claimed first (-1), its age looked at again: a place freed and given to
+    // another in between is put back as it was.
+    for (int k = 0; k < FXQ; k++) {
+        int w = atomic_load(&fxq[k].cell);
+        // (signed, and the frame now: one told after this function read the frame is newer than it, and no age of it is old)
+        if (w <= 0 || (int32_t)(coop_sess_frame_no() - fxq[k].frame) <= (int32_t)FXQ_OLD || !atomic_compare_exchange_strong(&fxq[k].cell, &w, -1)) continue;
+        int old = (int32_t)(coop_sess_frame_no() - fxq[k].frame) > (int32_t)FXQ_OLD;
+        if (old) fxq[k].late = 0;
+        atomic_store(&fxq[k].cell, old ? 0 : w);
+        static _Atomic uint32_t n_old;
+        uint32_t q = old ? atomic_fetch_add(&n_old, 1) + 1 : 0;
+        if (q && (q <= 20 || !(q & (q - 1)))) rt_log("coop: en: fx: a told '%.47s' no calc took in %u frames is let go, its place free again (%u so far)", fxq[k].key, (unsigned)FXQ_OLD, q);
+    }
     for (int k = 0; k < 8; k++) {
         uint32_t f = atomic_load(&pickq[k].frame);
         if (!f) continue;

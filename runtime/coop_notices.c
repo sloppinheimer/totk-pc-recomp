@@ -1078,6 +1078,28 @@ static int in_small_dungeon(Cpu *c) {
     return (int)(coop_guest_call(c, MOD_MAIN_BASE + IN_SMALL_DUNGEON, 0, 0, 0, 0) & 1);
 }
 
+// The shrine's own name, as QueryBancGetCurrentSmallDungeonName has it (main+0x25e1620 asks main+0x657390, which copies scene
+// component 6's string, characters at +0x20, its room at +0x28, when that is not empty) [read; no run has stood in a shrine].
+// 1 + n of the last "Dungeon<nnn>" in it, 0 none. Without it a shrine is known by the place this Link went in at alone, so one a
+// save was loaded in, or that was entered from a far place, was the "not known" one (0xffff) to the others in it.
+static uint16_t shrine_own(void) {
+    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
+    uint64_t list = scene ? coop_rd_ptr(scene + 0x58) : 0, t = list ? coop_rd_ptr(list + 0x30) : 0, s = t ? coop_rd_ptr(t + 0x20) : 0;
+    int32_t cap = 0;
+    char nm[128] = "";
+    uint16_t m = 0;
+    static int said;
+    int ok = s && coop_rd(t + 0x28, &cap, 4) && cap >= 8 && cap <= 0x1000;
+    if (!ok && !said++) rt_log("coop: map: the shrine's own name is NOT read (%s): a shrine is known by the place this Link went in at alone", !t ? "no scene component 6" : !s ? "no string" : "its room is no size");
+    if (!ok) return 0;
+    for (int i = 0; i < (int)sizeof nm - 1 && i < cap && coop_rd(s + (uint64_t)i, &nm[i], 1) && nm[i]; i++) nm[i + 1] = 0;
+    for (const char *q = nm; (q = strstr(q, "Dungeon")); q += 7)
+        if (q[7] >= '0' && q[7] <= '9' && q[8] >= '0' && q[8] <= '9' && q[9] >= '0' && q[9] <= '9') m = (uint16_t)(1 + (q[7] - '0') * 100 + (q[8] - '0') * 10 + q[9] - '0');
+    static char was[128] = "-";
+    if (strcmp(was, nm)) snprintf(was, sizeof was, "%s", nm), rt_log("coop: map: the shrine's own name is \"%s\": map %u", nm, (unsigned)m);
+    return m;
+}
+
 // A new answer of in_small_dungeon counts once it has stood this long on the world clock (which stands in a load), so a
 // reading of 0 in the middle of a load or a thread's turn does not tell the shrine twice.
 #define IN_SHRINE_STAND_US 500000
@@ -1088,6 +1110,7 @@ static int in_small_dungeon(Cpu *c) {
 
 static void travel_send(int64_t now, const float p[3], const char *label, uint8_t near) {
     static uint32_t seq;
+    if (!coop_notices_on()) return;
     memset(&out.p, 0, sizeof out.p);
     out.p.kind = COOP_TRAVEL_KIND, out.p.seq = ++seq, out.p.near = near;
     memcpy(out.p.pos, p, 12);
@@ -1143,7 +1166,7 @@ static void travel_file(Cpu *c, uint64_t me, int64_t now) {
 }
 
 void coop_notices_tick(Cpu *c, uint64_t me) {
-    if (!coop_notices_on()) return;
+    // (with the notices off too: the map this Link is in is read here, and shrines and temples are kept apart by it)
     static int started;   // the places load on a thread of their own (about 2 MB read and unpacked), not in a game tick
     if (!started) started = 1, plat_thread_spawn(places_thread, NULL, "coop-places", 0);
     int64_t now = frame_step_world_us();
@@ -1157,18 +1180,23 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     }
     static float last_p[3], from_p[3], before_p[3];   // before_p: this Link's place the last tick no shrine was loaded
     static int have, waited, in = -1, cand = -1;      // in: a shrine's inside loaded (counted), -1 not known yet
-    static int64_t settle_us = -1, dead_us = -1, last_now, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
+    uint32_t coop_sess_saves_loaded(void);   // coop_sess.c
+    static uint32_t saves;
+    static int64_t settle_us = -1, dead_us = -1, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
+    static char before_load[sizeof out.p.label];   // (inside, as a save was loaded)
     static char inside[sizeof out.p.label];   // the shrine this Link is in or just left, "*" one not known, "" none
     static uint16_t shrine_m, temple_m, temple_cand;   // (the shrine's map number, the temple stage's, and a new one standing)
     static int64_t temple_us = -1, temple_cand_us, temple_ok_us;
     static char banc[96];
-    if (now < last_now) {   // a save loaded: the map too, until the game answers again (a save loaded in the world from a shrine's
-        // sent the old shrine for the seconds until then; the lead's review of 4314878ce)
+    if (saves != coop_sess_saves_loaded()) {   // a save loaded: no jump of it is a travel, and the map too, until the game answers again (a save loaded in the world from a shrine's
+        // sent the old shrine for the seconds until then; the lead's review of 4314878ce. Until 2026-11-30 asked of the world's clock
+        // going back, which it never does, so this never ran: frame_rate.c)
+        saves = coop_sess_saves_loaded();
+        snprintf(before_load, sizeof before_load, "%s", inside);
         have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;
         shrine_m = temple_m = temple_cand = 0, temple_us = -1, temple_ok_us = 0, banc[0] = 0;
         if (atomic_exchange(&my_map, 0)) atomic_fetch_add(&n_map_changes, 1), rt_log("coop: map: a save loaded: the world until the game says where this Link is");
     }
-    last_now = now;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
     if (coop_life_of(me) == 0) dead_us = now;
@@ -1214,7 +1242,9 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         int was = in;
         in = cand;
         if (was < 0) {   // the first answer since the save loaded: where this Link is, not a change
-            snprintf(inside, sizeof inside, "%s", in ? "*" : "");
+            // (in one, with its own name not read: the one it was in before the load, as it was told until 2026-11-30, when no load was seen)
+            snprintf(inside, sizeof inside, "%s", !in ? "" : !shrine_own() && before_load[0] ? before_load : "*");
+            before_load[0] = 0;
             // (main+0x4cb1a0 says 0 off the scene's own thread while this bit is set: the first thing to look at if
             // a shrine entry is never seen)
             uint8_t flags = 0;
@@ -1237,7 +1267,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         }
         {   // (the map this Link is in, for the others: coop_map_here; a temple's stage first, below)
             unsigned num = 0;
-            uint16_t m = !in ? 0 : sscanf(inside, "Dungeon%3u", &num) == 1 && num < 0xfffe ? (uint16_t)(num + 1) : 0xffff;
+            uint16_t own = in ? shrine_own() : 0, m = !in ? 0 : own ? own : sscanf(inside, "Dungeon%3u", &num) == 1 && num < 0xfffe ? (uint16_t)(num + 1) : 0xffff;
             shrine_m = m;
             if (temple_m) m = temple_m;
             uint16_t was_m = atomic_exchange(&my_map, m);

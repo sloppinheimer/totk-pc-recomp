@@ -1,5 +1,5 @@
 // Co-op: autobuild research (TOTK_COOP_TEST_ABLOG=1; docs/coop/facts/zonai.md, section 7). TotK 1.4.3 main offsets.
-// The sync this led to is coop_bonds.c; the contraption copies' gates are coop_ent_hooks.c coop_phase0_hook.
+// The sync this led to is coop_ent.c; the contraption copies' gates are coop_ent_hooks.c coop_phase0_hook.
 //
 // main+0x6898dc is the constructor of the actor class an autobuild device is made as (x0 the actor, x1 its create
 // information). It labels the actor "ImaginaryAutoBuildedActor" (actor +0x18) and sets actor +0x668 bit 0x10000000

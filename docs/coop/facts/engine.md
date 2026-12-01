@@ -267,7 +267,7 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
 | 4 | engine-wide reset: scene-sequence delete-all nodes (4.4), "reset gimmick" | reset |
 | 5 | far variant: the far test gives 5 when P+0x98 bit 29 is set; one AI node (main+0x2519c2c) asks it | unload |
 | 6 | the actor's map unit unloaded (map actors only) | unload |
-| 7, 10 | the placement's own logic takes it away (its presence or a logic's Delete: P+0x98 bit 1, judged by main+0x639f90): 10 where P+0x14 bit 2 is set, 7 else; in the actor's update main+0x245030, no far test [read 2026-11-30] | by its logic, no unload |
+| 7, 10 | the placement's own logic takes it away (its presence or a logic's Delete: P+0x98 bit 1, judged by main+0x639f90): 10 where P+0x14 bit 2 is set, 7 else; in the actor's update main+0x245030, no far test; 10 alike in main+0x2f48a0, 9550f0 and 2afb464 [read 2026-11-30]. 72 of the direct call sites of main+0x63baa8 pass 0, 2 pass 1, 3 pass 2, 9 pass 3, 5 pass 6, 3 pass 8, one 9, none 7 or 10 as a constant; 35 take it from elsewhere and were not each read | by its logic, no unload |
 | 8, 9 | a holder or reference deleting the actor it owns | destroy [inferred] |
 
 - The AI node OneShotGenericDeleteThisActor passes 0, not 3 (corrects re-notes "Leaving and time of day") [read].
@@ -363,7 +363,7 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   | Caller | Refuses when P+0x98 has | Else |
   |---|---|---|
   | main+0x5945f0 (the streamer, two calls), main+0x5f0cf0 (two), main+0x2b04654 | 0xa48681: bits 0, 7, 9, 10, 15, 18, 21, 23 | makes it |
-  | main+0x2b046f0 (the actor replaced by another name, main+0x1954228, and two more) | 0x800401: bits 0, 10, 23 (with mode 2, bit 7 too) | clears 7 and 9, makes it |
+  | main+0x2b046f0 (the actor replaced by another name, main+0x1954228, and three more: 198360, 194ad34, 2aeb748 [callers.py]) | 0x800401: bits 0, 10, 23 (with mode 2, bit 7 too) | clears 7 and 9, makes it |
   | main+0x2b04838, through main+0x2b049d4 (a game flag that turns a placement on) | the same | clears 7 and 9 |
   | main+0x65b710, for the placements of a request in its own list (tried for 90 s) | 0x840401 | clears bit 0 first, then 7 and 9, makes it |
 
@@ -372,7 +372,7 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   stand-in actor and the placements that replace it as one comes near, put back before that actor goes (after 90 s at most), their
   bit 0 cleared first whoever set it [read]; which areas have one is not read.
 - Bit 0 is set by main+0x195321c(actor, write the save), which a death's kill record calls (main+0x1b4f390) when the
-  death's row says IsSetRespawnFlagToFalse; a row that does not clears it (main+0x1953344) [read]. The rows are data
+  death's row says IsSetRespawnFlagToFalse; a row that does not clears it (main+0x1953344, which has five other callers: 1953ccc 1b4afc0 2affa78 2b772b0 4fd1bc [callers.py]) [read]. The rows are data
   (System/CombinationDataTableData/*DeathReasonProcedures in ResidentCommon, per kind; the row of a kind is main+0x1b4d1a0(table
   [[D+0x78]+0x150], &name, &"Data"), the bool main+0x1b260e0(row)): the common table says true for PickedUp, Unequiped, LifeDepleted,
   Burned, Electrified, Exploded, Frozen, Boiled, Eaten, Melt and AttachmentUseEffect, not for FallIntoAbyss, Crushed, LifeCondition;

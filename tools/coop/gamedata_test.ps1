@@ -15,19 +15,24 @@
 # done gives none under 1000. The judge: tools\coop\gamedata_check.py.
 # VOID, not a FAIL: A lit nothing (the travel or the press missed); B heard nothing, or was busy in an event the whole time; a case's
 # log has not the answer its question names.
-param([ValidateSet('all', 'still', 'still3', 'far', 'done', 'both')][string]$Case = 'all', [string]$Root = 'build\root', [int]$Seconds = 110,
+# A record is never written over: a case whose folder is there ($Root-<case>) is refused before anything starts. A new -Root for a new
+# set; one case again: a new -Root, with -Controls <the root the controls are under> (they count only if made by this same exe).
+# far's stand: no record has a Link's stand 32 to 140 m from this root. (-4408.8, -564.8, -3780.2) is 1.3 m over three Poes the map
+# places within 2 m of each other at -566.1 to -566.5, 75 m from the root: a Link that falls there makes the run VOID.
+param([ValidateSet('all', 'still', 'still3', 'far', 'done', 'both')][string]$Case = 'all', [string]$Root = 'build\root', [int]$Seconds = 110, [string]$Controls = '',
       [string]$Name = 'gamedata-test', [string]$Profile = 'build\profile-v143', [string]$Python = '.venv\Scripts\python.exe')
 $env:TOTK_AUDIO = 'none'
 Set-Location (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$needs = @{ still = @(); still3 = @(); far = @('still'); done = @('still3'); both = @('still', 'far') }
+$needs = @{ still = @(); still3 = @(); far = @('still'); done = @('still3', 'far'); both = @('still', 'far') }
 $exe = Get-Item 'build\v143\totk.exe'
 $stamp = "$($exe.Length) $($exe.LastWriteTimeUtc.ToString('o'))"
+if (-not $Controls) { $Controls = $Root }
 function Rec([string]$c, [string]$g) { "$Root-$c\$g" }
-function Stamped([string]$c) { $f = "$Root-$c\exe.txt"; (Test-Path $f) -and ((Get-Content $f -TotalCount 1) -eq $stamp) }
+function Ctl([string]$c, [string]$g) { if (Test-Path "$Root-$c") { "$Root-$c\$g" } else { "$Controls-$c\$g" } }
+function Stamped([string]$c) { $f = Join-Path (Ctl $c '') 'exe.txt'; (Test-Path $f) -and ((Get-Content $f -TotalCount 1) -eq $stamp) }
 
 function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdict, 10 and up void
-    foreach ($n in $needs[$c]) { if (-not (Stamped $n)) { "$($c): REFUSED: its control '$n' is not on record for this exe ($Root-$n\exe.txt)"; return 2 } }
-    Remove-Item "$Root-$c" -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($n in $needs[$c]) { if (-not (Stamped $n)) { "$($c): REFUSED: its control '$n' is not on record for this exe ($(Join-Path (Ctl $n '') 'exe.txt'))"; return 2 } }
     $slot = & powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\totkCoop\build\gpu-slot.ps1 -Name $Name -TimeoutS 7200
     "slot: $slot"
     if ($LASTEXITCODE -ne 0) { 'no slot'; return 3 }
@@ -35,7 +40,7 @@ function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdi
     try {
         $near = '-4396.0,-596.5,-3706.0'
         $atA = if ($c -like 'still*') { $near } else { '-4390.7,-596.5,-3711.9' }
-        $atB = if ($c -eq 'far') { '-4420.0,-590.0,-3662.0' } else { $near }
+        $atB = if ($c -eq 'far') { '-4408.8,-564.8,-3780.2' } else { $near }
         $scriptB = if ($c -in 'done', 'still3') { 'tools\coop\root_press_3rd.txt' } else { 'tools\coop\root_press.txt' }
         & .\tools\coop\run_pair.ps1 -Seconds $Seconds -ScriptA tools\coop\root_press.txt -ScriptB $scriptB -EnvA "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$atA" `
             -EnvB "TOTK_COOP_TEST_GAMEDATA=1;TOTK_COOP_TEST_TRAVEL=15,$atB" -Profile $Profile -FpsFloor 45 -LedgerName $Name | Out-Host
@@ -79,8 +84,8 @@ function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdi
     if (-not $answer) { "$($c): $(if ([int]$v[7].Value) { 'VOID: B was in an event the whole 15 s' } else { 'FAIL: not the answer its question names' }): $($line.Line)"; return $(if ([int]$v[7].Value) { 11 } else { 1 }) }
     $a = @('tools\coop\gamedata_check.py', (Rec $c 'A'), (Rec $c 'B'), '--lit', "CheckPoint086=$(if ($c -eq 'both') { 'AB' } else { 'A' })")
     $ctl = if ($c -eq 'done') { 'still3' } else { 'still' }
-    $a += @('--still', (Rec $ctl 'A'), (Rec $ctl 'B'))
-    if ($c -eq 'both') { $a += @('--own', (Rec 'far' 'A')) }
+    $a += @('--still', (Ctl $ctl 'A'), (Ctl $ctl 'B'))
+    if ($c -in 'both', 'done') { $a += @('--own', (Ctl 'far' 'A')) }
     if ($c -eq 'done') { $a += @('--differ', '1000') }
     & $Python @a | Out-Host
     $k = $LASTEXITCODE
@@ -90,6 +95,8 @@ function Run-Case([string]$c) {   # 0 pass (a control: kept), 1 FAIL, 2 no verdi
 }
 $todo = if ($Case -eq 'all') { 'still', 'still3', 'far', 'done', 'both' } else { @($Case) }
 $sum = @(); $worst = 0
+$there = @($todo | Where-Object { Test-Path "$Root-$_" })
+if ($there) { "gamedata_test: REFUSED: $(($there | ForEach-Object { "$Root-$_" }) -join ', ') is there, and a record is not written over: give a new -Root"; exit 2 }
 foreach ($c in $todo) {
     $out = @(Run-Case $c)
     $code = [int]$out[-1]

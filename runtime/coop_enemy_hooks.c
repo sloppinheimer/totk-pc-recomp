@@ -18,7 +18,6 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 
 // Every other hook of COOP_HOOKED_EN. Nonzero: the function is not run.
 int coop_enemy_hook(Cpu *c, uint64_t off) {
-    if (off == 0x1920) { int en_node_tick_hook(Cpu *c); if (en_node_tick_hook(c)) return 1; }   // (a node that holds a battle switch's module: run from here, its refused switch taken off after it; first, so that the tick inside goes through every line below once: coop_enemy_copy.c)
     // (a shrine's hit switch: its root blackboard noted from its nodes' ticks, its own write of "Active" sent: coop_switch.c)
     if (off == 0x1920) { void coop_switch_node(uint64_t node); coop_switch_node(c->x[0]); }
     if (off == 0x1920) { int coop_fuse_node_hook(Cpu *c); if (coop_fuse_node_hook(c)) return 1; }   // (a node of a device fused to what a stand-in holds, run so that it acts on nothing here: coop_ent_fuse.c)
@@ -61,6 +60,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")
     if (off == 0x1bfbaa4) { void coop_players_shot_seen(Cpu *c); coop_players_shot_seen(c); }
+    if (off == 0x1bf20cc) { int coop_fuse_arm_hook(Cpu *c); if (coop_fuse_arm_hook(c)) return 1; }   // (what a device fused to a stand-in's item shot is not armed here: coop_ent_fuse.c)
     int r = en_copy_hook(c, off) != 0;
     if (off == 0x1bf20cc && !r) coop_check_arm(c);   // an attack armed, and the arm call runs: the mismatch checker's record (coop_check.c)
     if (off == 0x4f59ec && !r) { void coop_check_equip(Cpu *c); coop_check_equip(c); }   // a draw or put-away that runs (coop_check.c)

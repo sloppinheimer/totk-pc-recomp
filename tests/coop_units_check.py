@@ -18,14 +18,22 @@ clang = Path('C:/msys64/ucrt64/bin/clang.exe')
 TESTS = {
     'coop_star_test': ('coop_star.c', []),
     'coop_korok_test': ('coop_korok.c', []),
-    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', 'gone_children']),
+    'coop_switch_test': ('coop_switch.c', []),
+    'coop_carry_test': ('coop_enemy_carry.c', ['carry_leave']),
+    'coop_notices_test': ('coop_notices.c', ['shrine_own', 'travel_send', 'coop_notices_tick']),
+    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', '=GONE_KIDS', '=gone_kid', '=gone_kid_at', 'gone_kid_back', 'gone_kids_answer', 'gone_kids_tick', 'gone_children', '=my_trunks', '=cut_in', '=cut_in_n', 'trunk_note', 'trunk_tick', '=glog', 'glog_add_locked']),
 }
 
 
 def functions(src, names):
-    """The named functions' text, each from its line at the margin to the brace that ends it there."""
+    """The named functions' text, each from its line at the margin to the brace that ends it there. "=name": the line at the
+    margin that declares (or #defines) it."""
     out, missing = [], []
     for n in names:
+        if n.startswith('='):
+            m = re.search(r'^(?:#define ' + n[1:] + r'\b|static .*\b' + n[1:] + r'(?:\[|;| =)).*$', src, re.M)
+            out += [m.group()] if m else []
+            continue
         m = re.search(r'^(?:static )?[\w][\w \*]*?\b' + n + r'\([^;{]*\) \{', src, re.M)
         if not m:
             missing.append(n)
@@ -67,6 +75,10 @@ def main():
                 i, j = f.find('if (h[1]) {'), f.find('slot_for(SRC_NET, from)')
                 ok = 0 <= i < j and 'continue;' in f[i:j]
                 print('ok  ' if ok else 'FAIL', 'an OBJS packet of a kind not known is no listing')
+                bad |= not ok
+                f = re.search(r'^static void tree_tell\(uint64_t me\) \{\n.*?^\}', whole, re.S | re.M).group()
+                ok = 'o[0].life = !f[k].low && f[k].pulled' in f and re.search(r'g->o = \*o, g->o\.flags = fl, g->o\.life = 0;', whole) and 'trunk_note(o->id & ~COOP_OBJ_KEYED, from, o->life == 1)' in whole
+                print('ok  ' if ok else 'FAIL', 'a pulled tree is told as one, taken as one, and the log of destroys keeps nothing of it')
                 bad |= not ok
             o = subprocess.run([str(exe), *(["loud"] if "--loud" in sys.argv else [])], capture_output=True, text=True, timeout=60)
             print(f'== {t}' + (f' ({rev})' if rev else ''))

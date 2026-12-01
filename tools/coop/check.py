@@ -4832,29 +4832,6 @@ SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind 
              ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
 
 
-# (a shot its owner made within SHOT_END_S of the other game's last moment, or after it: that game ended before it could
-# replay it. build/pose58b/Octarock: A's shot at 12341.117, B's last line 12341.072, and its own use of the projectile is
-# left out there as "after both games' last sample")
-SHOT_PC = re.compile(r'coop: en: shot: \S+ ([0-9a-f]{16}) shoots its projectile ([0-9a-f]{8})/\d+ \(.*?pc ([\d.]+)')
-POS_PC = re.compile(r'coop: en: pos: (\d{9,}) ')
-SHOT_END_S = 0.3
-
-
-def shots_late(own_lines, other_lines):
-    """(enemy, key) -> the owner's shots the other game had no time to replay before its record ended"""
-    end = 0.0
-    for l in other_lines:
-        m = CLOCK_LINE.search(l)
-        p = None if m else POS_PC.search(l)
-        end = max(end, float(m.group(1)) if m else int(p.group(1)) / 1e9 if p else 0.0)
-    out = defaultdict(int)
-    for l in own_lines:
-        m = SHOT_PC.search(l)
-        if m and end and float(m.group(3)) > end - SHOT_END_S:
-            out[(m.group(1), m.group(2))] += 1
-    return out
-
-
 def shots_judged(args, fail, game_names=('A', 'B')):
     """A pooled shootable's use (move-tour.md "why the census cannot see it"): a Shooter's projectiles are made once,
     at its enemy's load, in both games, so a shot makes nothing for the census to see. Each game logs each shot of an
@@ -4880,7 +4857,6 @@ def shots_judged(args, fail, game_names=('A', 'B')):
         if n_lines == SHOT_CAP_OLD:
             capped.add(g)
     names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
-    ended = [shots_late(log_lines(args[g]), log_lines(args[1 - g])) for g in (0, 1)] if len(args) == 2 else [{}, {}]
     # (the reach rule: a shot line has no time; the record's "u" lines have, with their shooter (coop_check.c
     # coop_check_shot_use), but not one for one: a fruit's field carries its guard as shooter, and an older record wrote
     # a shoot twice. So an enemy's shots in a game are not judged only when every "u" line of it there was made with it
@@ -4908,14 +4884,13 @@ def shots_judged(args, fail, game_names=('A', 'B')):
             REACH['n']['shots'][3] += n - nf
             REACH['n']['shots'][4] += nf
         cap = capped & {g, 1 - g}
-        ns, ne = stood.get((1 - g, en, key), 0), ended[g].get((en, key), 0) if g < 2 else 0
+        ns = stood.get((1 - g, en, key), 0)
         print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}'
               + (f' (not judged: its enemy beyond {MISS_NEAR:.0f} m of that game\'s own Link at each of its {far[(g, en)]} "u" lines)' if nf else '')
               + (f', {ns} dropped there as due while its world stood (shot_replay.py judges each against its stands)' if ns else '')
-              + (f', {ne} as that game ended' if ne else '')
               + (f' (not judged: game {" and ".join(game_names[k] for k in sorted(cap))}\'s arrow lines stopped at the cap, so its count is short; shot_replay.py judges each shot)' if cap else ''))
         rows += 1
-        if r < n - nf - ns - ne and not cap:
+        if r < n - nf - ns and not cap:
             fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
     for (g, en, key), r in sorted(rep.items()):
         if (1 - g, en, key) not in own:
@@ -4941,9 +4916,6 @@ def mm3_name(text):   # (the game's 32-bit MurmurHash3, seed 0, of a key's name)
     h ^= h >> 13
     h = h * 0xc2b2ae35 & 0xffffffff
     return h ^ (h >> 16)
-
-
-APPEARED = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ this game's actor is its copy \(the actor appeared\) at (\d+)")
 
 
 def census_judged(args, fail, game_names=('A', 'B')):
@@ -5039,13 +5011,6 @@ def census_judged(args, fail, game_names=('A', 'B')):
     cmin = [CENSUS_MIN_MARKED if marked[g] else CENSUS_MIN for g in (0, 1)]
     n_unloaded = [0, 0]
     first_listed = [{i: min(t for t, _ in ts) for i, (n, ts) in C[g][4].items() if ts} for g in (0, 1)]
-    # (and to the moment, by the game's own line that an enemy's actor appeared there: a listing is up to a second late)
-    appeared = [{}, {}]
-    for g in (0, 1):
-        for l in log_lines(args[g]):
-            m = APPEARED.search(l) if 'the actor appeared' in l else None
-            if m:
-                appeared[g].setdefault('p' + m.group(1), int(m.group(2)) / 1e9)
 
     # (each game's no-maker makes by name, for the map-placed rule below)
     placed = [defaultdict(list), defaultdict(list)]
@@ -5184,10 +5149,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # (the reach rule: a thing an enemy made, by the relation or the nearest enemy then, judged only while that
             # enemy stood within MISS_NEAR of the other game's own Link, by its own game's listing of it)
             if mk_id.startswith(('rel:', 'near:')) and reach('census', copy_game(g, mk_id.split(':', 1)[1], r['t']),
-                                                              # (a child whose parent no game lists, an Evermean's tree, which is no enemy of the sync: the
-                                                              # child's own place, made inside it. build/pose58b/Animals_Horse_Mount: a Real made in B,
-                                                              # its tree 77 m from B's Link and 86 m from A's, each game's own tree making its own)
-                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']) or (pl(r) if mk_id.startswith('rel:') else None), r['t'],
+                                                              place_at(C[g][4].get(mk_id.split(':', 1)[1], [None, []])[1], r['t']), r['t'],
                                                               C[g][4].get(mk_id.split(':', 1)[1], [None])[0]):
                 continue
             # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
@@ -5195,11 +5157,6 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # claimed its Bokoblins and their camp meal made an Item_Meat_01 in hand, gone within 0.6 s as they saw the
             # Link; A's copies of them appeared 4 s later. Unpaired in every run, LAN too. A thing still there when the
             # other game loads its maker is judged as before)
-            # (build/pose58d/Bokoblin: three Item_Meat_01 of a camp's notice in game A, gone by 14709.36, the camp's actors made in game
-            # B at 14709.58, its first listing at 14710.0)
-            if mk_id.startswith('near:') and r.get('gone') is not None and appeared[o].get(mk_id[5:], 0) > r['gone']:
-                n_unloaded[g] += 1
-                continue
             if mk_id.startswith('near:') and mk_id[5:] in C[o][4]:
                 fl = first_listed[o].get(mk_id[5:])
                 if fl is not None and fl > (r.get('gone') if r.get('gone') is not None else r['t']) + 1.0:
@@ -5753,12 +5710,17 @@ USE_THROW_ARM_S = 2.0   # and a Talus's own arm's: it holds an arm 1.4 to 1.6 s 
 USE_ARM = re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')
 USE_TAKE_S = 2.0     # a wake this near a hand-over of the enemy it names pairs within USE_TAKE_PAIR_S
 USE_TAKE_PAIR_S = 1.5
+USE_LINK_S = 0.3     # a stand-in's thing wakes within this of its shot (0.04 to 0.07 s seen)
+USE_SHOWN_S = 1.5    # a stand-in's shot of a pooled thing shows it within this (0.2 to 0.4 s seen)
 
 
 SKY_PLACE_M = 4.0   # (a block's landing place in the two games: within this, horizontal and vertical alike)
 SKY_TIME_S = 2.0    # (and its landing time: the mirror's copy follows its owner's at the pose stream's delay)
 SKY_FALL_M = 20.0   # (a rest counts as a landing only this far below its first line: one still a moment after its make, up
 # in the sky, is not one; runtime/coop_check.c sky_track the same, the lead's review of 557ecb0cc)
+
+
+SKY_FLIGHT_S, SKY_FLIGHT_V, SKY_FLIGHT_T = 0.15, 10.0, 0.3   # two that went in flight, this fast or faster: their last samples this long of flight apart at most
 
 
 def sky_falls(d):
@@ -5783,6 +5745,13 @@ def sky_falls(d):
                 b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
             if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
                 b['rt'], b['rp'] = r['t'], r['p']
+            # (gone in its flight: the last two samples tell its speed, and it was nowhere at rest)
+            if r.get('gone') and not b['rest'] and 'lp' in b and b['lt'] > b['pt']:
+                n = math.dist(b['lp'], b['pp'])
+                b['v'], b['w'] = n / (b['lt'] - b['pt']), [(q - r) / n if n else 0.0 for q, r in zip(b['lp'], b['pp'])]
+            if not r.get('gone'):
+                b['pt'], b['pp'] = b.get('lt', r['t']), b.get('lp', r['p'])
+                b['lt'], b['lp'] = r['t'], r['p']
             if not b['rest']:
                 fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
                 b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
@@ -5836,7 +5805,19 @@ def sky_judged(args, fail, game_names=('A', 'B')):
                     continue
                 dp = math.dist(cp, b['p'])
                 dt = abs(ct - b['t'])
-                if dp <= SKY_PLACE_M and dt <= SKY_TIME_S and (bd is None or dp < bd):
+                # (both went in their flight, as a star given up near a wall does: there is no landing place, only each game's last
+                # sample, a tenth of a second apart. build/star-wait: 13.6 m at 142 m/s, one path, gone 0.1 s apart)
+                # Along that path alone: beside it the place is held as any.
+                lim, side = SKY_PLACE_M, 0.0
+                if min(b.get('v', 0), cb.get('v', 0)) >= SKY_FLIGHT_V:
+                    d, w = [q - r for q, r in zip(cp, b['p'])], b['w']
+                    along = sum(q * r for q, r in zip(d, w))
+                    side = math.sqrt(max(0.0, sum(q * q for q in d) - along * along))
+                    lim = SKY_PLACE_M + SKY_FLIGHT_S * max(b['v'], cb['v'])
+                    side = SKY_PLACE_M + 1 if dt > SKY_FLIGHT_T and dp > SKY_PLACE_M else side   # (and at one moment)
+                if side > SKY_PLACE_M:
+                    continue
+                if dp <= lim and dt <= SKY_TIME_S and (bd is None or dp < bd):
                     best, bd = cid, dp
             if best is not None:
                 used[o].add(best), used[g].add(bid)
@@ -6109,10 +6090,17 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
       game's log, takeovers_of) two wakes pair within USE_TAKE_PAIR_S, not USE_PAIR_S: the same rock's wake 1.03 s apart in the two games at
       Octarock_D's take of its Stal Bokoblin (172789.7), 1.26 s at Horablin's.
     - one after both games' last sample (the run ended; each game's own last "s" line) is not judged, said apart: Lizalfos's A wake at 153153.63, both
-      games' last sample at 153153.0."""
+      games' last sample at 153153.0.
+    A Link's shot (its Shooter "L" and the player's number) has no place in its line, 0 0 0: it is where that player's Link is in
+    the game's own sample nearest it. So it is judged as any: its other game's stand-in's is to pair with it, and a wake near
+    it is its use, one wake a shot. And a stand-in's shot of a pooled thing is to show it there: a wake, a make or a going to
+    sleep of its name within USE_PAIR_M and USE_SHOWN_S (build/pose1130 Lynel, pose58b: each has a "sl" line 0.2 to 0.4 s on; the
+    first has no wake, its pool actor awake since its make), else it is a finding by itself. Until 2026-11-30 the place 0 0 0 was
+    taken: four stand-ins' wakes read "in one game only", and no Link's shot was ever judged."""
+    seen_at, unshown = [], []   # (each game's wakes, makes and sleeps of pooled names; stand-ins' shots with none)
     W, absorbed, last_s = [], [], []   # (absorbed: each game's wakes the shot filter took as their shot's; last_s: its last sample)
     for d in args[:2]:
-        w, live, ls = [], {}, None
+        w, live, ls, at, seen = [], {}, None, [], []
         path = logf(d, 'check.jsonl')
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
@@ -6121,7 +6109,17 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
                         mt = re.match(r'\{"k":"s","v":\d+,"t":([\d.]+)', line)
                         if mt:
                             ls = float(mt.group(1))
+                            ml = re.search(r'"me":(\d+).*?"links":(\[\[.*?\]\])', line)
+                            if ml:
+                                at.append((ls, int(ml.group(1)), json.loads(ml.group(2))))
                         continue
+                    if line.startswith(('{"k":"sl"', '{"k":"mk"', '{"k":"wk"')):
+                        try:
+                            q = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if q.get('p') is not None:
+                            seen.append((q['t'], q.get('n'), q['p'], q['k']))
                     if '"k":"wk"' in line or '"w":"u"' in line:
                         try:
                             r = json.loads(line)
@@ -6132,6 +6130,13 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
                                  'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
                         w.append(r)
         w.sort(key=lambda r: r['t'])
+        for r in w:   # (a Link's shot: where that Link is)
+            m = re.match(r'shooter:L(\d+)$', r.get('by', '')) if r.get('shot') else None
+            if not m or (r.get('p') and any(r['p'])):
+                continue
+            s = min(at, key=lambda s: abs(s[0] - r['t']), default=None)
+            k = None if s is None or abs(s[0] - r['t']) > 2.0 else 0 if int(m.group(1)) == s[1] else 1
+            r['p'], r['link'] = (s[2][k], 1) if k is not None and k < len(s[2]) else (None, 1)
         dd = []   # (a shoot logged twice within 10 ms, by the hook's own re-dispatch in records before 2026-11-24's fix: once)
         for r in w:
             if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
@@ -6150,17 +6155,28 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         # 0.03 s after, so B's were left out as their shots and A's read "woken in game A only", 22 wakes each, at the
         # same moments. Only within USE_PAIR_M of the shot's place: a wake from the same pool 0 to 0.3 s before another
         # enemy's shot is its own use, not that shot's. The wake line names no record, so two shooters within 8 m of
-        # each other still share the window)
+        # each other still share the window. A Link's takes one wake, the nearest in time of those in its window)
         # (each wake taken so keeps the shot nearest it in time that took it, "ab": the throw rule below asks for that
         # throw's own wake, not any wake of its name a shot took)
-        keep = []
+        keep, took = [], set()
         for r in dd:
-            ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if -0.3 <= r['t'] - t <= 1.0 and
-                                                 (sp is None or r.get('p') is None or dist(r['p'], sp) <= USE_PAIR_M)),
+            ab = None if r.get('shot') else min((s for t, sp, s in shots.get(r['n'], ()) if (-0.1 <= r['t'] - t <= USE_LINK_S if s.get('link') else -0.3 <= r['t'] - t <= 1.0) and id(s) not in took and
+                                                 ((sp is None and not s.get('link')) or r.get('p') is None or sp is not None and dist(r['p'], sp) <= USE_PAIR_M)),
                                                 key=lambda s: abs(s['t'] - r['t']), default=None)
             if ab is not None:
                 r['ab'] = ab
+                if ab.get('link'):
+                    took.add(id(ab))
             keep.append(ab is None)
+        links = {r['n'] for r in dd if r.get('link')}
+        for r, k in zip(dd, keep):   # (a wake of what a Link shoots, at a Link and no shot's: one is a finding)
+            s = min(at, key=lambda s: abs(s[0] - r['t']), default=None) if k and r['n'] in links and not r.get('shot') and not r.get('by') else None
+            if s is not None and r.get('p') is not None and any(dist(p, r['p']) <= USE_PAIR_M for p in s[2]):
+                r['extra'] = 1
+        pooled = {n for _, n, _, k in seen if k != 'mk'}
+        unshown.append([r for r in dd if r.get('link') and str(r.get('byn', '')).startswith('PlayerPuppet') and r.get('p') is not None and
+                        not any(n == r['n'] and -0.3 <= t - r['t'] <= USE_SHOWN_S and dist(p, r['p']) <= USE_PAIR_M for t, n, p, _ in seen)])
+        seen_at.append(pooled)
         absorbed.append([r for r, k in zip(dd, keep) if not k])
         dd = [r for r, k in zip(dd, keep) if k]
         W.append(dd)
@@ -6191,6 +6207,12 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         k = bisect.bisect_left(ts, t)
         return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
 
+    for g in (0, 1):   # (a stand-in's shot of a pooled thing, and nothing of it seen there)
+        for r in unshown[g]:
+            if r['n'] not in seen_at[0] | seen_at[1] or (last_s[g] is not None and r['t'] + USE_SHOWN_S > last_s[g]):
+                continue
+            fail.append(f"uses: {r['n']} shot by the stand-in {r.get('by', '')[8:]} in game {game_names[g]} at {r['t']:.2f} and not seen there: no wake, make or sleep of it within {USE_PAIR_M:.0f} m")
+            print(f"  {fail[-1][6:]}")
     used = [set(), set()]
     pairs = []
     by = {}
@@ -6221,7 +6243,8 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
             n = r.get('n')
             tk = not r.get('shot') and at_take(r)
             cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and near_in_time(x['t'], r['t'], tk) and
-                    (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
+                    ((x.get('p') is None or r.get('p') is None or dist(x['p'], r['p']) <= USE_PAIR_M) if r.get('link') and x.get('by') == r.get('by') else
+                     x.get('p') is not None and r.get('p') is not None and dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
@@ -6309,14 +6332,14 @@ def uses_judged(args, fail, game_names=('A', 'B'), stood=None):
         if th:
             said.append(f"    {n} woken in game {game_names[g]} at {r['t']:.2f}: its own game's paired throw at {W[g][th[0]]['t']:.2f}, but game {game_names[1 - g]}'s "
                         f"throw at {W[1 - g][throw_of[g][th[0]]]['t']:.2f} had no wake of its own: judged")
-        if not other_near(g, r['t'], r['p']):
+        if r.get('p') is None or not other_near(g, r['t'], r['p']):
             continue
         b_ = r.get('by', '')
         if reach('uses', copy_game(g, b_.split(':', 1)[1] if ':' in b_ else '', r['t']), maker_at(g, b_, r['t']), r['t'], maker_name(g, b_)):
             continue   # (the reach rule: its maker beyond MISS_NEAR of the other game's own Link)
         e[g] += 1
         b = r.get('by', '')
-        if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+        if r.get('extra') or b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
             e[4 + g] += 1
         if e[3] is None:
             bn = r.get('byn') or '?'
@@ -8774,10 +8797,7 @@ def copy_overrun(cop, own, lag):
         held = len(play) > COPY_FROZEN_STEPS and all(abs(play[q][4] - play[q - 1][4]) < 1e-4 for q in range(len(play) - COPY_FROZEN_STEPS, len(play)))
         mov = sorted(play[q][4] - play[q - 1][4] for q in range(1, len(play)) if play[q][4] - play[q - 1][4] > 1e-4)
         if cmd != '00000000' and (nxt_other or held) and mov and len(play) > COPY_FROZEN_STEPS:
-            # (the step its faster tenth of frames make, not the median: a play its game slows for a blow's hit-stop has
-            # steps of 0.05 to 0.5, and a copy at its owner's pace past the newest state is as many frames over there as in
-            # any other play. build/pose58b/Bokoblin, p3bd8cbb6cc5f222c at 11770.67: 0.52 units over, one frame of 0.5)
-            step, last, first = mov[len(mov) * 9 // 10], play[-1][4], play[0][4]
+            step, last, first = mov[len(mov) // 2], play[-1][4], play[0][4]
             t0, t1 = play[0][0] + lag, play[-1][0] + lag + 0.15
             win = [x for x in cop if t0 <= x[0] <= t1 and x[3] == cmd]
             # (only a copy that was in this play: one of its frames there inside the owner's clock range, and after it a

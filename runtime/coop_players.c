@@ -3082,6 +3082,7 @@ static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) &&
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // actors this game forces to another's report
 static int prop_tick;
 static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
+static int blast_theirs(uint64_t a, const char *nm, const float p[3]);   // ("A blast made here", below)
 // Keys another game moves that this game does not update (an object at rest runs no per-actor calc, so it is not in
 // the live list: only about 70 actors were, none of the placed ones around the Link, 2026-11-05). Those are shown
 // as a copy instead; this game's own one stays where it was, so the object can show twice.
@@ -3334,8 +3335,8 @@ int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tic
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
 }
-// Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): a save load, for
-// which an old item is kept up to a second in hand, as the 2026-11-05 fix had it.
+// Whether this stand-in's owner was in a load in the last 10 s (Slot.owner_reload_ns): an old item is then kept up to a second in
+// hand, as the 2026-11-05 fix had it for a save load. Any load: a travel's and a map change's too, the heartbeat does not say which.
 static void owner_load_watch(Slot *s) { if (s->net_id && coop_sess_peer(s->net_id) == COOP_SESS_LOADING) atomic_store(&s->owner_reload_ns, plat_now_ns()); }   // (each tick, players_tick's, and here)
 static int owner_reloaded(Slot *s) {
     owner_load_watch(s);
@@ -3732,7 +3733,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
                           // its shown blast and the mirror's copy: three makes for two strikes)
                           : !strncmp(nm, "LightningStrike", 15) ? (coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync" : "a lightning strike's blast, made in each game by the element sync")
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
-                          : coop_ent_is(a) ? "the device sync's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
+                          : coop_ent_is(a) ? "the device sync's" : blast_theirs(a, nm, NULL) ? "made here to go off for another game's" : cut_piece_made(a) ? "a piece of another game's tree cut, made here" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
     }
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a && my_arrows[i].gen == act_id(a)) return;   // an arrow's fused material
@@ -4733,8 +4734,8 @@ int coop_players_set_off_by(uint64_t a, uint64_t *tag) {
 //   2026-11-30 with 3: the map made it again, and where this game ran it the unload offered it on); where this game runs it,
 //   its going is told by the entity sync as the destroy it is (coop_ent_id.c EV_DELETE).
 // - The tree hook (coop_players_tree_delete) tells a reason-0 delete of a cut tree to the others: set_off is put first, so
-//   this one is never told again. A thing's drops come from its death, never from its delete [read: main+0x1b4cad0,
-//   main+0x1b4cfac].
+//   this one is never told again. A thing's drops come from its death, or from a node of its AI, never from its delete [read; the
+//   drop main+0x1c78060's callers, up: main+0x1b4cad0, 1b4cfac, 1b50c0c and five nodes: callers.py].
 #define PLACE_DEAD 0x195321c   // placementSetDead(actor, write the save)
 // What became of it: its record is looked at each tick for five seconds. A "pg" row in check.jsonl as it is asked, one a
 // second later and one at five seconds ("gone", "stands", "again": another actor on the record, "unloaded": the record is
@@ -4776,6 +4777,31 @@ static void gone_watch(uint64_t a, uint32_t no, uint64_t place, uint64_t hash, c
 // +0x30, the links at [+0x38], 0x28 each), and a death that is a kill marks its placement dead and, where that has a saved
 // flag, writes this player's save (main+0x1b4f390). Not on another game's word: its death controller's bit 1 (+0x2c, main+0x1b4f348:
 // the kill is recorded already) is set first. The actor itself dies no death here, so nothing of its own is recorded.
+// The bit is the child's for that delete alone: one refused takes it back at once, and a child that lives two seconds after one
+// that was taken (the other code paths let it go: it outlives what it hung on) gets it back, its own later death recorded.
+#define GONE_KIDS 64
+static struct { uint64_t ch, dc; uint32_t no; int tick; } gone_kid[GONE_KIDS];   // (tick -1: its delete's answer is not known)
+static int gone_kid_at;
+static void gone_kid_back(int i) {
+    uint64_t ch = gone_kid[i].ch;
+    int32_t st = 0;
+    uint16_t w = 0;
+    if (act_no(ch) == gone_kid[i].no && coop_rd(ch + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8) == gone_kid[i].dc &&
+        coop_rd(gone_kid[i].dc + 0x2c, &w, 2) && (w & 2)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: gone: a child %llx lives on (its delete %s): its kill is recorded again", (unsigned long long)ch, gone_kid[i].tick < 0 ? "was refused" : "was taken 2 s ago");
+        w &= (uint16_t)~2u, mem_guest_write(gone_kid[i].dc + 0x2c, &w, 2);
+    }
+    gone_kid[i].ch = 0;
+}
+static void gone_kids_answer(int took, int now) {
+    for (int i = 0; i < GONE_KIDS; i++) {
+        if (!gone_kid[i].ch || gone_kid[i].tick >= 0) continue;
+        if (took) gone_kid[i].tick = now;
+        else gone_kid_back(i);
+    }
+}
+static void gone_kids_tick(int now) { for (int i = 0; i < GONE_KIDS; i++) if (gone_kid[i].ch && gone_kid[i].tick >= 0 && now - gone_kid[i].tick >= 120) gone_kid_back(i); }
 static void gone_children(uint64_t a, const char *nm) {
     uint64_t comp = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x118), list = comp ? coop_rd_ptr(comp + 0x38) : 0;
     int32_t n = 0;
@@ -4787,7 +4813,12 @@ static void gone_children(uint64_t a, const char *nm) {
         if (!ch || !coop_rd(list + 0x28ull * (uint64_t)i + 0x10, &id, 4) || !coop_rd(hold + 0x48, &hid, 4) || id != hid) continue;
         uint64_t dc = coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
         if (!dc || !coop_rd(dc + 0x2c, &w, 2)) continue;
-        if (!(w & 2)) w |= 2, mem_guest_write(dc + 0x2c, &w, 2);
+        if (!(w & 2)) {
+            int k = gone_kid_at++ % GONE_KIDS;
+            if (gone_kid[k].ch) gone_kid_back(k);
+            gone_kid[k].ch = ch, gone_kid[k].dc = dc, gone_kid[k].no = act_no(ch), gone_kid[k].tick = -1;
+            w |= 2, mem_guest_write(dc + 0x2c, &w, 2);
+        }
         if (rec) coop_rd(rec + 0x14, &pf, 4);
         static int said;
         char cn[48];
@@ -4813,12 +4844,14 @@ static int gone_marks_dead(Cpu *c, uint64_t a, int kind) {
 static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
     setoff_put(a);
     gone_children(a, nm);
-    int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy") || !strcmp(why, "carry");
+    int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy");
     int dead = tree_whole(nm) || !strncmp(why, "fused", 5) || gone_marks_dead(c, a, took ? 7 : 16);   // (what is fused, the attachment marks itself, whatever its class: main+0x473ac0)
     if (dead) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
     static int said_dead;
     if (said_dead++ < 40) rt_log("coop: gone: %s (%s): its placement %s", nm, why, dead ? "marked dead, as its own death marks it" : "not marked dead: its death does not either");
-    return (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
+    int r = (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
+    gone_kids_answer(r, prop_tick);
+    return r;
 }
 // (game thread) a goes here; `why` names it in the record. The request's answer (0: refused, or going already).
 static int gone_delete(Cpu *c, uint64_t a, const char *why) {
@@ -4833,8 +4866,11 @@ static int gone_delete(Cpu *c, uint64_t a, const char *why) {
     return gone_request(c, a, nm, why);
 }
 int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { return gone_delete(c, a, why); }   // (coop_enemy_carry.c)
+static void trunk_tick(Cpu *c);   // ("Two players cutting one tree", below)
 static void gone_tick(Cpu *c) {   // (once a tick, game thread)
     static const char *const what[4] = {"gone", "stands", "again", "unloaded"};
+    gone_kids_tick(prop_tick);
+    trunk_tick(c);
     for (int i = 0; i < GONEW_N; i++) {
         if (!gonew[i].used) continue;
         int dt = prop_tick - gonew[i].tick;
@@ -5045,6 +5081,7 @@ static void fuse_source_died(uint64_t a) {
     plat_mutex_unlock(&mdied_lk);
 }
 void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a death request's or a death component's hook)
+    { void coop_star_death(uint64_t a, uint32_t kind); coop_star_death(a, kind); }   // coop_star.c
     if (!a) return;
     if (kind == 1 || kind == 8 || kind == 16) fuse_off_seen(a, kind);
     if (kind == 7) fuse_source_died(a);
@@ -5104,7 +5141,7 @@ void coop_players_death_seen(uint64_t a, uint32_t kind) {   // (any thread: a de
 #define GLOG_BACK_NS 30000000000ull
 #define GLOG_MSG_N 8   // (one message: COOP_CTR_PAYLOAD)
 _Static_assert(8 + GLOG_MSG_N * sizeof(CoopObj) <= COOP_CTR_PAYLOAD, "a gone log message fits one reliable message");
-typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here; uint32_t life, seq; uint64_t done_ns; } GLog;
+typedef struct { CoopObj o, pc[2]; uint8_t used, npc, here, back; uint32_t life, seq; uint64_t done_ns; } GLog;   // back: done here, and stands again by the game's own rule: not sent, not done, and no catch-up's word is taken on it
 static GLog glog[GLOG_N];
 static PlatMutex glog_lk = PLAT_MUTEX_INIT;
 static uint32_t glog_seq;
@@ -5156,7 +5193,8 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
         if (!glog[i].used) { if (!old || old->used) old = &glog[i]; }
         else if (!old || (old->used && glog[i].seq < old->seq)) old = &glog[i];
     }
-    int fresh = !g || g->life != life;   // (one heard again in a new life is a new entry: the world came back between)
+    if (g && g->life == life && g->back && !live) return;   // (another game's log has it as gone yet: it came back here since, and is not felled again)
+    int fresh = !g || g->life != life || g->back;   // (one heard again in a new life is a new entry: the world came back between)
     if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS && glog_from_n[from] >= GLOG_PER_SENDER) { atomic_fetch_add(&n_gl_capped, 1); return; }
     if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS) glog_from_n[from]++;
     if (!g) {
@@ -5169,7 +5207,7 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
     if (!fresh && live && (g->here ? plat_now_ns() - g->done_ns > GLOG_BACK_NS : g->o.flags != fl)) fresh = 1;
     if (fresh) {
         memset(g, 0, sizeof *g);
-        g->used = 1, g->o = *o, g->o.flags = fl;
+        g->used = 1, g->o = *o, g->o.flags = fl, g->o.life = 0;   // (how it was cut is the live notice's alone)
     }
     g->life = life, g->seq = ++glog_seq;
     if (here && !g->here) g->here = 1, g->done_ns = plat_now_ns();
@@ -5210,7 +5248,7 @@ void coop_gone_burst(int id) {
     int ns = 0;
     uint32_t life = en_life_no();
     plat_mutex_lock(&glog_lk);
-    for (int i = 0; i < GLOG_N; i++) if (glog[i].used && glog[i].life == life) snap[ns++] = glog[i];
+    for (int i = 0; i < GLOG_N; i++) if (glog[i].used && glog[i].life == life && !glog[i].back) snap[ns++] = glog[i];
     plat_mutex_unlock(&glog_lk);
     int n = 0, ne = 0, msgs = 0, sent = 0, dropped = 0, mdropped = 0;   // (ne: the entries, trees and other objects, in the message)
     for (int i = 0; i <= ns; i++) {
@@ -5300,14 +5338,14 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
         GLog *g = &glog[i];
         if (!g->used) continue;
         if (g->life < life) { g->used = 0; atomic_fetch_add(&n_gl_moon, 1); continue; }   // (a Blood Moon since: the world is back)
-        pend += g->life == life && !g->here;
+        pend += g->life == life && !g->here && !g->back;
     }
     for (int pass = 0; pass < 2; pass++) {
         int last = -1;
         for (int j = 0; j < GLOG_N && nn < 64; j++) {
             int i = (start[pass] + j) % GLOG_N;
             GLog *g = &glog[i];
-            if (!g->used || g->life != life || g->here != pass || (pass && now - g->done_ns < GLOG_BACK_NS)) continue;
+            if (!g->used || g->life != life || g->back || g->here != pass || (pass && now - g->done_ns < GLOG_BACK_NS)) continue;
             float d2 = 0;
             for (int k = 0; k < 3; k++) d2 += (g->o.pos[k] - mp[k]) * (g->o.pos[k] - mp[k]);
             if (d2 > GLOG_REACH_M * GLOG_REACH_M) continue;
@@ -5336,7 +5374,7 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             int drop = 0, done = 0;
             if (g->here) {   // (done here, and standing again: back by the game's own rule)
                 int coop_life_of(uint64_t a);
-                if (coop_life_of(a) != 0) drop = 1, atomic_fetch_add(&n_gl_back, 1);
+                if (coop_life_of(a) != 0) drop = 2, atomic_fetch_add(&n_gl_back, 1);
             } else if (coop_ent_is(a)) {   // (an actor the entity sync runs: a thing with a life of its own, never a live destroy's)
                 drop = 1, atomic_fetch_add(&n_gl_ent, 1);
             } else if (placed_guard(a) || coop_korok_piece(g->o.name, g->o.pos)) {
@@ -5369,7 +5407,8 @@ static void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
             plat_mutex_lock(&glog_lk);
             GLog *t = &glog[near_i[i]];
             if (t->used && t->o.id == g->o.id && !strcmp(t->o.name, g->o.name) && t->life == g->life && t->o.flags == g->o.flags) {
-                if (drop) t->used = 0;
+                if (drop == 2) t->back = 1;
+                else if (drop) t->used = 0;
                 else if (done) t->here = 1, t->done_ns = now;
             }
             plat_mutex_unlock(&glog_lk);
@@ -5405,21 +5444,33 @@ static void destroy_watch_timed(uint64_t me) {
 }
 // Two players cutting one tree in the same moment: each game cut its own before the other's word came, each has a stump,
 // and each took its trunk as its made object. The lower player number's trunk stays: the other game, told of a cut of a
-// tree it cut itself within 5 s, deletes its own trunk, unless somebody holds it by then, and no other game lists it.
+// tree it cut itself within 5 s, deletes its own trunk, unless somebody holds it by then or another player has taken it over, and
+// no other game lists it. A tree an enemy pulled up (the notice's life 1, nothing else reads it: tree_tell, net version 58) has its
+// trunk in that enemy's hand, which nobody can give up: whatever the numbers, the trunk cut here goes. Either word can come first: a
+// cut told before this game has told its own (the same tick's) is kept for the 5 s as well.
 static struct { uint64_t a; uint32_t key, no; int tick; } my_trunks[16];
 static int my_trunks_n;
-static void trunk_yield(Cpu *c, uint32_t key, int from) {
+static struct { uint32_t key; int tick, from, pulled; } cut_in[16];   // (cuts told of trees that do not stand here)
+static int cut_in_n;
+static void trunk_note(uint32_t key, int from, int pulled) { int k = cut_in_n++ % 16; cut_in[k].key = key, cut_in[k].tick = prop_tick, cut_in[k].from = from, cut_in[k].pulled = pulled; }
+static void trunk_tick(Cpu *c) {   // (once a tick)
     uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c
-    for (int i = 0; i < 16 && from < coop_net_id(); i++) {
-        int32_t st = 0;
-        uint64_t a = my_trunks[i].a;
-        if (!a || my_trunks[i].key != key || prop_tick - my_trunks[i].tick > 300) continue;
-        my_trunks[i].a = 0;
-        if (act_no(a) != my_trunks[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
-        int held = coop_held_here(a) || fuse_busy(a) || in_my_gear(a) || coop_enemy_hand_holder(a) != 0;
-        rt_log("coop: tree cut: player %d cut the same tree (key %08x) in the same moment: this game's trunk %s", from, key, held ? "stays, it is held" : "goes, theirs is the one");
-        if (!held) coop_deleted_here(a), gone_delete(c, a, "trunk");
-        return;
+    int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
+    for (int n = 0; n < 16; n++) {
+        if (!cut_in[n].key || prop_tick - cut_in[n].tick > 300 || !(cut_in[n].pulled || cut_in[n].from < coop_net_id())) continue;
+        for (int i = 0; i < 16; i++) {
+            int32_t st = 0;
+            int own = 0;
+            uint32_t id = 0;
+            uint64_t a = my_trunks[i].a;
+            if (!a || my_trunks[i].key != cut_in[n].key || prop_tick - my_trunks[i].tick > 300) continue;
+            my_trunks[i].a = 0;
+            if (act_no(a) != my_trunks[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;   // (gone, or cut on into its wood)
+            int held = coop_held_here(a) || fuse_busy(a) || in_my_gear(a) || coop_enemy_hand_holder(a) != 0 || (coop_obj_ident(a, &own, &id) && own != coop_net_id());
+            rt_log("coop: tree cut: player %d's game has the same tree (key %08x) %s in the same moment: this game's trunk %s", cut_in[n].from, cut_in[n].key,
+                   cut_in[n].pulled ? "pulled up by an enemy" : "cut", held ? "stays, it is held" : "goes, theirs is the one");
+            if (!held) coop_deleted_here(a), gone_delete(c, a, "trunk");
+        }
     }
 }
 // ("A tree's cut") The trees cut here since the last tick: told at once, each with its stump, whatever the scan's own
@@ -5445,7 +5496,7 @@ static void tree_tell(uint64_t me) {
         int no = 1, trunk = 0;
         int32_t st = 0;
         memset(o, 0, sizeof o);
-        o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT;
+        o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT, o[0].life = !f[k].low && f[k].pulled;
         snprintf(o[0].name, sizeof o[0].name, "%s", f[k].name), memcpy(o[0].pos, f[k].pos, 12);
         if (!f[k].low && f[k].stump && act_no(f[k].stump) == f[k].stump_no && coop_rd(f[k].stump + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
             float m[9];   // (its own place, else its tree's)
@@ -5841,7 +5892,7 @@ void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const floa
 // so the other games make their copy of it and its death is told to them (coop_players_death_seen): the test of the
 // whole path. One at a time per slot; a request not claimed in 3 s is released.
 #define BMK_N 4
-static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; char name[48]; float pos[3]; } bmk[BMK_N];
+static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; uint32_t gen; char name[48]; float pos[3]; } bmk[BMK_N];
 // Whether a blast's source actor goes off here on another game's word, so that game decides what the blast breaks
 // (coop_contact.c blasts_filter, the lead, 2026-11-25). That covers four cases:
 //   - a copy of another player's object, or a placed one held at another game's report (coop_players_others_object);
@@ -5854,6 +5905,19 @@ int coop_players_blast_others(uint64_t src) {   // (the hit update's thread: rea
     if (!src) return 0;
     if (coop_players_others_object(src) || dkilled_has(src) || coop_enemy_shot_mirror(src)) return 1;
     for (int k = 0; k < BMK_N; k++) if (bmk[k].actor == src && !bmk[k].made) return 1;
+    return 0;
+}
+// One made here to go off for another game's is none of this Link's: taken as made within 6 m of it, its death was told, and the
+// other game would set off another. By the actor, or, not claimed yet, by its name within 1 m of where it was asked.
+static int blast_theirs(uint64_t a, const char *nm, const float p[3]) {
+    float q[3];
+    if (!p) { if (!coop_rd(a + COOP_ACTOR_POS, q, 12)) return 0; p = q; }
+    for (int k = 0; k < BMK_N; k++) {
+        if (bmk[k].made || !bmk[k].name[0]) continue;
+        if (bmk[k].actor == a && bmk[k].gen == act_id(a)) return 1;   // (the actor itself: a later one at its address is this Link's own)
+        float x = p[0] - bmk[k].pos[0], y = p[1] - bmk[k].pos[1], z = p[2] - bmk[k].pos[2];
+        if (bmk[k].state == 1 && !strcmp(bmk[k].name, nm) && x * x + y * y + z * z < 1) return 1;
+    }
     return 0;
 }
 static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay) {
@@ -5883,7 +5947,7 @@ static void blast_tick(Cpu *c) {
                     coop_handle_release(c, bmk[k].handle), bmk[k].state = 0;
                     continue;
                 }
-                bmk[k].state = 2, bmk[k].frames = 0;
+                bmk[k].state = 2, bmk[k].frames = 0, bmk[k].gen = act_id(bmk[k].actor);
                 // (a Zonai device: an entity of the device sync, as one this player put out from a capsule; the sync
                 // makes its copies and sends its death, coop_ctn.c deaths_put. A create of this code's own gets no
                 // identity otherwise: coop_ent_id.c coop_ent_create_hook, "ours")
@@ -5922,7 +5986,11 @@ static void blast_tick(Cpu *c) {
             // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
             // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
             if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
-            else if (life >= 0) coop_set_life(bmk[k].actor, 0);
+            else if (!strcmp(bmk[k].name, "Obj_CannonBall_A_01")) {   // ("A cannon's ball", below)
+                static const float none[3] = {NAN, NAN, NAN};
+                uint64_t t = coop_rd_ptr(bmk[k].actor + 0x228), ch = t ? coop_rd_ptr(t + 0x180) : 0;
+                if (ch) coop_guest_call(c, MOD_MAIN_BASE + 0x1b34b0c, ch, 2, 0xffffffffull, (uint64_t)(uintptr_t)none);
+            } else if (life >= 0) coop_set_life(bmk[k].actor, 0);
             else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 16, 0, 0);
             rt_log("coop: blast: %s set off (life %d)", bmk[k].name, life);
         }
@@ -6374,8 +6442,23 @@ static void fuse_tick(Cpu *c) {
 static PlatMutex fuse_off_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor; uint32_t gen, id; uint64_t ns; CoopObj o; int left, at; } fuse_off[8];
 static int fuse_off_n;
+#define CANNON_BALL "Obj_CannonBall_A_01"
+// A cannon's ball goes the same way: a ball shot by a cannon fused to this Link's gear, or by one of a build this game runs, is in
+// this game alone (the stand-in's cannon does not shoot, a followed one gives none), and its blast comes to nothing on an enemy's
+// copy (coop_contact.c): so where it went off one is made in each other game and set off, by the call the ball itself makes when
+// it is shot into a wall (main+0x2207440: main+0x1b34b0c(its chemical component, 2, -1, no place)). One told as a made object
+// already goes by its own death.
+static int own_ball(uint64_t a) {
+    int coop_ctn_runs_part(uint64_t a);
+    char nm[48];
+    if (strcmp(coop_actor_name(a, nm, sizeof nm), CANNON_BALL)) return 0;
+    uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? att_link(sb + 0x70) : 0;
+    if (!d || (!fused_by_me(d) && !coop_ctn_runs_part(d))) return 0;
+    for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].gen == act_id(a)) return 0;
+    return 1;
+}
 static void fuse_off_seen(uint64_t a, uint32_t kind) {   // (any thread)
-    if (!fused_by_me(a)) return;
+    if (!fused_by_me(a) && !(kind == 8 && own_ball(a))) return;
     uint32_t g = act_id(a);
     uint64_t now = plat_now_ns();
     plat_mutex_lock(&fuse_off_lk);
@@ -6415,7 +6498,9 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     static int n[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
     if (from < 1 || from > COOP_MAX_PLAYERS || !o->name[0] || deny_prefix(o->name)) return;
-    if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2]) || !near_sender(from, o->pos, 40.0f)) return;
+    if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
+    int ball = !strcmp(o->name, CANNON_BALL);   // (it flies far: 80 m/s)
+    if (!near_sender(from, o->pos, ball ? 150.0f : 40.0f)) return;
     for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
     if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
     if (n[from]++ >= 30) return;
@@ -6436,14 +6521,15 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
         if (!strncmp(o->name, "SpObj_", 6)) coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 8, 0, 0);
         else if (life >= 0) coop_set_life(d, 0);
         else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, d, 16, 0, 0);
-    } else if (strstr(o->name, "Bomb")) {
+    } else if (ball || strstr(o->name, "Bomb")) {
         uint64_t me = coop_player_actor();
         float mp[3];
-        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f) blast_make(c, o->name, o->pos, 0, 0);
+        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f && blast_make(c, o->name, o->pos, 0, 0) && ball)
+            rt_log("coop: fuse: the made %s (%u) went off in its owner's game: set off here (one is made, at %.2f %.2f %.2f; wall %lld ms)", o->name, o->id, o->pos[0], o->pos[1], o->pos[2], (long long)(now / 1000000));
     }
     static int said;
     if (said++ < 40) rt_log("coop: fuse: player %d's fused %s went off (death kind %u): %s", from, o->name, o->flags,
-                            d ? "its stand-in's set off here" : strstr(o->name, "Bomb") ? "none on its stand-in, one made here to go off" : "none on its stand-in here");
+                            d ? "its stand-in's set off here" : ball || strstr(o->name, "Bomb") ? "none on its stand-in, one made here to go off" : "none on its stand-in here");
 }
 static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: another player fused a placed or keyed object)
     atomic_fetch_add(&n_fuse_seen, 1);
@@ -6600,7 +6686,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         if (!a || strcmp(coop_actor_name(a, tn2, sizeof tn2), o->name) || !coop_rd(a + COOP_ACTOR_STATE, &tst, 4) || tst < 2 || tst > 6 ||
             !coop_rd(a + COOP_ACTOR_POS, tp, 12) || !near_sender(from, tp, 40.0f)) {   // (as any placed object's destroy: its sender's Link within 40 m)
             atomic_fetch_add(&n_cut_missing, 1);
-            trunk_yield(c, o->id & ~COOP_OBJ_KEYED, from);
+            trunk_note(o->id & ~COOP_OBJ_KEYED, from, o->life == 1);
             rt_log("coop: tree cut: player %d cut %s (key %08x): none standing here by its key or within 2 m, or its sender's Link over 40 m from it (cut here already, or not loaded): nothing made", from, o->name, o->id & ~COOP_OBJ_KEYED);
             if (obj_finite(o)) glog_add(o, 0, from), atomic_fetch_add(&n_gl_took, 1);   // ("The session's destroys": cut when it stands here)
             return;

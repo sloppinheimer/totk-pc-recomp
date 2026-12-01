@@ -119,51 +119,6 @@ CASES += [
 ]
 
 
-def ended(missing, last):
-    """an Octorok of game A that shoots twice, the second at `missing` not replayed in game B, whose last line is at `last`"""
-    import contextlib
-    import io
-    import tempfile
-    shot = lambda who, t: ('[host] coop: en: shot: arrow: %sEnemy_Octarock_Forest c2e93ce6ce141fac %sshoots c28fdcad/0\n' % (('the copy ', '') if who else ('', '(run here) ')))
-    stated = lambda t: '[host] coop: en: shot: Enemy_Octarock_Forest c2e93ce6ce141fac shoots its projectile c28fdcad/0 (shooter 0, number 18, pc %.3f, at 1 2): stated (125 bytes; answered 1)\n' % t
-    with tempfile.TemporaryDirectory() as td:
-        d = [os.path.join(td, g) for g in 'AB']
-        for x in d:
-            os.makedirs(x)
-            open(os.path.join(x, 'check.jsonl'), 'w').write('{"k":"s","v":2,"t":12300.0,"me":1,"world":1,"links":[[0,0,0]],"a":[]}\n')
-        open(os.path.join(d[0], 'totk.log'), 'w').write(shot(0, 0) + stated(12310.0) + shot(0, 0) + stated(missing))
-        open(os.path.join(d[1], 'totk.log'), 'w').write(shot(1, 0) + '[host] coop: en: pos: %d c2e93ce6ce141fac c 1 2 3\n' % int(last * 1e9))
-        fail = []
-        with contextlib.redirect_stdout(io.StringIO()):
-            check.shots_judged(d, fail)
-        return len([f for f in fail if 'shots:' in f])
-
-
-CASES += [
-    ("a shot as the other game's record ended", ended(12341.117, 12341.033), 0),
-    ('a shot half a second before, never replayed', ended(12340.5, 12341.033), 1),
-    ('a shot in the middle of the run, never replayed', ended(12320.0, 12341.033), 1),
-]
-
-
-def overrun(over, slow):
-    """an owner's play of 24 frames at half a unit, its last `slow` at a tenth of that, then another command; its copy over its end by `over`"""
-    t, c, own = 1000.0, 0.0, []
-    for k in range(24):
-        own.append((t, 0, 0, 'aa', c))
-        t, c = t + 1 / 60.0, c + (0.5 if k < 23 - slow else 0.05)
-    last = own[-1][4]
-    own += [(t + k / 60.0, 0, 0, 'bb', 0.5 * k) for k in range(5)]
-    cop = [(x[0] + 0.08, 0, 0, 'aa', x[4]) for x in own[:24]] + [(own[23][0] + 0.1, 0, 0, 'aa', last + over)]
-    return len(check.copy_overrun(cop, own, 0.08))
-
-
-CASES += [
-    ('a copy a frame over the end of a play its owner was slowed in', overrun(0.52, 13), 0),
-    ('the same by four frames', overrun(2.0, 13), 1),
-]
-
-
 def touch(ty, cnd, armed=False):
     """a copy's blow of entry kind ty on a Link in game A, its clip begun before A's stand; its owner's Condition bits, and whether its owner had an attack armed"""
     import contextlib

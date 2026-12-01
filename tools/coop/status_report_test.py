@@ -17,6 +17,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LONG = '\n'.join(f'[host] line {i}' for i in range(80)) + '\n'
+
+
+def clocked():
+    return f'[host] coop: clock: {dt.datetime.now():%H:%M:%S} t 1.000 world 1.00 ms 1\n' + LONG
 CHECK = '''import sys
 t = open(sys.argv[1] + '/check.jsonl').read() + open(sys.argv[2] + '/check.jsonl').read()
 if 'CRASH' in t: raise ValueError('made')
@@ -29,6 +33,7 @@ print('PASS')
 AUDIT = '''import sys
 t = open(sys.argv[1]).read() + open(sys.argv[2]).read()
 if 'AUDITBAD' in t: print('1 kind(s) of mismatch'); sys.exit(1)
+if 'FARPAIR' in t: print('0 paired snapshots'); [print('a line', i) for i in range(6)]; print('no mismatches'); sys.exit(0)
 if 'UNPAIRED' in t: print('0 paired snapshots'); print('no mismatches'); sys.exit(0)
 print('9 paired snapshots'); print('no mismatches')
 '''
@@ -86,11 +91,11 @@ class Box:
         self.git('add', '-A'), self.git('commit', '-q', '-m', m)
         return self.git('rev-parse', '--short', 'HEAD').strip()
 
-    def record(self, r='build/r1/Giant', extra='', only='AB'):
+    def record(self, r='build/r1/Giant', extra='', only='AB', extra_b='', audit_b=''):
         for g in only:
-            self.put(f'{r}/{g}/totk.log', LONG)
-            self.put(f'{r}/{g}/check.jsonl', '{"n":"Enemy_Giant_Junior"}\n' + extra)
-            self.put(f'{r}/{g}/audit.jsonl', '{}\n' + extra)
+            self.put(f'{r}/{g}/totk.log', clocked())
+            self.put(f'{r}/{g}/check.jsonl', '{"n":"Enemy_Giant_Junior"}\n' + extra + (extra_b if g == 'B' else ''))
+            self.put(f'{r}/{g}/audit.jsonl', '{}\n' + extra + (audit_b if g == 'B' else ''))
 
     def plan(self, name='p1', record='build/r1', **k):
         a = dict(name=name, record=record, question='does the made thing hold?', rows='E2', kinds='Giant', saves='one', control='', check=[f'tools/coop/mine_check.py {record}/Giant/A {record}/Giant/B'])
@@ -102,8 +107,12 @@ class Box:
         s = self.s
         real = s.subprocess.Popen
 
-        def popen(*a, **kw):
-            self.record(record, extra, **k)
+        made = []
+
+        def popen(*a, **kw):   # (the record is made as the runner starts, not by the checks run on it after)
+            if not made:
+                made.append(1)
+                self.record(record, extra, **k)
             return real(*a, **kw)
         s.subprocess.Popen = popen
         out, sys.stdout = sys.stdout, open(os.devnull, 'w')
@@ -227,15 +236,25 @@ bad('a kind in name alone', 'NOT JUDGED', 'no Enemy_Lynel_', lambda b: (b.plan(k
 bad('two saves, none on record', 'NOT JUDGED', 'does not say which each game had', lambda b: (b.plan(saves='different'), b.play()))
 
 
-def dumps(b, n):
+def with_dumps(b, write):
     b.plan(saves='different')
+    real = b.record
+
+    def rec(*a, **k):
+        real(*a, **k)
+        for g in 'AB':
+            write(b.d / f'build/r1/Giant/{g}/gamedata-first.bin', g)
+    b.record = rec
     b.play()
-    for g in 'AB':
-        (b.d / f'build/r1/Giant/{g}/gamedata-first.bin').write_bytes(b''.join((i if g == 'A' or i >= n else i + 7).to_bytes(16, 'little') for i in range(1000)))
+    b.record = real
+
+
+def dumps(b, n):
+    with_dumps(b, lambda f, g: f.write_bytes(b''.join((i if g == 'A' or i >= n else i + 7).to_bytes(16, 'little') for i in range(1000))))
 
 
 bad('two saves, one played on', 'NOT JUDGED', 'two different saves were planned', lambda b: dumps(b, 20))
-bad('two saves, empty dumps', 'NOT JUDGED', 'does not say which', lambda b: (b.plan(saves='different'), b.play(), [b.put(f'build/r1/Giant/{g}/gamedata-first.bin', '') for g in 'AB']))
+bad('two saves, empty dumps', 'NOT JUDGED', 'does not say which', lambda b: with_dumps(b, lambda f, g: f.write_bytes(b'')))
 bad('another build there now', 'NOT JUDGED', 'played on another build', lambda b: (good(b), b.put('build/v143/totk.exe', 'exe two')))
 bad('the control never made', 'NOT JUDGED', 'its control c1', lambda b: (b.plan(control='c1'), b.play()))
 bad('its control is itself', 'NOT JUDGED', 'its control p1', lambda b: (b.plan(control='p1'), b.play()))
@@ -321,13 +340,15 @@ def refused(b, **k):
 
 @case
 def plans_refused(b):
+    b.put('runtime/evil.py', 'pass\n')
     b.plan()
     b.record('build/r9/Giant')
     return all([refused(b), refused(b, name='p2'), refused(b, name='p3', record='build/r9', check=['tools/coop/mine_check.py build/r9/A build/r9/B']),
                 refused(b, name='p4', record='build/r4', check=[]), refused(b, name='p5', record='build/r5', check=['tools/coop/mine_check.py build/r1/Giant/A x']),
                 refused(b, name='p6', record='build/r6', check=['-c pass']), refused(b, name='p7', record='build/r7', question=' ', check=['tools/coop/mine_check.py build/r7/A']),
                 refused(b, name='p8', record='build/r8', check=['tools/coop/mine_check.py --self-test build/r8/A']),
-                refused(b, name='p10', record='build/r10', check=['runtime/evil.py build/r10/A'])])
+                refused(b, name='p10', record='build/r10', check=['runtime/evil.py build/r10/A']),
+                refused(b, name='p11', record='build/r11', check=['tools/coop/mine_check.py --x'])])
 
 
 @case
@@ -353,6 +374,277 @@ def a_since_in_the_future_hides_nothing(b):
 def the_ledger_is_printed(b):
     b.put('build/run-ledger.csv', f'time,name,run,result,reason,note\n{dt.datetime.now():%Y-%m-%dT%H:%M:%S},x,y,void,fall,"fell 12 m"\n')
     return 'fell 12 m' in b.text()
+
+
+# ---- the third check of this script (2026-11-30) --------------------------------------------------------------------------
+PLACE = 'Depths -2050 -448 1159: Treant_E_Dummy p1cc2c06da40a7574, with 3 Treant_E_Dummy; puts 4 m off, their height from 0 objects within 8 m'
+bad('a survey line with a long place says FAIL', 'FAIL', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | FAIL (2 counted findings) | none'))
+bad('a survey line with a long place says VOID', 'VOID', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | VOID (run it again: fps) | none'))
+bad('a survey line says NOT JUDGED', 'NOT JUDGED', 'attempt 1 of 1', lambda b: good(b, words=f'Treant_D | {PLACE} | NOT JUDGED (no fight) | none'))
+
+
+bad('the audit paired nothing, said early', 'NOT JUDGED', 'Links, objects, weather', lambda b: good(b, extra='FARPAIR'))
+
+
+def later_record(b):
+    good(b)
+    t = (b.now + dt.timedelta(hours=3)).timestamp()
+    for g in 'AB':
+        os.utime(b.d / f'build/r1/Giant/{g}/totk.log', (t, t))
+
+
+bad('a file put in after the run', 'NOT JUDGED', 'not from the time `run` played it', later_record)
+
+
+def control_rc(b):
+    b.plan('c1', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('c1', rc=12, record='build/c1/Giant')
+    al = json.loads((b.s.DATA / 'attempts.json').read_text())
+    al[0]['judged'] = ['PASS', '']
+    (b.s.DATA / 'attempts.json').write_text(json.dumps(al))
+    b.plan(control='c1')
+    b.play()
+
+
+@case
+def a_control_whose_runner_was_void(b):
+    control_rc(b)
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'its control c1 was not made, or not well' in rest
+
+
+def old_record(b):
+    good(b)
+    for g in 'AB':
+        for n in ('totk.log', 'check.jsonl', 'audit.jsonl'):
+            os.utime(b.d / f'build/r1/Giant/{g}/{n}', (1e9, 1e9))
+
+
+bad('a record from another time put in', 'NOT JUDGED', 'not from the time `run` played it', old_record)
+
+
+def control_bad(b):
+    b.plan('c1', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('c1', extra='BAD', record='build/c1/Giant')
+    b.plan(control='c1')
+    b.play()
+
+
+@case
+def a_control_whose_record_fails(b):
+    control_bad(b)
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'its control c1 was not made, or not well' in rest
+
+
+@case
+def controls_that_name_each_other(b):
+    for n, r, c in (('c1', 'build/c1', 'c2'), ('c2', 'build/c2', 'c1')):
+        b.plan(n, r, kinds='', control=c, check=[f'tools/coop/mine_check.py {r}/Giant/A {r}/Giant/B'])
+        b.play(n, record=f'{r}/Giant')
+    v, _ = run_line(b.text(), 'build/c1')
+    return v == 'NOT JUDGED'
+
+
+@case
+def a_control_named_by_its_folder(b):
+    b.plan('cc', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('cc', record='build/c1/Giant')
+    b.plan(control='build/c1')
+    b.play()
+    return run_line(b.text())[0] == 'PASS'
+
+
+@case
+def another_runs_folder_in_a_check(b):
+    b.put('build/r2/Giant/A/check.jsonl', 'x')
+    b.put('build/r2/Giant/B/check.jsonl', 'x')
+    return (refused(b, name='x1', check=['tools/coop/mine_check.py build/r2/Giant/A build/r1/Giant/A']) and
+            refused(b, name='x2', check=['tools/coop/mine_check.py build/r1/../r2/Giant/A build/r1/Giant/A']))
+
+
+@case
+def a_check_changed_after_its_plan(b):
+    b.put('tools/coop/mine_check.py', MINE)
+    b.commit('the check')
+    good(b)
+    b.put('tools/coop/mine_check.py', MINE + '\n# looser\n')
+    b.commit('looser')
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'changed since its plan was written' in rest
+
+
+@case
+def a_check_with_changes_in_no_commit(b):
+    good(b)
+    b.put('tools/coop/check.py', CHECK + '\n# looser\n')
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'has changes that are in no commit' in rest
+
+
+bad('a check that judged nothing, a word after it', 'NOT JUDGED', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('0 found; 0 judged'); print('a word of its own')\n"), b.commit('m'), good(b)))
+bad('a check that says no pair in either', 'NOT JUDGED', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('no rider in either record'); print('0 findings: PASS')\n"), b.commit('m'), good(b)))
+bad('a check that says FAIL and answers 0', 'FAIL', 'mine_check.py', lambda b: (b.put('tools/coop/mine_check.py', "print('FAIL: a thing'); print('1 found')\n"), b.commit('m'), good(b)))
+
+
+def earlier_judged(b):
+    good(b, extra='BAD')
+    shutil.rmtree(b.d / 'build/r1')
+    b.play()
+
+
+bad('an earlier record that failed, taken away', 'FAIL', 'as its record was', earlier_judged)
+
+
+# ---- the fourth check of this script (2026-11-30) -------------------------------------------------------------------------
+def attempts_edit(b, f):
+    al = json.loads((b.s.DATA / 'attempts.json').read_text())
+    f(al)
+    (b.s.DATA / 'attempts.json').write_text(json.dumps(al))
+
+
+def last_judged(b, v):
+    good(b)
+    attempts_edit(b, lambda al: al[-1].update(judged=v) if v else al[-1].pop('judged', None))
+
+
+bad('the last attempt\'s kept verdict fails', 'FAIL', 'as its record was', lambda b: last_judged(b, ['FAIL', 'Giant: general checker: a finding']))
+bad('no verdict was kept', 'NOT JUDGED', 'no verdict of its record was kept', lambda b: last_judged(b, None))
+
+
+def rewritten(b):
+    good(b)
+    f = b.d / 'build/r1/Giant/A/totk.log'
+    s = f.stat()
+    f.write_text(f.read_text() + '[host] another line\n')
+    os.utime(f, ns=(s.st_atime_ns, s.st_mtime_ns))
+
+
+bad('a record written over with its times kept', 'NOT JUDGED', 'not those the last attempt left', rewritten)
+
+
+def old_clock(b):
+    b.plan()
+    t = dt.datetime.now() - dt.timedelta(hours=5)
+    real = b.record
+
+    def rec(*a, **k):
+        real(*a, **k)
+        for g in 'AB':
+            b.put(f'build/r1/Giant/{g}/totk.log', f'[host] coop: clock: {t:%H:%M:%S} t 1.000 world 1.00 ms 1\n' + LONG)
+    b.record = rec
+    b.play()
+    b.record = real
+
+
+bad('a record the runner copied in, by its own clock lines', 'NOT JUDGED', 'not in this attempt', old_clock)
+
+
+def no_clock(b):
+    b.plan()
+    real = b.record
+
+    def rec(*a, **k):
+        real(*a, **k)
+        for g in 'AB':
+            b.put(f'build/r1/Giant/{g}/totk.log', LONG)
+    b.record = rec
+    b.play()
+    b.record = real
+
+
+bad('a record with no clock lines', 'NOT JUDGED', 'has no clock line', no_clock)
+
+
+@case
+def a_control_by_another_folder_of_its_name(b):
+    b.plan('cc', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('cc', record='build/c1/Giant')
+    b.plan(control='build/some/where/else/c1')
+    b.play()
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'was not made, or not well' in rest
+
+
+@case
+def a_control_in_a_checks_arguments(b):
+    b.plan('c1', 'build/c1', kinds='', check=['tools/coop/mine_check.py build/c1/Giant/A build/c1/Giant/B'])
+    b.play('c1', record='build/c1/Giant')
+    b.plan(control='c1', check=['tools/coop/mine_check.py build/r1/Giant/A build/r1/Giant/B --still build/c1/Giant/A'])
+    b.play()
+    return run_line(b.text())[0] == 'PASS'
+
+
+@case
+def ways_round_to_another_record(b):
+    b.put('build/r2/Giant/A/x.txt', 'x')
+    ab = str(b.d / 'build/r2/Giant/A')
+    return all(refused(b, name=f'w{i}', check=[f'tools/coop/mine_check.py {x} build/r1/Giant/A']) for i, x in enumerate(
+        ['./build/r2/Giant/A', '"' + ab.replace('\\', '/') + '"', 'Build/r2/Giant/A', 'tools/../build/r2/Giant/A', 'build/r1/../r2/Giant/A']))
+
+
+@case
+def a_record_spelled_another_way_is_still_its_own(b):
+    b.plan(check=['tools/coop/mine_check.py ./build/r1/Giant/A build/r1/Giant/B'])
+    b.play()
+    return run_line(b.text())[0] == 'PASS'
+
+
+@case
+def a_check_that_is_not_there_is_not_planned(b):
+    return refused(b, name='n1', check=['tools/coop/not_written_yet.py build/r1/Giant/A build/r1/Giant/B'])
+
+
+@case
+def a_module_changed_in_no_commit(b):
+    b.put('tools/coop/byml.py', 'x = 1\n')
+    b.commit('a module')
+    good(b)
+    b.put('tools/coop/byml.py', 'x = 2\n')
+    v, rest = run_line(b.text())
+    return v == 'NOT JUDGED' and 'byml.py has changes' in rest
+
+
+bad('a survey with a family failed before a void one', 'FAIL', 'attempt 1 of 1', lambda b: good(b, rc=10, words=f'Golem | {PLACE} | FAIL (1) | x\nTreant_D | {PLACE} | VOID (run it again) | x'))
+bad('a runner says **FAIL** and answers 0', 'FAIL', 'attempt 1 of 1', lambda b: good(b, words='**FAIL** two things'))
+bad('a runner says checker exit 1 and answers 0', 'FAIL', 'attempt 1 of 1', lambda b: good(b, words='Giant: checker exit 1'))
+bad('a runner says a time and VOID and answers 0', 'VOID', 'attempt 1 of 1', lambda b: good(b, words='[12:01] VOID run it again'))
+bad('a runner found no slot and answers 0', 'NOT JUDGED', 'attempt 1 of 1', lambda b: good(b, words='no slot'))
+
+
+def says(name, words, want, fail=''):
+    def c(b):
+        b.put('tools/coop/mine_check.py', f'print({words!r})\n' + (f'print({fail!r})\n' if fail else ''))
+        b.commit('m')
+        good(b)
+        return run_line(b.text())[0] == want
+    c.__name__ = name
+    CASES.append(c)
+
+
+says('judged: no pairs', 'no pairs', 'NOT JUDGED')
+says('judged: 0 pairs', '0 pairs of them', 'NOT JUDGED')
+says('judged: none reached', 'none reached the place', 'NOT JUDGED')
+says('judged: judged 0', 'looked at 12, judged 0', 'NOT JUDGED')
+says('judged: 3 parts', 'NOT JUDGED: 3 parts', 'NOT JUDGED')
+says('judged: nothing was judged', 'nothing was judged', 'NOT JUDGED')
+says('judged: 0 not judged; 12 judged', '0 not judged; 12 judged', 'PASS')
+says('judged: 0 of them wrongly', '12 judged, 0 of them wrongly judged', 'PASS')
+says('FAIL said indented', '  FAIL a thing', 'FAIL')
+says('FAIL counted', '3 FAIL', 'FAIL')
+
+
+def alone(name, want, words, **k):
+    def c(b):
+        good(b, **k)
+        v, rest = run_line(b.text())
+        return v == want and words in rest and 'general checker' not in rest.split('PASS:')[0] if words != 'general checker' else v == want and words in rest
+    c.__name__ = name
+    CASES.append(c)
+
+
+alone('the audit fails in one game alone', 'FAIL', 'Links, objects, weather', audit_b='AUDITBAD')
+alone('the general checker fails by game B alone', 'FAIL', 'general checker', extra_b='BAD')
 
 
 # ---- seen --------------------------------------------------------------------------------------------------------------
