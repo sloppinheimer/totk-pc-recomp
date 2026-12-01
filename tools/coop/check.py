@@ -8754,7 +8754,10 @@ def copy_overrun(cop, own, lag):
         held = len(play) > COPY_FROZEN_STEPS and all(abs(play[q][4] - play[q - 1][4]) < 1e-4 for q in range(len(play) - COPY_FROZEN_STEPS, len(play)))
         mov = sorted(play[q][4] - play[q - 1][4] for q in range(1, len(play)) if play[q][4] - play[q - 1][4] > 1e-4)
         if cmd != '00000000' and (nxt_other or held) and mov and len(play) > COPY_FROZEN_STEPS:
-            step, last, first = mov[len(mov) // 2], play[-1][4], play[0][4]
+            # (the step its faster tenth of frames make, not the median: a play its game slows for a blow's hit-stop has
+            # steps of 0.05 to 0.5, and a copy at its owner's pace past the newest state is as many frames over there as in
+            # any other play. build/pose58b/Bokoblin, p3bd8cbb6cc5f222c at 11770.67: 0.52 units over, one frame of 0.5)
+            step, last, first = mov[len(mov) * 9 // 10], play[-1][4], play[0][4]
             t0, t1 = play[0][0] + lag, play[-1][0] + lag + 0.15
             win = [x for x in cop if t0 <= x[0] <= t1 and x[3] == cmd]
             # (only a copy that was in this play: one of its frames there inside the owner's clock range, and after it a
