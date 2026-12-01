@@ -18,8 +18,11 @@
 // reads its slider's travel and nothing else (SelectorSwitchStepOnOff, main+0x279c76c), so whatever holds the button down is
 // a press. A game whose button is down of itself (a Link, a box, a stand-in: as deep
 // as the plate is On, on_depth) says so five times a second (the hit switches' packet, coop_switch.c); the others push
-// their own button down (its body's velocity, against a motor of force 80 to 90) while that word is fresh. A game that pushes, or did within PLATE_AFTER,
-// says nothing of that plate, so two games never hold a plate down for each other.
+// their own button down (its body's velocity, against a motor of force 80 to 90) while that word is fresh. A game that has
+// pushed a button says nothing of it until it has come up of itself (a button pushed down may stay there: it is the other's press
+// still), or its own Link stands on it (a small one), which it then does not push but judge: so no two games hold a plate down for each
+// other after the Link that pressed it has left. A pushed button that sleeps is woken: the flush (main+0x182eb0) hands the velocity to the
+// world's main+0x11c96ec with activation 0, which wakes the body before it writes; the setter itself only queues, so the tick may call it [read].
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -37,12 +40,11 @@ int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_
 
 #define PLATE_N 64
 #define PLATE_HOLD 700000000ull    // a press heard holds the button so long
-#define PLATE_AFTER 1500000000ull  // a button pushed here is not judged pressed of itself until so long after
 uint64_t en_hash_of(uint64_t actor);                                // coop_enemy.c: the placement hash
 static struct { uint64_t hash, ns; } heard[16];                     // (the net thread's; hk)
 static PlatMutex hk = PLAT_MUTEX_INIT;
 static uint32_t n_told, n_pushed;
-static struct { uint64_t hash, push_ns; uint32_t gen; uint8_t pushing; } more[64];   // (plates[]'s, beside it)
+static struct { uint64_t hash, actor; uint32_t gen; uint8_t pushing, pushed; } more[64];   // (plates[]'s, beside it; pushed: not come up since)
 void coop_plates_take(uint64_t hash) {   // (coop_switch.c: another game in this map says that plate is down there)
     uint64_t now = plat_now_ns();
     int f = -1;
@@ -95,6 +97,9 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
     uint64_t h[8];
     int n = 0, judge = now - last_judge >= 100000000ull, send = now - last_sent >= 200000000ull;
     if (judge) last_judge = now;
+    float lp[3] = {0};
+    uint64_t me = coop_player_actor();
+    int have_lp = me && coop_rd(me + COOP_ACTOR_POS, lp, 12);
     for (int i = 0; i < PLATE_N; i++) {
         uint64_t a = plates[i].actor;
         int32_t st = 0;
@@ -106,17 +111,21 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
         for (int k = 0; k < 16 && !push; k++) push = heard[k].hash == more[i].hash && now - heard[k].ns < PLATE_HOLD;
         plat_mutex_unlock(&hk);
         if (!push && !judge) { more[i].pushing = 0; continue; }
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != more[i].gen || !button_at(c, a, bp)) continue;
-        if (push) {
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != more[i].gen || a != more[i].actor || !button_at(c, a, bp)) continue;
+        float deep = on_depth(plates[i].name), dx = lp[0] - bp[0], dz = lp[2] - bp[2], dy = lp[1] - bp[1];
+        int mine = have_lp && deep < 1 && dx * dx + dz * dz < 1 && dy > -0.3f && dy < 1.5f;   // (this Link stands on it; a large one is pushed all the same, as a Link may be too light for it)
+        if (push && !mine) {
             _Alignas(16) float v[4] = {0, -3.0f, 0, 0};
             coop_guest_call(c, MOD_MAIN_BASE + 0x567750, button_body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
-            more[i].push_ns = now;
+            more[i].pushed = 1;
             if (!more[i].pushing && n_pushed++ < 60) rt_log("coop: plate: %s %016llx is down in another game: pushed down here too (from %.1f cm; %u so far)", plates[i].name, (unsigned long long)more[i].hash, (plates[i].rest - bp[1]) * 100.f, n_pushed);
             more[i].pushing = 1;
             continue;
         }
         more[i].pushing = 0;
-        if (!send || now - more[i].push_ns < PLATE_AFTER || plates[i].rest - bp[1] < on_depth(plates[i].name) || n >= 8) continue;
+        int down = plates[i].rest - bp[1] >= deep;
+        if (!down) more[i].pushed = 0;
+        if (!send || !down || (more[i].pushed && !mine) || n >= 8) continue;
         h[n++] = more[i].hash;
     }
     if (!judge || !send) return;
@@ -161,7 +170,7 @@ void coop_plates_tick(Cpu *c) {
         {
             uint32_t g = 0;
             coop_rd(a + 0x10, &g, 4);
-            if (!more[pi].hash || more[pi].gen != g) memset(&more[pi], 0, sizeof more[pi]), more[pi].hash = en_hash_of(a), more[pi].gen = g;
+            if (!more[pi].hash || more[pi].gen != g || more[pi].actor != a) memset(&more[pi], 0, sizeof more[pi]), more[pi].hash = en_hash_of(a), more[pi].gen = g, more[pi].actor = a;
         }
         int near = 0, on_by = -2;
         for (int i = 0; i < s.nw; i++) {

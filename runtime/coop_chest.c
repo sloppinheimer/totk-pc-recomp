@@ -167,8 +167,10 @@ static uint8_t record_flags(const Chest *e) { return (uint8_t)(e->opened ? F_OPE
 // The owner names one of the players within HOLD_M of the chest, the nearest first; its record carries the number where an
 // opened one carries its opener's. Only the named player's game offers the press. With another player beside the chest the
 // turn passes after HOLD_TURN_NS, so one who only stands there keeps nobody from it. Between two names there is a time in
-// which nobody has it, longer than a copy keeps the last grant, so a late or lost record never leaves two with it. While a
-// player beside it is in an event (the open's own, DmF_SY_Treasurebox, begins well within that time) the turn stays.
+// which nobody has it, longer than a copy keeps the last grant, so a late or lost record never leaves two with it. While the one
+// who has it, or had it last, is in a cutscene (the open's own, DmF_SY_Treasurebox, begins well within that time and sets the chest
+// opened only after its get window is closed [read: the flow]) the turn stays: for as long as that window is open, so no time limit.
+// A talk or another event of theirs, and any event of one who has not had it, keeps nobody from it.
 static uint32_t n_turns;
 static uint64_t sender_of(uint64_t a) {   // its AttentionSender, whose +0x18 is the actor (as coop_lightroot.c)
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, s = t ? coop_rd_ptr(t + 0x130) : 0;
@@ -190,7 +192,8 @@ static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 doe
 static float dist2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) who is offered the press, and the record sent
     uint16_t coop_map_here(void);
-    int coop_story_event_playing(void);
+    int coop_story_event_name(char *name, int n);
+    char en[16];
     uint64_t now = plat_now_ns(), mine = coop_player_actor();
     float p[3], best = 0;
     int near = 0, busy = 0, n = 0, pick = 0;
@@ -201,17 +204,17 @@ static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) 
             uint64_t s = sender_of(e->actor);
             uint8_t res = 0;
             if (!live || !mine || !coop_rd(mine + COOP_ACTOR_POS, p, 12)) continue;
-            ev = coop_story_event_playing() || (s && coop_rd(s + 0xb4, &res, 1) && res);   // (or pressed and not answered yet)
+            ev = coop_story_event_name(en, sizeof en) == 2 || (s && coop_rd(s + 0xb4, &res, 1) && res);   // (or pressed and not answered yet)
         } else {
             NetState st;
             uint64_t age = 0;
             if (!coop_net_remote(id, &st, &age) || age > 2000000000ull || st.map != coop_map_here()) continue;
-            memcpy(p, st.pos, 12), ev = st.flags >> 17 & 3;
+            memcpy(p, st.pos, 12), ev = (st.flags >> 17 & 3) == 2;
         }
         float d = dist2(p, e->pos);
         if (!(d <= HOLD_M * HOLD_M)) continue;
         n++;
-        if (ev) busy = 1;
+        if (ev && (id == e->holder || id == e->prev)) busy = 1;
         if (id == e->holder) near = 1;
         // the nearest, but who had it last after all others
         if (!pick || (pick == e->prev && id != e->prev) || (id != e->prev && d < best)) pick = id, best = d;

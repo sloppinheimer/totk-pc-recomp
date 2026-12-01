@@ -2442,14 +2442,21 @@ static uint8_t boss_gear_read(uint64_t actor) {   // (the owner)
     return out;
 }
 static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
-    static struct { uint64_t actor; uint32_t want[5], frame[5]; uint8_t tries[5]; } st[8];
+    static struct { _Atomic uint64_t actor; _Atomic uint32_t seen; uint32_t want[5], frame[5]; uint8_t tries[5]; } st[8];
     static const struct { const char *dev, *slot; } kinds[] = {{"SpObj_Cannon_A_01", "Cannon"}, {"SpObj_ElectricBoxGenerator", "ElectricRod"},
                                                               {"SpObj_Rocket_A_01", "Rocket"}, {"SpObj_WindGenerator_A_01", "WindGenerator"}};
     uint64_t t = en_comps(actor), eu = coop_rd_ptr(t + 0x230), holder = coop_rd_ptr(t + 0xc8);
     if (!(m->show_devon & 0x80) || !boss_gear(name) || !eu || !holder) return;
-    int x = (int)(m - en_map) & 7;
     uint32_t fr = coop_sess_frame_no();
-    if (st[x].actor != actor) memset(&st[x], 0, sizeof st[x]), st[x].actor = actor;
+    int x = -1;   // (its row: each copy's calc runs on its own thread, so a row is claimed; one unused for 10 s is free)
+    for (int i = 0; i < 8 && x < 0; i++) if (atomic_load(&st[i].actor) == actor) x = i;
+    for (int i = 0; i < 8 && x < 0; i++) {
+        uint64_t was = atomic_load(&st[i].actor);
+        if ((!was || fr - atomic_load(&st[i].seen) > 600) && atomic_compare_exchange_strong(&st[i].actor, &was, actor))
+            x = i, memset(st[x].want, 0, sizeof st[x].want), memset(st[x].frame, 0, sizeof st[x].frame), memset(st[x].tries, 0, sizeof st[x].tries);
+    }
+    if (x < 0) return;
+    atomic_store(&st[x].seen, fr);
     static __thread _Alignas(16) uint8_t arg[16], blk[0x50];
     static _Atomic int said;
     for (int i = 0; i < 5; i++) {
