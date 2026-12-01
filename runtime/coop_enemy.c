@@ -2123,7 +2123,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
             // (not one this game's actor sits on while this game's world stands, as the stand's own offer, above: a paused
             // rider's horse was offered 1.8 s into the pause, run half a second by the other game's AI under the rider, and
             // taken back: build/pose58b/Animals_Horse_Mount, 12450.21 to 12452.56, PLAN.md E39)
-            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
+            // (nor held ten seconds after a take when its actor is gone here, deleted by its own game: it can run it no more,
+            // and the other game's copy stood unstated till then, 7 s: a fly taken over at 37602.86 and gone at 37605.5,
+            // build/run3-1201/Treant_D, 2b2f74aebc1767d0, PLAN.md E43. The wait is for one that comes and goes here: half a second)
+            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && (now >= e->no_offer_until_ns || (e->cell < 0 && now - e->notrun_ns >= SEC / 2)) && !(e->cell >= 0 && stood_ms >= 0 && coop_mount_keep(e))) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");
