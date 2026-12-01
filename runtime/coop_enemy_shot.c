@@ -364,7 +364,7 @@ static int sub_parent(uint64_t enemy, uint64_t proj, uint8_t *via, uint32_t *key
 #define RAIN_N 8
 #define RAIN_ELEC 0x9b378be6u   // (the electric beam's lightnings: the record name its node gives)
 static const struct { uint32_t vt, wait; } rain_class[2] = {{0x375e7d8, 0x28}, {0x375e6b8, 0x38}};
-static struct { uint64_t node, proj, shot_ns; int cell, kind; int32_t cap; } rain[RAIN_N];
+static struct { uint64_t node, proj; int64_t shot_ns; int cell, kind; int32_t cap; } rain[RAIN_N];   // (shot_ns: its owner's last shot's, the session's clock)
 static struct { _Alignas(16) uint8_t pair[16]; uint64_t until; } rain_mark[32];
 static _Atomic int rain_lk, rain_any;   // (the lock of both tables: an enemy's pre-calc and its beam's AI run on several threads)
 static void rain_lock(void) { while (atomic_exchange_explicit(&rain_lk, 1, memory_order_acquire)) {} }
@@ -395,7 +395,7 @@ static void rain_refused(Cpu *c, uint64_t proj, int cell, int prepare) {
         for (int k = 0; k < 0x600 && !node && coop_rd(c->sp + (uint64_t)k * 8, st, sizeof st); k += 0x80)   // (a Shooter's prepare keeps a block of 0x1980 bytes there)
             for (int j = 0; j < 0x80 && !node; j++) if (st[j] > 0x100000 && !(st[j] & 7) && rain_is(st[j], proj, kind)) node = st[j];
         for (int i = 0; node && i < RAIN_N && at < 0; i++) if (!rain[i].node || !rain_is(rain[i].node, rain[i].proj, rain[i].kind)) at = i;
-        if (at >= 0) rain[at].node = node, rain[at].proj = proj, rain[at].kind = kind, rain[at].shot_ns = 0, rain[at].cap = 0;
+        if (at >= 0) rain[at].node = node, rain[at].proj = proj, rain[at].kind = kind, rain[at].shot_ns = (int64_t)coop_sess_frame_ns(), rain[at].cap = 0;
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: shot: the copy's %s %llx would rain its own: its node %s", nm, (unsigned long long)proj, at >= 0 ? "held" : node ? "found, no slot" : "not found on the stack");
     }
@@ -429,14 +429,22 @@ static void rain_precalc(Cpu *c, int cell) {
     rain_unlock();
     for (int k = 0; k < n; k++) rain_call(c, 0x6e34e8, (uint64_t)(uintptr_t)end[k], (uint64_t)(uint32_t)-1, 0, 0);
 }
+// (this game runs the enemy now: the mark list's limit given back, where no copy's pre-calc came between)
+static void rain_owned(uint64_t proj) {
+    if (!atomic_load_explicit(&rain_any, memory_order_relaxed)) return;
+    rain_lock();
+    for (int i = 0; i < RAIN_N; i++)
+        if (rain[i].node && rain[i].proj == proj && rain[i].cap && rain_is(rain[i].node, proj, rain[i].kind)) atomic_store((_Atomic int32_t *)(uintptr_t)(rain[i].node + 0x84), rain[i].cap), rain[i].cap = 0;
+    rain_unlock();
+}
 // (before the replay's prepare of a projectile's own shot: the electric beam's lightnings of its last twelve put away)
-static void rain_before(Cpu *c, uint64_t proj, uint64_t s, uint32_t key, int cell) {
+// (by the time its owner made the shot, so one tried again, or a twelve that comes late in pieces, is not taken for a new)
+static void rain_before(Cpu *c, uint64_t proj, uint64_t s, uint32_t key, int cell, int64_t ns) {
     int first = 0;
-    uint64_t now = en_now();
     if (key != RAIN_ELEC) return;
     rain_lock();
     for (int i = 0; i < RAIN_N; i++)
-        if (rain[i].node && rain[i].cell == cell && rain[i].proj == proj && rain[i].kind == 1) first = now - rain[i].shot_ns > 2 * SEC, rain[i].shot_ns = now;
+        if (rain[i].node && rain[i].cell == cell && rain[i].proj == proj && rain[i].kind == 1 && ns > rain[i].shot_ns) first = ns - rain[i].shot_ns > 2 * (int64_t)SEC, rain[i].shot_ns = ns;
     rain_unlock();
     if (first) rain_call(c, 0x1bfa4e0, s, key, 0, 0);
 }
@@ -1012,7 +1020,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     // A shot of a projectile's own Shooter: the projectile is in the held set under this enemy (held_shooter), so its
     // calls are routed here. Stated with its parent record ("A projectile's own shots").
     if (shooter != actor && !via) {
-        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1;
+        if (sub_parent(actor, shooter, &via, &pkey, &pidx)) sub = 1, rain_owned(shooter);
         else {   // (no record of the enemy's names it: not stated, as below; each projectile's name logged once, the first 8)
             atomic_fetch_add(&n_sub_unparented, 1);
             static _Atomic uint64_t useen[8];
@@ -2075,7 +2083,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (eu_done) {}
                 else if (h->kind == 1) {
                     uint64_t pj = h->sub ? coop_rd_ptr(s + 0x18) : 0;
-                    if (h->sub && !h->tries) rain_before(c, pj, s, h->key, cell);   // ("A copy's beam rains nothing of its own")
+                    if (h->sub) rain_before(c, pj, s, h->key, cell, h->ns);   // ("A copy's beam rains nothing of its own")
                     ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
                     if (h->sub && (ret & 1)) rain_after(c, pj, q, co);
                 }
