@@ -30,9 +30,12 @@ game's thing), D111 (a tower launch), S2 (both Links in a shrine), E3's held ene
 - D136: one blood moon for both games (claude/gaps-world-moon).
 - D137: two saves of other scores name one enemy apart; the change needs a new hook or message.
 
-## The tester's choices
+## The tester's choices (2026-12-01: the lead's picks taken)
 
-O12, O13, O14, O15, O18, D1, D5, D20, D22, D28, D32, D50, D53, D65, D91, and the four above.
+- In the build after this one: D110's Sages, D136's one blood moon (claude/next-build). E4 and E6 built apart, shown, then their word.
+- After the enemy stops: D137 (the smaller fix), D1, D5, O12 with D53, O14, O15. After this build: what is left of O13.
+- D28: what is left lying stays when its owner goes, a bomb flower does not (to write).
+- Left as they are: D32. Not wanted: D20, D65. The tester says if seen: O18, D91, D50 (which devices), D22 (which cases).
 
 ## Not settled
 

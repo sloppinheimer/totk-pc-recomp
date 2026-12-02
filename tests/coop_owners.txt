@@ -31,9 +31,9 @@ S2 | tester | play: a shrine
 E1 | tester | play: Giant
 E2 | tester | play: Octarock
 E3 | tester | play: an enemy another holds (a Moblin's Bokoblin), as the game that runs it changes
-E4 | lead | do: read 2026-11-30 by the lead, no defect found, not read by a second one: build 139c860b9 and fa3a3ffb5 apart in a worktree, run 8 when the GPU is free, then the tester's word for main
+E4 | lead | do: build apart and show the tester; their word decides (the tester's word, 2026-12-01)
 E5 | tester | play: LikeLike, Frog, Gloom hands: a grab in follow mode
-E6 | lead | do: read 2026-11-30 by the lead, no defect found, not read by a second one: build b7ab204f8 and ffcb5908c apart in a worktree, run 9 when the GPU is free, then the tester's word for main
+E6 | lead | do: build apart and show the tester; their word decides (the tester's word, 2026-12-01)
 E7 | tester | play: a horse, the leader mounts
 E8 | tester | play: Gloom hands
 E9 | tester | play: none but the sand seal quest (a merchant's sled to pull): the other window shows the sled and the Link on it
@@ -70,13 +70,13 @@ O8 | tester | play: a rail platform in Dungeon007 or 043, both inside
 O9 | tester | play: Dungeon069, both inside, if the taps' blocks come out of step
 O10 | tester | play: any: talk to a disguised Yiga traveller, the other player beside
 O11 | tester | play: a shrine's floor plate, one Link on it, the other beside
-O12 | tester | ask: the go for it, after the enemies (rule 1)
-O13 | tester | ask: the go for it, after the enemies (rule 1)
-O14 | tester | ask: the go for it, after the enemies (rule 1)
-O15 | tester | ask: the go for it, after the enemies (rule 1)
+O12 | lead | do: after the enemy stops (the tester's word, 2026-12-01)
+O13 | lead | do: after this build, what is left of it (the tester's word, 2026-12-01)
+O14 | lead | do: after the enemy stops (the tester's word, 2026-12-01)
+O15 | lead | do: after the enemy stops (the tester's word, 2026-12-01)
 O16 | tester | play: Treant: an Evermean's blow falls at one time in both windows
 O17 | tester | play: any: an enemy that cannot be struck after it changed games
-O18 | lead | ask: the tester, whether hits are still inconsistent
+O18 | tester | play: say if hits feel inconsistent again (the tester's word, 2026-12-01)
 O19 | tester | play: any: nothing of its own (D31, E27, E21)
 O20 | lead | do: merge 101b35e5b (with claude/animals3, or alone); play: a hawk circling 60 m off, both windows
 O21 | lead | do: the branch dropped once A1 to A18 are done
@@ -88,11 +88,11 @@ O26 | lead | do: with O20
 O27 | tester | play: any: nothing left to do
 O28 | tester | play: a heron taking off, both windows
 W20 | lead | ask: the tester, that it is closed: the test's own put (checked in build/talus-bomb, both games' lines)
-D1 | lead | ask: the tester (a story area, rule 1)
+D1 | lead | do: after the enemy stops (the tester's word, 2026-12-01)
 D2 | tester | play: when a story reaches it
 D3 | tester | play: a temple boss
 D4 | tester | play: Marbled Gohma with Yunobo: a leg broken by the one whose game does not run it
-D5 | lead | ask: the tester, whether the finale is wanted before the families are done
+D5 | lead | do: after the enemy stops (the tester's word, 2026-12-01)
 D6 | tester | play: any: nothing left to do
 D7 | tester | play: DungeonBoss_Underground: the Mucktorok's shark stays on it in both windows; Gloom swarm: there in both
 D8 | tester | play: any temple boss
@@ -104,16 +104,15 @@ D13 | tester | play: any: nothing left to do
 D14 | tester | play: any camp: a copy eating has its meat in its hand
 D15 | tester | play: any: nothing left to do
 D16 | lead | do: with O15
-D20 | lead | ask: the tester
 D21 | tester | play: with a character mod: do the stand-in's eyes blink and move
-D22 | lead | ask: the tester which are used
+D22 | tester | play: say which character-mod cases are used (the tester's word, 2026-12-01)
 D25 | tester | play: a dragon: both on its back, one hits it, one takes a back item (log: dragon: ride, dragon: items)
 D26 | tester | play: any, at a dragon: both hit it, one takes a back item, reload, it is gone for both
-D28 | tester | ask: with W15
+D28 | gaps-fuse | do: things left lying stay when their owner goes, a bomb flower does not (the tester's word, 2026-12-01)
 D29 | tester | play: any: the line "kept for this game's own" in a log
 D30 | tester | play: any: nothing left to do
 D31 | tester | play: Horriblin: let them drop from the ceiling, strike none; any: a fire or shock arrow at an enemy the other game runs (log: life of its own world's causes ... not taken; its life falls once)
-D32 | tester | play: any: nothing left to do
+D32 | tester | play: nothing: a limit, left as it is (the tester's word, 2026-12-01)
 D33 | tester | play: any: nothing left to do
 D34 | tester | play: Bokoblin_Bone: their roar heard in both windows
 D35 | tester | play: Assassin_Rider: its vehicle hangs still in both windows
@@ -130,10 +129,10 @@ D46 | tester | play: any: build a cart of five parts, one of them a thing that s
 D47 | tester | play: any: a build's beam or flame on an enemy the other player's game runs (log: by another player's part ...: taken out; its life falls once)
 D48 | tester | play: any: nothing left to do
 D49 | tester | play: any: F3's, and: drop a fused weapon and let the other pick it up, twice; a fused bomb and a puffshroom going off; Fuse at a shop's stand
-D50 | tester | ask: with F1
+D50 | tester | play: say which devices on the other player's weapon are missed (the tester's word, 2026-12-01)
 D51 | tester | play: any: a barrel or a fruit's blast at crates 30 m from the other player, who watches (log: a blast of ... on ...: taken out, its 'sources not read')
 D52 | tester | play: any: nothing left to do
-D53 | tester | do: ask, with O12
+D53 | lead | do: with O12, after the enemy stops (the tester's word, 2026-12-01)
 D55 | tester | play: any with -Follow: a fast travel
 D56 | tester | play: any with -Follow: the follower held by a body
 D57 | tester | play: any with -Follow: knocked over
@@ -144,7 +143,6 @@ D61 | tester | do: play online (log: coop: ctr: streams; audit net)
 D62 | tester | play: Lizalfos_D: no shield of a player flickers away as breaths fly
 D63 | tester | play: any
 D64 | tester | play: any: shoot an arrow
-D65 | lead | ask: the tester
 D70 | tester | play: Zonau_Robot: rocks and arrows in both windows
 D71 | tester | play: any: nothing left to do
 D72 | tester | play: Lizalfos: one shock fruit an arrow in both windows
@@ -166,7 +164,7 @@ D87 | tester | play: each family
 D88 | lead | do: drop or give with O22
 D89 | tester | play: each when a story or the list reaches it
 D90 | tester | play: Golem (nothing to build: let it throw and repair)
-D91 | lead | ask: the tester, with O13
+D91 | tester | play: say if an item is there twice (the tester's word, 2026-12-01)
 D92 | lead | ask: the tester, that it is closed: shown in both 27 times of 31
 D93 | tester | play: any walk about with insects (log: "out of both Links' sight")
 D94 | tester | play: the Depths: one throws a Brightbloom seed beside the other (one light in both; census: LightBallBud made in one game alone or twice), then gaps-world by it
@@ -185,7 +183,7 @@ D106 | tester | play: Recall an enemy's rock, and a build the other game runs
 D107 | tester | play: a temple boss
 D108 | tester | play: a temple
 D109 | tester | play: with S1
-D110 | tester | ask: may the summoned Sages be shown to the other player (the change is written and never ran)?
+D110 | lead | do: in the build after this one (the tester's word, 2026-12-01): cherry-pick ac7d5cdde and 0e679dcd0 (claude/next-build)
 D111 | tester | play: a tower launch; F9, the story line
 D112 | tester | play: a lift
 D113 | tester | play: any: talk to a disguised Yiga traveller
@@ -203,8 +201,8 @@ D132 | tester | play: with D116
 D133 | tester | play: none unless a fault points there
 D134 | tester | play: none unless a fault points there
 D135 | lead | ask: the tester, that it is closed: facts, what a player sees is D136
-D136 | lead | ask: the tester: one blood moon for both games (its cutscene and the reset come in both), or each their own as now; then merge claude/gaps-world-moon or close
-D137 | lead | ask: with S1's pair of saves: a hook on the name lookup main+0x21c1a44 (Enemy_ names) that answers the name the placement's owner stated, or the owner's score in a message; both change the hook list or the net version
+D136 | lead | do: one blood moon for both games (the tester's word, 2026-12-01): claude/gaps-world-moon into the next build (claude/next-build)
+D137 | gaps-enemies | do: after the enemy stops, the smaller fix: the copy's game answers the name its owner stated at the lookup main+0x21c1a44 (the tester's word, 2026-12-01)
 D138 | tester | play: any: an enemy's weapon that breaks in one window
 D139 | tester | play: any: the line "holds ...: AN ADDRESS" in a log
 D140 | tester | play: each family
