@@ -616,24 +616,50 @@ static void moon_apply(uint32_t no, const char *why) {
 // read: the other four classes of that table answer 0 there, so in their maps the bit waits for the field.
 // At most one an hour (a game short of memory calls moon after moon), and an ask whose bit is gone with no start, a save loaded
 // over it, is dropped, so the next moon here is stated again (moon_watch).
-// Under en_lock, in the enemies' message pass.
+// Not asked: while this game's own moon plays (W+0x60 bit 20, from the start to the done; the done main+0x21cd698 ->
+// main+0x21c8584 takes bits 9 to 12 back and sets 12, so an ask then would come to nothing), nor where the game keeps its own
+// from coming (+8 bit 13: main+0x21c84c0 sets bit 9 only without it). One that is coming already (bit 9) is the one asked for:
+// nothing is written, and its start states nothing. Bit 10 is asked only by the clock's virtual +0xf0 when its first argument is
+// 1 (main+0x21c54a8); the world's update asks with 0, bit 9 alone, and the done clears 10 with 9 [read].
+// The word is written by the game's day change (main+0x21c84c0, in the world's update) and its done (under W+0x40) with a
+// plain read and write, so it is written here at phase 0, outside the actors' update, with a compare and swap: a game write
+// between our read and ours makes ours fail and be tried again next frame, and none of the game's is undone. Given up after
+// 10 s (a session that ended before phase 0 ran again).
+// moon_ask is under en_lock, in the enemies' message pass; moon_watch under en_lock, at phase 0.
 #define MOON_ASK_NS (3600 * SEC)
-static uint64_t moon_own_ns, moon_ask_ns;
+static uint64_t moon_own_ns, moon_ask_ns, moon_want_ns;
 static int moon_asked;   // (the next start here is another game's moon)
-static int moon_ask(uint64_t now) {
+static uint64_t moon_day(uint32_t *f, uint32_t *wf) {   // the day record when it reads and is the clock's, 0 not
     uint64_t pp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20), w = pp ? coop_rd_ptr(pp) : 0, day = w ? coop_rd_ptr(w + 0x98) : 0, clock = w ? coop_rd_ptr(w + 0xd0) : 0;
-    uint32_t f = 0;
+    if (!day || !clock || coop_rd_ptr(clock + 0x10) != day || !coop_rd(day + 8, f, 4) || !coop_rd(w + 0x60, wf, 4)) return 0;
+    return day;
+}
+static int moon_ask(uint64_t now) {
+    uint32_t f = 0, wf = 0;
     if ((moon_own_ns && now - moon_own_ns <= 300 * SEC) || (moon_ask_ns && now - moon_ask_ns <= MOON_ASK_NS)) return 0;
-    if (!day || !clock || coop_rd_ptr(clock + 0x10) != day || !coop_rd(day + 8, &f, 4)) return 0;
-    f |= 1u << 9 | 1u << 11;
-    memcpy((void *)(uintptr_t)(day + 8), &f, 4);
-    moon_asked = 1, moon_ask_ns = now;
+    if (!moon_day(&f, &wf) || (wf >> 20 & 1) || (f >> 13 & 1)) return 0;
+    moon_ask_ns = now;
+    if (f >> 9 & 1) moon_asked = 1;   // (coming already)
+    else moon_want_ns = now ? now : 1;
     return 1;
 }
 static void moon_watch(void) {   // (phase 0, each frame)
-    uint64_t pp = moon_asked ? coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20) : 0, w = pp ? coop_rd_ptr(pp) : 0, day = w ? coop_rd_ptr(w + 0x98) : 0;
     uint32_t f = 0, wf = 0;
-    if (!day || !coop_rd(day + 8, &f, 4) || !coop_rd(w + 0x60, &wf, 4) || (f >> 9 & 1) || (wf >> 20 & 1)) return;
+    uint64_t day = moon_asked || moon_want_ns ? moon_day(&f, &wf) : 0;
+    if (moon_want_ns) {
+        if (en_now() - moon_want_ns > 10 * SEC || (day && ((wf >> 20 & 1) || (f >> 13 & 1)))) {
+            moon_want_ns = 0;
+            rt_log("coop: en: moon: the one another game told of was not put on here: %s", day ? "this game's own began, or it keeps one from coming" : "its days' record did not read for 10 s");
+            return;
+        }
+        if (!day) return;
+        uint32_t want = f | 1u << 9 | 1u << 11;
+        if (!__atomic_compare_exchange_n((uint32_t *)(uintptr_t)(day + 8), &f, want, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;   // (the game wrote it meanwhile: next frame)
+        moon_want_ns = 0, moon_asked = 1;
+        rt_log("coop: en: moon: the one another game told of is put on here");
+        return;
+    }
+    if (!moon_asked || !day || (f >> 9 & 1) || (wf >> 20 & 1)) return;
     moon_asked = 0;
     rt_log("coop: en: moon: the one another game told of was taken back here (a save loaded): this game's next is its own");
 }
@@ -2616,7 +2642,7 @@ static void take_msg(const CoopCtrMsg *m) {
         // wrapped; code review, 2026-11-17. A game that joined late is several moons behind, so not only the next.)
         if (m->len == (int)sizeof *s && s->life_no > life_no && s->life_no <= life_no + 64) {
             moon_apply(s->life_no, "another game's blood moon");
-            rt_log("coop: en: moon: %s", moon_ask(en_now()) ? "this game's own is asked for, as soon as its rules let it" : "this game's own is not asked for (its own just began, or its days' record did not read)");
+            rt_log("coop: en: moon: %s", moon_ask(en_now()) ? "this game's own is asked for, as soon as its rules let it" : "this game's own is not asked for (its own just began or plays, the game keeps one from coming, or its days' record did not read)");
         }
         break;
     }
@@ -2947,7 +2973,7 @@ int coop_enemy_calc(Cpu *c) {
 void en_moon_local(void) {
     coop_lock_wait(&en_lock);
     int asked = moon_asked;   // (the moon it was told of: stated already)
-    moon_asked = 0, moon_own_ns = en_now();
+    moon_asked = 0, moon_want_ns = 0, moon_own_ns = en_now();
     if (asked) rt_log("coop: en: moon: the one another game told of begins here");
     if (!asked && atomic_load(&en_active) && (!moon_ns || en_now() - moon_ns > 300 * SEC)) {
         MSyncEnd se = {life_no + 1, 0};

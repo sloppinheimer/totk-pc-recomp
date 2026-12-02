@@ -1058,7 +1058,12 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   main+0x5e1b94(W+0x90, a, b): no shrine, no forbidding flag, no other event than the moon's own. The world's update
   (main+0x68ad80) asks bit 9 each frame through [W+0xd0]'s virtual +0xf0 and, allowed, has the event DmF_SY_WorldReset played
   (virtual +0x358, main+0x21c6700; the memory shortage's is DmF_SY_WorldResetForMemoryShortage). The event's node calls the start
-  above, its end the done, whose main+0x21c8584 takes the bits back and sets the count to 0. So two games' moons fall on
+  above, its end the done, whose main+0x21c8584 takes the bits back and sets the count to 0 (+0x78 and +0x80 zeroed; with bit 9
+  or 10 set, bits 9 to 12 are cleared and bit 12 set, else bit 11 alone cleared; the day change clears bit 12 again). The day
+  change sets bit 9 only while +8 bit 13 is clear, and the clock's virtual +0xf0 (main+0x21c54a8) gives bit 9 when its first
+  argument is 0 (the world's update) and, when it is 1, bit 10 with the event allowed; [clock+0x88] bit 1 makes it 1 either
+  way. The start's +0x360 sets [clock+0x88] bit 3, the done's +0x368 clears bits 1 and 3 and sets 4. **read** 2026-12-01.
+  So two games' moons fall on
   different nights unless their counts are alike (PLAN.md D136). That +0x7c counts days and is in the save: inferred.
 - The reset is applied inside GameDataMgr::calc main+0xa72b00: for each value type, entries whose ResetTypeValue has the
   reset bit are written back to their default directly in the table, not through the request ring. Then
