@@ -29,7 +29,7 @@ static void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static void moon_apply(uint32_t no, const char *why) { (void)why; life_no = no, moon_ns = en_now(); }
 static void en_send_all(int t, const void *d, int n) { (void)t, (void)d, (void)n; sent++; }
 void rt_log(const char *f, ...) { (void)f; }
-static uint64_t moon_own_ns, moon_ask_ns;
+static uint64_t moon_own_ns, moon_ask_ns, moon_want_ns;
 #ifdef OLD
 static void moon_watch(void) {}
 #endif
@@ -46,7 +46,9 @@ int main(void) {
     ptr = (uint64_t)(uintptr_t)world;
     memcpy(world + 0x98, &d, 8), memcpy(world + 0xd0, &c, 8), memcpy(clock_ + 0x10, &d, 8);
     moon_apply(2, ""), moon_ask(en_now());
-    want(bits() == (1u << 9 | 1u << 11), "told of another's moon: its own is put on");
+    want(!bits(), "told of another's moon: nothing is written from the message pass");
+    moon_watch();
+    want(bits() == (1u << 9 | 1u << 11) && moon_asked, "... its own is put on at phase 0");
     now_ns += 900 * SEC;
     en_moon_local();
     want(!sent && life_no == 2, "it begins a quarter of an hour later (a shrine): nothing new is stated");
@@ -63,17 +65,41 @@ int main(void) {
     now_ns += 8000 * SEC;
     want(moon_ask(en_now()), "hours later another is told of: put on");
     moon_watch();
+    moon_watch();
     en_moon_local();
     want(sent == 1, "it starts: nothing stated");
     memset(day + 8, 0, 4), now_ns += 1000 * SEC;
     want(!moon_ask(en_now()) && !bits(), "another within the hour (a game short of memory): not put on");
     now_ns += 8000 * SEC;
     want(moon_ask(en_now()), "a third, hours later");
+    moon_watch();
     memset(day + 8, 0, 4);   // (a save loaded)
     moon_watch();
     now_ns += 8000 * SEC;
     en_moon_local();
     want(sent == 2, "a save loaded took it back: this game's next moon is stated");
+    uint32_t w60 = 1u << 20;
+    now_ns += 8000 * SEC, memset(day + 8, 0, 4), memcpy(world + 0x60, &w60, 4);
+    want(!moon_ask(en_now()) && (moon_watch(), !bits()), "told of another while its own plays (start to done): not put on");
+    w60 = 0, memcpy(world + 0x60, &w60, 4);
+    uint32_t b13 = 1u << 13;
+    now_ns += 8000 * SEC, memcpy(day + 8, &b13, 4);
+    want(!moon_ask(en_now()) && (moon_watch(), bits() == b13), "the game keeps its own from coming: not put on");
+    uint32_t b9 = 1u << 9 | 1u << 11;
+    now_ns += 8000 * SEC, memcpy(day + 8, &b9, 4);
+    want(moon_ask(en_now()) && moon_asked && !moon_want_ns, "its own is coming already: that is the one, nothing written");
+    now_ns += 600 * SEC, en_moon_local();
+    want(sent == 2, "... and its start states nothing");
+    now_ns += 8000 * SEC, memset(day + 8, 0, 4);
+    want(moon_ask(en_now()), "another, hours later");
+    memcpy(day + 8, &b13, 4), moon_watch();
+    want(!moon_want_ns && !moon_asked && bits() == b13, "the game keeps it from coming before phase 0 ran: given up");
+    now_ns += 8000 * SEC, memset(day + 8, 0, 4), ptr = 0;
+    want(moon_ask(en_now()) == 0, "no days' record: not asked");
+    ptr = (uint64_t)(uintptr_t)world;
+    want(moon_ask(en_now()), "and asked once it reads");
+    ptr = 0, moon_watch(), now_ns += 11 * SEC, moon_watch(), ptr = (uint64_t)(uintptr_t)world, moon_watch();
+    want(!moon_want_ns && !bits(), "phase 0 found no record for 10 s: given up, nothing written later");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }
