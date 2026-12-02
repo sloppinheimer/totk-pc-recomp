@@ -293,7 +293,8 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             uint64_t a = slot_actor(mgr, k);
             if (!a || !coop_sage_is_copy(a)) continue;
             uint32_t q = atomic_fetch_add(&n_in_slot, 1);
-            rt_log("coop: sage: a copy (%s %llx) holds this game's follower slot %d: deleted (%u so far)", soul_name[k], (unsigned long long)a, k, q + 1);
+            char nm[48];
+            rt_log("coop: sage: a copy (%s %llx) holds this game's follower slot %d: deleted (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, k, q + 1);
             for (int id = 1; id <= COOP_MAX_PLAYERS; id++) for (int j = 0; j < SAGE_N; j++) if (atomic_load(&sc[id][j].actor) == a) copy_drop(c, &sc[id][j], "found in this game's follower slot", id, j);
         }
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
