@@ -6,7 +6,7 @@
    unopened reader's messages are taken and dropped by the other reader, which is how the entity sync lost every
    reliable message once the enemy sync was on by default.
 2. Every hooked address in runtime/coop_hooks.h is main+offset written as 0x70 and eight hex digits, and none is listed
-   twice (an extra digit never matches; three hooks were dead that way).
+   twice (an extra digit never matches; three hooks were dead that way), and some co-op code names it.
 3. Each TOTK_COOP_TEST_* setting the runtime reads is set by a script in tools/coop (rule 6): listed, not failed.
 4. No co-op function calls rt_call without keeping the caller's registers: rt_call sets x0..x(n-1), leaves its answer in
    x0 and restores only x30 and pc, so a hook that called it and then let the original run gave the original its
@@ -55,6 +55,15 @@ for a in bad:
 for a in dups:
     print(f'FAIL hook address {a} is listed twice')
 fail |= bool(bad or dups)
+# ... and each is named by some co-op code outside comments (its offset, or a #define of it): a hook with no handler
+# costs a call into coop_hook at every entry of a game function and does nothing (two were, in 2026-12).
+code_all = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', '', '\n'.join(
+    p.read_text(encoding='utf-8') for p in sorted(rt.glob('coop_*.[ch]')) if p.name != 'coop_hooks.h'), flags=re.S).lower()
+named = {int(v, 16) for v in re.findall(r'(?<![\w.])(0x[0-9a-f]+)(?![\w.])', code_all)}
+for a in addrs:
+    if int(a, 16) - 0x7000000000 not in named:
+        print(f'FAIL hook address {a} (main+{int(a, 16) - 0x7000000000:#x}) has no handler: no co-op code names it')
+        fail = 1
 print(f'hook addresses: {len(addrs)} checked')
 
 nrt = 0
