@@ -1531,7 +1531,7 @@ static int copy_sees(Cpu *c, uint64_t actor) {   // (the copy's game) its copy i
     return (res & 0xff) != 0;
 }
 static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
-    if ((coop_sess_frame_no() + (uint32_t)(m - en_map)) % 15) return;
+    if ((coop_sess_frame_no() + (uint32_t)en_cell(m)) % 15) return;
     char nm[48];
     if (!any_view_kind(coop_actor_name(actor, nm, sizeof nm))) return;
     int16_t i = atomic_load(&m->en);
@@ -2343,7 +2343,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     uint64_t head = coop_enemy_rel_holder_child(body, slot, &key);
     int32_t st = 0;
     static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
-    uint8_t *sd = &said[(m - en_map) & 4095];
+    uint8_t *sd = &said[en_cell(m)];
     if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
         if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its %s slot", name, (unsigned long long)body, slot);
         return;
@@ -2351,7 +2351,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
     int asleep = st == 6 || st == 3;
     static uint32_t tried[4096];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
-    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 60) return;
     char hn[48];
     if (!(m->show_mat & 1) && asleep) {
@@ -2437,7 +2437,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 // own and come by the spawn sync (coop_enemy_rel.c rel_put).
 static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static uint32_t tried[4096];
-    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 30) return;
     uint64_t ch[16];
     uint32_t keys[16], ix[16];
@@ -3422,13 +3422,13 @@ static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
     char nm[48];
     int k = tex_kind(coop_actor_name(actor, nm, sizeof nm));
     uint16_t w = k ? copy ? m->show_tex : m->tex_keep : 0;
-    if (k && copy && (!m->tex_unit || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_look(c, actor, m, k);   // (for the record, painted or not)
+    if (k && copy && (!m->tex_unit || !((coop_sess_frame_no() + (uint32_t)en_cell(m)) & 7))) tex_look(c, actor, m, k);   // (for the record, painted or not)
     if (k == 2 && copy && !w) {   // (an arm just prepared: its own blackboard, before its owner's state comes)
         uint64_t a, b, d;
         int32_t num = -1, kind = -1;
         if (tex_bb(actor, k, 0, &a, &b, &d, &num) && tex_bb(actor, k, 1, &a, &b, &d, &kind)) w = tex_word(num, kind);
     }
-    if (w && (!copy || m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)(m - en_map)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
+    if (w && (!copy || m->tex_put != w || !((coop_sess_frame_no() + (uint32_t)en_cell(m)) & 7))) tex_paint(c, actor, m, nm, w, copy ? "a copy, its owner's" : "run here, kept from its old owner");
 }
 
 
@@ -7225,7 +7225,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
                 for (int i = nst; i < nl && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
         }
-        if (st != EM_OWNED) lod_was_own[(m - en_map) & 4095] = 0;   // (its first second as this game's begins again when it is next)
+        if (st != EM_OWNED) lod_was_own[en_cell(m)] = 0;   // (its first second as this game's begins again when it is next)
         if (want != m->lod_held) {
             uint64_t x1 = c->x[1];   // (clip_drive reads the calc's own x1 after this)
             lod_hold(c, actor, m, want);

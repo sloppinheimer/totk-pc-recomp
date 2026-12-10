@@ -1021,7 +1021,7 @@ static __thread int tl_ride_mine;   // inside this file's own ride call (the rid
 // Before the pose is put: a copy rider is seated on, or taken off, this game's copy of what its owner's rides (spec 6).
 // 1: it sits on it, and its pose is not written (the seat places it from the horse).
 int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
-    MCell *x = &mc[cell - en_map];
+    MCell *x = &mc[en_cell(cell)];
     MMount m;
     uint64_t want = 0;
     uint64_t r = rider_of(actor);
@@ -1079,7 +1079,7 @@ static int tack_pending(uint64_t eu, int kind) {
 }
 // After the animation is asked: the gait values and the tack (spec 7.1, 4.5).
 void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
-    MCell *x = &mc[cell - en_map];
+    MCell *x = &mc[en_cell(cell)];
     MMount m;
     uint64_t ra;
     if (!show_read(x, &m, &ra)) return;

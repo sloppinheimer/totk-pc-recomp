@@ -130,7 +130,7 @@ static float near_link(const float p[3], float lp[][3], int nl) {
 typedef struct { uint32_t frame; int n; float bn[3][3], b0[3]; } DrawnAt0;
 static DrawnAt0 drawn0[EN_MAP_N];
 static int drawn_of(EnCell *m, uint64_t a, float br[3][3], float b0[3]) {
-    const DrawnAt0 *d = m ? &drawn0[(m - en_map) % EN_MAP_N] : NULL;
+    const DrawnAt0 *d = m ? &drawn0[en_cell(m)] : NULL;
     if (d && coop_sess_frame_no() - d->frame <= 2 && d->n) { memcpy(br, d->bn, sizeof d->bn), memcpy(b0, d->b0, sizeof d->b0); return d->n; }
     return coop_enemy_drawn(a, br, b0);   // (not listed at phase 0 lately: read now)
 }
@@ -144,7 +144,7 @@ typedef struct { uint64_t actor; uint32_t frame; int gear, req; float stx; } Gai
 static Gait0 gait_c[EN_MAP_N];
 #define WILD_N 2048
 static const Gait0 *gait_at(EnCell *m, uint64_t a) {
-    const Gait0 *g = m ? &gait_c[(m - en_map) % EN_MAP_N] : NULL;
+    const Gait0 *g = m ? &gait_c[en_cell(m)] : NULL;
     return g && g->actor == a && coop_sess_frame_no() - g->frame <= GAIT_OLD ? g : NULL;
 }
 static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id, const float pose[7]) {

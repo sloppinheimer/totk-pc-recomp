@@ -1088,7 +1088,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
     h->ans = (uint8_t)(c->x[0] & 1);
     h->fruit = 0, h->tgt = tgt, h->bare = off == FN_SHOOT && rst != 1, h->dragon = 0, h->want = (uint8_t)slot_used(s, h->key);
-    h->seq = ++own_seq[m - en_map];   // (its number: a copy makes its sleeps and shots in this order)
+    h->seq = ++own_seq[en_cell(m)];   // (its number: a copy makes its sleeps and shots in this order)
     if (h->kind == 2) jw_add(atomic_load(&m->actor), r, h->key, h->idx, 0, h->seq);   // (its samples carry its number: tools/coop/shot_replay.py ties them to this shot)
     h->sub = sub, h->pkey = pkey, h->pidx = pidx;
     if (sub) atomic_fetch_add(&n_sub_stated, 1);
@@ -2254,7 +2254,7 @@ int en_shs_hook(Cpu *c, uint64_t off) {
     coop_lock_wait(&en_lock);
     int16_t ei = atomic_load(&m->en);
     if (ei >= 0 && en_tab[ei].used) {
-        q.id = en_tab[ei].id, q.seq = own_seq[m - en_map];   // (the last shot it made before this sleep)
+        q.id = en_tab[ei].id, q.seq = own_seq[en_cell(m)];   // (the last shot it made before this sleep)
         en_send_all(ENM_SHS, &q, sizeof q);
         static _Atomic int said;
         // (every one under TOTK_COOP_DEBUG, the first 30 otherwise: tools/coop/shot_replay.py pairs it with its copy's by
@@ -2385,7 +2385,7 @@ cnt_done:
             }
         }
     }
-    if (coop_sess_frame_no() - copy_prep_frame[m - en_map] < 60) prep_hist(actor, 1);
+    if (coop_sess_frame_no() - copy_prep_frame[en_cell(m)] < 60) prep_hist(actor, 1);
 }
 
 // ---- An arrow's charge (the tester's play of 2026-11-29: a Lizalfos's shock arrow sparked as it aimed in the game that
@@ -3090,7 +3090,7 @@ int en_flux_hook(Cpu *c, uint64_t off) {
     coop_lock_wait(&en_lock);   // (an AI thread: the table and the outbox are the co-op tick's)
     int16_t ei = atomic_load(&m->en);
     if (ei >= 0 && en_tab[ei].used) {
-        q.id = en_tab[ei].id, q.seq = ++fx_seq[m - en_map];
+        q.id = en_tab[ei].id, q.seq = ++fx_seq[en_cell(m)];
         en_send_all(ENM_FLUXSHOT, &q, sizeof q);
         atomic_fetch_add(&n_fx_sent, 1);
         fx_line("makes", en_tab[ei].name, &q);

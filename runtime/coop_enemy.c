@@ -1047,7 +1047,7 @@ static float far_kind_m(const char *nm) {
 static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     if (e->cell >= 0 && &en_map[e->cell] != m) cell_unbind(e);
     if (e->actor != actor) far_kind_note(actor);
-    e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
+    e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)en_cell(m);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
     atomic_store(&m->two_choice, 0), m->two_struck_ns = 0, atomic_store(&m->two_own_ns, 0), atomic_store(&m->two_own_aid, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")

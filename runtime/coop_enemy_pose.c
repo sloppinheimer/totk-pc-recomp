@@ -475,7 +475,7 @@ static struct { uint32_t frame; float ta_ms, span_ms, f; int64_t t_ns, T_ns, D_n
 // its owner's own frames at that instant, apart from which frames the two games happen to share
 double coop_enemy_pose_shown_at(uint64_t a) {
     EnCell *m = pose_test() ? en_cell_of(a) : NULL;
-    const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
+    const typeof(put_dbg[0]) *d = m ? &put_dbg[en_cell(m)] : NULL;
     return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
 }
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
@@ -520,8 +520,8 @@ static struct { uint32_t frame; float b[9]; } own_smp[4096];
 static void own_sample(uint64_t a, EnCell *m) {
     float b[9], m0[16], r[9];
     if (!pose_test() || !probe3_of(a, enemy_skeleton(a), b, m0, r)) return;
-    own_smp[(m - en_map) & 4095].frame = coop_sess_frame_no();
-    memcpy(own_smp[(m - en_map) & 4095].b, b, sizeof b);
+    own_smp[en_cell(m)].frame = coop_sess_frame_no();
+    memcpy(own_smp[en_cell(m)].b, b, sizeof b);
 }
 static int pose_probe_impl(uint64_t a, float out[24]);
 int coop_enemy_pose_probe(uint64_t a, float out[24]) {   // (timed: TM_PROBE)
@@ -538,7 +538,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
     {   // (an owned enemy: the largest of the three bones' gaps between its sample after its model phase and now, and the
         // frames since that sample; -1 none within 2 frames or not this game's own)
         EnCell *mc = en_cell_of(a);
-        const typeof(own_smp[0]) *o = mc ? &own_smp[(mc - en_map) & 4095] : NULL;
+        const typeof(own_smp[0]) *o = mc ? &own_smp[en_cell(mc)] : NULL;
         uint32_t fr = coop_sess_frame_no();
         if (o && atomic_load_explicit(&mc->state, memory_order_relaxed) == EM_OWNED && o->frame && fr - o->frame <= 2) {
             float g = 0;
@@ -555,7 +555,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
     out[9] = view;
     {   // (a streamed pose: T from the older pose's stamp, the two stamps' span, the blend, frames since the put; -1 none)
         EnCell *m = en_cell_of(a);
-        const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
+        const typeof(put_dbg[0]) *d = m ? &put_dbg[en_cell(m)] : NULL;
         int ok = d && d->frame && coop_sess_frame_no() - d->frame < 600;
         out[10] = ok ? d->ta_ms : -1, out[11] = ok ? d->span_ms : -1, out[12] = ok ? d->f : -1, out[13] = ok ? (float)(coop_sess_frame_no() - d->frame) : -1;
         // (the root's moment and the drawn pose's, in ms before this frame line's time, coop_sess_frame_ns, which is this
@@ -568,7 +568,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
         out[20] = ok && d->T_ns ? (float)((double)(now - d->T_ns) / 1e6) : -1, out[21] = ok && d->D_ns ? (float)((double)(now - d->D_ns) / 1e6) : -1;
         // (the shapes' bone targets in its last phase with the stream put before its push: how many were read, and the
         // largest gap between a target's bone at the read and as drawn; -1 none in the last 2 frames)
-        const typeof(trk_diag[0]) *t = m ? &trk_diag[(m - en_map) & 4095] : NULL;
+        const typeof(trk_diag[0]) *t = m ? &trk_diag[en_cell(m)] : NULL;
         int tk = t && t->frame && coop_sess_frame_no() - t->frame <= 2;
         out[14] = tk ? t->n : -1, out[15] = tk ? t->gap : -1;
         out[19] = -1;   // (not used)
@@ -1220,7 +1220,7 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
 }
 // (the owner) whether this enemy's pose is sent: the Molduga always, another when chosen (pose_all_pick)
 static int pose_stream(EnCell *m) {
-    return pose_stream_molduga(m) || (m && atomic_load_explicit(&pose_pick[(m - en_map) & 4095], memory_order_relaxed));
+    return pose_stream_molduga(m) || (m && atomic_load_explicit(&pose_pick[en_cell(m)], memory_order_relaxed));
 }
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
@@ -1363,7 +1363,7 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
     // (a pose each 33 ms or so, pose_send_frame, and each frame for those in pose_full. Sent every frame the Molduga's copy
     // stood one frame off its root in a dive [seen: the Sandworm repro's put record, 2026-11-21]: that was before a pose
     // carried the stamp of the phase 0 after its calc and was put at its owner's instant)
-    int half = pose_send_frame(), full = ei >= 0 && atomic_load_explicit(&pose_full[(m - en_map) & 4095], memory_order_relaxed);
+    int half = pose_send_frame(), full = ei >= 0 && atomic_load_explicit(&pose_full[en_cell(m)], memory_order_relaxed);
     const int key_every = full ? 2 * POSE_KEY_EVERY : POSE_KEY_EVERY;   // (a key each 0.2 s either way, so the kept ones span as long)
     if (ei < 0 || !(half || full) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
     {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock)
@@ -1444,11 +1444,11 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
             if (wl > 0) s->wire_len = (uint16_t)wl, s->wire_key = (uint8_t)(key ? (unkept ? 2 : 1) : 0), s->tx_since = key && !unkept ? 1 : s->tx_since + 1, s->tx_on = 1;
             else memcpy(s->wire, s->out, (size_t)len), s->wire_len = (uint16_t)len, s->wire_key = 0, s->tx_on = 0;
         }
-        if (len && pose_test()) atomic_fetch_add(&pk_sent[(m - en_map) & 4095], 1);
+        if (len && pose_test()) atomic_fetch_add(&pk_sent[en_cell(m)], 1);
         if (len) pose_say("sent", actor, s->out_seq, m);
         if (len) {   // (R69 5's suspects in the game that runs it, against its copy's: en_pose_push)
             static _Atomic uint8_t said[4096];
-            if (atomic_load(&said[(m - en_map) & 4095]) < 2 && atomic_fetch_add(&said[(m - en_map) & 4095], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
+            if (atomic_load(&said[en_cell(m)]) < 2 && atomic_fetch_add(&said[en_cell(m)], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
         }
         if (!len && !s->said_big) {   // (once per enemy and ragdoll slot: check.py fails on this line)
             uint64_t sk = enemy_skeleton(actor);
@@ -2057,21 +2057,21 @@ typedef struct { uint32_t frame, calls, wrapped, put_frame; float put5[3]; } Pha
 static PhaseDiag phase_diag[4096];
 static void diag_enter(EnCell *m) {
     if (!m || !pose_test()) return;
-    PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    PhaseDiag *d = &phase_diag[en_cell(m)];
     uint32_t fr = coop_sess_frame_no();
     if (d->frame != fr) d->frame = fr, d->calls = d->wrapped = 0;
     d->calls++;
 }
 static void diag_put(uint64_t actor, EnCell *m) {
     if (!m || !pose_test()) return;
-    PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    PhaseDiag *d = &phase_diag[en_cell(m)];
     d->wrapped++, d->put_frame = coop_sess_frame_no();
     if (!coop_enemy_bone_world(actor, 5, d->put5)) d->put5[0] = d->put5[1] = d->put5[2] = 0;
 }
 int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]) {
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     if (!m || !pose_test()) return 0;
-    const PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    const PhaseDiag *d = &phase_diag[en_cell(m)];
     out[0] = d->frame, out[1] = d->calls, out[2] = d->wrapped, out[3] = d->put_frame;
     memcpy(put5, d->put5, 12);
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
@@ -2107,7 +2107,7 @@ int en_pose_phys_hook(Cpu *c) {
     atomic_fetch_add(&n_enemy, 1);
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     atomic_fetch_add(&n_copy, 1);
-    const typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+    const typeof(put_dbg[0]) *d = &put_dbg[en_cell(m)];
     uint32_t fr = coop_sess_frame_no();
     if (!d->frame || fr - d->frame > 2) return 0;
     atomic_fetch_add(&n_strm, 1);
@@ -2894,7 +2894,7 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
         A[i * 4 + 3] = p[i];
     }
     for (int k = 0; k < 12; k++) if (!isfinite(A[k]) || !isfinite(was[k])) return;
-    typeof(mdl_at[0]) *s = &mdl_at[(m - en_map) & 4095];
+    typeof(mdl_at[0]) *s = &mdl_at[en_cell(m)];
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
     uint32_t fr = coop_sess_frame_no(), gap = fr - s->fr;
     s->fr = fr;
@@ -2934,7 +2934,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
         int32_t rs = 0;
         int rag = (rg && coop_rd(rg + 0x20, &rs, 4) && rs) || pose_stream(m);
-        if (pose_test() && pose_stream(m)) atomic_fetch_add(&pk_phase[(m - en_map) & 4095], 1);
+        if (pose_test() && pose_stream(m)) atomic_fetch_add(&pk_phase[en_cell(m)], 1);
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
@@ -2996,16 +2996,16 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         // put by this branch as unstreamed: the Ice Lizalfos' copy in build/rx-liz was put every frame for 23 s while the
         // probe read no put, its owner's ragdoll stated for part of it)
         if (pose_test()) {
-            typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+            typeof(put_dbg[0]) *d = &put_dbg[en_cell(m)];
             d->frame = coop_sess_frame_no(), d->ta_ms = -2, d->span_ms = (float)((double)span / 1e6), d->f = f, d->t_ns = 0;
-            d->T_ns = atomic_load_explicit(&pose_T[(m - en_map) & 4095], memory_order_relaxed), d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
-            atomic_fetch_add(&rx_rag[(m - en_map) & 4095], 1);
+            d->T_ns = atomic_load_explicit(&pose_T[en_cell(m)], memory_order_relaxed), d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
+            atomic_fetch_add(&rx_rag[en_cell(m)], 1);
         }
     } else if (s && s->in_n && now - s->in_last < 300000000ull) {
         // (a streamed kind's: the two poses around the owner's instant T its copy shows, as the states are blended; past
         // the newest, the newest; before the oldest kept, the oldest. Shown by arrival, as a ragdoll's, the Molduga's
         // copy stood a steady 0.2 to 0.3 m off its owner at its lag [seen: the Sandworm repros, 2026-11-21])
-        int64_t T = atomic_load_explicit(&pose_T[(m - en_map) & 4095], memory_order_relaxed);
+        int64_t T = atomic_load_explicit(&pose_T[en_cell(m)], memory_order_relaxed);
         int ia = 0, ib = 0;
         if (pose_around(s, T, &ia, &ib, &f)) atomic_fetch_add(&n_runon, 1);
         memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
@@ -3016,7 +3016,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
                    ia, (long long)s->in_t[ia], la ? pose_csum(pa, la) : 0, ib, (long long)s->in_t[ib], lb ? pose_csum(pb, lb) : 0, f);
         }
         if (pose_test()) {
-            typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+            typeof(put_dbg[0]) *d = &put_dbg[en_cell(m)];
             d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f, d->t_ns = T;
             d->T_ns = T, d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
             if (m->show_rag) d->span_ms = -1 - d->span_ms;   // (a ragdoll stated, blended at T all the same; -1 - span)
@@ -3036,9 +3036,9 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     uint64_t r0 = c->x[0];
     int done = pre_on && pre.done;
     pre.model = 0;
-    if (pose_test()) atomic_fetch_add(&rx_put[(m - en_map) & 4095], 1);
-    if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
-    else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
+    if (pose_test()) atomic_fetch_add(&rx_put[en_cell(m)], 1);
+    if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[en_cell(m)], f >= 1 ? seq : 0), diag_put(actor, m);
+    else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[en_cell(m)], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
     if (pose_test() && have) wp_note(actor);   // (test: its held weapon, to be measured in its own placement)
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
@@ -3059,6 +3059,6 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
 
 // (test) The copy's calc start: what its skeleton holds after the last frame's put.
 void en_pose_copy_precalc(uint64_t actor, EnCell *m) {
-    uint32_t seq = pose_test() ? atomic_exchange(&put_seq[(m - en_map) & 4095], 0) : 0;
+    uint32_t seq = pose_test() ? atomic_exchange(&put_seq[en_cell(m)], 0) : 0;
     if (seq) pose_say("shown", actor, seq, m);
 }
