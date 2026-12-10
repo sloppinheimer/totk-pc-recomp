@@ -30,6 +30,9 @@ static Slot slots[COOP_MAX_PLAYERS];
 typedef struct { uint64_t world; } ObjPeer;   // (as coop_players.c: its game's world, by slot)
 static ObjPeer obj_peer[COOP_MAX_PLAYERS];
 #define PEER(sp) (&obj_peer[(sp) - slots])
+static inline int slot_net_id(const Slot *s) { return s->net_id; }   // (as coop_players.c)
+static inline int slot_state(const Slot *s) { return s->state; }
+static inline int slot_source(const Slot *s) { return s->source; }
 static struct { int st; uint64_t w; uint32_t n; } left_[LEFT_N];
 static uint64_t t_ns = 5000000000ull;
 static int gone_calls;

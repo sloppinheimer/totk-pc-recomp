@@ -182,6 +182,12 @@ static Slot slots[COOP_MAX_PLAYERS];
 // object code can move to a file of its own (MIRS(s) is slot s's row).
 static ObjCopy mir_of[COOP_MAX_PLAYERS][COOP_OBJS];
 #define MIRS(sp) (mir_of[(sp) - slots])
+// A stand-in slot's identity, as the object code reads it (it reads no other field of a slot).
+static inline int slot_net_id(const Slot *s) { return s->net_id; }
+static inline uint64_t slot_actor(const Slot *s) { return s->actor; }
+static inline int slot_state(const Slot *s) { return s->state; }
+static inline int slot_source(const Slot *s) { return s->source; }
+static inline int slot_live_ticks(const Slot *s) { return s->live_ticks; }
 // What a stand-in slot's player said of its objects (OBJS packets), by slot: kept apart from the slot, with its copies
 // (mir_of), so the object code reads no stand-in field (PEER(s) is slot s's).
 typedef struct {
@@ -1002,7 +1008,7 @@ static int fail_find(int net_id, uint32_t id, int make) {
     return free;
 }
 static void copy_failed(const Slot *s, int k) {
-    int i = fail_find(s->net_id, MIRS(s)[k].id, 1);
+    int i = fail_find(slot_net_id(s), MIRS(s)[k].id, 1);
     if (i < 0) return;
     int n = ++fails_tab[i].fails;
     uint64_t wait = n >= 6 ? 60000 : 2000ull << (n - 1);
@@ -1012,7 +1018,7 @@ static void copy_failed(const Slot *s, int k) {
                MIRS(s)[k].id, MIRS(s)[k].name, n, (unsigned long long)(wait / 1000));
 }
 static int copy_wait(const Slot *s, int k) {   // 1: a copy that failed is not asked for yet
-    int i = fail_find(s->net_id, MIRS(s)[k].id, 0);
+    int i = fail_find(slot_net_id(s), MIRS(s)[k].id, 0);
     return i >= 0 && plat_now_ns() / 1000000 < fails_tab[i].retry_ms;
 }
 
@@ -1483,15 +1489,15 @@ static int fuse_take_copy(Slot *s, int k) {
     int st = att_state(a);
     if (st != MIRS(s)[k].att) {
         static int said;
-        if (said++ < 60) rt_log("coop: fuse: the copy of player %d's object %u (%s): its attachment state %d -> %d", s->net_id, MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].att, st);
+        if (said++ < 60) rt_log("coop: fuse: the copy of player %d's object %u (%s): its attachment state %d -> %d", slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].att, st);
         MIRS(s)[k].att = (uint8_t)st, MIRS(s)[k].fuse_ticks = 0;
     }
     if (!st || !coop_fuse_mine(a)) return 0;
-    take_note(s->net_id, MIRS(s)[k].id);
+    take_note(slot_net_id(s), MIRS(s)[k].id);
     fused_own_note(a, MIRS(s)[k].name);
     uint32_t n = atomic_fetch_add(&n_fuse_copy, 1) + 1;
     rt_log("coop: fuse: player %d's object %u (%s) is fused to this Link's gear here: its owner is told, as a pick-up, and it is no copy any more (%u so far)",
-           s->net_id, MIRS(s)[k].id, MIRS(s)[k].name, n);
+           slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].name, n);
     MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
     return 1;
 }
@@ -1528,7 +1534,7 @@ static int adopt_for(Slot *s, int k) {
         adopt[i].actor = 0;
         if (in_my_gear(a) || coop_fuse_mine(a)) {
             rt_log("coop: slot %d: object %u (%s) is the copy's own drop this Link picked up (or fused) first: the owner is told, nothing made", (int)(s - slots), MIRS(s)[k].id, MIRS(s)[k].name);
-            take_note(s->net_id, MIRS(s)[k].id);
+            take_note(slot_net_id(s), MIRS(s)[k].id);
             MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
             coop_enemy_drop_count(2);
             return 1;
@@ -1813,7 +1819,7 @@ int coop_korok_left(const char *nm, const float p[3], int made), coop_korok_piec
 static void setoff_put(uint64_t a);   // ("A tree's cut", below)
 static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
     MIRS(s)[k].blowing = 1, MIRS(s)[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
-    blown[blown_n % 16].key = (uint64_t)s->net_id << 32 | MIRS(s)[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
+    blown[blown_n % 16].key = (uint64_t)slot_net_id(s) << 32 | MIRS(s)[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
     // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
     uint64_t a = MIRS(s)[k].actor;
     _Alignas(16) float mb[12];
@@ -1842,7 +1848,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (MIRS(s)[k].state == 3 && (MIRS(s)[k].att == 2 || MIRS(s)[k].att == 3) && MIRS(s)[k].fuse_ticks < 300) {
             uint32_t mk = 0;   // (not while its steps are stopped, as in a pause: the actor's masks main+0x420dbc passes to them)
             if (coop_rd(MIRS(s)[k].actor + 0x3fc, &mk, 4) && !(mk & 0xc4) && ++MIRS(s)[k].fuse_ticks == 300)
-                rt_log("coop: fuse: the copy of player %d's object %u (%s) stands at attachment state %d for 5 s: driven again", s->net_id, MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].att);
+                rt_log("coop: fuse: the copy of player %d's object %u (%s) stands at attachment state %d for 5 s: driven again", slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].att);
         }
         int still = 0;
         for (int j = 0; j < COOP_OBJS && !still; j++) still = PEER(s)->objs_want[j].id == MIRS(s)[k].id && !((MIRS(s)[k].id & COOP_OBJ_KEYED) && !key_missing(MIRS(s)[k].id));   // (a keyed one's copy goes as its own one is here)
@@ -1865,10 +1871,10 @@ static void arrow_copies(Cpu *c, Slot *s) {
             static struct { int owner; uint32_t id; int since; } hold[512];
             int h = -1, fr = 0;
             for (int q = 0; q < 512; q++) {
-                if (hold[q].id == MIRS(s)[k].id && hold[q].owner == s->net_id && taken_tick - hold[q].since < 300) h = q;
+                if (hold[q].id == MIRS(s)[k].id && hold[q].owner == slot_net_id(s) && taken_tick - hold[q].since < 300) h = q;
                 if (hold[q].since < hold[fr].since) fr = q;
             }
-            if (h < 0) h = fr, hold[h].owner = s->net_id, hold[h].id = MIRS(s)[k].id, hold[h].since = taken_tick;
+            if (h < 0) h = fr, hold[h].owner = slot_net_id(s), hold[h].id = MIRS(s)[k].id, hold[h].since = taken_tick;
             if (taken_tick - hold[h].since < 30) continue;
         }
         // A shot arrow's fused material that goes in its owner's game went off where the arrow hit (a bomb flower's
@@ -1907,7 +1913,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
             if (MIRS(s)[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(MIRS(s)[k].actor)) {
                 if (MIRS(s)[k].pick_wait) atomic_fetch_add(&n_pick_wait_hand, 1);
-                ehold_note(s->net_id, MIRS(s)[k].id, MIRS(s)[k].actor, MIRS(s)[k].name), MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
+                ehold_note(slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].actor, MIRS(s)[k].name), MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
                 continue;
             }
             // An adopted drop its owner no longer lists: most likely its owner's enemy picked it up, and this game's copy
@@ -1928,7 +1934,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                         atomic_fetch_add(&n_pick_wait_link, 1);
                         rt_log("coop: slot %d: the copy of object %u (%s), waiting for its pick-up here, was picked up by this Link: the owner is told (%u so far)",
                                (int)(s - slots), MIRS(s)[k].id, MIRS(s)[k].name, atomic_load(&n_pick_wait_link));
-                        take_note(s->net_id, MIRS(s)[k].id);
+                        take_note(slot_net_id(s), MIRS(s)[k].id);
                         MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
                         continue;
                     }
@@ -1950,26 +1956,26 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (left_hold(s, o)) continue;
         if (!o->id || (o->flags & COOP_OBJ_ONENEMY) || ((o->id & COOP_OBJ_KEYED) && !key_missing(o->id))) continue;   // keyed: this game's own is moved (fixed to an enemy: fix_receive)
         if (coop_korok_left(o->name, o->pos, !(o->id & COOP_OBJ_KEYED))) continue;   // (a Korok's puzzle this player is not at, or that was solved without them: coop_korok.c)
-        if (was_taken(s->net_id, o->id)) {   // picked up here: the owner deletes its own
+        if (was_taken(slot_net_id(s), o->id)) {   // picked up here: the owner deletes its own
             // (a hand-over's old number: kept from being made again while its old owner still sends it, up to its cap;
             // 10 s alone was short for an owner in a menu, review 2 finding 14)
-            take_again(s->net_id, o->id);
+            take_again(slot_net_id(s), o->id);
             for (int t = 0; t < 32; t++)
-                if (taken[t].owner == s->net_id && taken[t].id == o->id && taken[t].cap > taken_tick && taken[t].until < taken_tick + 90) taken[t].until = taken_tick + 90;
+                if (taken[t].owner == slot_net_id(s) && taken[t].id == o->id && taken[t].cap > taken_tick && taken[t].until < taken_tick + 90) taken[t].until = taken_tick + 90;
             continue;
         }
-        if (ehold_skip(s->net_id, o->id)) {   // in a copy enemy's hand here (ehold)
+        if (ehold_skip(slot_net_id(s), o->id)) {   // in a copy enemy's hand here (ehold)
             static int said_eh;
             if (said_eh++ < 20) rt_log("coop: slot %d: object %u (%s) is still in a copy enemy's hand here: not made", (int)(s - slots), o->id, o->name);
             continue;
         }
         int went = 0;   // set off here already: not made again (one was, and went off a second time, see report_arrows)
         for (int b = 0; b < 16 && !went; b++)
-            went = blown[b].key == ((uint64_t)s->net_id << 32 | o->id) && blown[b].until_ms > plat_now_ns() / 1000000;
+            went = blown[b].key == ((uint64_t)slot_net_id(s) << 32 | o->id) && blown[b].until_ms > plat_now_ns() / 1000000;
         if (went) continue;
         // (the sender filters too, but a sender's filter is not a check; a chest only once its owner's chest record,
         // sent for a chest an enemy dropped alone, is in: coop_chest.c)
-        if (deny_name(o->name) && !(coop_chest_name(o->name) && coop_chest_known(s->net_id, o->id))) continue;
+        if (deny_name(o->name) && !(coop_chest_name(o->name) && coop_chest_known(slot_net_id(s), o->id))) continue;
         int k = 0;
         while (k < COOP_OBJS && !(MIRS(s)[k].state && MIRS(s)[k].id == o->id)) k++;
         if (k == COOP_OBJS && ((o->flags & COOP_OBJ_AWAY) || left_unloaded(s, o->id))) continue;   // (its owner has unloaded it: a copy here is kept, none is made)
@@ -1997,8 +2003,8 @@ static void arrow_copies(Cpu *c, Slot *s) {
             memcpy(MIRS(s)[k].lpos, o->pos, 12);
             coop_rot_of_quat(o->q, MIRS(s)[k].lrot);
             float pp[3] = {0}, pr[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-            if (s->actor && ((o->flags & COOP_OBJ_ONLINK) || !bow_frame(s->actor, pr, pp)))
-                coop_rd(s->actor + COOP_ACTOR_POS, pp, 12), coop_rd(s->actor + COOP_ACTOR_ROT, pr, 36);
+            if (slot_actor(s) && ((o->flags & COOP_OBJ_ONLINK) || !bow_frame(slot_actor(s), pr, pp)))
+                coop_rd(slot_actor(s) + COOP_ACTOR_POS, pp, 12), coop_rd(slot_actor(s) + COOP_ACTOR_ROT, pr, 36);
             for (int i = 0; i < 3; i++) MIRS(s)[k].pos[i] = pp[i] + pr[i * 3] * o->pos[0] + pr[i * 3 + 1] * o->pos[1] + pr[i * 3 + 2] * o->pos[2];
             memcpy(MIRS(s)[k].rot, pr, 36);
         } else {
@@ -2034,7 +2040,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (MIRS(s)[k].state == 1 && adopt_for(s, k)) continue;   // ("A dropped weapon, once")
         if (MIRS(s)[k].state == 1 && !create_budget(s)) continue;
         if (MIRS(s)[k].state == 1 && (coop_chest_name(MIRS(s)[k].name)
-                                         ? coop_chest_create(c, s->net_id, MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].pos, MIRS(s)[k].rot, MIRS(s)[k].handle)
+                                         ? coop_chest_create(c, slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].pos, MIRS(s)[k].rot, MIRS(s)[k].handle)
                                          : !strncmp(MIRS(s)[k].name, "Weapon_", 7) ? weapon_create(c, MIRS(s)[k].name, MIRS(s)[k].att_name, MIRS(s)[k].pos, MIRS(s)[k].rot, MIRS(s)[k].handle, MIRS(s)[k].life, MIRS(s)[k].ex)
                                          : coop_request_create(c, MIRS(s)[k].name, MIRS(s)[k].pos, MIRS(s)[k].rot, MIRS(s)[k].handle)))
             MIRS(s)[k].state = 2;
@@ -2054,7 +2060,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 coop_census_maker(MIRS(s)[k].actor, 1);   // (the census: the mirror's copy, coop_check.c)
                 if (MIRS(s)[k].actor && !strncmp(MIRS(s)[k].name, "Obj_SkyFallenBox", 16)) { coop_sky_copy_came(); }   // (coop_enemy_fx.c: the hold's guard)
                 if (MIRS(s)[k].actor && !strcmp(MIRS(s)[k].name, "FldObj_ShootingStar")) { coop_star_copy_came(); }   // (the same, for the stars)
-                if (MIRS(s)[k].actor && coop_chest_name(MIRS(s)[k].name)) coop_chest_copy_made(s->net_id, MIRS(s)[k].id, MIRS(s)[k].actor);
+                if (MIRS(s)[k].actor && coop_chest_name(MIRS(s)[k].name)) coop_chest_copy_made(slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].actor);
             }
         } else if (MIRS(s)[k].state == 3 && ++MIRS(s)[k].ticks >= COPY_WARMUP) {
             // (unloaded by this game, in this Link's travel: neither picked up nor destroyed here. Told as that, its owner's
@@ -2070,7 +2076,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
             {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
                 if (coop_enemy_hand_holder(MIRS(s)[k].actor)) {
                     rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", (int)(s - slots), MIRS(s)[k].id, MIRS(s)[k].name);
-                    ehold_note(s->net_id, MIRS(s)[k].id, MIRS(s)[k].actor, MIRS(s)[k].name);
+                    ehold_note(slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].actor, MIRS(s)[k].name);
                     MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
                     coop_enemy_drop_count(4);
                     continue;
@@ -2097,7 +2103,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 if (gone || held) {
                     rt_log("coop: slot %d: the copy of object %u (%s) was picked up here (state %d, -1: now this Link's gear); the owner is told",
                            (int)(s - slots), MIRS(s)[k].id, MIRS(s)[k].name, st);
-                    take_note(s->net_id, MIRS(s)[k].id);
+                    take_note(slot_net_id(s), MIRS(s)[k].id);
                     MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
                     continue;
                 }
@@ -2121,7 +2127,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                     }
                     rt_log("coop: slot %d: the copy of object %u (%s) went away here (state %d); the owner is told",
                            (int)(s - slots), MIRS(s)[k].id, MIRS(s)[k].name, st);
-                    take_note(s->net_id, MIRS(s)[k].id);
+                    take_note(slot_net_id(s), MIRS(s)[k].id);
                     MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
                     continue;
                 }
@@ -2227,7 +2233,7 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
         uint32_t n = atomic_fetch_add(&n_trail_made, 1);
         if (n < 10 || (n & 255) == 0)
             rt_log("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with no flight object, %u ended)",
-                   s->net_id, MIRS(s)[k].name, MIRS(s)[k].id, n + 1, atomic_load(&n_trail_noobj), atomic_load(&n_trail_ended));
+                   slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id, n + 1, atomic_load(&n_trail_noobj), atomic_load(&n_trail_ended));
     } else if (MIRS(s)[k].trail == 1 && MIRS(s)[k].tstill >= ARROW_STILL) {   // (stuck: its trail stopped)
         MIRS(s)[k].trail = 2;
         if (fo) {
@@ -2279,8 +2285,8 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     // Put at the reported world place,
     // it lagged behind the proxy's bow as the owner moved.
     float pp[3], pr[9];
-    if (((MIRS(s)[k].flags & COOP_OBJ_LOCAL) && s->actor && bow_frame(s->actor, pr, pp)) ||
-        ((MIRS(s)[k].flags & COOP_OBJ_ONLINK) && s->actor && coop_rd(s->actor + COOP_ACTOR_POS, pp, 12) && coop_rd(s->actor + COOP_ACTOR_ROT, pr, 36))) {
+    if (((MIRS(s)[k].flags & COOP_OBJ_LOCAL) && slot_actor(s) && bow_frame(slot_actor(s), pr, pp)) ||
+        ((MIRS(s)[k].flags & COOP_OBJ_ONLINK) && slot_actor(s) && coop_rd(slot_actor(s) + COOP_ACTOR_POS, pp, 12) && coop_rd(slot_actor(s) + COOP_ACTOR_ROT, pr, 36))) {
         const float *l = MIRS(s)[k].lpos, *lr = MIRS(s)[k].lrot;
         for (int i = 0; i < 3; i++) {   // on the proxy: P R_local, P t_local
             for (int j = 0; j < 3; j++) m[i * 4 + j] = pr[i * 3 + 0] * lr[0 * 3 + j] + pr[i * 3 + 1] * lr[1 * 3 + j] + pr[i * 3 + 2] * lr[2 * 3 + j];
@@ -2310,8 +2316,8 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         float mt[12] = {0};
         if (model) coop_rd(model + 0x1f8, mt, sizeof mt);
         float pp[3] = {0}, bp[3] = {0}, br[9];
-        if (s->actor) coop_rd(s->actor + COOP_ACTOR_POS, pp, 12);
-        if (s->actor && bow_frame(s->actor, br, bp)) memcpy(pp, bp, 12);   // from its bow when it has one
+        if (slot_actor(s)) coop_rd(slot_actor(s) + COOP_ACTOR_POS, pp, 12);
+        if (slot_actor(s) && bow_frame(slot_actor(s), br, bp)) memcpy(pp, bp, 12);   // from its bow when it has one
         float dm = sqrtf((m[3] - pp[0]) * (m[3] - pp[0]) + (m[7] - pp[1]) * (m[7] - pp[1]) + (m[11] - pp[2]) * (m[11] - pp[2]));
         int32_t cst = 0;
         coop_rd(actor + COOP_ACTOR_STATE, &cst, 4);
@@ -2937,10 +2943,10 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
         Slot *s = &slots[i];
-        if (s->source != SRC_NET || !s->actor || !coop_rd(s->actor + COOP_ACTOR_POS, r, 12)) continue;
+        if (slot_source(s) != SRC_NET || !slot_actor(s) || !coop_rd(slot_actor(s) + COOP_ACTOR_POS, r, 12)) continue;
         float q2 = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
         if (q2 < dco) dco = q2;
-        if (q2 < 36) near_owner[nn++] = s->net_id;
+        if (q2 < 36) near_owner[nn++] = slot_net_id(s);
     }
     Slot *cs;
     int ck;
@@ -3095,7 +3101,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     float dco = 1e18f;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
-        if (slots[i].actor && coop_rd(slots[i].actor + COOP_ACTOR_POS, r, 12)) {
+        if (slot_actor(&slots[i]) && coop_rd(slot_actor(&slots[i]) + COOP_ACTOR_POS, r, 12)) {
             float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
             if (e < dco) dco = e;
         }
@@ -3217,7 +3223,7 @@ static float near2_any(const float *q, const float *me_p) {   // squared distanc
     float best = (q[0] - me_p[0]) * (q[0] - me_p[0]) + (q[1] - me_p[1]) * (q[1] - me_p[1]) + (q[2] - me_p[2]) * (q[2] - me_p[2]);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
-        if (slots[i].actor && coop_rd(slots[i].actor + COOP_ACTOR_POS, r, 12)) {
+        if (slot_actor(&slots[i]) && coop_rd(slot_actor(&slots[i]) + COOP_ACTOR_POS, r, 12)) {
             float e = (q[0] - r[0]) * (q[0] - r[0]) + (q[1] - r[1]) * (q[1] - r[1]) + (q[2] - r[2]) * (q[2] - r[2]);
             if (e < best) best = e;
         }
@@ -3396,7 +3402,7 @@ static void fix_receive(Cpu *c) {
     fix_held_release(c);
     static int said_none;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-        if (slots[i].state != LIVE || slots[i].source != SRC_NET) continue;
+        if (slot_state(&slots[i]) != LIVE || slot_source(&slots[i]) != SRC_NET) continue;
         for (int j = 0; j < COOP_OBJS; j++) {
             const CoopObj *o = &obj_peer[i].objs_want[j];
             if (!(o->flags & COOP_OBJ_ONENEMY) || !(o->id & COOP_OBJ_KEYED)) continue;
@@ -3405,7 +3411,7 @@ static void fix_receive(Cpu *c) {
             for (int k = 0; k < FIX_N && f < 0; k++) if (fixes[k].enemy && fixes[k].fold == fold && !strcmp(fix_kinds[fixes[k].kind].obj, o->name)) f = k;
             if (f < 0 || side >= fixes[f].nb || coop_enemy_role(fixes[f].enemy) != 2) {
                 if (said_none++ < 20)
-                    rt_log("coop: fixed: player %d's %s %08x side %d not held here: %s", slots[i].net_id, o->name, fold, side,
+                    rt_log("coop: fixed: player %d's %s %08x side %d not held here: %s", slot_net_id(&slots[i]), o->name, fold, side,
                            f < 0 ? "no enemy of that identity here" : side >= fixes[f].nb ? "its board not found here" : "the enemy is not a copy here");
                 continue;
             }
@@ -3418,7 +3424,7 @@ static void fix_receive(Cpu *c) {
             }
             if (deck < 0 || (deck == 1) != !!(o->flags & COOP_OBJ_ONDECK)) {   // (another frame than the one stated: not held, rather than held wrong)
                 static int said_frame;
-                if (deck >= 0 && said_frame++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slots[i].net_id, o->name, fold, side,
+                if (deck >= 0 && said_frame++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slot_net_id(&slots[i]), o->name, fold, side,
                                                           o->flags & COOP_OBJ_ONDECK ? "deck body's" : "actor's", o->flags & COOP_OBJ_ONDECK ? "does not find" : "would not use");
                 continue;
             }
@@ -3452,7 +3458,7 @@ static void fix_receive(Cpu *c) {
             }
             if (h < 0) h = free;
             if (fix_held[h].board != b) fix_held[h].kf = 0;
-            fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
+            fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slot_net_id(&slots[i]), fix_held[h].last = prop_tick;
             if (deck == 1) {   // (keyframed while held: above; again whenever its body is found not keyframed)
                 uint64_t ph = coop_rd_ptr(coop_actor_comps(b) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
                 int ty = coop_enemy_body_type(bd);
@@ -3466,7 +3472,7 @@ static void fix_receive(Cpu *c) {
             }
             snprintf(fix_held[h].name, sizeof fix_held[h].name, "%s", o->name);
             if (!fixes[f].said_hold++)
-                rt_log("coop: fixed: player %d's %s %08x side %d held here in its copy %llx's frame, at %.2f %.2f %.2f", slots[i].net_id, o->name, fold, side,
+                rt_log("coop: fixed: player %d's %s %08x side %d held here in its copy %llx's frame, at %.2f %.2f %.2f", slot_net_id(&slots[i]), o->name, fold, side,
                        (unsigned long long)fixes[f].enemy, at[0], at[1], at[2]);
         }
     }
@@ -5481,7 +5487,7 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     if (!coop_rate_take(&rate[from], now, 30)) return;
     blown[blown_n % 16].key = key, blown[blown_n++ % 16].until_ms = now / 1000000 + 10000;
     Slot *s = slot_for(SRC_NET, from);
-    uint64_t eq = s && s->state == LIVE && s->actor ? coop_eq_of_actor(s->actor) : 0, d = 0;
+    uint64_t eq = s && slot_state(s) == LIVE && slot_actor(s) ? coop_eq_of_actor(slot_actor(s)) : 0, d = 0;
     char nm[48];
     for (int k = 0; eq && k < 3 && !d; k += 2) {
         uint64_t a = coop_gear_attachment(coop_eq_item(eq, k));
@@ -5588,7 +5594,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         for (int i = 0; i < 16; i++) if (blown[i].key == bkey && now_ms < blown[i].until_ms) return;   // (set off already)
         for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
             Slot *s = &slots[i];
-            if (s->state != LIVE || s->net_id != from) continue;
+            if (slot_state(s) != LIVE || slot_net_id(s) != from) continue;
             for (int k = 0; k < COOP_OBJS; k++) {
                 if (MIRS(s)[k].id != o->id || !MIRS(s)[k].actor) continue;
                 if (MIRS(s)[k].blowing || !copy_alive(s, k)) return;
@@ -5843,10 +5849,10 @@ static void props_receive(Cpu *c) {
     const CoopObj *want[COOP_MAX_PLAYERS * COOP_OBJS];
     static int want_from[COOP_MAX_PLAYERS * COOP_OBJS];
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-        if (slots[i].state != LIVE || slots[i].source != SRC_NET) continue;
+        if (slot_state(&slots[i]) != LIVE || slot_source(&slots[i]) != SRC_NET) continue;
         for (int j = 0; j < COOP_OBJS; j++)
             if ((obj_peer[i].objs_want[j].id & COOP_OBJ_KEYED) && !(obj_peer[i].objs_want[j].flags & COOP_OBJ_ONENEMY)) {   // (fixed to an enemy: fix_receive)
-                want[kf.n] = &obj_peer[i].objs_want[j], want_from[kf.n] = slots[i].net_id;
+                want[kf.n] = &obj_peer[i].objs_want[j], want_from[kf.n] = slot_net_id(&slots[i]);
                 kf.key[kf.n] = obj_peer[i].objs_want[j].id & ~COOP_OBJ_KEYED, kf.actor[kf.n] = 0, kf.name[kf.n] = obj_peer[i].objs_want[j].name, kf.n++;
             }
     }
@@ -5959,8 +5965,8 @@ static int obj_take_over(Slot *s, int k) {
     coop_rd(a + COOP_ACTOR_POS, props[e].last, 12);
     int f = 0;   // (the old number not made again while its old owner still sends it)
     for (int i = 0; i < 32; i++) if (taken[i].until < taken[f].until) f = i;
-    taken[f].owner = s->net_id, taken[f].id = MIRS(s)[k].id, taken[f].until = taken_tick + 300, taken[f].cap = taken_tick + 1800, taken[f].first = taken[f].told = taken_tick;
-    CoopObj o = {.id = MIRS(s)[k].id, .flags = (uint8_t)s->net_id};
+    taken[f].owner = slot_net_id(s), taken[f].id = MIRS(s)[k].id, taken[f].until = taken_tick + 300, taken[f].cap = taken_tick + 1800, taken[f].first = taken[f].told = taken_tick;
+    CoopObj o = {.id = MIRS(s)[k].id, .flags = (uint8_t)slot_net_id(s)};
     snprintf(o.name, sizeof o.name, "handed over");
     memcpy(&o.pos[0], &props[e].id, 4);
     uint8_t pk[4 + sizeof o];
@@ -6281,7 +6287,7 @@ static int left_new(uint64_t w, uint32_t n) {
 }
 static int left_unloaded(const Slot *s, uint32_t n) { int i = left_find(PEER(s)->world, n); return i >= 0 && left_[i].unl; }
 static Slot *left_slot(uint64_t w) {   // the player here whose world that is
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (w && obj_peer[i].world == w && slots[i].source == SRC_NET && slots[i].state != FREE && slots[i].state != LET_GO) return &slots[i];
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (w && obj_peer[i].world == w && slot_source(&slots[i]) == SRC_NET && slot_state(&slots[i]) != FREE && slot_state(&slots[i]) != LET_GO) return &slots[i];
     return NULL;
 }
 static int heard_2s(int id, void *u) {
@@ -6323,7 +6329,7 @@ void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours) {   // (a 
     for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].drop && props[e].gen == coop_actor_id(a)) drop_gone_put(props[e].id);
 }
 // Whether another game's drop of this number is not to be made here now: its world not stated yet (5 s at most).
-static int left_hold(const Slot *s, const CoopObj *o) { return (o->flags & COOP_OBJ_DROP) && !PEER(s)->world && s->live_ticks < 300; }
+static int left_hold(const Slot *s, const CoopObj *o) { return (o->flags & COOP_OBJ_DROP) && !PEER(s)->world && slot_live_ticks(s) < 300; }
 static void left_fill(int i, const char *name, const char *att, const float pos[3], const float rot[9], int32_t life, int32_t att_life, int32_t ex) {
     snprintf(left_[i].name, sizeof left_[i].name, "%s", name), snprintf(left_[i].att, sizeof left_[i].att, "%s", att);
     memcpy(left_[i].pos, pos, 12), memcpy(left_[i].rot, rot, 36);
@@ -6385,11 +6391,11 @@ static int left_take(Cpu *c, Slot *s, int k) {
     if (alive && (left_in_use(MIRS(s)[k].actor) || copy_fuse_busy(s, k))) return 0;
     if ((i = left_new(PEER(s)->world, MIRS(s)[k].id)) < 0) {
         atomic_fetch_add(&n_left_lost, 1);
-        rt_log("coop: left: player %d's %s (number %u) goes: the table of taken-over drops is full", s->net_id, MIRS(s)[k].name, MIRS(s)[k].id);
+        rt_log("coop: left: player %d's %s (number %u) goes: the table of taken-over drops is full", slot_net_id(s), MIRS(s)[k].name, MIRS(s)[k].id);
         return 0;
     }
     left_fill(i, MIRS(s)[k].name, MIRS(s)[k].att_name, MIRS(s)[k].pos, MIRS(s)[k].rot, MIRS(s)[k].life, MIRS(s)[k].att_life, MIRS(s)[k].ex);
-    left_[i].owner = s->net_id;
+    left_[i].owner = slot_net_id(s);
     if (MIRS(s)[k].state == 2) coop_handle_release(c, MIRS(s)[k].handle);
     if (alive) {
         left_[i].actor = MIRS(s)[k].actor, left_[i].gen = coop_actor_id(MIRS(s)[k].actor);
@@ -6420,7 +6426,7 @@ int coop_left_listed(int from, const char *name, const float p[3], float m, int 
     int n = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
-        for (int j = 0; s->source == SRC_NET && s->state != FREE && (!from || s->net_id == from) && j < COOP_OBJS; j++) {
+        for (int j = 0; slot_source(s) == SRC_NET && slot_state(s) != FREE && (!from || slot_net_id(s) == from) && j < COOP_OBJS; j++) {
             const CoopObj *o = &PEER(s)->objs_want[j];
             if (!o->id || !(o->flags & COOP_OBJ_DROP) || strcmp(o->name, name) || taken_tick - PEER(s)->objs_first[j] > ticks) continue;
             float d2 = 0;
@@ -6479,16 +6485,16 @@ static void left_back(Slot *s, int i) {
     char nm[48];
     memcpy(nm, left_[i].name, sizeof nm);
     if (live && left_in_use(a)) {
-        take_note(s->net_id, n);
+        take_note(slot_net_id(s), n);
         left_[i].st = L_DONE, left_[i].at = left_now;
-        rt_log("coop: left: player %d lists its %s (number %u) again, and it is in a hand here: told so", s->net_id, nm, n);
+        rt_log("coop: left: player %d lists its %s (number %u) again, and it is in a hand here: told so", slot_net_id(s), nm, n);
         return;
     }
-    if (live && left_copy_of(s, n, a, nm) && coop_chest_name(nm)) coop_chest_move(mine ? coop_net_id() : left_[i].owner, mine ? my_n : n, s->net_id, n);
+    if (live && left_copy_of(s, n, a, nm) && coop_chest_name(nm)) coop_chest_move(mine ? coop_net_id() : left_[i].owner, mine ? my_n : n, slot_net_id(s), n);
     if (a) left_forget(a);
     left_[i].st = L_FREE, left_[i].actor = 0;
     atomic_fetch_add(&n_left_back, 1);
-    rt_log("coop: left: player %d lists its %s (number %u) again: %s", s->net_id, nm, n, live ? "this game's is its copy again" : "none of it here yet");
+    rt_log("coop: left: player %d lists its %s (number %u) again: %s", slot_net_id(s), nm, n, live ? "this game's is its copy again" : "none of it here yet");
 }
 // Player p's claim: it has w's drop n, as its own number m.
 static void left_claimed(Cpu *c, Slot *p, uint64_t w, uint32_t n, uint32_t m) {
@@ -6497,7 +6503,7 @@ static void left_claimed(Cpu *c, Slot *p, uint64_t w, uint32_t n, uint32_t m) {
     uint64_t age = 0;
     int away = left_find(w, n) >= 0 && left_[left_find(w, n)].unl;   // (unloaded by its owner, which names who has it: "A drop whose owner goes away")
     for (int j = 0; os && j < COOP_OBJS; j++) away |= PEER(os)->objs_want[j].id == n && (PEER(os)->objs_want[j].flags & COOP_OBJ_AWAY);
-    if (os && !away && coop_net_remote(os->net_id, &st, &age) && age < 1000000000ull) return;   // (its owner is here: its own word counts)
+    if (os && !away && coop_net_remote(slot_net_id(os), &st, &age) && age < 1000000000ull) return;   // (its owner is here: its own word counts)
     int i = left_find(w, n), me = coop_net_id();
     if (os) {   // (its leave not seen here yet)
         for (int j = 0; j < COOP_OBJS; j++) if (PEER(os)->objs_want[j].id == n && (PEER(os)->objs_want[j].flags & (COOP_OBJ_DROP | COOP_OBJ_STAYS))) PEER(os)->objs_want[j].id = 0;
@@ -6507,20 +6513,20 @@ static void left_claimed(Cpu *c, Slot *p, uint64_t w, uint32_t n, uint32_t m) {
             char nm[48];
             memcpy(nm, MIRS(os)[k].name, sizeof nm);
             MIRS(os)[k].state = 0, MIRS(os)[k].actor = 0;
-            if (left_copy_of(p, m, a, nm) && coop_chest_name(nm)) coop_chest_move(os->net_id, n, p->net_id, m);
+            if (left_copy_of(p, m, a, nm) && coop_chest_name(nm)) coop_chest_move(slot_net_id(os), n, slot_net_id(p), m);
         }
     }
     if (i < 0 && (i = left_new(w, n)) < 0) return;
-    if (left_[i].st == L_MINE && p->net_id > me) { left_say = left_now + 600, left_[i].say = left_now + 300; return; }   // (theirs goes, on this game's claim)
-    if (left_[i].st == L_DONE) take_note(p->net_id, m);   // (picked up here: theirs goes)
+    if (left_[i].st == L_MINE && slot_net_id(p) > me) { left_say = left_now + 600, left_[i].say = left_now + 300; return; }   // (theirs goes, on this game's claim)
+    if (left_[i].st == L_DONE) take_note(slot_net_id(p), m);   // (picked up here: theirs goes)
     else if ((left_[i].st == L_MINE || left_[i].st == L_WAIT) && left_alive(i)) {
         uint64_t a = left_[i].actor;
         int mine = left_[i].st == L_MINE, use = left_in_use(a);
-        if (use) take_note(p->net_id, m);
-        else if (left_copy_of(p, m, a, left_[i].name)) { if (coop_chest_name(left_[i].name)) coop_chest_move(mine ? me : left_[i].owner, mine ? left_[i].my_n : n, p->net_id, m); }
+        if (use) take_note(slot_net_id(p), m);
+        else if (left_copy_of(p, m, a, left_[i].name)) { if (coop_chest_name(left_[i].name)) coop_chest_move(mine ? me : left_[i].owner, mine ? left_[i].my_n : n, slot_net_id(p), m); }
         else coop_deleted_here(a), coop_players_gone_delete(c, a, "left");
         if (mine) atomic_fetch_add(&n_left_yield, 1);
-        rt_log("coop: left: player %d has %s (its owner's number %u) as its own number %u: %s", p->net_id, left_[i].name, n, m, use ? "in a hand here, told so" : "this game's is its copy");
+        rt_log("coop: left: player %d has %s (its owner's number %u) as its own number %u: %s", slot_net_id(p), left_[i].name, n, m, use ? "in a hand here, told so" : "this game's is its copy");
         for (int j = 0; j < LEFT_N; j++) if (j != i && left_[j].st == L_MINE && left_[j].actor == a) left_[j].st = L_OTHER, left_[j].by_w = PEER(p)->world, left_[j].by_n = m, left_[j].actor = 0;
     }
     left_[i].st = L_OTHER, left_[i].by_w = PEER(p)->world, left_[i].by_n = m, left_[i].actor = 0, left_[i].at = left_now;
@@ -6532,7 +6538,7 @@ static void left_gone(Cpu *c, Slot *p, uint32_t n) {
     if (i < 0 || (left_[i].st != L_MINE && left_[i].st != L_WAIT && left_[i].st != L_MAKE)) return;
     uint64_t a = left_[i].actor;
     int live = left_[i].st != L_MAKE && left_alive(i), use = live && left_in_use(a);
-    rt_log("coop: left: player %d picked up or broke its %s (number %u) while it was away: %s", p->net_id, left_[i].name, n, use ? "in a hand here too, both have one" : "this game's goes");
+    rt_log("coop: left: player %d picked up or broke its %s (number %u) while it was away: %s", slot_net_id(p), left_[i].name, n, use ? "in a hand here too, both have one" : "this game's goes");
     if (live && !use) {
         uint64_t at = strncmp(left_[i].name, "Weapon_", 7) ? 0 : coop_gear_attachment(a);
         for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
@@ -6794,8 +6800,8 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
         left_send(LEFT_CLAIM, left_[i].my_n, n, PEER(s)->world), left_send(0, 0, 0, 0);
         return;
     }
-    if (i >= 0 && left_[i].st == L_DONE) { take_note(s->net_id, n); return; }   // (had here since, and picked up)
-    if (i >= 0 || away_with(s->net_id) || coop_sess_loading() || was_taken(s->net_id, n)) return;
+    if (i >= 0 && left_[i].st == L_DONE) { take_note(slot_net_id(s), n); return; }   // (had here since, and picked up)
+    if (i >= 0 || away_with(slot_net_id(s)) || coop_sess_loading() || was_taken(slot_net_id(s), n)) return;
     while (k < COOP_OBJS && !(MIRS(s)[k].state == 3 && MIRS(s)[k].id == n)) k++;
     if (k == COOP_OBJS || !(MIRS(s)[k].flags & (COOP_OBJ_DROP | COOP_OBJ_STAYS)) || MIRS(s)[k].blowing || !copy_alive(s, k)) return;
     uint64_t a = MIRS(s)[k].actor, me = coop_player_actor();
@@ -6815,13 +6821,13 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (MIRS(s)[k].adopted && weapon_ex(a) != MIRS(s)[k].ex) return;   // (a copy enemy's own weapon, of another modifier than its owner's)
     if ((i = left_new(PEER(s)->world, n)) < 0) return;
     left_fill(i, nm, MIRS(s)[k].att_name, q, MIRS(s)[k].rot, MIRS(s)[k].life, MIRS(s)[k].att_life, MIRS(s)[k].ex);
-    left_[i].owner = s->net_id, left_[i].thrown = thrown, left_[i].unl = 1, left_[i].actor = a, left_[i].gen = coop_actor_id(a);
+    left_[i].owner = slot_net_id(s), left_[i].thrown = thrown, left_[i].unl = 1, left_[i].actor = a, left_[i].gen = coop_actor_id(a);
     if (!left_mine(i)) { left_[i].st = L_FREE, left_[i].actor = 0; return; }   // (no room: asked again)
     MIRS(s)[k].state = 0, MIRS(s)[k].actor = 0;
     for (int j = 0; j < COOP_OBJS; j++) if (PEER(s)->objs_want[j].id == n) PEER(s)->objs_want[j].id = 0;
     left_[i].say = left_now + 300;
     left_send(LEFT_CLAIM, left_[i].my_n, n, PEER(s)->world), left_send(0, 0, 0, 0);
-    rt_log("coop: away: player %d's game unloaded its %s (number %u): it stays, this game's now (number %u)", s->net_id, left_[i].name, n, left_[i].my_n);
+    rt_log("coop: away: player %d's game unloaded its %s (number %u): it stays, this game's now (number %u)", slot_net_id(s), left_[i].name, n, left_[i].my_n);
 }
 static void left_tick(Cpu *c) {   // (once a tick, before the copies are placed; in a session or not)
     static uint32_t was;
@@ -6839,11 +6845,11 @@ static void left_tick(Cpu *c) {   // (once a tick, before the copies are placed;
         if (!left_[i].st) continue;
         Slot *os = left_slot(left_[i].w);
         int lists = 0;
-        for (int j = 0; os && os->state == LIVE && !left_[i].unl && j < COOP_OBJS && !lists; j++) lists = PEER(os)->objs_want[j].id == left_[i].n && (PEER(os)->objs_want[j].flags & COOP_OBJ_DROP) && !(PEER(os)->objs_want[j].flags & COOP_OBJ_AWAY);   // (one unloaded there does not come back)
+        for (int j = 0; os && slot_state(os) == LIVE && !left_[i].unl && j < COOP_OBJS && !lists; j++) lists = PEER(os)->objs_want[j].id == left_[i].n && (PEER(os)->objs_want[j].flags & COOP_OBJ_DROP) && !(PEER(os)->objs_want[j].flags & COOP_OBJ_AWAY);   // (one unloaded there does not come back)
         if (left_[i].st == L_MINE && !left_alive(i)) left_[i].st = coop_drop_taken(left_[i].my_n) ? L_DONE : L_FREE;   // (picked up or broken here, or unloaded with its place)
         if (left_[i].st == L_MINE && in_my_gear(left_[i].actor)) left_[i].st = L_DONE, drop_gone_put(left_[i].my_n);
         if (left_[i].st == L_WAIT && left_[i].actor && !left_alive(i)) left_[i].st = copy_unloaded(left_[i].actor, left_[i].gen) ? L_FREE : L_DONE;
-        if (lists && left_[i].st == L_DONE) take_note(os->net_id, left_[i].n), left_[i].st = L_FREE;   // (told again while its owner lists it: take_again)
+        if (lists && left_[i].st == L_DONE) take_note(slot_net_id(os), left_[i].n), left_[i].st = L_FREE;   // (told again while its owner lists it: take_again)
         else if (lists && left_[i].st == L_OTHER) left_[i].st = L_FREE;
         else if (lists && left_[i].st) left_back(os, i);
         if (left_[i].st != L_WAIT) continue;
@@ -7031,7 +7037,7 @@ static void objs_receive(Cpu *c) {
                 // it went long before a lost link or a crash is known, 6 s. One whose "gone" alone was lost goes, its player heard)
                 NetState st;
                 uint64_t age = 0;
-                int quiet = (obj_peer[i].objs_want[j].flags & (COOP_OBJ_DROP | COOP_OBJ_STAYS)) && slots[i].source == SRC_NET && (!coop_net_remote(slots[i].net_id, &st, &age) || age > 500000000ull);
+                int quiet = (obj_peer[i].objs_want[j].flags & (COOP_OBJ_DROP | COOP_OBJ_STAYS)) && slot_source(&slots[i]) == SRC_NET && (!coop_net_remote(slot_net_id(&slots[i]), &st, &age) || age > 500000000ull);
                 if (quiet) obj_peer[i].objs_heard[j] = rtick;
                 else obj_peer[i].objs_want[j].id = 0;
             }
@@ -7069,7 +7075,7 @@ static int ride_objects(RideObj *out, int max, const float near[3]) {
             if (mir_of[i][k].state == 3 && mir_of[i][k].ticks >= COPY_WARMUP && !strstr(mir_of[i][k].name, "Arrow") &&
                 !pickable(mir_of[i][k].name) && !(mir_of[i][k].flags & COOP_OBJ_ONLINK) && strcmp(mir_of[i][k].name, "PlayerBeam")) {
                 if (coop_ctn_part(mir_of[i][k].actor)) continue;   // (a build's part: below, at its place now)
-                out[n].actor = mir_of[i][k].actor, out[n].owner = slots[i].net_id, out[n].id = mir_of[i][k].id, out[n].native = 0;
+                out[n].actor = mir_of[i][k].actor, out[n].owner = slot_net_id(&slots[i]), out[n].id = mir_of[i][k].id, out[n].native = 0;
                 out[n].reach = 1.6f, out[n].top = 1.6f;
                 memcpy(out[n].pos, mir_of[i][k].pos, 12), memcpy(out[n].rot, mir_of[i][k].rot, 36);
                 n++;
@@ -7289,7 +7295,7 @@ int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) {
         }
     Slot *cs;
     int ck;
-    if (copy_of(a, &cs, &ck)) { *owner = cs->net_id, *id = MIRS(cs)[ck].id; return 1; }
+    if (copy_of(a, &cs, &ck)) { *owner = slot_net_id(cs), *id = MIRS(cs)[ck].id; return 1; }
     for (int k = 0; k < 128; k++)
         if (key_is(k, a) && key_found[k].last) { *owner = key_found[k].from, *id = COOP_OBJ_KEYED | key_found[k].key; return 1; }
     uint32_t key = coop_actor_world_key(a);
@@ -7307,8 +7313,8 @@ uint64_t coop_obj_find(int owner, uint32_t id, const char *name) {
         return 0;
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {   // a copy here of that player's object (a keyed one too, where this game lacks it)
-        if (slots[i].state == FREE || slots[i].source != SRC_NET) continue;
-        if (!(id & COOP_OBJ_KEYED) && slots[i].net_id != owner) continue;
+        if (slot_state(&slots[i]) == FREE || slot_source(&slots[i]) != SRC_NET) continue;
+        if (!(id & COOP_OBJ_KEYED) && slot_net_id(&slots[i]) != owner) continue;
         for (int k = 0; k < COOP_OBJS; k++)
             if (mir_of[i][k].state == 3 && mir_of[i][k].id == id && copy_alive(&slots[i], k)) return mir_of[i][k].actor;
     }
@@ -8826,7 +8832,7 @@ void coop_obj_entity(uint64_t actor) {
     if (copy_of(actor, &cs, &ck)) {
         int f = 0;
         for (int i = 0; i < 32; i++) if (taken[i].until < taken[f].until) f = i;
-        taken[f].owner = cs->net_id, taken[f].id = MIRS(cs)[ck].id, taken[f].until = taken_tick + 300, taken[f].cap = taken_tick + 1800;
+        taken[f].owner = slot_net_id(cs), taken[f].id = MIRS(cs)[ck].id, taken[f].until = taken_tick + 300, taken[f].cap = taken_tick + 1800;
         MIRS(cs)[ck].state = 0, MIRS(cs)[ck].actor = 0;
     }
     for (int k = 0; k < 128; k++) if (key_found[k].actor == actor) key_found[k].actor = 0, key_found[k].last = 0;
