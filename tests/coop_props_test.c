@@ -25,10 +25,10 @@ static uint64_t main_body(uint64_t a) { return a; }
 int coop_enemy_body_type(uint64_t b) { (void)b; return body; }
 static int put_item(const char *n) { return !strncmp(n, "Item_", 5); }
 static int tree_whole(const char *n) { return !strncmp(n, "Obj_Tree", 8); }
-static int prop_skip_send(const char *n) { (void)n; return 0; }
+static int prop_skip_base(const char *n) { (void)n; return 0; }
 static int fuse_busy(uint64_t a) { (void)a; return 0; }
 static float near2_net(const float *q) { (void)q; return others; }
-static int near_sender(int from, const float p[3], float m) { (void)from, (void)p, (void)m; return sender_near > 0; }
+static int coop_players_near_sender(int from, const float p[3], float m) { (void)from, (void)p, (void)m; return sender_near > 0; }
 int coop_actor_placed(uint64_t a) { (void)a; return 1; }
 int coop_enemy_holds(uint64_t a) { (void)a; return 0; }
 void rt_log(const char *f, ...) { (void)f; }

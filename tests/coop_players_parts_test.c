@@ -32,7 +32,7 @@ static int gone_calls;
 uint64_t plat_now_ns(void) { return t_ns; }
 void rt_log(const char *f, ...) { (void)f; }
 int coop_net_id(void) { return 1; }
-static uint64_t left_world(void) { return 1000; }
+static uint64_t coop_left_world(void) { return 1000; }
 static Slot *slot_for(int src, int id) { (void)src; for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].net_id == id) return &slots[i]; return NULL; }
 static void away_claimed(int a, uint32_t b, uint32_t d) { (void)a, (void)b, (void)d; }
 static void left_claimed(Cpu *c, Slot *s, uint64_t w, uint32_t n, uint32_t m) { (void)c, (void)s, (void)w, (void)n, (void)m; }
@@ -51,7 +51,7 @@ static int in_my_gear(uint64_t a) { (void)a; return 0; }
 uint64_t coop_enemy_hand_holder(uint64_t a) { (void)a; return 0; }
 int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) { (void)a; *id = 5, *owner = taken_by; return taken_by != 0; }
 void coop_deleted_here(uint64_t a) { (void)a; }
-static int gone_delete(Cpu *c, uint64_t a, const char *why) { (void)c, (void)why; del_n++, del_a = a; return 1; }
+static int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { (void)c, (void)why; del_n++, del_a = a; return 1; }
 static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 #define COOP_OBJ_KEYED 0x80000000u
 #define COOP_OBJ_CUT 64
