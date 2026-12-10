@@ -996,7 +996,6 @@ static void sky_track(uint32_t fr) {
     for (int i = 0; i < SKY_N; i++) {
         uint64_t a = sky_t[i].actor;
         int32_t st = 0;
-        uint32_t g = 0;
         float p[3];
         if (!a) continue;
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_actor_gen_is(a, sky_t[i].gen) || st < 2 || st > 6 ||
@@ -1021,7 +1020,7 @@ static void sky_track(uint32_t fr) {
         if (!moved && (sky_t[i].rest || !fell)) continue;   // (still before its fall: no line, and no rest)
         int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
         put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
-        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, g, p[0], p[1], p[2], !moved, (int)st);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, sky_t[i].gen, p[0], p[1], p[2], !moved, (int)st);
         if (o < (int)sizeof ln) fq_put(ln, o);
         if (!moved && !sky_t[i].rest && fell && !strcmp(sky_t[i].name, "FldObj_ShootingStar")) star_go(p);
         sky_t[i].rest = (uint8_t)!moved;
