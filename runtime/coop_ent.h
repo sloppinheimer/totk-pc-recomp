@@ -53,7 +53,7 @@ enum { WHY_NONE, WHY_CREATE_FAILED, WHY_BOND_NOT_READY, WHY_BOND_POSE, WHY_FULL2
 typedef struct {
     uint8_t used;
     Eid id;
-    uint64_t owner; uint32_t epoch;      // changed by ent_apply_owner alone (S 5.0)
+    uint64_t owner; uint32_t epoch;      // a pair from a message through ent_apply_owner (S 5.0); own_claim, the id table, the saves and an owner's own let-go (stmt_apply) write it too
     uint8_t life, death_kind, flags;     // death_kind 0xff: a plain delete
     char name[48]; float scale[3], radius;
     uint64_t actor; uint32_t gen;        // this game's actor (0: not here) and actor +0x10 when taken

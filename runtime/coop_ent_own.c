@@ -1,11 +1,11 @@
 // Co-op: entities, ownership and the messages (docs/coop/entity-sync.md sections 5 and 6, cited as S).
 //
-// One game owns an entity and simulates it. Ownership moves by a request that is always answered (TAKE, then GRANT
-// or REFUSE), by a claim when the owner is gone, loading, paused and silent, or offers the island, and never any
-// other way: ent_apply_owner is the only code that takes an owner from a message, and it takes a pair only if it is
-// greater by (epoch, then incarnation). The owner states each island it owns (ISLAND), sends its pose and device
-// state (POSE), and the other games answer with the digest of what they have (APPLIED). INDEX finds what a follower
-// still holds that its owner no longer has.
+// One game owns an entity and simulates it. Ownership moves by a request that is always answered (TAKE, then GRANT or
+// REFUSE), by a claim when the owner is gone, loading, paused and silent, or offers the island, and never any other
+// way: an owner from a message goes through ent_apply_owner, which takes a pair only if it is greater by (epoch, then
+// incarnation), apart from the owner's own let-go of a member (stmt_apply: from its owner, owner 0). The owner states
+// each island it owns (ISLAND), sends its pose and device state (POSE), and the other games answer with the digest of
+// what they have (APPLIED). INDEX finds what a follower still holds that its owner no longer has.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
