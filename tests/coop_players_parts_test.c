@@ -33,6 +33,8 @@ static ObjPeer obj_peer[COOP_MAX_PLAYERS];
 static inline int slot_net_id(const Slot *s) { return s->net_id; }   // (as coop_players.c)
 static inline int slot_state(const Slot *s) { return s->state; }
 static inline int slot_source(const Slot *s) { return s->source; }
+static inline Slot *slot_at(int i) { return &slots[i]; }
+static inline int slot_index(const Slot *s) { return (int)(s - slots); }
 static struct { int st; uint64_t w; uint32_t n; } left_[LEFT_N];
 static uint64_t t_ns = 5000000000ull;
 static int gone_calls;
