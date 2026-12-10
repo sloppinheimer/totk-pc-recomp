@@ -24,6 +24,9 @@ extern "C" {
 #define COOP_ACTOR_SYSTEM_SLOT 0x3ad6d80
 #define COOP_EDGE_TABLE_SLOT 0x395da68
 #define COOP_INPUT_MGR_SLOT 0x3960150  // [[main+]] = controller manager; [mgr+0xa0] controller 0
+#define COOP_GEAR_IN_HAND 0x3e322c    // (eq, 0 weapon / 3 bow / 4 shield): 1 when out; c4a5f4 passes 1 for it, else 2
+#define COOP_GEAR_SET_IN_HAND 0x4f5700
+#define COOP_GEAR_REMOVE_IN_HAND 0x4f5194
 #define COOP_GEAR_TABLE 0x28   // EquipmentUser: its rows, 0x18 bytes each, the actor link of row k at +0x20 + 0x18k
 #define COOP_SET_LINEAR_VELOCITY 0x567750   // SetLinearVelocity (body, const float v[3])
 #define COOP_BRAIN_VERB_ASK 0xad9844   // (brain, verb, 1 force): an enemy brain asked for a verb
@@ -119,6 +122,19 @@ int coop_shooter_row_index(uint64_t sh, uint32_t key);
 
 int coop_xlink_users(uint64_t actor, uint64_t *eu, uint64_t *su);
 void coop_fx_stop(Cpu *c, uint64_t pair);
+
+int coop_gear_kind(const char *n);
+uint64_t coop_eq_field(uint64_t actor);
+int coop_eq_row_ok(uint64_t eq, uint64_t row);
+int coop_eq_rows_ok(uint64_t eq);
+int coop_gear_in_hand(Cpu *c, uint64_t eq, uint64_t row);
+void coop_eq_gear(uint64_t eq, char now[][32]);
+uint64_t coop_gear_string(uint8_t st[0x60], const char *text);
+int coop_eq_points_to(uint64_t eq, uint64_t actor);
+uint64_t coop_eq_of_actor(uint64_t actor);
+void coop_gear_hand(Cpu *c, uint64_t eq, int k, int in);
+uint64_t coop_gear_attachment(uint64_t w);
+uint64_t coop_eq_item(uint64_t eq, int kind);
 
 #ifdef __cplusplus
 }

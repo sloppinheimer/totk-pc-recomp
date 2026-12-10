@@ -155,6 +155,7 @@ typedef struct NetState {
 #define COOP_STATE_GEAR (offsetof(NetState, anim) - offsetof(NetState, gear))
 _Static_assert(offsetof(NetState, mask) == offsetof(NetState, anim) + sizeof(CoopAnim) * COOP_ANIM_SLOTS, "anim then mask");
 _Static_assert(sizeof(NetState) >= offsetof(NetState, mask) + sizeof(CoopMask) * COOP_ANIM_MASKS && sizeof(NetState) < offsetof(NetState, mask) + sizeof(CoopMask) * COOP_ANIM_MASKS + 8, "mask at the end");
+#define COOP_GEAR_NONE "-"            // on the wire: the slot is empty ("" is not known yet)
 #define COOP_GEAR_SLOTS 6
 
 

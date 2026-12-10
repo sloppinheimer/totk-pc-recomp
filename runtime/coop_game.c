@@ -7,6 +7,7 @@
 
 #include "cfg.h"
 #include "coop_game.h"
+#include "coop_state.h"
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
@@ -540,4 +541,105 @@ int coop_xlink_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
 // at +0, the sound's at +8), each checked by index and generation before it is stopped; -1: the resource's own fade.
 void coop_fx_stop(Cpu *c, uint64_t pair) {
     coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, pair, (uint64_t)(uint32_t)-1, 0, 0);
+}
+
+// ---- An EquipmentUser's rows and what they hold (from coop_players.c) ------------------------------------------------
+// Which of the synced slots an item belongs to, from its actor name; -1 for the rest (sheath, quiver, devices).
+int coop_gear_kind(const char *n) {
+    size_t len = strlen(n);
+    if (!strncmp(n, "Weapon_Sword_", 13) || !strncmp(n, "Weapon_Lsword_", 14) || !strncmp(n, "Weapon_Spear_", 13)) return 0;
+    if (!strncmp(n, "Weapon_Bow_", 11)) return 1;
+    if (!strncmp(n, "Weapon_Shield_", 14)) return 2;
+    if (!strncmp(n, "Armor_", 6) && len > 5) {
+        if (!strcmp(n + len - 5, "_Head")) return 3;
+        if (!strcmp(n + len - 6, "_Upper")) return 4;
+        if (!strcmp(n + len - 6, "_Lower")) return 5;
+    }
+    return -1;
+}
+
+// A Player's EquipmentUser as the game finds it: [[actor+0x228]+0x230], the actor's component table's field (main+0x6c5400
+// and main+0xbb0290 pass it to main+0x3e322c, read in Ghidra 2026-11-19; the enemy code reads the same field), or 0.
+// It was found before by a word equal to the actor in the first 0x400 bytes of an EquipmentUser whose gear the game made:
+// in the second survey's CaveMaster run (game B) the stand-in made again after its Player went away was matched so at its
+// claim to memory whose row 3 held a float 1.0 where the reference object is, and main+0x3e322c, asked by give_gear
+// whether its bow was in hand, read that as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68) [read: the FATAL's
+// registers and memory]. Whether that memory was the new Player's EquipmentUser not built yet or an object at an address
+// an old one had held is not known [guess: the latter]; the claim's log line names the field's EquipmentUser to settle it.
+uint64_t coop_eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0; }
+// A row reads as main+0x3e322c reads it, without a fault: the actor link at +0x20 + row * 0x18 (row 0 for a row past
+// 7), its id (+0x10) -1, or its reference object (+8) readable at +0x40 and +0x48 and, when that id is the object's
+// (+0x48), the object's actor (+0x40) 0 or readable at its state (+0x24).
+int coop_eq_row_ok(uint64_t eq, uint64_t row) {
+    uint64_t link = eq + 0x20 + 0x18 * (row < 8 ? row : 0), ref = 0, rr[2], a;
+    uint32_t id = 0, st = 0;
+    if (!eq || !coop_rd(link + 0x10, &id, 4)) return 0;
+    if (id == ~0u) return 1;
+    if (!coop_rd(link + 8, &ref, 8) || !ref || !coop_rd(ref + 0x40, rr, sizeof rr)) return 0;
+    a = rr[0];
+    return (uint32_t)rr[1] != id || !a || coop_rd(a + 0x24, &st, 4);
+}
+// An EquipmentUser reads as one: its rows 0, 3 and 4, which the game itself asks main+0x3e322c of on every Player
+// (main+0xbb0290, main+0x6c5400), read as links. One that does not is not handed to the game's calls.
+int coop_eq_rows_ok(uint64_t eq) { return coop_eq_row_ok(eq, 0) && coop_eq_row_ok(eq, 3) && coop_eq_row_ok(eq, 4); }
+// main+0x3e322c (eq, row): 1 when the row's item is in hand, 0 when not, -1 when eq does not read as an EquipmentUser
+// (logged, the call not made).
+int coop_gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {
+    if (!coop_eq_row_ok(eq, row)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: gear: %llx does not read as an EquipmentUser (row %llu asked): not asked whether it is in hand", (unsigned long long)eq, (unsigned long long)row);
+        return -1;
+    }
+    return (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_GEAR_IN_HAND, eq, row, 0, 0) & 1);
+}
+
+// What an EquipmentUser holds now, per synced slot (COOP_GEAR_NONE for an empty one).
+void coop_eq_gear(uint64_t eq, char now[][32]) {
+    for (int k = 0; k < COOP_GEAR_SLOTS; k++) strcpy(now[k], COOP_GEAR_NONE);
+    for (int row = 0; row < 24; row++) {
+        char nm[32];
+        coop_actor_name(coop_gear_row_actor(eq, row), nm, sizeof nm);
+        int k = nm[0] ? coop_gear_kind(nm) : -1;
+        if (k >= 0) memcpy(now[k], nm, 32);
+    }
+}
+
+// The string shape the creates take: +0 pointer to the text, +8 capacity 64, the text kept here.
+uint64_t coop_gear_string(uint8_t st[0x60], const char *text) {
+    memset(st, 0, 0x60);
+    snprintf((char *)st + 0x10, 0x40, "%s", text);
+    uint64_t tp = (uint64_t)(uintptr_t)(st + 0x10);
+    int32_t cap = 0x40;
+    memcpy(st, &tp, 8), memcpy(st + 8, &cap, 4);
+    return (uint64_t)(uintptr_t)st;
+}
+// An EquipmentUser is this actor's now (a reloaded save makes new ones, and an actor can come back at an old address).
+int coop_eq_points_to(uint64_t eq, uint64_t actor) { return eq && eq == coop_eq_field(actor); }
+// The actor's EquipmentUser, 0 when it has none or it does not read as one yet (eq_rows_ok; logged).
+uint64_t coop_eq_of_actor(uint64_t actor) {
+    uint64_t eq = coop_eq_field(actor);
+    if (!eq || coop_eq_rows_ok(eq)) return eq;
+    static int said;
+    if (said++ < 20) rt_log("coop: gear: the EquipmentUser %llx of %llx does not read as one (a row's reference object cannot be read): left alone", (unsigned long long)eq, (unsigned long long)actor);
+    return 0;
+}
+void coop_gear_hand(Cpu *c, uint64_t eq, int k, int in) {
+    static const uint64_t row[3] = {0, 3, 4};
+    if (in) coop_guest_call(c, MOD_MAIN_BASE + COOP_GEAR_SET_IN_HAND, eq, row[k], 0, 0);
+    if (!in) coop_guest_call(c, MOD_MAIN_BASE + COOP_GEAR_REMOVE_IN_HAND, eq, row[k], 0, 0);
+}
+// The actor fused to a gear item, 0 none: the item's own link to it (written by the item's update a frame or two after
+// the Fuse, main+0x456674).
+uint64_t coop_gear_attachment(uint64_t w) {
+    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? coop_link_actor(wc + 0xb0) : 0;
+    return a && coop_actor_live(a) ? a : 0;
+}
+// An EquipmentUser's item of a synced slot kind (0 weapon, 1 bow, 2 shield): its actor, or 0.
+uint64_t coop_eq_item(uint64_t eq, int kind) {
+    for (int row = 0; eq && row < 24; row++) {
+        uint64_t a = coop_gear_row_actor(eq, row);
+        char nm[32];
+        if (a && coop_gear_kind(coop_actor_name(a, nm, sizeof nm)) == kind) return a;
+    }
+    return 0;
 }

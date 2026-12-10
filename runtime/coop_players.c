@@ -268,9 +268,7 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
 // made with its owner's item by calling the create itself, as the save may have nothing for that slot.
 static const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // weapon, bow, shield, head, body, legs
 #define GEAR_WEAPON_CREATE 0xaf100c
-#define GEAR_IN_HAND 0x3e322c    // (eq, 0 weapon / 3 bow / 4 shield): 1 when out; c4a5f4 passes 1 for it, else 2
 #define EQ_ATTACKING 0x660       // EquipmentUser byte: 1 while the weapon's attack is on (a swing; TOTK_COOP_TEST_EQDIFF)
-#define GEAR_NONE "-"            // on the wire: the slot is empty ("" is not known yet)
 static char my_gear[COOP_GEAR_SLOTS][32];
 // This PC's armor dye colours, from its own armor creates (main+0xc4961c's 4th argument; the slot build main+0xc4a5f4
 // reads it from the save: -1 undyed, else a colour index 0..14).
@@ -293,69 +291,9 @@ static int fused_own_has(uint64_t a, const char *nm) {
     return 0;
 }
 
-// Which of the synced slots an item belongs to, from its actor name; -1 for the rest (sheath, quiver, devices).
-static int gear_kind(const char *n) {
-    size_t len = strlen(n);
-    if (!strncmp(n, "Weapon_Sword_", 13) || !strncmp(n, "Weapon_Lsword_", 14) || !strncmp(n, "Weapon_Spear_", 13)) return 0;
-    if (!strncmp(n, "Weapon_Bow_", 11)) return 1;
-    if (!strncmp(n, "Weapon_Shield_", 14)) return 2;
-    if (!strncmp(n, "Armor_", 6) && len > 5) {
-        if (!strcmp(n + len - 5, "_Head")) return 3;
-        if (!strcmp(n + len - 6, "_Upper")) return 4;
-        if (!strcmp(n + len - 6, "_Lower")) return 5;
-    }
-    return -1;
-}
-
-// A Player's EquipmentUser as the game finds it: [[actor+0x228]+0x230], the actor's component table's field (main+0x6c5400
-// and main+0xbb0290 pass it to main+0x3e322c, read in Ghidra 2026-11-19; the enemy code reads the same field), or 0.
-// It was found before by a word equal to the actor in the first 0x400 bytes of an EquipmentUser whose gear the game made:
-// in the second survey's CaveMaster run (game B) the stand-in made again after its Player went away was matched so at its
-// claim to memory whose row 3 held a float 1.0 where the reference object is, and main+0x3e322c, asked by give_gear
-// whether its bow was in hand, read that as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68) [read: the FATAL's
-// registers and memory]. Whether that memory was the new Player's EquipmentUser not built yet or an object at an address
-// an old one had held is not known [guess: the latter]; the claim's log line names the field's EquipmentUser to settle it.
-static uint64_t eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0; }
-// A row reads as main+0x3e322c reads it, without a fault: the actor link at +0x20 + row * 0x18 (row 0 for a row past
-// 7), its id (+0x10) -1, or its reference object (+8) readable at +0x40 and +0x48 and, when that id is the object's
-// (+0x48), the object's actor (+0x40) 0 or readable at its state (+0x24).
-static int eq_row_ok(uint64_t eq, uint64_t row) {
-    uint64_t link = eq + 0x20 + 0x18 * (row < 8 ? row : 0), ref = 0, rr[2], a;
-    uint32_t id = 0, st = 0;
-    if (!eq || !coop_rd(link + 0x10, &id, 4)) return 0;
-    if (id == ~0u) return 1;
-    if (!coop_rd(link + 8, &ref, 8) || !ref || !coop_rd(ref + 0x40, rr, sizeof rr)) return 0;
-    a = rr[0];
-    return (uint32_t)rr[1] != id || !a || coop_rd(a + 0x24, &st, 4);
-}
-// An EquipmentUser reads as one: its rows 0, 3 and 4, which the game itself asks main+0x3e322c of on every Player
-// (main+0xbb0290, main+0x6c5400), read as links. One that does not is not handed to the game's calls.
-static int eq_rows_ok(uint64_t eq) { return eq_row_ok(eq, 0) && eq_row_ok(eq, 3) && eq_row_ok(eq, 4); }
-// main+0x3e322c (eq, row): 1 when the row's item is in hand, 0 when not, -1 when eq does not read as an EquipmentUser
-// (logged, the call not made).
-static int gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {
-    if (!eq_row_ok(eq, row)) {
-        static int said;
-        if (said++ < 20) rt_log("coop: gear: %llx does not read as an EquipmentUser (row %llu asked): not asked whether it is in hand", (unsigned long long)eq, (unsigned long long)row);
-        return -1;
-    }
-    return (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, row, 0, 0) & 1);
-}
-
-// What an EquipmentUser holds now, per synced slot (GEAR_NONE for an empty one).
-static void eq_gear(uint64_t eq, char now[COOP_GEAR_SLOTS][32]) {
-    for (int k = 0; k < COOP_GEAR_SLOTS; k++) strcpy(now[k], GEAR_NONE);
-    for (int row = 0; row < 24; row++) {
-        char nm[32];
-        coop_actor_name(coop_gear_row_actor(eq, row), nm, sizeof nm);
-        int k = nm[0] ? gear_kind(nm) : -1;
-        if (k >= 0) memcpy(now[k], nm, 32);
-    }
-}
-
 static void read_my_gear(uint64_t eq) {
     char now[COOP_GEAR_SLOTS][32];
-    eq_gear(eq, now);
+    coop_eq_gear(eq, now);
     for (int k = 0; k < COOP_GEAR_SLOTS; k++)
         if (strcmp(now[k], my_gear[k])) {
             rt_log("coop: my gear slot %d is now %s", coop_gear_slot[k], now[k]);
@@ -363,27 +301,17 @@ static void read_my_gear(uint64_t eq) {
         }
 }
 
-// The string shape the creates take: +0 pointer to the text, +8 capacity 64, the text kept here.
-static uint64_t gear_string(uint8_t st[0x60], const char *text) {
-    memset(st, 0, 0x60);
-    snprintf((char *)st + 0x10, 0x40, "%s", text);
-    uint64_t tp = (uint64_t)(uintptr_t)(st + 0x10);
-    int32_t cap = 0x40;
-    memcpy(st, &tp, 8), memcpy(st + 8, &cap, 4);
-    return (uint64_t)(uintptr_t)st;
-}
-
 // Makes slot k of a remote Link's EquipmentUser the item name ("" empties a weapon slot), as c4a5f4 would from a save.
 // out (weapons): 1 in hand, 0 put away, -1 as this Link has it now.
 static void give_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int out_want, uint8_t st[0x60], const char *fuse,
                       uint8_t att_st[0x60]) {
-    uint64_t slot = (uint64_t)coop_gear_slot[k], np = gear_string(st, name);
+    uint64_t slot = (uint64_t)coop_gear_slot[k], np = coop_gear_string(st, name);
     uint64_t saved_x[31], sp0 = c->sp;
     memcpy(saved_x, c->x, sizeof saved_x);
     if (k <= 2) {
         static const uint64_t hand_of[3] = {0, 3, 4};
-        int out = out_want >= 0 ? out_want : (gear_in_hand(c, eq, hand_of[k]) > 0);
-        uint64_t att = gear_string(att_st, fuse ? fuse : "");
+        int out = out_want >= 0 ? out_want : (coop_gear_in_hand(c, eq, hand_of[k]) > 0);
+        uint64_t att = coop_gear_string(att_st, fuse ? fuse : "");
         uint64_t sp = (sp0 - 0x100) & ~0xfull;
         uint64_t stack[6] = {0, 0, 0, (uint64_t)(uint32_t)-1, 0, (uint64_t)(uint32_t)-1};   // arguments 9..14
         memcpy((void *)(uintptr_t)sp, stack, sizeof stack);
@@ -408,16 +336,6 @@ static int gear_index(int slot) {
 // The Player that owns an EquipmentUser: this PC's Link or a slot's actor whose field (eq_field) holds it.
 static uint64_t gear_owner(uint64_t eq, uint64_t me);
 static Slot *slot_of_actor(uint64_t actor);
-// An EquipmentUser is this actor's now (a reloaded save makes new ones, and an actor can come back at an old address).
-static int eq_points_to(uint64_t eq, uint64_t actor) { return eq && eq == eq_field(actor); }
-// The actor's EquipmentUser, 0 when it has none or it does not read as one yet (eq_rows_ok; logged).
-static uint64_t eq_of_actor(uint64_t actor) {
-    uint64_t eq = eq_field(actor);
-    if (!eq || eq_rows_ok(eq)) return eq;
-    static int said;
-    if (said++ < 20) rt_log("coop: gear: the EquipmentUser %llx of %llx does not read as one (a row's reference object cannot be read): left alone", (unsigned long long)eq, (unsigned long long)actor);
-    return 0;
-}
 // This PC's Link's EquipmentUser when the game built its gear before it was known (a save loading): matched now,
 // and the dyes its armor creates had become this PC's.
 static void match_my_eq(uint64_t me) {
@@ -437,7 +355,7 @@ static void match_my_eq(uint64_t me) {
 static void keep_player_eq(uint64_t me, uint64_t my_eq);
 int coop_players_gear(Cpu *c, uint64_t addr) {
     uint64_t eq = c->x[0], me = coop_player_actor();
-    if (me) keep_player_eq(me, eq_of_actor(me));   // a new Player's gear is being built: the field may just have moved
+    if (me) keep_player_eq(me, coop_eq_of_actor(me));   // a new Player's gear is being built: the field may just have moved
     int k = gear_index((int)(uint32_t)c->x[1]);
     if (k < 0) return 0;
     uint64_t owner = me ? gear_owner(eq, me) : 0;
@@ -482,9 +400,9 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
     // A remote Link's own build (its first gear, or the game rebuilding a slot): the owner's item in place of the save's.
     Slot *s = slot_of_actor(owner);
     if (!s || !s->gear_want[k][0]) return 0;
-    const char *want = strcmp(s->gear_want[k], GEAR_NONE) ? s->gear_want[k] : "";
+    const char *want = strcmp(s->gear_want[k], COOP_GEAR_NONE) ? s->gear_want[k] : "";
     if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c && want[0]) c->x[3] = (uint64_t)(uint32_t)(int32_t)s->dye_want[k];   // the owner's dye
-    if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE && want[0]) c->x[6] = gear_string(s->att_str[k], s->fuse_want[k]);   // its material
+    if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE && want[0]) c->x[6] = coop_gear_string(s->att_str[k], s->fuse_want[k]);   // its material
     if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c) s->dye_made[k] = (int8_t)(int32_t)c->x[3];   // (as the create gets them)
     if (k <= 2 && addr == MOD_MAIN_BASE + GEAR_WEAPON_CREATE) {
         uint64_t ap = coop_rd_ptr(c->x[6]);
@@ -492,7 +410,7 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
         if (ap) coop_rd(ap, s->fuse_made[k], sizeof s->fuse_made[k] - 1);
     }
     if (!strcmp(want, name) || (!want[0] && k > 2)) return 0;   // armor always has a piece: none is the save's default
-    c->x[2] = gear_string(s->gear_str[k], want);
+    c->x[2] = coop_gear_string(s->gear_str[k], want);
     rt_log("coop: slot %d's Link gets %s in gear slot %d (this save has %s)", (int)(s - slots), want[0] ? want : "nothing",
            coop_gear_slot[k], name[0] ? name : "nothing");
     (void)addr;
@@ -503,8 +421,8 @@ static uint64_t gear_owner(uint64_t eq, uint64_t me) {
     // (A co-op Link's first: its words held a pointer to this PC's Link too, when owners were found by a word.)
     if (!eq) return 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-        if (slots[i].actor && eq == eq_field(slots[i].actor)) return slots[i].actor;
-    return me && eq == eq_field(me) ? me : 0;
+        if (slots[i].actor && eq == coop_eq_field(slots[i].actor)) return slots[i].actor;
+    return me && eq == coop_eq_field(me) ? me : 0;
 }
 
 static Slot *slot_of_actor(uint64_t actor) {
@@ -659,7 +577,6 @@ static uint64_t body_skeleton(uint64_t actor) {
 static uint64_t model_of(uint64_t a);
 static int ride_place(const Slot *s, float out[3]);   // the owner rides an object: where, here
 static void shield_place(Cpu *c, Slot *s);
-static uint64_t eq_item(uint64_t eq, int kind);
 static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade);
 static int item_local(uint64_t link, uint64_t item, float local[3]);
 static void place_copy(Cpu *c, Slot *s, int k);
@@ -672,7 +589,7 @@ static void set_driven(uint64_t a);
 // Where a Link's bow is drawn: its model's world matrix (model +0x1f8, 3x4 rows), which the model push puts on the
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
 static int bow_frame(uint64_t link, float rot[9], float pos[3]) {
-    uint64_t bow = link ? eq_item(eq_of_actor(link), 1) : 0;
+    uint64_t bow = link ? coop_eq_item(coop_eq_of_actor(link), 1) : 0;
     uint64_t model = bow ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(bow) + 0x8) + 0x28) : 0;
     float w[12];
     if (!model || !coop_rd(model + 0x1f8, w, sizeof w)) return 0;
@@ -782,7 +699,7 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
     if (inside || !slot_of_actor(c->x[0])) return 0;
     {   // before any co-op Link's update: the save-load rebuild runs in one (keep_player_eq)
         uint64_t me = coop_player_actor();
-        if (me) keep_player_eq(me, eq_of_actor(me));
+        if (me) keep_player_eq(me, coop_eq_of_actor(me));
     }
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 4) rt_log("coop: a co-op Link's update phase main+%#llx counts as its calc", (unsigned long long)(addr - MOD_MAIN_BASE));
@@ -1030,7 +947,7 @@ int coop_players_calc(Cpu *c, uint64_t addr) {
     if (inside || !(s = slot_of_actor(c->x[0]))) return 0;
     {
         uint64_t me = coop_player_actor();
-        if (me) keep_player_eq(me, eq_of_actor(me));
+        if (me) keep_player_eq(me, coop_eq_of_actor(me));
     }
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_INPUT_MGR_SLOT));
     if (!mgr) return 0;
@@ -1352,13 +1269,13 @@ static void keep_player_eq(uint64_t me, uint64_t my_eq) {
     if (g != last) {
         const char *who = !g ? "none" : g == my_eq ? "this Link's" : "another";
         for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-            if (slots[i].actor && (slots[i].state == LIVE || slots[i].state == LET_GO) && eq_points_to(g, slots[i].actor)) who = "a co-op Link's";
+            if (slots[i].actor && (slots[i].state == LIVE || slots[i].state == LET_GO) && coop_eq_points_to(g, slots[i].actor)) who = "a co-op Link's";
         rt_log("coop: the player's EquipmentUser ([[[main+0x39601e8]]+0x480]) is now %llx (%s; this Link's %llx)", (unsigned long long)g, who, (unsigned long long)my_eq);
         last = g;
     }
     // Any EquipmentUser that is not this Link's is put back: in one of two games the field changed before the new
     // co-op Link was claimed, so a check for "a co-op Link's" let it pass and the rebuild ran on it first.
-    if (!g || !my_eq || g == my_eq || !eq_points_to(my_eq, me) || eq_points_to(g, me)) return;
+    if (!g || !my_eq || g == my_eq || !coop_eq_points_to(my_eq, me) || coop_eq_points_to(g, me)) return;
     ST64(var, my_eq);
     if (++fixes <= 20) rt_log("coop: the player's EquipmentUser was another Player's (%llx): this Link's put back (%u)", (unsigned long long)g, fixes);
     last = my_eq;
@@ -1429,12 +1346,6 @@ static int copy_alive(const Slot *s, int k) { return actor_is(MIRS(s)[k].actor, 
 // weapon is not made again, so nothing is seen at the weapon create. C's update runs in the source's own calc
 // (main+0x473ac0), so a copy whose calc is skipped (copy_place) stays in state 2.
 // An arrow's material is on an arrow, not on gear (the arrow code's): only an item named Weapon_ counts here.
-static uint64_t att_link(uint64_t link) {   // (an actor link: its actor while the reference still is that actor's, 0 else)
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 static uint64_t att_comp(uint64_t a) { uint64_t cs = coop_actor_comps(a); return cs ? coop_rd_ptr(cs + 0x120) : 0; }
 static int att_state(uint64_t a) {
     uint64_t cmp = att_comp(a);
@@ -1442,7 +1353,7 @@ static int att_state(uint64_t a) {
     return cmp && coop_rd(cmp + 0x420, &st, 4) ? st : 0;
 }
 static int att_on_item(uint64_t a) {   // (what it is on is a weapon, bow or shield)
-    uint64_t cmp = att_comp(a), w = cmp ? att_link(cmp + 0x2f0) : 0;
+    uint64_t cmp = att_comp(a), w = cmp ? coop_link_actor(cmp + 0x2f0) : 0;
     char nm[48];
     return w && !strncmp(coop_actor_name(w, nm, sizeof nm), "Weapon_", 7);
 }
@@ -1460,7 +1371,7 @@ static int copy_fuse_busy(const Slot *s, int k) {
 int coop_fuse_mine(uint64_t a) {   // a is on this Link's gear (a replaced source as it dies too)
     int st = att_state(a);
     uint64_t me = st == 4 || st == 5 ? coop_player_actor() : 0;
-    return me && att_link(att_comp(a) + 0x320) == me && att_on_item(a);
+    return me && coop_link_actor(att_comp(a) + 0x320) == me && att_on_item(a);
 }
 // ---- A fused object lying in the world ---------------------------------------------------------------------------------
 // A weapon or shield dropped or thrown with its fusion, this Link's or an enemy's. The owner's listing names what is fused
@@ -1513,7 +1424,6 @@ static int weapon_create(Cpu *c, const char *name, const char *att, const float 
     }
     return coop_request_create_params(c, name, pos, rot, handle, l.count ? (uint64_t)(uintptr_t)&l : 0);
 }
-static uint64_t gear_attachment(uint64_t w);   // ("A fused object", below)
 static void drop_gone_put(uint32_t n);          // ("What a leaving player's enemies dropped", below)
 #define ORPHAN_N 16
 static int left_take(Cpu *c, Slot *s, int k);   // ("What a leaving player's enemies dropped", below)
@@ -1532,7 +1442,7 @@ static void orphan_note(uint64_t a) {
     orphans[f].actor = a, orphans[f].gen = coop_actor_id(a), orphans[f].until = taken_tick + 180;
 }
 static void copy_delete(Cpu *c, Slot *s, int k) {   // a live copy, and what is fused to it
-    uint64_t at = strncmp(MIRS(s)[k].name, "Weapon_", 7) ? 0 : gear_attachment(MIRS(s)[k].actor);   // (a copy enemy's own drop has its own)
+    uint64_t at = strncmp(MIRS(s)[k].name, "Weapon_", 7) ? 0 : coop_gear_attachment(MIRS(s)[k].actor);   // (a copy enemy's own drop has its own)
     coop_players_gone_delete(c, MIRS(s)[k].actor, "copy");   // (made here: the far unload; an adopted drop can be a placed weapon)
     orphan_note(at);
 }
@@ -1544,7 +1454,7 @@ static void copy_lives(Slot *s, int k) {   // (a copy just made: its owner's liv
         if (!MIRS(s)[k].life || have >= 0) MIRS(s)[k].life_set |= 1;
         if (have > 0 && MIRS(s)[k].life > 0 && MIRS(s)[k].life < have) coop_set_life(MIRS(s)[k].actor, MIRS(s)[k].life);
     }
-    uint64_t at = gear_attachment(MIRS(s)[k].actor);
+    uint64_t at = coop_gear_attachment(MIRS(s)[k].actor);
     if (at && !(MIRS(s)[k].life_set & 2)) {
         int have = coop_life_of(at);
         MIRS(s)[k].life_set |= 2;
@@ -1595,9 +1505,8 @@ void coop_obj_adoptable(uint64_t a) {
     }
     adopt[f].actor = a, adopt[f].gen = coop_actor_id(a), adopt[f].tick = coop_sess_frame_no(), coop_actor_name(a, adopt[f].name, sizeof adopt[f].name);
 }
-static uint64_t eq_of_actor(uint64_t actor);
 static int in_my_gear(uint64_t a) {
-    uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
+    uint64_t me = coop_player_actor(), eq = me ? coop_eq_of_actor(me) : 0;
     for (int row = 0; eq && row < 24; row++) if (coop_gear_row_actor(eq, row) == a) return 1;
     return 0;
 }
@@ -1674,9 +1583,9 @@ static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
 static int standin_material(uint64_t a) {
     if (coop_fuse_standin_dev(a)) return 1;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-        uint64_t eq = slots[i].actor ? eq_of_actor(slots[i].actor) : 0;
-        if (!eq || !eq_points_to(eq, slots[i].actor)) continue;   // (its own, never this Link's)
-        for (int k = 0; k < 3; k++) if (gear_attachment(eq_item(eq, k)) == a) return 1;
+        uint64_t eq = slots[i].actor ? coop_eq_of_actor(slots[i].actor) : 0;
+        if (!eq || !coop_eq_points_to(eq, slots[i].actor)) continue;   // (its own, never this Link's)
+        for (int k = 0; k < 3; k++) if (coop_gear_attachment(coop_eq_item(eq, k)) == a) return 1;
     }
     return 0;
 }
@@ -1805,9 +1714,9 @@ static int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
     // there in this game for a moment.
     // (only on this Link's own EquipmentUser, and not while the game is paused: during a save load eq_of_actor gave a
     // co-op Link's half-built one and main+0x3e322c on it crashed, load_3rd.txt; unknown counts as in hand)
-    uint64_t eq = eq_of_actor(me);
+    uint64_t eq = coop_eq_of_actor(me);
     int bow_out = 1;
-    if (eq && !this_paused && eq_points_to(eq, me) && gear_in_hand(c, eq, 3) == 0) bow_out = 0;
+    if (eq && !this_paused && coop_eq_points_to(eq, me) && coop_gear_in_hand(c, eq, 3) == 0) bow_out = 0;
     float mp[3] = {0};
     coop_rd(me + COOP_ACTOR_POS, mp, 12);
     for (int i = 0; i < 32; i++) {
@@ -2006,7 +1915,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                     // pick-up itself is not refused (what keeps a lying item from a Link's pick-up is not read); it is
                     // settled as a pick-up by this Link first is (adopt_for): the owner is told, its own goes, and one
                     // weapon remains, this Link's. Counted (the lead's review of 09dd12d5: "refuse" asked, not built).
-                    uint64_t me = coop_player_actor(), my_eq = me ? eq_of_actor(me) : 0;
+                    uint64_t me = coop_player_actor(), my_eq = me ? coop_eq_of_actor(me) : 0;
                     int mine = 0;
                     for (int row = 0; my_eq && row < 24 && !mine; row++) mine = coop_gear_row_actor(my_eq, row) == MIRS(s)[k].actor;
                     if (mine) {
@@ -2176,7 +2085,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 // A weapon picked up with the hand empty is not deleted: the copy becomes this Link's own (the tester's
                 // session, 2026-11-05: the owner kept its sword and picked it up again). It is this Link's now.
                 int held = 0;
-                uint64_t my_eq = me ? eq_of_actor(me) : 0;
+                uint64_t my_eq = me ? coop_eq_of_actor(me) : 0;
                 for (int row = 0; my_eq && row < 24 && !held; row++) held = coop_gear_row_actor(my_eq, row) == MIRS(s)[k].actor;
                 if (held) st = -1;
                 if (gone || held) {
@@ -2816,7 +2725,7 @@ static void fuse_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     // lying by were deleted with the stand-in's old item)
     Slot *cs;
     int ck, coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a);   // (below; coop_world.c)
-    uint64_t on = att_state(a) == 4 ? att_link(att_comp(a) + 0x2f0) : 0;
+    uint64_t on = att_state(a) == 4 ? coop_link_actor(att_comp(a) + 0x2f0) : 0;
     if ((on && on != f->item) || fused_own_has(a, nm) || copy_of(a, &cs, &ck) || coop_obj_made_here(a) || (!on && coop_actor_placed(a))) return;
     float dx = q[0] - f->at[0], dy = q[1] - f->at[1], dz = q[2] - f->at[2];
     if (dx * dx + dy * dy + dz * dz < (f->r2 > 0 ? f->r2 : 1.0f)) f->found[f->n++] = a;
@@ -2841,9 +2750,9 @@ static int fuse_on_held(uint64_t a) {
     holders[nh++] = coop_player_actor();
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].actor && slots[i].state == LIVE) holders[nh++] = slots[i].actor;
     for (int h = 0; h < nh; h++) {
-        uint64_t eq = eq_of_actor(holders[h]);
+        uint64_t eq = coop_eq_of_actor(holders[h]);
         for (int k = 0; eq && k < 3; k++) {
-            uint64_t it = eq_item(eq, k);
+            uint64_t it = coop_eq_item(eq, k);
             float p[3];
             if (!it || !coop_rd(it + COOP_ACTOR_POS, p, 12)) continue;
             float dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2];
@@ -2883,7 +2792,7 @@ static void delete_old_item(Cpu *c, int i) {
 static struct { _Atomic uint64_t actor; _Atomic uint32_t frame; } standin_items[COOP_MAX_PLAYERS][3];
 // The weapon (k 0), bow (1) or shield (2) a Player's EquipmentUser holds, 0 none (eq_item: by the game's own test of a
 // row): for the element sync, which states this game's Link's and shows each stand-in's (coop_elem.c links_phase0).
-uint64_t coop_link_held(uint64_t actor, int k) { return actor && k >= 0 && k < 3 ? eq_item(eq_field(actor), k) : 0; }
+uint64_t coop_link_held(uint64_t actor, int k) { return actor && k >= 0 && k < 3 ? coop_eq_item(coop_eq_field(actor), k) : 0; }
 int coop_standin_item(uint64_t actor) {
     if (!actor) return 0;
     uint32_t now = coop_sess_frame_no();
@@ -2900,7 +2809,7 @@ int coop_standin_item(uint64_t actor) {
 // lying about them.
 static void regive_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int out_want, uint8_t st[0x60], const char *fuse,
                         uint8_t att_st[0x60]) {
-    uint64_t old = k <= 2 ? eq_item(eq, k) : 0;
+    uint64_t old = k <= 2 ? coop_eq_item(eq, k) : 0;
     give_gear(c, eq, k, name, dye, out_want, st, fuse, att_st);
     // (the create's new item takes the slot later: the old one is watched until it is out of the gear, and kept while
     // it is held; an emptied slot's is let go of after 2 s even if still held, as before)
@@ -2913,13 +2822,6 @@ static void regive_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, i
 // the in-hand bytes at eq+0x4620). On our co-op Link, a Player whose own update
 // runs in bursts (a swing), the sword then sat on its back in 3 of 5 frames of a swing test against 1 of 5 made again
 // (2026-11-07); TotK Online's stand-in has no AI and replays its owner's animation clips, which this needs as well.
-#define GEAR_SET_IN_HAND 0x4f5700
-#define GEAR_REMOVE_IN_HAND 0x4f5194
-static void gear_hand(Cpu *c, uint64_t eq, int k, int in) {
-    static const uint64_t row[3] = {0, 3, 4};
-    if (in) coop_guest_call(c, MOD_MAIN_BASE + GEAR_SET_IN_HAND, eq, row[k], 0, 0);
-    if (!in) coop_guest_call(c, MOD_MAIN_BASE + GEAR_REMOVE_IN_HAND, eq, row[k], 0, 0);
-}
 static int old_item(uint64_t a) {
     uint32_t oid = 0;
     for (int i = 0; i < OLD_N; i++)
@@ -2956,7 +2858,7 @@ static void old_items_tick(Cpu *c) {
             continue;
         }
         if (old_items[i].until < prop_tick) {   // watched 30 s: deleted unless still held (sent as a world object else)
-            if (eq_item(old_items[i].eq, old_items[i].k) != old_items[i].actor) {
+            if (coop_eq_item(old_items[i].eq, old_items[i].k) != old_items[i].actor) {
                 rt_log("coop: proxy: its old %s, unheld 30 s on, is deleted", old_items[i].name);
                 delete_old_item(c, i);
             }
@@ -2966,7 +2868,7 @@ static void old_items_tick(Cpu *c) {
         // Still the proxy's: making its gear again with no item does not take it (load_3rd.txt: four tries, the
         // shield stayed in hand). After a second (60 ticks) it is deleted all the same, as a broken weapon is, and the
         // gear lets go; at once when its owner's slot went to none outside a save load (old_item_now, since set back).
-        uint64_t cur = eq_item(old_items[i].eq, old_items[i].k);
+        uint64_t cur = coop_eq_item(old_items[i].eq, old_items[i].k);
         int held = cur == old_items[i].actor;
         if (held && (old_items[i].remade || prop_tick - old_items[i].since < 60)) continue;
         // One made again: deleted only once another item holds its slot. Out of the gear alone, it was deleted while
@@ -3751,7 +3653,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             o->life = lw > 0 ? lw : 0, o->ex = weapon_ex(props[e].actor);
         }
         if (!strncmp(o->name, "Weapon_", 7)) {   // ("A fused object lying in the world")
-            uint64_t at = gear_attachment(props[e].actor);
+            uint64_t at = coop_gear_attachment(props[e].actor);
             if (at && coop_actor_name(at, o->att, sizeof o->att)[0]) {
                 int lw = coop_life_of(props[e].actor), la = coop_life_of(at);
                 o->life = lw > 0 ? lw : 0, o->att_life = la > 0 ? la : 0;
@@ -5261,12 +5163,6 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
     if (d2 < t->best) t->best = d2, t->actor = x;
 }
-// The actor fused to a gear item, 0 none: the item's own link to it (written by the item's update a frame or two after
-// the Fuse, main+0x456674).
-static uint64_t gear_attachment(uint64_t w) {
-    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? att_link(wc + 0xb0) : 0;
-    return a && coop_actor_live(a) ? a : 0;
-}
 #define FUSE_REP 8
 static struct { CoopObj o; int at, left; } fuse_rep[FUSE_REP];   // kind 7 notices still to be repeated
 static int fuse_rep_n;
@@ -5324,7 +5220,7 @@ static void fuse_names(uint64_t eq) {
     static int since[3];       // (when its attachment was last seen, or its item came or was asked for)
     static int made_at[3];     // (when a create was last seen)
     for (int k = 0; k < 3; k++) {
-        uint64_t w = eq_item(eq, k), a = gear_attachment(w);
+        uint64_t w = coop_eq_item(eq, k), a = coop_gear_attachment(w);
         char nm[48];
         int gone = 0;
         if (k == 2) my_shield_fused = a;
@@ -5363,7 +5259,7 @@ static void fuse_names(uint64_t eq) {
 // Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev).
 int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-in holds
     if (!a || att_state(a) != 4) return 0;
-    uint64_t w = att_link(att_comp(a) + 0x2f0);
+    uint64_t w = coop_link_actor(att_comp(a) + 0x2f0);
     return w && coop_standin_item(w);
 }
 static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } fuse_set_off[8];   // set off here on their owner's word (fuse_off_apply)
@@ -5386,7 +5282,7 @@ int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_i
 int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the projectile's link to its shooter (as coop_ctn_emitter_of_followed)
     for (int hop = 0; a && hop < 2; hop++) {
         uint64_t t = coop_actor_comps(a), sb = t ? coop_rd_ptr(t + 0x440) : 0;
-        a = sb ? att_link(sb + 0x70) : 0;
+        a = sb ? coop_link_actor(sb + 0x70) : 0;
         if (a && coop_fuse_shown_att(a)) return 1;
     }
     return 0;
@@ -5394,7 +5290,7 @@ int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the pro
 static uint32_t fuse_dev_flags(uint64_t my_eq) {
     uint32_t f = 0;
     for (int k = 0; my_eq && k < 2; k++) {
-        uint64_t a = gear_attachment(eq_item(my_eq, k * 2));
+        uint64_t a = coop_gear_attachment(coop_eq_item(my_eq, k * 2));
         char nm[48];
         if (a && !strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6) && coop_ctn_dev_on(a)) f |= 1u << (COOP_ST_FUSEDEV_SHIFT + k);
     }
@@ -5402,7 +5298,7 @@ static uint32_t fuse_dev_flags(uint64_t my_eq) {
 }
 static void fuse_dev_show(Cpu *c, Slot *s, uint64_t eq) {
     for (int k = 0; k < 2; k++) {
-        uint64_t d = gear_attachment(eq_item(eq, k * 2));
+        uint64_t d = coop_gear_attachment(coop_eq_item(eq, k * 2));
         char nm[48], why[200] = "";
         int want = s->dev_on_want >> k & 1;
         int show = 0;
@@ -5449,11 +5345,11 @@ static void fuse_tick(Cpu *c) {
     static uint64_t last[2];
     static uint32_t last_gen[2];
     fuse_died_tick();
-    uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
-    if (eq && eq_points_to(eq, me)) fuse_names(eq);
+    uint64_t me = coop_player_actor(), eq = me ? coop_eq_of_actor(me) : 0;
+    if (eq && coop_eq_points_to(eq, me)) fuse_names(eq);
     fuse_off_tick();
     for (int k = 0; k < 2; k++) {   // (the weapon's and the shield's)
-        uint64_t a = gear_attachment(eq_item(eq, k * 2));
+        uint64_t a = coop_gear_attachment(coop_eq_item(eq, k * 2));
         char nm[48];
         if (a == last[k] && coop_actor_id(a) == last_gen[k]) continue;
         last[k] = a, last_gen[k] = coop_actor_id(a);
@@ -5528,7 +5424,7 @@ static int fuse_off_n;
 static int own_ball(uint64_t a) {
     char nm[48];
     if (strcmp(coop_actor_name(a, nm, sizeof nm), CANNON_BALL)) return 0;
-    uint64_t t = coop_actor_comps(a), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? att_link(sb + 0x70) : 0;
+    uint64_t t = coop_actor_comps(a), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? coop_link_actor(sb + 0x70) : 0;
     if (!d || (!coop_fuse_mine(d) && !coop_ctn_runs_part(d))) return 0;
     for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].gen == coop_actor_id(a)) return 0;
     return 1;
@@ -5579,10 +5475,10 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     if (!coop_rate_take(&rate[from], now, 30)) return;
     blown[blown_n % 16].key = key, blown[blown_n++ % 16].until_ms = now / 1000000 + 10000;
     Slot *s = slot_for(SRC_NET, from);
-    uint64_t eq = s && s->state == LIVE && s->actor ? eq_of_actor(s->actor) : 0, d = 0;
+    uint64_t eq = s && s->state == LIVE && s->actor ? coop_eq_of_actor(s->actor) : 0, d = 0;
     char nm[48];
     for (int k = 0; eq && k < 3 && !d; k += 2) {
-        uint64_t a = gear_attachment(eq_item(eq, k));
+        uint64_t a = coop_gear_attachment(coop_eq_item(eq, k));
         if (a && !strcmp(coop_actor_name(a, nm, sizeof nm), o->name)) d = a;
     }
     if (d) {
@@ -6463,7 +6359,7 @@ static int left_copy_of(Slot *ns, uint32_t n, uint64_t a, const char *name) {
     MIRS(ns)[k].keep_until = taken_tick + 180;
     snprintf(MIRS(ns)[k].name, sizeof MIRS(ns)[k].name, "%s", name);
     coop_rd(a + COOP_ACTOR_POS, MIRS(ns)[k].pos, 12), coop_rd(a + COOP_ACTOR_ROT, MIRS(ns)[k].rot, 36);
-    uint64_t at = strncmp(name, "Weapon_", 7) ? 0 : gear_attachment(a);
+    uint64_t at = strncmp(name, "Weapon_", 7) ? 0 : coop_gear_attachment(a);
     if (at) coop_actor_name(at, MIRS(ns)[k].att_name, sizeof MIRS(ns)[k].att_name);
     MIRS(ns)[k].life_set = 3;
     copies_live[ns - slots]++;
@@ -6632,7 +6528,7 @@ static void left_gone(Cpu *c, Slot *p, uint32_t n) {
     int live = left_[i].st != L_MAKE && left_alive(i), use = live && left_in_use(a);
     rt_log("coop: left: player %d picked up or broke its %s (number %u) while it was away: %s", p->net_id, left_[i].name, n, use ? "in a hand here too, both have one" : "this game's goes");
     if (live && !use) {
-        uint64_t at = strncmp(left_[i].name, "Weapon_", 7) ? 0 : gear_attachment(a);
+        uint64_t at = strncmp(left_[i].name, "Weapon_", 7) ? 0 : coop_gear_attachment(a);
         for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
         coop_deleted_here(a), coop_players_gone_delete(c, a, "left"), orphan_note(at), set_driven(a);
     }
@@ -7080,7 +6976,7 @@ static void objs_receive(Cpu *c) {
                             continue;
                         }
                         rt_log("coop: player %d picked up or destroyed my %s (%08x); mine is deleted", from, props[i].name, o.id);
-                        uint64_t at = strncmp(props[i].name, "Weapon_", 7) ? 0 : gear_attachment(props[i].actor);   // (what is fused to it goes with it)
+                        uint64_t at = strncmp(props[i].name, "Weapon_", 7) ? 0 : coop_gear_attachment(props[i].actor);   // (what is fused to it goes with it)
                         if (props[i].made && props[i].drop) drop_gone_put(props[i].id);   // (a player it was taken over from is told so when they come back)
                         coop_players_gone_delete(c, props[i].actor, "taken");
                         orphan_note(at);
@@ -7349,7 +7245,7 @@ int coop_player_standin_vel(int net_id, float out[3]) {
 // lightning section): another player's Link and what it holds are struck only in that player's own game.
 int coop_standin_holds(uint64_t actor) {
     if (!actor) return 0;
-    uint64_t on = att_state(actor) == 4 ? att_link(att_comp(actor) + 0x2f0) : 0;   // (fused to this: as it)
+    uint64_t on = att_state(actor) == 4 ? coop_link_actor(att_comp(actor) + 0x2f0) : 0;   // (fused to this: as it)
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
         if (s->state != LIVE || s->source != SRC_NET || !s->actor) continue;
@@ -7600,17 +7496,8 @@ static void zonai_test(Cpu *c, uint64_t me) {
     }
     rt_log("coop: test: zonai: snapshot %d, %d words logged", k, n);
 }
-// An EquipmentUser's item of a synced slot kind (0 weapon, 1 bow, 2 shield): its actor, or 0.
-static uint64_t eq_item(uint64_t eq, int kind) {
-    for (int row = 0; eq && row < 24; row++) {
-        uint64_t a = coop_gear_row_actor(eq, row);
-        char nm[32];
-        if (a && gear_kind(coop_actor_name(a, nm, sizeof nm)) == kind) return a;
-    }
-    return 0;
-}
 // An actor's gear of a synced slot kind (0 weapon, 1 bow, 2 shield), or 0 (coop_enemy_hitfx.c: a blow's source).
-uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? eq_item(eq_of_actor(actor), kind) : 0; }
+uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? coop_eq_item(coop_eq_of_actor(actor), kind) : 0; }
 // The reference object of an actor's EquipmentUser row (0 the weapon), or 0 (coop_world.c: a stand-in's sword's
 // handle in a contact it sends on).
 // A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
@@ -7624,7 +7511,7 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
 // in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
 // away for two minutes (coop_check.c, the "sl" entries).
 uint64_t coop_eq_weapon(uint64_t actor) {
-    uint64_t w = eq_item(coop_rd_ptr(coop_actor_comps(actor) + 0x230), 0);
+    uint64_t w = coop_eq_item(coop_rd_ptr(coop_actor_comps(actor) + 0x230), 0);
     return w && coop_actor_live(w) ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
@@ -7644,7 +7531,7 @@ static int item_local(uint64_t link, uint64_t item, float local[3]) {
 // frame (NetState flags bit 11); the other games put the proxy's shield there each frame, after the proxy's model
 // push, with the shield's own update off (shield_place, surf_shield).
 static void shield_send(uint64_t me, uint64_t eq, NetState *st) {
-    uint64_t sh = eq_item(eq, 2);
+    uint64_t sh = coop_eq_item(eq, 2);
     float l[3], r[9], sr[9], m[9];
     if (!sh || (st->flags >> (COOP_ST_HAND_SHIFT + 2) & 1) || !item_local(me, sh, l) || l[1] > 0.5f) return;
     if (!coop_rd(me + COOP_ACTOR_ROT, r, 36) || !coop_rd(sh + COOP_ACTOR_ROT, sr, 36)) return;
@@ -7659,7 +7546,7 @@ static void shield_send(uint64_t me, uint64_t eq, NetState *st) {
 static void shield_place(Cpu *c, Slot *s) {
     s->shield_actor = 0;
     if (!s->shield_placed || !s->actor) return;
-    uint64_t sh = eq_item(eq_of_actor(s->actor), 2);
+    uint64_t sh = coop_eq_item(coop_eq_of_actor(s->actor), 2);
     float p[3], r[9], w[9], m[12];
     if (!sh || !coop_rd(s->actor + COOP_ACTOR_POS, p, 12) || !coop_rd(s->actor + COOP_ACTOR_ROT, r, 36)) return;
     for (int i = 0; i < 3; i++) {
@@ -7946,7 +7833,7 @@ int coop_stood_for_ms(void) {
 typedef struct { uint64_t item, got; } OnItem;
 static void on_item_fn(uint64_t a, void *arg) {
     OnItem *f = arg;
-    if (!f->got && att_state(a) == 4 && att_link(att_comp(a) + 0x2f0) == f->item) f->got = a;
+    if (!f->got && att_state(a) == 4 && coop_link_actor(att_comp(a) + 0x2f0) == f->item) f->got = a;
 }
 static void proxy_fuse_scale(Slot *s, const float sc[3]) {
     static uint64_t found[COOP_MAX_PLAYERS], found_on[COOP_MAX_PLAYERS];
@@ -7955,9 +7842,9 @@ static void proxy_fuse_scale(Slot *s, const float sc[3]) {
     int i = (int)(s - slots);
     if (found_on[i] != s->actor) found[i] = 0, found_on[i] = s->actor;
     if (found[i] && !actor_is(found[i], found_name[i])) found[i] = 0;
-    uint64_t eq = s->actor ? eq_of_actor(s->actor) : 0;
-    if (!eq || !eq_points_to(eq, s->actor)) return;
-    uint64_t shield = eq_item(eq, 2);
+    uint64_t eq = s->actor ? coop_eq_of_actor(s->actor) : 0;
+    if (!eq || !coop_eq_points_to(eq, s->actor)) return;
+    uint64_t shield = coop_eq_item(eq, 2);
     if (!shield) return;
     if (!found[i] || ++t[i] % 10 == 0) {
         OnItem ss = {.item = shield};
@@ -8034,12 +7921,12 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         coop_rd(s->actor + COOP_ACTOR_POS, q, 12);
         char g[COOP_GEAR_SLOTS][32];
         for (int k = 0; k < COOP_GEAR_SLOTS; k++) strcpy(g[k], "");
-        uint64_t eq = eq_of_actor(s->actor);
+        uint64_t eq = coop_eq_of_actor(s->actor);
         unsigned hands = 0;
-        if (eq && eq_points_to(eq, s->actor) && !this_paused) {
-            eq_gear(eq, g);
+        if (eq && coop_eq_points_to(eq, s->actor) && !this_paused) {
+            coop_eq_gear(eq, g);
             static const uint64_t hand_of[3] = {0, 3, 4};
-            for (int k = 0; k < 3; k++) if (gear_in_hand(c, eq, hand_of[k]) > 0) hands |= 1u << k;
+            for (int k = 0; k < 3; k++) if (coop_gear_in_hand(c, eq, hand_of[k]) > 0) hands |= 1u << k;
         }
         // (what its owner says it rides, and whether this game found its own actor of that: 0 = placed by its state alone)
         fprintf(f, "%s{\"owner\":%d,\"life\":%d,\"max\":%d,\"hands\":%u,\"ride\":[%d,%u,%d]", first ? "" : ",", s->net_id, coop_life_of(s->actor),
@@ -8366,7 +8253,7 @@ void coop_players_tick(Cpu *c) {
         coop_chest_tick(c);
         // (none when unequipped; copied as a string: 32 bytes copied from "" sent what followed it as the name, code
         // review, 2026-11-06)
-        for (int k = 0; k < 3; k++) snprintf(st.fuse[k], sizeof st.fuse[k], "%s", strcmp(my_gear[k], GEAR_NONE) ? my_fuse[k] : "");
+        for (int k = 0; k < 3; k++) snprintf(st.fuse[k], sizeof st.fuse[k], "%s", strcmp(my_gear[k], COOP_GEAR_NONE) ? my_fuse[k] : "");
         // The scale of what is fused to the shield, for the proxy's: the proxy's shield made with a Zonai device as its
         // material showed the device at its full size, far larger than on the owner's shield (a play session,
         // 2026-11-06). The owner's is made smaller by the fuse as it runs (the material's DrawnScale / SheathedScale
@@ -8374,11 +8261,11 @@ void coop_players_tick(Cpu *c) {
         // the owner's here (proxy_fuse_scale).
         if (my_shield_fused && st.fuse[2][0]) coop_rd(my_shield_fused + 0x2e4, st.shield_fuse_scale, 12);
         match_my_eq(me);
-        uint64_t my_eq = eq_of_actor(me);   // weapon, bow, shield in hand (only on its own EquipmentUser: see report_arrows)
-        if (my_eq && !eq_points_to(my_eq, me)) my_eq = 0;
+        uint64_t my_eq = coop_eq_of_actor(me);   // weapon, bow, shield in hand (only on its own EquipmentUser: see report_arrows)
+        if (my_eq && !coop_eq_points_to(my_eq, me)) my_eq = 0;
         static const uint64_t hand_of[3] = {0, 3, 4};
         for (int k = 0; my_eq && k < 3; k++)
-            if (gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (COOP_ST_HAND_SHIFT + k);
+            if (coop_gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (COOP_ST_HAND_SHIFT + k);
         shield_send(me, my_eq, &st);
         // The EquipmentUser's lightning wait: bit 16 of its flags at +0x4600 (the wait time at +0x3f14). Its setters in
         // 1.4.3 are the AI node OneShotEquipmentUserSetLightningWait (main+0x2529c3c; no AI graph of the game uses it),
@@ -8386,7 +8273,7 @@ void coop_players_tick(Cpu *c) {
         // sent only from that node's code, main+0x2439a34); an arrow shot meanwhile carries lightning
         // (ShootableArrow_IsLightningWait, main+0x1d1fb70). A thunderstorm's static warning on metal gear is not this
         // bit but the gear's own chemistry (docs/coop/facts/elements.md, section 6). Sent as NetState flags bit 12.
-        if (my_eq && eq_points_to(my_eq, me) && (LD64(my_eq + 0x4600) >> 16 & 1)) st.flags |= COOP_ST_LIGHTNING;
+        if (my_eq && coop_eq_points_to(my_eq, me) && (LD64(my_eq + 0x4600) >> 16 & 1)) st.flags |= COOP_ST_LIGHTNING;
         // The weapon's attack is on (EquipmentUser +0x660, 1 for about 0.1 s in each swing in 1.4.3 as in 1.2.1:
         // TOTK_COOP_TEST_EQDIFF, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
         // for behaviour only), so the stand-in's swing hits there.
@@ -8483,7 +8370,7 @@ void coop_players_tick(Cpu *c) {
     }
     zonai_test(c, me);
     fanset_test(c, me);
-    uint64_t my_eq = eq_of_actor(me);
+    uint64_t my_eq = coop_eq_of_actor(me);
     keep_player_eq(me, my_eq);
     if (my_eq) read_my_gear(my_eq);
 
@@ -8678,8 +8565,8 @@ void coop_players_tick(Cpu *c) {
             // EquipmentUser, as the AI node OneShotEquipmentUserSetLightningWait sets it (bit 16 of +0x4600, the wait
             // time +0x3f14 to 0); cleared when its owner's is
             int want_l = (st.flags & COOP_ST_LIGHTNING) != 0;
-            uint64_t peq = s->actor && s->state == LIVE ? eq_of_actor(s->actor) : 0;
-            if (peq && eq_points_to(peq, s->actor)) {
+            uint64_t peq = s->actor && s->state == LIVE ? coop_eq_of_actor(s->actor) : 0;
+            if (peq && coop_eq_points_to(peq, s->actor)) {
                 int has_l = (int)(LD64(peq + 0x4600) >> 16 & 1);
                 if (want_l != has_l) {
                     if (want_l) __atomic_fetch_or((uint64_t *)(uintptr_t)(peq + 0x4600), 1ull << 16, __ATOMIC_SEQ_CST), ST32(peq + 0x3f14, 0);
@@ -8694,7 +8581,7 @@ void coop_players_tick(Cpu *c) {
             memcpy(s->gear_want[k], st.gear[k], 32);
             s->gear_want[k][31] = 0;
             // (only an item of that slot's kind: the weapon create was asked for any name another game put there)
-            if (s->gear_want[k][0] && strcmp(s->gear_want[k], "-") && gear_kind(s->gear_want[k]) != k) strcpy(s->gear_want[k], "-");
+            if (s->gear_want[k][0] && strcmp(s->gear_want[k], "-") && coop_gear_kind(s->gear_want[k]) != k) strcpy(s->gear_want[k], "-");
             s->dye_want[k] = st.dye[k];
             // Armor on another character's stand-in: this game has its armor fitted to its own Link's character only,
             // so that stand-in wears its own character's bare pieces (coop_chars.c; docs/coop/character-mods.md).
@@ -8743,7 +8630,7 @@ void coop_players_tick(Cpu *c) {
             s->state = LIVE;
             for (int u = 0; u < 16; u++)
                 if (unplaced_eq[u] && gear_owner(unplaced_eq[u], me)) unplaced_eq[u] = 0;
-            rt_log("coop: slot %d: Player %llx in the world (its EquipmentUser %llx)", i, (unsigned long long)s->actor, (unsigned long long)eq_field(s->actor));
+            rt_log("coop: slot %d: Player %llx in the world (its EquipmentUser %llx)", i, (unsigned long long)s->actor, (unsigned long long)coop_eq_field(s->actor));
         } else if (s->state == LIVE || s->state == LET_GO) {
             int32_t st = -1;
             if (!s->actor || (coop_rd(s->actor + COOP_ACTOR_STATE, &st, 4) && (st < 2 || st > 6))) {
@@ -8755,7 +8642,7 @@ void coop_players_tick(Cpu *c) {
             // coop_check.c coop_census_maker; dry-stands6's A dressed a stand-in in the sky, 11 rows the 3 m rule missed)
             if (s->state == LIVE && s->source == SRC_NET && !(s->live_ticks & 7)) {
                 static uint64_t cen_gear[COOP_MAX_PLAYERS][24];
-                uint64_t geq = eq_of_actor(s->actor);
+                uint64_t geq = coop_eq_of_actor(s->actor);
                 for (int row = 0; geq && row < 24; row++) {
                     uint64_t ga = coop_gear_row_actor(geq, row);
                     if (ga && ga != cen_gear[i][row]) coop_census_maker(ga, 3);
@@ -8772,21 +8659,21 @@ void coop_players_tick(Cpu *c) {
                 s->recharacter = 1;
             }
             // The owner changed an item: make that slot the owner's item.
-            uint64_t eq = s->state == LIVE && s->source == SRC_NET ? eq_of_actor(s->actor) : 0;
+            uint64_t eq = s->state == LIVE && s->source == SRC_NET ? coop_eq_of_actor(s->actor) : 0;
             char held[COOP_GEAR_SLOTS][32];
-            if (eq) eq_gear(eq, held);
+            if (eq) coop_eq_gear(eq, held);
             for (int k = 0; eq && k < COOP_GEAR_SLOTS; k++)
                 if (s->gear_want[k][0] && (strcmp(s->gear_want[k], s->gear_have[k]) || (k > 2 && s->dye_want[k] != s->dye_have[k]) ||
                                            (k <= 2 && strcmp(s->fuse_want[k], s->fuse_have[k])))) {
                     int redye = (k > 2 && s->dye_want[k] != s->dye_have[k]) || (k <= 2 && strcmp(s->fuse_want[k], s->fuse_have[k]));
                     memcpy(s->gear_have[k], s->gear_want[k], 32), s->dye_have[k] = s->dye_want[k];
                     if (k <= 2) memcpy(old_item_fuse, s->fuse_have[k], sizeof old_item_fuse), memcpy(s->fuse_have[k], s->fuse_want[k], sizeof s->fuse_have[k]);
-                    int none = !strcmp(s->gear_want[k], GEAR_NONE);
+                    int none = !strcmp(s->gear_want[k], COOP_GEAR_NONE);
                     // (nothing to change, unless what the slot holds is an old item being let go of: in the fifth step 4a
                     // run B's sword went to none and back within a tick or so, the emptied slot still held the old sword
                     // when the owner's came back, so nothing was given, and once the old one was deleted the stand-in
                     // held nothing for the rest of the run: the audit's link-gear, 93 times)
-                    int stale = k <= 2 && old_item(eq_item(eq, k));
+                    int stale = k <= 2 && old_item(coop_eq_item(eq, k));
                     if ((none && k > 2) || (!strcmp(held[k], s->gear_want[k]) && !redye && !stale)) continue;
                     rt_log("coop: slot %d: owner's gear slot %d is %s (dye %d%s%s)", i, coop_gear_slot[k], s->gear_want[k], s->dye_want[k],
                            k <= 2 && s->fuse_want[k][0] ? ", fused with " : "", k <= 2 ? s->fuse_want[k] : "");
@@ -8799,7 +8686,7 @@ void coop_players_tick(Cpu *c) {
             if (s->state == LIVE) s->live_ticks++;
             if (eq)
                 for (int k = 0; k < 3; k++) {
-                    uint64_t it = eq_item(eq, k);
+                    uint64_t it = coop_eq_item(eq, k);
                     atomic_store_explicit(&standin_items[i][k].frame, coop_sess_frame_no(), memory_order_relaxed);
                     atomic_store_explicit(&standin_items[i][k].actor, it, memory_order_relaxed);
                 }
@@ -8834,15 +8721,15 @@ void coop_players_tick(Cpu *c) {
                     // An item its owner does not have: a new PlayerPuppet's EquipmentUser starts with this game's
                     // Link's weapon, bow or shield (the tour suite case: its owner had no shield, it had this game's
                     // Weapon_Shield_030). Made empty, as an emptied slot is (regive_gear, then let go of).
-                    uint64_t has = eq_item(eq, k);
-                    if (has && !strcmp(s->gear_want[k], GEAR_NONE)) {
+                    uint64_t has = coop_eq_item(eq, k);
+                    if (has && !strcmp(s->gear_want[k], COOP_GEAR_NONE)) {
                         char hn[48];
                         rt_log("coop: stand-in: slot %d: gear slot %d holds %s, its owner none: emptied", i, coop_gear_slot[k], coop_actor_name(has, hn, sizeof hn));
                         old_item_now = !owner_reloaded(s);
                         regive_gear(c, eq, k, "", -1, 0, s->gear_str[k], NULL, s->att_str[k]);
                         continue;
                     }
-                    if (!s->gear_want[k][0] || !strcmp(s->gear_want[k], GEAR_NONE)) continue;
+                    if (!s->gear_want[k][0] || !strcmp(s->gear_want[k], COOP_GEAR_NONE)) continue;
                     // An item its owner holds that its slot here has lost (it broke or went in this game alone): made
                     // again, 2 s after the last give at the earliest, so a create still under way is not doubled. The
                     // gear follow above gives an item only when its owner's gear changes, so in the eleventh survey's
@@ -8860,10 +8747,10 @@ void coop_players_tick(Cpu *c) {
                         s->give_tick[k] = s->live_ticks;
                         continue;
                     }
-                    int want = s->out_want >> k & 1, now = gear_in_hand(c, eq, row[k]);
+                    int want = s->out_want >> k & 1, now = coop_gear_in_hand(c, eq, row[k]);
                     if (now < 0) break;
                     if (want == now) continue;
-                    gear_hand(c, eq, k, want);
+                    coop_gear_hand(c, eq, k, want);
                     static int said;
                     if (said++ < 40) rt_log("coop: stand-in: slot %d: %s %s", i, s->gear_want[k], want ? "taken out" : "put away");
                 }
@@ -8874,7 +8761,7 @@ void coop_players_tick(Cpu *c) {
             if (coop_debug() && eq && ++hand_ticks[i] % 30 == 0) {
                 static const uint64_t hand_of[3] = {0, 3, 4};
                 int now = 0;
-                for (int k = 0; k < 3; k++) now |= (gear_in_hand(c, eq, hand_of[k]) > 0) << k;
+                for (int k = 0; k < 3; k++) now |= (coop_gear_in_hand(c, eq, hand_of[k]) > 0) << k;
                 if ((now | s->out_want << 4) != hand_said[i])
                     rt_log("coop: puppet: slot %d holds %#x, owner %#x", i, now, s->out_want), hand_said[i] = now | s->out_want << 4;
             }
