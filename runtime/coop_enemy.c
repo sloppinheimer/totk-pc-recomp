@@ -344,6 +344,52 @@ int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b) {
 }
 // The cell of an actor at its calc, made when the actor is of a listed kind and has none. Only the actor's own update
 // thread inserts it, so one actor is never inserted twice at once.
+// A cell taken for a new actor starts again: every field below, so nothing of the actor it held before is read as
+// this one's. A field not set here is kept across actors on purpose: tests/coop_cell_kept.txt lists those, and
+// tests/coop_static_check.py fails a field in neither.
+static void en_cell_fresh(EnCell *m, uint32_t gen, int kind) {
+    atomic_store(&m->gen, gen), atomic_store(&m->en, -1);
+    atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0), atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0, m->ev_ease = 0;
+    m->born_frame = coop_sess_frame_no();
+    m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
+    m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->show_on = 0, m->new_put = 0;
+    memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
+    atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
+    for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
+    m->own_drop = 0, m->own_drop_id = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
+    atomic_store(&m->eq_pick_frame, 0), atomic_store(&m->eq_watch, 0), atomic_store(&m->eq_pend, 0), atomic_store(&m->eq_drives, 0), m->eq_said = 0;
+    m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
+    en_act_forget(en_cell(m) + 1);   // (none of an earlier actor's requests)
+    m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, m->own_have = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
+    m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
+    atomic_store(&m->own_live_ns, en_now());   // (a new actor is not still: an_still counts from its first entries)
+    atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
+    atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
+    m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
+    atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), atomic_store(&m->orphan_made, 0), m->orphan_back = 0, m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+    for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
+    m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
+    for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
+    m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
+    m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
+    // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
+    // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
+    // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
+    // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
+    m->show_ntc = m->ntc_done = 0;
+    m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_tex = m->tex_keep = m->tex_put = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+    m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+    memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
+    m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
+    m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
+    atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
+    en_seq_cell_reset(en_cell(m));   // (nor its Sequential steps: coop_enemy_seq.c)
+    m->eq_seen = 0, m->eq_start_frame = 0;
+    m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
+    en_arm_cell_reset(en_cell(m));   // (nor its parts' flight counts: coop_enemy_arm.c)
+    en_arms_cell_reset(en_cell(m));   // (nor the arms it stated or was to make: coop_enemy_arm.c)
+    en_look_cell_reset(en_cell(m));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
+}
 static EnCell *map_touch(uint64_t actor) {
     uint32_t gen = 0;
     {   // Test (TOTK_COOP_EN_TEST_BLIND=<s>): for that long after the session began this game takes none of its own
@@ -407,47 +453,7 @@ static EnCell *map_touch(uint64_t actor) {
         uint64_t a = atomic_load(&en_map[h].actor);
         if (a > 1 || !atomic_compare_exchange_strong(&en_map[h].actor, &a, actor)) continue;
         m = &en_map[h];
-        atomic_store(&m->gen, gen), atomic_store(&m->en, -1);
-        atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0), atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0, m->ev_ease = 0;
-        m->born_frame = coop_sess_frame_no();
-        m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
-        m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->show_on = 0, m->new_put = 0;
-        memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
-        atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
-        for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
-        m->own_drop = 0, m->own_drop_id = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
-        atomic_store(&m->eq_pick_frame, 0), atomic_store(&m->eq_watch, 0), atomic_store(&m->eq_pend, 0), atomic_store(&m->eq_drives, 0), m->eq_said = 0;
-        m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
-        en_act_forget(en_cell(m) + 1);   // (none of an earlier actor's requests)
-        m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, m->own_have = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
-        m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
-        atomic_store(&m->own_live_ns, en_now());   // (a new actor is not still: an_still counts from its first entries)
-        atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
-        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->part_dw_at, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
-        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
-        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), atomic_store(&m->orphan_frame, 0), atomic_store(&m->orphan_made, 0), m->orphan_back = 0, m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
-        for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->node_d8[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0, m->was_moved_ns[k] = 0;
-        m->node_d8_on = 0, m->as_d8 = m->as_frame = m->sa_frame = m->as_run = 0;
-        for (int k = 0; k < EN_SLOT_N; k++) m->nd_off[k] = m->nd_puts[k] = 0, m->nd_cmd[k] = 0;
-        m->show_sns = m->s0_sns = 0, m->s0_frame = m->s0_try = m->s0_done = 0, m->s0_n = 0;
-        m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
-        // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
-        // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
-        // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
-        // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_ntc = m->ntc_done = 0;
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_tex = m->tex_keep = m->tex_put = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
-        memset(m->show_endcmd, 0, sizeof m->show_endcmd);   // (a reused cell keeps no last command of another: coop_enemy_fx.c copy_as_make)
-        m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
-        m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
-        atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
-        en_seq_cell_reset(en_cell(m));   // (nor its Sequential steps: coop_enemy_seq.c)
-        m->eq_seen = 0, m->eq_start_frame = 0;
-        m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
-        en_arm_cell_reset(en_cell(m));   // (nor its parts' flight counts: coop_enemy_arm.c)
-        en_arms_cell_reset(en_cell(m));   // (nor the arms it stated or was to make: coop_enemy_arm.c)
-        en_look_cell_reset(en_cell(m));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
+        en_cell_fresh(m, gen, kind);
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;

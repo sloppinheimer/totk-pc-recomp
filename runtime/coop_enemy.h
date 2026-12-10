@@ -244,7 +244,7 @@ typedef struct {
     uint8_t show_nslot, show_hold;
     int32_t show_hp; uint32_t show_dstate; uint8_t show_rag, show_hide, show_mem, show_verb, show_tgt;
     uint8_t show_ntc, ntc_done;   // its owner's noticed one (EnState ntc) and the one this copy's slot 6 was last given
-    uint32_t eq_att[EN_EQ_N]; uint8_t eq_state[EN_EQ_N], eq_att_tries[EN_EQ_N]; uint32_t eq_state_frame;   // what is fused to each slot's thing at its owner's (name hash), and whether it is drawn (2) or put away (4)
+    uint32_t eq_att[EN_EQ_N]; uint8_t eq_state[EN_EQ_N], eq_att_tries[EN_EQ_N];   // what is fused to each slot's thing at its owner's (name hash), and whether it is drawn (2) or put away (4)
     // a throw of its owner's enemy to make here (B.14): written by the net tick while throw_due is 0, then throw_due set
     // (release); the copy's pre-calc copies them out and clears it (acquire, then release)
     uint8_t throw_slot; _Atomic uint8_t throw_due; uint64_t throw_x3, throw_x4; uint8_t throw_req[0x30];

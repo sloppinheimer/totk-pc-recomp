@@ -1,0 +1,146 @@
+# EnCell fields kept when a cell starts again for a new actor (coop_enemy.c en_cell_fresh does not set them).
+# field | where it is set instead. Whether each is written before it is read for a new actor at the cell's address
+# is not checked here (2026-12-10: listed as the code stood); one that is not belongs in en_cell_fresh.
+# tests/coop_static_check.py check 12 fails an EnCell field that is in neither place.
+act_key | set by coop_enemy_act.c
+act_verb | set by coop_enemy_act.c
+actor | set by coop_chars.c, coop_check.c, coop_chest.c, coop_ctn.c, coop_dragon.c, coop_elem.c, coop_enemy.c, coop_enemy_act.c, coop_enemy_arm.c, coop_enemy_copy.c, coop_enemy_fx.c, coop_enemy_hit.c, coop_enemy_loot.c, coop_enemy_physfx.c, coop_enemy_pose.c, coop_enemy_rel.c, coop_enemy_shot.c, coop_enemy_zstuck.c, coop_ent.c, coop_ent_fuse.c, coop_ent_id.c, coop_ent_own.c, coop_ent_saved.c, coop_korok.c, coop_lightroot.c, coop_mount.c, coop_plates.c, coop_players.c, coop_sage.c, coop_spawn_sync.c, coop_star.c
+as_nplay | set by coop_enemy_copy.c
+as_play_at | set by coop_enemy_copy.c
+as_play_d8 | set by coop_enemy_copy.c
+as_stale | set by coop_enemy_copy.c, coop_enemy_fx.c
+att_dev | set by coop_enemy_copy.c
+blow_serial | set by coop_enemy_hit.c
+bm_applied | set by coop_enemy_pose.c
+bur_frame | set by coop_enemy_copy.c
+c0_frame | set by coop_enemy_copy.c
+c0_key | set by coop_enemy_copy.c
+c0_ok | set by coop_enemy_copy.c
+c0_seen | set by coop_enemy_copy.c
+clip_d8 | set by coop_enemy_copy.c
+clip_far | set by coop_enemy_copy.c
+clip_gate_prev | set by coop_enemy_copy.c
+ct_e | set by coop_enemy_copy.c
+ct_frame | set by coop_enemy_copy.c
+ct_path | set by coop_enemy_copy.c
+dc_bits | set by coop_enemy_hit.c
+devon_tries | set by coop_enemy_copy.c
+devon_want | set by coop_enemy_copy.c
+dp_mark | set by coop_enemy_copy.c
+eq_att | set by coop_enemy_copy.c
+eq_state | set by coop_enemy_copy.c
+eq_str | scratch: written by coop_enemy_copy.c before each create that reads it
+ev_since | set by coop_enemy_copy.c
+fd_err_max | set by coop_enemy_copy.c
+frame | set by coop_check.c, coop_elem.c, coop_enemy.c, coop_enemy_act.c, coop_enemy_arm.c, coop_enemy_copy.c, coop_enemy_fx.c, coop_enemy_hit.c, coop_enemy_loot.c, coop_enemy_pose.c, coop_enemy_rel.c, coop_enemy_seq.c, coop_enemy_shot.c, coop_enemy_swarm.c, coop_ent_fuse.c, coop_mount.c, coop_standin_anim.c
+gear_wrote_rg | set by coop_enemy_copy.c
+gear_wrote_stx | set by coop_enemy_copy.c
+give_frame | set by coop_enemy.c
+give_on | set by coop_enemy.c, coop_enemy_copy.c
+give_still | set by coop_enemy.c
+hb_body | set by coop_enemy_copy.c
+hb_frame | set by coop_enemy_copy.c
+hit_hp | set by coop_enemy_hit.c
+ho_dp | set by coop_enemy_copy.c
+ho_dq | set by coop_enemy_copy.c
+ho_frame | set by coop_enemy_copy.c
+kst_said | set by coop_enemy_swarm.c
+lift_frame | set by coop_enemy_copy.c
+lp_frame | set by coop_enemy_copy.c
+mat_idx | set by coop_enemy_copy.c
+n_hard | set by coop_enemy_copy.c
+n_nd_in | set by coop_enemy_copy.c
+n_nd_miss | set by coop_enemy_copy.c
+n_nd_pair | set by coop_enemy_copy.c
+n_off | set by coop_enemy_copy.c
+n_play | set by coop_enemy_copy.c
+n_soft | set by coop_enemy_copy.c
+nd_err_max | set by coop_enemy_copy.c
+out_id | set by coop_enemy_hit.c, coop_enemy_pose.c
+own_d8 | set by coop_enemy_copy.c
+own_g | set by coop_enemy_copy.c
+own_ns | set by coop_enemy_act_test.c, coop_enemy_copy.c
+passed | set by coop_enemy_copy.c
+pick_actor | set by coop_enemy.c, coop_enemy_fx.c
+pick_arg | set by coop_enemy.c, coop_enemy_fx.c
+pin | set by coop_enemy_copy.c
+qev_frame | set by coop_enemy_copy.c
+rate_own | set by coop_enemy_copy.c
+seq | set by coop_ctr.c, coop_enemy_arm.c, coop_enemy_copy.c, coop_enemy_fx.c, coop_enemy_pose.c, coop_enemy_rel.c, coop_enemy_shot.c, coop_enemy_zstuck.c, coop_mount.c, coop_net.c, coop_notices.c, coop_players.c, coop_sage.c
+show_akm | set by coop_enemy_copy.c
+show_akv | set by coop_enemy_copy.c
+show_bbv | set by coop_enemy_copy.c
+show_bkm | set by coop_enemy_copy.c
+show_bkv | set by coop_enemy_copy.c
+show_brv | set by coop_enemy_copy.c
+show_c0key | set by coop_enemy_copy.c
+show_cdw | set by coop_enemy_copy.c
+show_cgrav | set by coop_enemy_copy.c
+show_cseq0 | set by coop_enemy_copy.c
+show_cvel | set by coop_enemy_copy.c
+show_endc | set by coop_enemy_copy.c
+show_endcur | set by coop_enemy_copy.c
+show_endfr | set by coop_enemy_copy.c
+show_endplay | set by coop_enemy_copy.c
+show_fd | set by coop_enemy_copy.c
+show_g30 | set by coop_enemy_copy.c
+show_gq | set by coop_enemy_copy.c
+show_hp | set by coop_enemy_copy.c
+show_kst | set by coop_enemy_copy.c
+show_lk | set by coop_enemy_copy.c
+show_look | set by coop_enemy_copy.c
+show_nd | set by coop_enemy_copy.c
+show_ndc | set by coop_enemy_copy.c
+show_ndn | set by coop_enemy_copy.c
+show_pcmd0 | set by coop_enemy_copy.c
+show_pfr0 | set by coop_enemy_copy.c
+show_pk | set by coop_enemy_copy.c
+show_pkn | set by coop_enemy_copy.c
+show_pos | set by coop_enemy_copy.c
+show_quat | set by coop_enemy_copy.c
+show_rgear | set by coop_enemy_copy.c
+show_slot | set by coop_enemy_copy.c
+show_stx | set by coop_enemy_copy.c
+show_swh | set by coop_enemy_copy.c
+show_swn | set by coop_enemy_copy.c
+show_vel | set by coop_enemy_copy.c
+slow_applied | set by coop_enemy_copy.c
+slow_factor | set by coop_enemy_copy.c
+slow_frame | set by coop_enemy_copy.c
+slow_rate | set by coop_enemy_copy.c
+slow_role | set by coop_enemy_copy.c
+slow_since | set by coop_enemy_copy.c
+state | set by coop_chars.c, coop_ctn.c, coop_enemy.c, coop_enemy_loot.c, coop_enemy_shot.c, coop_ent_log.c, coop_ent_own.c, coop_ent_rec.c, coop_players.c, coop_spawn_sync.c, coop_star.c
+sw_bits | set by coop_enemy_copy.c (read into it from the game)
+sw_ganon | set by coop_enemy_swarm.c
+sw_pend | set by coop_enemy_copy.c
+sw_qcount | set by coop_enemy_copy.c (read into it from the game)
+sw_root | set by coop_enemy_copy.c
+sw_try | set by coop_enemy_swarm.c
+take_ns | set by coop_enemy.c
+take_slots | set by coop_enemy.c, coop_enemy_copy.c
+tex_mat | set by coop_enemy_copy.c
+tex_par | set by coop_enemy_copy.c
+throw_drop | set by coop_enemy_copy.c
+throw_due | set by coop_enemy_copy.c
+throw_req | set by coop_enemy_copy.c
+throw_slot | set by coop_enemy_copy.c
+throw_x3 | set by coop_enemy_copy.c
+throw_x4 | set by coop_enemy_copy.c
+tw_clip | set by coop_enemy_copy.c
+tw_frame0 | set by coop_enemy_copy.c
+tw_t0_ns | set by coop_enemy_copy.c
+two_choice | set by coop_enemy.c, coop_enemy_copy.c
+two_note_frame | set by coop_enemy_copy.c
+two_own_aid | set by coop_enemy.c, coop_enemy_copy.c
+two_own_ns | set by coop_enemy.c, coop_enemy_copy.c
+two_since_ns | set by coop_enemy_copy.c
+two_struck_ns | set by coop_enemy.c, coop_enemy_copy.c
+two_try_frame | set by coop_enemy_copy.c
+unit_runs | set by coop_enemy_copy.c
+unit_ticks | set by coop_enemy_copy.c
+w_err_max | set by coop_enemy_copy.c
+was_sclk | set by coop_enemy_copy.c
+why_actor | set by coop_enemy.c
+wx_frame | set by coop_enemy_fx.c
+wx_type | set by coop_enemy_fx.c

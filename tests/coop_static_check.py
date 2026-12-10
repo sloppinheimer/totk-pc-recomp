@@ -26,6 +26,8 @@
    fix is on, with no setting (the tester, 2026-11-30). A name there that nothing reads any more fails too.
 10. Every row of PLAN.md "Known gaps" has an owner and a next step in tests/coop_owners.txt, and nothing open stands elsewhere
    in PLAN.md: a gap with nobody on it is forgotten (the tester, 2026-11-30).
+11. The relay script speaks the game's protocol. 12. Every EnCell field is reset when its cell starts again for a new
+   actor (coop_enemy.c en_cell_fresh) or listed as kept across actors in tests/coop_cell_kept.txt.
 Exit 1 when any check fails.
 """
 import re
@@ -390,4 +392,37 @@ if float(to) != silence:
     print(f'FAIL relay: server/coop_relay.py TIMEOUT is {to}, coop_net.h COOP_RELAY_SILENCE_NS says {silence}')
     fail = True
 print(f'relay: {len(want) - 1} protocol values the same in server/coop_relay.py')
+# 12: every EnCell field is set when its cell starts again for a new actor (coop_enemy.c en_cell_fresh), or listed in
+# tests/coop_cell_kept.txt as kept across actors: a field added to the cell and to neither carried one actor's state
+# into the next actor at that address (coop_enemy.c map_touch's comments name three such bugs).
+def cell_fields():
+    h = (rt / 'coop_enemy.h').read_text(encoding='utf-8')
+    body = h[h.index('\n', h.rindex('typedef struct {', 0, h.index('} EnCell;'))):h.index('} EnCell;')]
+    body = re.sub(r'//[^\n]*', '', body)
+    body = re.sub(r'\{[^{}]*\}', '', body)
+    out = set()
+    for d in body.split(';'):
+        d = re.sub(r'\[[^\]]*\]', '', d.strip())
+        if not d or d.startswith('#'):
+            continue
+        parts = d.split(',')
+        out.add(parts[0].split()[-1].lstrip('*'))
+        out |= {p.split('=')[0].strip().lstrip('*') for p in parts[1:] if re.fullmatch(r'\s*\**\w+\s*', p.split('=')[0])}
+    return out
+en_c = (rt / 'coop_enemy.c').read_text(encoding='utf-8')
+fresh = re.search(r'^static void en_cell_fresh\(EnCell \*m[^)]*\) \{\n.*?^\}', en_c, re.S | re.M).group()
+fields = cell_fields()
+set_there = {f for f in fields if re.search(r'm->' + f + r'\b', fresh)}
+kept = {ln.split('|')[0].strip() for ln in (root / 'tests' / 'coop_cell_kept.txt').read_text(encoding='utf-8').splitlines()
+        if ln.strip() and not ln.startswith('#')}
+for f in sorted(fields - set_there - kept):
+    print(f'FAIL cell: EnCell.{f} is neither set by coop_enemy.c en_cell_fresh nor listed in tests/coop_cell_kept.txt')
+    fail = True
+for f in sorted(kept - fields):
+    print(f'FAIL cell: tests/coop_cell_kept.txt names {f}, which EnCell no longer has')
+    fail = True
+for f in sorted(kept & set_there):
+    print(f'FAIL cell: {f} is set by en_cell_fresh and listed as kept in tests/coop_cell_kept.txt')
+    fail = True
+print(f'cell: {len(fields)} EnCell fields, {len(set_there)} set when a cell starts again, {len(kept)} kept across actors')
 sys.exit(fail)
