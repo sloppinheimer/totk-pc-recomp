@@ -79,7 +79,7 @@ static uint32_t file_of(uint64_t node, char *name, int nn) {
     for (; i < (int)sizeof buf - 1; i++) {
         char ch = 0;
         if (!coop_rd(p + (uint64_t)i, &ch, 1) || !ch) break;
-        buf[i] = ch, h = (h ^ (uint8_t)ch) * 16777619u;
+        buf[i] = ch, h = (h ^ (uint8_t)ch) * COOP_FNV_PRIME;
     }
     buf[i] = 0;
     if (name && nn > 0) { strncpy(name, buf, (size_t)nn - 1); name[nn - 1] = 0; }

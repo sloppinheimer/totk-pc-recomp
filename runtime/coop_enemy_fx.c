@@ -2596,7 +2596,7 @@ static void xlc_say(uint64_t comp, uint64_t actor, EnCell *m) {
     static struct { uint32_t h; uint8_t n[2]; } tab[128];
     static PlatMutex lk = PLAT_MUTEX_INIT;
     char nm[48];
-    uint32_t h = 2166136261u, fl = 0;
+    uint32_t h = COOP_FNV_SEED, fl = 0;
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY, say = 0;
     h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
     plat_mutex_lock(&lk);

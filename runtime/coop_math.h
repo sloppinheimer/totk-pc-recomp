@@ -38,13 +38,14 @@ static inline void coop_rot_delta(const float *ra, const float *rb, float w[3]) 
 #include <stddef.h>
 #include <stdint.h>
 #define COOP_FNV_SEED 2166136261u
+#define COOP_FNV_PRIME 16777619u
 static inline uint32_t coop_fnv1a(uint32_t h, const void *p, size_t n) {
     const uint8_t *b = (const uint8_t *)p;
-    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * COOP_FNV_PRIME;
     return h;
 }
 static inline uint32_t coop_fnv1a_str(uint32_t h, const char *s) {
-    for (; s && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    for (; s && *s; s++) h = (h ^ (uint8_t)*s) * COOP_FNV_PRIME;
     return h;
 }
 // A name's FNV-1a from the seed, never 0 (0 stands for "no name" in the records and messages that carry it).

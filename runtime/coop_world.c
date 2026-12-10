@@ -151,7 +151,7 @@ uint32_t coop_world_enemy_key(const char *name, const float home[3]) {
     h = coop_fnv1a_str(h, name);
     for (int k = 0; k < 3; k++) {
         int32_t q = (int32_t)lroundf(home[k] * 2.0f);   // half metres: both games create it at the same spot
-        for (int b = 0; b < 4; b++) h = (h ^ (uint8_t)(q >> (8 * b))) * 16777619u;
+        h = coop_fnv1a(h, &q, 4);   // (its bytes low first)
     }
     return h ? h : 1;
 }
@@ -168,9 +168,9 @@ int coop_actor_placed(uint64_t a) { return coop_actor_hash(a) != 0; }   // an ac
 static uint32_t place_key(uint64_t a, const char *name) {
     uint64_t ph = coop_actor_hash(a);
     if (!ph) return 0;
-    uint32_t h = 2166136261u ^ 0x50u;   // (apart from coop_world_enemy_key's)
+    uint32_t h = COOP_FNV_SEED ^ 0x50u;   // (apart from coop_world_enemy_key's)
     h = coop_fnv1a_str(h, name);
-    for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ph >> (8 * b))) * 16777619u;
+    h = coop_fnv1a(h, &ph, 8);
     return h ? h : 1;
 }
 // An actor's key: its placement's (place_key), else its name and home (coop_world_enemy_key).

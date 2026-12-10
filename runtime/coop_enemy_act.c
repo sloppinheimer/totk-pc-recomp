@@ -199,7 +199,7 @@ static uint32_t verb_of(const uint8_t *req) {
 }
 static uint32_t fnv_txt(uint32_t h, const char *s) {
     h = coop_fnv1a_str(h, s);
-    return (h ^ 0xff) * 16777619u;   // (an end mark: "ab" + "" is not "a" + "b")
+    return (h ^ 0xff) * COOP_FNV_PRIME;   // (an end mark: "ab" + "" is not "a" + "b")
 }
 // Text read from the game (at most n - 1 bytes) cut at its end or at the first byte that is not printable.
 static void read_text(uint64_t p, char *out, size_t n) {
@@ -289,7 +289,7 @@ void en_act_owner(Cpu *c) {
     if (!listed && !told) return;
     if (listed) {   // (once per actor name, past the told line's cap: which enemies this game's layer tells, PLAN.md step 5)
         static _Atomic uint32_t named[64];
-        uint32_t h = fnv_txt(2166136261u, an) | 1, z = 0;
+        uint32_t h = fnv_txt(COOP_FNV_SEED, an) | 1, z = 0;
         for (int i = 0; i < 64; i++) {
             uint32_t k = atomic_load(&named[i]);
             if (k == h) break;
@@ -317,7 +317,7 @@ void en_act_owner(Cpu *c) {
         read_text(vp, a.var, sizeof a.var);
     }
     a.req[0x40] = a.var[0] ? 1 : 0;   // (the valid byte as the copy uses it: a variation sent or none)
-    uint32_t key = fnv_txt(fnv_txt(2166136261u, a.var), a.form);
+    uint32_t key = fnv_txt(fnv_txt(COOP_FNV_SEED, a.var), a.form);
     int changed = listed && (!told || v != m->act_verb[slot] || key != m->act_key[slot]);
     if (changed) a.mode = 1;
     coop_lock_wait(&en_lock);

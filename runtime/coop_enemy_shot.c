@@ -542,7 +542,7 @@ static void foreign_note(const Shot *h, int co, const char *who) {
     int32_t cnt5 = 0;
     if (co) memcpy(&cnt5, h->q + co - 8, 4);
     for (int ci = 0; co && ci < cnt5 && ci < 32; ci++) {
-        uint32_t type = 0, hn = 2166136261u;
+        uint32_t type = 0, hn = COOP_FNV_SEED;
         uint64_t v = 0;
         uint8_t t[8];
         char name[0x80] = "";
@@ -589,7 +589,7 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
     static _Atomic uint32_t seen[32], calls;
     if (atomic_load_explicit(&calls, memory_order_relaxed) > 2000) return;
     atomic_fetch_add(&calls, 1);
-    uint32_t hw = 2166136261u;
+    uint32_t hw = COOP_FNV_SEED;
     hw = coop_fnv1a_str(hw, what);
     for (int k = 0; k + 8 <= n; k += 8) {
         uint64_t v;

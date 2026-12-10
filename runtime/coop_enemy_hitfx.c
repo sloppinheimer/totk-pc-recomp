@@ -84,9 +84,7 @@ static uint64_t enemy_of_id(Enid id) {
     return 0;
 }
 static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, property mask and properties: a guard tells from a hit
-    uint32_t h = COOP_FNV_SEED;
-    for (int i = 0x38; i < REQ_SZ; i++) h = (h ^ req[i]) * 16777619u;
-    return h;
+    return coop_fnv1a(COOP_FNV_SEED, req + 0x38, REQ_SZ - 0x38);
 }
 static __thread int posting;
 static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;

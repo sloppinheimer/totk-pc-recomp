@@ -77,7 +77,7 @@ static uint64_t link_actor(uint64_t link) {
     return coop_actor_live(a) ? a : 0;
 }
 static uint32_t rel_key_of(uint64_t pa, uint32_t pb, const char *kname, uint32_t khash, uint32_t idx) {
-    uint32_t h = 2166136261u ^ 0x52u;   // (apart from the spawn sync's other keys)
+    uint32_t h = COOP_FNV_SEED ^ 0x52u;   // (apart from the spawn sync's other keys)
     h = coop_fnv1a(h, &pa, 8), h = coop_fnv1a(h, &pb, 4);
     if (kname) h = coop_fnv1a(h, kname, strlen(kname));
     else h = coop_fnv1a(h, &khash, 4);

@@ -60,10 +60,10 @@ static uint32_t key_hash(int i) {
     return v;
 }
 static uint32_t table_hash(void) {
-    uint32_t x = 2166136261u;
+    uint32_t x = COOP_FNV_SEED;
     for (int i = 0; i < nkeys(); i++) {
         x = coop_fnv1a_str(x, coop_mode_keys[i].name);
-        x = (x ^ (uint8_t)coop_mode_keys[i].type) * 16777619u;
+        x = (x ^ (uint8_t)coop_mode_keys[i].type) * COOP_FNV_PRIME;
     }
     return x | 1;
 }
@@ -101,10 +101,7 @@ static int mode_read(uint64_t actor, const En *e, MMode *m) {
     return 1;
 }
 static uint32_t mode_hash(const MMode *m) {
-    uint32_t x = 2166136261u;
-    const uint8_t *p = (const uint8_t *)m;
-    for (int i = 0; i < MODE_HEAD + 4 * m->nints; i++) x = (x ^ p[i]) * 16777619u;
-    return x;
+    return coop_fnv1a(COOP_FNV_SEED, m, MODE_HEAD + 4 * m->nints);
 }
 static int have_n(const MMode *m) {
     int n = 0;

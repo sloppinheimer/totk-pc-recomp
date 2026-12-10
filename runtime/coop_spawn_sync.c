@@ -459,9 +459,8 @@ static uint32_t part_key(uint64_t a, const char *nm) {
         best = t, bd = d, ha = xa, hb = xb;
     }
     if (!best) return 0;
-    uint32_t h = 2166136261u ^ 0x41u;   // (FNV-1a of the Talus's identity and the arm's name)
-    for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ha >> (8 * b))) * 16777619u;
-    for (int b = 0; b < 4; b++) h = (h ^ (uint8_t)(hb >> (8 * b))) * 16777619u;
+    uint32_t h = COOP_FNV_SEED ^ 0x41u;   // (FNV-1a of the Talus's identity and the arm's name)
+    h = coop_fnv1a(h, &ha, 8), h = coop_fnv1a(h, &hb, 4);   // (their bytes low first)
     h = coop_fnv1a_str(h, nm);
     return h ? h : 1;
 }
@@ -674,7 +673,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     if (!pkey) {
         uint32_t salt = 0, base = sp.key;
         while (salt < 15 && key_held_by_other(sp.key, a)) {
-            uint32_t h = (base ^ ++salt) * 16777619u;
+            uint32_t h = (base ^ ++salt) * COOP_FNV_PRIME;
             sp.key = h ? h : 1;
         }
         static _Atomic uint32_t said, capped;

@@ -201,7 +201,7 @@ static void keep_range_say(uint64_t a, float r, const char *why, float dr, float
     static _Atomic uint32_t n_said;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
-    uint32_t h = 2166136261u, n = atomic_load(&n_said);
+    uint32_t h = COOP_FNV_SEED, n = atomic_load(&n_said);
     h = coop_fnv1a_str(h, nm);
     h = (h | 3) ^ (why ? 2 : 0);   // (once per name read and once not read: a world term that comes and goes shows both)
     for (uint32_t k = 0; k < n && k < 128; k++) if (said[k] == h) return;
@@ -2638,7 +2638,7 @@ static uint32_t index_of(uint64_t owner, uint32_t *count) {
     for (int i = 0; i < EN_N; i++) {
         const En *e = &en_tab[i];
         if (!e->used || e->owner != owner || e->life != EN_LIVE) continue;
-        uint32_t h = coop_fnv1a(2166136261u, &e->id.a, 8);
+        uint32_t h = coop_fnv1a(COOP_FNV_SEED, &e->id.a, 8);
         h = coop_fnv1a(h, &e->id.b, 4), h = coop_fnv1a(h, &e->epoch, 4);
         x ^= h, n++;
     }
@@ -2810,7 +2810,7 @@ void coop_enemy_net(void) {
                 if (!e->used) continue;
                 if (e->life == EN_UNSYNCED) { uns++; continue; }
                 live++, mine += e->owner == me, bound += e->cell >= 0;
-                uint32_t x = coop_fnv1a(2166136261u, &e->id.a, 8);
+                uint32_t x = coop_fnv1a(COOP_FNV_SEED, &e->id.a, 8);
                 x = coop_fnv1a(x, &e->id.b, 4), x = coop_fnv1a(x, &e->owner, 8), x = coop_fnv1a(x, &e->epoch, 4), x = coop_fnv1a(x, &e->life, 1);
                 h ^= x;
             }
