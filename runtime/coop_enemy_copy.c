@@ -3162,7 +3162,6 @@ static void mem_write(uint64_t actor, uint8_t want, const char *name) {
 // and for a few frames turns away what the brain's start would undo: another verb asked by a graph, and the reset of
 // the target slots (main+0x24f0a9c). The target holder is [comps+0x4b0], slot k at +0x28 + k*0xe8: its actor link at
 // +8 (reference +0x10, id +0x18), +0x84 the emitter id, +0xe2 the kind (2: an actor).
-#define FN_BRAIN_VERB 0xad9844
 #define FN_SLOT_FILL 0xa70a1c
 #define FN_SLOT_CLEAR 0x83be9c
 #define FN_TARGETS_RESET 0x24f0a9c
@@ -3192,7 +3191,6 @@ static void mem_write(uint64_t actor, uint8_t want, const char *name) {
 // Octarock [seen].)
 #define BRAIN_HOLD 600
 #define SPLIT_TIMING_VT 0x3923b30
-#define SEQUENTIAL_VT 0x3923910
 static int brain_starting(uint64_t bsa) {   // (inside the brain's root's Enter part, on this thread)
     uint64_t un = coop_rd_ptr(bsa + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 5 * 8) : 0;
     uint64_t ctrl = unit ? coop_rd_ptr(unit + 0x18) : 0, list = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0, inst = list ? coop_rd_ptr(list) : 0;
@@ -3210,7 +3208,7 @@ static int brain_starting(uint64_t bsa) {   // (inside the brain's root's Enter 
         if (h != file) continue;
         uint64_t nd = seq[k].node < n ? coop_rd_ptr(tab + 8ull * seq[k].node) : 0;
         uint8_t slot = 0xff;
-        return nd && coop_rd_ptr(nd) == MOD_MAIN_BASE + SEQUENTIAL_VT && coop_rd(nd + 0x1e, &slot, 1) && slot == 0;
+        return nd && coop_rd_ptr(nd) == MOD_MAIN_BASE + COOP_SEQUENTIAL_VT && coop_rd(nd + 0x1e, &slot, 1) && slot == 0;
     }
     return 0;
 }
@@ -4238,7 +4236,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     if (m->grace_verb && (v != m->grace_verb || tl_brain_same)) {
         uint32_t zero = 0;
         tl_brain_mine = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + FN_BRAIN_VERB, bsa, m->grace_verb, 1, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_BRAIN_VERB_ASK, bsa, m->grace_verb, 1, 0);
         tl_brain_mine = 0;
         memcpy((void *)(uintptr_t)(bsa + 0x5c), &zero, 4);
         asked = 1;
@@ -5118,7 +5116,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0xd7ff68: { return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
     case 0x21cd650: { en_moon_local(); return 0; }   // the blood moon begins here (coop_enemy.c)
     case 0x1c78060: case 0x1b738e4: case 0x1b73be4: case 0xb28394: { return en_loot_hook(c, off); }   // coop_enemy_loot.c
-    case FN_BRAIN_VERB: {   // (x0 the brain, w1 the verb, w2 bit 0 force): a held brain's own start is turned away (brain_starting)
+    case COOP_BRAIN_VERB_ASK: {   // (x0 the brain, w1 the verb, w2 bit 0 force): a held brain's own start is turned away (brain_starting)
         if (tl_brain_mine || !tl_grace_bsa || c->x[0] != tl_grace_bsa) return 0;
         uint32_t v = (uint32_t)c->x[1], cur = 0, n = atomic_fetch_add(&n_held_asks, 1);
         int same = v == tl_grace_verb, drop = !same && brain_starting(tl_grace_bsa);

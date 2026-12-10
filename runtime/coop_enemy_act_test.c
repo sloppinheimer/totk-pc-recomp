@@ -393,7 +393,6 @@ int coop_moves_done(void) { return mv_n > 0 && atomic_load(&mv_step) >= mv_n && 
 // the brain already in that verb, the running record is left as main+0x46edd4 leaves one (its vtable +0x30, sched+0xb80
 // cleared, +0xc26 0, +0xb88 the one left) and ours started with main+0x4e10dc. From the enemy's own calc (en_test_verb).
 #define FN_SEQ_START 0x4e10dc
-#define FN_BRAIN_VERB_ASK 0xad9844
 static struct { _Atomic uint64_t sched; uint64_t rec; uint32_t until; } seq_arm;
 // A sequence record's graph status, read without running anything. The game's getter main+0x1a2f168 is not a plain
 // read: it passes [[[rec+0x18]+0x20]] (the graph node g) to main+0x39ec, which calls each child's evaluate (vtable
@@ -465,7 +464,7 @@ static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
     seq_arm.rec = rec, seq_arm.until = coop_sess_frame_no() + 30 * 31;
     atomic_store(&seq_arm.sched, sched);
     if (bv != mv_verb[k]) {   // (the brain asked the container's verb, its scheduler's pick answered with ours)
-        coop_guest_call(c, MOD_MAIN_BASE + FN_BRAIN_VERB_ASK, bsa, mv_verb[k], 1, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_BRAIN_VERB_ASK, bsa, mv_verb[k], 1, 0);
     } else {   // (the brain already in it: the running record left, ours started, as main+0x46edd4 does)
         uint64_t cur = coop_rd_ptr(sched + 0xb80);
         if (cur) {

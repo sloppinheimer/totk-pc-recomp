@@ -250,7 +250,6 @@ static void body_list_say(int i) {
 #define DM_HOLDOFF 0x19c2    // (comp+) the module skipped
 #define FN_PART_HIT 0x1c6b0dc
 #define FN_BIND_HAS 0x1c6bb74
-#define CLOCK_G 0x3a83968
 #define BIND_N 12
 static const char *const part_name[DR_N][5] = {   // by kind: 1 Fang, 2 Claw, 3 Horn, 4 Scale (each pack's ActorHolderParam)
     {"", "Item_Enemy_47", "Item_Enemy_39", "Item_Enemy_211", "Item_Enemy_38"},
@@ -301,7 +300,7 @@ static uint32_t dr_hold_left(uint32_t to, uint32_t len, uint32_t now) { return t
 // Every register is put back after: the update runs next.
 static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
     Dr *d = &dr[i];
-    uint64_t DM = coop_rd_ptr(comp + DM_MOD), g = coop_rd_ptr(MOD_MAIN_BASE + CLOCK_G), ck = g ? coop_rd_ptr(g + 0xd0) : 0;
+    uint64_t DM = coop_rd_ptr(comp + DM_MOD), g = coop_rd_ptr(MOD_MAIN_BASE + COOP_WM_SLOT), ck = g ? coop_rd_ptr(g + 0xd0) : 0;
     uint64_t ckf = ck ? coop_rd_ptr(coop_rd_ptr(ck) + 0x30) : 0;
     uint8_t off = 1;
     if (!DM || !ckf || !coop_rd(comp + DM_HOLDOFF, &off, 1) || off) return;

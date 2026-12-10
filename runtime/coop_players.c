@@ -309,14 +309,13 @@ static int fused_own_has(uint64_t a, const char *nm) {
 // of the day now (float, 0..86400), +0x48 the last time asked for. main+0x21cd794 (world manager, s0 = second of the
 // day) asks for a new time, as AI node ExecuteWmSetTime does (hour * 3600 + minute * 60); the game applies it later
 // (2026-11-04).
-#define WM_SLOT 0x3a83968
 #define WM_TIME 0x98
 #define TIME_NOW 0x28
 #define WM_SET_TIME 0x21cd794
 #define TIME_FOLLOW_S 60.0f        // game seconds off the host before this game is set to its time (60 a real second)
 
 static float day_seconds(void) {
-    uint64_t tm = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WM_SLOT) + WM_TIME);
+    uint64_t tm = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_WM_SLOT) + WM_TIME);
     float t = -1;
     return tm && coop_rd(tm + TIME_NOW, &t, 4) && t >= 0 && t <= 86400.0f ? t : -1;
 }
@@ -686,7 +685,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
 }
 
 static int set_day_seconds(Cpu *c, float t) {
-    uint64_t wm = coop_rd_ptr(MOD_MAIN_BASE + WM_SLOT);
+    uint64_t wm = coop_rd_ptr(MOD_MAIN_BASE + COOP_WM_SLOT);
     if (!wm) return 0;
     // (fmodf, not subtraction loops: at +Inf or a float of about 2^41 and more, subtracting a day gave the same value
     // back and the loop never ended; the host's time is also checked as it comes in, coop_net.c state_clean)
@@ -1126,9 +1125,6 @@ int coop_in_remote_calc(void) { return inside; }   // this thread runs a co-op L
 // The actor's other per-frame update phases (coop_spawn.c hooks them): run as inside a co-op Link's calc when x0 is
 // one, so what keeps a co-op Link from changing this game (HUD, game data, tips) covers them too. No controller swap:
 // the calc alone reads the pad.
-// The model push: main+0x24cc30 (model) makes the body bones' world matrices from the pose and the model's world
-// matrix (+0x1f8, with its dirty bit) and puts the parts hung on body bones (items) on them.
-#define PROXY_MODEL_PUSH 0x24cc30
 static void owner_matrix(Slot *s, float m[12]);
 static float body_top_root(uint64_t actor, float *root_y);
 static void top_log(const char *who, uint64_t actor);
@@ -1287,7 +1283,7 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
         // its owner's final pose, then the push that makes its
         // bones' world matrices from it and puts its items on them
         uint64_t psk = body_skeleton(ps->actor), pmodel = model_of(ps->actor);
-        if (psk && pmodel && coop_standin_put_pose(psk, ps->net_id)) coop_guest_call(c, MOD_MAIN_BASE + PROXY_MODEL_PUSH, pmodel, 0, 0, 0);
+        if (psk && pmodel && coop_standin_put_pose(psk, ps->net_id)) coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, pmodel, 0, 0, 0);
         shield_place(c, ps);
         static int said_sh, said_in;
         if (!said_in++) rt_log("coop: stand-in: slot %d: placed after its model phase (shield placed %d)", (int)(ps - slots), ps->shield_placed);
@@ -2920,7 +2916,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
         ST8(model + 0x240, LD8(model + 0x240) | 1);
-        coop_guest_call(c, MOD_MAIN_BASE + PROXY_MODEL_PUSH, model, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
     }
     // Its physics body too, so a Link can stand on it (ride_carry). Moved by speed,
     // not teleported: the body is given the speed that takes it from the last place sent to this one in the time
@@ -4654,7 +4650,6 @@ int coop_players_set_off_by(uint64_t a, uint64_t *tag) {
 // - The tree hook (coop_players_tree_delete) tells a reason-0 delete of a cut tree to the others: set_off is put first, so
 //   this one is never told again. A thing's drops come from its death, or from a node of its AI, never from its delete [read; the
 //   drop main+0x1c78060's callers, up: main+0x1b4cad0, 1b4cfac, 1b50c0c and five nodes: callers.py].
-#define PLACE_DEAD 0x195321c   // placementSetDead(actor, write the save)
 // What became of it: its record is looked at each tick for five seconds. A "pg" row in check.jsonl as it is asked, one a
 // second later and one at five seconds ("gone", "stands", "again": another actor on the record, "unloaded": the record is
 // another's now), for this game's own destroys too, so once_check.py sees the thing go in each game, or not. With `ask`,
@@ -4762,7 +4757,7 @@ static int gone_request(Cpu *c, uint64_t a, const char *nm, const char *why) {
     gone_children(a, nm);
     int took = !strcmp(why, "taken") || !strncmp(why, "fused", 5) || !strcmp(why, "drop") || !strcmp(why, "copy");
     int dead = tree_whole(nm) || !strncmp(why, "fused", 5) || gone_marks_dead(c, a, took ? 7 : 16);   // (what is fused, the attachment marks itself, whatever its class: main+0x473ac0)
-    if (dead) coop_guest_call(c, MOD_MAIN_BASE + PLACE_DEAD, a, 0, 0, 0);
+    if (dead) coop_guest_call(c, MOD_MAIN_BASE + COOP_PLACE_SET_DEAD, a, 0, 0, 0);
     static int said_dead;
     if (said_dead++ < 40) rt_log("coop: gone: %s (%s): its placement %s", nm, why, dead ? "marked dead, as its own death marks it" : "not marked dead: its death does not either");
     int r = (int)(coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0) & 1);
@@ -8475,7 +8470,7 @@ static void shield_place(Cpu *c, Slot *s) {
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
         ST8(model + 0x240, LD8(model + 0x240) | 1);
-        coop_guest_call(c, MOD_MAIN_BASE + PROXY_MODEL_PUSH, model, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
     }
     // its physics body too: it wrote the actor's place back to where the body was (surf.txt, 2026-11-05)
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, sh, (uint64_t)(uintptr_t)m, 0, 0);

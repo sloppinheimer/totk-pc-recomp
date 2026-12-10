@@ -50,7 +50,6 @@
 #define HOLD_GRANT_NS 1500000000ull  // a copy offers the press so long after the last record that names its player
 #define HOLD_WAIT_NS 2500000000ull   // the owner names nobody else so long after the last record that named one
 #define HOLD_DEAF_NS 3000000000ull   // no record for so long (the owner's game stands still or is gone): offered as alone
-#define BB_SET_BOOL 0xb37cc0   // the game's bool setter (bb, index, &value)
 
 typedef struct {
     int owner;          // the owner's player number (this game's own: coop_net_id())
@@ -138,7 +137,7 @@ static void set_opened(Cpu *c, uint64_t a) {
     uint64_t bb = chest_bb(a);
     int ix = opened_index(bb);
     static uint8_t one = 1;
-    if (ix >= 0) coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+    if (ix >= 0) coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
 }
 // Still that chest: the same name and id, not going away.
 static int alive(const Chest *e) {

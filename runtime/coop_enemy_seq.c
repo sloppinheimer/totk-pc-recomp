@@ -48,7 +48,6 @@
 #include "coop_enemy_seq.h"
 #include "coop_players.h"
 
-#define SEQ_VT 0x3923910           // Element_Sequential's vtable (main+)
 #define FN_SET_CHILD 0x244be0      // (node, slot, flags): the node's running child set; flags 0 leaves, makes and enters
 #define SEQ_N 8
 #define SEQ_KEY 0x7365717300000000ull
@@ -314,7 +313,7 @@ static int child_result(uint64_t node, int slot) {
 // The Sequential's update entry (main+0xa82ffc, x0 the node), every Element_Sequential of every graph: hot. 0: it runs.
 int en_seq_hook(Cpu *c) {
     uint64_t node = c->x[0];
-    if (node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + SEQ_VT) return 0;
+    if (node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + COOP_SEQUENTIAL_VT) return 0;
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;

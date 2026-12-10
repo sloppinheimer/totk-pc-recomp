@@ -84,8 +84,8 @@ static void rock_make(float korok_at) {
 }
 uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
     (void)c, (void)a0, (void)a3;
-    if (fn - MOD_MAIN_BASE == BB_SET_BOOL && a0 == P(fr_bb)) fr_vals[a1] = *(uint8_t *)(uintptr_t)a2;
-    else if (fn - MOD_MAIN_BASE == BB_SET_BOOL) vals[a1] = *(uint8_t *)(uintptr_t)a2, sets++;
+    if (fn - MOD_MAIN_BASE == COOP_BB_SET_BOOL && a0 == P(fr_bb)) fr_vals[a1] = *(uint8_t *)(uintptr_t)a2;
+    else if (fn - MOD_MAIN_BASE == COOP_BB_SET_BOOL) vals[a1] = *(uint8_t *)(uintptr_t)a2, sets++;
     return 0;
 }
 uint16_t coop_map_here(void) { return 0; }

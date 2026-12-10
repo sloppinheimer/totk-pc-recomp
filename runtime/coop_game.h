@@ -24,6 +24,17 @@ extern "C" {
 #define COOP_EDGE_TABLE_SLOT 0x395da68
 #define COOP_INPUT_MGR_SLOT 0x3960150  // [[main+]] = controller manager; [mgr+0xa0] controller 0
 #define COOP_SET_LINEAR_VELOCITY 0x567750   // SetLinearVelocity (body, const float v[3])
+#define COOP_BRAIN_VERB_ASK 0xad9844   // (brain, verb, 1 force): an enemy brain asked for a verb
+#define COOP_RIDER_RIDE 0x502e60   // (rider component, mount link, claim kind, seat): seat a rider (research R20, H3)
+#define COOP_RIDER_GET_OFF 0xc448c8   // (rider component, flag, flags*): take a rider off
+#define COOP_WM_SLOT 0x3a83968   // [main+]: the world manager (its clock and weather)
+// (model): a model's own update: its body bones' world matrices from the pose and the model's world matrix (+0x1f8,
+// with its dirty bit), and the parts hung on body bones (items) put on them
+#define COOP_MODEL_PUSH 0x24cc30
+#define COOP_DEATH_COMPONENT 0x1b4b738   // (death component, cause, second cause, flag): a death request
+#define COOP_PLACE_SET_DEAD 0x195321c   // placementSetDead(actor, flag): the placement stays away; flag bit 0 writes the save
+#define COOP_SEQUENTIAL_VT 0x3923910   // Element_Sequential's vtable
+#define COOP_BB_SET_BOOL 0xb37cc0   // (bb, index, &value): the game's blackboard bool setter
 #define COOP_EQUIP_CREATE 0xc48ac0     // (equipment user, slot, &name, dye, 0, 1): makes an armour or tack piece
 #define COOP_FORCE_MATRIX 0x45ce70     // (actor, const float m[12] rows rotation | position, 0): teleport
 #define COOP_ACTOR_CALC 0x41bb20       // per-actor update, x0 = actor

@@ -52,7 +52,6 @@ int64_t frame_step_world_us(void);
 #define DELETE_REQUEST 0x63baa8
 #define DELETE_DEFER 0x63b6b0
 #define DEATH_REQUEST 0x1953184
-#define DEATH_COMPONENT 0x1b4b738
 #define BOND_MAKER 0x1916830
 #define ITEM_CHANGE 0x209b754
 #define AB_SINGLETON 0x3a62ef0         // the Autobuild ability (a game manager made at boot)
@@ -114,7 +113,7 @@ static void foe_end_log(Cpu *c, uint64_t off) {
     uint64_t foe = on ? coop_spawn_test_foe() : 0;
     if (!foe) return;
     uint64_t a = c->x[0];
-    if (off == DEATH_COMPONENT) a = coop_rd_ptr(c->x[0] + 0x18);
+    if (off == COOP_DEATH_COMPONENT) a = coop_rd_ptr(c->x[0] + 0x18);
     if (a != foe || atomic_fetch_add(&said, 1) >= 40) return;
     uint64_t lr[4];
     lr_chain(c, lr);
@@ -129,7 +128,7 @@ static void foe_end_log(Cpu *c, uint64_t off) {
 // set-off by life does nothing (coop_players.c arrow_copies). The first 40.
 static void fuse_end_log(Cpu *c, uint64_t off) {
     static _Atomic int said;
-    uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+    uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
     char nm[48] = "", now[48] = "";
     int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
     if (!arrow || atomic_fetch_add(&said, 1) >= 40) return;
@@ -144,11 +143,11 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
 
 int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
-    if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
+    if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
     // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
     // material gives off")
-    if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
-        uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+    if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
+        uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
         if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
         if (coop_fuse_shown_att(a)) {
             static _Atomic uint32_t n;
@@ -159,11 +158,11 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
             return 1;
         }
     }
-    if (off == DEATH_REQUEST || off == DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
-        coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
+    if (off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
+        coop_players_death_seen(off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
     }
-    if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
-    if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
+    if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
+    if (off == COOP_DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_players.c "A tree's cut")
     if (off == DELETE_REQUEST) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
     if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
@@ -175,9 +174,9 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         coop_an_horse_delete(c->x[0], lr[0], lr[1]);
     }   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
-    if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
+    if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
     {   // A death asked by a copy's story event: refused, its owner's decides (coop_enemy_copy.c "A copy in a story event")
-        if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
+        if ((off == DEATH_REQUEST || off == COOP_DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
     }
     // The enemy TOTK_COOP_TEST_SPAWN made is kept from its own AI's far delete: on the Great Sky Island platform its
     // brain finds no path home, takes verb 47 (ForceReturnHome) and its node OneShotGenericFarDeleteThisActor (the
@@ -251,7 +250,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
             return 1;
         }
     }
-    if (off == DEATH_COMPONENT) {
+    if (off == COOP_DEATH_COMPONENT) {
         // x0 is the death component. The game's function takes the actor from component +0x18 (research notes
         // sync-v3/m2/p5/rocket-timebomb, section 3); this read +0x8 before, which that reading does not support.
         uint64_t a = coop_rd_ptr(c->x[0] + 0x18);

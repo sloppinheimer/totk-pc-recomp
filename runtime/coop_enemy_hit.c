@@ -41,10 +41,8 @@
 #include "coop_spawn.h"
 
 #define SEC 1000000000ull
-#define FN_DEATH_REQ 0x1b4b738      // (death component, cause, second cause, flag)
 #define FN_RAG_RECOVER 0x1bdf2b4    // (ragdoll component): the recovery start, facts/enemies.md 8
 #define FN_RAG_STATE 0x1bdc9a0      // (ragdoll component, state): writes the state; the Recover module's end writes 0
-#define FN_SET_DEAD 0x195321c       // (actor, flag): the placement stays away; flag bit 0 writes the save
 
 // by: the striking player's id when the number is passed on by another game (0: the sender's player); last: the
 // sender's life when it gave the enemy up (-1 none: an ordinary hit, dmg its life; "A hand-over's life" below)
@@ -106,7 +104,7 @@ void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
         if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
-            if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+            if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + COOP_PLACE_SET_DEAD, actor, 1, 0, 0);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
             rt_log("coop: an: left: the copy %llx is put away, its AI held off (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
@@ -282,7 +280,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             if (coop_rd(dc + 0x20, &w, 4) && !(w & 1) && m->req_tries < 120) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
-                uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_DEATH_REQ, dc, 0x10, 1, 0);
+                uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_DEATH_COMPONENT, dc, 0x10, 1, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 if (!m->req_tries++) rt_log("coop: en: death: asked of this game's %llx at 0 life (the request answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
             } else atomic_store(&m->kill_req, 0), m->req_tries = 0;
@@ -297,7 +295,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
                 memcpy(x, c->x, sizeof x);
                 // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
                 // ENM_AN_LEFT of a far form or one made at run time, coop_animal.c, is only deleted)
-                if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+                if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + COOP_PLACE_SET_DEAD, actor, 1, 0, 0);
                 uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 rt_log("coop: en: death: %llx stands at a placement whose enemy died in another game: put away (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
@@ -370,7 +368,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
         memcpy((void *)(uintptr_t)(dc + 0x2c), &open, 2);
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_DEATH_REQ, dc, cause, second, flag);
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_DEATH_COMPONENT, dc, cause, second, flag);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         if (coop_rd(dc + 0x2c, &sw, 2)) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);
         if (!m->req_tries++ || (r & 1)) rt_log("coop: en: death: asked of the copy %llx (cause %u, second %u, flag %u, from %s): the request answered %llu", (unsigned long long)actor, cause, second, flag,

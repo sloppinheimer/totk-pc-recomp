@@ -41,8 +41,6 @@
 
 
 #define SEC 1000000000ull
-#define FN_RIDE 0x502e60    // (rider component, mount link, type, seat): seat a rider (research R20, H3)
-#define FN_GET_OFF 0xc448c8 // (rider component, flag, flags*): take a rider off
 #define FN_HERD 0xd7ff68    // ExecuteWildHorseCreate's update: makes a tag's whole herd in one call (H2 section 3.2)
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11
 
@@ -608,7 +606,6 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
 // times a sitting. What ends the ride stays the game's: the throw, the rider's get-off, either one's death [read: R42
 // 1.4]; the seat empty, nothing is asked.
 #define LYNEL_RODEO_VERB 26
-#define FN_VERB_ASK 0xad9844   // (the brain, the verb, 1 force): coop_enemy_copy.c FN_BRAIN_VERB
 static void lynel_rodeo(Cpu *c, const En *e, uint8_t rider) {
     int i = (int)(e - en_tab);
     if (rider != 1 + coop_net_id() || sit.i != i || strncmp(e->name, "Enemy_Lynel", 11)) return;
@@ -621,7 +618,7 @@ static void lynel_rodeo(Cpu *c, const En *e, uint8_t rider) {
     if (!sit.verb_ns) sit.verb_ns = now;
     if (now - sit.verb_ns < SEC / 2 || sit.asks >= 5 || (sit.ask_ns && now - sit.ask_ns < SEC)) return;
     sit.asks++, sit.ask_ns = now;
-    coop_guest_call(c, MOD_MAIN_BASE + FN_VERB_ASK, bsa, LYNEL_RODEO_VERB, 1, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_BRAIN_VERB_ASK, bsa, LYNEL_RODEO_VERB, 1, 0);
     uint32_t is = 0;
     coop_rd(bsa + 0x58, &is, 4);
     rt_log("coop: mount: %s %016llx: this game's Link sits on it and its brain is in verb %u: its rodeo verb asked again, now %u (%d of 5)", e->name, (unsigned long long)e->id.a, v, is, sit.asks);
@@ -943,7 +940,7 @@ void coop_mount_phase0(Cpu *c) {
     off_ask = 0;
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
     if (!r) return;
-    coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_GET_OFF, r, 1, 1, 0);
     rt_log("coop: mount: this Link is put off its horse: another player's game runs it with that player on it");
 }
 
@@ -999,7 +996,7 @@ static void ride_test(Cpu *c) {
     lk[0] = coop_rd_ptr(r + 0x20), lk[1] = ref, memcpy(&lk[2], &id, 4);
     EnCell *m = en_cell_of(best);
     int copy = m && atomic_load(&m->state) == EM_COPY;
-    uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + FN_RIDE, r, (uint64_t)(uintptr_t)lk, 1, 0);
+    uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_RIDE, r, (uint64_t)(uintptr_t)lk, 1, 0);
     char nm[48];
     rt_log("coop: mount: test: this Link claims seat 0 of %s %llx (%s here, %.1f m off): the seat claim answered %llu, this Link %s it",
            coop_actor_name(best, nm, sizeof nm), (unsigned long long)best, copy ? "a copy" : "run", bd, (unsigned long long)(ok & 1),
@@ -1035,7 +1032,7 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
             x->ride_try_frame = fr;
             static __thread uint64_t zero;
             zero = 0;
-            coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 0, (uint64_t)(uintptr_t)&zero, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_GET_OFF, r, 0, (uint64_t)(uintptr_t)&zero, 0);
             rt_log("coop: mount: the copy %llx gets off %llx: its owner's rides %s", (unsigned long long)actor, (unsigned long long)on, want ? "another" : "nothing");
         }
         x->seated_on = 0;
@@ -1058,7 +1055,7 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
             memset(link, 0, sizeof link);
             link[0] = coop_rd_ptr(r + 0x20), link[1] = brain_ref, memcpy(&link[2], &id, 4);
             tl_ride_mine = 1;
-            uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + FN_RIDE, r, (uint64_t)(uintptr_t)link, m.ride_type ? m.ride_type : 1, m.ride_seat);
+            uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + COOP_RIDER_RIDE, r, (uint64_t)(uintptr_t)link, m.ride_type ? m.ride_type : 1, m.ride_seat);
             tl_ride_mine = 0;
             x->ride_tries++;
             on = mount_of_rider(r, NULL, NULL);

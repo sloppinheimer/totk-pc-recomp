@@ -49,7 +49,6 @@
 #define FLOCK_N 60                         // members a message carries (18 bytes each, within one message)
 #define FLOCK_PARTS 2                      // messages a swarm's members go in (a bird swarm has up to 100: research animals/B Q4)
 #define FLOCK_SLOTS 16                     // swarm copies kept at once
-#define FN_MODEL_UPDATE 0x24cc30           // a model instance's own update, as the member's update calls it last
 #define FN_SWARM_AS_PLAY 0x1b567b8         // (A, &command, ignore the same, slot, 0, 0; s0 the rate): a command on every member's instance
 #define FN_AS_COMMAND 0x2ad40c             // (instance, slot) -> its current command's name
 
@@ -318,7 +317,7 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         memcpy((void *)(uintptr_t)(M + 0x228), s3, sizeof s3);
         coop_rd(M + 0x240, &d, 1), d |= 1;
         memcpy((void *)(uintptr_t)(M + 0x240), &d, 1);
-        coop_guest_call(c, MOD_MAIN_BASE + FN_MODEL_UPDATE, M, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, M, 0, 0, 0);
         atomic_fetch_add(&n_put, 1);
     }
     }

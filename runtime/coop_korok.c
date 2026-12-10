@@ -65,7 +65,6 @@
 #include "coop_world.h"
 
 #define BB_BOOLS 0x198
-#define BB_SET_BOOL 0xb37cc0   // the game's blackboard bool setter (bb, index, &value): coop_chest.c
 #define KN 128                 // Koroks noted here at once
 #define EVMEMBER 0x88            // a component of the actor's: its event member (+0x24 the request's state: 0 none, 1 asked for)
 #define REQ_BY_NAME 0x2b231cc    // (event member, &its name's char *): the event asked for, its actor the starter
@@ -499,7 +498,7 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
             if (kd[i].hash != ctold[k].hash || ix < 0 || bb_bool(kd[i].actor, "IsInClearDist") != 0) continue;
             static _Alignas(16) uint8_t one;
             one = 1;
-            coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
             uint32_t n = atomic_fetch_add(&n_carry_set, 1) + 1;
             if (!ctold[k].sets++) rt_log("coop: korok: carry: %016llx cleared in another game: this game's friend of it (%016llx) has its passenger here (IsInClearDist now %d; %u set): a talk clears it here too",
                                          (unsigned long long)ctold[k].hash, (unsigned long long)coop_actor_hash(kd[i].actor), bb_bool(kd[i].actor, "IsInClearDist"), n);
@@ -576,7 +575,7 @@ static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
         int ix = checked_index(bb, coop_murmur3("IsChecked"));
         static uint8_t one = 1;
         if (ix < 0) return 0;
-        coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
     }
     if (!w->set_ns) w->set_ns = now_ns | 1;
     if (!w->asked && E && (int64_t)(now_ns - w->set_ns) > ASK_S * 1000000000ll) {
@@ -683,7 +682,7 @@ static void carry_test(Cpu *c) {
         if (now > s + 45 || !here) { state = 2; return; }
         static _Alignas(16) uint8_t one;
         one = 1;
-        if (ix >= 0 && bb_bool(a, "IsInClearDist") == 0) coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+        if (ix >= 0 && bb_bool(a, "IsInClearDist") == 0) coop_guest_call(c, MOD_MAIN_BASE + COOP_BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
     }
 }
 
