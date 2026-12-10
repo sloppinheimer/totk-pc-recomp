@@ -171,13 +171,6 @@ typedef struct {
     int live_ticks;                    // ticks since it went LIVE
     _Atomic uint64_t placed_ns;        // when coop_puppet_place last placed it (plat_now_ns; 0 never): place_watch
     int place_held;                    // ... the hold place_watch has said (1 said, 0 none)
-    // ... its owner's PlayerShockWave shots (NetState.wave_*; wave_standin_tick): the count last heard and the count
-    // played (wave_seen 0: nothing heard yet, taken as is), the stand-in they were played for, and the latest shot
-    uint8_t wave_want, wave_have;
-    int wave_seen;
-    uint64_t wave_actor;
-    uint32_t wave_key, wave_type;
-    float wave_pos[3], wave_scale;
     // When its owner was last in a load by its heartbeat (plat_now_ns; 0 never): its gear is made again after one. An
     // old item it held is kept up to a second only in the 10 s after that (old_items_tick); else it goes at once. (Until
     // 2026-11-30 told by its world clock going back, which it never does: frame_rate.c.)
@@ -1014,7 +1007,7 @@ static Slot *slot_new(int source, int net_id) {
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
             s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0, memset(s->give_tick, 0, sizeof s->give_tick);
             coop_standin_ew_reset((int)(s - slots));
-            s->wave_seen = 0, s->wave_actor = 0;
+            coop_standin_wave_reset((int)(s - slots));
             atomic_store(&s->owner_reload_ns, 0);   // (another owner's load is not this one's)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
@@ -3465,7 +3458,6 @@ static int is_attack_fx(const char *nm) {
     return !strcmp(nm, "PlayerBeam") || !strcmp(nm, "PlayerAttackGrave") || !strcmp(nm, "PlayerShockWave") ||
            !strncmp(nm, "PurificationWave", 16) || (!strncmp(nm, "Expand", 6) && n > 13 && !strcmp(nm + n - 13, "Field_Player"));
 }
-static uint64_t wave_of(uint64_t actor);
 static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     if (!audit_rec || !is_attack_fx(nm)) return;
     int32_t st = 0;
@@ -8887,14 +8879,6 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     fputs("}\n", f);
     fflush(f);
 }
-// The receiving side. Whether an actor is a live stand-in's PlayerAttackGrave or PlayerShockWave (the ones ew_shoot and
-// wave_shoot shoot for its owner): the contact filter and the audit tell it from this Link's own by it.
-int coop_players_standin_shot(uint64_t a) {
-    if (!a) return 0;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++)   // (of a live stand-in's own pool: read each time, as a gone one's address may be reused)
-        if (slots[i].state == LIVE && slots[i].actor && (grave_of(slots[i].actor) == a || wave_of(slots[i].actor) == a)) return 1;
-    return 0;
-}
 // Whether an actor is another player's object here: a placed object this game forces to another game's report
 // (props_receive, is_driven), or the copy of an object another player made (a mirror slot, copy_of). The contact
 // filter takes such an object's blows on an enemy copy out (coop_contact.c contacts_filter): the game that moves it has
@@ -8903,101 +8887,6 @@ int coop_players_others_object(uint64_t a) {
     Slot *cs;
     int ck;
     return a && (is_driven(a) || copy_of(a, &cs, &ck));
-}
-// This Link's Shooter and its PlayerShockWave row key (set on the tick; read by the hook, which may run elsewhere),
-// and the latest shot the hook noted: written field by field, then the count (the tick reads the count first).
-static _Atomic uint64_t wave_shooter;
-static _Atomic uint32_t wave_key_me, wave_n_me, wave_type_me, wave_bits_me[4];
-static uint64_t wave_of(uint64_t actor) {
-    uint32_t key = atomic_load(&wave_key_me);
-    uint64_t sh = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x448) : 0;
-    int row = key ? coop_shooter_row_index(sh, key) : -1;
-    return row < 0 ? 0 : coop_shooter_row_actor(sh, row);
-}
-void coop_players_shot_seen(Cpu *c) {
-    uint64_t sh = atomic_load(&wave_shooter), q = c->x[1];
-    if (!sh || c->x[0] != sh || q < 0x10000) return;
-    uint32_t key = 0, type = 0, want = atomic_load(&wave_key_me);
-    float pos[3], scale = 0;
-    if (!coop_rd(q + 0x1928, &key, 4)) return;
-    static _Atomic int said_any;   // (the first shots of this Link's Shooter, any row: which keys and callers come here)
-    if (atomic_fetch_add(&said_any, 1) < 12)
-        rt_log("coop: wave: this Link's Shooter is asked to shoot row key %08x from main+%#llx%s", key, (unsigned long long)(c->x[30] - MOD_MAIN_BASE),
-               key == want ? " (its PlayerShockWave)" : "");
-    if (!want || key != want || !coop_rd(q + 0x1924, &type, 4) || !coop_rd(q + 0x193c, &scale, 4) || !coop_rd(q + 0x1964, pos, 12)) return;
-    uint32_t b[4];
-    memcpy(b, pos, 12), memcpy(&b[3], &scale, 4);
-    for (int k = 0; k < 4; k++) atomic_store(&wave_bits_me[k], b[k]);
-    atomic_store(&wave_type_me, type);
-    uint32_t n = atomic_fetch_add(&wave_n_me, 1) + 1;
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 20)
-        rt_log("coop: wave: this Link's PlayerShockWave %u at %.2f %.2f %.2f, scale %.2f, attack type %u, from main+%#llx", n, pos[0], pos[1], pos[2], scale, type,
-               (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
-}
-static void wave_owner_tick(uint64_t me, NetState *st) {
-    uint64_t sh = me ? coop_rd_ptr(coop_actor_comps(me) + 0x448) : 0;
-    static uint64_t sh_was;
-    if (sh != sh_was) {   // (a new Shooter, or none: its PlayerShockWave row found again by the pool actor's name)
-        uint32_t key = 0;
-        uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0;
-        int32_t n = 0;
-        if (tab && coop_rd(sh + 0x2c, &n, 4) && n > 0 && n <= 32)
-            for (int i = 0; i < n && !key; i++) {
-                uint64_t a = coop_shooter_row_actor(sh, i);
-                char nm[48];
-                if (a && !strcmp(coop_actor_name(a, nm, sizeof nm), "PlayerShockWave")) coop_rd(tab + (uint64_t)i * 0x38, &key, 4);
-            }
-        if (!sh || key) {   // (none found while its pool is not made yet: asked again next tick, the count still sent)
-            sh_was = sh;
-            atomic_store(&wave_key_me, key), atomic_store(&wave_shooter, sh);
-            static int said;
-            if (sh && said++ < 10) rt_log("coop: wave: this Link's Shooter %llx: its PlayerShockWave row key %08x", (unsigned long long)sh, key);
-        }
-    }
-    uint32_t n = atomic_load(&wave_n_me), b[4];
-    static uint32_t n_was;
-    if (n != n_was) {   // (what made it: the AS command running on the tick after the shot)
-        char cmd[48];
-        static int said;
-        if (said++ < 20) rt_log("coop: wave: this Link's PlayerShockWave %u came with its AS command '%s'", n, coop_as_command_name(me, cmd, sizeof cmd) ? cmd : "?");
-        n_was = n;
-    }
-    for (int k = 0; k < 4; k++) b[k] = atomic_load(&wave_bits_me[k]);
-    uint32_t type = atomic_load(&wave_type_me);
-    st->wave_n = (uint8_t)n, st->wave_type = (uint8_t)(type > 255 ? 255 : type), st->wave_key = atomic_load(&wave_key_me);
-    memcpy(st->wave_pos, b, 12), memcpy(&st->wave_scale, &b[3], 4);
-}
-static void wave_shoot(Cpu *c, int i, Slot *s) {
-    static int said, probed[COOP_MAX_PLAYERS];
-    uint64_t comps = coop_actor_comps(s->actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, eq = comps ? coop_rd_ptr(comps + 0x230) : 0;
-    int row = coop_shooter_row_index(sh, s->wave_key);
-    uint64_t pool = row >= 0 ? coop_shooter_row_actor(sh, row) : 0, weapon = eq ? coop_gear_row_actor(eq, 0) : 0;
-    uint64_t watk = weapon ? coop_rd_ptr(coop_actor_comps(weapon) + 0x508) : 0, e1620 = eq ? coop_rd_ptr(eq + 0x1620) : 0;
-    uint64_t gpt = comps ? coop_rd_ptr(comps + 0xa8) : 0;
-    if (!probed[i]++)   // (once per slot: what the call reads)
-        rt_log("coop: wave: slot %d: its stand-in's Shooter %llx, row %d of key %08x (pool actor %llx), EquipmentUser %llx (+0x18 %s, "
-               "+0x1620 %llx), weapon in slot 0 %llx (its +0x508 %llx), parameter table %llx", i, (unsigned long long)sh, row, s->wave_key, (unsigned long long)pool,
-               (unsigned long long)eq, eq && coop_rd_ptr(eq + 0x18) == s->actor ? "the stand-in" : "not the stand-in", (unsigned long long)e1620,
-               (unsigned long long)weapon, (unsigned long long)watk, (unsigned long long)gpt);
-    if (row < 0 || !pool || !eq || coop_rd_ptr(eq + 0x18) != s->actor || !weapon || !watk || !e1620 || !gpt) {
-        if (said++ < 20) rt_log("coop: wave: slot %d: its owner's PlayerShockWave not shown: %s", i,
-                                row < 0 || !pool ? "no PlayerShockWave row on the stand-in's Shooter" : !weapon ? "no weapon in the stand-in's slot 0"
-                                : "the stand-in's EquipmentUser or weapon lacks what the shot reads");
-        return;
-    }
-    static _Alignas(16) float at[4];
-    memcpy(at, s->wave_pos, 12), at[3] = 0;
-    uint64_t r = coop_guest_call6f(c, MOD_MAIN_BASE + 0x1b7a384, s->wave_scale, 1.0f, eq, (uint64_t)(uintptr_t)at, s->wave_type, 0, s->wave_key, 0);
-    if (said++ < 20) rt_log("coop: wave: slot %d: its owner's PlayerShockWave shot from its stand-in at %.2f %.2f %.2f, scale %.2f (answered %llu)", i,
-                            at[0], at[1], at[2], s->wave_scale, (unsigned long long)(r & 1));
-}
-static void wave_standin_tick(Cpu *c, int i, Slot *s) {
-    if (!s->wave_seen || !s->actor) return;
-    if (s->wave_actor != s->actor) { s->wave_actor = s->actor, s->wave_have = s->wave_want; return; }   // (a new stand-in: past shots not played)
-    if (s->wave_have == s->wave_want) return;
-    s->wave_have = s->wave_want;   // (two shots between two states: the latest one shown, once)
-    wave_shoot(c, i, s);
 }
 // A stand-in whose body is held: its placement (coop_puppet_place, in its own update) has not run for a second while
 // it is live and its owner's state comes. Said once per hold, with why: this game sits in a menu or a load
@@ -9194,7 +9083,7 @@ void coop_players_tick(Cpu *c) {
         st.buttons = local_buttons;
         st.earthwake = ew_owner_tick(me);   // (its Earthwake: the counters the stand-in plays, "The Earthwake" above)
         st.earthwake_as = (uint8_t)ew_as_code(me);   // (and its Doton AS command, whose effects the stand-in plays)
-        wave_owner_tick(me, &st);   // (its PlayerShockWave shots, "The shockwave" below)
+        wave_owner_tick(me, &st);   // (its PlayerShockWave shots, coop_standin_fx.c, "The shockwave")
         memcpy(st.gear, my_gear, sizeof st.gear);
         memcpy(st.dye, my_dye, sizeof st.dye);
         const CoopChar *me_char = coop_char_local();
@@ -9521,11 +9410,7 @@ void coop_players_tick(Cpu *c) {
         }
         s->shield_placed = (st.flags & COOP_ST_SHIELD_PLACED) != 0;
         coop_standin_ew_heard((int)(s - slots), st.earthwake, st.earthwake_as);   // (its Earthwake, played in ew_standin_tick)
-        if (st.wave_n != s->wave_want || !s->wave_seen) {   // (its shockwave, played in wave_standin_tick; the first count heard taken as is)
-            s->wave_want = st.wave_n, s->wave_key = st.wave_key, s->wave_type = st.wave_type, s->wave_scale = st.wave_scale;
-            memcpy(s->wave_pos, st.wave_pos, sizeof s->wave_pos);
-            if (!s->wave_seen) s->wave_have = s->wave_want, s->wave_seen = 1;
-        }
+        coop_standin_wave_heard((int)(s - slots), &st);   // (its shockwave, played in wave_standin_tick)
         {   // its owner's lightning wait (flags bit 12, the Sage's thunder field's: see the sender) on the stand-in's
             // EquipmentUser, as the AI node OneShotEquipmentUserSetLightningWait sets it (bit 16 of +0x4600, the wait
             // time +0x3f14 to 0); cleared when its owner's is
@@ -9675,7 +9560,7 @@ void coop_players_tick(Cpu *c) {
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
                 ew_standin_tick(c, i);   // its owner's Earthwake (coop_standin_fx.c, "The Earthwake")
-                wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
+                wave_standin_tick(c, i);   // its owner's shockwave (coop_standin_fx.c, "The shockwave")
                 place_watch(i, s);          // its body held, and why
             }
             if (s->state == LIVE && s->source == SRC_NET) standin_eaten_hide(i, s);   // its owner's Link hidden while eaten (flags bit 14), or in another map

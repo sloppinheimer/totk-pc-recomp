@@ -29,6 +29,7 @@
 #include "coop_ent_fuse.h"
 #include "coop_follow.h"
 #include "coop_players.h"
+#include "coop_standin_fx.h"
 #include "coop_sage.h"
 #include "coop_sess.h"
 #include "coop_world.h"
@@ -406,7 +407,7 @@ static void contacts_filter(uint64_t dc) {
             int keep = 0, victim_copy = coop_enemy_role(a) == 2;
             for (int k = 0; k < cnt; k++) {
                 uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
-                // (and a stand-in's Earthwake grave or shockwave, shot here for its owner's (coop_players.c, "The
+                // (and a stand-in's Earthwake grave or shockwave, shot here for its owner's (coop_standin_fx.c, "The
                 // Earthwake", "The shockwave"), named as attacker or as striking object: its owner's game counts its own)
                 if (ct_is_link(by) == 2 || coop_players_standin_shot(by) || coop_players_standin_shot(w)) continue;
                 // (not a blow whose attacker is this game's Link, whoever the holder table names for what it struck

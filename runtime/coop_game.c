@@ -483,30 +483,6 @@ uint64_t coop_gear_row_actor(uint64_t eq, int row) {
     a = coop_rd_ptr(ref + 0x40);
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st < 7 || st > 11) ? a : 0;
 }
-// ---- The shockwave (PlayerShockWave) on a stand-in. The eleventh survey's audit found a Link's PlayerShockWave about
-// its stand-in in the other game in none of 11 families ("attack-effect-missing"): the Player's own Shooter makes it,
-// and a stand-in runs no AS or AI to make one. The Player's EquipmentUser shoots it: the AS node
-// ExecuteEquipmentUserWeaponHitGroundShockwave (main+0x22d6f34, in the vtable beside its name getter, through
-// main+0x22d707c, when the weapon strikes the ground) and main+0x23edb64 call main+0x1b7a384(s0 scale, s1 damage rate, x0 EquipmentUser, x1 position, w2
-// attack type, x3 equipment slot, w4 Shooter row key, x5 flag), which stores the key at eq+0x3ef4 and calls
-// main+0x1b798f0 (that one is also called by main+0x1b790e0); main+0x1b798f0 builds the shot request and hands it to
-// the Shooter, main+0x1bfbaa4(shooter, request), from main+0x1b7a244 [read 2026-11-20]. The request: +0x1924 the
-// attack type, +0x1928 the row key, +0x193c the scale (with the weapon's part added when x5 bit 0 is set), +0x1964 the
-// position. The waves read in the survey's records came as a Link landed after a strike put lifted it 0.3 m mid-swing
-// (Lynel B, Moriblin_Bone B, Treant A: "stops falling", then "striking object PlayerShockWave") [likely: an airborne
-// attack's landing; the owner logs the AS command running at each shot, wave_owner_tick].
-// The owner: the hook of main+0x1bfbaa4 (coop_enemy_hooks.c, before the enemy sync's gate, maybe on another thread)
-// notes a request on this Link's Shooter whose key is the row of this Link's own PlayerShockWave (found by its pool
-// actor's name), and NetState.wave_* carries the latest with a count. The other game makes the same call on the
-// stand-in's EquipmentUser (the PlayerPuppet keeps the Player's EquipmentUserParam and ShooterParam, as the grave
-// showed), with the owner's final scale and x5 0, slot 0. Of what main+0x1b798f0 reads with no check: the weapon's
-// [comps+0x508] (+0x7e4, +0x499, +0x50c), [eq+0x1620] (+0x2d5), and the stand-in's [comps+0xa8], through which
-// main+0x1b3b19c finds its AttackParam (the game's default one when the table lacks it; what that default call
-// returns is not read) for main+0x1b802d0; main+0xc3c758's [comps+0x428] is checked by its caller. So the call is made
-// only with those three set, and with the stand-in's Shooter, its wave row and a weapon in slot 0 [read; not yet run]. The call also sets bits 0x400 (and
-// at times 0x100) of the stand-in's attack slot +0xf0, and, when its weapon's attack object holds a target (+0x50c),
-// passes that target to main+0x1978e10 [open: what those do on a stand-in is not read]. Its hits on enemies are taken out
-// (coop_contact.c, coop_players_standin_shot): the owner's game counts its own wave's.
 // The pool actor of a Shooter's row (entry 0, MaxActors 1 for the Player's PlayerShockWave as for its grave; the
 // layout grave_of reads), and the row of a key, -1 none.
 uint64_t coop_shooter_row_actor(uint64_t sh, int row) {

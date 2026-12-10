@@ -420,7 +420,7 @@ the Shooter's main+0x1bfbaa4 from main+0x1b7a244; main+0x1b790e0 calls main+0x1b
 the AS node ExecuteEquipmentUserWeaponHitGroundShockwave (params ActorName, TargetScale, EquipmentSlot, DamageRate,
 AttackType, IsShootWaveOnRay; main+0x22d6f34) and main+0x23edb64. main+0x1b798f0 reads the weapon's `[comps+0x508]`
 and `[eq+0x1620]` without a null check. In the eleventh survey the waves came as a Link landed after a put mid-swing.
-Source: coop_players.c, "The shockwave".
+Source: coop_standin_fx.c, "The shockwave".
 
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.

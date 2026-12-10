@@ -67,8 +67,6 @@ int coop_standin_item(uint64_t actor);
 // the mirror's own test of "made by this game"
 int coop_obj_made_here(uint64_t actor);
 uint64_t coop_link_held(uint64_t actor, int k);
-// ("The Earthwake" and "The shockwave", below)
-int coop_players_standin_shot(uint64_t a);
 int coop_link_lift_holds(uint64_t a);
 // a name the object mirror sends
 int coop_players_obj_sent_name(const char *nm);
@@ -126,7 +124,6 @@ uint64_t coop_eq_weapon(uint64_t actor);
 // -1 while this game's clock and Link stand (a menu)
 int coop_runs_for_ms(void);
 int coop_stood_for_ms(void);
-void coop_players_shot_seen(Cpu *c);
 // every live stand-in actor
 int coop_players_all(uint64_t *out, int max);
 void coop_props_carry_hold(uint64_t a);

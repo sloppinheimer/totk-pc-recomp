@@ -99,7 +99,7 @@ typedef struct NetState {
     float blur_param;                 // parameter (event +0x10, +0xc); played on the stand-in's SwordBlur update
     uint8_t earthwake_as;             // this Link's Earthwake AS command (coop_standin_fx.c, ew_as_code): 0 none,
                                       // 1 DotonCharge, 2 DotonHoming, 3 DotonSpike
-    uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_players.c, "The shockwave"): their
+    uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_standin_fx.c, "The shockwave"): their
     uint32_t wave_key;                // count mod 256, and the latest one's attack type (the shot request's +0x1924),
     float wave_pos[3], wave_scale;    // its Shooter row key (+0x1928), where (+0x1964) and how large (+0x193c)
     int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_players.c, "The weather's state"):

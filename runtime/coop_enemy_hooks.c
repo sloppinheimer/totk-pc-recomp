@@ -19,6 +19,7 @@
 #include "coop_enemy_swarm.h"
 #include "coop_ent_fuse.h"
 #include "coop_players.h"
+#include "coop_standin_fx.h"
 #include "coop_sage.h"
 #include "coop_switch.h"
 
@@ -73,7 +74,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x25f0c1c) { return en_appear_hook(c); }   // (an ambush's appear place: never on another player's stand-in, coop_enemy_act.c)
     if (off == 0x243e81c || off == 0x243eb0c) { return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
-    // enemy sync is on; coop_players.c, "The shockwave")
+    // enemy sync is on; coop_standin_fx.c, "The shockwave")
     if (off == 0x1bfbaa4) { coop_players_shot_seen(c); }
     if (off == 0x1bf20cc) { if (coop_fuse_arm_hook(c)) return 1; }   // (what a device fused to a stand-in's item shot is not armed here: coop_ent_fuse.c)
     int r = en_copy_hook(c, off) != 0;
