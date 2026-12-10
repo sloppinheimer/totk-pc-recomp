@@ -200,7 +200,6 @@ uint64_t en_hash_of(uint64_t a) {
 // holds it.] Under KEEP_RANGE_MIN m is taken as a read gone wrong (no enemy's radius is that small), -1. Each name's
 // range, or why it is not read, is logged once (keep_range_say).
 #define KEEP_RANGE_MIN 10.f
-#define FAR_WORLD_SLOT 0x395e008   // [[[main+]]] = V (keep_range_of; the actor manager slot, one load further)
 static void keep_range_say(uint64_t a, float r, const char *why, float dr, float off, uint32_t ast, const float sc[3], float p10, uint32_t f440, uint16_t p9c, uint32_t p14, uint64_t V) {
     static uint32_t said[128];   // (each name once, with its parts or why it is not read: the proof of the read per kind)
     static _Atomic uint32_t n_said;
@@ -236,7 +235,7 @@ static float keep_range_of(uint64_t a) {
     uint16_t p9c = 0;
     uint8_t f5ad = 0, f66b = 0, ibe = 0, dba = 0;
     float dr = -1, off = -1, sc[3] = {1, 1, 1}, p10 = 0, r = -1;
-    uint64_t hash = 0, d8 = 0, V = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + FAR_WORLD_SLOT))), W = 0;
+    uint64_t hash = 0, d8 = 0, V = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT))), W = 0;
     uint8_t vd1 = 0;
     uint32_t wfl = 0;
     const char *why = NULL;

@@ -42,7 +42,6 @@
 #define SEC 1000000000ull
 #define FN_RIDE 0x502e60    // (rider component, mount link, type, seat): seat a rider (research R20, H3)
 #define FN_GET_OFF 0xc448c8 // (rider component, flag, flags*): take a rider off
-#define FN_TACK 0xc48ac0    // (equipment user, slot, &name, dye, 0, 1): what a horse's tack node calls (H2 section 4)
 #define FN_HERD 0xd7ff68    // ExecuteWildHorseCreate's update: makes a tag's whole herd in one call (H2 section 3.2)
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11
 
@@ -1161,7 +1160,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
         memcpy(str, &tp, 8), memcpy(str + 8, &cap, 4);
         uint64_t sp0 = c->sp;
         c->sp = (sp0 - 0x100) & ~0xfull;
-        uint64_t r = coop_guest_call6(c, MOD_MAIN_BASE + FN_TACK, eu, (uint64_t)(TACK_SLOT0 + s), (uint64_t)(uintptr_t)str, (uint64_t)(uint32_t)-1, (uint64_t)0, (uint64_t)1);
+        uint64_t r = coop_guest_call6(c, MOD_MAIN_BASE + COOP_EQUIP_CREATE, eu, (uint64_t)(TACK_SLOT0 + s), (uint64_t)(uintptr_t)str, (uint64_t)(uint32_t)-1, (uint64_t)0, (uint64_t)1);
         c->sp = sp0;
         rt_log("coop: mount: the copy %llx is given %s (slot %#x) as its owner's horse wears: the call answered %llu (try %u)", (unsigned long long)actor, nm, TACK_SLOT0 + s, (unsigned long long)(r & 1), x->tack_tries[s]);
         break;

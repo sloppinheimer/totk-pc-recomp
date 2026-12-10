@@ -101,7 +101,7 @@ static int wheel_slot_locked(uint64_t node, uint64_t actor, int add) {
 static const uint32_t force_nodes[] = {0x24343f4, 0x2458320, 0x222d694, 0x221cd04, 0x230a3fc, 0x24730dc, 0x221a7dc, 0x221420c,
                                        0x225c52c, 0x226abd4};
 static const uint32_t motor_nodes[] = {0x22fc5f8, 0x2251440};
-static const uint32_t body_setters[] = {0x567750, 0x25a1f0, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc};
+static const uint32_t body_setters[] = {COOP_SET_LINEAR_VELOCITY, 0x25a1f0, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc};
 static int in_list(const uint32_t *l, int n, uint64_t off) {
     for (int i = 0; i < n; i++) if (l[i] == off) return 1;
     return 0;
@@ -154,7 +154,7 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
             // main+0x221a9c0 and 0x221aa14) are the head thrown out and the base pushed back, and what stands on the
             // head is thrown by that contact in this game (research notes sync-v3/m2/p5/spring-stake)
             uint64_t lr = c->x[30] - MOD_MAIN_BASE;
-            if (off == 0x567750 && (lr == 0x221a9c0 || lr == 0x221aa14)) return 0;
+            if (off == COOP_SET_LINEAR_VELOCITY && (lr == 0x221a9c0 || lr == 0x221aa14)) return 0;
             return 1;
         }
         if (in_list(motor_nodes, 2, off) && coop_ctn_driven(node_actor(c->x[0]))) return 1;

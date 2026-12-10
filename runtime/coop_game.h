@@ -18,6 +18,8 @@ extern "C" {
 #define COOP_ACTOR_SYSTEM_SLOT 0x3ad6d80
 #define COOP_EDGE_TABLE_SLOT 0x395da68
 #define COOP_INPUT_MGR_SLOT 0x3960150  // [[main+]] = controller manager; [mgr+0xa0] controller 0
+#define COOP_SET_LINEAR_VELOCITY 0x567750   // SetLinearVelocity (body, const float v[3])
+#define COOP_EQUIP_CREATE 0xc48ac0     // (equipment user, slot, &name, dye, 0, 1): makes an armour or tack piece
 #define COOP_FORCE_MATRIX 0x45ce70     // (actor, const float m[12] rows rotation | position, 0): teleport
 #define COOP_ACTOR_CALC 0x41bb20       // per-actor update, x0 = actor
 #define COOP_REQUEST_DELETE 0x63baa8   // (actor, reason): ignored once the actor is going away (state 7..11)

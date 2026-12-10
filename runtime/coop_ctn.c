@@ -30,7 +30,6 @@
 #define HISTORY_WRITE 0x1913694
 #define LINK_SET_FN 0x155ec
 #define HISTORY_MGR_SLOT 0x395f6f8
-#define BP_SIZE 0x1818          // a CmbAct: header, 21 parts of 0x118 from +0xc, 21 bonds of 12 from +0x1704, the tail
 
 #include "coop_ent.h"
 #include "coop_ent_id.h"
@@ -42,7 +41,7 @@ static void springs_phase0(Cpu *c);
 static int gauge_blocked(void);
 
 typedef struct FollowState {
-    float v_written[21][3]; // the velocity written to each part's main body last frame
+    float v_written[ENT_MEMBERS][3]; // the velocity written to each part's main body last frame
     int have_written;
     float gc;               // the vertical part of comp, for the log
     float comp[3];          // what one physics step takes off the written velocity (gravity, damping), added back, filtered
@@ -338,8 +337,8 @@ static void clamp_vec(float v[3], float max) {
 static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     float hm[3][12];
     int64_t hus[3], off;
-    uint64_t parts[21];
-    uint32_t gens[21], skip;
+    uint64_t parts[ENT_MEMBERS];
+    uint32_t gens[ENT_MEMBERS], skip;
     int np, cls, hv_ok;
     float hv[3];
     uint32_t key;
@@ -347,7 +346,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     coop_lock_wait(&grp_lock);
     memcpy(hm, e->hm, sizeof hm), memcpy(hus, e->hus, sizeof hus), off = e->clock_off, cls = e->cls;
     memcpy(hv, e->hv, sizeof hv), hv_ok = e->hv_ok;
-    np = e->n < 21 ? e->n : 21, key = cid32(e);
+    np = e->n < ENT_MEMBERS ? e->n : ENT_MEMBERS, key = cid32(e);
     memcpy(parts, e->parts, sizeof parts), memcpy(gens, e->gen, sizeof gens), skip = e->no_write;
     if (!e->fs) e->fs = calloc(1, sizeof(FollowState));
     fs = e->fs;
@@ -368,7 +367,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
             uint64_t b = (skip >> j & 1) || !alive_as(parts[j], gens[j]) ? 0 : main_body_of(parts[j]);
             if (!b) continue;
             sync_writing = 1;
-            coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
             coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetAngularVelocity
             sync_writing = 0;
         }
@@ -549,7 +548,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         float d[3] = {m[3] - root[3], m[7] - root[7], m[11] - root[11]};
         _Alignas(16) float vj[4] = {V[0] + W[1] * d[2] - W[2] * d[1] + dz, V[1] + W[2] * d[0] - W[0] * d[2] + dz, V[2] + W[0] * d[1] - W[1] * d[0] + dz, 0};
         sync_writing = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)vj, 0, 0);   // SetLinearVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)vj, 0, 0);   // SetLinearVelocity
         coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, b, (uint64_t)(uintptr_t)W, 0, 0);    // SetAngularVelocity
         sync_writing = 0;
         fs->v_written[j][0] = vj[0], fs->v_written[j][1] = vj[1], fs->v_written[j][2] = vj[2];
@@ -587,9 +586,9 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
 }
 
 // ---- Gates read from game threads: the sets coop_ent.c publishes each frame (specification section 11) ----------------
-static _Atomic uint64_t mk_pub[21];   // the parts of the batch the maker is making now (no entity has them yet)
+static _Atomic uint64_t mk_pub[ENT_MEMBERS];   // the parts of the batch the maker is making now (no entity has them yet)
 static int mk_part(uint64_t a) {
-    for (int i = 0; a && i < 21; i++) if (atomic_load_explicit(&mk_pub[i], memory_order_relaxed) == a) return 1;
+    for (int i = 0; a && i < ENT_MEMBERS; i++) if (atomic_load_explicit(&mk_pub[i], memory_order_relaxed) == a) return 1;
     return 0;
 }
 int coop_ctn_driven(uint64_t a) { return ent_set_has(ENT_SET_DRIVEN, a); }       // a copy this game moves by the drive
@@ -611,7 +610,7 @@ int coop_contraption_made(uint64_t a) { return ent_set_has(ENT_SET_COPY, a) || m
 // words, so a grab on another player's contraption moves it here while the hand-over is under way).
 // Counted per function for the clean line and X5.
 static _Atomic uint32_t g1_dropped[10];
-static const uint64_t g1_fns[10] = {0x567750, 0x25a1f0, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
+static const uint64_t g1_fns[10] = {COOP_SET_LINEAR_VELOCITY, 0x25a1f0, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
 int coop_g1(Cpu *c, uint64_t off) {
     if (sync_writing) return 0;
     uint64_t body = c->x[0];
@@ -812,14 +811,14 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
 // Sent from the co-op tick, the messages of one build could land on either side of the devices' node updates, one
 // fan went off a frame before the others, and the game switched them all back on.
 #define SETQ 32
-static struct { uint64_t parts[21]; uint32_t gen[21]; int n; uint32_t on; char why; } setq[SETQ];   // gen: each part's id when queued (finding 23)
+static struct { uint64_t parts[ENT_MEMBERS]; uint32_t gen[ENT_MEMBERS]; int n; uint32_t on; char why; } setq[SETQ];   // gen: each part's id when queued (finding 23)
 static int setq_n;
 static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) {   // (reg_lock held) on: bit r, part r wanted on
     if (!parts[0]) return;   // (its first part gone here: the build is about to be made again)
     for (int i = 0; i < setq_n; i++)
         if (setq[i].parts[0] == parts[0]) {
             memcpy(setq[i].parts, parts, sizeof setq[i].parts), setq[i].n = np, setq[i].on = on;
-            for (int r = 0; r < 21; r++) setq[i].gen[r] = gen_of(parts[r]);
+            for (int r = 0; r < ENT_MEMBERS; r++) setq[i].gen[r] = gen_of(parts[r]);
             return;
         }
     if (setq_n == SETQ) {
@@ -828,11 +827,11 @@ static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) 
         return;
     }
     memcpy(setq[setq_n].parts, parts, sizeof setq[setq_n].parts), setq[setq_n].n = np, setq[setq_n].on = on, setq[setq_n].why = why;
-    for (int r = 0; r < 21; r++) setq[setq_n].gen[r] = gen_of(parts[r]);
+    for (int r = 0; r < ENT_MEMBERS; r++) setq[setq_n].gen[r] = gen_of(parts[r]);
     setq_n++;
 }
 static void dev_flush(Cpu *c) {   // from actor phase 0
-    static struct { uint64_t parts[21]; uint32_t gen[21]; int n; uint32_t on; char why; } q[SETQ];
+    static struct { uint64_t parts[ENT_MEMBERS]; uint32_t gen[ENT_MEMBERS]; int n; uint32_t on; char why; } q[SETQ];
     coop_lock_wait(&grp_lock);
     int n = setq_n;
     memcpy(q, setq, sizeof q), setq_n = 0;
@@ -854,7 +853,7 @@ static void dev_flush(Cpu *c) {   // from actor phase 0
         }
         char was[24] = "";
         int sent = 0;
-        for (int r = 0; r < q[i].n && r < 21; r++) {
+        for (int r = 0; r < q[i].n && r < ENT_MEMBERS; r++) {
             if (!alive_as(q[i].parts[r], q[i].gen[r])) continue;   // (gone, or another actor at its address, since it was queued: findings 28, 23)
             int sw = part_switch(q[i].parts[r]) != 0, on = sw && part_on(q[i].parts[r]), want = (int)(q[i].on >> r & 1);
             was[r] = sw ? (on ? '1' : '0') : '-', was[r + 1] = 0;
@@ -866,7 +865,7 @@ static void dev_flush(Cpu *c) {   // from actor phase 0
 }
 // The devices of a build another game runs: each switched part on or off as there, compared twice a second
 static void dev_follow(Cpu *c, Grp *e, int64_t now) {
-    uint64_t parts[21];
+    uint64_t parts[ENT_MEMBERS];
     coop_lock_wait(&grp_lock);
     uint32_t sw = e->sw, on = e->on;
     int np = e->n, due = now - e->toggled_us > 500000;
@@ -877,7 +876,7 @@ static void dev_follow(Cpu *c, Grp *e, int64_t now) {
         if (now - said > 1000000) {
             said = now;
             char here[24] = "";
-            for (int r = 0; r < np && r < 21; r++) here[r] = part_switch(parts[r]) ? (part_on(parts[r]) ? '1' : '0') : '-', here[r + 1] = 0;
+            for (int r = 0; r < np && r < ENT_MEMBERS; r++) here[r] = part_switch(parts[r]) ? (part_on(parts[r]) ? '1' : '0') : '-', here[r + 1] = 0;
             rt_log("coop: contraption: devices of %08x: there sw %#x on %#x, here %s", cid32(e), sw, on, here);
         }
     }
@@ -891,7 +890,7 @@ static void dev_follow(Cpu *c, Grp *e, int64_t now) {
     // again every half second (review 1 finding 61).
     uint32_t unpowered = 0;
     if (e->payer == coop_ctr_me())
-        for (int r = 0; r < np && r < 21; r++) {
+        for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
             uint64_t d = (on & sw) >> r & 1 ? part_switch(parts[r]) : 0;
             uint8_t b8d = 1;
             if (d && coop_rd(d + 0x8d, &b8d, 1) && !(b8d & 1)) unpowered |= 1u << r;
@@ -967,7 +966,7 @@ static void floats_follow(Cpu *c) {
     for (int i = 0; i < REG_N; i++) {
         Grp *e = &reg[i];
         if (!e->used || runs(e) || e->asked || !(e->fw | e->fk | e->fb)) continue;
-        for (int r = 0; r < e->n && r < 21 && nw < 256; r++) {
+        for (int r = 0; r < e->n && r < ENT_MEMBERS && nw < 256; r++) {
             if (!e->parts[r] || (e->fp >> r & 1)) continue;   // (a spring: springs_phase0)
             int kind = e->fb >> r & 1 ? 3 : e->fw >> r & 1 ? 1 : e->fk >> r & 1 ? 2 : 0;
             if (kind) w[nw].part = e->parts[r], w[nw].kind = kind, memcpy(w[nw].f, e->pf[r], sizeof w[nw].f), nw++;
@@ -1096,7 +1095,7 @@ static void burning_phase0(Cpu *c) {
     if (now - last < 200000) return;
     last = now;
     for (int i = 0; i < REG_N; i++) {
-        uint64_t parts[21];
+        uint64_t parts[ENT_MEMBERS];
         uint32_t want = 0, have = 0;
         int np, mine;
         coop_lock_wait(&grp_lock);
@@ -1106,7 +1105,7 @@ static void burning_phase0(Cpu *c) {
         memcpy(parts, e->parts, sizeof parts);
         plat_mutex_unlock(&grp_lock);
         if (!go) continue;
-        for (int r = 0; r < np && r < 21; r++) {
+        for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
             uint64_t comp = alive(parts[r]) ? chem_comp(parts[r]) : 0;
             if (comp && (coop_guest_call(c, MOD_MAIN_BASE + 0x1b306fc, comp, (uint64_t)-1, 0, 0) & 1)) have |= 1u << r;
         }
@@ -1119,7 +1118,7 @@ static void burning_phase0(Cpu *c) {
         // (asked at most every 2 s per part, and said once per change: a request that does not hold was asked and logged
         // five times a second for as long as the part burned there, finding 64)
         static struct { uint64_t a; int64_t us; int want; } asked[64];
-        for (int r = 0; r < np && r < 21; r++) {
+        for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
             uint64_t comp = ((want ^ have) >> r & 1) && alive(parts[r]) ? chem_comp(parts[r]) : 0;
             if (!comp) continue;
             int k = -1, w = (int)(want >> r & 1), said = 0;
@@ -1415,7 +1414,7 @@ void ctn_place(Cpu *c, uint64_t actor, const float m[12]) {   // one teleport of
 }
 static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more than 10 m off: put at the owner's newest pose
     if (g->mine || g->asked || !g->hus[2]) return;
-    for (int k = 0; k < g->n && k < 21; k++) {
+    for (int k = 0; k < g->n && k < ENT_MEMBERS; k++) {
         float m[12];
         const float *r = g->rel_root[k];
         if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < 0.5f) continue;   // (its place in the island was never read)
@@ -1430,11 +1429,11 @@ static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more 
 // bytes of the name at [actor +0x218]. The list is rebuilt here by that rule and taken only when its count and every
 // name agree with the record; else there is no recipe. 0: none.
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) {
-    uint64_t a = members[0]->actor, g = a ? part_group(a) : 0, used[21];
-    char key[21][0x40];
+    uint64_t a = members[0]->actor, g = a ? part_group(a) : 0, used[ENT_MEMBERS];
+    char key[ENT_MEMBERS][0x40];
     int32_t gcount = 0;
     int nmem = 0;
-    if (n < 2 || n > 21 || !g) return 0;
+    if (n < 2 || n > ENT_MEMBERS || !g) return 0;
     uint64_t arr = coop_rd_ptr(g + 0x60);
     if (!arr || !coop_rd(g + 0x58, &gcount, 4) || gcount != n) return 0;   // (the group is not the island: a regroup is under way)
     for (int j = 0; j < gcount; j++) {
@@ -1467,7 +1466,7 @@ int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) 
         return 0;   // (the writer fails outright for a group with more than 21 qualifying edges)
     if (rec[9] != nmem) return 0;
     memcpy(rec, "CmbAct", 6), rec[6] = 0, rec[7] = 0, rec[8] = 2;   // (the header is its caller's: magic and version 2)
-    for (int i = 0; i < rec[10] && i < 21; i++) {
+    for (int i = 0; i < rec[10] && i < ENT_MEMBERS; i++) {
         const uint8_t *b = rec + 0x1704 + i * 12;
         if (b[8] >= rec[9] || b[9] >= rec[9]) return 0;
     }
@@ -1493,11 +1492,11 @@ static struct {
     int st, st_i, n;
     int64_t t;
     uint64_t from;
-    Eid root, member[21];
+    Eid root, member[ENT_MEMBERS];
     uint32_t green;
     uint8_t rec[BP_SIZE];
-    uint64_t parts[21];
-    uint32_t gens[21];      // each made part's id when it was taken: a part gone since is not written
+    uint64_t parts[ENT_MEMBERS];
+    uint32_t gens[ENT_MEMBERS];      // each made part's id when it was taken: a part gone since is not written
     uint8_t save_m[48], save_b[3], save_rec[BP_SIZE];
     int saved;
 } mk;
@@ -1549,7 +1548,7 @@ static void mk_end(int failed) {
     // (after a make that failed there is nothing to leave alone: its island takes its back-off in the reconcile)
     if (failed) mk_done_ms = 0;
     else mk_done_root = mk.root, mk_done_ms = ent_ms();
-    for (int i = 0; i < 21; i++) atomic_store(&mk_pub[i], 0);
+    for (int i = 0; i < ENT_MEMBERS; i++) atomic_store(&mk_pub[i], 0);
     if (failed && mk.st_i >= 0 && mk.st_i < STATED_N && stated[mk.st_i].used && eid_eq(stated[mk.st_i].root, mk.root)) {
         Stated *st = &stated[mk.st_i];
         st->state = ST_NOT_SHOWN, st->why = WHY_MAKER_FAILED, st->backoff = st->backoff ? st->backoff * 2 : 2000;
@@ -1568,11 +1567,11 @@ int ctn_make_start(Cpu *c, int st_i) {
     const uint8_t *r = st->rec;
     int n = r[9], root_i = -1;
     char b[24];
-    if (n < 2 || n > 21 || n != st->rec_n || memcmp(r, "CmbAct", 6)) return 0;
+    if (n < 2 || n > ENT_MEMBERS || n != st->rec_n || memcmp(r, "CmbAct", 6)) return 0;
     // Another game's record: checked as the owner's side checks its own (ctn_recipe) before the game's part maker and
     // confirm read it: the bonds and their part indices, and each part's name, which must be its member's and one a
     // statement may make here (code review, 2026-11-17).
-    if (r[10] > 21) return 0;
+    if (r[10] > ENT_MEMBERS) return 0;
     for (int i = 0; i < r[10]; i++) {
         const uint8_t *bd = r + 0x1704 + i * 12;
         if (bd[8] >= n || bd[9] >= n) return 0;
@@ -1655,7 +1654,7 @@ void ctn_make_pass(Cpu *c) {
     }
     if (mk.st == 1) {   // every part made: taken and bound to its entity, confirmed next frame
         int ready = ne == mk.rec[9];
-        for (int i = 0; list && i < ne && i < 21; i++) {
+        for (int i = 0; list && i < ne && i < ENT_MEMBERS; i++) {
             uint64_t ent = coop_rd_ptr(list + 8 * (uint64_t)i);
             if (!ent || coop_handle_status((const uint8_t *)(uintptr_t)(ent + 0x60)) != 3) ready = 0;
         }
@@ -1666,8 +1665,8 @@ void ctn_make_pass(Cpu *c) {
             }
             return;
         }
-        static _Alignas(16) uint8_t tmp[21][0x40];
-        for (int i = 0; list && i < ne && i < 21; i++) {
+        static _Alignas(16) uint8_t tmp[ENT_MEMBERS][0x40];
+        for (int i = 0; list && i < ne && i < ENT_MEMBERS; i++) {
             uint64_t ent = coop_rd_ptr(list + 8 * (uint64_t)i), ref = 0;
             mk.parts[i] = coop_claim(c, (uint8_t *)(uintptr_t)(ent + 0x60), tmp[i], &ref);
             mk.gens[i] = gen_of(mk.parts[i]);
@@ -1679,13 +1678,13 @@ void ctn_make_pass(Cpu *c) {
                 atomic_store(&mk_pub[i], 0), mk.parts[i] = 0;
             }
         }
-        mk.n = ne < 21 ? ne : 21, mk.st = 2;
+        mk.n = ne < ENT_MEMBERS ? ne : ENT_MEMBERS, mk.st = 2;
         return;
     }
     if (mk.st == 2) {   // the confirm, as the ability makes it, with no cost
         uint64_t tab = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f900)) + 8);
-        uint64_t costs_at[21] = {0};
-        uint32_t costs_were[21] = {0};
+        uint64_t costs_at[ENT_MEMBERS] = {0};
+        uint32_t costs_were[ENT_MEMBERS] = {0};
         int ncost = 0;
         static uint64_t keyname;
         for (int i = 0; i < mk.n; i++) if (mk.parts[i] && !alive_as(mk.parts[i], mk.gens[i])) mk.parts[i] = 0;   // (gone since it was taken)
@@ -1741,7 +1740,7 @@ void ctn_owner_state(Cpu *c, Grp *g) {
     int64_t now = frame_step_world_us();
     uint32_t sw = 0, on = 0, fp = 0, fw = 0, fk = 0, fb = 0;
     (void)c;
-    for (int r = 0; r < g->n && r < 21; r++) {
+    for (int r = 0; r < g->n && r < ENT_MEMBERS; r++) {
         uint64_t a = g->parts[r], bb = actor_bb(a);
         SprSt sp;
         if (part_switch(a)) sw |= 1u << r, on |= (uint32_t)part_on(a) << r;

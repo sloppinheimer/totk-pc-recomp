@@ -54,7 +54,6 @@
 #include "coop_world.h"
 
 #define SCENE_SLOT 0x3add238      // [main+] -> +0x1e8 scene (runtime/frame_rate.c player_pos)
-#define ACTOR_MGR_SLOT 0x395e008  // [[main+]] = the actor manager the AI node passes as x0
 #define CLAIM_ACTOR 0x1877160     // (handle, link out, 1, 0): what the AI node calls once the handle reads 3
 #define INPUT_MGR_SLOT 0x3960150      // [[main+]] = the game's controller manager; getController main+0x37ccc0
 #define ACTOR_NAME 0x218
@@ -163,7 +162,7 @@ static void spawn(Cpu *c, int k) {
         rt_log("coop: spawn %s: no player in the world yet", names[k]);
         return;
     }
-    uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + ACTOR_MGR_SLOT));
+    uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
     if (!mgr) {
         rt_log("coop: spawn %s: no actor manager", names[k]);
         return;
@@ -643,7 +642,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
     }
     if (addr == MOD_MAIN_BASE + 0x916860) return beam_hook(c, addr);
-    if (addr == MOD_MAIN_BASE + 0x567750 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x40e490 ||
+    if (addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x40e490 ||
         addr == MOD_MAIN_BASE + 0x44be18 || addr == MOD_MAIN_BASE + 0x29ae114 || addr == MOD_MAIN_BASE + 0x29ae7a8 ||
         addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc || addr == MOD_MAIN_BASE + 0x25a450) {
         if (coop_g1(c, addr - MOD_MAIN_BASE)) return 1;
@@ -667,7 +666,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0x4a3500 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x24343f4 || addr == MOD_MAIN_BASE + 0x22fc5f8 || addr == MOD_MAIN_BASE + 0x2458320 || addr == MOD_MAIN_BASE + 0x222d694 || addr == MOD_MAIN_BASE + 0x221cd04 || addr == MOD_MAIN_BASE + 0x230a3fc || addr == MOD_MAIN_BASE + 0x24730dc || addr == MOD_MAIN_BASE + 0x221a7dc || addr == MOD_MAIN_BASE + 0x221420c || addr == MOD_MAIN_BASE + 0x2251440 || addr == MOD_MAIN_BASE + 0x225c52c || addr == MOD_MAIN_BASE + 0x226abd4 || addr == MOD_MAIN_BASE + 0x29ae7a8 || addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc) {
         return coop_phase0_hook(c, addr);
     }
-    if (addr == MOD_MAIN_BASE + 0x2487104 || addr == MOD_MAIN_BASE + 0x567750 || addr == MOD_MAIN_BASE + 0x29ae114 ||
+    if (addr == MOD_MAIN_BASE + 0x2487104 || addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + 0x29ae114 ||
         addr == MOD_MAIN_BASE + 0x1fa4ca8 || addr == MOD_MAIN_BASE + 0x1fa4ed4 || addr == MOD_MAIN_BASE + 0x9f9088 ||
         addr == MOD_MAIN_BASE + 0x9fad68) { return coop_phase0_hook(c, addr); }
     // GameDataMgr::calc (main+0xa72b00, x0 the manager).

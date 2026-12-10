@@ -277,7 +277,6 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
 // made with its owner's item by calling the create itself, as the save may have nothing for that slot.
 static const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // weapon, bow, shield, head, body, legs
 #define GEAR_WEAPON_CREATE 0xaf100c
-#define GEAR_ARMOR_CREATE 0xc48ac0
 #define GEAR_IN_HAND 0x3e322c    // (eq, 0 weapon / 3 bow / 4 shield): 1 when out; c4a5f4 passes 1 for it, else 2
 #define EQ_ATTACKING 0x660       // EquipmentUser byte: 1 while the weapon's attack is on (a swing; TOTK_COOP_TEST_EQDIFF)
 #define GEAR_TABLE 0x28
@@ -889,7 +888,7 @@ static void give_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int
                 (uint64_t)(uint32_t)-1, att, (uint64_t)1);
     } else {
         c->sp = (sp0 - 0x100) & ~0xfull;
-        rt_call(c, MOD_MAIN_BASE + GEAR_ARMOR_CREATE, 6, eq, slot, np, (uint64_t)(uint32_t)dye, (uint64_t)0, (uint64_t)1);
+        rt_call(c, MOD_MAIN_BASE + COOP_EQUIP_CREATE, 6, eq, slot, np, (uint64_t)(uint32_t)dye, (uint64_t)0, (uint64_t)1);
     }
     c->sp = sp0;
     memcpy(c->x, saved_x, sizeof saved_x);
@@ -1789,7 +1788,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
     }
     for (int k = 0; k < 3; k++) if (!(V[k] == V[k]) || fabsf(V[k]) > 200) return;   // (a state not yet taken, or nonsense: left as it is)
     coop_rd(body + 0xf8, was, sizeof was);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
     static float worst, w_was[3], w_set[3];
     static int64_t said_us;
     float d = sqrtf((was[0] - V[0]) * (was[0] - V[0]) + (was[1] - V[1]) * (was[1] - V[1]) + (was[2] - V[2]) * (was[2] - V[2]));
@@ -1814,7 +1813,7 @@ static void held_follow(Cpu *c, Slot *s) {
     float sp = sqrtf(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]);
     if (!(sp == sp)) return;
     if (sp > 30.f) for (int k = 0; k < 3; k++) V[k] *= 30.f / sp;
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
 }
 static void snap(Cpu *c, Slot *s) {
     float m[12];
@@ -2801,7 +2800,7 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
         if (!s->mir[k].blowing && e2 > 9) coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)m, 0, 0);
     }
     if (body) {
-        coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
         coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
     }
 }
@@ -2987,7 +2986,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
         if (body) {
             _Alignas(16) float z[4] = {0, 0, 0, 0};
-            coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
             coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
         }
         return;
@@ -3021,7 +3020,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
                 float f = ang / (2 * sa * dt);
                 w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
             }
-            coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)v, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
             coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);
         }
         memcpy(l->pos, s->mir[k].pos, 12), memcpy(l->rot, s->mir[k].rot, 36), l->us = now;
@@ -4431,7 +4430,7 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
         _Alignas(16) float v[4] = {(pos[0] - last[k].pos[0]) / dt - dx * 5, (pos[1] - last[k].pos[1]) / dt - dy * 5,
                                    (pos[2] - last[k].pos[2]) / dt - dz * 5, 0};
         _Alignas(16) float w[4] = {wf[0] / dt + wc[0] * 5, wf[1] / dt + wc[1] * 5, wf[2] / dt + wc[2] * 5, 0};
-        coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
         coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
     }
     memcpy(last[k].pos, pos, 12), memcpy(last[k].rot, r, 36), last[k].us = now;
@@ -5811,7 +5810,7 @@ void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cle
     uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!body) return;
     _Alignas(16) float z[4] = {0, 0, 0, 0};
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
 }
 void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
@@ -8739,7 +8738,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
             uint64_t phys = coop_rd_ptr(coop_rd_ptr(arrow + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
             uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
             _Alignas(16) float v[4] = {0, 0, -30, 0};
-            if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)v, 0, 0);
+            if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
             float q[3] = {0};
             coop_rd(arrow + COOP_ACTOR_POS, q, 12);
             rt_log("coop: test: fanset: arrow body %llx at %.2f %.2f %.2f", (unsigned long long)body, q[0], q[1], q[2]);
@@ -10520,7 +10519,7 @@ int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3
     if (!body) return 0;
     _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
     set_driven(a);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
     return 1;
 }

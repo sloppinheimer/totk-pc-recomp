@@ -1302,7 +1302,7 @@ static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replay
     held_vel_say(1, r, held);
     if (!held) return;
     static _Alignas(16) const float zero[4] = {0};
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
 }
 // ---- Where a held throw starts (PLAN.md E27) ---------------------------------------------------------------------------
 // A held rock's body moves with the hand by its velocity, so as it is shot it stands a physics step behind its actor, and
@@ -1330,7 +1330,7 @@ static void start_give(Cpu *c, uint64_t r, const float at[3]) {   // (the copy, 
     static __thread _Alignas(16) float v0[4], v1[4];   // (the shoot's velocity, asked again should the transform take it away)
     int have = body_vel(b, v0);
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, b, (uint64_t)(uintptr_t)m, 0, 0);
-    if (have && body_vel(b, v1) && (fabsf(v0[0] - v1[0]) > 0.01f || fabsf(v0[1] - v1[1]) > 0.01f || fabsf(v0[2] - v1[2]) > 0.01f)) coop_guest_call(c, MOD_MAIN_BASE + 0x567750, b, (uint64_t)(uintptr_t)v0, 0, 0);
+    if (have && body_vel(b, v1) && (fabsf(v0[0] - v1[0]) > 0.01f || fabsf(v0[1] - v1[1]) > 0.01f || fabsf(v0[2] - v1[2]) > 0.01f)) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)v0, 0, 0);
     uint32_t n = atomic_fetch_add(&n_start_given, 1) + 1;
     if (n <= 40 || !(n % 200)) rt_log("coop: en: shot: a copy's held projectile %llx started where its owner's body stood, %.2f m from where its own was (%u given, %u more than %.0f m off and not)", (unsigned long long)p, d, n, atomic_load(&n_start_far), START_MAX_M);
 }

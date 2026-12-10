@@ -233,7 +233,7 @@ static void bench_read(void) {
 }
 static void set_vel(Cpu *c, uint64_t body, const float v[3], const float w[3]) {
     _Alignas(16) float V[4] = {v[0], v[1], v[2], 0}, W[4] = {w[0], w[1], w[2], 0};
-    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)W, 0, 0);   // SetAngularVelocity
 }
 static void part_hit_tick(Cpu *c, uint64_t me) {
