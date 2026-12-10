@@ -118,7 +118,7 @@ static int zs_rd_str(uint64_t p, char *out, size_t n) {
 static uint64_t g(uint64_t off) { return MOD_MAIN_BASE + off; }
 
 // ---- The node of each Gibdo, as its ticks show it (any role) ----
-static struct { _Atomic uint64_t actor, node; } zn[4096];
+static struct { _Atomic uint64_t actor, node; } zn[EN_MAP_N];
 static uint64_t node_actor(uint64_t node) {
     uint64_t a = node > 0x10000 ? coop_rd_ptr(node + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
     return b ? coop_rd_ptr(b + 0x1f8) : 0;
@@ -133,7 +133,7 @@ static PlatMutex zs_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_said, n_rel, n_gone, n_taken, n_made, n_fail, n_att, n_relh, n_del, n_adopt, n_adopt_fail, n_bad;
 
 // ---- The owner: its slots stated ----
-static struct { uint64_t actor; Enid id; char name[40]; uint32_t gen, life, dw, end_at; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[4096];
+static struct { uint64_t actor; Enid id; char name[40]; uint32_t gen, life, dw, end_at; struct { uint8_t st; uint64_t item, ref; uint32_t rid, sent_at, seq; } k[ZS_SLOTS]; } zo[EN_MAP_N];
 static uint32_t zo_lives;
 // An owner's slots with nothing in them (PLAN.md E44). A Gibdo with nothing stuck in it, or whose items were taken, left
 // no word at its copies, so a new owner's node kept the roll its enter makes: items came out of nothing in both games. No
@@ -143,8 +143,8 @@ static uint32_t zo_lives;
 // that slot, or an item that is gone.
 #define ZS_EMPTY 0x80
 #define ZS_EMPTY_TICKS 120
-static uint32_t zn_seen[4096];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
-static struct { uint8_t mask; uint32_t at; uint64_t actor; uint32_t life; } zo_empty[4096];   // (what was said last, under zs_lk)
+static uint32_t zn_seen[EN_MAP_N];   // (per cell: the node's ticks seen since it was first seen here, under zs_lk)
+static struct { uint8_t mask; uint32_t at; uint64_t actor; uint32_t life; } zo_empty[EN_MAP_N];   // (what was said last, under zs_lk)
 static int zi_is(int j, Enid id);   // (entry j is held for that Gibdo, under zs_lk)
 #define ZI_N 48
 static void zs_send(const MZStuck *q, int n) {
@@ -176,7 +176,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     // the next line its end, and its arrow lived on in that game; so an unlink in a cause-16 death at any phase, the
     // item alive, is a let-go, and the end path below judges the rest)
     int dying = (dw & 1) && (dw & 0xe), death16 = dying && ((dw >> 4) & 0x1f) == 16;
-    static uint32_t look[4096];
+    static uint32_t look[EN_MAP_N];
     if (look[cell] && f - look[cell] < 5 && !death16) return;
     look[cell] = f ? f : 1;
     uint64_t node = zs_node_of(actor, cell);
@@ -284,7 +284,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
 // (test: how many slots this game's own Gibdo in that cell stated held last, coop_enemy_hit.c's test kill; 0 none. Read
 // without zs_lk: a test's choice, a stale count costs only the pick, and the kill's caller takes no lock order here)
 int en_zstuck_held(int cell, uint64_t actor) {
-    if (cell < 0 || cell >= 4096 || !actor || zo[cell].actor != actor) return 0;
+    if (cell < 0 || cell >= EN_MAP_N || !actor || zo[cell].actor != actor) return 0;
     int n = 0;
     for (int k = 0; k < ZS_SLOTS; k++) n += zo[cell].k[k].st == ZS_ATT;
     return n;
@@ -804,7 +804,7 @@ void en_zstuck_frame(Cpu *c) {
     uint32_t edw[8];
     int nq = 0;
     plat_mutex_lock(&zs_lk);
-    for (int cell = 0; cell < 4096 && nq + ZS_SLOTS <= 8; cell++) {
+    for (int cell = 0; cell < EN_MAP_N && nq + ZS_SLOTS <= 8; cell++) {
         uint32_t dw = zo[cell].dw;
         if (!zo[cell].actor || !((dw & 1) && (dw & 0xe)) || coop_actor_live(zo[cell].actor)) continue;
         // (a cause-16 death, at whatever phase it was last seen: its release may come in a tick the pre-calc never saw,

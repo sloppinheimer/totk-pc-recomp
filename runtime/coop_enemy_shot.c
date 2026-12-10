@@ -751,7 +751,7 @@ static void fruit_flies(uint64_t actor) {
 }
 static _Atomic uint32_t n_fruit_arrow;   // (fused-fruit shots replayed on the copy's arrow's fruit, not its slot's)
 static PlatMutex fn_lk = PLAT_MUTEX_INIT;
-static struct { uint32_t key; int32_t idx; char name[32]; } fn_tab[4096][2];   // (per cell: the fruit noted at a record's prepare)
+static struct { uint32_t key; int32_t idx; char name[32]; } fn_tab[EN_MAP_N][2];   // (per cell: the fruit noted at a record's prepare)
 static void fruit_note(EnCell *m, uint32_t key, int32_t idx, const char *name) {
     int cell = en_cell(m);
     plat_mutex_lock(&fn_lk);

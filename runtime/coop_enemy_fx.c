@@ -935,8 +935,8 @@ static int xl_holds(uint64_t U) {
     for (uint32_t k = 0; k < cnt && k < 24; k++) { uint64_t rec = coop_rd_ptr(arr + 8ull * k); if (rec > 0x10000 && coop_rd_ptr(rec + 0x30) > 0x10000) return 1; }
     return 0;
 }
-static uint32_t hold_fr[4096], hold_e[4096], hold_s[4096];
-static uint32_t horn_n[4096], horn_e[4096], horn_s[4096];   // (per cell: frames its AS slot 0 is named HornAttackSharp*, and of those, frames its effect / sound user's records hold that name's CRC)
+static uint32_t hold_fr[EN_MAP_N], hold_e[EN_MAP_N], hold_s[EN_MAP_N];
+static uint32_t horn_n[EN_MAP_N], horn_e[EN_MAP_N], horn_s[EN_MAP_N];   // (per cell: frames its AS slot 0 is named HornAttackSharp*, and of those, frames its effect / sound user's records hold that name's CRC)
 static uint32_t name_crc(const char *p) {   // (CRC32 as main+0x288df0 takes it: reflected 0x04c11db7, start ~0, end ~)
     uint32_t c = 0xffffffffu;
     for (; *p; p++) { c ^= (uint8_t)*p; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xedb88320u : c >> 1; }
@@ -980,7 +980,7 @@ int en_fx_cc_dump(uint64_t actor, char *out, int n) {
                     h && h == cc ? " (cc itself)" : "", ho, hb[0], hb[1], hb[2], hb[3], hb[4], hb[5], hb[6], hb[7], hb[8], hb[9], h19c);
 }
 static void foot_say(uint64_t actor, int cell, const char *role) {
-    static uint32_t said_at[4096];
+    static uint32_t said_at[EN_MAP_N];
     static _Atomic int n;
     uint32_t f = coop_sess_frame_no();
     if (said_at[cell] && f - said_at[cell] < 120) return;
@@ -1073,7 +1073,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
     if (!coop_debug()) return;
-    static uint32_t said_at[4096];
+    static uint32_t said_at[EN_MAP_N];
     int cell = en_cell(m);
     uint32_t f = coop_sess_frame_no();
     {   // (the per-frame count the foot line reports: build/survey-fx3 read a copy's effect user holding no action in any sampled line)
@@ -1220,15 +1220,15 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // state's current controller and play, its rate being 1, and the clip's length; held: a frame held back since)
 static struct { uint64_t actor; uint32_t gen; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4], lastf[4], lastlen[4];
                 uint8_t told[4], pend[4], tail[4], lastci[4], lastocur[4], lastok[4], held[4], lastnplay[4]; uint32_t told_at[4], pend_at[4], lastplay[4]; int32_t pend_u[4]; uint64_t missp[4]; char missn[4][40];
-                int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; uint32_t renamed_at[4]; } asp[4096];   // (renamed_at: the frame "played again unseen" named the slot again)   // (told_*: the last word's frame, the frame before it, its name's CRC)
+                int32_t told_fr[4], told_was[4]; uint32_t told_crc[4]; uint32_t renamed_at[4]; } asp[EN_MAP_N];   // (renamed_at: the frame "played again unseen" named the slot again)   // (told_*: the last word's frame, the frame before it, its name's CRC)
 static _Atomic uint32_t n_as_same, n_as_wait, n_as_held, n_as_missed, n_as_missgone, n_as_tail, n_as_tail_at, n_as_tail_no;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 // (the order of a step back and its owner's word, counted: the word first; the copy's step back first and given when
 // the word came; a word that found no step back in ASB_WIN frames; a held step back no word came for)
 static _Atomic uint32_t n_asb_first, n_asb_late, n_asb_unused, n_asb_nowords;
 // (per copy's cell and slot: the last ENM_ASBACK word's frame, the frame before it and its name's CRC, set by asb_msg
 // below with the count asb_in, and taken into asp's told_fr, told_was, told_crc with it)
-static _Atomic int32_t asb_fr[4096][4], asb_was[4096][4];
-static _Atomic uint32_t asb_crc[4096][4];
+static _Atomic int32_t asb_fr[EN_MAP_N][4], asb_was[EN_MAP_N][4];
+static _Atomic uint32_t asb_crc[EN_MAP_N][4];
 // (an owner's step back under a name the copy's slot left in the same pre-calc, given before the new name; and a command
 // played again after another held for a frame or two while the slot waited: "A command left and played again" and
 // "A step back on a command's last frame" below)
@@ -1271,7 +1271,7 @@ static int as_name_reads(uint64_t p, const char *want) {   // (the guest's text 
     }
     return !strcmp(got, want);
 }
-static _Atomic uint8_t asp_busy[4096];
+static _Atomic uint8_t asp_busy[EN_MAP_N];
 static __thread int asbr_hold;   // (cell + 1 while this thread's bridge hook holds that cell)
 static _Atomic uint32_t n_as_brheld, n_as_brself;   // (gives skipped: the cell held by the bridge's watch, of them on the watch's own thread)
 // (each owner's step-back word a copy gives, said with its fall, the copy's last given and current frame, and the
@@ -1290,7 +1290,7 @@ static void asb_say(uint64_t actor, int k, const char *how, const char *nm, int3
            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, k, nm, (int)was, (int)fr, (int)lu, (int)u, (int)rf, how, q + 1);
 }
 static _Atomic uint32_t n_as_over;
-static uint32_t as_over[4096];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
+static uint32_t as_over[EN_MAP_N];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
@@ -1621,8 +1621,8 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float ste
 #define ACTXL_KEY 0x4143544e00000000ull
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 // (cframe: the frame the current action was named at when noted; pserial, pframe, paction: the action before it)
-static struct { uint64_t actor; uint32_t gen, serial, sent_at, cframe, pserial, pframe; float step; char slot[8], action[40], paction[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t gen, serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
+static struct { uint64_t actor; uint32_t gen, serial, sent_at, cframe, pserial, pframe; float step; char slot[8], action[40], paction[40]; } act_own[EN_MAP_N];   // (the owner's, for its actor and generation)
+static struct { uint64_t actor; uint32_t gen, serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[EN_MAP_N];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
 // The owner's newest Act action as this game's copy last heard it (any ENM_ACTXL word, the once-a-second repeats too), by
 // cell, actor and generation, with the time the word reached this game (the transport's own age of the stored word, not
 // when this game polled it: the latest slot keeps a word however old, so a poll's time would make an owner that stopped
@@ -1630,7 +1630,7 @@ static struct { uint64_t actor; uint32_t gen, serial, look; float frame, step; i
 // epoch is taken) and let go at a take-over's judge or a new enemy on the cell. It outlives the action layer's queues, which a stop, a silence
 // or a take-over lets go, and it is carried for every enemy, where ENM_ACT requests are not (the Flux Construct's are
 // not told).
-static struct { uint64_t actor, at_ns; uint32_t gen; char action[40]; } act_heard[4096];
+static struct { uint64_t actor, at_ns; uint32_t gen; char action[40]; } act_heard[EN_MAP_N];
 #define ACT_HEARD_MAX_NS 2500000000ull   // (2.5 s: the word comes once a second while the action holds, at once on a change)
 // At a take-over: whether its old owner was in an interrupt by its newest Act action, 1 an interrupt (its name an
 // interrupt-attribute verb's: every "Interrupt..." and GuardKeep, the attributes of build/re/enemy/verbs/
@@ -1638,7 +1638,7 @@ static struct { uint64_t actor, at_ns; uint32_t gen; char action[40]; } act_hear
 // ACT_HEARD_MAX_NS. nm gets the name. The word is then let go: the next owner's are its own.
 int en_fx_owner_act_interrupt(uint64_t actor, int cell0, char *nm, size_t n) {
     if (nm && n) nm[0] = 0;
-    if (cell0 < 0 || cell0 >= 4096) return -1;
+    if (cell0 < 0 || cell0 >= EN_MAP_N) return -1;
     int16_t i = atomic_load(&en_map[cell0].en);
     int r = -1;
     if (i >= 0 && i < EN_N && en_tab[i].used && act_heard[cell0].actor == actor && act_heard[cell0].gen == en_tab[i].gen &&
@@ -1710,7 +1710,7 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
     return n;
 }
 #define FN_ACT_NAMES 0x36370b8   // (the AI's action names, 284 pointers: main+0x253998)
-static struct { uint32_t act; float frame; } act_last[4096];   // (the owner's: its AI's action and frame at its last read)
+static struct { uint32_t act; float frame; } act_last[EN_MAP_N];   // (the owner's: its AI's action and frame at its last read)
 static int act_say(int kind, uint64_t actor);
 static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
     uint64_t ai = coop_rd_ptr(coop_actor_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
@@ -1911,9 +1911,9 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 }
 #define MATPH_KEY 0x4d41545000000000ull
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t n, pad[3]; int64_t ns; uint32_t mid[MATPH_N]; float frame[MATPH_N], rate[MATPH_N], loop[MATPH_N]; } MMatPh;
-static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]; float last[MATPH_N], rate[MATPH_N], cand[MATPH_N], loop[MATPH_N]; uint8_t n; } mat_trk[4096];
-static struct { uint64_t actor; uint32_t sent_at; } mat_own[4096];
-static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
+static struct { uint64_t actor; uint32_t gen; uint64_t ns; uint32_t mid[MATPH_N]; float last[MATPH_N], rate[MATPH_N], cand[MATPH_N], loop[MATPH_N]; uint8_t n; } mat_trk[EN_MAP_N];
+static struct { uint64_t actor; uint32_t sent_at; } mat_own[EN_MAP_N];
+static struct { uint64_t actor; uint32_t look; } mat_copy[EN_MAP_N];
 static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_nonode, n_mat_loops, n_mat_forgot;
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
     uint64_t c8 = coop_actor_comps(actor) ? coop_rd_ptr(coop_actor_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
@@ -2088,10 +2088,10 @@ static void copy_matph(uint64_t actor, EnCell *m, int cell) {   // (the copy's p
 #define XLREQ_KEY 0x584c524500000000ull
 #define XLREQ_N 4               // (request slots carried per enemy)
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial; int32_t frame; uint8_t k, pad[3]; char slot[24], action[48]; } MXlReq;
-static struct { uint64_t actor; uint32_t gen; uint64_t act[XLREQ_N]; uint32_t serial[XLREQ_N], sent_at[XLREQ_N]; char name[XLREQ_N][48]; } xr_own[4096];
+static struct { uint64_t actor; uint32_t gen; uint64_t act[XLREQ_N]; uint32_t serial[XLREQ_N], sent_at[XLREQ_N]; char name[XLREQ_N][48]; } xr_own[EN_MAP_N];
 // (the copy's: the enemy it was kept for (actor, generation, id, epoch: a hand-over's new owner counts its serials
 // from 1 again), the serial taken per slot, and whether a slot's first word was seen yet)
-static struct { uint64_t actor; uint32_t gen, epoch; Enid id; uint32_t look, serial[XLREQ_N]; uint8_t seen[XLREQ_N]; } xr_copy[4096];
+static struct { uint64_t actor; uint32_t gen, epoch; Enid id; uint32_t look, serial[XLREQ_N]; uint8_t seen[XLREQ_N]; } xr_copy[EN_MAP_N];
 static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slotdiff, n_xr_full, n_xr_empty, n_xr_base;
 // (a first word is a change to ask only when it is fresh: its owner's slot frame when it was sent plus its age here
 // within XLREQ_FRESH frames. The owner tells a change at its frame 0 to 2 and again 10 and 30 frames on; an older one
@@ -2287,8 +2287,8 @@ static void copy_xlreq(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the 
 // "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; uint8_t rose; } rag_own[4096];   // (the owner's: its record's last name and frame)
-static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; uint8_t rose; } rag_own[EN_MAP_N];   // (the owner's: its record's last name and frame)
+static struct { uint64_t actor; uint32_t gen, named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[EN_MAP_N];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
 static const char rag_none[] = "no action";
@@ -2432,7 +2432,7 @@ static int rag_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
 // they are namings, not triggers fired.
 // (lx_cell: per map cell, its actor and generation, so a new actor or one made again in the same cell starts over)
 static __thread int lx_inside;
-static struct { uint64_t actor; uint32_t gen; int8_t st; uint32_t n; } lx_cell[4096];
+static struct { uint64_t actor; uint32_t gen; int8_t st; uint32_t n; } lx_cell[EN_MAP_N];
 static _Atomic uint32_t n_lx_named, n_lx_moved, n_lx_own_st[10], n_lx_copy_st[10];
 static void lx_counts(void) {   // (once in 30 s when one changed)
     static _Atomic uint32_t last_f, last_sum;
@@ -2524,7 +2524,7 @@ static _Atomic uint32_t n_spd, n_spd_on;
 void en_speed_give(uint64_t x, uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
-    static struct { uint64_t actor; uint32_t gen, frame; float v[3]; uint8_t kind, moving; } sg[4096];
+    static struct { uint64_t actor; uint32_t gen, frame; float v[3]; uint8_t kind, moving; } sg[EN_MAP_N];
     int cell = en_cell(m);
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), f = coop_sess_frame_no();
     if (sg[cell].actor != actor || sg[cell].gen != gen) {
@@ -2709,10 +2709,10 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
 // reviewer's point, 2026-11-25); both orders, a word with no step back and a step back with no word are counted on
 // the "given its AS slots" line. The slot index and frame are bounded before use.
 typedef struct { Enid id; uint32_t seq; uint8_t k, pad[3]; int32_t frame, was; uint32_t crc; } MAsBack;   // (crc: the record's +0x20, the CRC of the name it stepped back under)
-static struct { uint64_t actor; uint32_t gen, tried, seq; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[4096];
-static _Atomic uint8_t asb_in[4096][4];          // (per copy's cell and slot: the step backs told and not taken; two on one slot stay two)
-static _Atomic uint64_t asb_ida[4096];           // (the enemy they were told for: id.a, and id.b below)
-static _Atomic uint32_t asb_idb[4096];
+static struct { uint64_t actor; uint32_t gen, tried, seq; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[EN_MAP_N];
+static _Atomic uint8_t asb_in[EN_MAP_N][4];          // (per copy's cell and slot: the step backs told and not taken; two on one slot stay two)
+static _Atomic uint64_t asb_ida[EN_MAP_N];           // (the enemy they were told for: id.a, and id.b below)
+static _Atomic uint32_t asb_idb[EN_MAP_N];
 static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other;
 static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     int cell = en_cell(m);
@@ -2771,7 +2771,7 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
-        int c = en_tab[i].cell & 4095;
+        int c = en_tab[i].cell & (EN_MAP_N - 1);
         if (atomic_load(&asb_ida[c]) != q->id.a || atomic_load(&asb_idb[c]) != q->id.b) for (int k = 0; k < 4; k++) atomic_store(&asb_in[c][k], 0);   // (another enemy's on this cell: not kept)
         atomic_store(&asb_ida[c], q->id.a), atomic_store(&asb_idb[c], q->id.b);
         atomic_store(&asb_fr[c][q->k], q->frame), atomic_store(&asb_was[c][q->k], q->was), atomic_store(&asb_crc[c][q->k], q->crc);   // (the last word's, kept with its count)
@@ -2955,9 +2955,9 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t frame = coop_sess_frame_no();
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_copy(c, actor, m); en_zstuck_sweep(c); memcpy(c->v, v, sizeof v); }   // coop_enemy_zstuck.c: its owner's stuck items (a Gibdo), and those of Gibdos gone here
-    copy_as_poll(c, actor, m, (cell - 1) & 4095);
-    { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); copy_xlreq(c, actor, m, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
-    copy_matph(actor, m, (cell - 1) & 4095);   // (its material animations' phase, its owner's)
+    copy_as_poll(c, actor, m, (cell - 1) & (EN_MAP_N - 1));
+    { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & (EN_MAP_N - 1)); copy_rag(c, actor, (cell - 1) & (EN_MAP_N - 1)); copy_xlreq(c, actor, m, (cell - 1) & (EN_MAP_N - 1)); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
+    copy_matph(actor, m, (cell - 1) & (EN_MAP_N - 1));   // (its material animations' phase, its owner's)
     xl_say(actor, m, "copy");
     int replaced = en_act_replaces(actor);
     // The copy's own node has started a held effect that the stated start had already started here (the node came

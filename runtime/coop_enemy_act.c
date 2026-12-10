@@ -240,11 +240,11 @@ _Static_assert(sizeof(MActL) <= COOP_CTR_PAYLOAD, "an action repeat fits one pay
 static _Atomic uint32_t n_stale_enter, n_stale_other;   // (told requests let go of as older than one put in: en_act_msg)
 // The copy's game at phase 0, under en_lock (coop_enemy_copy.c pass 2): its owner's newest repeat on Main, if not put.
 void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
-    static int64_t put_ns[4096];
+    static int64_t put_ns[EN_MAP_N];
     static CoopCtrMsg m;   // (phase 0 only)
     MActL l;
     uint64_t age = 0;
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     int len = coop_ctr_latest(owner_peer, ENM_ACTL, en_state_key(id) ^ ACTL_KEY, &l, sizeof l, &age);
     if (len != (int)sizeof l || age > 1000000000ull || !enid_eq(l.a.id, id) || l.a.ns == put_ns[cell]) return;
     put_ns[cell] = l.a.ns;
@@ -653,7 +653,7 @@ void en_act_cct_phase(uint64_t actor) {
 //   stops under it. A copy is placed, its body static, so the place's own change per second is written there, as the
 //   stand-ins' and arrow copies' velocity is (coop_enemy_hit.c, coop_players.c). The tour's owners made GrassTrackLoop
 //   from that call 10 times, their copies none.
-static struct { uint64_t actor; uint32_t gen; uint8_t want, land; float pos[3]; uint64_t ns; } jp[4096];
+static struct { uint64_t actor; uint32_t gen; uint8_t want, land; float pos[3]; uint64_t ns; } jp[EN_MAP_N];
 static _Atomic uint32_t n_land, n_vel;
 void en_act_job_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;

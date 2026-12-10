@@ -89,7 +89,7 @@ static uint32_t file_of(uint64_t node, char *name, int nn) {
 
 // ---- The owner: each node's running child, seen at its updates, stamped at phase 0 ----
 static PlatMutex own_lk = PLAT_MUTEX_INIT;
-static struct { uint8_t used[SEQ_N], chg[SEQ_N]; uint32_t frame[SEQ_N]; SeqRun r[SEQ_N]; } seq_own[4096];   // own_lk
+static struct { uint8_t used[SEQ_N], chg[SEQ_N]; uint32_t frame[SEQ_N]; SeqRun r[SEQ_N]; } seq_own[EN_MAP_N];   // own_lk
 static _Atomic uint32_t n_sent, n_bad;
 
 static void own_note(int cell, uint32_t file, uint16_t node, uint8_t slot) {
@@ -116,11 +116,11 @@ static void own_note(int cell, uint32_t file, uint16_t node, uint8_t slot) {
 
 // The owner, at phase 0 for each enemy it runs (coop_enemy_copy.c, beside en_arm_stream_owner): stepped and stated.
 void en_seq_stream_owner(int cell, Enid id) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     if (coop_stood_for_ms() >= 0) return;   // (its world stands: its graphs stop updating; its last statement holds, above)
     uint32_t f = coop_sess_frame_no();
     int64_t S = (int64_t)coop_sess_frame_ns();
-    static uint32_t sent_at[4096];
+    static uint32_t sent_at[EN_MAP_N];
     MSeqS ms;
     int changed = 0, n = 0;
     plat_mutex_lock(&own_lk);
@@ -159,10 +159,10 @@ void en_seq_stream_owner(int cell, Enid id) {
 }
 
 // ---- The copy: its owner's newest statement and the T it shows, read at phase 0, used after a take-over ----
-static struct { _Atomic uint32_t frame; int64_t T, ns; int n; SeqRun r[SEQ_N]; } seq_copy[4096];
+static struct { _Atomic uint32_t frame; int64_t T, ns; int n; SeqRun r[SEQ_N]; } seq_copy[EN_MAP_N];
 // A cell bound to another actor (coop_enemy.c, the cell's reset) keeps nothing of the last one's steps.
 void en_seq_cell_reset(int cell) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     seq_copy[cell].n = -1;
     atomic_store(&seq_copy[cell].frame, 0);
     plat_mutex_lock(&own_lk);
@@ -172,7 +172,7 @@ void en_seq_cell_reset(int cell) {
 
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, beside en_arm_stream_copy, with its owner's T this frame).
 void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     MSeqS ms;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_SEQS, en_state_key(id) ^ SEQ_KEY, &ms, sizeof ms, &age);
@@ -189,12 +189,12 @@ void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
 uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, NULL, 0) : 0; }
 
 // ---- The take-over (above, "A take-over resumes its old owner's steps") ----
-static struct { uint32_t until; uint8_t n; struct { uint32_t file; uint16_t node; } done[24]; } take[4096];
+static struct { uint32_t until; uint8_t n; struct { uint32_t file; uint16_t node; } done[24]; } take[EN_MAP_N];
 static _Atomic uint32_t n_take_arm;
 // (coop_enemy_copy.c, at this game's take-over restart of the enemy's scheduler)
 // take[] is written by the actor threads that update the enemy's nodes, so it is read and written under own_lk.
 void en_seq_take_arm(int cell) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     plat_mutex_lock(&own_lk);
     take[cell].until = coop_sess_frame_no() + TAKE_FRAMES, take[cell].n = 0;
     plat_mutex_unlock(&own_lk);

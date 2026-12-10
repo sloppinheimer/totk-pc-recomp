@@ -1344,7 +1344,7 @@ static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {  
         static __thread const char *nm;
         nm = k[i];
         int32_t ix = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x2843cc8, U, (uint64_t)(uintptr_t)&nm, 0, 0);
-        if (ix >= 0 && ix < 4096) m->mat_idx[i] = (int16_t)ix, any = 1;
+        if (ix >= 0 && ix < EN_MAP_N) m->mat_idx[i] = (int16_t)ix, any = 1;
     }
     char an[48], ls[256];
     int lo = 0;
@@ -1809,7 +1809,7 @@ static uint8_t shark_state(uint64_t shark) {
     return (uint8_t)(0x80 | (st == 0) | (mb && !coop_link_actor(mb + 0x70)) << 1);
 }
 static uint8_t shark_stated(uint64_t shark, EnCell *m, uint32_t epoch) {   // (the owner's, as it states)
-    static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[4096];
+    static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[EN_MAP_N];
     int k = en_cell(m);
     uint8_t v = shark_state(shark);
     if (seen[k].actor != shark || seen[k].epoch != epoch) seen[k].actor = shark, seen[k].epoch = epoch, seen[k].off = 0;
@@ -2336,7 +2336,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     uint32_t key = 0;
     uint64_t head = coop_enemy_rel_holder_child(body, slot, &key);
     int32_t st = 0;
-    static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
+    static uint8_t said[EN_MAP_N];   // (per cell: why a head off in its owner's game was not woken here, said once)
     uint8_t *sd = &said[en_cell(m)];
     if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
         if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its %s slot", name, (unsigned long long)body, slot);
@@ -2344,7 +2344,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     }
     // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
     int asleep = st == 6 || st == 3;
-    static uint32_t tried[4096];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
+    static uint32_t tried[EN_MAP_N];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
     uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 60) return;
     char hn[48];
@@ -2430,7 +2430,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 // 2 s on the entry itself and then woken (coop_enemy_rt_awake_elsewhere). Later children, made new into a slot while the first still live, carry a key of their
 // own and come by the spawn sync (coop_enemy_rel.c rel_put).
 static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
-    static uint32_t tried[4096];
+    static uint32_t tried[EN_MAP_N];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[en_cell(m)];
     if (*t && fr - *t < 30) return;
     uint64_t ch[16];
@@ -2521,8 +2521,8 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
 // own cell's, written by its calc alone.
 #define PART_WOKE_GRACE 60
 static _Atomic uint32_t n_part_grace;
-static _Atomic uint32_t part_asleep_at[4096];
-static _Atomic uint64_t part_asleep_actor[4096];
+static _Atomic uint32_t part_asleep_at[EN_MAP_N];
+static _Atomic uint64_t part_asleep_actor[EN_MAP_N];
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     int cell = en_cell(m);
     uint32_t fr = coop_sess_frame_no();
@@ -2538,7 +2538,7 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
         if (k < 20 || !((k + 1) % 200)) rt_log("coop: en: part: the copy %s %llx was read asleep here %u frames ago and is awake while its owner's state says asleep: left awake for now, as that state may be from before its owner's own wake (%u so far)", name, (unsigned long long)actor, fr - sa, k + 1);
         return;
     }
-    static uint32_t tried[4096];
+    static uint32_t tried[EN_MAP_N];
     uint32_t *t = &tried[cell];
     if (*t && fr - *t < 60) return;
     {   // A Stal's head or a Stalnox's eye follows its body's statement alone (stal_head_follow): while the body here is a
@@ -2584,7 +2584,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
     uint64_t s = coop_rd_ptr(coop_actor_comps(boss) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return;
-    static uint32_t awake_since[4096], tried[4096];
+    static uint32_t awake_since[EN_MAP_N], tried[EN_MAP_N];
     static _Atomic uint32_t n_woken, n_still;
     uint32_t fr = coop_sess_frame_no();
     for (int i = 0; i < n; i++) {
@@ -2682,7 +2682,7 @@ static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
 // a key that never differs then has no fault to fix. check.py keys_judged sums them.
 #define KC_N 12   // (at least EN_BK_N + EN_AK_N: the bound keys first, the animation keys after)
 _Static_assert(KC_N >= EN_BK_N + EN_AK_N, "a key count for every stated key");
-static struct { uint64_t actor; uint32_t gen; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
+static struct { uint64_t actor; uint32_t gen; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[EN_MAP_N];
 static int keys_nowrite(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_KEYS_NOWRITE"); v = e && *e == '1'; }
@@ -6968,8 +6968,8 @@ static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
 static __thread uint64_t tl_pick_actor;
 static __thread EnCell *tl_pick_m;
 static PlatMutex pk_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor; uint32_t gen; uint8_t n, seq; EnPick p[EN_PK_N]; } pk_own[4096];   // (the owner's: per cell, its actor's)
-static struct { uint64_t actor; uint32_t gen; uint8_t used[EN_PK_N]; uint16_t node[EN_PK_N]; uint8_t slot[EN_PK_N]; } pk_took[4096];   // (the copy's: the pick counts it took per slot and node)
+static struct { uint64_t actor; uint32_t gen; uint8_t n, seq; EnPick p[EN_PK_N]; } pk_own[EN_MAP_N];   // (the owner's: per cell, its actor's)
+static struct { uint64_t actor; uint32_t gen; uint8_t used[EN_PK_N]; uint16_t node[EN_PK_N]; uint8_t slot[EN_PK_N]; } pk_took[EN_MAP_N];   // (the copy's: the pick counts it took per slot and node)
 static struct { uint64_t S; uint32_t frame; int16_t cell; int8_t slot; } pk_map[512];   // (an owned enemy's animation slot -> its cell)
 static int pk_map_find(uint64_t S, int *slot) {   // (under pk_lk) the cell, -1 none
     uint32_t fr = coop_sess_frame_no();
@@ -7083,9 +7083,9 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     pk_map_add(actor, cell);
     // (none of this enemy's yet: another actor's, or one made at this address before, whose picks pick_hook clears only at
     // the new one's first; its generation is the cell's, as pick_hook's test. The lead's review of 45cf47095)
-    if (pk_own[cell & 4095].actor != actor || pk_own[cell & 4095].gen != atomic_load_explicit(&en_map[cell & 4095].gen, memory_order_relaxed)) { plat_mutex_unlock(&pk_lk); return; }
-    s->pkn = pk_own[cell & 4095].n;
-    memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
+    if (pk_own[cell & (EN_MAP_N - 1)].actor != actor || pk_own[cell & (EN_MAP_N - 1)].gen != atomic_load_explicit(&en_map[cell & (EN_MAP_N - 1)].gen, memory_order_relaxed)) { plat_mutex_unlock(&pk_lk); return; }
+    s->pkn = pk_own[cell & (EN_MAP_N - 1)].n;
+    memcpy(s->pk, pk_own[cell & (EN_MAP_N - 1)].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);
 }
 // ---- A copy part at its owner's place in its warm-up (survey-builder's beh-t2b-arm-bomb-far, 2026-11-25) --------------
@@ -7127,8 +7127,8 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
                coop_sess_frame_no() - m->born_frame, d, n);
     }
 }
-static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to run it, for the hold's band at a change of owner)
-static uint8_t lod_was_own[4096];
+static uint32_t lod_own_from[EN_MAP_N];   // (per cell: the frame this game began to run it, for the hold's band at a change of owner)
+static uint8_t lod_was_own[EN_MAP_N];
 static void en_test_drop(Cpu *c, uint64_t actor);
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
@@ -7328,7 +7328,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         // copy this game showed (take_slots: coop_enemy.c, set at the change of owner), within 2 s of it, each take once:
         // the take it was said for is kept by cell, so the cap counts take-overs, not passes)
         static _Atomic int said_cc;
-        static uint64_t cc_said_take[4096];
+        static uint64_t cc_said_take[EN_MAP_N];
         int cc_cell = en_cell(m);
         int cc_say = st == EM_OWNED && m->take_slots && m->take_ns && en_now() - m->take_ns < 2000000000ull && cc_said_take[cc_cell] != m->take_ns;
         if (cc_say) cc_said_take[cc_cell] = m->take_ns, cc_say = atomic_fetch_add(&said_cc, 1) < 60;

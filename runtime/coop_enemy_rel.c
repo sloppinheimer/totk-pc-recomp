@@ -679,7 +679,7 @@ int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the
 typedef struct { Enid id; uint32_t seq, life; uint8_t live, pad[3]; char key[32]; } MHoldKid;   // (life: the owner's record of that enemy, new at each actor or take-over, so its seq starting again is not taken as old)
 #define HK_KEYS 2
 #define HK_IN 64
-static struct { uint64_t actor; uint32_t gen, life; struct { char key[32]; uint8_t st; uint32_t at, sent_at, seq; } k[HK_KEYS]; } hk_own[4096];   // (st 1 noted at the node, 2 carried, 3 not an item)
+static struct { uint64_t actor; uint32_t gen, life; struct { char key[32]; uint8_t st; uint32_t at, sent_at, seq; } k[HK_KEYS]; } hk_own[EN_MAP_N];   // (st 1 noted at the node, 2 carried, 3 not an item)
 static struct { Enid id; uint64_t from; char key[32]; uint32_t seq, life, at, tried_at, asked_at, seen_at; uint8_t used, live, tries, asked, reasks, reasks_all; } hk_in[HK_IN];   // (asked: 1 an ask of this word answered 1, at asked_at, and none after it until 6 s pass with no child; 2 an ask under way; seen_at: a child last seen. Every stamp here is on coop_sess_run_no's clock)
 static uint32_t hk_lives;   // (under hk_lk)
 // (a const char * read whole, else a byte at a time up to its end: coop_rd is all or nothing, and a name near the end
@@ -815,7 +815,7 @@ int en_holdkid_hook(Cpu *c, int del) {
 // a wait on it would end at the first look after a long menu, a create still to finish (the lead's review,
 // 2026-11-25). Each enemy is looked at once 5 of those frames have passed since its last look, at any rate its calc
 // runs (a far copy's calc may not run each frame), not on frames whose number divides by 5.
-static uint32_t hk_look_own[4096], hk_look_copy[4096];   // (per map cell: the clock at its last look, 0 none)
+static uint32_t hk_look_own[EN_MAP_N], hk_look_copy[EN_MAP_N];   // (per map cell: the clock at its last look, 0 none)
 static int hk_due(uint32_t *last, uint32_t f) {
     if (*last && f - *last < 5) return 0;
     *last = f ? f : 1;

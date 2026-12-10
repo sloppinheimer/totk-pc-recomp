@@ -48,7 +48,7 @@
 // or the owner's arm it took if later: only an arm made after it counts for the next flight, so one owner's arm stands
 // for one flight (the lead's review of c26b7b66a: a Rib armed to frame 100 and thrown again from 115 with no owner's
 // arm read "armed", 100 + PART_RUN_LEAD being past 115). got_made: the owner's arm the open flight took)
-static struct { uint64_t actor, made_actor; uint32_t gen, first, last, made, made_gen, closed, got_made; uint8_t got, said_act; } part_run[4096];
+static struct { uint64_t actor, made_actor; uint32_t gen, first, last, made, made_gen, closed, got_made; uint8_t got, said_act; } part_run[EN_MAP_N];
 static PlatMutex part_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_part_own, n_part_runs, n_part_silent, n_part_open, n_part_in_act;
 static void part_close_nl(int c4, const char *why) {   // (judge its open flight: under part_lk)
@@ -69,7 +69,7 @@ static void part_close_nl(int c4, const char *why) {   // (judge its open flight
 // (coop_enemy.c, a cell given to an actor; coop_enemy_copy.c, a copy that thinks again: its open flight judged and the
 // cell's stamps let go)
 void en_arm_cell_reset(int cell) {
-    int c4 = cell & 4095;
+    int c4 = cell & (EN_MAP_N - 1);
     plat_mutex_lock(&part_lk);
     part_close_nl(c4, "its cell let go");
     part_run[c4].actor = part_run[c4].made_actor = 0, part_run[c4].gen = 0, part_run[c4].made = 0, part_run[c4].made_gen = 0, part_run[c4].closed = 0, part_run[c4].said_act = 0;
@@ -80,7 +80,7 @@ void en_arm_cell_reset(int cell) {
 static void part_sweep(uint32_t fr, int all) {
     if (!atomic_load(&n_part_open)) return;
     plat_mutex_lock(&part_lk);
-    for (int c4 = 0; c4 < 4096; c4++)
+    for (int c4 = 0; c4 < EN_MAP_N; c4++)
         if (part_run[c4].last && (all || fr - part_run[c4].last > PART_RUN_GAP)) part_close_nl(c4, all ? "the session's end" : "no refusal since");
     plat_mutex_unlock(&part_lk);
 }
@@ -239,13 +239,13 @@ typedef struct { uint8_t p[ARM_SZ]; uint8_t on, pad[3]; int64_t since_ns, last_n
 typedef struct { uint64_t key; Enid id; int64_t ns; uint8_t n, pad[7]; ArmRun r[ARMS_N]; } MArmS;
 _Static_assert(sizeof(MArmS) <= COOP_CTR_PAYLOAD, "the node arms fit one payload");
 static PlatMutex arms_lk = PLAT_MUTEX_INIT;
-static struct { uint8_t used[ARMS_N]; uint32_t frame[ARMS_N]; ArmRun r[ARMS_N]; } arms_own[4096];   // arms_lk; by cell
-static struct { _Atomic uint32_t frame; int n; uint8_t p[ARMS_N][ARM_SZ]; } arms_copy[4096];       // by cell: to make this frame
+static struct { uint8_t used[ARMS_N]; uint32_t frame[ARMS_N]; ArmRun r[ARMS_N]; } arms_own[EN_MAP_N];   // arms_lk; by cell
+static struct { _Atomic uint32_t frame; int n; uint8_t p[ARMS_N][ARM_SZ]; } arms_copy[EN_MAP_N];       // by cell: to make this frame
 static _Atomic uint32_t n_arms_sent, n_arms_made, n_arms_bad;
 
 // (coop_enemy.c, a cell given to an actor: the arms of the one before it are not stated or made as its own)
 void en_arms_cell_reset(int cell) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     plat_mutex_lock(&arms_lk);
     memset(&arms_own[cell], 0, sizeof arms_own[cell]);
     plat_mutex_unlock(&arms_lk);
@@ -275,7 +275,7 @@ static void arms_note(int cell, const uint8_t *p) {
 }
 // The owner, at phase 0 for each enemy it runs (coop_enemy_copy.c, after its state): the runs stepped and stated.
 void en_arm_stream_owner(int cell, Enid id) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     uint32_t f = coop_sess_frame_no();
     int64_t S = (int64_t)coop_sess_frame_ns();
     MArmS ms;
@@ -302,7 +302,7 @@ void en_arm_stream_owner(int cell, Enid id) {
 // stated runs hold T, for en_arm_precalc to make in this frame's calc. Only its owner's message is read, and only one
 // that names this enemy, fits its length and has stamps about T.
 void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
-    if (cell < 0 || cell >= 4096) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     MArmS ms;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_ARMS, en_state_key(id) ^ ARMS_KEY, &ms, sizeof ms, &age), n = 0;
@@ -358,7 +358,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     int cell = en_cell(m) + 1;
     uint32_t frame = coop_sess_frame_no();
     {   // its owner's stated runs that hold its T this frame (en_arm_stream_copy, at this frame's phase 0)
-        int c4 = (cell - 1) & 4095;
+        int c4 = (cell - 1) & (EN_MAP_N - 1);
         if (atomic_load_explicit(&arms_copy[c4].frame, memory_order_acquire) == frame)
             for (int k = 0; k < arms_copy[c4].n; k++) {
                 if (queue < 0) {   // (as below: its family's actions replace the queue, and the request is let go of)
@@ -415,7 +415,7 @@ typedef struct { Enid id; uint32_t hash; uint8_t which, pad[3]; } MSweep;
 #define SW_GRACE_NS 500000000ull   // (a set on in a copy and not on in its owner's for this long is ended here)
 static struct { _Atomic int cell; uint32_t hash, seq; uint8_t which; } swq[SWQ];   // cell + 1; 0 free, -1 being filled
 static _Atomic uint32_t sw_seq;
-static struct { uint64_t actor; uint32_t gen, hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
+static struct { uint64_t actor; uint32_t gen, hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[EN_MAP_N];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
 static _Atomic int n_sw_told, n_sw_made, n_sw_drop, n_sw_forced, n_sw_unknown;
 static __thread int tl_sw_ours;
 int en_sweep_hook(Cpu *c, uint64_t off) {
