@@ -171,18 +171,6 @@ typedef struct {
     int live_ticks;                    // ticks since it went LIVE
     _Atomic uint64_t placed_ns;        // when coop_puppet_place last placed it (plat_now_ns; 0 never): place_watch
     int place_held;                    // ... the hold place_watch has said (1 said, 0 none)
-    // Its owner's Earthwake (NetState.earthwake; ew_standin_tick): the last state heard and how far this game has
-    // acted on it (ew_seen 0: nothing heard yet, taken as is and not played), the stand-in it was acted on for, whether
-    // this game shot the stand-in's own grave for the owner's charge now under way, that grave, and the handle the
-    // shoot call fills
-    uint8_t ew_want, ew_have;
-    int ew_seen, ew_shot;
-    uint64_t ew_actor, ew_grave;
-    _Alignas(16) uint8_t ew_handle[0x20];
-    // ... its owner's Doton AS command (NetState.earthwake_as) as last heard and as last played on the stand-in, and
-    // the XLink action slot it was set in (-1 none; ew_as_tick)
-    uint8_t ew_as_want, ew_as_have;
-    int ew_fx_slot;
     // ... its owner's PlayerShockWave shots (NetState.wave_*; wave_standin_tick): the count last heard and the count
     // played (wave_seen 0: nothing heard yet, taken as is), the stand-in they were played for, and the latest shot
     uint8_t wave_want, wave_have;
@@ -1044,8 +1032,7 @@ static Slot *slot_new(int source, int net_id) {
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
             s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0, memset(s->give_tick, 0, sizeof s->give_tick);
-            s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
-            s->ew_as_want = s->ew_as_have = 0, s->ew_fx_slot = -1;
+            coop_standin_ew_reset((int)(s - slots));
             s->wave_seen = 0, s->wave_actor = 0;
             atomic_store(&s->owner_reload_ns, 0);   // (another owner's load is not this one's)
             s->character[0] = 0, s->standin[0] = 0;
@@ -3498,7 +3485,6 @@ static int is_attack_fx(const char *nm) {
     return !strcmp(nm, "PlayerBeam") || !strcmp(nm, "PlayerAttackGrave") || !strcmp(nm, "PlayerShockWave") ||
            !strncmp(nm, "PurificationWave", 16) || (!strncmp(nm, "Expand", 6) && n > 13 && !strcmp(nm + n - 13, "Field_Player"));
 }
-static uint64_t grave_of(uint64_t actor);
 static uint64_t wave_of(uint64_t actor);
 static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     if (!audit_rec || !is_attack_fx(nm)) return;
@@ -8921,127 +8907,6 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     fputs("}\n", f);
     fflush(f);
 }
-// (record, TOTK_COOP_DEBUG=1) Probe A for the Earthwake on the stand-in (research players/P1 section 5.4; PLAN.md step
-// 4a item 4, fix B: the stand-in shoots its own PlayerAttackGrave). Once per slot, 300 ticks after it went LIVE: the
-// stand-in's components that shooting reads, beside this game's Link's. comps = [actor+0x228]: +0x448 the Shooter,
-// +0x128 the slot the shot's target is read from (main+0x1b26edc does not check it for null), +0x230 the
-// EquipmentUser (+0x4614 the charge ratio the grave reads), +0x440 Shootable (0 expected on both). In the Shooter, the
-// rows of 0x38 bytes at [+0x20], count +0x2c: the PlayerAttackGrave row has +0x00 0xd111dbe1 (the name's murmur3),
-// +0x08 its MaxActors (1 expected). Then once, the live PlayerAttackGrave actors: 1 + the number of stand-ins if each
-// Shooter pools its own. Read-only.
-static uint32_t grave_row(uint64_t shooter, int *row, uint64_t *w28) {
-    uint64_t tab = shooter ? coop_rd_ptr(shooter + 0x20) : 0;
-    int32_t n = 0;
-    *row = -1, *w28 = 0;
-    if (!tab || !coop_rd(shooter + 0x2c, &n, 4) || n <= 0 || n > 32) return 0;
-    for (int i = 0; i < n; i++) {
-        uint32_t key = 0, max = 0;
-        if (!coop_rd(tab + (uint64_t)i * 0x38, &key, 4) || key != 0xd111dbe1u) continue;
-        coop_rd(tab + (uint64_t)i * 0x38 + 0x08, &max, 4), coop_rd(tab + (uint64_t)i * 0x38 + 0x28, w28, 8);
-        *row = i;
-        return max;
-    }
-    return 0;
-}
-static void grave_count_fn(uint64_t a, void *arg) {
-    char nm[48], *line = arg;
-    if (strcmp(coop_actor_name(a, nm, sizeof nm), "PlayerAttackGrave")) return;
-    int32_t st = -1;
-    uint32_t id = 0;
-    coop_rd(a + COOP_ACTOR_STATE, &st, 4), coop_rd(a + 0x380, &id, 4);
-    size_t l = strlen(line);
-    if (l + 48 < 512) snprintf(line + l, 512 - l, " [%llx state %d id %u]", (unsigned long long)a, (int)st, id);
-}
-static void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
-    uint64_t ck[2] = {coop_actor_comps(standin), coop_actor_comps(me)}, sh[2], s128[2], eq[2], shoot[2] = {0, 0};
-    uint32_t r4614[2] = {0, 0}, max = 0;
-    int row = -1;
-    uint64_t w28 = 0;
-    for (int k = 0; k < 2; k++) {
-        sh[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x448) : 0, s128[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x128) : 0;
-        eq[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x230) : 0;
-        if (eq[k]) coop_rd(eq[k] + 0x4614, &r4614[k], 4);
-    }
-    shoot[0] = ck[0] ? coop_rd_ptr(ck[0] + 0x440) : 0;
-    max = grave_row(sh[0], &row, &w28);
-    rt_log("coop: probe: slot %d stand-in comps %llx: shooter %llx (grave row %d, max %u, +0x28 %llx), +0x128 %llx, equipment %llx "
-           "(+0x4614 %u), shootable %llx; this Link: shooter %llx, +0x128 %llx, equipment %llx (+0x4614 %u)",
-           slot, (unsigned long long)ck[0], (unsigned long long)sh[0], row, max, (unsigned long long)w28, (unsigned long long)s128[0],
-           (unsigned long long)eq[0], r4614[0], (unsigned long long)shoot[0], (unsigned long long)sh[1], (unsigned long long)s128[1],
-           (unsigned long long)eq[1], r4614[1]);
-    static int counted;
-    if (counted++) return;
-    char line[512] = "";
-    coop_actors_live(grave_count_fn, line);
-    int n = 0;
-    for (const char *q = line; (q = strchr(q, '[')); q++) n++;
-    rt_log("coop: probe: live PlayerAttackGrave actors: %d:%s", n, line);
-}
-// ---- The Earthwake Technique on a stand-in (PLAN.md step 4a item 4, fix B; research players/P1 sections 4 and 5;
-// docs/coop/facts/player.md section 8). The Earthwake's shockwave is the Link's pooled PlayerAttackGrave: the Player's
-// AI node ExecutePlayerSpecialAttack shoots it when the charge starts (main+0x1d06720), queues 0x7691000b ("shoot
-// spike", the burst) to it when the charge ends and 0x7691000c when the node leaves (after every burst, about 0.5 s
-// later, and alone on a cancel; Probe C, the second camp play, 2026-11-18). The grave bursts only on 0x7691000b, and a
-// stand-in runs no AI, so nothing in the other game ever made one burst.
-// The owner sends three counters (NetState.earthwake): its grave woke (read each tick), and the two messages its node
-// sent to it (seen in the message queue hook, coop_life.c coop_life_v3, through coop_players_grave_msg), with the
-// charge ratio the grave reads at the burst. The other game plays them on the stand-in in that order: it shoots the
-// stand-in's own grave through the same call (the PlayerPuppet keeps the Player's ShooterParam: Probe A found its
-// grave row, max 1), copies the ratio to the stand-in's EquipmentUser +0x4614 and queues the same two messages on the
-// stand-in's channel. The grave's hits on synced enemies are dropped as a stand-in's are (coop_contact.c, by the grave
-// itself as well as by its shooter): its owner's game counts its own grave's.
-// The PlayerAttackGrave of an actor's Shooter, or 0. Its grave row (grave_row) holds the pool entries at [row+0x10],
-// 0xf8 bytes each (main+0x1bfd18c), MaxActors 1, so entry 0; each entry's actor link at +0x20 (what main+0x1d06720
-// copies into its handle): +0x28 the holder, +0x30 the id; the actor is [holder+0x40] while [holder+0x48] is that id
-// (main+0x1b2f20). Read from the code only: the pool's layout has not been seen in a run (the log below says).
-static uint64_t grave_of(uint64_t actor) {
-    uint64_t comps = coop_actor_comps(actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
-    int row = -1;
-    if (!sh || !grave_row(sh, &row, &w28) || row < 0) return 0;
-    uint64_t tab = coop_rd_ptr(sh + 0x20), ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
-    uint64_t holder = ent ? coop_rd_ptr(ent + 0x28) : 0;
-    uint32_t id = 0xffffffffu, hid = 0;
-    if (!holder || !coop_rd(ent + 0x30, &id, 4) || id == 0xffffffffu || !coop_rd(holder + 0x48, &hid, 4) || hid != id) return 0;
-    return coop_rd_ptr(holder + 0x40);
-}
-// The owner's side. ew_charge_n counts its grave waking (state 4) on the tick; the message counts are kept by the hook,
-// which may run on another thread. ew_channel is this Link's message channel (+0x378), set each tick, so the hook
-// compares one word and looks nothing up.
-static _Atomic uint64_t ew_channel;
-static _Atomic uint8_t ew_burst_n, ew_end_n, ew_ratio;
-static uint8_t ew_charge_n;
-void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a message queued on channel
-    uint64_t me_ch = atomic_load(&ew_channel);
-    if (!me_ch || channel != me_ch || (id != 0x7691000bu && id != 0x7691000cu)) return;
-    if (id == 0x7691000cu) { atomic_fetch_add(&ew_end_n, 1); return; }
-    // (the EquipmentUser at [comps+0x230], read without eq_of_actor, which writes its cache: this may be another thread)
-    uint64_t me = me_ch - 0x378, eq = coop_rd_ptr(coop_actor_comps(me) + 0x230);
-    uint32_t r = 0;
-    if (eq) coop_rd(eq + 0x4614, &r, 4);
-    atomic_store(&ew_ratio, (uint8_t)(r > 3 ? 3 : r));
-    atomic_fetch_add(&ew_burst_n, 1);
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: earthwake: this Link's burst (its charge ratio %u%s)", r, r > 3 ? ", sent as 3" : "");
-}
-uint64_t coop_players_ew_channel(void) { return atomic_load(&ew_channel); }
-static uint8_t ew_owner_tick(uint64_t me) {
-    static int was_awake, was_st = -2;
-    atomic_store(&ew_channel, me + 0x378);
-    uint64_t g = grave_of(me);
-    int32_t st = -1;
-    if (g) coop_rd(g + COOP_ACTOR_STATE, &st, 4);
-    int awake = g && st == 4;
-    if (awake && !was_awake) {
-        ew_charge_n++;
-        static int said;
-        uint32_t id = 0;
-        coop_rd(g + 0x380, &id, 4);
-        // (the state before says whether the pool's grave was there asleep first: -1 it was not found then)
-        if (said++ < 20) rt_log("coop: earthwake: this Link's grave %llx (id %u) woke from state %d: a charge", (unsigned long long)g, id, was_st);
-    }
-    was_awake = awake, was_st = st;
-    return (uint8_t)((ew_charge_n & 3) | (atomic_load(&ew_burst_n) & 3) << 2 | (atomic_load(&ew_end_n) & 3) << 4 | (atomic_load(&ew_ratio) & 3) << 6);
-}
 // The receiving side. Whether an actor is a live stand-in's PlayerAttackGrave or PlayerShockWave (the ones ew_shoot and
 // wave_shoot shoot for its owner): the contact filter and the audit tell it from this Link's own by it.
 int coop_players_standin_shot(uint64_t a) {
@@ -9058,168 +8923,6 @@ int coop_players_others_object(uint64_t a) {
     Slot *cs;
     int ck;
     return a && (is_driven(a) || copy_of(a, &cs, &ck));
-}
-// main+0x1d06720 reads the shot's target from the component at [comps+0x128] through main+0x1b26edc, which does not
-// check it for null; the PlayerPuppet has none there (Probe A: 0, this Link's is set). For the call that slot points at
-// this zeroed block: main+0x1b26edc reads its +0xe8 (0: no target) and returns 0, and main+0x1d06720 takes its own other
-// branch, the shot 1 m ahead of the actor (main+0x1bf8f74). Put back to 0 right after the call.
-static _Alignas(16) uint8_t ew_no_target[0x100];
-static void ew_send(Cpu *c, int i, Slot *s, uint32_t id) {
-    uint64_t g = grave_of(s->actor);
-    uint32_t key = 0;
-    static int said;
-    if (!g || !coop_rd(g + 0x380, &key, 4)) {
-        if (said++ < 20) rt_log("coop: earthwake: slot %d: no grave to send %#x to", i, id);
-        return;
-    }
-    // (the header as the node's own: word 0 the receiver's id, the message id, no payload. The node's payload, a
-    // 0x58-byte body main+0x1959574 makes, is not read by the grave's listeners, which compare the id alone)
-    static _Alignas(16) uint8_t msg[16];
-    memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, s->actor + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
-    int32_t st = -1;
-    coop_rd(g + COOP_ACTOR_STATE, &st, 4);
-    if (said++ < 20) rt_log("coop: earthwake: slot %d: %s sent to its grave %llx (id %u, state %d)", i, id == 0x7691000bu ? "the burst" : "the end",
-                            (unsigned long long)g, key, (int)st);
-}
-static void ew_shoot(Cpu *c, int i, Slot *s) {
-    uint64_t comps = coop_actor_comps(s->actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
-    int row = -1;
-    static int said;
-    s->ew_shot = 0;
-    if (!sh || !grave_row(sh, &row, &w28) || row < 0) {   // (another character's stand-in may have no Shooter or no grave row)
-        if (said++ < 20) rt_log("coop: earthwake: slot %d: its stand-in has no Shooter with a grave row: not shot", i);
-        return;
-    }
-    uint8_t *h = s->ew_handle;
-    if (LD64((uintptr_t)h) == 0) {   // (the handle main+0x1d06720 fills, made as that function makes its own: empty, id -1)
-        memset(h, 0, sizeof s->ew_handle);
-        ST64((uintptr_t)h, MOD_MAIN_BASE + 0x361dbf8), ST32((uintptr_t)h + 0x10, 0xffffffffu), h[0x14] = 1;
-    }
-    uint64_t att = coop_rd_ptr(comps + 0x128);
-    if (!att) ST64(comps + 0x128, (uint64_t)(uintptr_t)ew_no_target);
-    int ok = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1d06720, s->actor, (uint64_t)(uintptr_t)h, 0, 0) & 1);
-    if (!att) ST64(comps + 0x128, 0);
-    uint64_t g = grave_of(s->actor);
-    int32_t st = -1;
-    uint32_t id = 0;
-    if (g) coop_rd(g + COOP_ACTOR_STATE, &st, 4), coop_rd(g + 0x380, &id, 4);
-    // (a shot the call refused is not played on: its burst and end would go to the grave asleep in the pool)
-    s->ew_grave = g, s->ew_shot = ok;
-    if (said++ < 20)
-        rt_log("coop: earthwake: slot %d: its stand-in's grave shot (answered %d%s): %llx state %d id %u; handle id %d", i, ok,
-               att ? ", its own target slot" : "", (unsigned long long)g, (int)st, id, (int)LD32((uintptr_t)h + 0x10));
-}
-// The Earthwake's look on the Link: the glow and the field the caster's game shows while it charges. They are not the
-// grave's (its burst plays its own XLink key 'Grave' on itself, which the stand-in's grave does) nor another actor's (no
-// PlayerShockWave or Expand field woke in the third camp play, only the graves). ELink and SLink have entries named as
-// the Player's AS commands DotonCharge and DotonHoming, none DotonSpike (ELink2/elink2.Product.140.belnk,
-// SLink2/slink2.Product.140.bslnk), and the node ExecutePlayerSpecialAttack only tests the AS command (main+0x1bccd80
-// and main+0x1cfcc50 with "DotonCharge", "DotonSpike"), playing nothing itself.
-// They are XLink actions, not keys: an emit by key (main+0xa98cf8, as coop_enemy_fx.c plays a copy's held key) found
-// neither in the step 4a run, both handles left empty. The Player's AS starts them through the component at
-// [comps+0x298], the AS's XLink bridge: its update (main+0x253cb0, also run by the node
-// OneShotXLinkRequestChangeAction, main+0x25aae54) walks the AS's running commands G = [[[comps+0x40]+0x18]+0x18]
-// (count [G+0x18], entries [G+0x20] of 0x48 bytes, the name at [entry]+0x10). For the n-th it takes XLink action slot
-// n + (s8)[bridge+0x2a]; when that slot's command name changed it calls main+0x2546ac(user + 0xb0, name, frame, slot)
-// on the effect user [[bridge+0x80]+0x70] when [bridge+0x34] has the slot's bit, and on the sound user +0x78 when
-// [bridge+0x38] has it. main+0x2546ac picks the user instance's slot and calls main+0x288df0, which finds the action of
-// that name in the slot, ends the slot's current one and starts the new one's triggers. A name the slot has no action
-// for, "" among them, ends the current one [read 2026-11-18].
-// A stand-in runs no AS (it plays its owner's clips into its animation graph, coop_standin_anim.c), so its users never
-// get these actions. So the owner sends its Doton AS command, and the other game makes the same call on the stand-in's
-// users: the action of that name while the owner's Link is in DotonCharge or DotonHoming, "" when it leaves them. The
-// slot and masks are read from the stand-in's own bridge when it has one (its +0x70 the stand-in), else from this
-// game's Link's: the PlayerPuppet is made from the Player's pack (tools/coop/make_puppet_pack.py), its XLink user the
-// Player's [guess: that the two users' action slots agree; the log line gives the bridge and the slot]. The command is
-// the first running one: the owner's [comps+0x3a8]+0xb68, the entry the node tests, read 0 at every Earthwake of the
-// step 4a run while the name went DotonCharge, DotonHoming, DotonSpike and none, so it is the entry's place in that
-// list, not the command's number.
-// The command: the Player component [comps+0x3a8] (main+0x0bd3698, what the node reads) holds the running entry at
-// +0xb68; its name is [[G+0x20] + entry * 0x48]+0x10, under the count [G+0x18] (main+0x1bccd80).
-static int ew_as_code(uint64_t me) {
-    if (!me) return 0;
-    uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
-    if (!pc || coop_rd_ptr(pc + 0x18) != me) return 0;   // (the component names its actor at +0x18)
-    int32_t idx = -1, n = 0;
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18);
-    if (!g || !coop_rd(pc + 0xb68, &idx, 4) || !coop_rd(g + 0x18, &n, 4) || idx < 0 || idx >= n || n > 100000) return 0;
-    uint64_t e = coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)idx * 0x48), np = e ? coop_rd_ptr(e + 0x10) : 0;
-    char nm[16] = "";
-    if (!np || !coop_rd(np, nm, 15)) return 0;
-    nm[15] = 0;
-    int code = !strcmp(nm, "DotonCharge") ? 1 : !strcmp(nm, "DotonHoming") ? 2 : !strcmp(nm, "DotonSpike") ? 3 : 0;
-    static int was, said;
-    if (code != was && said++ < 40)
-        rt_log("coop: earthwake: this Link's AS command is %s (running entry %d of %d)", code ? nm : "not a Doton one", (int)idx, (int)n);
-    was = code;
-    return code;
-}
-// The AS's XLink bridge (above) of an actor, 0 when it has none naming it at +0x70.
-static uint64_t ew_bridge(uint64_t actor) {
-    uint64_t b = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x298) : 0;
-    return b && coop_rd_ptr(b + 0x70) == actor ? b : 0;
-}
-static void ew_as_tick(Cpu *c, int i, Slot *s) {
-    static const char *const action_of[4] = {"", "DotonCharge", "DotonHoming", ""};
-    static _Alignas(16) char name[16];
-    static int said;
-    if (s->ew_as_want == s->ew_as_have) return;
-    s->ew_as_have = s->ew_as_want;
-    const char *a = action_of[s->ew_as_want & 3];
-    if (!*a && s->ew_fx_slot < 0) return;   // (nothing played: nothing to end)
-    uint64_t own = ew_bridge(s->actor), b = own ? own : ew_bridge(coop_player_actor());
-    uint64_t xl = coop_rd_ptr(coop_actor_comps(s->actor) + 0x68);
-    if (own && coop_rd_ptr(own + 0x80)) xl = coop_rd_ptr(own + 0x80);   // (the bridge's own users when it has some)
-    uint64_t eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    int8_t base = 0;
-    uint32_t em = 0, sm = 0;
-    if (!b || !coop_rd(b + 0x2a, &base, 1) || !coop_rd(b + 0x34, &em, 4) || !coop_rd(b + 0x38, &sm, 4)) {
-        if (said++ < 40) rt_log("coop: earthwake: slot %d: no AS XLink bridge on the stand-in or this Link: '%s' not set", i, *a ? a : "(end)");
-        return;
-    }
-    int slot = s->ew_fx_slot >= 0 ? s->ew_fx_slot : base;   // (the first running command's slot, above; an end in the slot set)
-    snprintf(name, sizeof name, "%s", a);
-    int on_e = eu && slot >= 0 && slot < 32 && (em >> slot & 1), on_s = su && slot >= 0 && slot < 32 && (sm >> slot & 1);
-    if (on_e) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, eu + 0xb0, (uint64_t)(uintptr_t)name, 0, (uint64_t)(uint32_t)slot);
-    if (on_s) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, su + 0xb0, (uint64_t)(uintptr_t)name, 0, (uint64_t)(uint32_t)slot);
-    s->ew_fx_slot = *a ? slot : -1;
-    if (said++ < 40)
-        rt_log("coop: earthwake: slot %d: XLink action '%s' set on its stand-in in action slot %d (bridge %llx, the stand-in's "
-               "own %d; effect user %llx %s, sound user %llx %s)", i, *a ? a : "(none: ended)", slot, (unsigned long long)b,
-               own != 0, (unsigned long long)eu, on_e ? "set" : "not in the slot's mask", (unsigned long long)su,
-               on_s ? "set" : "not in the slot's mask");
-}
-// Once per tick for a LIVE stand-in: at most one of its owner's events, in the order the owner's game had them. While
-// a charge shot here is under way its burst and end come first; otherwise a new charge does. Events with no charge
-// shot here (the stand-in made after the charge began, or no grave) are caught up and not played.
-static void ew_standin_tick(Cpu *c, int i, Slot *s) {
-    if (!s->ew_seen || !s->actor) return;
-    if (s->ew_actor != s->actor) {   // (a new stand-in: its owner's past events are not played, and the handle, which named
-        // the old one's grave through its holder, is made empty again, so main+0x1b2f20 never reads a freed holder)
-        s->ew_actor = s->actor, s->ew_shot = 0, s->ew_grave = 0, s->ew_have = s->ew_want;
-        memset(s->ew_handle, 0, sizeof s->ew_handle);
-        s->ew_fx_slot = -1, s->ew_as_have = 0;   // (the old stand-in's effects went with it)
-    }
-    ew_as_tick(c, i, s);
-    uint8_t w = s->ew_want, h = s->ew_have;
-    int charge = (w ^ h) & 3, burst = (w ^ h) & 0xc, end = (w ^ h) & 0x30;
-    if (s->ew_shot && burst) {
-        s->ew_have = (uint8_t)((h & ~0xc) | (w & 0xc));
-        uint64_t eq = coop_rd_ptr(coop_actor_comps(s->actor) + 0x230);   // (the EquipmentUser the grave's ratio query reads)
-        if (eq) ST32(eq + 0x4614, (uint32_t)(w >> 6 & 3));   // (the grave reads its parent's)
-        ew_send(c, i, s, 0x7691000bu);
-    } else if (s->ew_shot && end) {
-        s->ew_have = (uint8_t)((h & ~0x30) | (w & 0x30));
-        ew_send(c, i, s, 0x7691000cu);
-        s->ew_shot = 0;
-    } else if (charge) {
-        // (a burst or end that came with it belongs to an older charge not played here: caught up, not played on this one)
-        s->ew_have = (uint8_t)((h & ~0x3f) | (w & 0x3f));
-        ew_shoot(c, i, s);
-    } else if (burst || end) {
-        s->ew_have = (uint8_t)((h & ~0x3c) | (w & 0x3c));
-    }
 }
 // ---- The shockwave (PlayerShockWave) on a stand-in. The eleventh survey's audit found a Link's PlayerShockWave about
 // its stand-in in the other game in none of 11 families ("attack-effect-missing"): the Player's own Shooter makes it,
@@ -9907,9 +9610,7 @@ void coop_players_tick(Cpu *c) {
             }
         }
         s->shield_placed = (st.flags & COOP_ST_SHIELD_PLACED) != 0;
-        s->ew_want = st.earthwake;   // (its Earthwake, played in ew_standin_tick; the first state heard is taken as is)
-        if (!s->ew_seen) s->ew_have = s->ew_want, s->ew_seen = 1;
-        s->ew_as_want = st.earthwake_as <= 3 ? st.earthwake_as : 0;
+        coop_standin_ew_heard((int)(s - slots), st.earthwake, st.earthwake_as);   // (its Earthwake, played in ew_standin_tick)
         if (st.wave_n != s->wave_want || !s->wave_seen) {   // (its shockwave, played in wave_standin_tick; the first count heard taken as is)
             s->wave_want = st.wave_n, s->wave_key = st.wave_key, s->wave_type = st.wave_type, s->wave_scale = st.wave_scale;
             memcpy(s->wave_pos, st.wave_pos, sizeof s->wave_pos);
@@ -10063,7 +9764,7 @@ void coop_players_tick(Cpu *c) {
                 if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_holds_standin(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
-                ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
+                ew_standin_tick(c, i);   // its owner's Earthwake (coop_standin_fx.c, "The Earthwake")
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
                 place_watch(i, s);          // its body held, and why
             }

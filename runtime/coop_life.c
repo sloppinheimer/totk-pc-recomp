@@ -41,6 +41,7 @@
 #include "coop_follow.h"
 #include "coop_life.h"
 #include "coop_players.h"
+#include "coop_standin_fx.h"
 #include "coop_sess.h"
 #include "coop_spawn.h"
 #include "coop_test_spawn.h"
@@ -449,7 +450,7 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         return 1;
     }
     if (off == 0x2b76c34) {
-        {   // The Earthwake on a stand-in (coop_players.c, "The Earthwake"): the burst and end messages this Link's node
+        {   // The Earthwake on a stand-in (coop_standin_fx.c, "The Earthwake"): the burst and end messages this Link's node
             // queues to its grave, on this Link's channel, are counted for the other games. One compare first: this
             // function queues every actor message.
             uint64_t ch = coop_players_ew_channel();

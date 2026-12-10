@@ -84,7 +84,7 @@ typedef struct NetState {
     uint8_t ride_owner;               // riding: the player whose object this Link stands on (0 none), or
                                       // COOP_RIDE_MOUNT (a horse: no longer sent; a rider so stated rides nothing)
                                       // or 0xfb, a placed lift the game moves (coop_story.c, "Lifts")
-    uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_players.c, "The Earthwake"):
+    uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_standin_fx.c, "The Earthwake"):
                                       // bits 0-1 its grave woke (a charge), 2-3 the burst message, 4-5 the end message
                                       // sent to it; bits 6-7 the charge ratio (EquipmentUser +0x4614) at the burst
     uint32_t ride_id;                 // riding: that object's id as its owner sends it (CoopObj.id)
@@ -97,7 +97,7 @@ typedef struct NetState {
     uint16_t blur_serial;             // graph has a WeaponBlur event on, its hand (game::WeaponBlurType), a number that
     float blur_frame, blur_start;     // changes for each new event, the event's frame and first frame, and its
     float blur_param;                 // parameter (event +0x10, +0xc); played on the stand-in's SwordBlur update
-    uint8_t earthwake_as;             // this Link's Earthwake AS command (coop_players.c, ew_as_code): 0 none,
+    uint8_t earthwake_as;             // this Link's Earthwake AS command (coop_standin_fx.c, ew_as_code): 0 none,
                                       // 1 DotonCharge, 2 DotonHoming, 3 DotonSpike
     uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_players.c, "The shockwave"): their
     uint32_t wave_key;                // count mod 256, and the latest one's attack type (the shot request's +0x1924),
