@@ -643,3 +643,52 @@ uint64_t coop_eq_item(uint64_t eq, int kind) {
     }
     return 0;
 }
+
+// ---- An actor's attachments, and what this Link lifts or rides (from coop_players.c) -------------------------------
+int coop_actor_named(uint64_t a, const char *name) {   // alive, and of that name (not another actor in its memory)
+    char nm[48];
+    return a && coop_actor_live(a) && !strcmp(coop_actor_name(a, nm, sizeof nm), name);
+}
+// ---- A Fuse, read from its source ("A fused object", below) ----------------------------------------------------------
+// The game keeps a Fuse in the source's own attachment component, C = [comps+0x120], which every object that can be
+// fused has [read, Ghidra and the code of 1.4.3, 2026-11-29]: C+0x420 is 0 loose, 2 asked for (main+0x1b240fc, from the
+// Link's press), 3 being attached (main+0x1b22a7c), 4 attached (main+0x4fd1bc), 6 let go of; C+0x320 is the link of who
+// asks or holds it, C+0x2f0 the link of the item it is on. The source itself is the attachment, at the item's place from
+// then on; or, when its parameters name a replacement, it is killed in the same update (death kind 7, PickedUp). The
+// weapon is not made again, so nothing is seen at the weapon create. C's update runs in the source's own calc
+// (main+0x473ac0), so a copy whose calc is skipped (copy_place) stays in state 2.
+// An arrow's material is on an arrow, not on gear (the arrow code's): only an item named Weapon_ counts here.
+uint64_t coop_att_comp(uint64_t a) { uint64_t cs = coop_actor_comps(a); return cs ? coop_rd_ptr(cs + 0x120) : 0; }
+int coop_att_on_item(uint64_t a) {   // (what it is on is a weapon, bow or shield)
+    uint64_t cmp = coop_att_comp(a), w = cmp ? coop_link_actor(cmp + 0x2f0) : 0;
+    char nm[48];
+    return w && !strncmp(coop_actor_name(w, nm, sizeof nm), "Weapon_", 7);
+}
+int coop_att_state(uint64_t a) {
+    uint64_t cmp = coop_att_comp(a);
+    int32_t st = 0;
+    return cmp && coop_rd(cmp + 0x420, &st, 4) ? st : 0;
+}
+// Whether this Link's own hands hold actor a: a material held from the inventory ("Hold") or let go from it. The hands
+// never hold the material: the lift at once (main+0x1ba75d0) is given the resident CarryBox (or ThrowBox), so this
+// Link's Lifter ([[Link+0x228]+0x308]) in phase 2 (lifting) or 3 (holding) names the box at its ActorRef +0xc8 (ref
+// +8: [ref+0x40] the actor, [ref+0x48] the serial at +0x10). The materials are ordinary actors that the box's
+// DynamicActorContainer ([[box+0x228]+0x200]) makes when they are chosen and keeps in its entry list (+0x40 count,
+// +0x48 the array; an entry: +0x34 state, 0 free [read], 2 made [guess: so not tested beyond 0]; +8 an ActorLink, [+0x10] its reference object with [+0x40] the
+// actor and [+0x48] the id, +0x18 the id, byte +0x1c 0 and byte +0x1d set), and release when thrown or dropped
+// (main+0x1b599ac) (research notes hold-throw-path.md, 2026-11-23 [read]). A material in the list of the box this
+// Link's hands hold is this Link's: taken as its made object while held, it stays one when thrown or dropped. Before
+// this, only an Ultrahand grab (coop_held_here) made an object this Link's: a BombFruit held and thrown by hand was
+// never sent, and no other game had a copy of it to set off (the lead, 2026-11-23). Materials put away again are
+// deleted (reason 0, no death), so their copies are only let go.
+// Where its held actor's reference is: the reference object at lifter +0xd8, its id at +0xe0, as main+0x43da30 reads them
+// from lifter +0xc8 and coop_enemy_carry.c lifted_by does. (Both were read 8 lower until 2026-12-01, so this never found
+// anything: no kept record has the line below.)
+uint64_t coop_link_lifts(void) {   // what this Link's hands lift or hold, 0 none
+    uint64_t me = coop_player_actor(), comps = coop_actor_comps(me), lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+    int32_t ph = 0, serial = -1, have = 0;
+    if (!lifter || !coop_rd(lifter + 0x98, &ph, 4) || ph < 2 || ph > 3) return 0;
+    uint64_t ref = coop_rd_ptr(lifter + 0xd8);
+    if (!ref || !coop_rd(lifter + 0xe0, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
+    return coop_rd_ptr(ref + 0x40);
+}

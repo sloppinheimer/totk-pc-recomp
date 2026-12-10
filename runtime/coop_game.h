@@ -136,6 +136,12 @@ void coop_gear_hand(Cpu *c, uint64_t eq, int k, int in);
 uint64_t coop_gear_attachment(uint64_t w);
 uint64_t coop_eq_item(uint64_t eq, int kind);
 
+int coop_actor_named(uint64_t a, const char *name);
+uint64_t coop_att_comp(uint64_t a);
+int coop_att_on_item(uint64_t a);
+int coop_att_state(uint64_t a);
+uint64_t coop_link_lifts(void);
+
 #ifdef __cplusplus
 }
 #endif

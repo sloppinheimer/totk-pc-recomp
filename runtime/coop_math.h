@@ -11,6 +11,16 @@ static inline void coop_quat_of_rot(const float r[9], float q[4]) {
     else { float s = sqrtf(1 + r[8] - r[0] - r[4]) * 2; q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = s / 4; }
 }
 
+// ... and normalised (a rotation read from the game may not be quite orthonormal).
+// The owner's transform as a ForceSetMatrix argument: rows of rotation | position. In puppet mode the position is
+// where the owner will be when the move lands: their last report moved on by its age and one tick (the move is
+// applied in the puppet's next update) at their velocity, at most 0.25 s ahead.
+// Rotation matrix (rows, as actor +0x2c0 holds it) to a unit quaternion x y z w, and back.
+static inline void coop_quat_unit_of_rot(const float *r, float q[4]) {   // (normalised)
+    coop_quat_of_rot(r, q);
+    float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (int k = 0; k < 4; k++) q[k] = l > 0 ? q[k] / l : k == 3;
+}
 static inline void coop_rot_of_quat(const float q[4], float r[9]) {
     float x = q[0], y = q[1], z = q[2], w = q[3];
     r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);

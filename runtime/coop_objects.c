@@ -164,7 +164,7 @@ static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name)
 static int ehold_skip(int owner, uint32_t id) {
     for (int i = 0; i < EHOLD_N; i++) {
         if (!ehold[i].actor || ehold[i].owner != owner || ehold[i].id != id) continue;
-        if (actor_is(ehold[i].actor, ehold[i].name) && ehold[i].gen == coop_actor_id(ehold[i].actor) && coop_enemy_hand_holder(ehold[i].actor)) return 1;
+        if (coop_actor_named(ehold[i].actor, ehold[i].name) && ehold[i].gen == coop_actor_id(ehold[i].actor) && coop_enemy_hand_holder(ehold[i].actor)) return 1;
         ehold[i].actor = 0;
     }
     return 0;
@@ -270,7 +270,7 @@ static int obj_sane(const CoopObj *o) {
     return l2 > 0.5f && l2 < 1.5f;
 }
 // (its id too: set with every actor a mirror slot is given; a same-named actor in a gone copy's memory is no copy)
-static int copy_alive(const Slot *s, int k) { return actor_is(MIRS(s)[k].actor, MIRS(s)[k].name) && coop_actor_id(MIRS(s)[k].actor) == MIRS(s)[k].gen; }
+static int copy_alive(const Slot *s, int k) { return coop_actor_named(MIRS(s)[k].actor, MIRS(s)[k].name) && coop_actor_id(MIRS(s)[k].actor) == MIRS(s)[k].gen; }
 // A stand-in placed after its model phase (coop_players_phase): its copies carried on its Link (an arrow nocked, a
 // fused material) put where they are on it.
 void copies_place_on(Cpu *c, Slot *ps) {
@@ -289,15 +289,15 @@ uint64_t copy_actor_of(Slot *o, uint32_t id) {
     return 0;
 }
 static int fuse_busy(uint64_t a) {   // a is being fused, or is an attachment: nothing of ours moves it
-    int st = att_state(a);
-    return st == 2 || st == 3 || (st == 4 && att_on_item(a));
+    int st = coop_att_state(a);
+    return st == 2 || st == 3 || (st == 4 && coop_att_on_item(a));
 }
 // A copy is left alone while it is being fused, 5 s at most. The steps of states 2 and 3 settle in a tick (main+0x4756c4:
 // refused main+0xb299bc, or asked main+0x1b22a7c, which writes 0 or 3; main+0x4756e4: main+0x4fd1bc, or main+0xb299bc, which
 // writes 0, and 6 for a let-go); but they run in the item's own calc alone, and state 3 waits while the weapon's link does
 // not resolve (main+0x475c58) [read]. Past the cap it is driven as any copy again, until its state changes.
 static int copy_fuse_busy(const Slot *s, int k) {
-    return fuse_busy(MIRS(s)[k].actor) && (MIRS(s)[k].fuse_ticks < 300 || att_state(MIRS(s)[k].actor) == 4);
+    return fuse_busy(MIRS(s)[k].actor) && (MIRS(s)[k].fuse_ticks < 300 || coop_att_state(MIRS(s)[k].actor) == 4);
 }
 // A weapon's modifier, as a create is given it and its equipment component keeps it: K = [comps+0x208], K+0x4f8 the type
 // and K+0x4fc the value, put there by its create step main+0xaaa240 from the instance parameters Equipment_ExEffectType
@@ -383,7 +383,7 @@ static int fuse_take_copy(Slot *s, int k) {
     uint64_t a = MIRS(s)[k].actor;
     char nm[48];
     if (MIRS(s)[k].state != 3 || !a || (MIRS(s)[k].gen && coop_actor_id(a) != MIRS(s)[k].gen) || strcmp(coop_actor_name(a, nm, sizeof nm), MIRS(s)[k].name)) return 0;
-    int st = att_state(a);
+    int st = coop_att_state(a);
     if (st != MIRS(s)[k].att) {
         static int said;
         if (said++ < 60) rt_log("coop: fuse: the copy of player %d's object %u (%s): its attachment state %d -> %d", slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].name, MIRS(s)[k].att, st);
@@ -419,7 +419,7 @@ static int adopt_for(Slot *s, int k) {
         uint64_t a = adopt[i].actor;
         float p[3];
         if (!a || strcmp(adopt[i].name, MIRS(s)[k].name)) continue;
-        if (!actor_is(a, adopt[i].name) || adopt[i].gen != coop_actor_id(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { adopt[i].actor = 0; continue; }
+        if (!coop_actor_named(a, adopt[i].name) || adopt[i].gen != coop_actor_id(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) { adopt[i].actor = 0; continue; }
         float dx = p[0] - MIRS(s)[k].pos[0], dy = p[1] - MIRS(s)[k].pos[1], dz = p[2] - MIRS(s)[k].pos[2];
         if (dx * dx + dy * dy + dz * dz > 9.f) continue;
         adopt[i].actor = 0;
@@ -446,7 +446,7 @@ static void adopt_sweep(Cpu *c) {   // (once a frame) drops never paired, 10 s o
         uint64_t a = adopt[i].actor;
         if (!a || fr - adopt[i].tick < 600) continue;
         adopt[i].actor = 0;
-        if (!actor_is(a, adopt[i].name) || adopt[i].gen != coop_actor_id(a) || coop_enemy_hand_holder(a) || in_my_gear(a) || fuse_busy(a)) continue;
+        if (!coop_actor_named(a, adopt[i].name) || adopt[i].gen != coop_actor_id(a) || coop_enemy_hand_holder(a) || in_my_gear(a) || fuse_busy(a)) continue;
         coop_deleted_here(a);
         coop_players_gone_delete(c, a, "drop");   // (a weapon off a rack is placed: its owner's game has it elsewhere)
         rt_log("coop: a copy's own dropped %s was never paired with its owner's object in 10 s: deleted", adopt[i].name);
@@ -652,7 +652,7 @@ int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
         if (my_arrows[i].enemy) {   // an enemy's: in the world, whatever this Link's bow does
             o->id = my_arrows[i].id;
             coop_actor_name(my_arrows[i].actor, o->name, sizeof o->name);
-            mat_quat(r, o->q);
+            coop_quat_unit_of_rot(r, o->q);
             n++;
             continue;
         }
@@ -687,7 +687,7 @@ int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
                 o->flags |= COOP_OBJ_LOCAL;
             }
         }
-        mat_quat(r, o->q);
+        coop_quat_unit_of_rot(r, o->q);
         n++;
     }
     return n;
@@ -742,7 +742,7 @@ void arrow_copies(Cpu *c, Slot *s) {
         for (int j = 0; j < COOP_OBJS && !still; j++) still = PEER(s)->objs_want[j].id == MIRS(s)[k].id && !((MIRS(s)[k].id & COOP_OBJ_KEYED) && !key_missing(MIRS(s)[k].id));   // (a keyed one's copy goes as its own one is here)
         if (still) { MIRS(s)[k].pick_wait = 0, MIRS(s)[k].fuse_until = 0; continue; }   // (listed again, as after its owner's next drop: a later wait starts anew)
         if (MIRS(s)[k].state == 3 && copy_alive(s, k)) {   // (a Fuse of it under way: settled in a tick or two, kept 2 s at most)
-            int fst = att_state(MIRS(s)[k].actor);
+            int fst = coop_att_state(MIRS(s)[k].actor);
             if ((fst == 2 || fst == 3) && !MIRS(s)[k].fuse_until) MIRS(s)[k].fuse_until = taken_tick + 120;
             if ((fst == 2 || fst == 3) && taken_tick < MIRS(s)[k].fuse_until) continue;
         }
@@ -960,7 +960,7 @@ void arrow_copies(Cpu *c, Slot *s) {
                 continue;
             }
             copy_lives(s, k);
-            if ((coop_hand_has(MIRS(s)[k].actor, RECALL_SITE_MIRROR) || link_lifts() == MIRS(s)[k].actor) && obj_take_over(s, k)) continue;   // (held, lifted or rewound here: this game's now, plan 44.2 item 3)
+            if ((coop_hand_has(MIRS(s)[k].actor, RECALL_SITE_MIRROR) || coop_link_lifts() == MIRS(s)[k].actor) && obj_take_over(s, k)) continue;   // (held, lifted or rewound here: this game's now, plan 44.2 item 3)
             {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
                 if (coop_enemy_hand_holder(MIRS(s)[k].actor)) {
                     rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name);
@@ -1301,7 +1301,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 // loot: made for a noted drop or a weapon an enemy of this game's let go of (coop_enemy_loot.c), sent while within
 static struct { uint64_t actor; uint32_t key, id, gen; int seen, moved, born, made, touched, far, adopted, clash, clash_last, near_me, said, loot, drop, said_why, fuse_wait; float last[3]; char name[48]; } props[PROPS_N];   // (gen: its actor's id, coop_actor_id; far: touched, and no Link is near it now)
 static int prop_is(int e, uint64_t a) { return a && props[e].actor == a && props[e].gen == coop_actor_id(a); }   // (that very actor, not another in its memory)
-static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) && props[e].gen == coop_actor_id(props[e].actor); }
+static int prop_alive(int e) { return coop_actor_named(props[e].actor, props[e].name) && props[e].gen == coop_actor_id(props[e].actor); }
 // (drop: loot that is no auto placement's: what stays when its owner's player leaves, COOP_OBJ_DROP)
 // (fuse_wait: since when a new object of a name that is fused to a Link's gear waits to be called made here, 0 not: a new
 // attachment is on its item within a second, and is then nobody's loose object; report_props)
@@ -1452,7 +1452,7 @@ void fuse_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     // lying by were deleted with the stand-in's old item)
     Slot *cs;
     int ck, coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a);   // (below; coop_world.c)
-    uint64_t on = att_state(a) == 4 ? coop_link_actor(att_comp(a) + 0x2f0) : 0;
+    uint64_t on = coop_att_state(a) == 4 ? coop_link_actor(coop_att_comp(a) + 0x2f0) : 0;
     if ((on && on != f->item) || fused_own_has(a, nm) || copy_of(a, &cs, &ck) || coop_obj_made_here(a) || (!on && coop_actor_placed(a))) return;
     float dx = q[0] - f->at[0], dy = q[1] - f->at[1], dz = q[2] - f->at[2];
     if (dx * dx + dy * dy + dz * dz < (f->r2 > 0 ? f->r2 : 1.0f)) f->found[f->n++] = a;
@@ -1681,7 +1681,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // Counted.
             {
                 static _Atomic uint32_t n_story_obj;
-                if (mine && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !coop_link_lift_holds(a) && !link_rides(a, nm)) {
+                if (mine && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !coop_link_lift_holds(a) && !coop_link_rides(a, nm)) {
                     uint32_t k = atomic_fetch_add(&n_story_obj, 1);
                     if (k < 40 || !((k + 1) % 100)) rt_log("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player holds it (%u so far)", nm, sqrtf(d2), k + 1);
                     mine = 0;
@@ -1707,7 +1707,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // Link holds it, or when no co-op player's stand-in is within 3 m of it (a stand-in moves it in its own
             // game, which sends it). An object made at run time has a key of this game's alone: held here, it is taken
             // as this game's made object (sent by number), never sent by key.
-            int held = coop_hand_has(a, RECALL_SITE_KEYED) || coop_link_lift_holds(a) || link_rides(a, nm);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: coop_link_lift_holds)
+            int held = coop_hand_has(a, RECALL_SITE_KEYED) || coop_link_lift_holds(a) || coop_link_rides(a, nm);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: coop_link_lift_holds)
             if (coop_actor_placed(a)) {
                 // (nor one that settles as an area comes in about this Link, 600 ticks after a load or a travel, unless this Link is
                 // at it: a thing made anew from the map went back there in the game that still had it where it was left)
@@ -1859,7 +1859,7 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
             snprintf(o->name, sizeof o->name, "%s", fix_kinds[fixes[f].kind].obj);
             o->flags = COOP_OBJ_ONENEMY | (deck == 1 ? COOP_OBJ_ONDECK : 0);
             memcpy(o->pos, lp, 12);
-            mat_quat(lr, o->q);
+            coop_quat_unit_of_rot(lr, o->q);
             if (fixes[f].said_send < 8 && (fixes[f].said_send == 0 || (fixes[f].sent_deck != (deck == 1) && k == 0)))   // (the first, and each change of frame)
                 fixes[f].said_send++, fixes[f].sent_deck = deck == 1, rt_log("coop: fixed: %s %08x side %d sent in its %s's %s frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
                        fix_kinds[fixes[f].kind].enemy, deck == 1 ? "deck body's" : "actor's", lp[0], lp[1], lp[2]);
@@ -1935,7 +1935,7 @@ static void fix_receive(Cpu *c) {
                 for (int k = 0; k < 3; k++) w[a * 3 + k] = r[a * 3 + 0] * lr[0 * 3 + k] + r[a * 3 + 1] * lr[1 * 3 + k] + r[a * 3 + 2] * lr[2 * 3 + k];
             }
             float wq[4];
-            mat_quat(w, wq);
+            coop_quat_unit_of_rot(w, wq);
             {   // (once a second, a board held in its deck body's frame: where it is in that frame before this frame's hold,
                 // against where its owner's stands there; check.py boards_judged)
                 uint64_t sec = plat_now_ns() / 1000000000ull;
@@ -2043,7 +2043,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
     for (int e = 0; e < PROPS_N && n < max; e++) {
         if (!props[e].actor) continue;
         if (props[e].fuse_wait) {
-            if (!prop_alive(e) || att_state(props[e].actor)) props[e].fuse_wait = 0;   // (an attachment, or gone)
+            if (!prop_alive(e) || coop_att_state(props[e].actor)) props[e].fuse_wait = 0;   // (an attachment, or gone)
             else if (prop_tick - props[e].fuse_wait >= 60) props[e].fuse_wait = 0, props[e].made = 1, props[e].id = next_arrow_id++, props[e].born = prop_tick - 10;
         }
         if ((props[e].made || props[e].touched) && coop_fuse_mine(props[e].actor) && prop_alive(e)) {
@@ -2088,7 +2088,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
         // went on being sent, and the other game dragged its own full-size wheel along with the proxy; the tester's
         // session, 2026-11-06)
         if (fuse_busy(props[e].actor) && !coop_enemy_holds(props[e].actor)) {   // (fused, and not to this Link's gear: a stand-in's, no loose object of this game's any more)
-            if (att_state(props[e].actor) == 4) props[e].actor = 0;
+            if (coop_att_state(props[e].actor) == 4) props[e].actor = 0;
             continue;
         }
         if (!props[e].made && prop_skip_base(props[e].name)) { props[e].touched = 0; continue; }
@@ -2188,7 +2188,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
             memcpy(r, rl, sizeof rl);
             o->flags |= COOP_OBJ_ONLINK;
         }
-        mat_quat(r, o->q);
+        coop_quat_unit_of_rot(r, o->q);
         static int said;
         if (!props[e].said && said < 60) {
             props[e].said = 1, said++;
@@ -2900,7 +2900,7 @@ static int glog_name_ok(const CoopObj *o) {
 // Whether the thing a is one a Fuse can take: it has the attachment component (facts/player.md 9), and one of a name that
 // only the mark lets through (gear_name, fused_name) is the map's, so no Link's, stand-in's or enemy's thing goes by it.
 static int glog_fused_ok(uint64_t a, const char *nm) {
-    return att_comp(a) && (!prop_skip(nm) || coop_actor_placed(a));
+    return coop_att_comp(a) && (!prop_skip(nm) || coop_actor_placed(a));
 }
 // from: 0 for this game's own (a destroy here, or a notice taken), else the catch-up's sender, held to GLOG_PER_SENDER
 // new entries in a life. live: told now, not heard in a catch-up, which says no more than what is known already. What
@@ -3720,11 +3720,11 @@ void fuse_tick(Cpu *c) {
         if (taken_tick >= orphans[i].until) {
             char nm[48];
             static int said;
-            if (said++ < 20) rt_log("coop: fuse: %s, whose item was deleted here, is still there after 3 s (its state %d): left", coop_actor_name(a, nm, sizeof nm), att_state(a));
+            if (said++ < 20) rt_log("coop: fuse: %s, whose item was deleted here, is still there after 3 s (its state %d): left", coop_actor_name(a, nm, sizeof nm), coop_att_state(a));
             orphans[i].actor = 0;
             continue;
         }
-        if (taken_tick % 10 || (att_state(a) == 4 && att_on_item(a))) continue;
+        if (taken_tick % 10 || (coop_att_state(a) == 4 && coop_att_on_item(a))) continue;
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);   // (a fused material, made at run time with its item)
         coop_deleted_here(a);
     }
@@ -3733,8 +3733,8 @@ void fuse_tick(Cpu *c) {
     for (int i = 0; i < 8; i++) {   // (one let go of again: loose here, in no other game)
         uint64_t a = fused_own[i].actor;
         if (!a) continue;
-        if (!actor_is(a, fused_own[i].name) || coop_actor_id(a) != fused_own[i].gen) { fused_own[i].actor = 0; continue; }
-        if (att_state(a) || in_my_gear(a)) continue;
+        if (!coop_actor_named(a, fused_own[i].name) || coop_actor_id(a) != fused_own[i].gen) { fused_own[i].actor = 0; continue; }
+        if (coop_att_state(a) || in_my_gear(a)) continue;
         fused_own[i].actor = 0;
         int e = -1;
         for (int j = 0; j < PROPS_N; j++) if (props[j].actor == a) props[j].actor = 0;
@@ -3877,7 +3877,7 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
     CoopObj lg = *o;   // ("The session's destroys": kept where it is not taken now, and taken when it stands near this Link)
     lg.flags = COOP_OBJ_FUSED;
     int log = !a && obj_finite(o);   // (not one a Link or a stand-in holds or has fused: both fused it, both keep one)
-    if (!a || coop_is_resident(a) || fuse_busy(a) || in_my_gear(a) || coop_standin_item(a) || !att_comp(a)) {   // (no attachment component: nothing a Fuse takes)
+    if (!a || coop_is_resident(a) || fuse_busy(a) || in_my_gear(a) || coop_standin_item(a) || !coop_att_comp(a)) {   // (no attachment component: nothing a Fuse takes)
         uint32_t n = atomic_fetch_add(&n_fuse_missing, 1) + 1;
         if (n <= 20) rt_log("coop: fuse: player %d fused %s (key %08x): none of it here (%u so far)", from, o->name, o->id & ~COOP_OBJ_KEYED, n);
         if (log) glog_add(&lg, 0, from), atomic_fetch_add(&n_gl_took, 1);
@@ -4225,7 +4225,7 @@ void props_receive(Cpu *c) {
         while (k < 128 && !key_is(k, a)) k++;
         if (k == 128) continue;   // (found and pushed out of the table again in this pass: the next has it)
         int theirs = key_reported(k, want_from[i], want[i]->pos), mine = my_report(a);
-        if (link_lifts() == a) { undrive(a); continue; }   // (in this Link's hands: prop_fn sends it, and the game that had moved it yields)
+        if (coop_link_lifts() == a) { undrive(a); continue; }   // (in this Link's hands: prop_fn sends it, and the game that had moved it yields)
         if (mine && !key_yields(a, theirs, want_from[i])) continue;   // this game sends it too, and wins
         // the last place sent, for after the reports stop
         memcpy(key_found[k].pos, want[i]->pos, 12), memcpy(key_found[k].q, want[i]->q, 16), key_found[k].last = prop_tick, key_found[k].from = want_from[i];
@@ -4247,7 +4247,7 @@ static void props_hold(Cpu *c) {
         if (my_report(key_found[k].actor)) { key_found[k].last = 0; continue; }   // (this game's word of it now)
         if (age > turn) { key_adopt(k); continue; }
         if (age > ADOPT_AT) continue;
-        if (link_lifts() == key_found[k].actor || key_found[k].rest == key_found[k].last) { undrive(key_found[k].actor); continue; }
+        if (coop_link_lifts() == key_found[k].actor || key_found[k].rest == key_found[k].last) { undrive(key_found[k].actor); continue; }
         // (nor one this Link holds or rewinds: held at the other game's last place for 5 s, a grab or a Recall of it in
         // that time was pulled back every tick)
         if (coop_hand_has(key_found[k].actor, RECALL_SITE_HOLD)) continue;
@@ -5174,7 +5174,7 @@ void objs_receive(Cpu *c) {
                 if (o.flags != coop_net_id()) continue;
                 if (away_drop(o.id)) rt_log("coop: away: player %d picked up my object %u, which this game had unloaded", from, o.id);
                 for (int i = 0; i < 32; i++)   // an arrow of this Link's (picked up where it stuck)
-                    if (my_arrows[i].actor && my_arrows[i].mine && my_arrows[i].id == o.id && my_arrows[i].gen == coop_actor_id(my_arrows[i].actor) && actor_is(my_arrows[i].actor, my_arrows[i].name)) {
+                    if (my_arrows[i].actor && my_arrows[i].mine && my_arrows[i].id == o.id && my_arrows[i].gen == coop_actor_id(my_arrows[i].actor) && coop_actor_named(my_arrows[i].actor, my_arrows[i].name)) {
                         rt_log("coop: player %d picked up my arrow (number %u); mine is deleted", from, o.id);
                         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, my_arrows[i].actor, COOP_DELETE_REASON, 0, 0);   // (a shot arrow: made at run time)
                         my_arrows[i].actor = 0;

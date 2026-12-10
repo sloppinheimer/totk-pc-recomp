@@ -843,16 +843,6 @@ static void spawn_slot(Cpu *c, Slot *s) {
         rt_log("coop: slot %d: %s requested at %.1f %.1f %.1f", (int)(s - slots), player, pos[0], pos[1], pos[2]);
     }
 }
-
-// The owner's transform as a ForceSetMatrix argument: rows of rotation | position. In puppet mode the position is
-// where the owner will be when the move lands: their last report moved on by its age and one tick (the move is
-// applied in the puppet's next update) at their velocity, at most 0.25 s ahead.
-// Rotation matrix (rows, as actor +0x2c0 holds it) to a unit quaternion x y z w, and back.
-void mat_quat(const float *r, float q[4]) {   // (normalised)
-    coop_quat_of_rot(r, q);
-    float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    for (int k = 0; k < 4; k++) q[k] = l > 0 ? q[k] / l : k == 3;
-}
 // Puppet mode, smoothing (PUPPET_DELAY_MS): the puppet is
 // shown where its owner was that long ago, interpolated between the two reports around that moment (position
 // linearly, rotation by normalised quaternion blend). Past the newest report it carries on at the owner's velocity
@@ -1079,34 +1069,10 @@ static void keep_player_eq(uint64_t me, uint64_t my_eq) {
     if (++fixes <= 20) rt_log("coop: the player's EquipmentUser was another Player's (%llx): this Link's put back (%u)", (unsigned long long)g, fixes);
     last = my_eq;
 }
-int actor_is(uint64_t a, const char *name) {   // alive, and of that name (not another actor in its memory)
-    char nm[48];
-    return a && coop_actor_live(a) && !strcmp(coop_actor_name(a, nm, sizeof nm), name);
-}
-// ---- A Fuse, read from its source ("A fused object", below) ----------------------------------------------------------
-// The game keeps a Fuse in the source's own attachment component, C = [comps+0x120], which every object that can be
-// fused has [read, Ghidra and the code of 1.4.3, 2026-11-29]: C+0x420 is 0 loose, 2 asked for (main+0x1b240fc, from the
-// Link's press), 3 being attached (main+0x1b22a7c), 4 attached (main+0x4fd1bc), 6 let go of; C+0x320 is the link of who
-// asks or holds it, C+0x2f0 the link of the item it is on. The source itself is the attachment, at the item's place from
-// then on; or, when its parameters name a replacement, it is killed in the same update (death kind 7, PickedUp). The
-// weapon is not made again, so nothing is seen at the weapon create. C's update runs in the source's own calc
-// (main+0x473ac0), so a copy whose calc is skipped (copy_place) stays in state 2.
-// An arrow's material is on an arrow, not on gear (the arrow code's): only an item named Weapon_ counts here.
-uint64_t att_comp(uint64_t a) { uint64_t cs = coop_actor_comps(a); return cs ? coop_rd_ptr(cs + 0x120) : 0; }
-int att_state(uint64_t a) {
-    uint64_t cmp = att_comp(a);
-    int32_t st = 0;
-    return cmp && coop_rd(cmp + 0x420, &st, 4) ? st : 0;
-}
-int att_on_item(uint64_t a) {   // (what it is on is a weapon, bow or shield)
-    uint64_t cmp = att_comp(a), w = cmp ? coop_link_actor(cmp + 0x2f0) : 0;
-    char nm[48];
-    return w && !strncmp(coop_actor_name(w, nm, sizeof nm), "Weapon_", 7);
-}
 int coop_fuse_mine(uint64_t a) {   // a is on this Link's gear (a replaced source as it dies too)
-    int st = att_state(a);
+    int st = coop_att_state(a);
     uint64_t me = st == 4 || st == 5 ? coop_player_actor() : 0;
-    return me && coop_link_actor(att_comp(a) + 0x320) == me && att_on_item(a);
+    return me && coop_link_actor(coop_att_comp(a) + 0x320) == me && coop_att_on_item(a);
 }
 _Static_assert(sizeof(FuseParam) == 200, "an instance parameter is 200 bytes");
 static int this_paused;   // (set by the tick; defined below)
@@ -1372,7 +1338,7 @@ static void old_items_tick(Cpu *c) {
         // stick was taken for the old one and deleted in its hand, with the breaking effect; a play session,
         // 2026-11-08): its own id differs
         uint32_t oid = 0;
-        if (!actor_is(old_items[i].actor, old_items[i].name) || !coop_rd(old_items[i].actor + OLD_ITEM_ID, &oid, 4) || oid != old_items[i].id) {
+        if (!coop_actor_named(old_items[i].actor, old_items[i].name) || !coop_rd(old_items[i].actor + OLD_ITEM_ID, &oid, 4) || oid != old_items[i].id) {
             old_items[i].actor = 0;
             continue;
         }
@@ -1410,31 +1376,8 @@ static void old_items_tick(Cpu *c) {
 // 5; the Earthwake shockwave stopped showing on the stand-in and neither report said so).
 static int audit_rec;   // audit_tick is writing (TOTK_COOP_AUDIT, or TOTK_COOP_DEBUG=1)
 int players_audit_on(void) { return audit_rec; }
-// Whether this Link's own hands hold actor a: a material held from the inventory ("Hold") or let go from it. The hands
-// never hold the material: the lift at once (main+0x1ba75d0) is given the resident CarryBox (or ThrowBox), so this
-// Link's Lifter ([[Link+0x228]+0x308]) in phase 2 (lifting) or 3 (holding) names the box at its ActorRef +0xc8 (ref
-// +8: [ref+0x40] the actor, [ref+0x48] the serial at +0x10). The materials are ordinary actors that the box's
-// DynamicActorContainer ([[box+0x228]+0x200]) makes when they are chosen and keeps in its entry list (+0x40 count,
-// +0x48 the array; an entry: +0x34 state, 0 free [read], 2 made [guess: so not tested beyond 0]; +8 an ActorLink, [+0x10] its reference object with [+0x40] the
-// actor and [+0x48] the id, +0x18 the id, byte +0x1c 0 and byte +0x1d set), and release when thrown or dropped
-// (main+0x1b599ac) (research notes hold-throw-path.md, 2026-11-23 [read]). A material in the list of the box this
-// Link's hands hold is this Link's: taken as its made object while held, it stays one when thrown or dropped. Before
-// this, only an Ultrahand grab (coop_held_here) made an object this Link's: a BombFruit held and thrown by hand was
-// never sent, and no other game had a copy of it to set off (the lead, 2026-11-23). Materials put away again are
-// deleted (reason 0, no death), so their copies are only let go.
-// Where its held actor's reference is: the reference object at lifter +0xd8, its id at +0xe0, as main+0x43da30 reads them
-// from lifter +0xc8 and coop_enemy_carry.c lifted_by does. (Both were read 8 lower until 2026-12-01, so this never found
-// anything: no kept record has the line below.)
-uint64_t link_lifts(void) {   // what this Link's hands lift or hold, 0 none
-    uint64_t me = coop_player_actor(), comps = coop_actor_comps(me), lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
-    int32_t ph = 0, serial = -1, have = 0;
-    if (!lifter || !coop_rd(lifter + 0x98, &ph, 4) || ph < 2 || ph > 3) return 0;
-    uint64_t ref = coop_rd_ptr(lifter + 0xd8);
-    if (!ref || !coop_rd(lifter + 0xe0, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 int coop_link_lift_holds(uint64_t a) {
-    uint64_t box = link_lifts();
+    uint64_t box = coop_link_lifts();
     int32_t n = 0;
     if (!a || !box) return 0;
     if (box == a) return 1;   // (a barrel or a rock: lifted itself, in no box)
@@ -1455,13 +1398,6 @@ int coop_link_lift_holds(uint64_t a) {
     }
     return 0;
 }
-// A sand seal's sled this Link sits on: taken as this Link's made object, as a held thing is. The sled is its seal's holder's
-// child, made by a node of the seal's utility graph (ExecuteSunazarashiGenerateSled), which no copy of the seal runs, or by
-// the quest's event (JobSunazarashi), and one made in an event is left to its game: the other game had the seal alone, the
-// rider in the air behind it [read: the packs and the flows]. Its copy is frozen and put at its place, as any object's.
-int link_rides(uint64_t a, const char *nm) {
-    return a && !strcmp(nm, "Obj_Sunazarashi_Sled") && coop_mount_link_on() == a;
-}
 // A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
 int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
 _Static_assert(8 + GLOG_MSG_N * sizeof(CoopObj) <= COOP_CTR_PAYLOAD, "a gone log message fits one reliable message");
@@ -1479,7 +1415,7 @@ int coop_players_near_sender(int from, const float p[3], float m) {
 }
 void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
     float q[4];
-    mat_quat(rot, q);
+    coop_quat_unit_of_rot(rot, q);
     set_driven(a);
     force_to(c, a, pos, q);
 }
@@ -1531,8 +1467,8 @@ void fuse_names(uint64_t eq) {
 // shown is coop_ent_fuse.c coop_fuse_dev_shown (entity-sync.md "A fused device on the stand-in").
 // Whatever is on charges nobody here (coop_ent_hooks.c, coop_fuse_standin_dev).
 int coop_fuse_standin_dev(uint64_t a) {   // (any thread) fused to what a stand-in holds
-    if (!a || att_state(a) != 4) return 0;
-    uint64_t w = coop_link_actor(att_comp(a) + 0x2f0);
+    if (!a || coop_att_state(a) != 4) return 0;
+    uint64_t w = coop_link_actor(coop_att_comp(a) + 0x2f0);
     return w && coop_standin_item(w);
 }
 int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_is_set_off(a); }
@@ -1777,7 +1713,7 @@ int coop_player_standin_vel(int net_id, float out[3]) {
 // lightning section): another player's Link and what it holds are struck only in that player's own game.
 int coop_standin_holds(uint64_t actor) {
     if (!actor) return 0;
-    uint64_t on = att_state(actor) == 4 ? coop_link_actor(att_comp(actor) + 0x2f0) : 0;   // (fused to this: as it)
+    uint64_t on = coop_att_state(actor) == 4 ? coop_link_actor(coop_att_comp(actor) + 0x2f0) : 0;   // (fused to this: as it)
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
         if (s->state != LIVE || s->source != SRC_NET || !s->actor) continue;
@@ -1821,7 +1757,7 @@ static void ride_carry(Cpu *c, uint64_t me) {
         float bp[3], br[9];
         int owner = 0;
         uint32_t id = 0;
-        if (sled && link_rides(sled, coop_actor_name(sled, sn, sizeof sn)) && coop_obj_ident(sled, &owner, &id) && owner == coop_net_id() &&
+        if (sled && coop_link_rides(sled, coop_actor_name(sled, sn, sizeof sn)) && coop_obj_ident(sled, &owner, &id) && owner == coop_net_id() &&
             !(id & COOP_OBJ_KEYED) && coop_rd(sled + COOP_ACTOR_POS, bp, 12) && coop_rd(sled + COOP_ACTOR_ROT, br, 36)) {
             float o[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]};
             for (int j = 0; j < 3; j++) ride_off_now[j] = br[0 * 3 + j] * o[0] + br[1 * 3 + j] * o[1] + br[2 * 3 + j] * o[2];
@@ -2010,7 +1946,7 @@ static void shield_send(uint64_t me, uint64_t eq, NetState *st) {
     static int said_ss;
     if (said_ss++ < 3) rt_log("coop: this Link's shield is out of hand under it (%.2f %.2f %.2f in its frame): sent as placed", l[0], l[1], l[2]);
     memcpy(st->shield_pos, l, 12);
-    mat_quat(m, st->shield_q);
+    coop_quat_unit_of_rot(m, st->shield_q);
 }
 static void shield_place(Cpu *c, Slot *s) {
     s->shield_actor = 0;
@@ -2302,7 +2238,7 @@ int coop_stood_for_ms(void) {
 typedef struct { uint64_t item, got; } OnItem;
 static void on_item_fn(uint64_t a, void *arg) {
     OnItem *f = arg;
-    if (!f->got && att_state(a) == 4 && coop_link_actor(att_comp(a) + 0x2f0) == f->item) f->got = a;
+    if (!f->got && coop_att_state(a) == 4 && coop_link_actor(coop_att_comp(a) + 0x2f0) == f->item) f->got = a;
 }
 static void proxy_fuse_scale(Slot *s, const float sc[3]) {
     static uint64_t found[COOP_MAX_PLAYERS], found_on[COOP_MAX_PLAYERS];
@@ -2310,7 +2246,7 @@ static void proxy_fuse_scale(Slot *s, const float sc[3]) {
     static int t[COOP_MAX_PLAYERS], said;
     int i = (int)(s - slots);
     if (found_on[i] != s->actor) found[i] = 0, found_on[i] = s->actor;
-    if (found[i] && !actor_is(found[i], found_name[i])) found[i] = 0;
+    if (found[i] && !coop_actor_named(found[i], found_name[i])) found[i] = 0;
     uint64_t eq = s->actor ? coop_eq_of_actor(s->actor) : 0;
     if (!eq || !coop_eq_points_to(eq, s->actor)) return;
     uint64_t shield = coop_eq_item(eq, 2);
@@ -2825,7 +2761,7 @@ void coop_players_tick(Cpu *c) {
         coop_chars_seen(id, st.character[sizeof st.character - 1] ? "" : st.character, st.char_mod);
         int32_t ast = 0;   // (a live actor: one going away, or another at its address, gets no call; code review)
         if (s->state == LIVE && s->actor && age < COOP_STATE_FRESH_NS && coop_rd(s->actor + COOP_ACTOR_STATE, &ast, 4) &&
-            ast >= 2 && ast <= 6 && actor_is(s->actor, s->standin[0] ? s->standin : "PlayerPuppet")) {   // (the name too: another actor at a freed one's address)
+            ast >= 2 && ast <= 6 && coop_actor_named(s->actor, s->standin[0] ? s->standin : "PlayerPuppet")) {   // (the name too: another actor at a freed one's address)
             static uint64_t y_was[COOP_MAX_PLAYERS];   // its owner's attack button down: logged (the suite's tour case)
             uint64_t y_now = st.buttons >> 3 & 1;
             if (y_now && !y_was[s - slots]) {
@@ -2920,7 +2856,7 @@ void coop_players_tick(Cpu *c) {
                 else s->woff_us += dw > 500 ? 500 : dw < -500 ? -500 : dw;
             }
             memcpy(s->hist[w].pos, st.pos, 12);
-            mat_quat(st.rot, s->hist[w].q);
+            coop_quat_unit_of_rot(st.rot, s->hist[w].q);
             s->nhist++;
             plat_mutex_unlock(&lock);
             // Puppet mode: how far the puppet was from where its owner was at the same moment (the report's send time).
@@ -3242,3 +3178,10 @@ uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const fl
     return body;
 }
 int coop_players_dkilled_has(uint64_t actor) { return dkilled_has(actor); }
+// A sand seal's sled this Link sits on: taken as this Link's made object, as a held thing is. The sled is its seal's holder's
+// child, made by a node of the seal's utility graph (ExecuteSunazarashiGenerateSled), which no copy of the seal runs, or by
+// the quest's event (JobSunazarashi), and one made in an event is left to its game: the other game had the seal alone, the
+// rider in the air behind it [read: the packs and the flows]. Its copy is frozen and put at its place, as any object's.
+int coop_link_rides(uint64_t a, const char *nm) {
+    return a && !strcmp(nm, "Obj_Sunazarashi_Sled") && coop_mount_link_on() == a;
+}

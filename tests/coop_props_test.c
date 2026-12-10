@@ -1,4 +1,4 @@
-// A host test of runtime/coop_players.c "Two games and one placed thing" and link_lifts, taken out of it by name
+// A host test of runtime/coop_players.c "Two games and one placed thing" and coop_game.c coop_link_lifts, taken out of it by name
 // (tests/coop_units_check.py): of two games that state one thing the one in which it moves has it; a thing at rest is let go of for
 // the Link beside it alone; one whose mover's game has no word of it any more is stated by the game that still has it; and what a
 // Link's hands hold is found where the game keeps it.
@@ -40,7 +40,7 @@ static int key_reported(int k, int f, const float p[3]) { return 0; }
 static int key_yields(uint64_t a, int t, int from) { return !(my_id < from); }
 static int key_rests(int k, uint64_t a, const float p[3]) { return 0; }
 static void key_adopt(int k) {}
-static uint64_t link_lifts(void) {
+static uint64_t coop_link_lifts(void) {
     int32_t serial = -1, have = 0;
     uint64_t h = (uint64_t)(uintptr_t)lifter + 0xc8, r = coop_rd_ptr(h + 8);
     if (!r || !coop_rd(h + 0x10, &serial, 4) || serial == -1 || !coop_rd(r + 0x48, &have, 4) || have != serial) return 0;
@@ -108,9 +108,9 @@ int main(void) {
     put64(link + 0x228, (uint64_t)(uintptr_t)comps), put64(comps + 0x308, (uint64_t)(uintptr_t)lifter);
     memcpy(lifter + 0x98, &two, 4), put64(lifter + 0xc8 + 0x10, (uint64_t)(uintptr_t)ref), memcpy(lifter + 0xc8 + 0x18, &id, 4);
     put64(ref + 0x40, a), memcpy(ref + 0x48, &id, 4);
-    want(link_lifts() == a, "what this Link's hands hold");
+    want(coop_link_lifts() == a, "what this Link's hands hold");
     id = 78, memcpy(ref + 0x48, &id, 4);
-    want(link_lifts() == 0, "another actor in that reference's place: nothing");
+    want(coop_link_lifts() == 0, "another actor in that reference's place: nothing");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }
