@@ -77,6 +77,11 @@ int coop_actor_live(uint64_t a) {
     int32_t st = 0;
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
 }
+// The actor a, of that generation (its own id, coop_actor_id), still in the world: not one made since at its address.
+int coop_actor_is(uint64_t a, uint32_t gen) {
+    uint32_t g = 0;
+    return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
+}
 uint32_t coop_actor_id(uint64_t a) {
     uint32_t g = 0;
     return a && coop_rd(a + 0x10, &g, 4) ? g : 0;

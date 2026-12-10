@@ -106,10 +106,6 @@ static int zs_kind(int16_t ei) {
     if (!atomic_load_explicit(&coop_zstuck_any, memory_order_relaxed)) atomic_store(&coop_zstuck_any, 1);
     return 1;
 }
-static uint32_t zs_gen(uint64_t a) {   // (an actor's id, actor +0x10, as coop_ent_hooks.c actor_gen reads it)
-    uint32_t g = 0;
-    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
-}
 // (an actor link's actor, live by its generation: +8 the reference R, +0x10 the id, R+0x48 the id while it lives,
 // R+0x40 the actor)
 static uint64_t zs_link_actor(uint64_t link) {
@@ -593,7 +589,7 @@ static int zs_work(Cpu *c, uint64_t actor, ZIn *z, ZIn *w, uint64_t node, int16_
         w->st = z->st, w->at = z->at;
         plat_mutex_unlock(&zs_lk);
     }
-    w->gibdo = actor, w->ggen = zs_gen(actor);
+    w->gibdo = actor, w->ggen = coop_actor_id(actor);
     uint64_t L = node ? node + ZN_L + 0x18ull * w->slot : 0, own = L ? zs_link_actor(L) : 0, mine = zs_link_actor((uint64_t)(uintptr_t)z->link);
     uint64_t item = own ? own : mine, ilink = own ? L : (uint64_t)(uintptr_t)z->link;
     if (item) {
@@ -681,7 +677,7 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
     if (!D || !coop_rd(D + 0x20, &dw, 4) || !(dw & 1) || ((dw >> 4) & 0x1f) != 16 || ((dw >> 1) & 7) < 4) return;
     int cell = en_cell(m);
     uint64_t node = zs_node_of(actor, cell);
-    uint32_t gen = zs_gen(actor);
+    uint32_t gen = coop_actor_id(actor);
     int n_for = 0, n_att = 0, n_item = 0, n_link = 0, n_drop = 0, n_done = 0;   // (what it found, said once per dying copy below)
     for (int j = 0; j < ZI_N; j++) {
         if (zi[j].used && zi[j].gibdo == actor && zi[j].ggen == gen) { n_for++; if (zi[j].dropped || zi[j].let_go) n_done++; }
@@ -878,7 +874,7 @@ void en_zstuck_sweep(Cpu *c) {
         // zs_death_drop, and its owner's word, which the reader takes only for an entry it still has. Freed here at once,
         // neither came: build/zstuck-drop3, B's three items deleted by the leave 0.23 s after the copy's end, nothing let go)
         // (2 s after its owner's last word at most: a death that never reaches its delete keeps nothing for long)
-        if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && coop_actor_live(w.gibdo) && zs_gen(w.gibdo) == w.ggen && f - w.at < 120) {
+        if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && coop_actor_live(w.gibdo) && coop_actor_id(w.gibdo) == w.ggen && f - w.at < 120) {
             uint64_t GD = coop_rd_ptr(en_comps(w.gibdo) + 0x1c8);
             uint32_t gw = 0;
             if (GD && coop_rd(GD + 0x20, &gw, 4) && (gw & 1) && (gw & 0xe) && ((gw >> 4) & 0x1f) == 16) stale = 0;

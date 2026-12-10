@@ -5936,7 +5936,7 @@ static void nc_publish(const int64_t *T, const int *have_t, uint64_t me) {   // 
     for (int i = 0; i < EN_N && n < NC_N; i++) {
         const En *e = &en_tab[i];
         if (!e->used || !e->owner || e->owner == me || e->life != EN_LIVE || !e->snap_w || e->id.b == EN_RT || e->id.b != en_life_no()) continue;
-        if (e->cell >= 0 && en_alive(e->actor, e->gen)) continue;   // (a live actor of it bound already: a second one is the game's own)
+        if (e->cell >= 0 && coop_actor_is(e->actor, e->gen)) continue;   // (a live actor of it bound already: a second one is the game's own)
         int id = en_peer_id(e->owner);
         if (id <= 0 || id > COOP_MAX_PLAYERS || !have_t[id]) continue;
         uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;

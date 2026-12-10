@@ -161,10 +161,6 @@ static int kind_of(const char *nm) {
 }
 
 // ---- Reads of the game -----------------------------------------------------------------------------------------------
-int en_alive(uint64_t a, uint32_t gen) {
-    uint32_t g = 0;
-    return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
-}
 // An actor's keep range: the radius of the far test main+0x265928 (the actor's virtual +0x2b0, its answer turned into
 // delete reason 3), which deletes it once every observer is beyond it (take_far, "A taker beyond the enemy's keep
 // range"); -1 not read or not modelled, and the take then goes ahead as before. [read: main+0x265928; research
@@ -980,7 +976,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
-    if (owner == me && was && was != me) e->take_wait = 1, e->take_from = en_peer_id(was), e->take_ns = en_now(), e->take_c0 = e->cell >= 0 && en_alive(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
+    if (owner == me && was && was != me) e->take_wait = 1, e->take_from = en_peer_id(was), e->take_ns = en_now(), e->take_c0 = e->cell >= 0 && coop_actor_is(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
     else e->take_wait = 0;
     if (was == me && owner != me) en_hit_hand_over(e);
     if (was == me && owner != me && e->cell >= 0) en_map[e->cell].ho_arm = 1;   // (its place eased onto the new owner's stream: coop_enemy_copy.c, "The old owner's ease")
@@ -1060,7 +1056,7 @@ static int cell_runs(EnCell *m, uint64_t actor, uint32_t frame) {
     return frame - atomic_load(&m->frame) < 30 && en_gate_open(actor) && frame - atomic_load(&m->run_frame) < 90;
 }
 static int runs(const En *e, uint32_t frame) {   // S 4.1, without its waiting time
-    if (e->cell < 0 || !en_alive(e->actor, e->gen)) return 0;
+    if (e->cell < 0 || !coop_actor_is(e->actor, e->gen)) return 0;
     return cell_runs(&en_map[e->cell], e->actor, frame);
 }
 // For the mismatch checker (coop_check.c): whether this game runs the actor of a cell, by the test the ownership pass
@@ -1125,7 +1121,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
         char nm[64] = "";
         coop_actor_name(actor, nm, sizeof nm);
         if (e->life == EN_UNSYNCED || e->id.b != idb) { unclaimed_why(m, actor, "its entry is unsynced or of another life"); atomic_store(&m->state, EM_OWN); return; }
-        if (e->cell >= 0 && &en_map[e->cell] != m && en_alive(e->actor, e->gen)) { unclaimed_why(m, actor, "another actor here holds its entry"); atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
+        if (e->cell >= 0 && &en_map[e->cell] != m && coop_actor_is(e->actor, e->gen)) { unclaimed_why(m, actor, "another actor here holds its entry"); atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
         if (e->have_decl && strcmp(e->name, nm)) { unclaimed_why(m, actor, "its entry has another name"); unsynced_set(m->hash, 1, 1); atomic_store(&m->state, EM_OWN); return; }
         if (!e->name[0]) snprintf(e->name, sizeof e->name, "%s", nm);
         bind(e, m, actor, e->owner == me ? EM_OWNED : EM_COPY);
@@ -1269,7 +1265,7 @@ static void lg_refresh(uint64_t now) {
     int na = 0;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->id.b == EN_RT || e->life != EN_LIVE || e->cell < 0 || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->id.b == EN_RT || e->life != EN_LIVE || e->cell < 0 || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t P = coop_rd_ptr(e->actor + 0x370), tg[16];
         int nt = P ? lg_targets(P, tg, 16) : 0;
         for (int t = 0; t < nt; t++) {
@@ -1849,7 +1845,7 @@ static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, floa
 #define REMAKE_M 60.f   // (remake_pass)
 static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
     float p[3], range;
-    if (e->cell < 0 || !hand_have_me || !en_alive(e->actor, e->gen) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !((range = keep_range_of(e->actor)) > 0)) return 0;
+    if (e->cell < 0 || !hand_have_me || !coop_actor_is(e->actor, e->gen) || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12) || !((range = keep_range_of(e->actor)) > 0)) return 0;
     float dm = 0;
     for (int k = 0; k < 3; k++) dm += (p[k] - hand_me[k]) * (p[k] - hand_me[k]);
     dm = sqrtf(dm);
@@ -1993,7 +1989,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life == EN_UNSYNCED) continue;
-        if (e->cell >= 0 && (!en_alive(e->actor, e->gen) || atomic_load(&en_map[e->cell].en) != i)) cell_unbind(e);
+        if (e->cell >= 0 && (!coop_actor_is(e->actor, e->gen) || atomic_load(&en_map[e->cell].en) != i)) cell_unbind(e);
         int r = runs(e, frame);
         // (this game's world stands for this enemy: no runner of it entered since this pass first saw the stand)
         // (and no hit of another game's waiting: it is applied after this pass, en_hit_phase0, and an offer in the
@@ -2863,7 +2859,7 @@ void coop_enemy_phase0(Cpu *c) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load(&m->actor);
         if (a <= 1) continue;
-        if (!en_alive(a, atomic_load(&m->gen))) {
+        if (!coop_actor_is(a, atomic_load(&m->gen))) {
             int32_t st = 0;
             // (an actor not ready yet, state 0 or 1, keeps its cell; one going away or gone gives it up)
             if (coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 2 && frame - atomic_load(&m->frame) < 600) continue;

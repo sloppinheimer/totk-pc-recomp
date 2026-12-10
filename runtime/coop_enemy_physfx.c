@@ -247,7 +247,7 @@ static int chem_own_take(Enid id, uint8_t kind, const char *key, uint64_t since)
 // A copy whose entry has just left the table stays in it for PHX_GONE_NS more as a copy, gone: a Gloom swarm's copy
 // hands still asked for their MiasmaGround as the swarm went to sleep, after their entries had left (build/phx-b5, 3 at
 // 34010.1 in B, none in A), and those asks are refused and counted as such ("gone copies' own refused"). Its actor and
-// that actor's generation (actor+0x10, as en_alive reads it) and name are kept with it: another actor in its memory
+// that actor's generation (actor+0x10, as coop_actor_is reads it) and name are kept with it: another actor in its memory
 // (another generation or name read there) drops it at the next frame, and the hook reads the generation again before
 // it refuses one, so an actor out of the sync that takes the memory within the frame runs its own. What cannot be read
 // keeps it: at the swarm's sleep its users may not be readable while its late asks come (the lead's review).

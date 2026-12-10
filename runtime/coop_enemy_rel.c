@@ -57,12 +57,8 @@ typedef struct {
     uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
 } Rel;
-static uint32_t rel_num(uint64_t a) {   // an actor's number, 0 not read
-    uint32_t g = 0;
-    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
-}
-static int rel_is(const Rel *r, uint64_t c) { return c && rel_num(c) == r->cg && coop_world_name_hash(c) == r->nh; }   // its child still that actor, of the name it was found with
-static int rel_of(const Rel *r, uint64_t parent) { return r->parent == parent && rel_num(parent) == r->pg; }            // its parent still that actor
+static int rel_is(const Rel *r, uint64_t c) { return c && coop_actor_id(c) == r->cg && coop_world_name_hash(c) == r->nh; }   // its child still that actor, of the name it was found with
+static int rel_of(const Rel *r, uint64_t parent) { return r->parent == parent && coop_actor_id(parent) == r->pg; }            // its parent still that actor
 static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor, and alive
     return c && coop_actor_live(c) && rel_is(r, c);
 }
@@ -129,9 +125,9 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
                    coop_actor_name(parent, pn, sizeof pn), kname ? "holder slot" : "Shooter reserve", kname ? kname : "(by name hash)", idx, key);
     }
     Rel *r = &rel[f];
-    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child && r->cg == rel_num(child)) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
-    else if ((atomic_load_explicit(&r->child, memory_order_relaxed) != child || r->cg != rel_num(child)) && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
-    r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child), r->cg = rel_num(child), r->pg = rel_num(parent);
+    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child && r->cg == coop_actor_id(child)) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
+    else if ((atomic_load_explicit(&r->child, memory_order_relaxed) != child || r->cg != coop_actor_id(child)) && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
+    r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child), r->cg = coop_actor_id(child), r->pg = coop_actor_id(parent);
     snprintf(r->kname, sizeof r->kname, "%s", kname ? kname : "");
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
     atomic_store_explicit(&r->child, child, memory_order_release);
@@ -303,7 +299,7 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
     coop_lock_wait(&en_lock);   // (the table read under its lock)
     for (int i = 0; i < EN_N && !boss; i++) {
         En *e = &en_tab[i];
-        if (e->used && enid_eq(e->id, id) && e->cell >= 0 && en_alive(e->actor, e->gen)) boss = e->actor;
+        if (e->used && enid_eq(e->id, id) && e->cell >= 0 && coop_actor_is(e->actor, e->gen)) boss = e->actor;
     }
     plat_mutex_unlock(&en_lock);
     uint64_t U = boss ? coop_rd_ptr(en_comps(boss) + 0x500) : 0;
@@ -515,7 +511,7 @@ void en_rel_phase0(void) {
     last = frame;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_actor_is(e->actor, e->gen)) continue;
         walk_holder(e->actor, e->id.a, e->id.b, frame);
         walk_shooter(e->actor, e->id.a, e->id.b, frame);
         walk_weakpoints(e->actor, e->id.a, e->id.b, frame);
@@ -611,7 +607,7 @@ int coop_enemy_rel_pool_key(uint32_t key) {
     if (!key) return 0;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t S = coop_rd_ptr(en_comps(e->actor) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
         uint32_t cap = 0;
         if (!base || !coop_rd(S + 0x2c, &cap, 4) || !cap || cap > 256) continue;

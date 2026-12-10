@@ -50,11 +50,6 @@ static uint32_t n_hidden, n_shown, n_gone, n_reoff;
 #define AWAY_M 60.f
 
 
-static uint64_t comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
-static int alive(uint64_t a, uint32_t gen) {   // the same actor, still in the world (as coop_enemy.c's live test)
-    uint32_t g = 0;
-    return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
-}
 static int body_type(uint64_t body) {   // (as coop_enemy_copy.c body_type: 0 static, 1 keyframed, 2 dynamic)
     uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
     uint32_t rq = 0, rt = 0;
@@ -67,7 +62,7 @@ static int body_type(uint64_t body) {   // (as coop_enemy_copy.c body_type: 0 st
 // apply takes the old byte up, and is not saved or cleared (clearing it could drop a change the game made meanwhile).
 // Which code clears it after the apply is not read.
 static void set_drawn(uint64_t a, uint8_t hm) {
-    uint64_t g = coop_rd_ptr(comps(a) + 0x280);
+    uint64_t g = coop_rd_ptr(en_comps(a) + 0x280);
     if (!g) return;
     memcpy((void *)(uintptr_t)(g + 0x9d), &hm, 1);
     __atomic_fetch_or((uint32_t *)(uintptr_t)(g + 0xac), 0x200u, __ATOMIC_SEQ_CST);
@@ -78,12 +73,12 @@ static void set_drawn(uint64_t a, uint8_t hm) {
 // and undone here each tick; the game switching it off during the hide is not seen (it ORs a bit already set, and the
 // word does not change), so the show switches it on when this code holds it off, as the last state seen was on.
 static int talk_is_on(uint64_t a) {
-    uint64_t s = coop_rd_ptr(comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
     uint32_t w = 0;
     return s && coop_rd(s + 0x20, &w, 4) && !(w & 1);
 }
 static void talk_off(uint64_t a) {
-    uint64_t s = coop_rd_ptr(comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
     uint32_t w = 0, n = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || (w & 1)) return;
     __atomic_fetch_or((uint32_t *)(uintptr_t)(s + 0x20), 1u, __ATOMIC_SEQ_CST);
@@ -92,7 +87,7 @@ static void talk_off(uint64_t a) {
         for (uint32_t i = 0; i < n; i++) __atomic_fetch_and((uint16_t *)(uintptr_t)(arr + (uint64_t)i * 0x88 + 0x20), (uint16_t)~1u, __ATOMIC_SEQ_CST);
 }
 static void talk_on(Cpu *c, uint64_t a) {
-    uint64_t s = coop_rd_ptr(comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
     uint32_t w = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || !(w & 1)) return;
     __atomic_fetch_and((uint32_t *)(uintptr_t)(s + 0x20), ~1u, __ATOMIC_SEQ_CST);
@@ -106,7 +101,7 @@ static void drop(int i) {   // out of the list, and its contact records out of t
 // the same actor (its bodies are read for their records)
 int coop_disguise_ghosts(uint64_t *out, int max) {
     int n = 0;
-    for (int i = 0; i < HID_N && n < max; i++) { uint64_t a = atomic_load(&hid[i].actor); if (a && alive(a, hid[i].gen)) out[n++] = a; }
+    for (int i = 0; i < HID_N && n < max; i++) { uint64_t a = atomic_load(&hid[i].actor); if (a && coop_actor_is(a, hid[i].gen)) out[n++] = a; }
     return n;
 }
 typedef struct { uint64_t yiga[32]; float yp[32][3]; int ny; uint64_t npc[64]; float np[64][3]; int nn; } Scan;
@@ -125,7 +120,7 @@ void coop_disguise_tick(Cpu *c) {
     for (int i = 0; i < HID_N; i++) {
         uint64_t a = atomic_load(&hid[i].actor);
         if (!a) continue;
-        if (!alive(a, hid[i].gen)) {
+        if (!coop_actor_is(a, hid[i].gen)) {
             drop(i);
             n_gone++;
             rt_log("coop: story: the disguised %s %llx hidden here is gone (deleted, or another actor at its address): let go with nothing written (%u gone so far; %u contact pairs of hidden NPCs refused)", hid[i].name, (unsigned long long)a, n_gone, coop_life_veto_ghost_count());
@@ -155,7 +150,7 @@ void coop_disguise_tick(Cpu *c) {
         for (int i = 0; i < HID_N && at < 0; i++) if (!atomic_load(&hid[i].actor)) at = i;
         uint32_t gen = 0;
         if (at < 0 || !coop_rd(a + 0x10, &gen, 4)) continue;
-        uint64_t g = coop_rd_ptr(comps(a) + 0x280), b = coop_main_body(a);
+        uint64_t g = coop_rd_ptr(en_comps(a) + 0x280), b = coop_main_body(a);
         hid[at].gen = gen;
         hid[at].hm = 0;
         if (g) coop_rd(g + 0x9d, &hid[at].hm, 1);
@@ -176,7 +171,7 @@ void coop_disguise_tick(Cpu *c) {
     for (int id = 0; id <= COOP_MAX_PLAYERS && nw <= COOP_MAX_PLAYERS; id++) { uint64_t sa = coop_player_standin(id); if (sa && coop_rd(sa + COOP_ACTOR_POS, who[nw], 12)) nw++; }
     for (int i = 0; i < HID_N; i++) {   // shown again once no such Yiga is near and no Link sees it
         uint64_t a = atomic_load(&hid[i].actor);
-        if (!a || !alive(a, hid[i].gen)) continue;   // (gone: let go by the every-tick check above, next tick)
+        if (!a || !coop_actor_is(a, hid[i].gen)) continue;   // (gone: let go by the every-tick check above, next tick)
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
         int keep = 0;

@@ -1151,7 +1151,7 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         // (a dying enemy stays in the pick while its actor lives: its death clip is drawn, and its copy's own sampling of
         // that clip is not its owner's. A Talus dropped at its death played it alone for 2.2 s, until its ragdoll's
         // poses came, 1.165 m p95 against its owner: the tester's Talus play, build/sessions/20261122-181507, game B)
-        int live = e->life == EN_LIVE || (e->life == EN_DYING && en_alive(e->actor, e->gen));
+        int live = e->life == EN_LIVE || (e->life == EN_DYING && coop_actor_is(e->actor, e->gen));
         if (!live || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) { if (pc >= 0) pick_why(pc, PW_UNLIVE, 0); continue; }
         if (!nl) { pick_why(pc, PW_NOPLACE, 0); continue; }
         float d = 1e30f;

@@ -765,7 +765,7 @@ void en_jav_sweep(Cpu *c) {
     for (int i = 0; i < 32; i++) {
         if (jav_copy[i].st != 2) continue;
         uint64_t a = jav_copy[i].actor;
-        int alive = en_alive(a, jav_copy[i].gen);
+        int alive = coop_actor_is(a, jav_copy[i].gen);
         uint64_t cl = alive ? coop_rd_ptr(en_comps(a) + 0x268) : 0;
         if (!alive || cl != jav_copy[i].client || !en_jav_held(cl)) { jav_copy[i].st = 0, jav_copy[i].actor = 0, atomic_fetch_add(&n_jav_copy_freed, 1); continue; }
         EnCell *m = en_cell_of(a);

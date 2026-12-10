@@ -1015,7 +1015,7 @@ void en_swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t hands[16];
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
         for (int k = 0; k < n; k++) {
@@ -1052,7 +1052,7 @@ int en_swarm_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
         if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
         uint64_t hands[16];
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
@@ -1163,7 +1163,7 @@ void en_swarm_hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTenta
     uint64_t slot = 0;
     for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
         En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t k = coop_rd_ptr(en_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
         uint32_t ns = 0;
         if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;

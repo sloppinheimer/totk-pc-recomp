@@ -60,10 +60,6 @@ int coop_ab_force_inert(void) { return in_force_inert; }
 // taken back when a new one needs room (review 1 findings 26, 60, 82).
 #define WHEEL_N 64
 static struct { _Atomic uint64_t node, actor; _Atomic uint32_t gen; } wheel_off[WHEEL_N];
-static uint32_t actor_gen(uint64_t a) {
-    uint32_t g = 0;
-    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
-}
 static PlatMutex wheel_lock = PLAT_MUTEX_INIT;   // (two game threads claiming and sweeping at once: review 2 finding 18)
 static int wheel_slot_locked(uint64_t node, uint64_t actor, int add);
 static int wheel_slot(uint64_t node, uint64_t actor, int add) {
@@ -73,7 +69,7 @@ static int wheel_slot(uint64_t node, uint64_t actor, int add) {
     return k;
 }
 static int wheel_slot_locked(uint64_t node, uint64_t actor, int add) {
-    uint32_t gen = actor_gen(actor);
+    uint32_t gen = coop_actor_id(actor);
     for (int i = 0; i < WHEEL_N; i++)
         if (atomic_load(&wheel_off[i].node) == node && atomic_load(&wheel_off[i].actor) == actor && atomic_load(&wheel_off[i].gen) == gen) return i;
     for (int pass = 0; add && pass < 2; pass++) {
@@ -86,7 +82,7 @@ static int wheel_slot_locked(uint64_t node, uint64_t actor, int add) {
         }
         for (int i = 0; i < WHEEL_N; i++) {   // (full: the slots of wheels no longer followed freed)
             uint64_t a = atomic_load(&wheel_off[i].actor);
-            if (!a || !coop_ctn_driven(a) || actor_gen(a) != atomic_load(&wheel_off[i].gen)) atomic_store(&wheel_off[i].actor, 0), atomic_store(&wheel_off[i].node, 0);
+            if (!a || !coop_ctn_driven(a) || coop_actor_id(a) != atomic_load(&wheel_off[i].gen)) atomic_store(&wheel_off[i].actor, 0), atomic_store(&wheel_off[i].node, 0);
         }
     }
     if (add) {

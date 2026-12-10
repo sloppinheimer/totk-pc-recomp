@@ -1517,7 +1517,7 @@ static void cnt_owner_scan(void) {
     last = fr;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->owner != me || e->life != EN_LIVE || e->cell < 0 || e->cell >= EN_MAP_N || !e->actor || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->owner != me || e->life != EN_LIVE || e->cell < 0 || e->cell >= EN_MAP_N || !e->actor || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t s = coop_rd_ptr(en_comps(e->actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
         int32_t n = 0;
         if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) continue;
@@ -1588,7 +1588,7 @@ static void rcl_phase0(void) {   // (phase 0, under the enemy lock)
     if (fr % 6) return;   // (looked for every 6 frames while none is recalled)
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || e->cell < 0 || !e->actor || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t s = coop_rd_ptr(en_comps(e->actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
         int32_t n = 0;
         if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) continue;
@@ -1616,7 +1616,7 @@ static uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
     coop_lock_wait(&en_lock);
     for (int i = 0; i < EN_N && !p; i++) {
         En *e = &en_tab[i];
-        if (!e->used || !enid_eq(e->id, id) || e->cell < 0 || !en_alive(e->actor, e->gen)) continue;
+        if (!e->used || !enid_eq(e->id, id) || e->cell < 0 || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t s = coop_rd_ptr(en_comps(e->actor) + 0x448), r = s ? rec_at(s, skey, idx) : 0;
         p = r ? rec_proj(r) : 0;
         if (p && !(coop_actor_live(p))) p = 0;
@@ -2447,7 +2447,7 @@ static void charge_owner_scan(void) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0 || e->cell >= EN_MAP_N) { out[i].have = 0; continue; }
-        int live = e->life == EN_LIVE && e->actor && en_alive(e->actor, e->gen);
+        int live = e->life == EN_LIVE && e->actor && coop_actor_is(e->actor, e->gen);
         float r = live ? charge_of(e->actor) : 0;
         if (!out[i].have || !enid_eq(out[i].id, e->id)) memset(&out[i], 0, sizeof out[i]), out[i].id = e->id, out[i].have = 1, out[i].n = (uint16_t)fr;   // (its count begins anew each time this game runs it)
         int was = out[i].st;

@@ -354,7 +354,6 @@ static inline int en_talus_body(const char *n) {
 static inline uint64_t en_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 static inline uint64_t en_bsa(uint64_t a) { uint64_t k = en_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
 int32_t en_hp_of(uint64_t actor);
-int en_alive(uint64_t actor, uint32_t gen);
 void en_pose_of(uint64_t actor, float pose[7]);
 
 #define RECALL_KEY 0x5245434c00000000ull

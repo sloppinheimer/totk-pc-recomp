@@ -397,7 +397,7 @@ int en_reserve_woke(En *e) {
     uint64_t pa = 0, dc = 0;
     uint32_t pb = 0, w = 0;
     int32_t ast = 0;
-    if (e->life != EN_DYING || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen) || !coop_enemy_rel_parent(e->actor, &pa, &pb)) return 0;
+    if (e->life != EN_DYING || e->cell < 0 || !e->actor || !coop_actor_is(e->actor, e->gen) || !coop_enemy_rel_parent(e->actor, &pa, &pb)) return 0;
     if (!(dc = dc_of(e->actor)) || !coop_rd(dc + 0x20, &w, 4) || (w & 1) || !coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 5) return 0;
     EnCell *m = &en_map[e->cell];
     e->life = EN_LIVE, e->death_word = 0;
@@ -603,7 +603,7 @@ void en_hit_hand_over(En *e) {
     }
     // (its actor's life, read only while bound and alive: in a load the pointer may be stale; else the life as last read
     // in the ownership pass)
-    int32_t hp = e->cell >= 0 && en_alive(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
+    int32_t hp = e->cell >= 0 && coop_actor_is(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
     if (hp <= 0) hp = e->hp;
     if (hp <= 0 || hp > 1000000) {
         rt_log("coop: en: hit: %s %016llx given up with no life read here: none sent", e->name, (unsigned long long)e->id.a);
