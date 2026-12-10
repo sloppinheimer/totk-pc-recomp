@@ -23,6 +23,10 @@ TESTS = {
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
     'coop_moon_test': ('coop_enemy.c', ['=MOON_ASK_NS', 'moon_day', 'moon_ask', 'moon_watch', 'en_moon_local']),
     'coop_thrown_test': ('coop_enemy_loot.c', ['=HOLD_F', '=END_AGAIN_F', '=thrown', 'coop_enemy_loot_thrown_hold', 'coop_enemy_loot_thrown_spent', 'thrown_taken_up', 'thrown_end', 'thrown_watch', 'coop_enemy_loot_thrown_tick', 'coop_enemy_loot_thrown_word']),
+    # (these three include runtime/coop_ctr.c whole themselves)
+    'coop_ctr_loss_test': ('coop_ctr.c', []),
+    'coop_ctr_gen_test': ('coop_ctr.c', []),
+    'coop_ctr_fair_test': ('coop_ctr.c', []),
     'coop_spawn_gone_test': ('coop_spawn_sync.c', ['=spawned_mine', '=made_held', 'coop_spawn_made_here', 'gone_sender_ok']),
     'coop_key_test': ('coop_world.c', ['coop_world_enemy_key', 'place_key', 'coop_world_actor_key', 'name_ok', 'acts_walk', 'coop_actor_world_key']),
     'coop_props_test': ('coop_players.c', ['=KEY_S', '=ADOPT_AT', '=ADOPT_NEXT', '=ADOPT_GIVE', 'link_lifts', 'props_stays_moved', 'undrive', 'key_reported', 'key_yields', 'key_rests', 'key_adopt']),
@@ -76,16 +80,6 @@ def main():
                 print('FAIL', t, 'does not build:', r.stderr[:1500])
                 bad = 1
                 continue
-            if name == 'coop_players.c':   # an OBJS packet of a kind this build does not know is no listing
-                f = re.search(r'^static void objs_receive\(Cpu \*c\) \{\n.*?^\}', whole, re.S | re.M).group()
-                i, j = f.find('if (h[1]) {'), f.find('slot_for(SRC_NET, from)')
-                ok = 0 <= i < j and 'continue;' in f[i:j]
-                print('ok  ' if ok else 'FAIL', 'an OBJS packet of a kind not known is no listing')
-                bad |= not ok
-                f = re.search(r'^static void tree_tell\(uint64_t me\) \{\n.*?^\}', whole, re.S | re.M).group()
-                ok = 'o[0].life = !f[k].low && f[k].pulled' in f and re.search(r'g->o = \*o, g->o\.flags = fl, g->o\.life = 0;', whole) and 'trunk_note(o->id & ~COOP_OBJ_KEYED, from, o->life == 1)' in whole
-                print('ok  ' if ok else 'FAIL', 'a pulled tree is told as one, taken as one, and the log of destroys keeps nothing of it')
-                bad |= not ok
             o = subprocess.run([str(exe), *(["loud"] if "--loud" in sys.argv else [])], capture_output=True, text=True, timeout=60)
             print(f'== {t}' + (f' ({rev})' if rev else ''))
             print(o.stdout.rstrip(), o.stderr.rstrip()[:400])

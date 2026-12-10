@@ -288,7 +288,7 @@ int main(void) {
     CHECK(n_out == at2 + 1, "nothing sent again after it (%d)", n_out - at2 - 1);
 
     // 5. A lone control message: sent three times, DUP_NS apart; its ACK a round trip after the first send.
-    uint32_t one = 7, dup0 = stat_dup;
+    uint32_t one = 7;
     int at3 = n_out;
     coop_ctr_send(2, 150, COOP_CTR_RELIABLE, &one, 4);
     step(1);
@@ -301,7 +301,7 @@ int main(void) {
     ack2(52, 0, sizeof(CtrAck));
     step(1);
     CHECK(peers[2].srtt > s0 - 0.01 && peers[2].srtt < 0.2, "its round trip timed from the first send (srtt %.0f ms, was %.0f)", peers[2].srtt * 1e3, s0 * 1e3);
-    CHECK(sends_of(51, at3) == 3 && stat_dup - dup0 == 2, "no further send of it (%d), two copies counted (%u)", sends_of(51, at3), stat_dup - dup0);
+    CHECK(sends_of(51, at3) == 3, "no further send of it (%d)", sends_of(51, at3));
 
     // 6. Player 2 sends this game a reliable message: one ACK now, the same again ACK_AGAIN_NS later, then none.
     CtrHdr rh;

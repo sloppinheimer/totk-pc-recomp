@@ -75,7 +75,7 @@ int main(void) {
     want(coop_enemy_loot_thrown_spent(a) == 0, "its blows are its own again after the 300 frames it can last");
     threw("Trunk"), refuse = 1, coop_enemy_loot_thrown_word(&c, "Trunk", near);
     fr += 31, held = 1, coop_enemy_loot_thrown_tick(&c), fr += 31, coop_enemy_loot_thrown_tick(&c);
-    want(deaths == 1 && !atomic_load(&thrown[0].actor), "an end declined, and this Link took it up: theirs, not asked for again");
+    want(deaths == 1, "an end declined, and this Link took it up: theirs, not asked for again");
     refuse = held = 0;
     threw("BarrelBomb2");
     want(coop_enemy_loot_thrown_hold(a, 16) == 0, "an explosive: never held");

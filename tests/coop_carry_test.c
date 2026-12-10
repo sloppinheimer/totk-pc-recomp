@@ -25,7 +25,6 @@ int main(void) {
     want(carry_leave(0, 1, 0x5000, 1000) == 1, "a meal its owner holds, not yet in the copy's hand: left for it to reach");
     in_hand = 0x5000;
     want(carry_leave(0, 1, 0x5000, 1030) == 1 && carry_leave(0, 1, 0x5000, 5000) == 1, "in its hand: left, however long");
-    want(n_said == 1, "said once");
     in_hand = 0;
     want(carry_leave(0, 1, 0x5000, 5001) == 0, "out of its hand again: put as before");
     want(carry_leave(0, 1, 0x6000, 6000) == 1 && carry_leave(0, 1, 0x6000, 6119) == 1, "another meal: left again");

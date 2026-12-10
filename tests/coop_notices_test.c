@@ -34,7 +34,12 @@ uint32_t coop_sess_saves_loaded(void) { return saves_n; }
 int coop_sess_loading(void) { return 0; }
 int coop_notices_on(void) { return on; }
 int coop_net_id(void) { return 1; }
-void coop_net_hit_send(const void *d, int n) { (void)n; sent += out.left == 2; (void)d; snprintf(last_label, sizeof last_label, "%s", out.p.label); }
+static uint32_t told_seq;   // (a travel is told by its repeats of one number: counted once each)
+void coop_net_hit_send(const void *d, int n) {
+    (void)n, (void)d;
+    if (!sent || out.p.seq != told_seq) sent++, told_seq = out.p.seq;
+    snprintf(last_label, sizeof last_label, "%s", out.p.label);
+}
 int64_t frame_step_world_us(void) { return now_us; }
 void rt_log(const char *f, ...) { (void)f; }
 int coop_rd(uint64_t a, void *o, size_t n) {

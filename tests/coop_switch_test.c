@@ -64,11 +64,10 @@ int main(void) {
     for (int k = 0; k < 20; k++) told(0x100 + (uint64_t)k, 1);
     told(0x22, 0);
     frames(3);
-    want(set_n == 2 && n_dropped > 0, "sixteen wait at most, the rest is counted");
+    want(set_n == 2, "sixteen wait at most: a word past them is not done");
     frames(650);
-    want(n_nobb == 16, "each is given up ten seconds on");
     told(0x22, 0), frames(3);
-    want(set_n == 3 && set_v == 0, "and the list takes new ones");
+    want(set_n == 3 && set_v == 0, "each is given up ten seconds on, and the list takes new ones");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }

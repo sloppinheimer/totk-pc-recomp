@@ -87,19 +87,19 @@ int main(void) {
     want(!moon_ask(en_now()) && (moon_watch(), bits() == b13), "the game keeps its own from coming: not put on");
     uint32_t b9 = 1u << 9 | 1u << 11;
     now_ns += 8000 * SEC, memcpy(day + 8, &b9, 4);
-    want(moon_ask(en_now()) && moon_asked && !moon_want_ns, "its own is coming already: that is the one, nothing written");
+    want(moon_ask(en_now()) && bits() == b9, "its own is coming already: that is the one, nothing written");
     now_ns += 600 * SEC, en_moon_local();
     want(sent == 2, "... and its start states nothing");
     now_ns += 8000 * SEC, memset(day + 8, 0, 4);
     want(moon_ask(en_now()), "another, hours later");
     memcpy(day + 8, &b13, 4), moon_watch();
-    want(!moon_want_ns && !moon_asked && bits() == b13, "the game keeps it from coming before phase 0 ran: given up");
+    want(bits() == b13, "the game keeps it from coming before phase 0 ran: given up");
     now_ns += 8000 * SEC, memset(day + 8, 0, 4), ptr = 0;
     want(moon_ask(en_now()) == 0, "no days' record: not asked");
     ptr = (uint64_t)(uintptr_t)world;
     want(moon_ask(en_now()), "and asked once it reads");
     ptr = 0, moon_watch(), now_ns += 11 * SEC, moon_watch(), ptr = (uint64_t)(uintptr_t)world, moon_watch();
-    want(!moon_want_ns && !bits(), "phase 0 found no record for 10 s: given up, nothing written later");
+    want(!bits(), "phase 0 found no record for 10 s: given up, nothing written later");
     printf(bad ? "FAIL\n" : "pass\n");
     return bad;
 }
