@@ -51,20 +51,19 @@ static struct {
     uint32_t name_hash;   // its name's, when first seen (an actor in a gone one's memory has another)
     uint64_t first_ns;    // when first seen (plat_now_ns: how long this game has run it, for whose an enemy is)
 } seen[SEEN_N];
-static uint32_t name_hash_of(uint64_t a) {
+uint32_t coop_world_name_hash(uint64_t a) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     uint32_t h = COOP_FNV_SEED;
     h = coop_fnv1a_str(h, nm);
     return h;
 }
-uint32_t coop_world_name_hash(uint64_t a) { return name_hash_of(a); }   // (for coop_spawn_sync.c)
 // Its first place, set where it is first seen (its first update): set at the first scan instead, up to 0.1 s later,
 // an enemy that moved by then had another key in each game (code review, 2026-11-06).
 static void set_home(int h, uint64_t actor) {
     float p[3];
     atomic_store_explicit(&seen[h].home_ok, 0, memory_order_relaxed);
-    seen[h].name_hash = name_hash_of(actor);
+    seen[h].name_hash = coop_world_name_hash(actor);
     seen[h].first_ns = plat_now_ns();
     if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
     memcpy(seen[h].home, p, 12);
@@ -87,7 +86,7 @@ void coop_actor_seen(uint64_t actor) {
         if (atomic_load_explicit(&seen[h].actor, memory_order_relaxed) == actor) {
             // Back after more than a second unseen with another name: another actor in a gone one's memory, which took
             // the gone one's first place and key (code review, 2026-11-06). Its own now.
-            if (now - atomic_load_explicit(&seen[h].at_us, memory_order_relaxed) > 1000000 && name_hash_of(actor) != seen[h].name_hash)
+            if (now - atomic_load_explicit(&seen[h].at_us, memory_order_relaxed) > 1000000 && coop_world_name_hash(actor) != seen[h].name_hash)
                 set_home((int)h, actor);
             atomic_store_explicit(&seen[h].at_us, now, memory_order_relaxed);
             return;
@@ -131,7 +130,7 @@ static uint64_t life_word(uint64_t a, int k) {
     uint64_t p = lc ? coop_rd_ptr(lc + 0x1830 + 8 * (uint64_t)k) : 0;
     return p ? p + 8 : 0;
 }
-static int life_of(uint64_t a) {
+int coop_life_of(uint64_t a) {
     uint32_t v = 0;
     uint64_t p = life_word(a, 0);
     return p && coop_rd(p, &v, 4) ? (int)v : -1;
@@ -140,7 +139,6 @@ static void set_life(uint64_t a, int v) {
     uint64_t p = life_word(a, 0);
     if (p) ST32(p, (uint32_t)(v < 0 ? 0 : v));
 }
-int coop_life_of(uint64_t a) { return life_of(a); }          // -1: no life component
 void coop_set_life(uint64_t a, int v) { set_life(a, v); }
 int coop_life_max_of(uint64_t a) {   // most life, -1 none
     uint32_t v = 0;
@@ -148,7 +146,7 @@ int coop_life_max_of(uint64_t a) {   // most life, -1 none
     return p && coop_rd(p, &v, 4) ? (int)v : -1;
 }
 
-static uint32_t enemy_key(const char *name, const float home[3]) {
+uint32_t coop_world_enemy_key(const char *name, const float home[3]) {
     uint32_t h = COOP_FNV_SEED;
     h = coop_fnv1a_str(h, name);
     for (int k = 0; k < 3; k++) {
@@ -157,7 +155,6 @@ static uint32_t enemy_key(const char *name, const float home[3]) {
     }
     return h ? h : 1;
 }
-uint32_t coop_world_enemy_key(const char *name, const float home[3]) { return enemy_key(name, home); }   // (for coop_spawn_sync.c)
 // An actor placed in the map has its placement's hash, [actor+0x370]+0x88 (the same in 1.2.1 and 1.4.3, and the
 // same actor's in both games; TOTK_COOP_TEST_ACTORDUMP); 0 or all ones for one made at run time. TotK Online keys map
 // actors by it (read for behaviour only): it holds when the actor has moved before a game first sees it, and two of
@@ -167,29 +164,20 @@ uint32_t coop_world_enemy_key(const char *name, const float home[3]) { return en
 // the game that let go, at another time in each, so its break was "not here" in the other and its drops came twice. The hash is
 // the map entity's, copied by the create from the placement's record, and all ones without one (facts/engine.md 3.4); a record
 // has one actor at a time (P+0x20).
-#define PLACE_HASH_PTR 0x370
-#define PLACE_HASH 0x88
-static uint64_t place_hash(uint64_t a) {
-    uint64_t ph = 0, pp = a ? coop_rd_ptr(a + PLACE_HASH_PTR) : 0;
-    if (pp) coop_rd(pp + PLACE_HASH, &ph, 8);
-    return ph == ~0ull ? 0 : ph;
-}
-uint64_t coop_actor_place_hash(uint64_t a) { return place_hash(a); }   // (0: made at run time)
-int coop_actor_placed(uint64_t a) { return place_hash(a) != 0; }   // an actor of the map's placement (the same in every game)
+int coop_actor_placed(uint64_t a) { return coop_actor_hash(a) != 0; }   // an actor of the map's placement (the same in every game)
 static uint32_t place_key(uint64_t a, const char *name) {
-    uint64_t ph = place_hash(a);
+    uint64_t ph = coop_actor_hash(a);
     if (!ph) return 0;
-    uint32_t h = 2166136261u ^ 0x50u;   // (apart from enemy_key's)
+    uint32_t h = 2166136261u ^ 0x50u;   // (apart from coop_world_enemy_key's)
     h = coop_fnv1a_str(h, name);
     for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ph >> (8 * b))) * 16777619u;
     return h ? h : 1;
 }
-// An actor's key: its placement's (place_key), else its name and home (enemy_key).
-static uint32_t actor_key(uint64_t a, const char *name, const float home[3]) {
+// An actor's key: its placement's (place_key), else its name and home (coop_world_enemy_key).
+uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3]) {
     uint32_t k = place_key(a, name);
-    return k ? k : enemy_key(name, home);
+    return k ? k : coop_world_enemy_key(name, home);
 }
-uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3]) { return actor_key(a, name, home); }   // (for the files split out of this one)
 int coop_world_live_now(uint64_t a) {   // ran its calc in the last second (the seen table)
     uint32_t h = (uint32_t)((a >> 4) * 2654435761u) & (SEEN_N - 1);
     int64_t now = frame_step_world_us();
@@ -199,7 +187,7 @@ int coop_world_live_now(uint64_t a) {   // ran its calc in the last second (the 
     return 0;
 }
 
-// Calls fn for each actor updated in the last second, with its name, its key (actor_key: a placed one's is the same in
+// Calls fn for each actor updated in the last second, with its name, its key (coop_world_actor_key: a placed one's is the same in
 // every game, wherever it is) and whether it was first seen just now.
 void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key, int first, void *arg), void *arg) {
     int64_t now = frame_step_world_us();
@@ -216,7 +204,7 @@ void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key
             atomic_store_explicit(&seen[i].home_ok, 1, memory_order_release);
         }
         if (first_of[i] != a) first_of[i] = a, first = 1;
-        fn(a, nm, actor_key(a, nm, seen[i].home), first, arg);
+        fn(a, nm, coop_world_actor_key(a, nm, seen[i].home), first, arg);
     }
 }
 
@@ -285,7 +273,7 @@ static int acts_walk(int lo, void (*fn)(uint64_t actor, const char *name, uint32
         float home[3];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6) continue;
         if (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
-        fn(a, nm, actor_key(a, nm, home), st, arg);
+        fn(a, nm, coop_world_actor_key(a, nm, home), st, arg);
     }
     return i;
 }
@@ -367,7 +355,7 @@ uint32_t coop_actor_world_key(uint64_t a) {
     if (strnlen(nm, 40) == 40 && !coop_rd(np + 40, nm + 40, 23)) nm[40] = 0;
     nm[63] = 0;
     if (!name_ok(nm) || (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12))) return 0;
-    return actor_key(a, nm, home);
+    return coop_world_actor_key(a, nm, home);
 }
 
 // The key of the actor of a cell (its name in nm).
@@ -379,7 +367,7 @@ static uint32_t cell_key(int cell, uint64_t a, const char *nm) {
         atomic_store_explicit(&seen[cell].home_of, a, memory_order_release);
         atomic_store_explicit(&seen[cell].home_ok, 1, memory_order_release);
     }
-    return actor_key(a, nm, seen[cell].home);
+    return coop_world_actor_key(a, nm, seen[cell].home);
 }
 // An enemy this game updates, with its key (0 if not an enemy); for the probes below.
 static uint32_t enemy_of(int cell, uint64_t a, char *nm, size_t n) {
@@ -421,7 +409,7 @@ static void probe_one(int cell, uint64_t a, void *arg) {
     if (!key || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(probe_me + COOP_ACTOR_POS, q, 12)) return;
     float dx = p[0] - q[0], dz = p[2] - q[2];
     if (dx * dx + dz * dz > 150.f * 150.f) return;
-    rt_log("coop: enemy %s %08x at %.1f %.1f %.1f, life %d; this Link at %.1f %.1f %.1f", nm, key, p[0], p[1], p[2], life_of(a), q[0], q[1], q[2]);
+    rt_log("coop: enemy %s %08x at %.1f %.1f %.1f, life %d; this Link at %.1f %.1f %.1f", nm, key, p[0], p[1], p[2], coop_life_of(a), q[0], q[1], q[2]);
 }
 
 // ---- PROBE (TOTK_COOP_TRACE=target): where an enemy keeps the Link it is after. For enemies within 40 m: words in
@@ -467,9 +455,9 @@ static void target_probe_one(int cell, uint64_t a, void *arg) {
         float r[3];
         if (!coop_rd(tp_links[i] + COOP_ACTOR_POS, r, 12)) continue;
         float ex = p[0] - r[0], ez = p[2] - r[2];
-        n += snprintf(line + n, sizeof line - n, " co-op Link %d at %.1f m, life %d;", i, sqrtf(ex * ex + ez * ez), life_of(tp_links[i]));
+        n += snprintf(line + n, sizeof line - n, " co-op Link %d at %.1f m, life %d;", i, sqrtf(ex * ex + ez * ez), coop_life_of(tp_links[i]));
     }
-    n += snprintf(line + n, sizeof line - n, " this Link life %d;", life_of(tp_links[0]));
+    n += snprintf(line + n, sizeof line - n, " this Link life %d;", coop_life_of(tp_links[0]));
     static uint64_t w[0x1000 / 8], cw[0x800 / 8], tw[0x800 / 8];
     if (coop_rd(a, w, sizeof w))
         for (int j = 0; j < 0x1000 / 8 && n < 1900; j++)

@@ -653,8 +653,8 @@ int coop_life_v3(Cpu *c, uint64_t off) {
 // and bow are actors of their own, each with a solid body warped to the hand every frame). A Player's bodies are not
 // one pointer: its physics object Ctl = [[[actor+0x228]+0x50]+0x20] holds a main body, a character controller's body,
 // a named body list, entity sets, sensor sets, a provider of more sets and an extra holder with two lists, and the
-// game's own "every body of this actor" walk main+0x3cc9b4 (with main+0x2962c58) visits them all. all_bodies below is
-// that walk, read instruction by instruction (research notes player-physics/all_bodies.c, where each line carries the
+// game's own "every body of this actor" walk main+0x3cc9b4 (with main+0x2962c58) visits them all. coop_life_bodies below is
+// that walk, read instruction by instruction (research notes player-physics/coop_life_bodies.c, where each line carries the
 // address it was read at). The first version of this veto listed [Ctl+0x150] alone; a second body of the stand-in's
 // then arrived inside a build's steering stick, pushed it out of its place and held it there until the stick's bond
 // strained through and the game removed it (plan section 28; research notes physics/README.md section 8).
@@ -804,7 +804,7 @@ static void ab_list(uint64_t L, int need2, uint64_t *out, int *n, int max) {
         node = next - (uint64_t)(int64_t)off;
     }
 }
-static int all_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
+int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     int n = 0;
     uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20) : 0;
     if (!ctl) return 0;
@@ -822,10 +822,9 @@ static int all_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     if (X) ab_list(coop_rd_ptr(X + 8), 0, out, &n, max), ab_list(coop_rd_ptr(X + 0x10), 1, out, &n, max);
     return n;
 }
-int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) { return all_bodies(c, actor, out, max); }   // (the enemy sync's riders, coop_enemy_copy.c)
 // An actor's bodies by slot, in an order every game has the same: the main body, the controller's, the named array and
 // the entity sets, each an array walked by its index, the sets those of the pack's ControllerSetParam in its order
-// (local ones, then the provider's by the game's own index) [read: all_bodies' sources; inferred: each array is filled
+// (local ones, then the provider's by the game's own index) [read: coop_life_bodies' sources; inferred: each array is filled
 // in the pack's order, as the files are]. Every entry keeps its slot: a null one is a 0 there and a body in two slots is
 // in both, so one game's missing body moves no other body's slot (the lead's review: a de-duplicated list shifted every
 // later index). Left out: the sensor sets and the extra holder's two linked lists, whose order is the order their nodes
@@ -853,7 +852,7 @@ int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
 // (of: when given, of[i] is set to `who` for each record added: the actor the log names for it)
 static int actor_holders(Cpu *c, uint64_t a, uint64_t *out, int n, int max, uint64_t *of, uint64_t who) {
     uint64_t b[96];
-    int nb = all_bodies(c, a, b, 96);
+    int nb = coop_life_bodies(c, a, b, 96);
     for (int i = 0; i < nb; i++)
         for (int w = 0; w < 2; w++) {
             uint64_t h = coop_rd_ptr(b[i] + (w ? 0x148 : 0x140));

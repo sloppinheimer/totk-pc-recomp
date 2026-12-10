@@ -20,6 +20,7 @@ int coop_rd(uint64_t a, void *o, int n) {
     return 1;
 }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
+uint64_t coop_actor_hash(uint64_t a) { uint64_t p = coop_rd_ptr(a + 0x370), h = 0; if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0; return h; }
 uint64_t coop_resident_named(const char *n, uint64_t *ref) { (void)n; *ref = (uint64_t)(uintptr_t)pool; return 1; }
 static int seen_home(uint64_t a, float o[3]) { (void)a; memcpy(o, home_, 12); return have_home; }
 #include "coop_math.h"
@@ -50,9 +51,9 @@ int main(void) {
     want(one() != k && walk() == one(), "another placement of its name at that place: another key");
     placed(~0ull), at(10);
     uint32_t r = one();
-    want(r && r == enemy_key(name, (float[3]){10, 0, 0}) && walk() == r, "made at run time: its name and place, as before");
+    want(r && r == coop_world_enemy_key(name, (float[3]){10, 0, 0}) && walk() == r, "made at run time: its name and place, as before");
     have_home = 1, home_[0] = 3;
-    want(one() == enemy_key(name, home_), "... where it was first seen, when that is known");
+    want(one() == coop_world_enemy_key(name, home_), "... where it was first seen, when that is known");
     have_home = 0, strcpy(name, "Obj_AVeryLongNameOfAThingThatIsOverFortyChars_A"), at(10);
     want(one() && one() == walk(), "a name over forty letters: one key, both ways");
     printf(bad ? "FAIL\n" : "pass\n");

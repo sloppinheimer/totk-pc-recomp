@@ -24,7 +24,6 @@ void coop_set_life(uint64_t a, int v);
 int coop_life_max_of(uint64_t a);
 // the key of an actor placed nowhere
 uint32_t coop_world_enemy_key(const char *name, const float home[3]);
-uint64_t coop_actor_place_hash(uint64_t a);
 // an actor of the map's placement
 // (a placed weapon of the name of one in a Link's hand is watched as any other is: gear_loose)
 int coop_actor_placed(uint64_t a);

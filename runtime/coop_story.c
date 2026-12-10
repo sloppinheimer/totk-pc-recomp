@@ -54,7 +54,7 @@ int coop_story_event_playing(void) {
     uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558);
     return E && coop_rd_ptr(E + 0x58) != 0;
 }
-static int event_now(char *name, int n) {   // this game's playing event: its kind, and its name in name
+int coop_story_event_name(char *name, int n) {   // this game's playing event: its kind, and its name in name
     if (n > 0) name[0] = 0;
     uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558), P = E ? coop_rd_ptr(E + 0x58) : 0;
     if (!P) return STORY_NONE;
@@ -75,7 +75,6 @@ static int event_now(char *name, int n) {   // this game's playing event: its ki
 }
 
 // This game's playing event's name ("" none), for coop_korok.c's count of how long a discovery event waited.
-int coop_story_event_name(char *name, int n) { return event_now(name, n); }
 
 // The owner's side, once a state: the kind for NetState flags bits 17..18. While in an event it also counts the
 // states whose sent clips did not move for a second (every weighted slot's clip and frame as a second before): if
@@ -85,7 +84,7 @@ static _Atomic uint32_t n_states, n_held, n_changes, n_kind[4];
 int coop_story_owner(const CoopAnim *anim) {
     static char name[64], last[64];
     static int last_kind = -1;
-    int kind = event_now(name, sizeof name);
+    int kind = coop_story_event_name(name, sizeof name);
     if (kind != last_kind || strcmp(name, last)) {
         if (arena_demo(name)) atomic_fetch_add_explicit(&n_arena, 1, memory_order_relaxed);   // (once per event)
         uint32_t k = atomic_fetch_add(&n_changes, 1);

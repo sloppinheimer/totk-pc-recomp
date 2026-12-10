@@ -756,7 +756,7 @@ static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n the
 }
 // (an actor's touch bits: 0x80000000 | its slot count << 24 | for slot i, at bit 3i: 1 fire (+0x2c bit 0), 2 ice
 // (bit 7), 4 electric (bit 6); 0 none. Either role: the copy's are its own, read outside its model phase)
-static uint32_t cnd_bits(uint64_t actor) {
+uint32_t coop_enemy_cnd_bits(uint64_t actor) {
     uint32_t n = 0, w = 0, out = 0;
     uint64_t sl = cnd_slots(actor, &n);
     if (!sl) return 0;
@@ -764,19 +764,17 @@ static uint32_t cnd_bits(uint64_t actor) {
         if (coop_rd(sl + i * 0x100 + 0x2c, &w, 4)) out |= ((w & 1) | (w >> 6 & 2) | (w >> 4 & 4)) << (3 * i);
     return 0x80000000u | n << 24 | out;
 }
-uint32_t coop_enemy_cnd_bits(uint64_t actor) { return cnd_bits(actor); }   // (coop_check.c's record)
 // (an actor's slots armed by its Condition update: bit i when slot i's word +0x24 has 0x200, which main+0x269400 sets
 // when main+0x1c4dee0 armed, and clears with bits 8 to 11 each update [read]; 0x80000000 | count << 24; 0 none)
-static uint32_t cnd_armed(uint64_t actor) {
+uint32_t coop_enemy_cnd_armed(uint64_t actor) {
     uint32_t n = 0, w = 0, out = 0;
     uint64_t sl = cnd_slots(actor, &n);
     if (!sl) return 0;
     for (uint32_t i = 0; i < n; i++) if (coop_rd(sl + i * 0x100 + 0x24, &w, 4) && (w & 0x200)) out |= 1u << i;
     return 0x80000000u | n << 24 | out;
 }
-uint32_t coop_enemy_cnd_armed(uint64_t actor) { return cnd_armed(actor); }   // (coop_check.c's record)
 static void cnd_of(uint64_t actor, const char *name, EnState *s) {   // (the owner)
-    s->cdw = cnd_bits(actor);
+    s->cdw = coop_enemy_cnd_bits(actor);
     static int at = -2, dur, phase;
     static char pre[40];
     static uint64_t first_ns, who;
@@ -1168,7 +1166,7 @@ static int mem_index(uint64_t bb, int key) {
     }
     return -1;
 }
-static uint64_t mem_bb(uint64_t actor) {
+uint64_t en_bb_of(uint64_t actor) {
     uint64_t c0 = coop_rd_ptr(en_comps(actor));
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
@@ -2203,7 +2201,7 @@ int coop_gohma_leg(uint64_t actor, uint64_t body) {   // (a copy's hit list) whi
     return -1;
 }
 static uint8_t gohma_read(Cpu *c, uint64_t actor) {   // (the owner) 0x80 | its broken legs
-    uint64_t bb = mem_bb(actor), vals;
+    uint64_t bb = en_bb_of(actor), vals;
     if (!bb) return 0;
     const char *key = "LegNum";
     int32_t ix = (int32_t)coop_guest_call(c, MOD_MAIN_BASE + 0xce0858, bb, (uint64_t)(uintptr_t)&key, 0, 0);   // (its index among the S32s, as the node asks it)
@@ -2903,7 +2901,6 @@ static const BbKind *bb_kind(const char *n) {
 }
 static uint32_t bb_sec(int t) { return t == BBT_F32 ? 0x120 : t == BBT_BOOL ? 0x198 : t == BBT_S32 ? 0xa8 : 0x210; }
 static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
-uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
 // actor BlackboardParamTable the AS reads the actor blackboard's value of the same name through its link table, on
@@ -2975,7 +2972,7 @@ typedef struct { const char *prefix, *key; int type; } BkKey;
 // (main+0x21f7a78 to 0x21f7b94; the fin's main+0x22bad24) plays every frame the clip named by the string SharkASName of
 // its parent boss's actor blackboard. Only the boss's AI writes it: OneShotDungeonBossZoraSharkAsPlay's calc
 // main+0x251ef4c finds the slot by main+0x251f05c(T, &name) (a name search over the char* at [T+8], T+0 their count) and
-// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard ([[comps+0]+0x10], mem_bb) [read: Ghidra]. A copy
+// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard ([[comps+0]+0x10], en_bb_of) [read: Ghidra]. A copy
 // runs no AI, so its boss's string stayed empty and its shark played nothing: in the tester's game 1 the whole shark lay
 // on the arena floor, unanimated, where its owner's swam in the muck, and fired none of the beams its clips' events fire
 // (one game's Mucktorok shooting, the other's idle). The text is one of the boss's graphs' ASName inputs, 26 names and
@@ -3090,7 +3087,7 @@ static void bk_of(uint64_t actor, const char *name, EnState *s) {   // (the owne
     uint64_t bb = 0;
     for (int i = 0, k = 0; i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
-        if (!bb && !(bb = mem_bb(actor))) return;
+        if (!bb && !(bb = en_bb_of(actor))) return;
         if (bk_keys[i].type == BBT_STRIX) {
             int sl = strix_slot(bb, bk_keys[i].key), v = sl >= 0 ? strix_of(bb, sl) : -1;
             if (v >= 0) s->bkv[k] = (int8_t)v, s->bkm |= (uint8_t)(1u << k);
@@ -3114,7 +3111,7 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
     if (!m->show_bkm) return;
     char name[48];
     coop_actor_name(actor, name, sizeof name);
-    uint64_t bb = mem_bb(actor);
+    uint64_t bb = en_bb_of(actor);
     for (int i = 0, k = 0; bb && i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         int kk = k++;
@@ -3153,7 +3150,7 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
 // (the owner, phase 0) its kind's values; the mask of those found
 static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     const BbKind *k = bb_kind(name);
-    uint64_t bb = k ? mem_bb(actor) : 0;
+    uint64_t bb = k ? en_bb_of(actor) : 0;
     float rp[3];
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
     uint8_t mask = 0;
@@ -3192,7 +3189,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
 int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
     char nm[48];
     const BbKind *k = bb_kind(coop_actor_name(actor, nm, sizeof nm));
-    uint64_t bb = k ? mem_bb(actor) : 0;
+    uint64_t bb = k ? en_bb_of(actor) : 0;
     float rp[3];
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
     int n = 0;
@@ -3233,7 +3230,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         }
     }
     uint8_t want = m->show_bbn;
-    uint64_t bb = want ? mem_bb(actor) : 0;
+    uint64_t bb = want ? en_bb_of(actor) : 0;
     float rp[3];
     {   // (every 2 s: what got through and what it did: the runner's and nodes' calls, the bone modifier's request count
         // [M+0x58], M = [[[[comps+0x50]+0x20]+0x158]+0x148], and the blackboard's CurrentSandOffset here against its owner's)
@@ -3371,7 +3368,7 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
            (unsigned long long)w, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, m->att_tries, (int)cs, (int)cs2);
 }
 static uint8_t mem_read(uint64_t actor) {
-    uint64_t bb = mem_bb(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0;
+    uint64_t bb = en_bb_of(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0;
     uint8_t out = 0x80;
     for (int k = 0; vals && k < MEM_N; k++) {
         int i = mem_index(bb, k);
@@ -3381,7 +3378,7 @@ static uint8_t mem_read(uint64_t actor) {
     return out;
 }
 static void mem_write(uint64_t actor, uint8_t want, const char *name) {
-    uint64_t bb = mem_bb(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0, locks = bb ? coop_rd_ptr(bb + 0x1e0) : 0, counts = bb ? coop_rd_ptr(bb + 0x1f0) : 0;
+    uint64_t bb = en_bb_of(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0, locks = bb ? coop_rd_ptr(bb + 0x1e0) : 0, counts = bb ? coop_rd_ptr(bb + 0x1f0) : 0;
     if (!(want & 0x80) || !vals) return;
     for (int k = 0; k < MEM_N; k++) {
         int i = mem_index(bb, k);
@@ -3579,7 +3576,7 @@ int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]) {
 }
 static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t *lock, uint64_t *count, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
     static const char *const keys[2][2] = {{"TerrainMaterial", "TerrainTextureIndex"}, {"Enemy_Golem_TerrainMaterial", "Enemy_Golem_TerrainTextureIndex"}};
-    uint64_t bb = mem_bb(actor), sec = bb_sec(BBT_S32);
+    uint64_t bb = en_bb_of(actor), sec = bb_sec(BBT_S32);
     int ix = bb ? coop_bb_index(bb, (uint32_t)sec, coop_murmur3(keys[kind == 2][which])) : -1;
     uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, lk = ix >= 0 ? coop_rd_ptr(bb + sec + 0x48) : 0, cn = ix >= 0 ? coop_rd_ptr(bb + sec + 0x58) : 0;
     *cell = vals ? vals + 4ull * (uint64_t)ix : 0, *lock = lk ? lk + (uint64_t)ix : 0, *count = cn ? cn + (uint64_t)ix : 0;
@@ -8255,7 +8252,7 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t life, pad[3]; En
 _Static_assert(sizeof(MState) <= 2000, "a state fits two transport payloads on the wire (st_encode)");
 #define ST_OLD_OK (sizeof(MState) <= 1100)
 
-static uint64_t key_of(Enid id) {
+uint64_t en_state_key(Enid id) {
     uint64_t h = 1469598103934665603ull;
     const uint8_t *b = (const uint8_t *)&id;
     for (size_t i = 0; i < sizeof id; i++) h = (h ^ b[i]) * 1099511628211ull;
@@ -8269,7 +8266,7 @@ static uint64_t key_of(Enid id) {
 // - The body (MState past its 32-byte header, as far as it is sent: len) is cut into 4-byte words. A key state sends a
 //   mask of its words that are not zero and those words; every other state a mask of the words that differ from its
 //   key's and those words. Keys go every ST_KEY_EVERY sends, or ST_KEY_NS after the last, under their own latest-only
-//   keys (key_of ^ ST_KEYSLOT), so the states after a key do not overwrite it before the copy reads it; the copy keeps
+//   keys (en_state_key ^ ST_KEYSLOT), so the states after a key do not overwrite it before the copy reads it; the copy keeps
 //   its two newest and refuses a state whose key it lacks (counted), the states until the next key.
 // - A message goes in up to ST_PARTS parts of ST_PART bytes (part k under its key ^ k << 56), so MState may grow.
 // - The first 32 bytes are MState's own header (key, id, epoch, life) with byte 29 (MState's pad, 0 there) the flags:
@@ -8525,7 +8522,7 @@ static int st_numbers(MState *ms, int len) {
 }
 static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
     int ix = (int)(e - en_tab) & (EN_N - 1);
-    uint64_t base = key_of(e->id);
+    uint64_t base = en_state_key(e->id);
     static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
     static __thread MState km;
     MStW h;
@@ -9039,7 +9036,7 @@ void en_copy_phase0(Cpu *c) {
             if (due) {
                 MState ms;
                 memset(&ms, 0, offsetof(MState, st));
-                ms.key = key_of(e->id), ms.id = e->id, ms.epoch = e->epoch, ms.life = e->life, ms.st = *s;
+                ms.key = en_state_key(e->id), ms.id = e->id, ms.epoch = e->epoch, ms.life = e->life, ms.st = *s;
                 int len = (int)(offsetof(MState, st) + offsetof(EnState, sl) + s->nslot * sizeof s->sl[0]);
                 uint32_t b0 = st_bytes;
                 st_send(e, &ms, len, &st_bytes), st_n++;   // (the old format or the wire: st_send)
@@ -9540,7 +9537,6 @@ void en_copy_phase0(Cpu *c) {
     if (rec) st_say();
 }
 
-uint64_t en_state_key(Enid id) { return key_of(id); }
 // Where the owner's latest STATE of an entry places it (its epoch's, under 2 s old), for an entry this game has no
 // actor of (coop_enemy.c's re-make of an enemy made at run time; phase 0's own pass skips those). 1: read.
 int en_owner_place(const En *e, float pos[3], float quat[4]) {

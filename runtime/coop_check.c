@@ -1544,7 +1544,7 @@ static uint64_t sw_link_actor(uint64_t link) {   // (an actor link's actor, live
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
-static int sw_holder_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
     uint64_t H = comps ? coop_rd_ptr(comps + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
     int sp = 0, visited = 0, n = 0;
     if (root) stack[sp++] = root;
@@ -1587,7 +1587,6 @@ static int32_t sw_gloom(uint64_t me) {
     uint32_t g = 0;
     return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
 }
-int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) { return sw_holder_hands(comps, out, max); }   // (coop_enemy_copy.c's kill test)
 typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
     SwList *l = arg;
@@ -1608,7 +1607,7 @@ static void swarm_line(void) {
         if (fp && !coop_rd(fp, form, sizeof form - 1)) snprintf(form, sizeof form, "?");
         for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
         uint64_t hands[16];
-        int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        int nh = coop_swarm_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
         char lives[16 * 6] = "";
         int lo = 0;
         for (int j = 0; j < nh && lo < (int)sizeof lives - 8; j++) {   // (each hand's life, its life component's value: en_hp_of's chain)

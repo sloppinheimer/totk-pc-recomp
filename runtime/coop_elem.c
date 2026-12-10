@@ -361,7 +361,7 @@ static _Atomic uint32_t n_strikes_mine, n_strikes_shown, n_src_drop;
 static _Atomic uint64_t my_link;                                            // this game's Link, as phase 0 last saw it
 static _Atomic uint64_t tm_seen;                                            // the thunder manager, as a strike's hook saw it
 static __thread int strike_showing;                                         // inside this file's own call of the strike
-static int strike_blast(uint64_t actor) {   // the blast actor of a strike this game only shows
+int coop_elem_shown_strike(uint64_t actor) {   // the blast actor of a strike this game only shows
     uint32_t last = atomic_load_explicit(&strike_shown_frame, memory_order_relaxed), frame = coop_sess_frame_no();
     char nm[48];
     float p[3];
@@ -374,7 +374,6 @@ static int strike_blast(uint64_t actor) {   // the blast actor of a strike this 
 // game's to send. The object mirror sent it as made here, and its game made a copy beside its own strike: two blasts
 // at one place in game B, at its strikes 2 at 31322.1 and 31332.6, in survey-builder's build/moves-b7-LikeLike_S
 // ("a copy of object 2 (LightningStrike) is here" in B, "I made LightningStrike" in A)
-int coop_elem_shown_strike(uint64_t actor) { return strike_blast(actor); }
 // An actor that is shown only: named to coop_elem_inert, a projectile of an enemy another game runs, a shown strike's blast.
 static _Atomic uint64_t standins[COOP_MAX_PLAYERS];   // the other players' stand-in Links here, as phase 0 last saw them
 static int is_standin(uint64_t actor) {
@@ -516,7 +515,7 @@ static int strike_echo(const float p[3]) {
 static int shown_only(uint64_t actor) {
     // (what a stand-in holds too: burning as its owner's does (links_phase0), its flame would light this world's things
     // and ground while its owner's game states the same fire; it reaches this game's own Link only, as the stand-in's)
-    return is_inert(actor) || is_standin(actor) || strike_blast(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
+    return is_inert(actor) || is_standin(actor) || coop_elem_shown_strike(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
 }
 // The actor behind a chemical object (a reaction, a ground contact), 0 none: object -> source -> owner -> component. A
 // device's emitter makes objects of other classes, with no source: free_actor's, each read for the field its maker's actor
@@ -778,7 +777,7 @@ static int comp_hook(Cpu *c) {
     if (!n) return 0;
     // (a projectile shot by an enemy another game runs is the copy's own actor, made by the same calls as the owner's
     // (coop_enemy_shot.c): it is shown only, so it is inert here as an actor named to coop_elem_inert is)
-    int mirror = coop_enemy_shot_mirror(actor), in = mirror || is_inert(actor) || strike_blast(actor), es = in ? EM_FREE : en_cell_state(actor);
+    int mirror = coop_enemy_shot_mirror(actor), in = mirror || is_inert(actor) || coop_elem_shown_strike(actor), es = in ? EM_FREE : en_cell_state(actor);
     // A stand-in's weapon, bow or shield takes no reaction here, as a copy's elements take none: it is shown only, and
     // what its owner's real one does it does in its owner's game. Let burn, a stand-in's wooden shield burned up in this
     // game alone: in the eleventh survey's Bokoblin_Bone run each Link burned (from t 5680 and 5688 to 5703 and
