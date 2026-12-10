@@ -31,7 +31,7 @@
   - The owner reads each captured shot's target as a player (0 none, 1 + net id, 0xff another actor): before a shoot,
     after a prepare. MShot carries it in a byte that was padding.
   - The copy links its record to its own actor of that player before its shoot, and after its prepare, through the
-    game's own assign main+0x1b0614. coop_enemy_copy.c en_actor_ref gives the actor's link reference (brain_ref_of).
+    game's own assign main+0x1b0614. coop_game.c coop_actor_ref gives the actor's link reference.
   - So a beam, a homing shot, or any projectile that follows its target has the owner's target on the copy. This is
     general, not by name.
   - The shots line counts: targets given on copies, had it, refused, not found here, no player, and shots of a

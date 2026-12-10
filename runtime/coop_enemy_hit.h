@@ -31,7 +31,6 @@ void en_hit_msg(const CoopCtrMsg *m, int from);
 void coop_blow_add(Cpu *c, uint64_t dc);
 // the offers wait for it (TOTK_COOP_EN_TEST_BLOW_WAIT ...,nohold: not)
 int en_blow_hold_on(void);
-uint64_t coop_actor_refobj(uint64_t a);
 void en_hsm_copy(uint64_t actor, EnCell *m);
 // coop_enemy_hit.c
 // hits sent and applied, deaths seen

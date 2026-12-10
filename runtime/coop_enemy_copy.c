@@ -3711,17 +3711,6 @@ int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc) {
     *ntc = n == 0 ? -1 : n == 0xff ? -2 : n - 1;
     return t || n;
 }
-// An actor's link reference: the object the game's actor links point at ([ref+0x40] the actor, [ref+0x48] its id, which
-// is the u32 at actor+0x10). The actor keeps a pointer to it; found by its content, once per call.
-static uint64_t brain_ref_of(uint64_t actor) {
-    uint32_t id = 0, rid = 0;
-    if (!coop_rd(actor + 0x10, &id, 4)) return 0;
-    for (int o = 0; o < 0x400; o += 8) {
-        uint64_t p = coop_rd_ptr(actor + (uint64_t)o);
-        if (p > 0x10000 && p != actor && coop_rd_ptr(p + 0x40) == actor && coop_rd(p + 0x48, &rid, 4) && rid == id) return p;
-    }
-    return 0;
-}
 static uint64_t inline_inst(uint64_t actor, uint64_t *ctrl_out);
 // A copy's target holder's slot 6, the one its enemy noticed, names this game's actor of the player its owner's names.
 // The battle-info component ([comps+0x140]) builds its flags afresh each frame (main+0x4f8328) and sets "Targeting"
@@ -3744,7 +3733,7 @@ static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
         rt_log("coop: en: noticed: the copy %s %llx's slot 6 cleared: its owner's names no one now", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor);
         return;
     }
-    uint64_t want = n - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(n - 1), ref = want ? brain_ref_of(want) : 0;
+    uint64_t want = n - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(n - 1), ref = want ? coop_actor_ref(want) : 0;
     if (!want || !ref) return;   // (asked again next frame: the stand-in may not be made yet)
     if (brain_slot_actor(slot6) != want) {
         static __thread _Alignas(16) uint64_t link[4];
@@ -3766,7 +3755,7 @@ static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
 static void slot_give(Cpu *c, uint64_t slot, uint64_t want) {   // a target slot filled with an actor, as the game's modules fill one
     static __thread _Alignas(16) uint64_t link[4];
     static __thread _Alignas(16) uint8_t opts[16];
-    uint64_t ref = want ? brain_ref_of(want) : 0;
+    uint64_t ref = want ? coop_actor_ref(want) : 0;
     uint32_t id = 0;
     if (!ref || !coop_rd(want + 0x10, &id, 4)) return;
     memset(link, 0, sizeof link), memset(opts, 0, sizeof opts);
@@ -4209,7 +4198,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     if (want && brain_slot_actor(slot0) != want) {
         static __thread _Alignas(16) uint64_t link[4];
         static __thread _Alignas(16) uint8_t opts[16];
-        uint64_t ref = brain_ref_of(want);
+        uint64_t ref = coop_actor_ref(want);
         uint32_t id = 0;
         coop_rd(want + 0x10, &id, 4);
         if (ref) {
@@ -6960,7 +6949,7 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 // (build/survey-droppick). The class is the game's stack link's, [main+0x395d8d0]+0x10 = main+0x361dc28. The link is this
 // thread's and never destroyed: the slot's copy takes its own hold.
 static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
-    uint64_t ref = coop_actor_refobj(weapon);
+    uint64_t ref = coop_actor_ref(weapon);
     uint32_t id = 0;
     if (!ref || !coop_rd(ref + 0x48, &id, 4) || id == 0xffffffffu) return 0;
     static __thread _Alignas(16) uint64_t link[4];

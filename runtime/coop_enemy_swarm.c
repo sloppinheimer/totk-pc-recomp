@@ -577,18 +577,6 @@ static uint64_t selector_actor(uint64_t sel) {
     uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
     return b ? coop_rd_ptr(b + 0x1f8) : 0;
 }
-// The actor's link reference ([ref+0x40] the actor, [ref+0x48] its id), found among its first words as coop_mount.c
-// coop_mount_precalc_ride finds a horse's
-static uint64_t ref_of(uint64_t actor) {
-    uint32_t id = 0;
-    if (!coop_rd(actor + 0x10, &id, 4)) return 0;
-    for (int o = 0; o < 0x400; o += 8) {
-        uint64_t p = coop_rd_ptr(actor + (uint64_t)o);
-        uint32_t rid = 0;
-        if (p > 0x10000 && p != actor && coop_rd_ptr(p + 0x40) == actor && coop_rd(p + 0x48, &rid, 4) && rid == id) return p;
-    }
-    return 0;
-}
 // This game's Link's gloom (research R75 round 3; comps = [link+0x228]): the Life component L = [comps+0x2f8], its max
 // hearts lost to gloom [[L+0x1848]+8] (quarter hearts), its life [[L+0x1830]+8] and max [[L+0x1838]+8]; the Condition
 // component's record [[comps+0x1a8]+0x158], request word +0x18 (the eaten node sets 0x80) and state +0x1c; WorldInfo
@@ -715,7 +703,7 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     uint32_t since = hw ? hw->held_since : 0, tries = hw ? hw->d_tries : 0, gen = hw ? hw->gen : 0;
     hl_unlock();
     if (!try_now) return 0;
-    uint64_t ref = ref_of(want);
+    uint64_t ref = coop_actor_ref(want);
     if (!ref) { rt_log("coop: swarm: held: hand %llx has no link reference found: this game's Link is not put on it", (unsigned long long)want); return 0; }
     static __thread _Alignas(16) uint64_t lk[4];
     uint32_t id = 0;

@@ -443,3 +443,15 @@ uint64_t coop_link_actor_live(uint64_t link) {
     uint64_t a = coop_link_actor(link);
     return coop_actor_live(a) ? a : 0;
 }
+
+// An actor's link reference: the object the game's ActorLinks point at ([ref+0x40] the actor, [ref+0x48] its id, which
+// is the u32 at actor+0x10). The actor keeps a pointer to it among its first 0x1000 bytes; found by its content.
+uint64_t coop_actor_ref(uint64_t a) {
+    uint32_t id = 0, rid = 0;
+    if (!a || !coop_rd(a + 0x10, &id, 4)) return 0;
+    for (int o = 0; o < 0x1000; o += 8) {
+        uint64_t q = coop_rd_ptr(a + (uint64_t)o);
+        if (q > 0x10000 && q != a && coop_rd_ptr(q + 0x40) == a && coop_rd(q + 0x48, &rid, 4) && rid == id) return q;
+    }
+    return 0;
+}

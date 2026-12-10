@@ -675,15 +675,6 @@ static void reframe(const float a[7], const float b[7], float v[3], int place) {
     for (int k = 0; k < 3; k++) l[k] = ra[0 + k] * d[0] + ra[3 + k] * d[1] + ra[6 + k] * d[2];   // R_a^T d
     for (int k = 0; k < 3; k++) v[k] = rb[3 * k] * l[0] + rb[3 * k + 1] * l[1] + rb[3 * k + 2] * l[2] + (place ? b[k] : 0);
 }
-uint64_t coop_actor_refobj(uint64_t a) {   // an actor's reference object: [ref+0x40] the actor, [ref+0x48] its id
-    uint32_t id = 0, rid = 0;
-    if (!a || !coop_rd(a + 0x10, &id, 4)) return 0;
-    for (int o = 0; o < 0x1000; o += 8) {
-        uint64_t q = coop_rd_ptr(a + (uint64_t)o);
-        if (q > 0x10000 && q != a && coop_rd_ptr(q + 0x40) == a && coop_rd(q + 0x48, &rid, 4) && rid == id) return q;
-    }
-    return 0;
-}
 // ---- Weak points (research enemy/gaps/R44-weak-point-keying.md) [read there unless marked] -----------------------------
 // A blow's weak point is the struck enemy's own verdict, by geometry: main+0x1cd0514(EDC = Life+0x190, [Life+0x1940], q,
 // &i) takes the query q made from the entry's place (+0x40) and direction (+0x4c) and, for each entry i of the enemy's
@@ -902,7 +893,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         if (wait_ms < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); wait_ms = v ? atoi(v) : 0; if (wait_ms < 0 || wait_ms > 900) wait_ms = 0; }
         if (wait_ms && en_now() - blow_in[k].at_ns < (uint64_t)wait_ms * 1000000ull) return;
     }
-    uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = coop_actor_refobj(sa);
+    uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = coop_actor_ref(sa);
     int32_t cnt = 0, cap = 0;
     if (!a || !base || !coop_rd(list + 0x18, &cnt, 4) || !coop_rd(list + 8, &cap, 4) || cnt < 0 || cap <= 0) return;
     if (cnt >= cap || !sref) return;   // (no room, or no stand-in yet: tried again in the next update, up to 1 s)

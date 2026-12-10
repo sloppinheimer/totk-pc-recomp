@@ -983,13 +983,8 @@ static void ride_test(Cpu *c) {
     tries++;
     if (!best) { rt_log("coop: mount: test: no %s within 60 m of this Link to ride (try %d)", pre, tries); return; }
     uint32_t id = 0;
-    uint64_t ref = 0;
     coop_rd(best + 0x10, &id, 4);
-    for (int o = 0; o < 0x400 && !ref; o += 8) {   // (the enemy's link reference, found as coop_mount_precalc_ride finds a horse's)
-        uint64_t q = coop_rd_ptr(best + (uint64_t)o);
-        uint32_t rid = 0;
-        if (q > 0x10000 && q != best && coop_rd_ptr(q + 0x40) == best && coop_rd(q + 0x48, &rid, 4) && rid == id) ref = q;
-    }
+    uint64_t ref = coop_actor_ref(best);   // (the enemy's link reference)
     if (!ref) { rt_log("coop: mount: test: %llx has no link reference found", (unsigned long long)best); return; }
     static __thread _Alignas(16) uint64_t lk[4];
     memset(lk, 0, sizeof lk);
@@ -1041,15 +1036,8 @@ int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell) {
     if (!on && want && r && x->ride_tries < 5 && fr - x->ride_try_frame >= 30) {
         x->ride_try_frame = fr;
         uint32_t id = 0;
-        uint64_t brain_ref = 0;
         coop_rd(want + 0x10, &id, 4);
-        // The mount's link reference: the object actor links point at ([ref+0x40] the actor, [ref+0x48] its id), found by
-        // its content among the horse's first words, as coop_enemy_copy.c brain_ref_of finds it.
-        for (int o = 0; o < 0x400 && !brain_ref; o += 8) {
-            uint64_t p = coop_rd_ptr(want + (uint64_t)o);
-            uint32_t rid = 0;
-            if (p > 0x10000 && p != want && coop_rd_ptr(p + 0x40) == want && coop_rd(p + 0x48, &rid, 4) && rid == id) brain_ref = p;
-        }
+        uint64_t brain_ref = coop_actor_ref(want);   // (the mount's link reference)
         if (brain_ref) {
             static __thread _Alignas(16) uint64_t link[4];
             memset(link, 0, sizeof link);
