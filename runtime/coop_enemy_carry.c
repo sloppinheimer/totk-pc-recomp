@@ -64,7 +64,7 @@ _Static_assert(sizeof(MCarry) <= COOP_CTR_PAYLOAD, "one ENM_CARRY in one message
 
 // The actor is bound now to a cell of the enemy sync, as its own enemy or a copy: its cell's actor, not freed (EM_FREE),
 // and of the actor's own generation (+0x10). A freed actor's cell keeps its address until the next phase 0 lets it go
-// (coop_enemy.c, "an actor going away or gone gives it up") and until a new actor at that address is taken (map_touch
+// (coop_enemy.c coop_enemy_phase0) and until a new actor at that address is taken (map_touch
 // starts the cell again only for an actor of a listed kind), so the address alone could take a vehicle part made in a
 // freed horse's memory for that horse.
 static int synced_enemy(uint64_t a) {

@@ -115,7 +115,7 @@ typedef struct {
     OutStream out[2];
     InStream in[2];
     double srtt, rttvar;           // seconds; srtt 0: no sample yet
-    uint64_t hello_ns;             // HELLO_C sent to it (0 not yet)
+    uint64_t hello_ns;             // COOP_CTR_HELLO sent to it (0 not yet)
     uint32_t resent, refused;      // counters for the log
     uint16_t gen;                  // the link's stream generation, kept across peer_reset ("Streams started again")
     uint64_t last_inc;             // the incarnation last heard on this id, kept across peer_reset
@@ -691,7 +691,7 @@ static void presence_check(void) {   // (lock held) a player gone (LEAVE, the re
     }
 }
 
-static void hello(void) {   // (lock held) HELLO_C to each player here, once: both learn each other's incarnation
+static void hello(void) {   // (lock held) COOP_CTR_HELLO to each player here, once: both learn each other's incarnation
     uint64_t now = plat_now_ns();
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (id == coop_net_id() || !coop_net_live(id) || peers[id].hello_ns) continue;

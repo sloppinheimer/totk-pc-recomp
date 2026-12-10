@@ -742,7 +742,7 @@ static void test_sage_tick(Cpu *c, uint64_t me) {
     sage_diag(c, mask ? "24 s after the summon" : "32 s in");
 }
 
-// The audit's line (coop_players.c audit_write, the players' tick): this game's Sages out (id 0; "vow" 1: a slot's actor that is none), and the copies here.
+// The audit's line (coop_players.c audit_tick, the players' tick): this game's Sages out (id 0; "vow" 1: a slot's actor that is none), and the copies here.
 void coop_sage_audit(FILE *f, Cpu *c) {
     uint64_t mgr = sages_on() && !coop_sess_loading() ? follow_mgr(c) : 0;
     int n = 0;

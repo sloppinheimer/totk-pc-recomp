@@ -207,7 +207,7 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
 // still did (below). [seen: build/sessions/20261129: a Horriblin's copy landing from the ceiling lost 10, eight times, its owner's none; a
 // Blue Bokoblin's fell 21 m, its owner's 72 -> 20 by itself and the copy's 20 more, dead.]
 // Left, the sum whole, when anything else is in it: lightning (0x10000, 0x20000: a strike another game shows does nothing there,
-// coop_elem.c strike_blast, so this game's on its copy is the one that counts), drowning, tar, light, water: what the owner's has of them is
+// coop_elem.c coop_elem_shown_strike, so this game's on its copy is the one that counts), drowning, tar, light, water: what the owner's has of them is
 // not read.
 static void own_cause_drop(Cpu *c, uint64_t actor, EnCell *m) {
     enum { KINDS = 1u << 4 | 1u << 9, WHAT = 2u | 0x80u | 0x400u | 0x8000u | 0x40000u };
@@ -291,7 +291,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             uint32_t w = 0;
             int32_t ast = 0;
             m->put_done = 1;
-            // (not one that is dying by itself; the delete only of a ready actor with its lock object, as coop_ctn.c part_delete)
+            // (not one that is dying by itself; the delete only of a ready actor with its lock object, as coop_ctn.c ctn_part_delete)
             if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);

@@ -219,7 +219,7 @@ static void spawn(Cpu *c, int k) {
 }
 
 // Test (TOTK_COOP_TEST_FOELOG=1): every second, the enemy TOTK_COOP_TEST_SPAWN made: its awareness words (component
-// +0x158, the words coop_world.c AWARE_OFF sends: 0xc182 unaware, 0xc082 aware in the first), its distance to this
+// +0x158, 0xc182 unaware, 0xc082 aware in the first), its distance to this
 // PC's Link and to the first other player's stand-in, and the life of both (a stand-in fought by it loses life
 // only in its owner's game: contacts_filter), so a test can tell whom it noticed and went for; and its brain verb
 // ([BSA+0x58], BSA = component +0x158) and its home pose (actor+0x284, the place QueryEnemyGetHomeOrNestPosition-

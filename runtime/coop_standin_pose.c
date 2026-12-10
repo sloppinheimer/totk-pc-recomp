@@ -130,7 +130,7 @@ static int pose_decode(const uint8_t *in, int len, PoseRec *r) {
     uint16_t n = 0, nsc = 0;
     if (len < 4) return 0;
     memcpy(&n, in, 2), memcpy(&nsc, in + 2, 2);
-    int records = n >> 15;   // top bit: the skeleton's final local records (proxy_pack_mine), not the input
+    int records = n >> 15;   // top bit: the skeleton's final local records (coop_proxy_pack_mine), not the input
     n &= 0x7fff;
     // (set only for a good packet: a bad one changed the entry the blend still used; code review, 2026-11-06)
     if (n == 0 || n > POSE_HIST_BONES || 4 + n * POSE_BONE > len) return 0;

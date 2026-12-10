@@ -346,7 +346,7 @@ static void coop_actors_report(void) {
     rt_log("coop: actors: in 10 s, %u walks of the pool on events (%.2f ms in all, %.3f ms the longest) and %u shared looks (%.2f ms in all) serving %u periodic scans (%u actors gone or another since the look, passed over); %u slots read, %d live actors at the last look, %u over its %d",
            w, wn / 1e6, wm / 1e6, l, ln / 1e6, s, gone, sl, acts_live_n, atomic_load(&acts_full), ACTS_N);
 }
-// One actor's key as coop_actors_all gives it (0: no name); for the glue sync's objects (coop_glue.c).
+// One actor's key as coop_actors_all gives it (0: no name).
 uint32_t coop_actor_world_key(uint64_t a) {
     char nm[64] = {0};   // (the name as the walk reads it: cut at 40, a longer one had another key here)
     uint64_t np = 0;

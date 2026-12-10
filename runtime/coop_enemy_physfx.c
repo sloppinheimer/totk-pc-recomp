@@ -121,7 +121,7 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // main+0x18d91ac, main+0x233fdf0), each of which checks the index for -1 and the generation first [ghidra]: a refused
 // one leaves the copy's node an invalid or ended handle, and nothing of its own. The carried one is made at the copy's
 // user's own place, at its key's own size: the owner's place and size are not carried.
-// And a Gloom hand's MiasmaGround: its action main+0x2375b00 (a MiasmaTentacle's, the one coop_enemy_copy.c hand_tinfo
+// And a Gloom hand's MiasmaGround: its action main+0x2375b00 (a MiasmaTentacle's, the one coop_enemy_swarm.c en_swarm_hand_tinfo
 // names) loads the key at main+0x2376574 (no other code loads it) and emits it through the by-key helper main+0x4f4e40
 // (its call returning to main+0x2376590), whose effect and sound calls return to main+0x4f4ea4 and main+0x4f4ed8; the
 // helper has 75 callers, a Link's voices among them. The helper writes the invalid pair before its emits, and the

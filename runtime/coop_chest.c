@@ -57,7 +57,7 @@ typedef struct {
     uint32_t id;        // the owner's object number for it (CoopObj.id)
     uint64_t actor;     // this game's chest (the owner's own, or the copy), 0 none yet
     uint32_t gen;       // its +0x10: another value there is another chest in its memory
-    char name[48];      // its actor name
+    char name[48];
     char table[32], drop[48];   // its instance strings, as the owner's chest has them
     uint8_t opened, by; // opened, and by which player
     uint8_t wrote;      // (a copy, or the owner's on a claim) IsOpened set here by this file, not by its own event

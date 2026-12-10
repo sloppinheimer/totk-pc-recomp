@@ -519,7 +519,7 @@ static void ground_probe_log(uint64_t me) {
            atomic_exchange(&gp_update[1], 0), atomic_exchange(&gp_enter[1], 0), atomic_exchange(&gp_update[0], 0), atomic_exchange(&gp_enter[0], 0),
            atomic_exchange(&gp_helper, 0), atomic_exchange(&gp_set, 0), cl);
 }
-static void wave_tick(int64_t now_us, uint64_t now);   // (below)
+static void wave_tick(int64_t now_us, uint64_t now);
 void ground_tick(Cpu *c, uint64_t me) {
     if (coop_net_on()) wave_tick(frame_step_world_us(), plat_now_ns());
     if (!coop_net_on()) return;
@@ -556,7 +556,7 @@ void ground_tick(Cpu *c, uint64_t me) {
         coop_actor_name(a, nm, sizeof nm);
         uint32_t key = atomic_load(&gnodes[i].key);
         int logic = atomic_load(&gnodes[i].logic);
-        if (!key) {   // keyed once, by where it was first seen (a placed one by its placement: actor_key)
+        if (!key) {   // keyed once, by where it was first seen (a placed one by its placement: coop_world_actor_key)
             if (!coop_rd(a + COOP_ACTOR_POS, gnodes[i].home, 12)) continue;
             key = coop_world_actor_key(a, nm, gnodes[i].home);
             atomic_store_explicit(&gnodes[i].key, key, memory_order_release);

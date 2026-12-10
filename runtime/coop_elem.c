@@ -342,12 +342,6 @@ static int eset_has(uint64_t el) {
     }
     return 0;
 }
-#define INERT_N 64
-static _Atomic uint64_t inert[INERT_N];
-static int is_inert(uint64_t actor) {
-    for (int i = 0; i < INERT_N; i++) if (atomic_load_explicit(&inert[i], memory_order_relaxed) == actor) return 1;
-    return 0;
-}
 // ---- lightning (D 1.4, S 5.6) ---------------------------------------------------------------------------------------
 // A strike is an event, not a state: the game it falls in says where, and the others make the same strike there with
 // the game's own function. The strike's blast is an actor from a pool ("LightningStrike") that burns and shocks what
@@ -375,7 +369,7 @@ int coop_elem_shown_strike(uint64_t actor) {   // the blast actor of a strike th
 // game's to send. The object mirror sent it as made here, and its game made a copy beside its own strike: two blasts
 // at one place in game B, at its strikes 2 at 31322.1 and 31332.6, in survey-builder's build/moves-b7-LikeLike_S
 // ("a copy of object 2 (LightningStrike) is here" in B, "I made LightningStrike" in A)
-// An actor that is shown only: named to coop_elem_inert, a projectile of an enemy another game runs, a shown strike's blast.
+// An actor that is shown only: a projectile of an enemy another game runs, a shown strike's blast.
 static _Atomic uint64_t standins[COOP_MAX_PLAYERS];   // the other players' stand-in Links here, as phase 0 last saw them
 static int is_standin(uint64_t actor) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (atomic_load_explicit(&standins[i], memory_order_relaxed) == actor) return 1;
@@ -516,7 +510,7 @@ static int strike_echo(const float p[3]) {
 static int shown_only(uint64_t actor) {
     // (what a stand-in holds too: burning as its owner's does (links_phase0), its flame would light this world's things
     // and ground while its owner's game states the same fire; it reaches this game's own Link only, as the stand-in's)
-    return is_inert(actor) || is_standin(actor) || coop_elem_shown_strike(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
+    return is_standin(actor) || coop_elem_shown_strike(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
 }
 // The actor behind a chemical object (a reaction, a ground contact), 0 none: object -> source -> owner -> component. A
 // device's emitter makes objects of other classes, with no source: free_actor's, each read for the field its maker's actor
@@ -777,8 +771,8 @@ static int comp_hook(Cpu *c) {
     uint8_t ice_now = 0, cond_was = 0, cond_is = 0;
     if (!n) return 0;
     // (a projectile shot by an enemy another game runs is the copy's own actor, made by the same calls as the owner's
-    // (coop_enemy_shot.c): it is shown only, so it is inert here as an actor named to coop_elem_inert is)
-    int mirror = coop_enemy_shot_mirror(actor), in = mirror || is_inert(actor) || coop_elem_shown_strike(actor), es = in ? EM_FREE : en_cell_state(actor);
+    // (coop_enemy_shot.c): it is shown only)
+    int mirror = coop_enemy_shot_mirror(actor), in = mirror || coop_elem_shown_strike(actor), es = in ? EM_FREE : en_cell_state(actor);
     // A stand-in's weapon, bow or shield takes no reaction here, as a copy's elements take none: it is shown only, and
     // what its owner's real one does it does in its owner's game. Let burn, a stand-in's wooden shield burned up in this
     // game alone: in the eleventh survey's Bokoblin_Bone run each Link burned (from t 5680 and 5688 to 5703 and
@@ -1057,7 +1051,7 @@ static void asks_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
 int coop_elem_hook(Cpu *c, uint64_t off) {
     if (off == FN_REACT) {
         if (eset_has(c->x[0])) { atomic_fetch_add_explicit(&n_react_drop, 1, memory_order_relaxed); react_forward(c); return 1; }
-        // A reaction FROM an actor that is shown only (a mirrored projectile, a shown strike's blast, an inert actor)
+        // A reaction FROM an actor that is shown only (a mirrored projectile, a shown strike's blast)
         // reaches nothing but this game's own Link: each game decides the hits on its own player, and what the real
         // one did to anything else is stated by its game. Asked per component at most once a frame.
         static struct { _Atomic uint64_t comp; _Atomic uint32_t stamp; } memo[64];
@@ -1122,7 +1116,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
     if (off == FN_CONTACT) {
         // What touches the ground is a chemical object an element's update makes (class main+0x3625660). Its +0x60 is
         // its source (class main+0x3626048 in the runs), whose +0x60 is an owner object with the component at +0x10.
-        // When that leads to an actor, the actor says: a mirrored projectile, an inert actor and a copied enemy do not
+        // When that leads to an actor, the actor says: a mirrored projectile and a copied enemy do not
         // reach the cells (S 4.5); what the real one lights is stated by its game. A burning cell's own fire leads to
         // no actor and is told by its place, as is the warm air over it (class main+0x36295d0): an object centred on
         // a copied, burning cell is that cell's.

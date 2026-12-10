@@ -97,7 +97,7 @@ int ctn_part_delete(Cpu *c, uint64_t a) {
 }
 // Parts whose delete the game kept refusing, left where they are: still copies (marked as made) while they are that
 // actor, forgotten once gone, so that another actor at the address later is not taken for a copy (review 1 finding 33)
-static uint64_t link_actor(uint64_t link) {   // an ActorLink (coop_glue.c link_actor)
+static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
     uint64_t ref = coop_rd_ptr(link + 8);
     uint32_t id = 0, rid = 0;
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
@@ -773,7 +773,7 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
     memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, holder + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
 }
-// The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (coop_ctn_phase0), outside
+// The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (dev_flush), outside
 // the actors' updates. The game keeps a build's devices in one state: while some are on and some are off, its group
 // sender main+0x32eb90 sends "on" to all of them (group flag bits 11 and 21, research notes sync-v3/onoff/c_group.md).
 // Sent from the co-op tick, the messages of one build could land on either side of the devices' node updates, one
@@ -781,7 +781,7 @@ void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char 
 #define SETQ 32
 static struct { uint64_t parts[ENT_MEMBERS]; uint32_t gen[ENT_MEMBERS]; int n; uint32_t on; char why; } setq[SETQ];   // gen: each part's id when queued (finding 23)
 static int setq_n;
-static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) {   // (reg_lock held) on: bit r, part r wanted on
+static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) {   // (grp_lock held) on: bit r, part r wanted on
     if (!parts[0]) return;   // (its first part gone here: the build is about to be made again)
     for (int i = 0; i < setq_n; i++)
         if (setq[i].parts[0] == parts[0]) {

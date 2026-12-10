@@ -26,9 +26,9 @@ uint64_t en_mat_node(uint64_t actor, int k, uint32_t id, float *t, float *len, i
 float en_slot_clip_len(uint64_t actor, int slot);
 void en_mat_node_put(uint64_t nd, float t, float nt, float len);
 int coop_enemy_chg_bits(uint64_t actor);
-// (its Condition slots' touch bits: coop_enemy_copy.c cnd_bits; check.py's element touches)
+// (its Condition slots' touch bits: coop_enemy_copy.c coop_enemy_cnd_bits; check.py's element touches)
 uint32_t coop_enemy_cnd_bits(uint64_t actor);
-// (its slots its Condition update armed: cnd_armed)
+// (its slots its Condition update armed)
 uint32_t coop_enemy_cnd_armed(uint64_t actor);
 int en_cond_phase(Cpu *c, uint64_t addr);
 void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m);

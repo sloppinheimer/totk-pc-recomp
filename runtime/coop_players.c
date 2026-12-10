@@ -101,7 +101,7 @@ typedef struct {
     char character[COOP_CHAR_KEY];     // the owner's character (NetState.character; "" Link) and the stand-in actor
     char standin[48];                  // spawned for it (coop_chars.c: that character's set, else PlayerPuppet)
     int recharacter;                   // its stand-in is being deleted to be made again as another actor
-    int ride_owner;                    // the owner's Link rides that player's object ride_id at ride_off (proxy_drive)
+    int ride_owner;                    // the owner's Link rides that player's object ride_id at ride_off
     uint64_t ride_actor;               // ... this game's actor of it (ride_resolve, on the tick; 0 none)
     uint32_t ride_gen;                 // ... and its id (actor +0x10) when found
     int ride_res_owner, ride_res_tick; // ... for which (owner, id) it was found, and when
@@ -556,7 +556,7 @@ static void read_weather(Cpu *c, uint64_t me) {
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w, weather_read_ns = plat_now_ns();
-    weather_state_read(c, wx);   // (the weather's state, above)
+    weather_state_read(c, wx);
     weather_unsure = t - jumped_at <= 30;   // (a read within 30 ticks of a jump may still give the place left: below)
     if (coop_debug()) weather_probe(c, wx, ctx, w);
 }
@@ -1241,7 +1241,7 @@ static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name)
     ehold[f].owner = owner, ehold[f].id = id, ehold[f].actor = actor, ehold[f].gen = coop_actor_id(actor);
     snprintf(ehold[f].name, sizeof ehold[f].name, "%s", name);
 }
-static int actor_is(uint64_t a, const char *name);   // (below)
+static int actor_is(uint64_t a, const char *name);
 static int ehold_skip(int owner, uint32_t id) {
     for (int i = 0; i < EHOLD_N; i++) {
         if (!ehold[i].actor || ehold[i].owner != owner || ehold[i].id != id) continue;
@@ -1258,7 +1258,7 @@ static void place_copy(Cpu *c, Slot *s, int k);
 // freed without deleting it; the object is not made again while its old owner still reports it (the taken list, 10 s);
 // and the old owner is told (an OBJS packet with header word 2: the old number, the old owner's id in flags, the new
 // number in the first word of pos), which makes its own actor the copy of the new number (obj_handover_apply).
-static uint64_t link_lifts(void);   // (below)
+static uint64_t link_lifts(void);
 static int obj_take_over(Slot *s, int k);   // (below, with the objects this game sends) runs none of its own update: put on its body bone by it, it was back on
 // the proxy's back each frame (surf.txt, 2026-11-05). shield_place puts it where the owner's is instead.
 static int surf_shield(uint64_t actor) {
@@ -2479,7 +2479,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 rt_log("coop: slot %d: the copy of %s (%u) %s %d ticks after it was set off", (int)(s - slots), s->mir[k].name, s->mir[k].id,
                        alive ? "had not gone off" : "went off", s->mir[k].ticks - COPY_WARMUP);
             if (copy_alive(s, k)) coop_players_gone_delete(c, s->mir[k].actor, "copy");
-            set_driven(s->mir[k].actor);   // (below)
+            set_driven(s->mir[k].actor);
             s->mir[k].state = 0, s->mir[k].actor = 0;
             continue;
         }
@@ -2875,7 +2875,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     }
     if (!strcmp(s->mir[k].name, "PlayerBeam")) { beam_copy(c, s, k, m); return; }
     // An arrow the owner sends in its bow's frame (COOP_OBJ_LOCAL: nocked): put on the proxy's bow as it is drawn here
-    // (also from proxy_drive, right after the push that puts the bow on the hand). Put at the reported world place,
+    // Put at the reported world place,
     // it lagged behind the proxy's bow as the owner moved.
     float pp[3], pr[9];
     if (((s->mir[k].flags & COOP_OBJ_LOCAL) && s->actor && bow_frame(s->actor, pr, pp)) ||
@@ -3137,7 +3137,7 @@ static int is_shot_effect(const char *nm) {
 
 static int deny_prefix(const char *nm) {   // (the prefixes alone: what a fused material is checked against)
     if (is_beam(nm)) return 0;   // (PlayerBeam: a Master Sword's beam, sent on purpose though it starts with "Player")
-    if (dome_sent_test() && !strcmp(nm, "ElectricWaterBall")) return 0;   // (dome_sent_test, above)
+    if (dome_sent_test() && !strcmp(nm, "ElectricWaterBall")) return 0;
     for (size_t i = 0; i < sizeof deny_pre / sizeof *deny_pre; i++) if (!strncmp(nm, deny_pre[i], strlen(deny_pre[i]))) return 1;
     return 0;
 }
@@ -3260,7 +3260,7 @@ static int copy_pending_near(const float *p) {
 // remade: one only watched after its item was made again (deleted once out of the gear, kept while held).
 #define OLD_N 64   // (16 filled with fast gear changes, and an entry taken over left its item in the world)
 static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[COOP_FUSE_NAME]; } old_items[OLD_N];
-#define OLD_ITEM_ID 0x380   // an actor's own id (coop_glue.c ACTOR_ID): one made at a freed one's address has another
+#define OLD_ITEM_ID 0x380   // an actor's own id (+0x380): one made at a freed one's address has another
 static char old_item_fuse[COOP_FUSE_NAME];   // the next old item's fused material: the gear code sets it before regive_gear
 // The next old item goes at once, not after its second in hand: its owner's slot went to none outside a save load (the
 // lead's decision, PLAN step 6.1 item 6: in the west run a stand-in held its owner's broken sword about 1.5 s, which
@@ -3439,7 +3439,7 @@ static void regive_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, i
 // An item of a co-op Link taken out or put away the game's way (TotK Online's, read for behaviour only): its
 // EquipmentUser's setEquipmentInHand (eq, row) and removeEquipmentInHand (eq, row, 0), rows 0 weapon, 3 bow, 4 shield
 // (1.4.3 main+0x4f5700 and main+0x4f5194: tools/coop/xver_match.py from 1.2.1 0x68370c and 0x65aaf8; both work on
-// the in-hand bytes at eq+0x4620). Off unless TOTK_COOP_GEAR_INHAND=1: on our co-op Link, a Player whose own update
+// the in-hand bytes at eq+0x4620). On our co-op Link, a Player whose own update
 // runs in bursts (a swing), the sword then sat on its back in 3 of 5 frames of a swing test against 1 of 5 made again
 // (2026-11-07); TotK Online's stand-in has no AI and replays its owner's animation clips, which this needs as well.
 #define GEAR_SET_IN_HAND 0x4f5700
@@ -4434,7 +4434,7 @@ static void worn_note(int i, uint64_t a) {
 static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Korok balloons and targets told as broken: destroy_watch; set off here
                                                        // by the nearest of the name, its key not found here: destroy_receive)
 // A Korok balloon or target on a pinwheel or a rail moves, and one made at run time is known by its name and the place each game
-// first saw it (coop_world.c actor_key; a placed one by its placement), so the two games' keys differ for it. A told break whose
+// first saw it (coop_world.c coop_world_actor_key; a placed one by its placement), so the two games' keys differ for it. A told break whose
 // key is not here sets off the nearest live one of that name within TARGET_NEAR_M of the told place instead, one not
 // already set off: a pinwheel's balloons are told apart by place, not by which one, so each told break takes one here and
 // the Korok's count of them holds.
@@ -8112,13 +8112,13 @@ static void ride_resolve(void) {
         s->ride_actor = a, s->ride_res_owner = s->ride_owner, s->ride_res_id = s->ride_id, s->ride_res_tick = prop_tick;
     }
 }
-// ---- an object's number across the games, for the glue sync (coop_glue.c). An object this game sends (made here, or
+// ---- an object's number across the games. An object this game sends (made here, or
 // a placed one it moves): this player and its number (made) or COOP_OBJ_KEYED | its key. A copy of another player's:
 // that player and the number it sends. A placed one another player moves: that player and its key. Any other actor
 // with a name: COOP_OBJ_KEYED | its key (coop_world.c coop_actor_world_key: by its placement, the same in every game, wherever it
 // is; one made at run time by where it is), owner this player. 0 for none.
 // Run on the co-op tick only (the tables are the tick's).
-// For coop_bonds.c (on the co-op tick): the objects this game sends (made here, or placed ones it moves) whose actor is
+// For coop_life.c (on the co-op tick): the objects this game sends (made here, or placed ones it moves) whose actor is
 // still that object; whether an actor is a copy of another player's object; and a copy made again (deleted here and
 // wanted anew, as a copy far from every player is), which parts it from what this game bonded it to.
 int coop_own_sent_objects(uint64_t *out, int max) {
@@ -8427,7 +8427,7 @@ uint64_t coop_eq_weapon(uint64_t actor) {
     return w && coop_actor_live(w) ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
-// weapon of an arrow hit its owner's game sends on (coop_world.c, ce_take).
+// weapon of an arrow hit its owner's game sends on.
 // Where an item is relative to a Link, in the Link's own frame (x right, y up, z forward, as its rotation rows give
 // them): world = rot * local.
 static int item_local(uint64_t link, uint64_t item, float local[3]) {

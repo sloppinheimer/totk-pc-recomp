@@ -200,7 +200,7 @@ int ent_paused(void);
 int ent_peer_paused(uint64_t inc); int ent_peer_loading(uint64_t inc); int ent_peer_here(uint64_t inc);
 void coop_ent_phase0(Cpu *c);
 void coop_ent_net(void);                   // beside coop_ctr_tick
-void coop_ent_drive(Cpu *c);               // where coop_ctn_tick was called
+void coop_ent_drive(Cpu *c);               // (the co-op tick: coop_ent_hooks.c coop_ent_tick)
 
 // ---- coop_ent_own.c: ownership and the messages (S 5, 6) -------------------------------------------------------------------
 

@@ -40,8 +40,6 @@
 // at [dc+0x1910]+0x50 (count +0x18, capacity +8, 0x1c0-byte records from +0x10; main+0x1cd0c80 runs main+0x1cd263c on
 // each): the attack's power (+0xa0), its kind (+0x90), the attacker's handles (+0x60, +0x78 with +0x94 bit 0), and
 // the receiving body's own state, through main+0x1cd1b1c, which can cancel the hit (damage 0): a raised shield.
-// brel: where the contact's body (+0x58) sat from the proxy's main body (enemy_body), plus 1; 0 not near it (a Link's
-// is that body +0xb558, guarding or not, both Links, every run: TOTK_COOP_TEST_CONTACTS, 2026-11-06).
 static uint64_t contact_list(uint64_t dc) {
     uint64_t o = coop_rd_ptr(dc + 0x1910);
     return o ? coop_rd_ptr(o + 0x50) : 0;
@@ -295,12 +293,12 @@ static void contacts_filter(uint64_t dc) {
     uint64_t a = coop_rd_ptr(dc + 0x198), l, base;
     int32_t cnt = 0, cap = 0;
     // (the list first: it is empty in most hit updates, and the copy check reads more; the count clamped to the
-    // capacity as contact_send does; code review, 2026-11-07)
+    // capacity; code review, 2026-11-07)
     if (!(l = contact_list(dc)) || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
     if (cnt > cap) cnt = cap;
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
     {   // (when this game's Link last struck anything: an enemy's part, such as a weak point, is an actor of its own that
-        // the enemy sync does not list, so a blow on it is kept under no copy; the hit sync asks either, coop_link_blow_ns)
+        // the enemy sync does not list, so a blow on it is kept under no copy; the hit sync asks either, coop_contact_link_blow_ns)
         for (int k = 0; k < cnt; k++) {
             uint64_t r2 = coop_rd_ptr(base + (uint64_t)k * CONTACT_SZ + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
             if (by && ct_is_link(by) == 1) { coop_contact_link_blow(); break; }

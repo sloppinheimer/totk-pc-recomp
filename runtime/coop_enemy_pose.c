@@ -104,7 +104,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 }
 
 // ---- An enemy's bones, packed and put -------------------------------------------------------------------------------------
-// The skeleton's local records as epose_pack sends them: u16 bones, then 12 bytes a bone (the rotation's smallest three
+// The skeleton's local records as sent: u16 bones, then 12 bytes a bone (the rotation's smallest three
 // quaternion components and the translation in 1/512 m, POSE_TSCALE). 0: no skeleton, or it does not fit.
 // (1/512 m, +-64 m: a Molduga's Skl_Root stands 8 to 30 m from Root, its sand offset in it [seen: b3dd753b's records],
 // which 1/4096 m, +-8 m, clamped: its streamed copy stood 0.2 m off at every bone)
@@ -963,7 +963,7 @@ int64_t en_pose_T_of(int cell) { return cell >= 0 ? atomic_load_explicit(&pose_T
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
-static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
+static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push)
 static _Atomic uint32_t trk_n[7];   // (the copies' trackers: en_track_hook)
 static _Atomic uint32_t bb_n[3];   // (bone-bound WarpMode 0 bodies of shown copies seen; of those carried, given a target; put: bone_bodies)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
@@ -1894,7 +1894,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
 // the phase then turns the pose into the records (0x289620) and those into the final matrices (0x24cc30): read after
 // the phase, a record holds the clip's pose times the look. The owner sends the records' rotations (EnState lkq) each
 // state; the copy blends its two states at its T and writes the rotations at the entry of its phase's own push, so the
-// bodies tracking its bones follow them (look_pre_on); after the phase, with a push of its own, only when the phase made
+// bodies tracking its bones follow them; after the phase, with a push of its own, only when the phase made
 // none (not over a ragdoll's pose, which carries these bones already). [guess: that the two games' look bones are found
 // in the same order;
 // the copy writes by record number, and the owner's numbers are checked against its own skeleton's size]
@@ -2023,7 +2023,7 @@ static int look_write(uint64_t a, EnCell *m) {
     atomic_fetch_add(&n_lk_put, 1);
     return 1;
 }
-// (after the phase: written, then a push of its own; the way before look_pre_on, and its fallback)
+// (after the phase: written, then a push of its own; the fallback)
 static int look_put(Cpu *c, uint64_t a, EnCell *m) {
     uint64_t model = enemy_model(a);
     if (!model || !look_write(a, m)) return 0;

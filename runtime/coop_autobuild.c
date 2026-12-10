@@ -12,8 +12,8 @@
 // The tests below need TOTK_COOP_TEST_ABLOG too (it tracks the devices they work on, and their tick runs only with it):
 // TOTK_COOP_TEST_ABHIT=<s> (and TOTK_COOP_TEST_ABHIT_B=<s>): the Link put by the build's fans in each game (hit_test);
 // TOTK_COOP_TEST_ABLOOSE=1: a loose fan beside it; TOTK_COOP_TEST_ABSTICK=<s>,<player>: the Link put behind the
-// steering stick (stick_test); TOTK_COOP_TEST_ABPLACE=<s>: game A's Link put on flat ground; TOTK_COOP_TEST_REBUILD=<s>:
-// the game's build step run again (rebuild_test). tools/coop/autobuild_3rd.txt plays the build, tools/coop/autobuild_b_3rd.txt
+// steering stick (stick_test); TOTK_COOP_TEST_ABPLACE=<s>: game A's Link put on flat ground.
+// tools/coop/autobuild_3rd.txt plays the build, tools/coop/autobuild_b_3rd.txt
 // game B's swing.
 #include <math.h>
 #include <stdatomic.h>
@@ -67,7 +67,7 @@ static int is_label(uint64_t a) {
     uint64_t s = coop_rd_ptr(a + 0x18);
     return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
 }
-static uint64_t link_actor(uint64_t link) {   // an ActorLink (coop_glue.c link_actor)
+static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
     uint64_t ref = coop_rd_ptr(link + 8);
     uint32_t id = 0, rid = 0;
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;

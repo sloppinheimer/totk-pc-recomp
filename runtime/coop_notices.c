@@ -857,7 +857,7 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     // TOTK_COOP_TEST_STRIKE_FLOORS=<file>: the floors Links stood still on near the place, "x y z" a line (survey.ps1
     // writes them from tools/coop/tour_precheck.py's floors). Each put lands 0.3 m over one of them: the one at its reach
-    // from the enemy (within STRIKE_FLOOR_BAND m) and from STRIKE_FLOOR_DROP under the put's height to 0.5 m over it,
+    // from the enemy (within BAND m) and from DROP under the put's height to 0.5 m over it,
     // nearest the put's spot; at no such floor the list's next reaches are tried, and at none the put is not made. With
     // TOTK_COOP_TEST_STRIKE_ANY_H the put stood 2.5 m over the higher of this Link and the enemy, at whatever was there:
     // past a ledge's edge in the air toward an enemy on it, or inside a big enemy's body at a short reach, the lead's

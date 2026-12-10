@@ -489,7 +489,7 @@ static void sw_force_end(Cpu *c, uint64_t actor, uint64_t comp, int cell, int k,
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: sweep: the copy %llx's sweep-out %08x ended here (%s)", (unsigned long long)actor, h, why);
 }
 // (the enemy's cell, whenever its pre-calc runs, any role) a set its copy started and left open is ended: at once when it
-// is no longer a copy here, after SW_HOLD_NS while it is
+// is no longer a copy here, after SW_GRACE_NS while it is
 void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)

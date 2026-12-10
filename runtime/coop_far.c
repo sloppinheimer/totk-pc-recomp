@@ -5,10 +5,8 @@
 // placement) gets the game's own delete request there. A map actor is only let go of, back under the game's own control.
 // A player's puppet is never disposed for distance. Peer to peer there is no server, so each game does it for what it
 // holds, against every Link here and every other player's last reported place:
-// - enemies and horses made here at run time for another game (coop_world.c spawn_take): deleted (far_sweep, below);
+// - enemies and horses made here at run time for another game (coop_spawn_sync.c spawn_take): deleted (far_sweep, below);
 // - the copies of another player's objects (coop_players.c arrow_copies): deleted, and not made while far;
-// - map enemies, horses and animals this game follows for another (coop_world.c peer_one: the follow owner, the
-//   frozen puppet): not followed any more, the game's own again; never deleted;
 // - placed objects another player moves (coop_players.c force_to): not moved any more; never deleted;
 // - the stand-ins (co-op Link, PlayerPuppet): never, as TotK Online's puppets; they stand where their player is.
 #include <math.h>

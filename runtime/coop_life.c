@@ -358,9 +358,8 @@ int coop_life_v3(Cpu *c, uint64_t off) {
     if (off == 0x2474478) { coop_ctn_note_fuse(c->x[0], v3_node_actor(c->x[0])); return 0; }
     // The glue tick main+0x1d67060 (x0 the glue's state, entry +0x558; x2, x3 the two bodies). A body whose +0x68 has bit
     // 24 set gets no graph node from main+0xa2d39c, so a bond on it joins no group (research notes sync-v3/run5/attach,
-    // section 2); a copy's body has it (coop_bonds.c, cause not found), and the game's glue never clears it, so a glue
-    // with a copy or a part made here from a record made no build (plan 44.3, note 20). Cleared here, as coop_bonds.c and
-    // bond_queue do, only on the body of a live actor (a body torn down keeps it and has no graph id). Then the tick runs,
+    // section 2); a copy's body has it (cause not found), and the game's glue never clears it, so a glue
+    // with a copy or a part made here from a record made no build (plan 44.3, note 20). Cleared here only on the body of a live actor (a body torn down keeps it and has no graph id). Then the tick runs,
     // and the glue's end is logged: made, or aborted with its time and progress (state +0x34 done, +0x28, +0x2c).
     // The glue entry's upkeep main+0x1d62f44 (x0 the entry), every frame from the SPR update: it releases the glue
     // unless both bodies have +0x68 bit 10 set and bit 26 clear. Bit 26 is a one-step "teleported" latch (bit 25, set by

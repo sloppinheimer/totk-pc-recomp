@@ -874,7 +874,7 @@ static uint32_t cen_again;   // (marks of an actor already noted: census_frame, 
 static uint32_t cen_reused;  // ("rm" lines of an actor whose address was made again before the gone look saw it go)
 static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
-static void put_name(char *b, int *o, int n, const char *s);   // (below)
+static void put_name(char *b, int *o, int n, const char *s);
 int coop_census_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }

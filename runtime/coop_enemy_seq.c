@@ -225,8 +225,8 @@ static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int
         rt_log("coop: en: seq: take-over: %s %llx node %u of %s: %s (child %d -> %d); this family and graph: %u resumed, %u already there, %u stale, %u mismatched, %u not stated, %u past the children, %u not entered",
                fam, (unsigned long long)actor, idx, row.file, nm[what], from, to, row.resumed, row.same, row.stale, row.mismatch, row.none, row.range, row.unentered);
 }
-static int child_result(uint64_t node, int slot);   // (below)
-static int child_count(uint64_t node);              // (below)
+static int child_result(uint64_t node, int slot);
+static int child_count(uint64_t node);
 static uint32_t name_hash(const char *s) {   // (file_of's, of a name)
     uint32_t h = COOP_FNV_SEED;
     h = coop_fnv1a_str(h, s);

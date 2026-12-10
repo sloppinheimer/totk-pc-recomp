@@ -45,7 +45,7 @@ extern int coop_world_n_enemies;
 int coop_is_skeleton(uint64_t s);
 // coop_world.c: a Link's path from the actor to its body skeleton, and the skeleton test.
 extern const uint32_t coop_skel_path[8];
-// a co-op Link's life component
+
 int coop_is_coop_life(uint64_t comp);
 // (this Link as the checker's record names it, coop_check.c link_ident)
 extern uint64_t coop_world_me;

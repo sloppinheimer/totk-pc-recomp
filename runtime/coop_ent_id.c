@@ -247,7 +247,7 @@ int coop_ent_hook(Cpu *c, uint64_t addr) {
 #define ENTER_N 32
 static struct {
     uint64_t actor; uint32_t gen; uint8_t kind, answered, has_pair, is_copy, made_here; int owner; uint32_t id; int64_t ms;
-} enter[ENTER_N];   // kind 1: an end of a glue; 2: a device another creator made (ASK_MIRROR)
+} enter[ENTER_N];   // kind 1: an end of a glue; 2: a device another creator made (DEC_ASK_MIRROR)
 static void enter_ask(uint64_t actor, uint8_t kind) {
     int f = -1;
     uint32_t gen = coop_actor_id(actor);

@@ -13,7 +13,7 @@
 // life by number with no stun or critical (the tester's King Gleeok, 2026-11-24).
 #define ENM_AIM 108
 // ENM_SWARM (95, outside the enemy range: 90 to 94 are the element sync's; coop_msg.c routes 95 to the enemy reader): a
-// Gloom Hands swarm's hand died (coop_enemy_copy.c "A swarm's hands die in every game").
+// Gloom Hands swarm's hand died (coop_enemy_swarm.c "A swarm's hands die in every game").
 #define ENM_SWARM 95
 enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,

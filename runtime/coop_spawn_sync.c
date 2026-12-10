@@ -828,7 +828,7 @@ static void spawn_delete_test(Cpu *c) {
 // a pending request given up. Run by spawn_tick, and each frame with no other player by coop_spawn_sync_alone
 // (coop_world_tick, the one thread: coop_tick -> coop_players_tick -> coop_world_tick, which also runs spawn_tick through
 // peer_tick and coop_hitchan_tick [read: coop_spawn.c coop_tick, coop_players.c coop_players_tick, coop_world.c]).
-static void asleep_prune(void);   // (below)
+static void asleep_prune(void);
 static void made_peer_check(Cpu *c) {
     uint32_t sess = coop_net_session();
     for (int k = 0; k < 32; k++) {

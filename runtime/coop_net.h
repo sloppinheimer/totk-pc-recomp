@@ -49,7 +49,7 @@ typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratc
 // World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
 void coop_net_objs_send(const void *data, int len);
 int coop_net_objs_take(void *out, int max, int *from);             // the oldest received; its length, 0 when none
-#define COOP_HIT_MAX 1024   // a hit on a Link carries the hit as delivered and its damage record's changed words (coop_world.c, link_hits_send)
+#define COOP_HIT_MAX 1024   // a hit on a Link carries the hit as delivered and its damage record's changed words
 void coop_net_hit_send(const void *data, int len);                 // up to COOP_HIT_MAX bytes
 int coop_net_hit_take(void *out, int max, int *from);              // the oldest hit received; 0 when none
 

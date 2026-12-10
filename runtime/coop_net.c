@@ -144,7 +144,7 @@ static int state_clean(NetState *st) {
     return 1;
 }
 
-// The STATE packet (net version 51; coop_net.h, "The STATE packet"). A state was 1208 bytes sent whole every 16 ms:
+// The STATE packet (net version 51; coop_state.h, "The STATE packet"). A state was 1208 bytes sent whole every 16 ms:
 // its gear part (names, fuses, character, dyes, 372 bytes) changes only on an equip, and of its 16 animation slots
 // and 4 masks (608 bytes) a few are used (the net read of 2026-11-25: 72 KB/s a game, a quarter of all it sent).
 // Packs st into out (room for sizeof(NetState) + 4); with_gear: the gear part goes too. Returns the length.

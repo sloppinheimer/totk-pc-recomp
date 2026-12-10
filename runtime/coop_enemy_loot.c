@@ -89,7 +89,7 @@ static uint32_t pend_serial;
 static struct { uint64_t actor; uint32_t id, frame, serial; uint8_t yield; float at[3]; char name[48], by[48]; } recent[32];
 static unsigned recent_n;
 static int is_still(uint64_t a, uint32_t id) { return id && coop_actor_id(a) == id; }   // still the actor that had that id, not another in its memory
-static int pend_room(uint32_t frame);   // (below)
+static int pend_room(uint32_t frame);
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
 static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_release); }
 // The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why), 4 held

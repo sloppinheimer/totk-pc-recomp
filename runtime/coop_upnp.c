@@ -135,7 +135,7 @@ static const char *xml_value(const char *from, const char *tag, char *out, size_
 typedef struct { char host[128], path[256], service[128]; int port; } Gateway;
 
 // Steps 1 and 2: the gateway's control URL and service type.
-static int private_v4(const char *ip);   // (below)
+static int private_v4(const char *ip);
 static int find_gateway(Gateway *gw, char *why, size_t wn) {
     Sock s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (s == SOCK_BAD) { snprintf(why, wn, "no network socket"); return 0; }

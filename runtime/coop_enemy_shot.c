@@ -488,7 +488,7 @@ static int cells_at(const uint8_t *q, uint64_t q_addr, int kind) {
 static int in_image(uint64_t v) { return v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull; }
 // The owner: each text cell's text moved into the block (h->q, this game's copy of it). 0 when a text did not fit (logged).
 static int texts_inline(Shot *h, int co, int cnt, const char *who) {
-    int next = cnt, ok = 1;   // (the next free cell)
+    int next = cnt, ok = 1;
     for (int k = 0; k < cnt; k++) {
         uint8_t *cell = h->q + co + k * 0xc8;
         uint32_t type = 0;
@@ -2754,7 +2754,7 @@ typedef struct { Enid id; uint32_t key; int32_t idx; float p[3]; uint8_t via, pa
 static struct { _Atomic int cell; uint32_t key, frame; int32_t idx; uint8_t via; float p[3]; } aimq[AIMQ];   // cell + 1; 0 free, -1 being written
 static struct { uint64_t s; uint32_t key, frame; int32_t idx; float p[3]; } aim_told[32];
 // (phase 0, under the enemy lock: en_shot_phase0, from coop_enemy.c coop_enemy_phase0)
-static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);   // (below)
+static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);
 static _Atomic uint32_t aim_beam_n[4];   // per second: into the beam's own record when it is another, the same record, the beam's lookup empty, no beam
 static void aim_owner_scan(void) {
     uint64_t me = coop_ctr_me();

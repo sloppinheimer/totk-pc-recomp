@@ -1711,7 +1711,7 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
 }
 #define FN_ACT_NAMES 0x36370b8   // (the AI's action names, 284 pointers: main+0x253998)
 static struct { uint32_t act; float frame; } act_last[4096];   // (the owner's: its AI's action and frame at its last read)
-static int act_say(int kind, uint64_t actor);   // (below)
+static int act_say(int kind, uint64_t actor);
 static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
     uint32_t act = 0;

@@ -7,7 +7,7 @@
 // Threads. The net tick (coop_enemy_net, twice a frame, also in a menu and a load) reads the reliable messages and
 // changes the table by them, keeps the peers, sends what is owed and ends offers. Phase 0 (coop_enemy_phase0, once a
 // frame at GameDataMgr::calc, outside the parallel actor update) looks at this game's actors: binds them to entries,
-// claims, offers, takes over. Both hold en_lock. An actor's own update thread (coop_enemy_precalc and the switch's
+// claims, offers, takes over. Both hold en_lock. An actor's own update thread (coop_enemy_calc and the switch's
 // hooks) reads only the map cell of its actor, whose fields the hooks need are atomic.
 //
 // (coop_world.c's older enemy sync leaves the kinds listed in kind_of to this file and goes on for the others.)

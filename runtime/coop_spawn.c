@@ -482,7 +482,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         addr == MOD_MAIN_BASE + 0x1cf54d4 || addr == MOD_MAIN_BASE + 0x190f034) {
         return coop_life_hook(c, addr);
     }
-    // entity-sync.md Phase 0 tests (coop_autobuild.c coop_phase0_hook): a fan's push, the velocity and impulse
+    // entity-sync.md Phase 0 tests (coop_ent_hooks.c coop_phase0_hook): a fan's push, the velocity and impulse
     // writes it makes, the on/off node's calc and setter and the two gauge charges
     // contraption copies (coop_autobuild.c): the device switch update, the device force nodes and
     // the body setters they use
@@ -523,7 +523,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0xc6a9f0) { return coop_gamedata_event_bool(c, addr); }
-    // Ultrahand glue (coop_glue.c): doScotch main+0x1d66e34 (a bond made: captured), a bond's break main+0x1c0bb54
     // Autobuild research (coop_autobuild.c, TOTK_COOP_TEST_ABLOG): the autobuild device class's constructor
     // main+0x6898dc, createScotch main+0x1c0b94c, the glue step main+0x1c0ba8c and its end main+0x1d61a6c, and the
     // component call that gives a device its contraption's group, main+0x1d93978.
@@ -608,7 +607,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return 1;
     }
     // ActorCreateInfo::getActor (main+0x50d6bc) from the create queue (returning to main+0x898420): an actor the game
-    // hands over; run here, then its result goes to the spawn sync (coop_world.c coop_actor_created)
+    // hands over; run here, then its result goes to the spawn sync (coop_spawn_sync.c coop_actor_created)
     // (the create queues that hand actors over this way in 1.4.3, each "status 3, getActor(handle, 0, 0), handle
     // cleared" as 1.2.1's main+0xcd7d40: main+0x50d364 (the async create manager's, most of them), 0x61a8b4,
     // 0x6609b4, 0x89841c; TOTK_COOP_TEST_GETACTOR counted the sites, 2026-11-07)

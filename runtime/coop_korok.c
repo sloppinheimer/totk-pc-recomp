@@ -336,7 +336,7 @@ static int korok_event_plays(void) {
     coop_story_event_name(ev, sizeof ev);
     return !strncmp(ev, KOROK_EVENT, sizeof KOROK_EVENT - 1);
 }
-// The audit's record (coop_players.c audit_write; korok_check.py): the hidden Koroks loaded here, those found here this
+// The audit's record (coop_players.c audit_tick; korok_check.py): the hidden Koroks loaded here, those found here this
 // session (set: by another's word), and those found without this player.
 void coop_korok_audit(FILE *f) {
     plat_mutex_lock(&lk);

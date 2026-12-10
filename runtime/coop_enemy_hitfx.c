@@ -136,7 +136,7 @@ uint64_t en_contact_attacker(uint64_t entry) {
 #define STRK_N 16
 static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
-static void pend_match(uint64_t victim);   // (below)
+static void pend_match(uint64_t victim);
 void en_hitfx_strikers(uint64_t dc) {
     uint64_t me = coop_world_me, v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
     int32_t cnt = 0, cap = 0;

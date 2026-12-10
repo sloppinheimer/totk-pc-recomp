@@ -33,7 +33,7 @@ void coop_players_tick(Cpu *c);
 int coop_world_role(void);
 // the remote Links' positions
 int coop_player_positions(float (*out)[3], int max);
-// ... and their players' ids
+
 int coop_player_positions_ids(float (*out)[3], int *ids, int max);
 int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);
 // TOTK_COOP_PROF=3: every function entered on a thread inside a co-op Link's calc, with a sample x0, for finding

@@ -56,12 +56,12 @@ typedef struct {
 // layers come and go, and with seven or ten the stand-in lost it and its left hand left the stick; a play session,
 // 2026-11-08): the clip
 // (0xffff none), its weight * 65535, its frame, how many frames a second it moves, and its body mask: where in the
-// animation graph the mask's layer is (bind, an offset, 0 none; coop_world.c anim_bind_off).
+// animation graph the mask's layer is (bind, an offset, 0 none; coop_standin_anim.c anim_bind_off).
 #define COOP_ANIM_SLOTS 16
 typedef struct { uint16_t idx, weight; float frame, rate; uint16_t bind, pad; } CoopAnim;
 // A body mask's state as the owner's animation graph set it (TotK Online sends a slot's partial-bind flags; read for
 // behaviour only): where it is (CoopAnim.bind, 0 none), its u16 at +0x1c, its byte flags ([+0x10], nb of them) and
-// its word flags ([+0x28], nw), at most 16 each (coop_world.c, coop_anim_pack).
+// its word flags ([+0x28], nw), at most 16 each (coop_standin_anim.c, coop_anim_pack).
 #define COOP_ANIM_MASKS 4
 typedef struct { uint16_t off, c1c; uint8_t nb, nw, pad[2]; uint8_t b[16]; uint32_t w[16]; } CoopMask;
 typedef struct NetState {
@@ -93,7 +93,7 @@ typedef struct NetState {
     float shield_fuse_scale[3];       // the scale (actor +0x2e4) of the actor fused to the shield (0: none or unknown)
     int64_t world_us;                 // the owner's world clock (frame_step_world_us) at this state, -1 none: the
                                       // stand-in is replayed on it (coop_players.c, owner_smoothed)
-    uint8_t blur_on, blur_hand;       // the sword trail (coop_world.c, coop_blur_pack): 1 while this Link's animation
+    uint8_t blur_on, blur_hand;       // the sword trail (coop_standin_anim.c, coop_blur_pack): 1 while this Link's animation
     uint16_t blur_serial;             // graph has a WeaponBlur event on, its hand (game::WeaponBlurType), a number that
     float blur_frame, blur_start;     // changes for each new event, the event's frame and first frame, and its
     float blur_param;                 // parameter (event +0x10, +0xc); played on the stand-in's SwordBlur update
@@ -134,7 +134,7 @@ typedef struct NetState {
     int8_t dye_pad[2];
     uint32_t char_mod;                // its GameBanana mod id (0 none): where another game can fetch it
     // The animation: only the used slots (idx not 0xffff) and the first masks with their nb and nw entries are sent.
-    CoopAnim anim[COOP_ANIM_SLOTS];   // this Link's animation player's first slots (coop_world.c, coop_anim_pack)
+    CoopAnim anim[COOP_ANIM_SLOTS];   // this Link's animation player's first slots (coop_standin_anim.c, coop_anim_pack)
     CoopMask mask[COOP_ANIM_MASKS];   // the masks those slots use, as the owner's graph set them
 } NetState;
 // NetState.flags (comments at the field say what each means); follow mode's bits 19, 24, 26..29 are coop_follow.c's.

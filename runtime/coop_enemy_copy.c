@@ -1796,7 +1796,7 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
 // prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 22 m off at 174069 and
 // 246 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
-static uint64_t link_actor(uint64_t link);   // (below)
+static uint64_t link_actor(uint64_t link);
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
     uint64_t a = 0;
     return coop_enemy_shots_held_actor(boss, "Enemy_DungeonBoss_Zora_Bullet_Shark", &a) ? a : 0;
@@ -4811,7 +4811,7 @@ static int lift_hold(Cpu *c) {
 // main+0x1b4b738), the drop now and reserve, and placementSetDead made under that run are refused with the answers the
 // game gives for "nothing done" (as a copy's action's are, coop_enemy_act.c en_act_refuse), counted and logged by name.
 // It performs only while this game plays an event: the event manager [main+0x3ada558] (the singleton [[main+0x395dff8]])
-// holds the playing event's context at +0x58, 0 when none plays (QueryIsPlayingMainEvent; coop_story.c event_now) [read
+// holds the playing event's context at +0x58, 0 when none plays (QueryIsPlayingMainEvent; coop_story.c coop_story_event_name) [read
 // there]; and for EV_CAP at most at a time, then it follows its owner again until it stops performing (counted): the
 // c90 bits alone, with no bound, could hold a copy for good were they left set outside an event (the lead's review).
 // Each performing copy logs its tests once. Nothing on the wire: each game plays its own event.
@@ -5299,7 +5299,7 @@ static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 
 // +0x4c has bit 2 or the flags bit 1) or an intrusive list (kept when (+0x4c & 0x84) == 0x80), each entry's other body
 // main+0x297eb8c(entry), the body's actor [[body+0x110]+0x18] [read: decompiled here]. So the game that runs a rider
 // states the listed enemy whose body it touches (the one whose contact normal is most upward), that body's index k in
-// the platform's bodies (coop_life.c all_bodies, built from the same data in both games [guess: the same order]), and
+// the platform's bodies (coop_life.c coop_life_bodies, built from the same data in both games [guess: the same order]), and
 // its place and turn in that body's frame (its pose +0x98, 3x4 rows); the copy's game puts the copy at its own copy
 // platform's body k times that, whatever its role there, at the same T. The body's pose read in phase 0 is the end of
 // the previous frame [guess], a frame behind the deck. No platform here, or one that would move the rider more than 20 m
@@ -5307,7 +5307,7 @@ static int body_own(const EnCell *m) { return m->body_type0 > 1 ? m->body_type0 
 // of a Link, the support held 0.3 s after its contact was last seen.
 // [guess: whether an enemy's controller runs the ground carry extension; the normal's sign (either taken)]
 #define RIDE_HOLD_NS 300000000ull
-static void quat_slerp(const float a[4], const float b[4], float t, float out[4]);   // (below)
+static void quat_slerp(const float a[4], const float b[4], float t, float out[4]);
 static PlatMutex bc_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor; uint32_t gen, frame; int n; uint64_t b[64]; } bcache[16];   // (by the actor's number too: another made at a freed one's address had its bodies for up to a second, PLAN.md A8)
 static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an actor's bodies, read again each second)
@@ -5762,7 +5762,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
 // (the boards of a fort Talus, coop_players.c fix_report and fix_receive) the frame they are fixed in: the Talus's
 // RigidBody_Fort, to which both boards' Fixed constraints bind them (research R48 0.1). Its controller entity
 // Golem_Fort_Body lists ten tracked units with Fort last (R48 0.1, read in the data), and the body list here
-// (coop_life.c all_bodies, 26 bodies for a fort Talus, built from the same data in both games) has it as body 10
+// (coop_life.c coop_life_bodies, 26 bodies for a fort Talus, built from the same data in both games) has it as body 10
 // [seen: every lookout's support was body 10, about 2.9 m above the Talus's root, in both games of the fort repros of
 // 2026-11-20, while the kinematic body nearest each board, as first written, was body 1 for one board and body 5 for
 // the other, limb bodies; guess: that body 10 is RigidBody_Fort, the body the lookouts stand on].
@@ -7873,7 +7873,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         uint8_t drop = atomic_exchange_explicit(&m->eq_drop, 0, memory_order_relaxed);
         for (int k = 0; drop && k < EN_EQ_N; k++) {
             // What the owner's enemy no longer holds (dropped, broken, knocked away) the copy's is rid of: the held actor is
-            // deleted by request, as coop_ctn.c part_delete asks (a ready actor with its lock object). The owner's
+            // deleted by request, as coop_ctn.c ctn_part_delete asks (a ready actor with its lock object). The owner's
             // dropped thing itself is a world object and the object mirror's.
             if (!(drop >> k & 1)) continue;
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
