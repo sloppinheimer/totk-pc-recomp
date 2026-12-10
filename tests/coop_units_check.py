@@ -23,6 +23,7 @@ TESTS = {
     'coop_dragon_test': ('coop_dragon.c', ['dr_hold_left', 'dr_items_decide']),
     'coop_moon_test': ('coop_enemy.c', ['=MOON_ASK_NS', 'moon_day', 'moon_ask', 'moon_watch', 'en_moon_local']),
     'coop_thrown_test': ('coop_enemy_loot.c', ['=HOLD_F', '=END_AGAIN_F', '=thrown', 'coop_enemy_loot_thrown_hold', 'coop_enemy_loot_thrown_spent', 'thrown_taken_up', 'thrown_end', 'thrown_watch', 'coop_enemy_loot_thrown_tick', 'coop_enemy_loot_thrown_word']),
+    'coop_spawn_gone_test': ('coop_spawn_sync.c', ['=spawned_mine', '=made_held', 'coop_spawn_made_here', 'gone_sender_ok']),
     'coop_key_test': ('coop_world.c', ['coop_world_enemy_key', 'place_key', 'coop_world_actor_key', 'name_ok', 'acts_walk', 'coop_actor_world_key']),
     'coop_props_test': ('coop_players.c', ['=KEY_S', '=ADOPT_AT', '=ADOPT_NEXT', '=ADOPT_GIVE', 'link_lifts', 'props_stays_moved', 'undrive', 'key_reported', 'key_yields', 'key_rests', 'key_adopt']),
     'coop_notices_test': ('coop_notices.c', ['shrine_own', 'travel_send', 'coop_notices_tick']),

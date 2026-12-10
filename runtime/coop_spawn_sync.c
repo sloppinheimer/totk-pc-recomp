@@ -1567,6 +1567,17 @@ static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 m
         spawn_make(c, asleep[k].sp.key, asleep[k].sp.name, asleep[k].sp.pos, asleep[k].sp.rot, asleep[k].from, "made in the other game before, near a Link now", 0);
     }
 }
+// Whether a GONE of that key from that player may delete what has it here: not an enemy this game made and announced
+// (another game's word never deletes it: README rule 7), and, for a copy made here, only the word of the player whose
+// SPAWN made it. A key no table here names is left to the tables below, which find nothing of it to delete.
+static int gone_sender_ok(uint32_t key, int from) {
+    if (coop_spawn_made_here(key)) return 0;
+    for (int k = 0; k < 64; k++)
+        if (atomic_load_explicit(&made_held[k].used, memory_order_acquire) && made_held[k].key == key && made_held[k].from != from) return 0;
+    for (int k = 0; k < 32; k++)
+        if (made[k].state && made[k].key == key && made[k].from != from) return 0;
+    return 1;
+}
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     if (sp->kind == SPAWN_ACK) { sp_acked(sp, from); return; }
     if (!sp->key) {   // (no key is 0: part_key and the place key give 1 for it; a 0 from the network is refused unanswered,
@@ -1579,6 +1590,11 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         // answered, sp_out)
         SpawnPacket ack = {.key = sp->key, .to = sp->kind, .kind = SPAWN_ACK};
         if (from > 0) coop_net_hit_send(&ack, sizeof ack);
+    }
+    if (sp->kind == SPAWN_GONE && !gone_sender_ok(sp->key, from)) {   // (answered above, so its sender stops sending it)
+        static int said;
+        if (said++ < 20) rt_log("coop: spawn sync: a GONE of %08x from player %d: not that player's enemy here, refused", sp->key, from);
+        return;
     }
     for (int k = 0; sp->kind == SPAWN_KIND && k < 32; k++)   // (a SPAWN after a GONE of a copy being made: kept, below)
         if (made[k].state && made[k].key == sp->key && made[k].gone) {
