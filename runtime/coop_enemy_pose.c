@@ -2617,15 +2617,6 @@ int en_track_hook(Cpu *c, uint64_t off) {
 // with the body's pose as its start, SetTransform, zero velocities. Not for a copy shown in a ragdoll pose. A keyframed
 // body is the game's. Once a second the fort Talus's copy's bodies are logged: the branch inputs, whether this acted,
 // and the angle between the body and its bone's target before (coop: en: bonebody:).
-static uint64_t guest_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
-    uint64_t saved_x[31], sp0 = c->sp;
-    memcpy(saved_x, c->x, sizeof saved_x);
-    c->sp = (sp0 - 0x100) & ~0xfull;
-    uint64_t r = rt_call(c, fn, 5, a0, a1, a2, a3, a4);
-    c->sp = sp0;
-    memcpy(c->x, saved_x, sizeof saved_x);
-    return r;
-}
 static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4 row matrices: the angle between their turns)
     float t = 0;
     for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) t += a[r * 4 + k] * b[r * 4 + k];
@@ -2685,7 +2676,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             _Alignas(16) float cur[12], out[12];
             if (!coop_rd(body + 0x98, cur, sizeof cur)) continue;
             memcpy(out, cur, sizeof out);
-            int ok = carried || say ? (int)(guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
+            int ok = carried || say ? (int)(coop_guest_call6(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl, 0) & 1) : 0;
             float before = ok ? mat_angle_deg(cur, out) : -1;
             int acted = 0;
             if (carried && ok) {

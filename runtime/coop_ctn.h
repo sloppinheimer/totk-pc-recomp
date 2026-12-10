@@ -67,10 +67,9 @@ float ctn_delete_radius(uint64_t a);
 int ctn_part_delete(Cpu *c, uint64_t a);
 void ctn_m34_mul(float out[12], const float a[12], const float b[12]);
 int ctn_m34_inv(float out[12], const float m[12]);
-uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4);
 // the game's count of its group (1: none)
 int ctn_group_count(uint64_t actor);
-uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint8_t key);
+uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint32_t slot);
 // S 3.2: the part's body list
 int ctn_bodies(Cpu *c, uint64_t actor, uint64_t *body, uint8_t *key, int max);
 int ctn_part_edges(Cpu *c, uint64_t actor, CtnEdge *out, int max);

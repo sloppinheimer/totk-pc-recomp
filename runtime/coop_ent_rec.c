@@ -153,7 +153,7 @@ static int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float 
     // The edge is taken where the game makes it: the bond maker's hook (coop_life.c) hands back what the maker returned
     // while this thread has the capture on. The edge joins the lists a physics step later, so it is not looked for.
     bond_cap_on = 1, bond_cap_edge = 0;
-    ctn_call5(c, MOD_MAIN_BASE + 0x1c05a98, ctn_spr(a->actor), sa, bb, (uint64_t)(uintptr_t)wa, (uint64_t)(uintptr_t)wb);
+    coop_guest_call6(c, MOD_MAIN_BASE + 0x1c05a98, ctn_spr(a->actor), sa, bb, (uint64_t)(uintptr_t)wa, (uint64_t)(uintptr_t)wb, 0);
     bond_cap_on = 0;
     int found = bond_cap_edge != 0;
     // its glue look (edge +0xef: the strand is bound a physics step later and reads it then)

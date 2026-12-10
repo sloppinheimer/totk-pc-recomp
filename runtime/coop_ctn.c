@@ -68,19 +68,19 @@ static void queue_full(const char *what) {   // a full queue drops what comes: s
     int64_t now = frame_step_world_us();
     if (now - atomic_load(&said) > 10000000) atomic_store(&said, now), rt_log("coop: contraption: the queue of %s is full: dropped", what);
 }
-static int alive(uint64_t a) {
+int ctn_alive(uint64_t a) {
     int32_t st = 0;
     return a && coop_rd(a + 0x24, &st, 4) && st >= 2 && st <= 6;
 }
-static int alive_as(uint64_t a, uint32_t gen) { return alive(a) && coop_actor_id(a) == gen; }
+int ctn_alive_as(uint64_t a, uint32_t gen) { return ctn_alive(a) && coop_actor_id(a) == gen; }
 // A part of a version being replaced or retired. 1: gone, going, or the request was accepted; 0: the game refused it
 // now (a delete lock is held), to be asked again. The request main+0x63baa8 reads the actor's lock object
 // ([actor +0x1a8]) first, and the game drops that object once the actor has passed state 7: asked on such an actor it
 // read address 0x50 and the game died (plan 31, note 7). So it is asked only of an actor in state 2..6 with the object
 // there. Reason 0 is "delete this actor"; reason 3 is the far delete of an unload (research sync-v3/m2/p4/death-delete).
-static int part_delete(Cpu *c, uint64_t a) {
+int ctn_part_delete(Cpu *c, uint64_t a) {
     if (!a) return 1;
-    if (!alive(a) || !coop_rd_ptr(a + 0x1a8)) return 1;
+    if (!ctn_alive(a) || !coop_rd_ptr(a + 0x1a8)) return 1;
     // Already asked and accepted (actor +0x28 bit 17): the game answers 0 to a second ask, which is no refusal. It goes
     // once its locks let it (research notes sync-v3/m2/p7/delete-refused, Q1 and Q3). Taken as refused, one such part
     // held up every later build (plan 37, note 12).
@@ -107,11 +107,11 @@ static uint64_t link_actor(uint64_t link) {   // an ActorLink (coop_glue.c link_
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
-static uint64_t part_group(uint64_t a) {   // a part's contraption group (SPR +0x28)
+uint64_t ctn_part_group(uint64_t a) {   // a part's contraption group (SPR +0x28)
     uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
     return spr ? coop_rd_ptr(spr + 0x28) : 0;
 }
-static uint64_t main_body_of(uint64_t a) {
+uint64_t ctn_main_body(uint64_t a) {
     return a ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) + 0x150) : 0;
 }
 static uint64_t part_switch(uint64_t a) {   // component 166 when the device takes the switch (+0x60)
@@ -167,7 +167,7 @@ static void bb_set_f32(Cpu *c, uint64_t bb, uint32_t hash, float v) {
     if (c) arg = v, coop_guest_call(c, MOD_MAIN_BASE + 0xc3e260, bb, (uint64_t)i, (uint64_t)(uintptr_t)&arg, 0);
     else memcpy((void *)(uintptr_t)(arr + 4 * (uint64_t)i), &v, 4);
 }
-static int part_green(uint64_t a) {   // made from zonaite by an Autobuild confirm (SPR +0x150 bit 0, as main+0x1b0f7d4 reads it)
+int ctn_part_green(uint64_t a) {   // made from zonaite by an Autobuild confirm (SPR +0x150 bit 0, as main+0x1b0f7d4 reads it)
     uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
     uint32_t f = 0;
     return spr && coop_rd(spr + 0x150, &f, 4) && (f & 1);
@@ -216,7 +216,7 @@ int coop_hand_has(uint64_t a, int site) {
 // The Link steering a stick: its rider sources (component 129, [actor+0x228]+0x408: count +0x20, array +0x28 of
 // pointers), one with state +0x18 == 2, +0x74 <= 0 and a live handle (slot [src+8]: +0x48 its id, +0x40 the actor),
 // as main+0x42cbdc reads them (research devices2/control/)
-static uint64_t stick_rider(uint64_t a) {
+uint64_t ctn_stick_rider(uint64_t a) {
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c129 = t ? coop_rd_ptr(t + 0x408) : 0;
     int32_t n = 0;
     if (!c129 || !coop_rd(c129 + 0x20, &n, 4) || n <= 0 || n > 8) return 0;
@@ -229,18 +229,9 @@ static uint64_t stick_rider(uint64_t a) {
             id == -1 || !coop_rd(slot + 0x48, &sid, 4) || sid != id)
             continue;
         uint64_t rider = coop_rd_ptr(slot + 0x40);
-        if (alive(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
+        if (ctn_alive(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
     }
     return 0;
-}
-static uint64_t call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {   // as coop_guest_call
-    uint64_t saved_x[31], sp0 = c->sp;
-    memcpy(saved_x, c->x, sizeof saved_x);
-    c->sp = (sp0 - 0x100) & ~0xfull;
-    uint64_t r = rt_call(c, fn, 5, a0, a1, a2, a3, a4);
-    c->sp = sp0;
-    memcpy(c->x, saved_x, sizeof saved_x);
-    return r;
 }
 static void m34_mul(float out[12], const float a[12], const float b[12]) {
     float t[12];
@@ -265,17 +256,17 @@ static int m34_inv(float out[12], const float m[12]) {
     return 1;
 }
 static uint64_t phys_sys(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) : 0; }
-static uint64_t body_slot(Cpu *c, uint64_t a, uint32_t slot) {
+uint64_t ctn_body_by_key(Cpu *c, uint64_t a, uint32_t slot) {
     uint64_t sys = phys_sys(a);
     return sys ? coop_guest_call(c, MOD_MAIN_BASE + 0x44bba4, sys, slot, 0, 0) : 0;
 }
-static float delete_radius(uint64_t a) {
+float ctn_delete_radius(uint64_t a) {
     uint64_t P = a ? coop_rd_ptr(a + 0x370) : 0, info = P ? coop_rd_ptr(P + 0x18) : 0, R = info ? coop_rd_ptr(info + 0xc8) : 0;
     float disp = -1, off = -1;
     if (!R || !coop_rd(R + 0xac, &disp, 4) || !coop_rd(R + 0xa8, &off, 4) || disp != disp || off != off || disp < 0 || off < 0) return 0;
     return disp + off;
 }
-static uint64_t body_owner(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
+uint64_t ctn_body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // ---- The rigid-field follower drive (plan section 3) ------------------------------------------------------------------
 // A follower's copy is moved as one rigid body: each frame one linear and one angular velocity (V, W) are taken from
 // the runner's root, predicted to the runner's present, plus a bounded correction toward it; every part's main body
@@ -348,7 +339,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     if (now < fs->hold_until && cls == CLS_IDLE) {   // (not once its owner has taken it up: the copy goes with the hand)
         _Alignas(16) static const float zero[4] = {0, 0, 0, 0};
         for (int j = 0; j < np; j++) {
-            uint64_t b = (skip >> j & 1) || !alive_as(parts[j], gens[j]) ? 0 : main_body_of(parts[j]);
+            uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : ctn_main_body(parts[j]);
             if (!b) continue;
             sync_writing = 1;
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
@@ -392,7 +383,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         exp_rot(wt, dr), rot_of(hm[2], r_now), mat_mul3(dr, r_now, r_star);
     }
     // where the copy is: its root body
-    uint64_t rb = main_body_of(parts[0]);
+    uint64_t rb = ctn_main_body(parts[0]);
     float root[12];
     if (!rb || !coop_rd(rb + 0x98, root, sizeof root)) return 0;
     float e_p[3] = {p_star[0] - root[3], p_star[1] - root[7], p_star[2] - root[11]}, rf[9], rft[9], re[9], e_r[3];
@@ -411,7 +402,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         float sum[3] = {0};
         int n = 0;
         for (int j = 0; j < np; j++) {
-            uint64_t b = main_body_of(parts[j]);
+            uint64_t b = ctn_main_body(parts[j]);
             float vb[3];
             if (b && coop_rd(b + 0xf8, vb, sizeof vb)) for (int i = 0; i < 3; i++) sum[i] += vb[i] - fs->v_written[j][i], n += i == 0;
         }
@@ -526,7 +517,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     float dz = (parity ^= 1) ? 2e-4f : -2e-4f;
     W[0] += dz, W[1] += dz, W[2] += dz;
     for (int j = 0; j < np; j++) {
-        uint64_t b = (skip >> j & 1) || !alive_as(parts[j], gens[j]) ? 0 : main_body_of(parts[j]);
+        uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : ctn_main_body(parts[j]);
         float m[12];
         if (!b || !coop_rd(b + 0x98, m, sizeof m)) continue;
         float d[3] = {m[3] - root[3], m[7] - root[7], m[11] - root[11]};
@@ -604,7 +595,7 @@ int coop_g1(Cpu *c, uint64_t off) {
     if (!ent_set_has(ENT_SET_DRIVEN_BODY, body)) return 0;
     uint64_t lr = c->x[30] - MOD_MAIN_BASE;
     if (lr == 0x221a9c0 || lr == 0x221aa14) return 0;   // (the spring's launches: returns after main+0x221a9bc / 0x221aa10)
-    uint64_t actor = body_owner(body);
+    uint64_t actor = ctn_body_actor(body);
     uint64_t spr = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x480) : 0, f20 = 0;
     if (spr && coop_rd(spr + 0x20, &f20, 8) && (f20 >> 16 & 1)) return 0;   // (held here)
     atomic_fetch_add(&g1_dropped[k], 1);
@@ -651,7 +642,7 @@ void coop_ctn_note_onoff(uint64_t node, uint64_t actor) {
     }
 }
 static uint64_t onoff_node(uint64_t actor) {
-    for (int p = 0; actor && alive(actor) && p < 4; p++) {   // (a dead actor's node may be freed: finding 27)
+    for (int p = 0; actor && ctn_alive(actor) && p < 4; p++) {   // (a dead actor's node may be freed: finding 27)
         unsigned k = (unsigned)(((actor >> 4) + (uint64_t)p) % NODE_N);
         if (atomic_load(&onoff_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&onoff_nodes[k].node);
@@ -666,13 +657,13 @@ void coop_ctn_note_fuse(uint64_t node, uint64_t actor) {
     for (int k = 0; k < 32; k++) if (atomic_load_explicit(&fuse_nodes[k].actor, memory_order_relaxed) == actor) { atomic_store(&fuse_nodes[k].node, node); return; }
     for (int k = 0; k < 32; k++) {
         uint64_t have = atomic_load(&fuse_nodes[k].actor), n = atomic_load(&fuse_nodes[k].node);
-        if (have && coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(n + 8) + 8) + 0x1f8) == have && alive(have)) continue;   // (still that bomb's)
+        if (have && coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(n + 8) + 8) + 0x1f8) == have && ctn_alive(have)) continue;   // (still that bomb's)
         atomic_store(&fuse_nodes[k].node, node), atomic_store(&fuse_nodes[k].actor, actor);
         return;
     }
 }
 static uint64_t fuse_node(uint64_t actor) {
-    for (int k = 0; actor && alive(actor) && k < 32; k++) {
+    for (int k = 0; actor && ctn_alive(actor) && k < 32; k++) {
         if (atomic_load(&fuse_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&fuse_nodes[k].node);
         return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) == actor ? node : 0;
@@ -742,7 +733,7 @@ static void events_out(void) {   // the co-op tick: events seen 50 ms ago or mor
 static void events_put(void) {   // actor phase 0, where the build runs: the events the other games sent, on the parts
     plat_mutex_lock(&ev_lock);
     for (int i = 0; i < ev_put_n; i++) {
-        uint64_t en = alive_as(ev_put[i].actor, ev_put[i].gen) ? event_entry(ev_put[i].actor) : 0;
+        uint64_t en = ctn_alive_as(ev_put[i].actor, ev_put[i].gen) ? event_entry(ev_put[i].actor) : 0;
         if (en) __atomic_fetch_or((uint8_t *)(uintptr_t)(en + 8), ev_put[i].bits, __ATOMIC_SEQ_CST);
     }
     ev_put_n = 0;
@@ -838,7 +829,7 @@ static void dev_flush(Cpu *c) {   // from actor phase 0
         char was[24] = "";
         int sent = 0;
         for (int r = 0; r < q[i].n && r < ENT_MEMBERS; r++) {
-            if (!alive_as(q[i].parts[r], q[i].gen[r])) continue;   // (gone, or another actor at its address, since it was queued: findings 28, 23)
+            if (!ctn_alive_as(q[i].parts[r], q[i].gen[r])) continue;   // (gone, or another actor at its address, since it was queued: findings 28, 23)
             int sw = part_switch(q[i].parts[r]) != 0, on = sw && part_on(q[i].parts[r]), want = (int)(q[i].on >> r & 1);
             was[r] = sw ? (on ? '1' : '0') : '-', was[r + 1] = 0;
             if (sw && on != want) dev_msg(c, q[i].parts[r], want), sent++;
@@ -959,7 +950,7 @@ static void floats_follow(Cpu *c) {
     plat_mutex_unlock(&grp_lock);
     for (int i = 0; i < nw; i++) {
         const float *f = w[i].f;
-        if (!alive(w[i].part)) continue;
+        if (!ctn_alive(w[i].part)) continue;
         // A time bomb: armed as where it runs (the bit its own arming message sets, fuse node +0xe8 bit 0), and its
         // fuse (node +0xdc now, +0xe0 before) the runner's, never under 2 frames: at 0 the node here would ask the
         // bomb's death and blast by itself. The blast comes with the runner's. Research notes
@@ -998,7 +989,7 @@ static void deaths_put(Cpu *c) {   // actor phase 0
     death_put_n = 0;
     plat_mutex_unlock(&grp_lock);
     for (int i = 0; i < n; i++) {
-        if (!alive_as(actor[i], gen[i])) continue;   // (the same actor still, not another at its address: finding 28)
+        if (!ctn_alive_as(actor[i], gen[i])) continue;   // (the same actor still, not another at its address: finding 28)
         coop_life_death_allow(1);
         coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, actor[i], kind[i], 0, 0);
         coop_life_death_allow(0);
@@ -1055,7 +1046,7 @@ static void rider_weight(Cpu *c) {
             for (int r = 0; reg[q].used && runs(&reg[q]) && !reg[q].asked && r < reg[q].n && !here; r++)
                 here = reg[q].parts[r] == ridden[i];
         plat_mutex_unlock(&grp_lock);
-        uint64_t body = here && alive(ridden[i]) ? main_body_of(ridden[i]) : 0;
+        uint64_t body = here && ctn_alive(ridden[i]) ? ctn_main_body(ridden[i]) : 0;
         float m = 0;
         if (!body || !coop_rd(body + 0x130, &m, 4) || !(m > 0) || m > 1e6f) continue;
         // (a standing Link presses with its own weight, 10 kg, whatever the part weighs: the reduced mass is a contact
@@ -1090,7 +1081,7 @@ static void burning_phase0(Cpu *c) {
         plat_mutex_unlock(&grp_lock);
         if (!go) continue;
         for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
-            uint64_t comp = alive(parts[r]) ? chem_comp(parts[r]) : 0;
+            uint64_t comp = ctn_alive(parts[r]) ? chem_comp(parts[r]) : 0;
             if (comp && (coop_guest_call(c, MOD_MAIN_BASE + 0x1b306fc, comp, (uint64_t)-1, 0, 0) & 1)) have |= 1u << r;
         }
         if (mine) {
@@ -1103,7 +1094,7 @@ static void burning_phase0(Cpu *c) {
         // five times a second for as long as the part burned there, finding 64)
         static struct { uint64_t a; int64_t us; int want; } asked[64];
         for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
-            uint64_t comp = ((want ^ have) >> r & 1) && alive(parts[r]) ? chem_comp(parts[r]) : 0;
+            uint64_t comp = ((want ^ have) >> r & 1) && ctn_alive(parts[r]) ? chem_comp(parts[r]) : 0;
             if (!comp) continue;
             int k = -1, w = (int)(want >> r & 1), said = 0;
             for (int q = 0; q < 64 && k < 0; q++) if (asked[q].a == parts[r]) k = q;
@@ -1235,7 +1226,7 @@ static void springs_phase0(Cpu *c) {
         coop_lock_wait(&grp_lock);
         for (int i = 0; i < REG_N; i++)
             for (int r = 0; reg[i].used && runs(&reg[i]) && r < reg[i].n && n < SPR_N; r++)
-                if (alive_as(reg[i].parts[r], reg[i].gen[r]) && spring_actor(reg[i].parts[r])) list[n++] = reg[i].parts[r];
+                if (ctn_alive_as(reg[i].parts[r], reg[i].gen[r]) && spring_actor(reg[i].parts[r])) list[n++] = reg[i].parts[r];
         plat_mutex_unlock(&grp_lock);
         SprSt got[SPR_N];
         int ng = 0;
@@ -1256,7 +1247,7 @@ static void springs_phase0(Cpu *c) {
             if ((e->fp >> r & 1) && e->parts[r]) want[nw].actor = e->parts[r], want[nw].ext = e->pf[r][0], want[nw].limit = e->pf[r][1], want[nw].flags = (uint32_t)e->pf[r][2], nw++;
     }
     plat_mutex_unlock(&grp_lock);
-    for (int i = 0; i < nw; i++) if (alive(want[i].actor)) spring_apply(c, want[i].actor, &want[i]);
+    for (int i = 0; i < nw; i++) if (ctn_alive(want[i].actor)) spring_apply(c, want[i].actor, &want[i]);
 }
 int coop_ctn_emitter_of_followed(uint64_t a) {
     uint64_t x = a, sh[64];
@@ -1279,7 +1270,6 @@ void coop_ctn_structure_event(void) { coop_ent_structure_event(); }
 #define ST32(a, v) (*(uint32_t *)(uintptr_t)(a) = (uint32_t)(v))
 #define ST64(a, v) (*(uint64_t *)(uintptr_t)(a) = (uint64_t)(v))
 #endif
-int ctn_alive(uint64_t a) { return alive(a); }
 void ctn_follow_reset(struct FollowState *fs) { if (fs) memset(fs, 0, sizeof *fs); }
 int ctn_follow_rests(const struct FollowState *fs) { return fs && (fs->rest || fs->hold_until > frame_step_world_us()); }   // (read at phase 0 while the drive may write it: a frame late at worst)
 // For the session record (coop_ent_log.c): whether the drive lets this copy rest, holds it by the field for good, and
@@ -1292,34 +1282,24 @@ void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int 
 // from 0x03f7ffff there to 0 as it leaves its build, a second before its death, in the game that runs it and in a
 // copy alike; what the bits are one by one is not read. A part whose record cannot be read counts as solid.
 int ctn_part_solid(uint64_t a) {
-    uint64_t body = main_body_of(a), h = body ? coop_rd_ptr(body + 0x140) : 0, w = 0;
+    uint64_t body = ctn_main_body(a), h = body ? coop_rd_ptr(body + 0x140) : 0, w = 0;
     if (!h || !coop_rd(h + 8, &w, 8)) return 1;
     return (w >> 32) != 0;
 }
-int ctn_alive_as(uint64_t a, uint32_t gen) { return alive_as(a, gen); }
-uint64_t ctn_main_body(uint64_t a) { return main_body_of(a); }
 uint64_t ctn_spr(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0; }
-uint64_t ctn_part_group(uint64_t a) { return part_group(a); }
-int ctn_part_green(uint64_t a) { return part_green(a); }
-uint64_t ctn_stick_rider(uint64_t a) { return stick_rider(a); }
-uint64_t ctn_body_actor(uint64_t body) { return body_owner(body); }
-float ctn_delete_radius(uint64_t a) { return delete_radius(a); }
-int ctn_part_delete(Cpu *c, uint64_t a) { return part_delete(c, a); }
 void ctn_m34_mul(float out[12], const float a[12], const float b[12]) { m34_mul(out, a, b); }
 int ctn_m34_inv(float out[12], const float m[12]) { return m34_inv(out, m); }
-uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) { return call5(c, fn, a0, a1, a2, a3, a4); }
 int ctn_group_count(uint64_t actor) {
-    uint64_t g = part_group(actor);
+    uint64_t g = ctn_part_group(actor);
     int32_t n = 0;
     return g && coop_rd(g + 0x58, &n, 4) && n > 0 && n < 64 ? n : 1;
 }
 // A part's rigid bodies and their keys: key 0 is the main body; the others are asked of main+0x44bba4 for keys 1 to 6
 // (the keys a device's static data gives its bodies; research notes sync-v4/device-bodies).
-uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint8_t key) { return body_slot(c, actor, key); }
 int ctn_bodies(Cpu *c, uint64_t actor, uint64_t *body, uint8_t *key, int max) {
     int n = 0;
     for (uint32_t k = 0; k < 7 && n < max; k++) {
-        uint64_t b = body_slot(c, actor, k);
+        uint64_t b = ctn_body_by_key(c, actor, k);
         int dup = 0;
         for (int i = 0; i < n; i++) dup |= body[i] == b;
         if (b && !dup) body[n] = b, key[n] = (uint8_t)k, n++;
@@ -1347,10 +1327,10 @@ int ctn_part_edges(Cpu *c, uint64_t actor, CtnEdge *out, int max) {
             if (!coop_rd(edge + 0xec, &g, 1) || !coop_rd(edge + 0xed, &g2, 1) || (!g && !g2) || !coop_rd(edge + 0x10, &fl, 4) || (fl & 4) || !(fl & 8)) continue;
             uint64_t ea = coop_guest_call(c, MOD_MAIN_BASE + 0x2993f98, edge, 0, 0, 0), eb = coop_guest_call(c, MOD_MAIN_BASE + 0x2994078, edge, 0, 0, 0);
             if (ea != body[s] && eb != body[s]) continue;
-            uint64_t ob = ea == body[s] ? eb : ea, oa = body_owner(ob);
+            uint64_t ob = ea == body[s] ? eb : ea, oa = ctn_body_actor(ob);
             if (!oa || oa == actor) continue;
             int ok = -1;
-            for (uint32_t k = 0; k < 7 && ok < 0; k++) if (body_slot(c, oa, k) == ob) ok = (int)k;
+            for (uint32_t k = 0; k < 7 && ok < 0; k++) if (ctn_body_by_key(c, oa, k) == ob) ok = (int)k;
             if (ok < 0) continue;
             out[n++] = (CtnEdge){edge, oa, key[s], (uint8_t)ok, (uint8_t)(ea == body[s]), (uint8_t)(!g && g2)};
         }
@@ -1389,7 +1369,7 @@ int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]) {
 }
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]) {   // one teleport of an actor, let through G1 as the drive's writes are
     static _Alignas(16) float mm[12];
-    if (!alive(actor)) return;
+    if (!ctn_alive(actor)) return;
     memcpy(mm, m, sizeof mm);
     sync_writing = 1;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)mm, 0, 0);
@@ -1402,7 +1382,7 @@ static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more 
         const float *r = g->rel_root[k];
         if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < 0.5f) continue;   // (its place in the island was never read)
         m34_mul(m, g->hm[2], r);
-        if (alive_as(g->parts[k], g->gen[k])) ctn_place(c, g->parts[k], m);
+        if (ctn_alive_as(g->parts[k], g->gen[k])) ctn_place(c, g->parts[k], m);
     }
 }
 
@@ -1412,7 +1392,7 @@ static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more 
 // bytes of the name at [actor +0x218]. The list is rebuilt here by that rule and taken only when its count and every
 // name agree with the record; else there is no recipe. 0: none.
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) {
-    uint64_t a = members[0]->actor, g = a ? part_group(a) : 0, used[ENT_MEMBERS];
+    uint64_t a = members[0]->actor, g = a ? ctn_part_group(a) : 0, used[ENT_MEMBERS];
     char key[ENT_MEMBERS][0x40];
     int32_t gcount = 0;
     int nmem = 0;
@@ -1445,7 +1425,7 @@ int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) 
     memset(link, 0, sizeof link), memset(rec, 0, sizeof rec), memset(link + 0x10, 0xff, 4), link[0x14] = 1;
     coop_guest_call(c, MOD_MAIN_BASE + LINK_SET_FN, (uint64_t)(uintptr_t)link, a, 1, 0);
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + HISTORY_MGR_SLOT));
-    if (!(call5(c, MOD_MAIN_BASE + HISTORY_WRITE, mgr, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)align, (uint64_t)(uintptr_t)rec, (uint64_t)(uintptr_t)info) & 1))
+    if (!(coop_guest_call6(c, MOD_MAIN_BASE + HISTORY_WRITE, mgr, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)align, (uint64_t)(uintptr_t)rec, (uint64_t)(uintptr_t)info, 0) & 1))
         return 0;   // (the writer fails outright for a group with more than 21 qualifying edges)
     if (rec[9] != nmem) return 0;
     memcpy(rec, "CmbAct", 6), rec[6] = 0, rec[7] = 0, rec[8] = 2;   // (the header is its caller's: magic and version 2)
@@ -1657,7 +1637,7 @@ void ctn_make_pass(Cpu *c) {
             Ent *e = ent_by_id(mk.member[i]);
             if (e && mk.parts[i] && e->owner == mk.from && !e->actor) ent_bind(e, mk.parts[i]), e->flags |= ENT_COPY;
             else if (mk.parts[i]) {   // (its entity went or changed hands while it was made: the part is no one's, deleted)
-                part_delete(c, mk.parts[i]);
+                ctn_part_delete(c, mk.parts[i]);
                 atomic_store(&mk_pub[i], 0), mk.parts[i] = 0;
             }
         }
@@ -1670,7 +1650,7 @@ void ctn_make_pass(Cpu *c) {
         uint32_t costs_were[ENT_MEMBERS] = {0};
         int ncost = 0;
         static uint64_t keyname;
-        for (int i = 0; i < mk.n; i++) if (mk.parts[i] && !alive_as(mk.parts[i], mk.gens[i])) mk.parts[i] = 0;   // (gone since it was taken)
+        for (int i = 0; i < mk.n; i++) if (mk.parts[i] && !ctn_alive_as(mk.parts[i], mk.gens[i])) mk.parts[i] = 0;   // (gone since it was taken)
         for (int i = 0; i < mk.n; i++) {
             uint64_t ent = coop_rd_ptr(list + 8 * (uint64_t)i);
             if (!ent || !mk.parts[i]) continue;
@@ -1707,7 +1687,7 @@ void ctn_make_pass(Cpu *c) {
     }
     if (mk.st == 3) {   // done once the parts are one group, or after a second
         int grouped = 0;
-        for (int i = 0; i < mk.n; i++) grouped += mk.parts[i] && part_group(mk.parts[i]);
+        for (int i = 0; i < mk.n; i++) grouped += mk.parts[i] && ctn_part_group(mk.parts[i]);
         if ((grouped == mk.n && now - mk.t > 200000) || now - mk.t > 1000000) {
             rt_log("coop: ent: the copy of %s made, %d of %d parts in one group", ent_eid_str(mk.root, b), grouped, mk.n);
             coop_ent_structure_event();

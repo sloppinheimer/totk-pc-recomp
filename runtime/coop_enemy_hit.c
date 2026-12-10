@@ -707,15 +707,6 @@ uint64_t coop_actor_refobj(uint64_t a) {   // an actor's reference object: [ref+
 #define WP_LIST 0x1ccef90
 #define WP_ENTRY 0x80192c
 #define WP_COUNT 0x21e70c
-static uint64_t call7(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6) {
-    uint64_t saved_x[31], sp0 = c->sp;
-    memcpy(saved_x, c->x, sizeof saved_x);
-    c->sp = (sp0 - 0x100) & ~0xfull;
-    uint64_t r = rt_call(c, fn, 7, a0, a1, a2, a3, a4, a5, a6);
-    c->sp = sp0;
-    memcpy(c->x, saved_x, sizeof saved_x);
-    return r;
-}
 // The game's own test of a place and a direction (len its length) on Life L: the weak point's index, -1 none.
 static int wp_test(Cpu *c, uint64_t L, const float p[3], const float d[3], float len, uint32_t attr, uint32_t hash) {
     static __thread _Alignas(16) uint8_t q[0x30];
@@ -742,7 +733,7 @@ static int wp_centres(Cpu *c, uint64_t L, int i, float C[3], float H[3]) {
     uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + WP_ENTRY, lst, (uint64_t)i, 0, 0);
     if (!ent) return 0;
     for (int k = 0; k < 4; k++) cc[k] = hh[k] = ff[k] = NAN;
-    uint64_t r = call7(c, MOD_MAIN_BASE + WP_CENTRES, L + 0x190, ent, (uint64_t)(uintptr_t)cc, (uint64_t)(uintptr_t)hh, (uint64_t)(uintptr_t)ff, 0, (uint64_t)i);
+    uint64_t r = coop_guest_call7(c, MOD_MAIN_BASE + WP_CENTRES, L + 0x190, ent, (uint64_t)(uintptr_t)cc, (uint64_t)(uintptr_t)hh, (uint64_t)(uintptr_t)ff, 0, (uint64_t)i);
     if (!(r & 1)) return 0;
     for (int k = 0; k < 3; k++) { if (!isfinite(cc[k]) || !isfinite(hh[k])) return 0; C[k] = cc[k], H[k] = hh[k]; }
     return 1;
