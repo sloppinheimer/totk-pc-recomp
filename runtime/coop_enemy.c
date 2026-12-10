@@ -2608,7 +2608,9 @@ static void take_msg(const CoopCtrMsg *m) {
     case ENM_SYNC_END: {
         const MSyncEnd *s = (const MSyncEnd *)m->d;
         if (m->len != (int)sizeof *s) break;
-        if (s->life_no > life_no && s->life_no <= life_no + 64) life_no = s->life_no;   // (as MOON: a late joiner catches up)
+        // (a late joiner takes the session's life number, as far as MOON lets it, without moon_apply: the tombstones the
+        // burst sent before this are of this life, and its own next moon is not held off)
+        if (s->life_no > life_no && s->life_no <= life_no + 64) life_no = s->life_no;
         int stale = 0;
         for (int i = 0; i < EN_N; i++)
             if (en_tab[i].used && en_tab[i].owner == m->from && en_tab[i].stale) {
