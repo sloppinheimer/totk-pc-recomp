@@ -1,4 +1,4 @@
-// Co-op: game structures and calls shared by coop_players.c (the feature) and coop_spawn.c (tests and tracing).
+// Co-op: one copy of each game layout and call the co-op files read or make.
 // Addresses are TotK 1.4.3 main offsets; docs/coop/facts/engine.md says how each was found.
 #pragma once
 #include <stddef.h>

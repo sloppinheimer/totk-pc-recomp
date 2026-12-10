@@ -23,6 +23,7 @@
 #include "coop_enemy_rel.h"
 #include "coop_mount.h"
 #include "coop_spawn.h"
+#include "coop_test_spawn.h"
 #include "coop_spawn_sync.h"
 #include "coop_story.h"
 #include "coop_world.h"
@@ -316,7 +317,7 @@ static void sp_acked(const SpawnPacket *a, int from);
 // as TotK Online's server disposes of an actor 1000 m from every player and its client deletes a runtime-made one.
 static struct { _Atomic uint64_t actor; _Atomic uint32_t used; uint32_t key, id; int from; char name[48]; } made_held[64];   // (id: actor_id then)
 static void made_held_drop(int k, uint64_t a) { entry_drop(&made_held[k].actor, &made_held[k].used, a); }
-// The key of the enemy TOTK_COOP_TEST_SPAWN made (coop_spawn.c), in the game that made it (set when it is announced)
+// The key of the enemy TOTK_COOP_TEST_SPAWN made (coop_test_spawn.c), in the game that made it (set when it is announced)
 // and in the others (its SPAWN carries a mark: SpawnPacket.pad 1). coop_life.c keeps that enemy from its own AI's far
 // delete in every game, so the session test does not bounce it between games (PLAN.md step 3 part 5).
 static _Atomic uint32_t test_foe_key;

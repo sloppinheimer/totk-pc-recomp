@@ -1,7 +1,6 @@
-// The co-op hook dispatcher (coop_hook) and per-poll tick (coop_tick), and the test spawn: TOTK_COOP_TEST_SPAWN and
-// TOTK_COOP_SPAWN_FILE ask the game's actor manager for an actor 2 m in front of Link (docs/coop/facts/engine.md,
-// coop_ActorMgr_requestCreateActor). Runs on the game thread that polls the gamepad (ov_input.c npad_states), whose
-// Cpu rt_call needs.
+// The co-op hook dispatcher (coop_hook), the per-poll tick (coop_tick) and the TOTK_COOP_PROF profilers. The test
+// spawn the tick drives is coop_test_spawn.c. Both run on the game thread
+// that polls the gamepad (ov_input.c npad_states), whose Cpu rt_call needs.
 
 #include <stdint.h>
 #include <math.h>
@@ -48,6 +47,7 @@
 #include "coop_sage.h"
 #include "coop_sess.h"
 #include "coop_spawn.h"
+#include "coop_test_spawn.h"
 #include "coop_spawn_sync.h"
 #include "coop_standin_anim.h"
 #include "coop_standin_pose.h"
@@ -55,57 +55,11 @@
 #include "coop_watch_win.h"
 #include "coop_world.h"
 
-#define SCENE_SLOT 0x3add238      // [main+] -> +0x1e8 scene (runtime/frame_rate.c player_pos)
-#define CLAIM_ACTOR 0x1877160     // (handle, link out, 1, 0): what the AI node calls once the handle reads 3
 #define INPUT_MGR_SLOT 0x3960150      // [[main+]] = the game's controller manager; getController main+0x37ccc0
-#define ACTOR_NAME 0x218
-#define ACTOR_POS 0x2b4
-#define ACTOR_ROT 0x2c0
 
-static const char *names[2] = {"Item_Fruit_A", "Npc_Kokiri007"};   // [1]: TOTK_COOP_TEST_SPAWN can change it
-// The handle the manager fills when the actor exists; it keeps the address, so it outlives the call.
-static _Alignas(16) uint8_t handles[2][0x40];
-static _Alignas(16) uint8_t links[2][0x40];
-// The move tour's ask for a fresh test spawn (coop_enemy_act_test.c moves_step, its enemy dead): asked and made counts
-static _Atomic int test_respawn_ask, test_respawned;
-void coop_test_spawn_again(void) { atomic_fetch_add(&test_respawn_ask, 1); }
-static uint64_t foe;   // the actor TOTK_COOP_TEST_SPAWN made (slot 1), for foe_log   // the actor link the claim fills (the node keeps it at node+0x28)
-static int last_status[2] = {-1, -1};
 static uint64_t player_actor_cached;    // this PC's Link, refreshed by coop_tick for the calc wrapper
 static _Atomic uint64_t copy_dst[16];   // input objects the input copy (coop_hook) has written to
 
-// The helpers this file had copies of are coop_game.c's (one copy each; code review, 2026-11-17).
-#define rd coop_rd
-#define rd_ptr coop_rd_ptr
-#define player_actor coop_player_actor
-#define guest_call coop_guest_call
-#define actor_name coop_actor_name
-#define resident_named coop_resident_named
-
-
-
-// Logs the resident actor list (scene component 13): per entry its name (+0x20), id (+0x10), the reference object (+8:
-// +0x40 actor, +0x48 id) and that actor's state (+0x24: under 2 not ready, 7..11 going away) and name.
-static void dump_resident(const char *tag) {
-    uint64_t module = rd_ptr(MOD_MAIN_BASE + SCENE_SLOT), scene = module ? rd_ptr(module + 0x1e8) : 0;
-    int32_t count = 0;
-    if (!scene || !rd(scene + 0x50, &count, 4) || count < 14) return;
-    uint64_t comps = rd_ptr(scene + 0x58), resident = comps ? rd_ptr(comps + 13 * 8) : 0;
-    if (!resident || !rd(resident + 0x20, &count, 4) || count < 0 || count > 64) return;
-    uint64_t entries = rd_ptr(resident + 0x28);
-    rt_log("coop: resident actors %s: %d", tag, count);
-    for (int i = 0; entries && i < count; i++) {
-        uint64_t e = entries + (uint64_t)i * 0x70, ref = rd_ptr(e + 8), nm = rd_ptr(e + 0x20), actor = 0, an = 0;
-        int32_t id = 0, ref_id = 0, state = -1;
-        char name[40] = "", aname[40] = "";
-        if (nm) rd(nm, name, sizeof name - 1);
-        rd(e + 0x10, &id, 4);
-        if (ref) { actor = rd_ptr(ref + 0x40); rd(ref + 0x48, &ref_id, 4); }
-        if (actor) { rd(actor + 0x24, &state, 4); if ((an = rd_ptr(actor + ACTOR_NAME))) rd(an, aname, sizeof aname - 1); }
-        rt_log("coop:   [%d] %s id %d ref %llx (id %d) actor %llx state %d '%s'", i, name, id, (unsigned long long)ref,
-               ref_id, (unsigned long long)actor, state, aname);
-    }
-}
 
 
 
@@ -116,139 +70,7 @@ static void dump_resident(const char *tag) {
 
 
 
-// Test (TOTK_COOP_TEST_FOELOG=1): every second, the enemy TOTK_COOP_TEST_SPAWN made: its awareness words (component
-// +0x158, the words coop_world.c AWARE_OFF sends: 0xc182 unaware, 0xc082 aware in the first), its distance to this
-// PC's Link and to the first other player's stand-in, and the life of both (a stand-in fought by it loses life
-// only in its owner's game: contacts_filter), so a test can tell whom it noticed and went for; and its brain verb
-// ([BSA+0x58], BSA = component +0x158) and its home pose (actor+0x284, the place QueryEnemyGetHomeOrNestPosition-
-// AndRotation main+0x262f020 returns for an actor with no nest; research R23): why a test-spawned Bokoblin leaves
-// after about 5 s (PLAN.md step 0). coop_life.c logs its delete and death requests (coop_spawn_test_foe).
-uint64_t coop_spawn_test_foe(void) { return foe; }   // (any thread: a stale value only names an actor that is gone)
-static void foe_log(void) {
-    static int on = -1;
-    if (on < 0) on = cfg_get("TOTK_COOP_TEST_FOELOG") != NULL;
-    static uint64_t last_us;
-    int64_t us = frame_step_world_us();
-    if (!on || !foe || us < 0 || (uint64_t)us < last_us + 1000000) return;
-    last_us = (uint64_t)us;
-    static const uint16_t off[6] = {0x24, 0x58, 0x60, 0x64, 0x70, 0x84};
-    uint32_t w[6] = {0};
-    uint64_t aw = rd_ptr(rd_ptr(foe + 0x228) + 0x158);
-    for (int i = 0; aw && i < 6; i++) rd(aw + off[i], &w[i], 4);
-    uint32_t verb = 0;
-    float home[3] = {0};
-    if (aw) rd(aw + 0x58, &verb, 4);
-    rd(foe + 0x284, home, 12);
-    float fp[3], mp[3], ps[COOP_MAX_PLAYERS][3], rs[COOP_MAX_PLAYERS][9];
-    uint64_t me = player_actor(), acts[COOP_MAX_PLAYERS];
-    int ids[COOP_MAX_PLAYERS], n = coop_player_places(ps, rs, ids, acts, COOP_MAX_PLAYERS);
-    const float *sp = ps[0];   // the owner's reported place (the stand-in's actor position stays where it was made)
-    if (!rd(foe + ACTOR_POS, fp, 12)) { rt_log("coop: test: foe gone"); foe = 0; return; }
-    float dme = -1, dst = -1;
-    if (me && rd(me + ACTOR_POS, mp, 12)) dme = sqrtf((fp[0] - mp[0]) * (fp[0] - mp[0]) + (fp[1] - mp[1]) * (fp[1] - mp[1]) + (fp[2] - mp[2]) * (fp[2] - mp[2]));
-    if (n > 0) dst = sqrtf((fp[0] - sp[0]) * (fp[0] - sp[0]) + (fp[1] - sp[1]) * (fp[1] - sp[1]) + (fp[2] - sp[2]) * (fp[2] - sp[2]));
-    char nm[48];
-    float ap[3] = {0};   // the stand-in's own actor position: not its owner's place in the first test (enemies may sense it there)
-    if (n > 0 && acts[0]) rd(acts[0] + ACTOR_POS, ap, 12);
-    rt_log("coop: test: foe %s at %.1f %.1f %.1f (world %.0f s): awareness %x %x %x %x %x %x; %.1f m from this Link, "
-           "%.1f m from player %d's stand-in (its actor position %.1f %.1f %.1f); brain verb %u, home %.1f %.1f %.1f",
-           actor_name(foe, nm, sizeof nm), fp[0], fp[1], fp[2], us / 1e6, w[0], w[1], w[2], w[3], w[4], w[5], dme, dst, n > 0 ? ids[0] : 0,
-           ap[0], ap[1], ap[2], verb, home[0], home[1], home[2]);
-}
-static void spawn(Cpu *c, int k) {
-    if (k == 2) dump_resident("before the Player request");
-    uint64_t actor = player_actor();
-    float pos[3], rot[9];
-    if (!actor || !rd(actor + ACTOR_POS, pos, sizeof pos) || !rd(actor + ACTOR_ROT, rot, sizeof rot) ||
-        (pos[0] == 0 && pos[1] == 0 && pos[2] == 0)) {
-        rt_log("coop: spawn %s: no player in the world yet", names[k]);
-        return;
-    }
-    uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
-    if (!mgr) {
-        rt_log("coop: spawn %s: no actor manager", names[k]);
-        return;
-    }
-    // Guess: the rotation is row-major (MacNativeGames force_at) and Link faces his local +Z, column 2.
-    float at[3] = {pos[0] + 2 * rot[2], pos[1] + 0.5f, pos[2] + 2 * rot[8]};
-    {   // TOTK_COOP_TEST_SPAWN_AT=x,y,z: at that world place instead (the same enemy in two games: its key is its place);
-        // x,y,z,1: and facing the other way from the Link (towards it, when placed in front of it).
-        // =standin: 3 m in front of the first other player's stand-in instead, facing it (an enemy next to that
-        // player only, in the game that does not own them; tools/coop/standin_foe_3rd.txt). =self: 3 m in front of
-        // this PC's Link, facing it: the same place against this game's own player, the control for =standin
-        const char *e = k == 1 ? cfg_get("TOTK_COOP_TEST_SPAWN_AT") : NULL;
-        float q[3];
-        int back = 0;
-        if (e && !strcmp(e, "standin")) {
-            uint64_t acts[COOP_MAX_PLAYERS];
-            int ids[COOP_MAX_PLAYERS];
-            float ps[COOP_MAX_PLAYERS][3], rs[COOP_MAX_PLAYERS][9], ap[3] = {0};
-            if (coop_player_places(ps, rs, ids, acts, COOP_MAX_PLAYERS) < 1) {
-                rt_log("coop: spawn %s: no stand-in to put it beside", names[k]);
-                return;
-            }
-            const float *sp = ps[0], *sr = rs[0];   // the owner's place: the stand-in's actor position is not it
-            if (acts[0]) rd(acts[0] + ACTOR_POS, ap, 12);
-            rt_log("coop: spawn: the stand-in's actor position reads %.1f %.1f %.1f", ap[0], ap[1], ap[2]);
-            memcpy(rot, sr, sizeof rot);
-            at[0] = sp[0] + 3 * sr[2], at[1] = sp[1] + 0.5f, at[2] = sp[2] + 3 * sr[8];
-            back = 1;
-            rt_log("coop: spawn %s 3 m in front of player %d's stand-in at %.1f %.1f %.1f", names[k], ids[0], sp[0], sp[1], sp[2]);
-        } else if (e && !strncmp(e, "enemyat,", 8)) {   // =enemyat,<prefix>,<side>[,<command>]: at that enemy and beside it (coop_enemy_act.c)
-            char px[48] = "", cm[24] = "";
-            float sd = 3;
-            sscanf(e + 8, "%47[^,],%f,%23s", px, &sd, cm);
-            if (!coop_enemy_spawn_at(px, sd, cm, 0, at)) { rt_log("coop: spawn %s: no place at the %s yet", names[k], px); return; }
-            rt_log("coop: spawn %s at the %s this game runs, at %.1f %.1f %.1f", names[k], px, at[0], at[1], at[2]);
-        } else if (e && !strncmp(e, "enemy,", 6)) {   // =enemy,<prefix>,<d>[,<command>]: ahead of that enemy (coop_enemy_act.c)
-            char px[48] = "", cm[24] = "";
-            float d = 5;
-            sscanf(e + 6, "%47[^,],%f,%23s", px, &d, cm);
-            if (!coop_enemy_spawn_ahead(px, d, cm, at)) { rt_log("coop: spawn %s: no %s run here ahead of which to put it", names[k], px); return; }
-            rt_log("coop: spawn %s %.1f m ahead of the front of the %s this game runs%s%s", names[k], d, px, cm[0] ? ", in its " : "", cm);
-        } else if (e && !strncmp(e, "side,", 5)) {
-            // =side,<d>: d m to this Link's left and right in turn, at its feet's height plus 0.4 m (the molduga-bomb
-            // special's cannonballs, NoGravity, so they stay where they are made; research enemy/moves Molduga.md, "The
-            // eat, second reading"); rot is row-major with the Link's local +X in column 0
-            static int side;
-            float d = (float)atof(e + 5), sg = (side++ & 1) ? -1.0f : 1.0f;
-            at[0] = pos[0] + sg * d * rot[0], at[1] = pos[1] + 0.4f, at[2] = pos[2] + sg * d * rot[6];
-            rt_log("coop: spawn %s %.1f m to this Link's %s at %.1f %.1f %.1f", names[k], d, sg > 0 ? "right" : "left", pos[0], pos[1], pos[2]);
-        } else if (e && !strcmp(e, "self")) {
-            at[0] = pos[0] + 3 * rot[2], at[1] = pos[1] + 0.5f, at[2] = pos[2] + 3 * rot[8];
-            back = 1;
-            rt_log("coop: spawn %s 3 m in front of this Link at %.1f %.1f %.1f", names[k], pos[0], pos[1], pos[2]);
-        } else if (e && sscanf(e, "%f,%f,%f,%d", &q[0], &q[1], &q[2], &back) >= 3) {
-            memcpy(at, q, sizeof at);
-            // (a fresh one for the move tour, coop_test_spawn_again: 1.5 m further along x each time, so its place, its
-            // key in both games, is not the dead one's)
-            at[0] += 1.5f * (float)atomic_load(&test_respawned);
-        }
-        if (back == 1)
-            for (int r = 0; r < 3; r++) rot[r * 3 + 0] = -rot[r * 3 + 0], rot[r * 3 + 2] = -rot[r * 3 + 2];
-    }
 
-    // (a name "<actor>~dx,dz": that far along world x and z from the place above, and the actor's name alone asked for:
-    // the behaviour tour's partner, object or food beside its enemy, survey.ps1 -Behaviours; TOTK_COOP_TEST_SPAWN's
-    // name1+name2@t makes them one after the other at one place otherwise)
-    char bare[64];
-    const char *nm_ask = names[k], *tl = strchr(names[k], '~');
-    if (tl) {
-        float ox = 0, oz = 0;
-        sscanf(tl + 1, "%f,%f", &ox, &oz);
-        snprintf(bare, sizeof bare, "%.*s", (int)(tl - names[k]), names[k]);
-        nm_ask = bare, at[0] += ox, at[2] += oz;
-    }
-    // The game's create request as coop_game.c makes it for every co-op create (it marks the request as the co-op's own,
-    // coop_ent_creating, so the entity sync does not take a test spawn for another game's object).
-    if (rd_ptr((uint64_t)(uintptr_t)handles[k])) coop_handle_release(c, handles[k]);   // (an earlier request's: its record freed, coop_game.h)
-    memset(handles[k], 0, sizeof handles[k]);
-    uint64_t ok = coop_request_create(c, nm_ask, at, rot, handles[k]);
-    if (k == 1 && (ok & 1)) { int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
-    rt_log("coop: spawn %s at %.1f %.1f %.1f (Link %.1f %.1f %.1f, facing %.2f %.2f): request %s", names[k], at[0],
-           at[1], at[2], pos[0], pos[1], pos[2], rot[2], rot[8], ok & 1 ? "queued" : "refused");
-    last_status[k] = -1;
-}
 
 
 // Once per call site of the gamepad read: the guest call chain (x30, then the frame-pointer chain from x29), as main+
@@ -265,7 +87,7 @@ static void log_callers(Cpu *c) {
     int n = snprintf(line, sizeof line, "coop: gamepad read from main+%llx", (unsigned long long)(ra - MOD_MAIN_BASE));
     uint64_t fp = c->x[29];
     for (int d = 0; d < 10 && fp && n < (int)sizeof line - 32; d++) {
-        uint64_t next = rd_ptr(fp), ret = rd_ptr(fp + 8);
+        uint64_t next = coop_rd_ptr(fp), ret = coop_rd_ptr(fp + 8);
         if (!ret) break;
         n += snprintf(line + n, sizeof line - n, " <- main+%llx", (unsigned long long)(ret - MOD_MAIN_BASE));
         if (next <= fp) break;
@@ -305,10 +127,10 @@ static void p3_report(void) {
     nheld = 0;
     for (uint64_t a = lo; held && a < hi; a += 8) {
         uint64_t q = 0;
-        if (!rd(a, &q, 8) || q < 0x10000 || (q >> 40) > 0x80) continue;
+        if (!coop_rd(a, &q, 8) || q < 0x10000 || (q >> 40) > 0x80) continue;
         held[2 * nheld] = q, held[2 * nheld + 1] = a - MOD_MAIN_BASE, nheld++;
         uint64_t q2 = 0;
-        if (rd(q, &q2, 8) && q2 > 0x10000 && (q2 >> 40) <= 0x80)
+        if (coop_rd(q, &q2, 8) && q2 > 0x10000 && (q2 >> 40) <= 0x80)
             held[2 * nheld] = q2, held[2 * nheld + 1] = (a - MOD_MAIN_BASE) | (1ull << 63), nheld++;
     }
     if (held) qsort(held, nheld, 2 * sizeof *held, u64cmp);
@@ -390,9 +212,9 @@ static void p7_refresh(void) {
     atomic_store(&p7_n, 0);
     for (int i = 0; i < n; i++) {
         p7_lo[k] = acts[i], p7_hi[k] = acts[i] + 0x4000, p7_slot[k] = 0xffff, k++;
-        uint64_t t = rd_ptr(acts[i] + 0x228);
+        uint64_t t = coop_rd_ptr(acts[i] + 0x228);
         for (int j = 0; t && j < 150; j++) {
-            uint64_t comp = rd_ptr(t + j * 8);
+            uint64_t comp = coop_rd_ptr(t + j * 8);
             if (comp > 0x100000000ull && comp < 0x8000000000ull) p7_lo[k] = comp, p7_hi[k] = comp + 0x400, p7_slot[k] = j * 8, k++;
         }
     }
@@ -409,7 +231,7 @@ static __thread uint64_t calc_actor;   // the Player whose ACTOR_CALC this threa
 static int name_like(uint64_t p, char out[40]) {
     if (p < 0x100000000ull || p >= 0x8000000000ull) return 0;
     char b[40];
-    if (!rd(p, b, sizeof b)) return 0;
+    if (!coop_rd(p, b, sizeof b)) return 0;
     int n = 0;
     while (n < 39 && ((b[n] >= 'A' && b[n] <= 'Z') || (b[n] >= 'a' && b[n] <= 'z') || (b[n] >= '0' && b[n] <= '9') || b[n] == '_')) n++;
     if (n < 3 || n >= 39 || b[n] != 0) return 0;
@@ -422,10 +244,10 @@ static int prof9;
 void coop_fn_args(uint64_t addr, Cpu *c) {
     if (prof9 && addr == MOD_MAIN_BASE + 0x4dcc1c && calc_actor && calc_actor == player_actor_cached) {
         char nm[40] = "?";
-        if (!name_like(rd_ptr(c->x[1]), nm)) name_like(c->x[1], nm);
+        if (!name_like(coop_rd_ptr(c->x[1]), nm)) name_like(c->x[1], nm);
         int32_t slot = -1;
         float blend = 0;
-        rd(c->x[2] + 0x28, &slot, 4), rd(c->x[2] + 0x34, &blend, 4);
+        coop_rd(c->x[2] + 0x28, &slot, 4), coop_rd(c->x[2] + 0x34, &blend, 4);
         rt_log("coop: as %.3f %s slot %d blend %.2f mgr %llx (actor+%#llx)", frame_step_world_us() / 1e6, nm, slot, blend,
                (unsigned long long)c->x[0], (unsigned long long)(c->x[0] - calc_actor));
     }
@@ -433,7 +255,7 @@ void coop_fn_args(uint64_t addr, Cpu *c) {
     for (int r = 1; r <= 3; r++) {
         char nm[40];
         uint64_t p = c->x[r];
-        if (!name_like(p, nm) && !name_like(rd_ptr(p), nm) && !name_like(rd_ptr(p + 8), nm)) continue;
+        if (!name_like(p, nm) && !name_like(coop_rd_ptr(p), nm) && !name_like(coop_rd_ptr(p + 8), nm)) continue;
         uint32_t h = COOP_FNV_SEED;
         h = coop_fnv1a_str(h, nm);
         h ^= (uint32_t)r;
@@ -529,8 +351,8 @@ static int create_trace(Cpu *c) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); on = e && strstr(e, "create"); }
     if (!on) return 0;
     char nm[64] = "", who[40] = "";
-    uint64_t np = rd_ptr(c->x[1]);
-    if (np) rd(np, nm, sizeof nm - 1);
+    uint64_t np = coop_rd_ptr(c->x[1]);
+    if (np) coop_rd(np, nm, sizeof nm - 1);
     uint64_t one = player_actor_cached;
     // The guest frame chain of gear creates (x29 links), to find where the item name comes from.
     if (!strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Armor_", 6)) {
@@ -539,7 +361,7 @@ static int create_trace(Cpu *c) {
                          (unsigned long long)c->x[20], (unsigned long long)c->x[21], (unsigned long long)c->x[22]);
         uint64_t fp = c->x[29];
         for (int d = 0; d < 9 && fp && n < (int)sizeof line - 40; d++) {
-            uint64_t next = rd_ptr(fp), ret = rd_ptr(fp + 8);
+            uint64_t next = coop_rd_ptr(fp), ret = coop_rd_ptr(fp + 8);
             if (!ret) break;
             n += snprintf(line + n, sizeof line - n, " <- main+%llx", (unsigned long long)(ret - MOD_MAIN_BASE));
             if (next <= fp) break;
@@ -590,7 +412,7 @@ static int beam_hook(Cpu *c, uint64_t addr) {
     if (inside) return 0;
     {
         int32_t st = 0;
-        if (rd(c->x[0] + 0x18, &st, 4) && st == 5) atomic_store(&coop_ultrahand_hold_us, frame_step_world_us());
+        if (coop_rd(c->x[0] + 0x18, &st, 4) && st == 5) atomic_store(&coop_ultrahand_hold_us, frame_step_world_us());
     }
     if (!plat_mutex_trylock(&beam_lock)) {
         if (atomic_fetch_add(&beam_waits, 1) < 5) rt_log("coop: the Ultrahand beam was drawn by two threads at once; one waits");
@@ -772,11 +594,11 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // looks the actor's name up in a table ([main+0x39601e8], main+0xd62b58). So a sword fight never calls it;
     // enemies find the stand-in through its perception emitter (tools/coop/make_puppet_pack.py EMITTER).
     if (addr == MOD_MAIN_BASE + 0x1d1fc70) {
-        uint64_t ref = rd_ptr(c->x[0] + 8), a = ref ? rd_ptr(ref + 0x40) : 0;
-        uint64_t q = c->x[1] ? rd_ptr(c->x[1] + 0x18) : 0, b = q ? rd_ptr(q + 0x18) : 0;
+        uint64_t ref = coop_rd_ptr(c->x[0] + 8), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        uint64_t q = c->x[1] ? coop_rd_ptr(c->x[1] + 0x18) : 0, b = q ? coop_rd_ptr(q + 0x18) : 0;
         char n1[16] = "", n2[16] = "";
-        if (a) actor_name(a, n1, sizeof n1);
-        if (b) actor_name(b, n2, sizeof n2);
+        if (a) coop_actor_name(a, n1, sizeof n1);
+        if (b) coop_actor_name(b, n2, sizeof n2);
         if (!coop_char_is_standin(n1) && !coop_char_is_standin(n2)) return 0;
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 5)
@@ -877,9 +699,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // A co-op Link's life update does not run at all: any change it made to the life showed on this game's hearts
         // as a fill (the tester's capture and session, 2026-11-06); its life is its owner's, set from the owner's
         // reports.
-        uint64_t p = rd_ptr(c->x[0] + 0x1830);
+        uint64_t p = coop_rd_ptr(c->x[0] + 0x1830);
         uint32_t before = 0;
-        return p && rd(p + 8, &before, 4);
+        return p && coop_rd(p + 8, &before, 4);
     }
     // main+0x207ea50 (instant tips manager, tip id) queues an instant tip ("To shield surf...") and records the action
     // (main+0x207eba0). A co-op Link's actions call it from its calc; its own game shows the tip (2026-11-04).
@@ -896,7 +718,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         if (tr < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); tr = e && strstr(e, "gdata"); }
         if (tr) {
             uint32_t key = 0;
-            rd(c->x[2], &key, 4);
+            coop_rd(c->x[2], &key, 4);
             char from[96];
             rt_log("coop: gdata %.2f s: enum %08x = %llu from %s%s", frame_step_world_us() / 1e6, key,
                    (unsigned long long)(uint32_t)c->x[3], ldr_describe(c->x[30], from, sizeof from),
@@ -931,7 +753,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         coop_players_hold_calc(c, c->x[0]);   // (test: TOTK_COOP_TEST_HOLD's lift, coop_players.c)
     if (prof4 && !enemy_calc && c->x[0]) {   // an enemy's calc, bracketed for the profiler
         char en[16];
-        actor_name(c->x[0], en, sizeof en);
+        coop_actor_name(c->x[0], en, sizeof en);
         static _Atomic int shown;
         if (!strncmp(en, "Enemy_", 6) && atomic_fetch_add(&shown, 1) < 6) rt_log("coop: prof4: bracketing the calc of '%s' (profiler %d)", en, g_fnprof);
         if (!strncmp(en, "Enemy_", 6)) {
@@ -948,7 +770,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // (getenv once: it ran for every actor's update every frame, on every thread, code review 2026-11-06)
         static int trace_on = -1;
         if (trace_on < 0) trace_on = cfg_get("TOTK_COOP_TRACE") != NULL;
-        if (trace_on && !calc_actor && a && !strcmp(actor_name(a, nm, sizeof nm), "Player")) {
+        if (trace_on && !calc_actor && a && !strcmp(coop_actor_name(a, nm, sizeof nm), "Player")) {
             calc_actor = a;
             int r = calc_wrap(c, addr);
             if (!r) { c->pc = addr; static __thread int deep; if (!deep) { deep = 1; rt_dispatch(c); deep = 0; r = 1; } }
@@ -981,9 +803,9 @@ void coop_tick(struct Cpu *c) {
     static int trace_on = -1;   // (getenv once)
     if (trace_on < 0) trace_on = cfg_get("TOTK_COOP_TRACE") != NULL;
     if (trace_on) log_callers(c);
-    player_actor_cached = player_actor();
+    player_actor_cached = coop_player_actor();
     coop_trace_tick(player_actor_cached);   // coop_trace.c: TOTK_COOP_TRACE_AT
-    if (prof4) resident_named("Player", &prof4_ref);
+    if (prof4) coop_resident_named("Player", &prof4_ref);
     // Once: main's .data/.bss words holding the input object the copy fills (copy_dst[0]) or its owner (dst - 0x198),
     // so the generated C can be searched for the code that loads them.
     static int globals_done;
@@ -993,7 +815,7 @@ void coop_tick(struct Cpu *c) {
         static uint64_t page[0x1000 / 8];
         int found = 0;
         for (uint64_t a = MOD_MAIN_BASE + 0x3569000; a < MOD_MAIN_BASE + 0x3adf000 && found < 16; a += 0x1000) {
-            if (!rd(a, page, sizeof page)) continue;
+            if (!coop_rd(a, page, sizeof page)) continue;
             for (int i = 0; i < 0x1000 / 8; i++)
                 if (page[i] == dst0 || page[i] == dst0 - 0x198) {
                     rt_log("coop: main+%llx holds the input %s", (unsigned long long)(a + i * 8 - MOD_MAIN_BASE),
@@ -1010,24 +832,24 @@ void coop_tick(struct Cpu *c) {
     if (watch_phase > 0 && frame_step_world_us() > 3000000) {
         if (watch_left && !--watch_left) { coop_watch_disarm(); watch_phase++; }
         if (!watch_left && watch_phase <= 2) {
-            uint64_t mgr = rd_ptr(rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT));
+            uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + INPUT_MGR_SLOT));
             // TOTK_COOP_WATCH=1: the input object, then controller 0; =2: controller 1, then controller 0 (vtables logged)
             const char *mode = cfg_get("TOTK_COOP_WATCH");
             int first = mode && *mode == '2';
-            uint64_t target = watch_phase == 1 ? (first ? (mgr ? rd_ptr(mgr + 0xf0) : 0) : atomic_load(&copy_dst[0]))
-                                               : mgr ? rd_ptr(mgr + 0xa0) : 0;
+            uint64_t target = watch_phase == 1 ? (first ? (mgr ? coop_rd_ptr(mgr + 0xf0) : 0) : atomic_load(&copy_dst[0]))
+                                               : mgr ? coop_rd_ptr(mgr + 0xa0) : 0;
             if (mode && *mode == '5') {   // =5: Link#1's actor +0x200 (position +0x2b4), then +0x400, camera faults only
-                uint64_t one = resident_named("Player", NULL);
+                uint64_t one = coop_resident_named("Player", NULL);
                 target = one + (watch_phase == 1 ? 0x200 : 0x400);
             } else
             if (mode && (*mode == '3' || *mode == '4')) {   // =3: Link#1's resident reference object, then Link#1's
                                                               // actor head; =4: the same, faults inside PlayerCamera only
-                uint64_t ref1 = 0, one = resident_named("Player", &ref1);
+                uint64_t ref1 = 0, one = coop_resident_named("Player", &ref1);
                 target = watch_phase == 1 ? ref1 : one;
             }
             rt_log("coop: watch phase %d: %s, vtable main+%llx", watch_phase,
                    watch_phase == 1 ? (first ? "controller 1" : "input object") : "controller 0",
-                   (unsigned long long)(rd_ptr(target) - MOD_MAIN_BASE));
+                   (unsigned long long)(coop_rd_ptr(target) - MOD_MAIN_BASE));
             if (target && coop_watch_arm(target, 0x200)) watch_left = 90;
             else watch_phase++;
         }
@@ -1083,120 +905,5 @@ void coop_tick(struct Cpu *c) {
     coop_ent_net();   // the entity sync's net half: heartbeat flags, the pause queue (coop_ent_own.c)
     coop_loadwatch_tick();
     coop_players_tick(c);
-    foe_log();
-    for (int k = 0; k < 2; k++) {
-        // Test: TOTK_COOP_TEST_SPAWN=<actor>@<s> spawns that actor in slot 1 that many seconds into the world.
-        static int test_spawned;
-        const char *ts = cfg_get("TOTK_COOP_TEST_SPAWN");
-        const char *at = ts ? strchr(ts, '@') : NULL;
-        // name@t spawns one actor at t world seconds; name1+name2+...@t one after the other, 4 s apart (a test of
-        // several actors in one run: the character sets, tools/coop/charmod.py).
-        static int test_next;
-        int ahead_ready = 1;
-        {   // (=enemy,...: the spawn waits for its enemy's moment, the next spawn 4 s after it; only once the spawn's own
-            // time has come, as =enemyat fixes its places at the first moment it is asked: asked from the start, it fixed
-            // them at the Molduga's first eat 30 s before the balls were made, 30 m from where it then was, build/survey-force12)
-            const char *sa = cfg_get("TOTK_COOP_TEST_SPAWN_AT");
-            if (k == 1 && at && frame_step_world_us() / 1e6 < atof(at + 1)) ahead_ready = 0;
-            else if (k == 1 && sa && !strncmp(sa, "enemyat,", 8)) {
-                char px[48] = "", cm[24] = "";
-                float sd = 3, tmp[3];
-                sscanf(sa + 8, "%47[^,],%f,%23s", px, &sd, cm);
-                ahead_ready = coop_enemy_spawn_at(px, sd, cm, 1, tmp);
-            } else if (k == 1 && sa && !strncmp(sa, "enemy,", 6)) {
-                char px[48] = "", cm[24] = "";
-                float d = 5, tmp[3];
-                sscanf(sa + 6, "%47[^,],%f,%23s", px, &d, cm);
-                ahead_ready = coop_enemy_spawn_ahead(px, d, cm, tmp);
-            }
-        }
-        static double test_after;
-        const char *tg = cfg_get("TOTK_COOP_TEST_SPAWN_GAP");
-        if (k == 1 && at && test_spawned && atomic_load(&test_respawn_ask) > atomic_load(&test_respawned)) {
-            // (the move tour's enemy died: the last name made again, coop_test_spawn_again)
-            int n = atomic_fetch_add(&test_respawned, 1) + 1;
-            rt_log("coop: test spawn again (%d) for the move tour: %s", n, names[1]);
-            last_status[1] = -1;
-            spawn(c, 1);
-        }
-        if (k == 1 && at && !test_spawned && ahead_ready && frame_step_world_us() / 1e6 >= atof(at + 1) + (tg ? 0.0 : 4.0 * test_next) && frame_step_world_us() / 1e6 >= test_after) {
-            {   // (TOTK_COOP_TEST_SPAWN_GAP=<s>: the time between one test spawn and the next, 4 s unless set; the first
-                // of a fixed set waits for its moment, the rest follow at this gap)
-                const char *gp = cfg_get("TOTK_COOP_TEST_SPAWN_GAP");
-                double gap = gp ? atof(gp) : 4.0;
-                test_after = frame_step_world_us() / 1e6 + (gap > 0.05 ? gap : 0.05);
-            }
-            static char nm[64];
-            const char *p = ts;
-            for (int i = 0; i < test_next && p && p < at; i++) p = strchr(p, '+'), p = p && p < at ? p + 1 : NULL;
-            if (!p || p >= at) test_spawned = 1;
-            else {
-                const char *e = strchr(p, '+');
-                if (!e || e > at) e = at;
-                snprintf(nm, sizeof nm, "%.*s", (int)(e - p), p);
-                names[1] = nm, test_next++;
-                last_status[1] = -1;
-                rt_log("coop: test spawn %d: %s", test_next, nm);
-                spawn(c, 1);
-                if (e == at) test_spawned = 1;
-            }
-        }
-        {   // TOTK_COOP_SPAWN_FILE=<path>: an actor made beside this Link while the game runs, asked for from outside
-            // it (tools/coop/spawn.ps1). The file holds one line, "<number> <actor name>"; four times a second it is
-            // read, and a number greater than the last one seen makes that actor, once the slot's last one is done.
-            static const char *path;
-            static int read;
-            static unsigned seen, tick;
-            static char nm[64];
-            if (!read) path = cfg_get("TOTK_COOP_SPAWN_FILE"), read = 1;
-            if (k == 1 && path && *path && !(++tick % 15) && !rd_ptr((uint64_t)(uintptr_t)handles[1])) {
-                FILE *f = fopen(path, "r");
-                unsigned seq = 0;
-                char want[64] = "";
-                if (f) {
-                    if (fscanf(f, "%u %63s", &seq, want) == 2 && seq > seen && want[0]) {
-                        seen = seq;
-                        snprintf(nm, sizeof nm, "%s", want);
-                        names[1] = nm, last_status[1] = -1;
-                        rt_log("coop: spawn file: request %u: %s", seq, nm);
-                        spawn(c, 1);
-                    }
-                    fclose(f);
-                }
-            }
-        }
-        if (!rd_ptr((uint64_t)(uintptr_t)handles[k])) continue;
-        int st = coop_handle_status((const uint8_t *)handles[k]);
-        if (st != last_status[k]) rt_log("coop: %s handle status %d", names[k], st);
-        last_status[k] = st;
-        if (st == 4) {   // the game would not make it: the request's record freed, so the next spawn can ask again
-            coop_handle_release(c, handles[k]);
-            memset(handles[k], 0, sizeof handles[k]);
-            continue;
-        }
-        if (st == 3) {
-            memset(links[k], 0, sizeof links[k]);
-            uint64_t got = guest_call(c, MOD_MAIN_BASE + CLAIM_ACTOR, (uint64_t)(uintptr_t)handles[k],
-                                      (uint64_t)(uintptr_t)links[k], 1, 0);
-            uint64_t l[2], name = 0;
-            memcpy(l, links[k], sizeof l);
-            char text[32] = "";
-            if (l[0] && (name = rd_ptr(l[0] + ACTOR_NAME))) rd(name, text, sizeof text - 1);
-            rt_log("coop: %s claimed: %s; link %016llx %016llx (name at link[0] '%s')", names[k],
-                   got & 1 ? "ok" : "failed", (unsigned long long)l[0], (unsigned long long)l[1], text);
-            if (k == 1 && (got & 1) && l[1]) foe = rd_ptr(l[1] + 0x40);
-            // A Zonai device a test spawn made (the behaviour tour's "<enemy>+SpObj_X~dx,dz", a Captain Construct's
-            // device to pick up) is given an identity as one this player put out, so the object mirror sends it to the
-            // other games. Made by this code, its create was ours (coop_game.c request_create sets coop_ent_creating), so
-            // the entity sync minted none and it was in this game only: the night's Captain Construct beam and cannon
-            // setups had the device, its shots and its branch in game A only, while B's copy played the pick-up.
-            uint64_t made = (got & 1) && l[1] ? rd_ptr(l[1] + 0x40) : 0;   // (the actor, as coop_game.c coop_claim reads it)
-            char mn[48] = "";
-            if (made) actor_name(made, mn, sizeof mn);
-            if (made && !strncmp(mn, "SpObj_", 6) && !strstr(mn, "Capsule")) {
-                coop_ent_test_mint(made);
-                rt_log("coop: %s: a device the test spawn made, given an identity here for the other games", names[k]);
-            }
-        }
-    }
+    coop_test_spawn_tick(c);   // (TOTK_COOP_TEST_SPAWN and its kin: coop_test_spawn.c)
 }

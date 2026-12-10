@@ -16,6 +16,7 @@
 #include "layout.h"
 #include "coop_enemy_act.h"
 #include "coop_enemy_act_test.h"
+#include "coop_test_spawn.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_pose.h"
 #include "coop_enemy_shot.h"
@@ -153,7 +154,7 @@ static void moves_step_said(int k, int64_t age) {   // (the step's outcome line,
 // within 120 m of a Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
 // enemy that had died at step 24 of 37 (the re-tour of 2026-11-25). A place tour then ends, saying at which step; a
 // spawn tour (TOTK_COOP_TEST_MOVES_WAIT=<s>, both games) holds its next step that long, while the game that made the
-// enemy (TOTK_COOP_TEST_SPAWN, coop_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
+// enemy (TOTK_COOP_TEST_SPAWN, coop_test_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
 // none by then it ends, a FAIL of the tour.
 static int moves_target_alive(void) {
     uint64_t me = coop_player_actor();
@@ -834,15 +835,15 @@ static int test_eat_on(void) {
 }
 static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits, eat_frame;   // (eat_frame: the last frame the eat node ran)
 static __thread int eat_deep;
-// (the test spawns' places, coop_spawn.c spawn: a NoGravity cannonball stays where it is made)
+// (the test spawns' places, coop_test_spawn.c spawn: a NoGravity cannonball stays where it is made)
 float coop_test_spawn_pt[8][3];
 _Atomic int coop_test_spawn_n;
-// (coop_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemy,<prefix>,<d>[,<command>]) a place d m ahead of the front of the nearest
+// (coop_test_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemy,<prefix>,<d>[,<command>]) a place d m ahead of the front of the nearest
 // enemy of that name that this game runs, within 60 m of this Link, along its facing, at its front bone's height plus
 // 0.4 m; with a command, only while that enemy's slot-0 command holds it (the Molduga's rush: Tackle). 0: none now.
 // The molduga-bomb special: its mouth's EatCheck sphere is 6 m, 2 m forward of its head, and balls beside the Link
 // never came within its reach (build/survey-force7, 2026-11-21; research enemy/moves Molduga.md "The eat").
-// (coop_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemyat,<prefix>,<side>[,<command>]) three places fixed at the first moment the
+// (coop_test_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemyat,<prefix>,<side>[,<command>]) three places fixed at the first moment the
 // enemy is ready, as coop_enemy_spawn_ahead's: at its actor's own x and z and its y + 0.4, and <side> m to each side
 // along its own x axis; then handed out one by one. The Molduga's eat seen in the runs is its jump's, which reads no
 // target: its head rises through the actor's place, and a NoGravity ball there is inside the EatCheck sphere's reach

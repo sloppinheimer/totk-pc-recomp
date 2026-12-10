@@ -9,8 +9,6 @@ extern "C" {
 #endif
 
 void coop_tick(struct Cpu *c);
-void coop_test_spawn_again(void);
-uint64_t coop_spawn_test_foe(void);
 void coop_fn_hit(uint64_t addr, uint64_t lr, uint64_t x0);
 void coop_fn_args(uint64_t addr, Cpu *c);
 // the controller lock (below)
