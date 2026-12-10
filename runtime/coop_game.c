@@ -466,3 +466,90 @@ uint64_t coop_contact_attacker(uint64_t entry) {
     uint8_t b = 0;
     return coop_link_actor(coop_rd(entry + 0x94, &b, 1) && (b & 1) ? entry + 0x78 : entry + 0x60);
 }
+
+// ---- Equipment rows, Shooter rows, the AS command, a guest call with float arguments (from coop_players.c) ----------
+// The actor an EquipmentUser row holds, or 0. Each row is an actor link (+8 its reference object, +0x10 an id), at
+// COOP_GEAR_TABLE - 8; it holds an actor only by the game's own test of a link (main+0x1b2f20, the draw's test of a slot,
+// read in Ghidra 2026-11-19): the id is not -1 and is the reference object's (+0x48), whose actor (+0x40) is not going
+// away (state 7 to 11). A row emptied, or left on an actor deleted, keeps its reference object, and a new actor made
+// at the freed address reads as its actor: in PLAN step 6's west run (build/step6/west, game B) the stand-in of player
+// 1 was left on its deleted Weapon_Sword_168, an enemy copy's new Weapon_Sword_103 was made there 0.3 s later, and this
+// code took the copy's sword for the stand-in's, "emptied" the stand-in of it and deleted it as its old item, twice.
+uint64_t coop_gear_row_actor(uint64_t eq, int row) {
+    uint64_t link = eq + COOP_GEAR_TABLE - 8 + 0x18 * (uint64_t)row, ref = eq ? coop_rd_ptr(link + 8) : 0, a;
+    uint32_t id = ~0u, rid = 0;
+    int32_t st = -1;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    a = coop_rd_ptr(ref + 0x40);
+    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st < 7 || st > 11) ? a : 0;
+}
+// ---- The shockwave (PlayerShockWave) on a stand-in. The eleventh survey's audit found a Link's PlayerShockWave about
+// its stand-in in the other game in none of 11 families ("attack-effect-missing"): the Player's own Shooter makes it,
+// and a stand-in runs no AS or AI to make one. The Player's EquipmentUser shoots it: the AS node
+// ExecuteEquipmentUserWeaponHitGroundShockwave (main+0x22d6f34, in the vtable beside its name getter, through
+// main+0x22d707c, when the weapon strikes the ground) and main+0x23edb64 call main+0x1b7a384(s0 scale, s1 damage rate, x0 EquipmentUser, x1 position, w2
+// attack type, x3 equipment slot, w4 Shooter row key, x5 flag), which stores the key at eq+0x3ef4 and calls
+// main+0x1b798f0 (that one is also called by main+0x1b790e0); main+0x1b798f0 builds the shot request and hands it to
+// the Shooter, main+0x1bfbaa4(shooter, request), from main+0x1b7a244 [read 2026-11-20]. The request: +0x1924 the
+// attack type, +0x1928 the row key, +0x193c the scale (with the weapon's part added when x5 bit 0 is set), +0x1964 the
+// position. The waves read in the survey's records came as a Link landed after a strike put lifted it 0.3 m mid-swing
+// (Lynel B, Moriblin_Bone B, Treant A: "stops falling", then "striking object PlayerShockWave") [likely: an airborne
+// attack's landing; the owner logs the AS command running at each shot, wave_owner_tick].
+// The owner: the hook of main+0x1bfbaa4 (coop_enemy_hooks.c, before the enemy sync's gate, maybe on another thread)
+// notes a request on this Link's Shooter whose key is the row of this Link's own PlayerShockWave (found by its pool
+// actor's name), and NetState.wave_* carries the latest with a count. The other game makes the same call on the
+// stand-in's EquipmentUser (the PlayerPuppet keeps the Player's EquipmentUserParam and ShooterParam, as the grave
+// showed), with the owner's final scale and x5 0, slot 0. Of what main+0x1b798f0 reads with no check: the weapon's
+// [comps+0x508] (+0x7e4, +0x499, +0x50c), [eq+0x1620] (+0x2d5), and the stand-in's [comps+0xa8], through which
+// main+0x1b3b19c finds its AttackParam (the game's default one when the table lacks it; what that default call
+// returns is not read) for main+0x1b802d0; main+0xc3c758's [comps+0x428] is checked by its caller. So the call is made
+// only with those three set, and with the stand-in's Shooter, its wave row and a weapon in slot 0 [read; not yet run]. The call also sets bits 0x400 (and
+// at times 0x100) of the stand-in's attack slot +0xf0, and, when its weapon's attack object holds a target (+0x50c),
+// passes that target to main+0x1978e10 [open: what those do on a stand-in is not read]. Its hits on enemies are taken out
+// (coop_contact.c, coop_players_standin_shot): the owner's game counts its own wave's.
+// The pool actor of a Shooter's row (entry 0, MaxActors 1 for the Player's PlayerShockWave as for its grave; the
+// layout grave_of reads), and the row of a key, -1 none.
+uint64_t coop_shooter_row_actor(uint64_t sh, int row) {
+    uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0, ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
+    uint64_t holder = ent ? coop_rd_ptr(ent + 0x28) : 0;
+    uint32_t id = 0xffffffffu, hid = 0;
+    if (!holder || !coop_rd(ent + 0x30, &id, 4) || id == 0xffffffffu || !coop_rd(holder + 0x48, &hid, 4) || hid != id) return 0;
+    return coop_rd_ptr(holder + 0x40);
+}
+int coop_shooter_row_index(uint64_t sh, uint32_t key) {
+    uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0;
+    int32_t n = 0;
+    if (!tab || !key || !coop_rd(sh + 0x2c, &n, 4) || n <= 0 || n > 32) return -1;
+    for (int i = 0; i < n; i++) {
+        uint32_t k = 0;
+        if (coop_rd(tab + (uint64_t)i * 0x38, &k, 4) && k == key) return i;
+    }
+    return -1;
+}
+// The name of the Player's running AS command (ew_as_code's read, any name): what this Link did when it shot.
+int coop_as_command_name(uint64_t me, char *out, int n) {
+    uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
+    int32_t idx = -1, cnt = 0;
+    uint64_t g = comps ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18) : 0;
+    out[0] = 0;
+    if (!pc || coop_rd_ptr(pc + 0x18) != me || !g || !coop_rd(pc + 0xb68, &idx, 4) || !coop_rd(g + 0x18, &cnt, 4) || idx < 0 || idx >= cnt || cnt > 100000) return 0;
+    uint64_t e = coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)idx * 0x48), np = e ? coop_rd_ptr(e + 0x10) : 0;
+    if (!np || !(coop_rd(np, out, (size_t)n - 1) || coop_rd(np, out, 15))) return 0;
+    out[n - 1] = 0;
+    return 1;
+}
+// The call with six arguments and s0, s1 (coop_guest_call passes four, and no floats).
+uint64_t coop_guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    __uint128_t v0 = c->v[0], v1 = c->v[1];
+    uint32_t b0, b1;
+    memcpy(&b0, &f0, 4), memcpy(&b1, &f1, 4);
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->v[0] = b0, c->v[1] = b1;
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 6, a0, a1, a2, a3, a4, a5);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    c->v[0] = v0, c->v[1] = v1;
+    return r;
+}

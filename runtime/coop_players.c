@@ -270,7 +270,6 @@ static const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // we
 #define GEAR_WEAPON_CREATE 0xaf100c
 #define GEAR_IN_HAND 0x3e322c    // (eq, 0 weapon / 3 bow / 4 shield): 1 when out; c4a5f4 passes 1 for it, else 2
 #define EQ_ATTACKING 0x660       // EquipmentUser byte: 1 while the weapon's attack is on (a swing; TOTK_COOP_TEST_EQDIFF)
-#define GEAR_TABLE 0x28
 #define GEAR_NONE "-"            // on the wire: the slot is empty ("" is not known yet)
 static char my_gear[COOP_GEAR_SLOTS][32];
 // This PC's armor dye colours, from its own armor creates (main+0xc4961c's 4th argument; the slot build main+0xc4a5f4
@@ -558,8 +557,6 @@ static void read_weather(Cpu *c, uint64_t me) {
 // The guest was set to 0 and then to the host's 3 again, and showed 0 for 16 s of that fade. A guest given -1 while
 // near keeps what it was set to (coop_players_tick, the weather follow).
 static int32_t weather_to_send(void) { return weather_unsure ? -1 : weather_now; }
-
-static uint64_t guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
 // The guest pinned to the host's weather state (above), once a second as the host's state comes: 1 pinned.
 // Test (TOTK_COOP_TEST_WEATHER=<world s>,<type>): at that world second the host, a game with no host above it, forces
 // its own weather to that type with a fade (WX_FORCE, flag 0: the game's own request, as the flowchart node makes it),
@@ -620,7 +617,7 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
             memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
     }
     if (wx_pinned && k == wx_pin_k && hf == f0 && ht == t0 && fabsf(hd - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
-    if (!wx_pinned) guest_call6f(c, MOD_MAIN_BASE + WX_PIN, hd, 0, wx, (uint64_t)(uint32_t)(int32_t)hf, (uint64_t)(uint32_t)(int32_t)ht, 0, 0, 0);
+    if (!wx_pinned) coop_guest_call6f(c, MOD_MAIN_BASE + WX_PIN, hd, 0, wx, (uint64_t)(uint32_t)(int32_t)hf, (uint64_t)(uint32_t)(int32_t)ht, 0, 0, 0);
     else {   // (the request's pinned fields, without bit 33: above)
         uint32_t idx = 0;
         coop_rd(wx + 0x2380, &idx, 4);
@@ -811,28 +808,12 @@ static int gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {
     return (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, row, 0, 0) & 1);
 }
 
-// The actor an EquipmentUser row holds, or 0. Each row is an actor link (+8 its reference object, +0x10 an id), at
-// GEAR_TABLE - 8; it holds an actor only by the game's own test of a link (main+0x1b2f20, the draw's test of a slot,
-// read in Ghidra 2026-11-19): the id is not -1 and is the reference object's (+0x48), whose actor (+0x40) is not going
-// away (state 7 to 11). A row emptied, or left on an actor deleted, keeps its reference object, and a new actor made
-// at the freed address reads as its actor: in PLAN step 6's west run (build/step6/west, game B) the stand-in of player
-// 1 was left on its deleted Weapon_Sword_168, an enemy copy's new Weapon_Sword_103 was made there 0.3 s later, and this
-// code took the copy's sword for the stand-in's, "emptied" the stand-in of it and deleted it as its old item, twice.
-static uint64_t gear_row_actor(uint64_t eq, int row) {
-    uint64_t link = eq + GEAR_TABLE - 8 + 0x18 * (uint64_t)row, ref = eq ? coop_rd_ptr(link + 8) : 0, a;
-    uint32_t id = ~0u, rid = 0;
-    int32_t st = -1;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    a = coop_rd_ptr(ref + 0x40);
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st < 7 || st > 11) ? a : 0;
-}
-
 // What an EquipmentUser holds now, per synced slot (GEAR_NONE for an empty one).
 static void eq_gear(uint64_t eq, char now[COOP_GEAR_SLOTS][32]) {
     for (int k = 0; k < COOP_GEAR_SLOTS; k++) strcpy(now[k], GEAR_NONE);
     for (int row = 0; row < 24; row++) {
         char nm[32];
-        coop_actor_name(gear_row_actor(eq, row), nm, sizeof nm);
+        coop_actor_name(coop_gear_row_actor(eq, row), nm, sizeof nm);
         int k = nm[0] ? gear_kind(nm) : -1;
         if (k >= 0) memcpy(now[k], nm, 32);
     }
@@ -2080,11 +2061,10 @@ void coop_obj_adoptable(uint64_t a) {
     }
     adopt[f].actor = a, adopt[f].gen = coop_actor_id(a), adopt[f].tick = coop_sess_frame_no(), coop_actor_name(a, adopt[f].name, sizeof adopt[f].name);
 }
-static uint64_t gear_row_actor(uint64_t eq, int row);
 static uint64_t eq_of_actor(uint64_t actor);
 static int in_my_gear(uint64_t a) {
     uint64_t me = coop_player_actor(), eq = me ? eq_of_actor(me) : 0;
-    for (int row = 0; eq && row < 24; row++) if (gear_row_actor(eq, row) == a) return 1;
+    for (int row = 0; eq && row < 24; row++) if (coop_gear_row_actor(eq, row) == a) return 1;
     return 0;
 }
 // 1: the wanted copy k is this game's own dropped one (adopted, or taken by this Link first: told to the owner)
@@ -2494,7 +2474,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                     // weapon remains, this Link's. Counted (the lead's review of 09dd12d5: "refuse" asked, not built).
                     uint64_t me = coop_player_actor(), my_eq = me ? eq_of_actor(me) : 0;
                     int mine = 0;
-                    for (int row = 0; my_eq && row < 24 && !mine; row++) mine = gear_row_actor(my_eq, row) == s->mir[k].actor;
+                    for (int row = 0; my_eq && row < 24 && !mine; row++) mine = coop_gear_row_actor(my_eq, row) == s->mir[k].actor;
                     if (mine) {
                         atomic_fetch_add(&n_pick_wait_link, 1);
                         rt_log("coop: slot %d: the copy of object %u (%s), waiting for its pick-up here, was picked up by this Link: the owner is told (%u so far)",
@@ -2663,7 +2643,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 // session, 2026-11-05: the owner kept its sword and picked it up again). It is this Link's now.
                 int held = 0;
                 uint64_t my_eq = me ? eq_of_actor(me) : 0;
-                for (int row = 0; my_eq && row < 24 && !held; row++) held = gear_row_actor(my_eq, row) == s->mir[k].actor;
+                for (int row = 0; my_eq && row < 24 && !held; row++) held = coop_gear_row_actor(my_eq, row) == s->mir[k].actor;
                 if (held) st = -1;
                 if (gone || held) {
                     rt_log("coop: slot %d: the copy of object %u (%s) was picked up here (state %d, -1: now this Link's gear); the owner is told",
@@ -8106,7 +8086,7 @@ int coop_standin_holds(uint64_t actor) {
         if (s->actor == actor) return s->net_id;
         uint64_t eq = coop_rd_ptr(coop_actor_comps(s->actor) + 0x230);
         for (int row = 0; eq && row < 24; row++) {
-            uint64_t g = gear_row_actor(eq, row);
+            uint64_t g = coop_gear_row_actor(eq, row);
             if (g == actor || (on && g == on)) return s->net_id;
         }
     }
@@ -8353,7 +8333,7 @@ static void zonai_test(Cpu *c, uint64_t me) {
 // An EquipmentUser's item of a synced slot kind (0 weapon, 1 bow, 2 shield): its actor, or 0.
 static uint64_t eq_item(uint64_t eq, int kind) {
     for (int row = 0; eq && row < 24; row++) {
-        uint64_t a = gear_row_actor(eq, row);
+        uint64_t a = coop_gear_row_actor(eq, row);
         char nm[32];
         if (a && gear_kind(coop_actor_name(a, nm, sizeof nm)) == kind) return a;
     }
@@ -8367,7 +8347,7 @@ uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? eq_item(eq_of
 // deleted actor would name another actor made at its address (coop_life.c's veto would keep that one off a contraption).
 uint64_t coop_eq_row_ref(uint64_t actor, int row) {
     uint64_t eq = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
-    return eq && row >= 0 && row < 24 && gear_row_actor(eq, row) ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
+    return eq && row >= 0 && row < 24 && coop_gear_row_actor(eq, row) ? coop_rd_ptr(eq + COOP_GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
 // The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) in an alive actor state (2 to
 // 6; whether a stand-in's held weapon runs its own calc, which coop_world_live_now goes by, is not known). Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
@@ -8924,49 +8904,6 @@ int coop_players_others_object(uint64_t a) {
     int ck;
     return a && (is_driven(a) || copy_of(a, &cs, &ck));
 }
-// ---- The shockwave (PlayerShockWave) on a stand-in. The eleventh survey's audit found a Link's PlayerShockWave about
-// its stand-in in the other game in none of 11 families ("attack-effect-missing"): the Player's own Shooter makes it,
-// and a stand-in runs no AS or AI to make one. The Player's EquipmentUser shoots it: the AS node
-// ExecuteEquipmentUserWeaponHitGroundShockwave (main+0x22d6f34, in the vtable beside its name getter, through
-// main+0x22d707c, when the weapon strikes the ground) and main+0x23edb64 call main+0x1b7a384(s0 scale, s1 damage rate, x0 EquipmentUser, x1 position, w2
-// attack type, x3 equipment slot, w4 Shooter row key, x5 flag), which stores the key at eq+0x3ef4 and calls
-// main+0x1b798f0 (that one is also called by main+0x1b790e0); main+0x1b798f0 builds the shot request and hands it to
-// the Shooter, main+0x1bfbaa4(shooter, request), from main+0x1b7a244 [read 2026-11-20]. The request: +0x1924 the
-// attack type, +0x1928 the row key, +0x193c the scale (with the weapon's part added when x5 bit 0 is set), +0x1964 the
-// position. The waves read in the survey's records came as a Link landed after a strike put lifted it 0.3 m mid-swing
-// (Lynel B, Moriblin_Bone B, Treant A: "stops falling", then "striking object PlayerShockWave") [likely: an airborne
-// attack's landing; the owner logs the AS command running at each shot, wave_owner_tick].
-// The owner: the hook of main+0x1bfbaa4 (coop_enemy_hooks.c, before the enemy sync's gate, maybe on another thread)
-// notes a request on this Link's Shooter whose key is the row of this Link's own PlayerShockWave (found by its pool
-// actor's name), and NetState.wave_* carries the latest with a count. The other game makes the same call on the
-// stand-in's EquipmentUser (the PlayerPuppet keeps the Player's EquipmentUserParam and ShooterParam, as the grave
-// showed), with the owner's final scale and x5 0, slot 0. Of what main+0x1b798f0 reads with no check: the weapon's
-// [comps+0x508] (+0x7e4, +0x499, +0x50c), [eq+0x1620] (+0x2d5), and the stand-in's [comps+0xa8], through which
-// main+0x1b3b19c finds its AttackParam (the game's default one when the table lacks it; what that default call
-// returns is not read) for main+0x1b802d0; main+0xc3c758's [comps+0x428] is checked by its caller. So the call is made
-// only with those three set, and with the stand-in's Shooter, its wave row and a weapon in slot 0 [read; not yet run]. The call also sets bits 0x400 (and
-// at times 0x100) of the stand-in's attack slot +0xf0, and, when its weapon's attack object holds a target (+0x50c),
-// passes that target to main+0x1978e10 [open: what those do on a stand-in is not read]. Its hits on enemies are taken out
-// (coop_contact.c, coop_players_standin_shot): the owner's game counts its own wave's.
-// The pool actor of a Shooter's row (entry 0, MaxActors 1 for the Player's PlayerShockWave as for its grave; the
-// layout grave_of reads), and the row of a key, -1 none.
-static uint64_t row_actor(uint64_t sh, int row) {
-    uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0, ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
-    uint64_t holder = ent ? coop_rd_ptr(ent + 0x28) : 0;
-    uint32_t id = 0xffffffffu, hid = 0;
-    if (!holder || !coop_rd(ent + 0x30, &id, 4) || id == 0xffffffffu || !coop_rd(holder + 0x48, &hid, 4) || hid != id) return 0;
-    return coop_rd_ptr(holder + 0x40);
-}
-static int row_index(uint64_t sh, uint32_t key) {
-    uint64_t tab = sh ? coop_rd_ptr(sh + 0x20) : 0;
-    int32_t n = 0;
-    if (!tab || !key || !coop_rd(sh + 0x2c, &n, 4) || n <= 0 || n > 32) return -1;
-    for (int i = 0; i < n; i++) {
-        uint32_t k = 0;
-        if (coop_rd(tab + (uint64_t)i * 0x38, &k, 4) && k == key) return i;
-    }
-    return -1;
-}
 // This Link's Shooter and its PlayerShockWave row key (set on the tick; read by the hook, which may run elsewhere),
 // and the latest shot the hook noted: written field by field, then the count (the tick reads the count first).
 static _Atomic uint64_t wave_shooter;
@@ -8974,8 +8911,8 @@ static _Atomic uint32_t wave_key_me, wave_n_me, wave_type_me, wave_bits_me[4];
 static uint64_t wave_of(uint64_t actor) {
     uint32_t key = atomic_load(&wave_key_me);
     uint64_t sh = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x448) : 0;
-    int row = key ? row_index(sh, key) : -1;
-    return row < 0 ? 0 : row_actor(sh, row);
+    int row = key ? coop_shooter_row_index(sh, key) : -1;
+    return row < 0 ? 0 : coop_shooter_row_actor(sh, row);
 }
 void coop_players_shot_seen(Cpu *c) {
     uint64_t sh = atomic_load(&wave_shooter), q = c->x[1];
@@ -8998,18 +8935,6 @@ void coop_players_shot_seen(Cpu *c) {
         rt_log("coop: wave: this Link's PlayerShockWave %u at %.2f %.2f %.2f, scale %.2f, attack type %u, from main+%#llx", n, pos[0], pos[1], pos[2], scale, type,
                (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
-// The name of the Player's running AS command (ew_as_code's read, any name): what this Link did when it shot.
-static int as_command_name(uint64_t me, char *out, int n) {
-    uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
-    int32_t idx = -1, cnt = 0;
-    uint64_t g = comps ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18) : 0;
-    out[0] = 0;
-    if (!pc || coop_rd_ptr(pc + 0x18) != me || !g || !coop_rd(pc + 0xb68, &idx, 4) || !coop_rd(g + 0x18, &cnt, 4) || idx < 0 || idx >= cnt || cnt > 100000) return 0;
-    uint64_t e = coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)idx * 0x48), np = e ? coop_rd_ptr(e + 0x10) : 0;
-    if (!np || !(coop_rd(np, out, (size_t)n - 1) || coop_rd(np, out, 15))) return 0;
-    out[n - 1] = 0;
-    return 1;
-}
 static void wave_owner_tick(uint64_t me, NetState *st) {
     uint64_t sh = me ? coop_rd_ptr(coop_actor_comps(me) + 0x448) : 0;
     static uint64_t sh_was;
@@ -9019,7 +8944,7 @@ static void wave_owner_tick(uint64_t me, NetState *st) {
         int32_t n = 0;
         if (tab && coop_rd(sh + 0x2c, &n, 4) && n > 0 && n <= 32)
             for (int i = 0; i < n && !key; i++) {
-                uint64_t a = row_actor(sh, i);
+                uint64_t a = coop_shooter_row_actor(sh, i);
                 char nm[48];
                 if (a && !strcmp(coop_actor_name(a, nm, sizeof nm), "PlayerShockWave")) coop_rd(tab + (uint64_t)i * 0x38, &key, 4);
             }
@@ -9035,7 +8960,7 @@ static void wave_owner_tick(uint64_t me, NetState *st) {
     if (n != n_was) {   // (what made it: the AS command running on the tick after the shot)
         char cmd[48];
         static int said;
-        if (said++ < 20) rt_log("coop: wave: this Link's PlayerShockWave %u came with its AS command '%s'", n, as_command_name(me, cmd, sizeof cmd) ? cmd : "?");
+        if (said++ < 20) rt_log("coop: wave: this Link's PlayerShockWave %u came with its AS command '%s'", n, coop_as_command_name(me, cmd, sizeof cmd) ? cmd : "?");
         n_was = n;
     }
     for (int k = 0; k < 4; k++) b[k] = atomic_load(&wave_bits_me[k]);
@@ -9043,26 +8968,11 @@ static void wave_owner_tick(uint64_t me, NetState *st) {
     st->wave_n = (uint8_t)n, st->wave_type = (uint8_t)(type > 255 ? 255 : type), st->wave_key = atomic_load(&wave_key_me);
     memcpy(st->wave_pos, b, 12), memcpy(&st->wave_scale, &b[3], 4);
 }
-// The call with six arguments and s0, s1 (coop_guest_call passes four, and no floats).
-static uint64_t guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5) {
-    uint64_t saved_x[31], sp0 = c->sp;
-    __uint128_t v0 = c->v[0], v1 = c->v[1];
-    uint32_t b0, b1;
-    memcpy(&b0, &f0, 4), memcpy(&b1, &f1, 4);
-    memcpy(saved_x, c->x, sizeof saved_x);
-    c->v[0] = b0, c->v[1] = b1;
-    c->sp = (sp0 - 0x100) & ~0xfull;
-    uint64_t r = rt_call(c, fn, 6, a0, a1, a2, a3, a4, a5);
-    c->sp = sp0;
-    memcpy(c->x, saved_x, sizeof saved_x);
-    c->v[0] = v0, c->v[1] = v1;
-    return r;
-}
 static void wave_shoot(Cpu *c, int i, Slot *s) {
     static int said, probed[COOP_MAX_PLAYERS];
     uint64_t comps = coop_actor_comps(s->actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, eq = comps ? coop_rd_ptr(comps + 0x230) : 0;
-    int row = row_index(sh, s->wave_key);
-    uint64_t pool = row >= 0 ? row_actor(sh, row) : 0, weapon = eq ? gear_row_actor(eq, 0) : 0;
+    int row = coop_shooter_row_index(sh, s->wave_key);
+    uint64_t pool = row >= 0 ? coop_shooter_row_actor(sh, row) : 0, weapon = eq ? coop_gear_row_actor(eq, 0) : 0;
     uint64_t watk = weapon ? coop_rd_ptr(coop_actor_comps(weapon) + 0x508) : 0, e1620 = eq ? coop_rd_ptr(eq + 0x1620) : 0;
     uint64_t gpt = comps ? coop_rd_ptr(comps + 0xa8) : 0;
     if (!probed[i]++)   // (once per slot: what the call reads)
@@ -9078,7 +8988,7 @@ static void wave_shoot(Cpu *c, int i, Slot *s) {
     }
     static _Alignas(16) float at[4];
     memcpy(at, s->wave_pos, 12), at[3] = 0;
-    uint64_t r = guest_call6f(c, MOD_MAIN_BASE + 0x1b7a384, s->wave_scale, 1.0f, eq, (uint64_t)(uintptr_t)at, s->wave_type, 0, s->wave_key, 0);
+    uint64_t r = coop_guest_call6f(c, MOD_MAIN_BASE + 0x1b7a384, s->wave_scale, 1.0f, eq, (uint64_t)(uintptr_t)at, s->wave_type, 0, s->wave_key, 0);
     if (said++ < 20) rt_log("coop: wave: slot %d: its owner's PlayerShockWave shot from its stand-in at %.2f %.2f %.2f, scale %.2f (answered %llu)", i,
                             at[0], at[1], at[2], s->wave_scale, (unsigned long long)(r & 1));
 }
@@ -9707,7 +9617,7 @@ void coop_players_tick(Cpu *c) {
                 static uint64_t cen_gear[COOP_MAX_PLAYERS][24];
                 uint64_t geq = eq_of_actor(s->actor);
                 for (int row = 0; geq && row < 24; row++) {
-                    uint64_t ga = gear_row_actor(geq, row);
+                    uint64_t ga = coop_gear_row_actor(geq, row);
                     if (ga && ga != cen_gear[i][row]) coop_census_maker(ga, 3);
                     cen_gear[i][row] = ga;
                 }

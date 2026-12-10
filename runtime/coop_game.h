@@ -24,6 +24,7 @@ extern "C" {
 #define COOP_ACTOR_SYSTEM_SLOT 0x3ad6d80
 #define COOP_EDGE_TABLE_SLOT 0x395da68
 #define COOP_INPUT_MGR_SLOT 0x3960150  // [[main+]] = controller manager; [mgr+0xa0] controller 0
+#define COOP_GEAR_TABLE 0x28   // EquipmentUser: its rows, 0x18 bytes each, the actor link of row k at +0x20 + 0x18k
 #define COOP_SET_LINEAR_VELOCITY 0x567750   // SetLinearVelocity (body, const float v[3])
 #define COOP_BRAIN_VERB_ASK 0xad9844   // (brain, verb, 1 force): an enemy brain asked for a verb
 #define COOP_RIDER_RIDE 0x502e60   // (rider component, mount link, claim kind, seat): seat a rider (research R20, H3)
@@ -109,6 +110,12 @@ void coop_copy_dependencies(Cpu *c, uint64_t model, uint64_t copy, int verbose);
 
 
 void coop_fill_controller(uint64_t ctl, uint64_t buttons, const float stick[4], uint32_t *prev, float held[32]);
+
+int coop_as_command_name(uint64_t me, char *out, int n);
+uint64_t coop_gear_row_actor(uint64_t eq, int row);
+uint64_t coop_guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
+uint64_t coop_shooter_row_actor(uint64_t sh, int row);
+int coop_shooter_row_index(uint64_t sh, uint32_t key);
 
 #ifdef __cplusplus
 }
