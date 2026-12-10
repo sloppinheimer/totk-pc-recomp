@@ -47,6 +47,7 @@
 #include "coop_korok.h"
 #include "coop_net.h"
 #include "coop_players.h"
+#include "coop_standin_fx.h"
 #include "coop_sage.h"
 #include "coop_spawn.h"
 #include "coop_star.h"

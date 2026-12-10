@@ -128,8 +128,6 @@ uint64_t coop_eq_weapon(uint64_t actor);
 int coop_runs_for_ms(void);
 int coop_stood_for_ms(void);
 void coop_players_grave_msg(uint64_t channel, uint32_t id);
-int coop_linkfx_emit(Cpu *c);
-int coop_linkfx_msg(int from, int type, const void *d, int len);
 void coop_players_shot_seen(Cpu *c);
 // every live stand-in actor
 int coop_players_all(uint64_t *out, int max);
@@ -138,6 +136,10 @@ int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3
 uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);
 
 void coop_audit_str(FILE *f, const char *s);
+
+uint64_t coop_players_standin_live(int i);
+int coop_players_standin_of(int net_id);
+int coop_players_standin_index(uint64_t actor);
 
 #ifdef __cplusplus
 }

@@ -446,7 +446,7 @@ int coop_sage_follow_hook(Cpu *c) {
 // ---- A Sage's effects and sounds, carried to its copies ---------------------------------------------------------------
 // A copy never thinks, so it makes none of what its owner's Sage's abilities make (sages.md: Tulin's gust, Yunobo's
 // charge and blast, Riju's charge, Sidon's water are nodes of the Sage's own brain). As for a Link and its stand-in
-// (coop_players.c, "A Link's effects and sounds, carried to its stand-in"): every effect and sound made on one of this
+// (coop_standin_fx.c, "A Link's effects and sounds, carried to its stand-in"): every effect and sound made on one of this
 // game's Sage avatars' users, at the one place an XLink event is set up (main+0x340b94, x0 the user, x1 the call-table
 // entry whose first word is the key), is told by key (ENM_SAGE kind 2, reliable), and one still alive after its make (its
 // handle names a live event, as main+0x7c44f8 checks it) is told again when it ends. The copy's game makes it on the
