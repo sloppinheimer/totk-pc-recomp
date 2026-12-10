@@ -160,7 +160,7 @@ static void own_grab(Cpu *c, Ent *e) {   // this Link's Ultrahand took hold of e
     // Its owner holds or rides it (the class from POSE, under 2 s old, or frozen while that owner is paused): the
     // grab is ended at once, with no TAKE (S 5.5).
     Stated *st = e->st >= 0 ? &stated[e->st] : NULL;
-    uint8_t cls = st ? st->cls : e->cls;
+    uint8_t cls = ent_class(e);
     int64_t cls_ms = st ? st->cls_ms : e->cls_ms;
     if (cls != CLS_IDLE && (ent_ms() - cls_ms < 2000 || ent_peer_paused(e->owner))) {
         rt_log("coop: ent: %lld grab of %s refused here: its owner %s it", (long long)ent_ms(), ent_eid_str(e->id, b), cls == CLS_HOLD ? "holds" : "rides");
@@ -881,8 +881,7 @@ void own_timers(Cpu *c) {
         int cause = e && (r->reason == TAKE_GRAB ? ent_this_link_holds(e) : ent_this_link_rides(e));
         if (!e || e->owner == me) { req_close(r, RQ_GRANTED); continue; }
         if (!cause) { req_close(r, RQ_EXPIRED); continue; }
-        Stated *st = e->st >= 0 ? &stated[e->st] : NULL;
-        uint8_t cls = st ? st->cls : e->cls;
+        uint8_t cls = ent_class(e);
         int silent = now - r->opened > 1000, gone = !ent_peer_here(e->owner);
         if (gone || ent_peer_loading(e->owner) || (silent && ent_peer_paused(e->owner) && cls == CLS_IDLE)) {
             Ent *set[64], *mem[ENT_MEMBERS];
@@ -925,8 +924,7 @@ void own_timers(Cpu *c) {
         }
         if (!e || !e->actor) { a->used = 0; continue; }
         if (e->owner == me) { if (a->kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)a->value); else ctn_event_put(e->actor, e->gen, (uint8_t)a->value); a->used = 0; continue; }
-        Stated *st = e->st >= 0 ? &stated[e->st] : NULL;
-        uint8_t cls = st ? st->cls : e->cls;
+        uint8_t cls = ent_class(e);
         if (now - a->opened > 1000 && (ent_peer_loading(e->owner) || (ent_peer_paused(e->owner) && cls == CLS_IDLE) || !ent_peer_here(e->owner))) {
             Ent *set[64], *mem[ENT_MEMBERS];
             int ns = ent_island_members(e, set, 64), n = 0;

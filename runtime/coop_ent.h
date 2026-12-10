@@ -169,6 +169,8 @@ extern Ent ents[ENT_N];
 extern Bond bonds[BOND_N]; extern int bond_n;
 extern Island isls[ISL_N];
 extern Stated stated[STATED_N];
+// An entity's class: its owner's stated one while it has a statement, else its own (the class from POSE).
+static inline uint8_t ent_class(const Ent *e) { return e->st >= 0 ? stated[e->st].cls : e->cls; }
 extern Recipe recipes[REC_N];
 extern Grp grps[GRP_N]; extern PlatMutex grp_lock;
 extern EntPeer ent_peers[ENT_PEERS];

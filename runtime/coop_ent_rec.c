@@ -732,8 +732,7 @@ void rec_ops(Cpu *c) {
         }
         if (x->owner != me) { op_close(o, "this game no longer owns its end"); continue; }
         // the other end's owner is gone, loading, or paused and silent for 1 s: its island is claimed (S 5.7)
-        Stated *st = t->st >= 0 ? &stated[t->st] : NULL;
-        uint8_t cls = st ? st->cls : t->cls;
+        uint8_t cls = ent_class(t);
         if (!ent_peer_here(t->owner) || ent_peer_loading(t->owner) || (now - o->opened > 1000 && ent_peer_paused(t->owner) && cls == CLS_IDLE)) {
             Ent *set[64], *mem[ENT_MEMBERS];
             int ns = ent_island_members(t, set, 64), n = 0;
