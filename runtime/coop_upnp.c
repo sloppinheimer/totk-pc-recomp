@@ -335,7 +335,11 @@ static void upnp_session(int gen) {
             xml_value(out, "errorCode", code, sizeof code);
             snprintf(why, sizeof why, "the router refused to renew (error %s)", code[0] ? code : "?");
             set_status(COOP_UPNP_FAILED, why);
-        } else if (ok && lost) {
+        } else if (ok && lost) {   // (the address asked again: the router may have a new one since)
+            if (soap(&gw, "GetExternalIPAddress", "", out, sizeof out)) xml_value(out, "NewExternalIPAddress", ip, sizeof ip);
+            plat_mutex_lock(&lock);
+            if (upnp_gen == gen) snprintf(external_ip, sizeof external_ip, "%s", ip);
+            plat_mutex_unlock(&lock);
             open_status(ip);
         }
         lost = !ok;
