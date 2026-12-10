@@ -549,10 +549,6 @@ static uint64_t comp_of(uint64_t actor) {
 }
 
 // A placed actor's name across games: its placement hash (0: it has none, or not yet).
-static uint64_t hash_of(uint64_t actor) {
-    uint64_t p = coop_rd_ptr(actor + 0x370), h = 0;
-    return p && coop_rd(p + 0x88, &h, 8) && h != ~0ull ? h : 0;
-}
 // A thing's name across games: an enemy the enemy sync knows has that sync's key (the placement hash and a life
 // number, or for one made at run time the spawn sync's key), folded into one number; another placed actor its
 // placement hash. 0: none yet (an enemy made at run time has no key for its first 2 s).
@@ -560,7 +556,7 @@ static uint64_t name_of(uint64_t actor, int enemy) {
     uint64_t a = 0;
     uint32_t b = 0;
     if (enemy) return coop_enemy_key(actor, &a, &b) ? (a ^ (uint64_t)b * 0x9e3779b97f4a7c15ull) | 1 : 0;
-    return hash_of(actor);
+    return coop_actor_hash(actor);
 }
 // ---- things (S 5) ------------------------------------------------------------------------------------------------
 #define THING_N 1024
@@ -639,7 +635,7 @@ static void el_dump(const char *when, uint64_t comp, uint64_t el) {
     char an[48];
     rt_log("coop: elem: dump %s: %s hash %llx el %llx class %llx: bytes 7c.. %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x; "
            "+8 %x, +90 %x, +92 %x, +94 %x; comp word %llx; owner %llx class %llx +28 %llx +50 %02x %02x %02x %02x; record flags %x, burn %.1f, wet %.2f, +94 %.1f, +98 %.1f",
-           when, coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an), (unsigned long long)hash_of(coop_rd_ptr(comp + 0x18)), (unsigned long long)el,
+           when, coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an), (unsigned long long)coop_actor_hash(coop_rd_ptr(comp + 0x18)), (unsigned long long)el,
            (unsigned long long)(coop_rd_ptr(el) - MOD_MAIN_BASE), b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15],
            f8, f90, f92, f94, (unsigned long long)word, (unsigned long long)o, (unsigned long long)(o ? coop_rd_ptr(o) - MOD_MAIN_BASE : 0), (unsigned long long)o28,
            ob[0], ob[1], ob[2], ob[3], (unsigned)coop_rd_ptr(rec + 8) & 0xffffffffu, rdf(rec + 0xbc), rdf(rec + 0x68), rdf(rec + 0x94), rdf(rec + 0x98));
@@ -733,7 +729,7 @@ static void ask_do(Cpu *c, uint64_t comp, uint64_t el, int i, int what) {
         // (a charge asked is the owner object's most, [[el+0x60]+0x38], and none where that is 0: main+0x54b284; PLAN F17)
         uint64_t oo = coop_rd_ptr(el + 0x60);
         rt_log("coop: elem: asks %s (hash %llx) element %d to %s%s (element flags %x, component word %llx; the most it can hold of a charge %.1f, word +50 %x)", coop_actor_name(coop_rd_ptr(comp + 0x18), an, sizeof an),
-               (unsigned long long)hash_of(coop_rd_ptr(comp + 0x18)), i, nm[k], what & ASK_CHARGE ? " and take a charge" : "", f90, (unsigned long long)word, oo ? rdf(oo + 0x38) : -1.0f,
+               (unsigned long long)coop_actor_hash(coop_rd_ptr(comp + 0x18)), i, nm[k], what & ASK_CHARGE ? " and take a charge" : "", f90, (unsigned long long)word, oo ? rdf(oo + 0x38) : -1.0f,
                (unsigned)(oo ? coop_rd_ptr(oo + 0x50) & 0xffffffffu : 0));
     }
     if (k == ASK_IGNITE) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)i, 0);
@@ -750,7 +746,7 @@ static void thing_said(uint64_t actor, int i, uint8_t before, uint8_t now, int c
     char nm[48];
     if (before & EL_NONE) return;
     rt_log("coop: elem: thing %s (hash %llx) element %d: %s%s%s -> %s%s%s (%s), at %llu ms", coop_actor_name(actor, nm, sizeof nm),
-           (unsigned long long)hash_of(actor), i, kind[before & 7], before & EL_ELEC ? ", electrified" : "", before & EL_WET ? ", wet" : "",
+           (unsigned long long)coop_actor_hash(actor), i, kind[before & 7], before & EL_ELEC ? ", electrified" : "", before & EL_WET ? ", wet" : "",
            now & EL_NONE ? "off" : kind[now & 7], now & EL_ELEC ? ", electrified" : "", now & EL_WET ? ", wet" : "",
            copy ? "a copy" : "mine", (unsigned long long)(plat_now_ns() / 1000000));
 }
@@ -801,7 +797,7 @@ static int comp_hook(Cpu *c) {
         static int log = -1;
         static _Atomic uint32_t seen[64];
         if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
-        if (log && !hash_of(actor) && coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x440)) {
+        if (log && !coop_actor_hash(actor) && coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x440)) {
             char nm[48];
             uint32_t h = 2166136261u;
             for (const char *q = coop_actor_name(actor, nm, sizeof nm); *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
@@ -949,7 +945,7 @@ static void react_forward(Cpu *c) {
     // told, a forced ignite would overrule it, and B's Bokoblin run dropped 3833 reactions by 67 s (the advisor's
     // reading, 2026-11-20). (An ignite asked obeys the element's own burnable test, its param's +0x58 at main+0x79daec, before the
     // request is made at main+0x79db0c: the cause "forced" overrides a switch of the whole game's, not an immunity.)
-    if (hash_of(sa) || en_cell_state(sa) != EM_FREE) return;
+    if (coop_actor_hash(sa) || en_cell_state(sa) != EM_FREE) return;
     {
         int stated = 0;
         plat_mutex_lock(&lk);

@@ -33,6 +33,7 @@
 #include "coop_spawn.h"
 #include "coop_spawn_sync.h"
 #include "coop_world.h"
+#include "coop_sess.h"
 
 
 // ---- The create hooks (S 4.2) ----------------------------------------------------------------------------------------------------
@@ -172,7 +173,7 @@ int coop_ent_delete_hook(Cpu *c, uint64_t addr) {
     if (!ent_set_has(ENT_SET_ENT, actor)) return 0;
     Ev ev = {0};
     ev.kind = EV_DELETE, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.reason = (uint32_t)c->x[1], ev.lr = c->x[30] - MOD_MAIN_BASE;
-    ev.flag = (uint8_t)((coop_ent_ours_delete() ? 1 : 0) | (ent_loading() ? 2 : 0));
+    ev.flag = (uint8_t)((coop_ent_ours_delete() ? 1 : 0) | (coop_sess_loading() ? 2 : 0));
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
@@ -535,7 +536,7 @@ void ent_creates(Cpu *c) {
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || !e->making) continue;
-        if (ent_loading()) { coop_handle_release(c, e->handle), e->making = 0; continue; }
+        if (coop_sess_loading()) { coop_handle_release(c, e->handle), e->making = 0; continue; }
         int st = coop_handle_status(e->handle);
         if (st == 3) {
             uint64_t ref = 0, a = coop_claim(c, e->handle, e->link, &ref);

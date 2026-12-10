@@ -45,6 +45,7 @@
 #include "coop_players.h"
 #include "coop_relay.h"
 #include "coop_world.h"
+#include "coop_sess.h"
 
 int coop_is_copy(uint64_t a), coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a), coop_runs_for_ms(void);
 
@@ -112,7 +113,7 @@ static void test_made(Cpu *c) {   // (phase 0)
 void coop_ent_saved_tick(Cpu *c) {   // (runs only with another player there)
     static int took;
     (void)c;
-    if (ent_loading() || coop_runs_for_ms() < 1000 || !atomic_load(&test_go)) return;
+    if (coop_sess_loading() || coop_runs_for_ms() < 1000 || !atomic_load(&test_go)) return;
     if (took && !atomic_exchange(&stood_again, 0)) return;
     took = 1;
     plat_mutex_lock(&stood_lock);
@@ -322,7 +323,7 @@ static void say(const char *what) {
 }
 void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
     int64_t now = ent_ms();
-    if (!ent_loading()) test_made(c);
+    if (!coop_sess_loading()) test_made(c);
     static int was_alone;
     int others = 0;
     for (int p = 0; p < ENT_PEERS; p++) {
@@ -340,7 +341,7 @@ void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
         Ent *e = &ents[i];
         if (e->used && (e->flags & ENT_HELD) && !e->making && (!e->actor || !ctn_alive_as(e->actor, e->gen))) ent_drop(e);
     }
-    if (ent_loading()) { was_loading = 1; return; }
+    if (coop_sess_loading()) { was_loading = 1; return; }
     if (was_loading) {
         was_loading = 0;
         if (first_done) atomic_store(&stood_have, 0), atomic_store(&stood_again, 1), looking_load = 1, mode = SV_NONE;

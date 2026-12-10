@@ -37,6 +37,7 @@
 #include "coop_players.h"
 #include "coop_relay.h"
 #include "coop_spawn.h"
+#include "coop_sess.h"
 
 
 PlatMutex ent_lock = PLAT_MUTEX_INIT, grp_lock = PLAT_MUTEX_INIT;
@@ -181,14 +182,6 @@ int ent_ring_take(Ev *out) {
 // ---- Paused, loading, peers (S 1.2) -------------------------------------------------------------------------------------------
 static _Atomic int64_t phase0_ms;
 int ent_paused(void) { return ent_ms() - atomic_load(&phase0_ms) > 300; }
-int ent_loading(void) {
-    // The game's teardown flag: set when its delete-all-actors step starts, before the first delete, and cleared after
-    // the last (research notes sync-v4/load-teardown; the byte coop_loadwatch.c reads). Or no Link yet.
-    uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
-    uint8_t b = 0;
-    if (mgr && coop_rd(mgr + 0xe1, &b, 1) && (b & 2)) return 1;
-    return !coop_player_actor();
-}
 int ent_peer_i(uint64_t inc) {
     int id = inc ? coop_ctr_route(inc) : 0;
     return id >= 1 && id <= ENT_PEERS ? id - 1 : -1;
@@ -636,7 +629,7 @@ void coop_ent_phase0(Cpu *c) {
     own_timers(c);                                        // 6
     own_causes(c), rec_ops(c);                            // 7
     own_send(c);                                          // 8
-    if (!ent_loading()) rec_pass(c);                      // 9
+    if (!coop_sess_loading()) rec_pass(c);                      // 9
     ctn_phase0_kept(c);
     publish(c);                                           // 10
     ent_status_line();
@@ -644,7 +637,7 @@ void coop_ent_phase0(Cpu *c) {
     coop_lightroot_phase0(c);
 }
 void coop_ent_drive(Cpu *c) {
-    if (ent_loading() || ent_paused()) return;
+    if (coop_sess_loading() || ent_paused()) return;
     ctn_drive(c);
 }
 // The entity sync's reader of the transport's inbox (coop_msg.c). Opened before the first session, from the first poll:
@@ -659,7 +652,7 @@ void coop_ent_net(void) {
     ent_reader_open();
     CoopCtrHb hb = {0};
     if (ent_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
-    if (ent_loading()) hb.flags |= COOP_CTR_HB_LOADING;
+    if (coop_sess_loading()) hb.flags |= COOP_CTR_HB_LOADING;
     if (coop_relay_port()) hb.flags |= COOP_CTR_HB_HOST;
     if (ent_saved_told()) hb.flags |= COOP_CTR_HB_TOLD;
     coop_ctr_hb_set(&hb);

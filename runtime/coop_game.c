@@ -358,3 +358,9 @@ int coop_body_pose(uint64_t body, float p[3], float r[9]) {
     for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
     return 1;
 }
+
+uint64_t coop_actor_hash(uint64_t a) {
+    uint64_t p = coop_rd_ptr(a + 0x370), h = 0;
+    if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0;
+    return h;
+}

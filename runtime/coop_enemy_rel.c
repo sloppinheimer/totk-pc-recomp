@@ -427,7 +427,7 @@ static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase
     return 0;
 }
 static uint32_t dummy_real_key(uint64_t dm) {   // (the key its Real has here, made yet or not: walk_dummies')
-    uint64_t h = en_hash_of(dm);
+    uint64_t h = coop_actor_hash(dm);
     uint32_t k = h ? 0 : coop_world_spawn_key(dm);
     return h ? rel_key_of(h, en_life_no(), "Real", 0, 0) : k ? rel_key_of(k, EN_RT, "Real", 0, 0) : 0;
 }
@@ -494,7 +494,7 @@ static void walk_dummies(uint32_t frame) {
     d.n = 0;
     coop_actors_all(dummy_one, &d);
     for (int i = 0; i < d.n; i++) {
-        uint64_t h = en_hash_of(d.a[i]);
+        uint64_t h = coop_actor_hash(d.a[i]);
         uint32_t k = h ? 0 : coop_world_spawn_key(d.a[i]);
         if (h) walk_holder(d.a[i], h, en_life_no(), frame);
         else if (k) walk_holder(d.a[i], k, EN_RT, frame);

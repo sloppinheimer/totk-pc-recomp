@@ -159,7 +159,7 @@ void coop_ent_log_tick(Cpu *c, uint64_t me) {
         }
     }
     last_ns = ns;
-    if (ent_loading()) return;
+    if (coop_sess_loading()) return;
     // ---- every frame: where each entity's main body is, and a jump
     uint64_t self = coop_ctr_me();
     int any_moved = 0;

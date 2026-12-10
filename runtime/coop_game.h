@@ -36,6 +36,8 @@ const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
 // An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a
 // gone actor's memory again, also for one of the same name, so a kept pointer is still that actor only while this matches.
 uint32_t coop_actor_id(uint64_t actor);
+// A placed actor's placement hash ([actor+0x370]+0x88), the same in every game; 0: none (made at run time).
+uint64_t coop_actor_hash(uint64_t actor);
 // An effect handle (pool, -, index, generation) still names its live effect: the pools' bases and strides at
 // main+0x395f388 / +0x395f390, the entry's generation at +0x20.
 int coop_fx_alive(const uint8_t h[8]);

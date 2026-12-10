@@ -6237,7 +6237,7 @@ static void nc_publish(const int64_t *T, const int *have_t, uint64_t me) {   // 
 }
 // (its place: 1 found, 0 none for it, -1 the table was being written: asked again next frame)
 static int new_copy_place(uint64_t actor, float pos[3], float quat[4]) {
-    uint64_t h = en_hash_of(actor);
+    uint64_t h = coop_actor_hash(actor);
     if (!h) return 0;
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);

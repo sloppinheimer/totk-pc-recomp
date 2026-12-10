@@ -261,7 +261,7 @@ static void rock_seen(uint64_t a, uint32_t gen, const char *nm) {   // (scan_one
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
     plat_mutex_lock(&lk);
     for (int i = 0; i < ROCK_N && f < 0; i++) if (rock[i].actor == a && rock[i].gen == gen) f = i;
-    for (int i = 0; i < ROCK_N && f < 0; i++) if (!rock[i].actor) f = i, rock[i].actor = a, rock[i].gen = gen, rock[i].hash = en_hash_of(a), rock[i].piece = -2;
+    for (int i = 0; i < ROCK_N && f < 0; i++) if (!rock[i].actor) f = i, rock[i].actor = a, rock[i].gen = gen, rock[i].hash = coop_actor_hash(a), rock[i].piece = -2;
     if (f >= 0) rock[f].seen = 2, memcpy(rock[f].p, p, 12);
     plat_mutex_unlock(&lk);
     (void)nm;
@@ -362,13 +362,13 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
     (void)key, (void)st0, (void)arg;
     if (!strncmp(nm, "KorokCarryPassenger_Pair", 24)) {   // (a carry pair's passenger: carry_phase)
         int32_t cst = 0;
-        uint64_t ch = coop_rd(a + COOP_ACTOR_STATE, &cst, 4) && cst >= 1 && cst <= 6 ? en_hash_of(a) : 0;
+        uint64_t ch = coop_rd(a + COOP_ACTOR_STATE, &cst, 4) && cst >= 1 && cst <= 6 ? coop_actor_hash(a) : 0;
         if (ch && nkc < KC) kc[nkc].actor = a, kc[nkc].hash = ch, kc[nkc].prog = kc[nkc].clear = -2, nkc++;
         return;
     }
     if (!strcmp(nm, "KorokCarry_Destination")) {
         int32_t dst = 0;
-        if (nkd < KC && coop_rd(a + COOP_ACTOR_STATE, &dst, 4) && dst >= 1 && dst <= 6 && en_hash_of(a)) kd[nkd].actor = a, kd[nkd++].hash = 0;
+        if (nkd < KC && coop_rd(a + COOP_ACTOR_STATE, &dst, 4) && dst >= 1 && dst <= 6 && coop_actor_hash(a)) kd[nkd].actor = a, kd[nkd++].hash = 0;
         return;
     }
     if (piece_name(nm) == 2) {
@@ -381,7 +381,7 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
     int32_t st = 0;
     uint32_t g = 0;
     if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6 || !coop_rd(a + 0x10, &g, 4)) return;
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     if (!h) return;
     kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, kr[nkr].checked = -2, nkr++;
 }
@@ -502,7 +502,7 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
             coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
             uint32_t n = atomic_fetch_add(&n_carry_set, 1) + 1;
             if (!ctold[k].sets++) rt_log("coop: korok: carry: %016llx cleared in another game: this game's friend of it (%016llx) has its passenger here (IsInClearDist now %d; %u set): a talk clears it here too",
-                                         (unsigned long long)ctold[k].hash, (unsigned long long)en_hash_of(kd[i].actor), bb_bool(kd[i].actor, "IsInClearDist"), n);
+                                         (unsigned long long)ctold[k].hash, (unsigned long long)coop_actor_hash(kd[i].actor), bb_bool(kd[i].actor, "IsInClearDist"), n);
         }
         if (ctold[k].said || now_ns - ctold[k].heard_ns < CARRY_WAIT_NS) continue;
         ctold[k].said = 1;
@@ -630,13 +630,13 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && far3(p, cl_look.at) > 60.0f)) return;
     if (keeper) {
         cl_look.n++;
-        rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)en_hash_of(a), p[0], p[1], p[2], plug_out(a, en_bb_hash(KEEPER_IS_CLEAR)));
+        rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)coop_actor_hash(a), p[0], p[1], p[2], plug_out(a, en_bb_hash(KEEPER_IS_CLEAR)));
         return;
     }
     cl_look.n++;
     int known = coop_obj_ident(a, &own, &id), copy = known && own != coop_net_id();   // (the mirror's, still warming up or on the move too)
     rt_log("coop: test: carry: look %.1f s: %s %016llx%s state %d at %.2f %.2f %.2f, %.1f m from this Link, object %d/%08x, IsInProgress %d, IsClear %d, IsInClearDist %d, its pair's keeper %d", frame_step_world_us() / 1e6, nm,
-           (unsigned long long)en_hash_of(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"), bb_bool(a, "IsInClearDist"), keeper_clear(coop_rd_ptr(a + 0x370)));
+           (unsigned long long)coop_actor_hash(a), copy ? " ANOTHER GAME'S, shown here," : "", st, p[0], p[1], p[2], far3(p, cl_look.at), known ? own : 0, id, bb_bool(a, "IsInProgress"), bb_bool(a, "IsClear"), bb_bool(a, "IsInClearDist"), keeper_clear(coop_rd_ptr(a + 0x370)));
 }
 static void carry_look(void) {
     static int64_t next;
@@ -670,14 +670,14 @@ static void carry_test(Cpu *c) {
         plat_mutex_lock(&lk);
         memcpy(at, me_at.p, 12);
         plat_mutex_unlock(&lk);
-        for (int i = 0; i < nkd; i++) if (coop_rd(kd[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kd[i].actor, hash = en_hash_of(a);
+        for (int i = 0; i < nkd; i++) if (coop_rd(kd[i].actor + COOP_ACTOR_POS, p, 12) && far3(p, at) < best) best = far3(p, at), a = kd[i].actor, hash = coop_actor_hash(a);
         rt_log("coop: test: carry: the friend %016llx, %.1f m from this Link, reads IsInClearDist from now on (%d loaded, its pair's keeper reads clear %d)", (unsigned long long)hash,
                a ? best : -1.0f, nkd, a ? keeper_clear(coop_rd_ptr(a + 0x370)) : -1);
         state = a ? 1 : 2;
     }
     if (state == 1) {
         int here = 0;
-        for (int i = 0; i < nkd; i++) here |= kd[i].actor == a && en_hash_of(a) == hash;
+        for (int i = 0; i < nkd; i++) here |= kd[i].actor == a && coop_actor_hash(a) == hash;
         uint64_t bb = here ? actor_bb(a) : 0;
         int ix = bb ? checked_index(bb, en_bb_hash("IsInClearDist")) : -1;
         if (now > s + 45 || !here) { state = 2; return; }

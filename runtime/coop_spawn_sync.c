@@ -72,13 +72,12 @@ static int id_other(uint32_t kept, uint64_t a) {
     uint32_t id = kept ? actor_id(a) : 0;
     return id && id != kept;
 }
-static uint32_t keyed_of(uint64_t a) {
+uint32_t coop_world_spawn_key(uint64_t a) {   // 0: not an actor the spawn sync announced or made
     for (int i = 0; i < KEYED_N; i++)
         if (atomic_load_explicit(&keyed[i].actor, memory_order_acquire) == a)
             return keyed[i].nh == coop_world_name_hash(a) && !id_other(atomic_load_explicit(&keyed[i].id, memory_order_relaxed), a) ? atomic_load_explicit(&keyed[i].key, memory_order_relaxed) : 0;
     return 0;
 }
-uint32_t coop_world_spawn_key(uint64_t a) { return keyed_of(a); }   // 0: not an actor the spawn sync announced or made
 // Whether an actor here other than a, alive (state 2 to 6) and of the name it was keyed under, holds that key (spawn_send)
 static int key_held_by_other(uint32_t key, uint64_t a) {
     for (int i = 0; key && i < KEYED_N; i++) {
@@ -157,7 +156,7 @@ static void keyed_set(uint64_t a, uint32_t key) {
     if (f < 0) { rt_log("coop: spawn sync: no room to key %08x", key); return; }
     keyed[f].nh = coop_world_name_hash(a), atomic_store_explicit(&keyed[f].id, actor_id(a), memory_order_relaxed), atomic_store_explicit(&keyed[f].key, key, memory_order_relaxed);
     atomic_store(&keyed[f].actor, a);
-    for (int i = 0; i < KEYED_N; i++) {   // (the other thread keyed the same actor meanwhile: the lower entry stays, the one keyed_of reads)
+    for (int i = 0; i < KEYED_N; i++) {   // (the other thread keyed the same actor meanwhile: the lower entry stays, the one coop_world_spawn_key reads)
         if (i == f || atomic_load(&keyed[i].actor) != a) continue;
         int hi = i > f ? i : f;
         entry_drop(&keyed[hi].actor, &keyed[hi].used, a);
@@ -219,7 +218,7 @@ void coop_actor_created(uint64_t a) { born_add(a, 0); }   // coop_spawn.c, from 
 // auto-placed enemy was sent only by spawn_scan, after four scans half a second apart, and one that died sooner was
 // never sent: pose-pack's build/phx-b2, A's rolled Enemy_Octarock_Snow made under A's Link at 29830.82, killed by its
 // landing shockwave and gone at 29832.59, with B holding its own member there for player 1's roll ("en: roll" in B's
-// log) and the census naming it at no key in A only. One handed over both ways is sent once (spawn_send: keyed_of).
+// log) and the census naming it at no key in A only. One handed over both ways is sent once (spawn_send: coop_world_spawn_key).
 // (a whole enemy only: a part, a bullet or a weak point, goes as before, by spawn_scan once its relation to its enemy is
 // known, coop_enemy_rel.c; sent from the mark 0.3 s on it could go under a place key before that)
 // An animal of the sync (coop_mount.c coop_mount_kind: land animals, horses, and birds and fish)
@@ -323,7 +322,7 @@ static void made_held_drop(int k, uint64_t a) { entry_drop(&made_held[k].actor, 
 static _Atomic uint32_t test_foe_key;
 int coop_spawn_is_test_foe(uint64_t a) {
     uint32_t k = atomic_load_explicit(&test_foe_key, memory_order_relaxed);
-    return k && a && keyed_of(a) == k;
+    return k && a && coop_world_spawn_key(a) == k;
 }
 int coop_spawn_made_for_other(uint64_t actor) {
     for (int k = 0; actor && k < 64; k++) if (made_held[k].actor == actor && !id_other(made_held[k].id, actor)) return 1;
@@ -387,7 +386,7 @@ static void far_sweep(Cpu *c) {
         int32_t st = 0;
         char nm[48];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || strcmp(coop_actor_name(a, nm, sizeof nm), made_held[k].name) ||
-            keyed_of(a) != made_held[k].key) {
+            coop_world_spawn_key(a) != made_held[k].key) {
             made_held_drop(k, a);
             continue;
         }
@@ -469,7 +468,7 @@ typedef struct { const char *name; uint32_t key; uint64_t found; } ArmFind;
 static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) {   // (coop_actors_all: this game's arm of that key)
     ArmFind *f = arg;
     (void)wkey;
-    if (f->found || strcmp(nm, f->name) || part_key(a, nm) != f->key || (keyed_of(a) && keyed_of(a) != f->key)) return;
+    if (f->found || strcmp(nm, f->name) || part_key(a, nm) != f->key || (coop_world_spawn_key(a) && coop_world_spawn_key(a) != f->key)) return;
     f->found = a;
 }
 static int reserve_child_name(const char *nm) {
@@ -571,7 +570,7 @@ static int spawn_send(uint64_t a, const char *nm) {
             return 0;
         }
     }
-    if (keyed_of(a) && !(send_late && keyed_of(a) == coop_enemy_rel_key(a))) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
+    if (coop_world_spawn_key(a) && !(send_late && coop_world_spawn_key(a) == coop_enemy_rel_key(a))) { animal_not_sent(nm, "it has a key already (sent, a copy, or taken over)"); return 0; }   // known by a key already (sent, a copy, or taken over)
     for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a && !id_other(spawned_mine[k].id, a)) return 0;
     int ours = 0;   // a copy this game made for another
     for (int k = 0; k < 32 && !ours; k++) if (made_is(k, a)) ours = 1;
@@ -631,7 +630,7 @@ static int spawn_send(uint64_t a, const char *nm) {
         uint64_t b = made_held[k].actor;
         int32_t st = 0;
         float q[3];
-        if (!b || b == a || strcmp(made_held[k].name, nm) || keyed_of(b) != made_held[k].key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) ||
+        if (!b || b == a || strcmp(made_held[k].name, nm) || coop_world_spawn_key(b) != made_held[k].key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) ||
             st < 2 || st > 6)
             continue;
         if (pkey && made_held[k].key != pkey) continue;   // (an arm takes only its own key's copy)
@@ -761,7 +760,7 @@ static void spawn_scan(void) {
         uint64_t a = coop_world_enemies[i];
         int32_t st = 0;
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a)) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a)) continue;
         if (!coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm))) continue;
         if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
@@ -796,7 +795,7 @@ static void foe_drop_test(Cpu *c, uint64_t now) {
     uint64_t a = 0;
     for (int i = 0; i < KEYED_N && !a; i++)
         if (atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == k) a = atomic_load_explicit(&keyed[i].actor, memory_order_acquire);
-    if (!a || keyed_of(a) != k || coop_enemy_role(a) != 2) return;   // (only while it is a copy here)
+    if (!a || coop_world_spawn_key(a) != k || coop_enemy_role(a) != 2) return;   // (only while it is a copy here)
     if (!seen_ns) { seen_ns = now; return; }
     if ((double)(now - seen_ns) / 1e9 < after_s) return;
     done = 1;
@@ -855,14 +854,14 @@ static void summon_late_tick(void) {
     if (now - last < 500000000ull) return;
     last = now;
     for (int j = 0; j < 32; j++)
-        if (late_no[j].a && keyed_of(late_no[j].a) != late_no[j].key) late_no[j].a = 0;
+        if (late_no[j].a && coop_world_spawn_key(late_no[j].a) != late_no[j].key) late_no[j].a = 0;
     uint64_t ch[128], par[128];
     uint32_t ks[128];
     int n = coop_enemy_rel_list(ch, ks, par, 128);
     for (int i = 0; i < n; i++) {
         uint64_t a = ch[i];
         char nm[48];
-        if (keyed_of(a) != ks[i] || asleep_st(a) || coop_enemy_is_copy(a) || !par[i] || coop_enemy_is_copy(par[i])) continue;
+        if (coop_world_spawn_key(a) != ks[i] || asleep_st(a) || coop_enemy_is_copy(a) || !par[i] || coop_enemy_is_copy(par[i])) continue;
         if (!summon_kid(a, coop_actor_name(a, nm, sizeof nm))) continue;
         int mine = 0, free_slot = 0, no = 0;
         for (int k = 0; k < 64; k++) {
@@ -938,7 +937,7 @@ void spawn_tick(Cpu *c) {
         // (its GONE came while it was made: spawn_take. The copy is told by the game's own link its claim filled
         // (made_link): live, as the game's own ActorLink test reads it (main+0x1b2f20: the link's id not -1, [ref+0x48]
         // that id, [ref+0x40] not 0), and naming the copy's address ([ref+0x40] == made[k].actor). Not by its key: keyed_prune
-        // lets go of the key of an actor under state 2, so a copy claimed not yet ready can read keyed_of 0 for good, and
+        // lets go of the key of an actor under state 2, so a copy claimed not yet ready can read coop_world_spawn_key 0 for good, and
         // was then dropped at the 10 s below and never deleted, a copy left in this game alone. Nor by its name, which can
         // read "" while it is not ready and which this game's own enemy of that name at a freed copy's address would
         // share, nor by +0x10 read at the address after the claim, which would be that enemy's (the lead's reviews of
@@ -963,7 +962,7 @@ void spawn_tick(Cpu *c) {
         if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
-            uint32_t ka = keyed_of(a), id = 0, rid = 0;
+            uint32_t ka = coop_world_spawn_key(a), id = 0, rid = 0;
             uint64_t ra = 0;
             uint32_t ag = ~0u;
             // (the copy itself: its claim's link live and naming its address, and the actor at the address carrying the
@@ -1040,7 +1039,7 @@ void spawn_tick(Cpu *c) {
         int alive = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm)) && !id_other(spawned_mine[k].id, a);
         if (alive && !spawned_mine[k].id) spawned_mine[k].id = actor_id(a);   // (taken now that it reads)
         if (alive && coop_life_of(a) == 0) spawned_mine[k].dead = 1;
-        if (alive && keyed_of(a) == spawned_mine[k].key) continue;
+        if (alive && coop_world_spawn_key(a) == spawned_mine[k].key) continue;
         if (!spawned_mine[k].dead && (!alive || coop_life_of(a) != 0)) {
             // (not while another game owns it alive: that game fights it, and its going here is this game's alone; this
             // game makes it again when its Link comes near, coop_enemy.c remake_pass)
@@ -1060,7 +1059,7 @@ void spawn_tick(Cpu *c) {
 // old key's announcement goes as "gone" on the next tick, spawned_mine), unless that key's copy is one made here for
 // another game (made_held), which stays as it is.
 void coop_spawn_key_child(uint64_t a, uint32_t key) {
-    uint32_t k = keyed_of(a);
+    uint32_t k = coop_world_spawn_key(a);
     if (!a || !key) return;
     for (int i = 0; i < 64; i++) if (made_held[i].actor == a && !id_other(made_held[i].id, a)) return;
     for (int i = 0; i < 32; i++) if (made_is(i, a)) return;   // (a itself one made here)
@@ -1072,7 +1071,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         uint64_t b = k < 64 ? made_held[k].actor : made[k - 64].actor;
         uint32_t bk = k < 64 ? made_held[k].key : made[k - 64].key;
         int32_t st = 0;
-        if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || keyed_of(b) != key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || coop_world_spawn_key(b) != key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
         keyed_drop(b);
         if (k < 64) made_held_drop(k, b);
         else atomic_store(&made[k - 64].drop, bk);   // (cleared by spawn_tick, on its own thread, if still that key's: made_clear)
@@ -1229,7 +1228,7 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         int32_t st = 0;
         float q[3];
         char nm[48];
-        if (!a || atomic_load(&keyed[i].key) != key || keyed_of(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
+        if (!a || atomic_load(&keyed[i].key) != key || coop_world_spawn_key(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
             strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_rd(a + COOP_ACTOR_POS, q, 12))
             continue;
         float d = dist3(q, pos);
@@ -1286,7 +1285,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
         int32_t st = 0;
-        if (a && keyed[i].key == key && keyed_of(a) == key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 7) return;   // (have it: alive, or made and not ready yet)
+        if (a && keyed[i].key == key && coop_world_spawn_key(a) == key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st < 7) return;   // (have it: alive, or made and not ready yet)
     }
     for (int k = 0; k < 32; k++) {
         int32_t st = 0;
@@ -1296,7 +1295,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     {   // A holder or reserve child: this game's own child of that relation key (coop_enemy_rel.c), asleep or not, takes
         // it; one this game's parent does not have (a summon its AI made) is made by name below. A re-make too.
         uint64_t own = coop_enemy_rel_child(key);
-        if (own && (!keyed_of(own) || keyed_of(own) == key)) {
+        if (own && (!coop_world_spawn_key(own) || coop_world_spawn_key(own) == key)) {
             keyed_set(own, key);
             rt_log("coop: spawn sync: %s %08x %s: this game's own child of that relation takes its key", name, key, why);
             return;
@@ -1365,7 +1364,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         int32_t st = 0;
         float q[3];
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
             dist3(q, pos) > 3 || strcmp(coop_actor_name(a, nm, sizeof nm), name))
             continue;
         keyed_set(a, key);
@@ -1382,7 +1381,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         int32_t st = 0;
         float q[3], d;
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
             (d = dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
             continue;
         best = a, bd = d;
@@ -1406,7 +1405,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             int32_t st = 0;
             float q[3], d;
             char nm[48];
-            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
                 (d = dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
                 continue;
             mb = a, md = d;
@@ -1591,7 +1590,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     for (int i = 0; i < KEYED_N; i++)
         if (keyed[i].key == sp->key && atomic_load(&keyed[i].actor)) {
             uint64_t a = atomic_load(&keyed[i].actor);
-            if (sp->kind == SPAWN_GONE && keyed_of(a) == sp->key) {   // (still that enemy: alive, its name, that key)
+            if (sp->kind == SPAWN_GONE && coop_world_spawn_key(a) == sp->key) {   // (still that enemy: alive, its name, that key)
                 int32_t st = 0;
                 if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) break;   // (not ready: made[] below)
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);

@@ -26,6 +26,7 @@
 #include "coop_ent_rec.h"
 #include "coop_players.h"
 #include "coop_spawn.h"
+#include "coop_sess.h"
 
 
 static Req reqs[REQ_N];
@@ -1149,7 +1150,7 @@ int own_pq_take(CoopCtrMsg *m) {
 void own_net(void) {
     static int was_loading;
     int64_t now = ent_ms();
-    int paused = ent_paused(), loading = ent_loading();
+    int paused = ent_paused(), loading = coop_sess_loading();
     if (!coop_ctr_me()) return;
     coop_lock_wait(&ent_lock);
     static int64_t offer_all_ms;

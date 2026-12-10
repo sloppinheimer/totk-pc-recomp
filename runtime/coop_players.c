@@ -10447,12 +10447,6 @@ int coop_obj_made_here(uint64_t actor) {
 
 // A part an enemy drives, where its enemy's owner states it (coop_enemy_carry.c): held at that place as a reported
 // object is, and not taken for one this game moved.
-void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
-    float q[4];
-    mat_quat(rot, q);
-    set_driven(a);
-    force_to(c, a, pos, q);
-}
 // The build a copy of an enemy drives (coop_enemy_carry.c), moved as the research says a remote contraption is: its
 // root by speed, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"),
 // and the whole build put at its owner's places at once when it is too far off for speed to close.

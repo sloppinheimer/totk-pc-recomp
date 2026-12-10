@@ -75,7 +75,7 @@ static int sw_find(uint64_t actor) {
 static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key, (void)arg;
     if (!sw_kind(nm) || sw_find(a) >= 0) return;
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     if (!h) return;
     uint32_t g = 0;
     coop_rd(a + 0x10, &g, 4);

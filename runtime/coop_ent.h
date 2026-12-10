@@ -197,7 +197,7 @@ void ent_mark_due(Ent *e);                 // its island is read this frame (S 3
 void ent_post(const Ev *ev);               // append to the ring (any thread)
 void ent_delete_actor(Cpu *c, Ent *e);     // our own delete: the flag `ours`, the mirror row freed first (S 7.2)
 int ent_peer_i(uint64_t inc);              // relay id - 1 of an incarnation, -1 none
-int ent_loading(void); int ent_paused(void);
+int ent_paused(void);
 int ent_peer_paused(uint64_t inc); int ent_peer_loading(uint64_t inc); int ent_peer_here(uint64_t inc);
 void coop_ent_phase0(Cpu *c);
 void coop_ent_net(void);                   // beside coop_ctr_tick

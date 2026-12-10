@@ -66,7 +66,7 @@ coop_mount_kind`).
 
 An entry's id is `Enid` (`coop_enemy.h`):
 
-- A **placed** enemy: its placement hash (`coop_enemy.c en_hash_of`, `[actor+0x370]+0x88`) and the session's **life
+- A **placed** enemy: its placement hash (`coop_game.c coop_actor_hash`, `[actor+0x370]+0x88`) and the session's **life
   number**. The life number starts at 1 and rises by one at each blood moon (`coop_enemy.c en_moon_local`,
   `moon_apply`; MOON tells the others). A moon drops every tombstone, resting record and entry of the life before.
   A game told of a moon less than five minutes ago does not raise the number again for its own moon.

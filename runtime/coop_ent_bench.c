@@ -56,6 +56,7 @@
 #include "coop_players.h"
 #include "coop_spawn.h"
 #include "coop_world.h"
+#include "coop_sess.h"
 
 
 // ---- The audit ---------------------------------------------------------------------------------------------------------
@@ -123,7 +124,7 @@ void coop_ent_audit(FILE *f) {
     char hb[24] = "";
     fprintf(f, ",\"hand\":\"%s\"", he ? ent_eid_str(he->id, hb) : held ? "?" : "");
     // (a game in a menu moves nothing, though its actor phase 0 may go on: the report judges no place then)
-    fprintf(f, ",\"paused\":%d,\"loading\":%d,\"menu\":%d,\"mark\":%d", ent_paused(), ent_loading(), coop_runs_for_ms() < 0, coop_ent_log_mark());
+    fprintf(f, ",\"paused\":%d,\"loading\":%d,\"menu\":%d,\"mark\":%d", ent_paused(), coop_sess_loading(), coop_runs_for_ms() < 0, coop_ent_log_mark());
 }
 
 // ---- The scene and the scenario ------------------------------------------------------------------------------------------

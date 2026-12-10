@@ -165,11 +165,6 @@ int en_alive(uint64_t a, uint32_t gen) {
     uint32_t g = 0;
     return a > 1 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(a + 0x10, &g, 4) && g == gen;
 }
-uint64_t en_hash_of(uint64_t a) {
-    uint64_t p = coop_rd_ptr(a + 0x370), h = 0;
-    if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0;
-    return h;
-}
 // An actor's keep range: the radius of the far test main+0x265928 (the actor's virtual +0x2b0, its answer turned into
 // delete reason 3), which deletes it once every observer is beyond it (take_far, "A taker beyond the enemy's keep
 // range"); -1 not read or not modelled, and the take then goes ahead as before. [read: main+0x265928; research
@@ -522,7 +517,7 @@ static int n_part_t;
 void en_creator_deleted(uint64_t a) {   // (coop_life.c, the delete request from an enemy's node: any thread)
     char nm[64] = "";
     if (a <= 0x10000 || !strstr(coop_actor_name(a, nm, sizeof nm), "Dummy")) return;
-    uint64_t h = en_hash_of(a), z = 0;
+    uint64_t h = coop_actor_hash(a), z = 0;
     if (!h) return;
     for (int i = 0; i < 8; i++) if (atomic_compare_exchange_strong(&creator_q[i], &z, h) || (z = 0)) break;
     rt_log("coop: en: part tomb: %s %llx (placement %016llx) deleted by its enemy's AI here: tombed for the other games", nm, (unsigned long long)a, (unsigned long long)h);
@@ -537,7 +532,7 @@ static void part_scan_one(uint64_t a, const char *name, uint32_t key, void *arg)
     PartScan *ps = arg;
     int32_t st = 0;
     if (ps->nk >= 8 || !name || !strstr(name, "Dummy") || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     for (int i = 0; h && i < ps->nh; i++) if (ps->hash[i] == h) { ps->kill[ps->nk++] = a; return; }
 }
 static void part_tombs_phase0(Cpu *c, uint32_t frame) {   // (phase 0, under en_lock)
@@ -559,7 +554,7 @@ static void part_tombs_phase0(Cpu *c, uint32_t frame) {   // (phase 0, under en_
     coop_actors_all(part_scan_one, &ps);
     for (int k = 0; k < ps.nk; k++) {
         char nm[64] = "";
-        rt_log("coop: en: part tomb: %s %llx (placement %016llx) is a tombed part here: deleted, as in the game that runs its enemy", coop_actor_name(ps.kill[k], nm, sizeof nm), (unsigned long long)ps.kill[k], (unsigned long long)en_hash_of(ps.kill[k]));
+        rt_log("coop: en: part tomb: %s %llx (placement %016llx) is a tombed part here: deleted, as in the game that runs its enemy", coop_actor_name(ps.kill[k], nm, sizeof nm), (unsigned long long)ps.kill[k], (unsigned long long)coop_actor_hash(ps.kill[k]));
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, ps.kill[k], 0, 0, 0);
     }
 }
@@ -1117,7 +1112,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     int st = atomic_load(&m->state);
     near_link_note(m, actor, st);
     if (!m->hash) {   // (looked at again while it has none: a run-time enemy's key comes when the spawn sync has announced it)
-        m->hash = en_hash_of(actor), m->rt = 0;
+        m->hash = coop_actor_hash(actor), m->rt = 0;
         if (!m->hash) m->hash = coop_world_spawn_key(actor), m->rt = m->hash != 0;
     }
     if (!m->hash) {   // made at run time and not announced (yet): the game's own; a new one is held half a second for its key
@@ -1219,7 +1214,7 @@ static int en_reserve_child(uint64_t actor) {
 // the source at +8 (the same along one chain) and the target's placement record at +0x10, whose +0x20 is its actor
 // binding (bits 0 and 1 flags) [read: main+0x267b79c, a walk of them looking for an "IsBoss" target; main+0x2b04a58 makes
 // an actor link from a target's record; QueryPhantomGanonGetBattleInfo, main+0x26d525c, reaches its army manager by its
-// links]. An actor's own record is [actor+0x370] (en_hash_of). The finale's two groups are made so: Enemy_Ganondorf_Miasma
+// links]. An actor's own record is [actor+0x370] (coop_actor_hash). The finale's two groups are made so: Enemy_Ganondorf_Miasma
 // links to its four Ganondorf_Miasma_Parturition, and each of the five Enemy_PhantomGanon links to
 // Enemy_Army_Manager_005_Uncleared, which holds their meta AI (who attacks when) and is no enemy of the sync [read: E-4].
 // Their members were each owned by whichever game was nearest, so the boss's AI hid and showed clones another game ran,

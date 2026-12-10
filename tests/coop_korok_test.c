@@ -33,7 +33,7 @@ static void put8(uint8_t *m, int off, uint64_t v) { memcpy(m + off, &v, 8); }
 uint32_t en_bb_hash(const char *s) { uint32_t h = 5381; while (*s) h = h * 33 + (uint8_t)*s++; return h << 4; }
 static uint32_t rock_id_now(void);
 static uint64_t fr_addr(void);
-uint64_t en_hash_of(uint64_t a) { return a == fr_addr() ? 0x9999ull : a == P(act) ? 0x1234567890abcdefull : 0x7000ull + rock_id_now(); }
+uint64_t coop_actor_hash(uint64_t a) { return a == fr_addr() ? 0x9999ull : a == P(act) ? 0x1234567890abcdefull : 0x7000ull + rock_id_now(); }
 uint64_t plat_now_ns(void) { return t_ns; }
 void plat_mutex_lock(PlatMutex *m) { (void)m; }
 void plat_mutex_unlock(PlatMutex *m) { (void)m; }

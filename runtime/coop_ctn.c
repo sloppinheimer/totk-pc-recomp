@@ -1621,7 +1621,7 @@ void ctn_make_pass(Cpu *c) {
     uint32_t selected = 0;
     char b[24];
     if (!o) { mk_end(1); return; }
-    if (ent_loading()) { mk.saved = 0; mk_end(0); return; }   // (the world is being torn down: the make is dropped as it is)
+    if (coop_sess_loading()) { mk.saved = 0; mk_end(0); return; }   // (the world is being torn down: the make is dropped as it is)
     uint64_t list = coop_rd_ptr(o + 0x1b8);
     int32_t ne = 0;
     coop_rd(o + 0x1b0, &ne, 4);

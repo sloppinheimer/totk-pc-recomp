@@ -25,7 +25,7 @@ void coop_plates_take(uint64_t hash) { (void)hash; }
 int coop_net_id(void) { return 1; }
 int coop_net_remote(int id, NetState *st, uint64_t *age) { (void)id; st->map = 36, *age = 0; return 1; }
 void coop_net_hit_send(const void *d, int n) { (void)d, (void)n; }
-uint64_t en_hash_of(uint64_t a) { return a == P(act[0]) ? 0x11 : 0x22; }
+uint64_t coop_actor_hash(uint64_t a) { return a == P(act[0]) ? 0x11 : 0x22; }
 void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg) { for (int i = 0; i < 2; i++) if (here[i]) fn(P(act[i]), "SwitchHit", 0, arg); }
 uint64_t coop_guest_call(Cpu *c, uint64_t f, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
     (void)c, (void)x1, (void)x3;

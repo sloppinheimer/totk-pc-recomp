@@ -45,7 +45,7 @@
 // first seen: in build/survey-carry6 the rail rider's copy matched its two fans to nothing and its wing and light came
 // out 7.3 m off their owner's places, while its stick, close to its first place, was 2 m off.
 static uint32_t part_key(uint64_t a) {
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     return h ? (uint32_t)(h ^ (h >> 32)) | 1u : coop_actor_world_key(a);
 }
 
@@ -364,7 +364,7 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
 // near its owner's place is not written at all. When the root is too far off for speed to close (a hand-over, the first
 // message), every part of the build is put at its owner's place in one step, so no bond is stretched, at most twice a
 // second. A part its owner states that is glued to no part of this game's build (a part broken off here) is moved on
-// its own, as a loose part is (coop_props_carry_put: by speed, put when far).
+// its own, as a loose part is (coop_players_follow_pose: by speed, put when far).
 // What a copy lifts itself is its own lifter's to place: a camp meal, made on the copy on its owner's word, whose lift by it is let
 // through (gaps-enemies, coop_enemy_rel.c en_holdkid_own). 1: neither moved nor put here. Held in its own hand, always; an item its
 // owner holds and it does not yet, for CARRY_KID_F frames, so it is where the copy reaches for it. After those it is put as before,
@@ -450,7 +450,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             if (cs[s].part[i]) en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
         }
         for (int i = 1; i < cs[s].m.n; i++)   // (a part not glued to this game's build: on its own)
-            if (cs[s].part[i] && cs[s].nl && !in_local(s, cs[s].part[i])) coop_props_carry_put(c, cs[s].part[i], tp[i], tr[i]), atomic_fetch_add(&n_put, 1);
+            if (cs[s].part[i] && cs[s].nl && !in_local(s, cs[s].part[i])) coop_players_follow_pose(c, cs[s].part[i], tp[i], tr[i]), atomic_fetch_add(&n_put, 1);
         if (cs[s].n_put && !cs[s].put_checked && fr - cs[s].put_at >= 1) {   // (a frame on: each put body's "teleported last step" bit 26 of body+0x68 together, R79)
             int tel = 0;
             for (int k = 0; k < cs[s].n_put; k++) {

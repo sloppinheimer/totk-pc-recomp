@@ -122,7 +122,7 @@ void coop_story_hidden(int slot, int was, int now) {
 // ---- Lifts (story-moments.md, "Riding an elevator"). A placed lift the game moves is no object of the sync's: each
 // game moves its own, and a Link on one was sent at its world place alone, so another game drew its stand-in at that
 // height whatever its own lift did. A Link on a lift now states its place in the lift's frame (NetState.ride_owner
-// COOP_RIDE_LIFT, ride_id COOP_OBJ_KEYED | the lift's placement hash folded to 31 bits, the hash read as en_hash_of
+// COOP_RIDE_LIFT, ride_id COOP_OBJ_KEYED | the lift's placement hash folded to 31 bits, the hash read as coop_actor_hash
 // reads it, [[actor+0x370]+0x88], the same in every game) and the other games put its stand-in on their own lift
 // where that lift is within LIFT_APART_M of the owner's place (both lifts at one height: no sink, no float between
 // them); where it is not (only the owner called it), the stand-in keeps its owner's world place, as before. Which
@@ -147,7 +147,7 @@ static int is_lift(const char *nm) {
     return strstr(nm, "RailLift") != NULL;
 }
 uint32_t coop_lift_id(uint64_t a) {
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     uint32_t f = (uint32_t)(h ^ (h >> 32)) & ~COOP_OBJ_KEYED;
     return h ? COOP_OBJ_KEYED | (f ? f : 1) : 0;
 }

@@ -85,7 +85,7 @@ static void put_str(FILE *f, const char *s) {
 }
 
 static int ident(const EnCell *m, uint64_t a, char *out, size_t n) {
-    uint64_t h = en_hash_of(a);
+    uint64_t h = coop_actor_hash(a);
     if (h) return snprintf(out, n, "p%016llx", (unsigned long long)h);
     if (m && m->rt && m->hash) return snprintf(out, n, "r%016llx", (unsigned long long)m->hash);
     return snprintf(out, n, "a%llx", (unsigned long long)a);
