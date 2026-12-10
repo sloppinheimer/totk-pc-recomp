@@ -122,14 +122,9 @@ static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: i
 // reference's actor (+0x40) being the one meant only while the reference's id (+0x48) is that id. Read without the bit and
 // the id, a contact that names no attacker named whoever had a left-over reference's memory ("attacker
 // TwnObj_HyruleCastleMerge_A_01_Far", 4777 m off, the tester's plays of 2026-11-29 and 30).
-static uint64_t contact_link(uint64_t l) {
-    uint64_t ref = coop_rd_ptr(l + 8);
-    uint32_t id = ~0u, rid = 0;
-    return ref && coop_rd(l + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
-}
 uint64_t en_contact_attacker(uint64_t entry) {
     uint8_t b = 0;
-    return contact_link(coop_rd(entry + 0x94, &b, 1) && (b & 1) ? entry + 0x78 : entry + 0x60);
+    return coop_link_actor(coop_rd(entry + 0x94, &b, 1) && (b & 1) ? entry + 0x78 : entry + 0x60);
 }
 #define STRK_N 16
 static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];

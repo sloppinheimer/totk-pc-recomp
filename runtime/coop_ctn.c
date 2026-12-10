@@ -97,12 +97,6 @@ int ctn_part_delete(Cpu *c, uint64_t a) {
 }
 // Parts whose delete the game kept refusing, left where they are: still copies (marked as made) while they are that
 // actor, forgotten once gone, so that another actor at the address later is not taken for a copy (review 1 finding 33)
-static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
-    uint64_t ref = coop_rd_ptr(link + 8);
-    uint32_t id = 0, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 uint64_t ctn_part_group(uint64_t a) {   // a part's contraption group (SPR +0x28)
     uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0;
     return spr ? coop_rd_ptr(spr + 0x28) : 0;
@@ -259,7 +253,7 @@ float ctn_delete_radius(uint64_t a) {
     if (!R || !coop_rd(R + 0xac, &disp, 4) || !coop_rd(R + 0xa8, &off, 4) || disp != disp || off != off || disp < 0 || off < 0) return 0;
     return disp + off;
 }
-uint64_t ctn_body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
+uint64_t ctn_body_actor(uint64_t body) { return body ? coop_link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // ---- The rigid-field follower drive (plan section 3) ------------------------------------------------------------------
 // A follower's copy is moved as one rigid body: each frame one linear and one angular velocity (V, W) are taken from
 // the runner's root, predicted to the runner's present, plus a bounded correction toward it; every part's main body
@@ -904,7 +898,7 @@ int coop_ctn_sender_entry(uint64_t group) {   // 1: the sender sends nothing (co
         int32_t n = 0;
         uint64_t arr = coop_rd_ptr(group + 0x60);
         if (arr && coop_rd(group + 0x58, &n, 4) && n > 0 && n <= 22)
-            for (int j = 0; j < n && !hit; j++) hit = coop_ctn_driven(link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)));
+            for (int j = 0; j < n && !hit; j++) hit = coop_ctn_driven(coop_link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)));
     }
     if (hit) __atomic_fetch_and((uint64_t *)(uintptr_t)(group + 0x880), ~(1ull << 26), __ATOMIC_SEQ_CST);
     return hit;
@@ -1189,12 +1183,6 @@ static int spr_find(uint64_t actor, SprSt *out) {   // what this game last read 
 // ([shot +0x228] +0x440) names its creator by the handle at +0x70, and the device's Shooter ([device +0x228] +0x448)
 // lists its shots: rows at +0x20 (0x38 bytes each, count +0x2c), a row's entries at +0x10 (0xf8 bytes each, count the
 // byte +0x2c), an entry's shot the handle at +0x20. Research notes sync-v3/m2/p6/emitter-harm, section 0.3.
-static uint64_t handle_actor(uint64_t h) {
-    int32_t serial = -1, have = 0;
-    uint64_t ref = h ? coop_rd_ptr(h + 8) : 0;
-    if (!ref || !coop_rd(h + 0x10, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 static int shot_of(uint64_t device, uint64_t a) {
     uint64_t t = coop_actor_comps(device), sh = t ? coop_rd_ptr(t + 0x448) : 0, rows = sh ? coop_rd_ptr(sh + 0x20) : 0;
     uint32_t nrows = 0;
@@ -1203,7 +1191,7 @@ static int shot_of(uint64_t device, uint64_t a) {
         uint64_t row = rows + 0x38ull * r, en = coop_rd_ptr(row + 0x10);
         uint8_t ne = 0;
         if (!en || !coop_rd(row + 0x2c, &ne, 1) || ne > 16) continue;
-        for (uint32_t k = 0; k < ne; k++) if (handle_actor(en + 0xf8ull * k + 0x20) == a) return 1;
+        for (uint32_t k = 0; k < ne; k++) if (coop_link_actor(en + 0xf8ull * k + 0x20) == a) return 1;
     }
     return 0;
 }
@@ -1247,7 +1235,7 @@ int coop_ctn_emitter_of_followed(uint64_t a) {
     for (int hop = 0; x && hop < 3; hop++) {
         if (coop_ctn_follows(x)) return 1;
         uint64_t t = coop_actor_comps(x), sb = t ? coop_rd_ptr(t + 0x440) : 0;
-        x = sb ? handle_actor(sb + 0x70) : 0;
+        x = sb ? coop_link_actor(sb + 0x70) : 0;
     }
     int n = ent_set_list(ENT_SET_SHOOTER, sh, 64);
     for (int i = 0; a && i < n; i++) if (shot_of(sh[i], a)) return 1;
@@ -1393,7 +1381,7 @@ int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) 
     uint64_t arr = coop_rd_ptr(g + 0x60);
     if (!arr || !coop_rd(g + 0x58, &gcount, 4) || gcount != n) return 0;   // (the group is not the island: a regroup is under way)
     for (int j = 0; j < gcount; j++) {
-        uint64_t b = link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)), spr = b ? coop_rd_ptr(coop_actor_comps(b) + 0x480) : 0;
+        uint64_t b = coop_link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)), spr = b ? coop_rd_ptr(coop_actor_comps(b) + 0x480) : 0;
         uint8_t f26 = 0, f2e8 = 0;
         int mine = 0;
         for (int k = 0; k < n; k++) mine |= members[k]->actor == b;

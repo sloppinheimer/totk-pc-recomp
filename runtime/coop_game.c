@@ -429,3 +429,17 @@ int coop_actor_imaginary(uint64_t a) {
     uint64_t s = coop_rd_ptr(a + 0x18);
     return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
 }
+
+// An ActorLink's actor (the game's handle to an actor: +8 its reference, +0x10 the id it was made for; the reference
+// holds the actor at +0x40 and its current id at +0x48): the actor while the ids agree, else 0 (it went, or the slot
+// holds another since). coop_link_actor_live also asks that it be in the world (coop_actor_live).
+uint64_t coop_link_actor(uint64_t link) {
+    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
+    uint32_t id = ~0u, rid = 0;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    return coop_rd_ptr(ref + 0x40);
+}
+uint64_t coop_link_actor_live(uint64_t link) {
+    uint64_t a = coop_link_actor(link);
+    return coop_actor_live(a) ? a : 0;
+}

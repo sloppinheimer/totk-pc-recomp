@@ -135,7 +135,6 @@ void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a devic
 }
 
 // Being fused to what a stand-in holds, or coming off it: the attachment's state 2, 3 or 5, its item one a stand-in has.
-static uint64_t link_actor(uint64_t l);
 static int att_state_of(uint64_t a) {
     uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t st = 0;
@@ -143,7 +142,7 @@ static int att_state_of(uint64_t a) {
 }
 static int held_before(uint64_t a) {
     int st = att_state_of(a);
-    uint64_t w = st == 2 || st == 3 || st == 5 ? link_actor(coop_rd_ptr(coop_actor_comps(a) + 0x120) + 0x2f0) : 0;
+    uint64_t w = st == 2 || st == 3 || st == 5 ? coop_link_actor(coop_rd_ptr(coop_actor_comps(a) + 0x120) + 0x2f0) : 0;
     return w && coop_standin_item(w);
 }
 
@@ -286,7 +285,7 @@ int coop_fuse_shot_going(uint64_t w) {   // (any thread)
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
     for (int hop = 0; w && hop < 2; hop++) {
         uint64_t t = coop_actor_comps(w), sb = t ? coop_rd_ptr(t + 0x440) : 0;
-        w = sb ? link_actor(sb + 0x70) : 0;
+        w = sb ? coop_link_actor(sb + 0x70) : 0;
         int i = w ? held_slot(w) : -1;
         if (w && (held_before(w) || (i >= 0 && coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= 120))) return 1;
     }
@@ -429,18 +428,13 @@ int coop_fuse_node_hook(Cpu *c) {
 // bit 0), with whose gear it is on; and a contact left on something here that what a stand-in has fused struck, found by
 // the game's own walk to a thing's owner (main+0x1d19380: a weapon's holder, a shot's shooter, an attachment's item), not
 // by the tests that hold it back.
-static uint64_t link_actor(uint64_t l) {
-    uint64_t ref = coop_rd_ptr(l + 8);
-    uint32_t id = ~0u, rid = 0;
-    return ref && coop_rd(l + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
-}
 static uint64_t owner_of(uint64_t a, uint64_t *att) {   // the topmost owner of a; att: the attachment on the way, 0 none
     for (int hop = 0; a && hop < 5; hop++) {
-        uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x508) : 0, up = k ? link_actor(k + 0x530) : 0;
-        if (!up && t && (k = coop_rd_ptr(t + 0x440))) up = link_actor(k + 0x70);
+        uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x508) : 0, up = k ? coop_link_actor(k + 0x530) : 0;
+        if (!up && t && (k = coop_rd_ptr(t + 0x440))) up = coop_link_actor(k + 0x70);
         if (!up && t && (k = coop_rd_ptr(t + 0x120))) {
             int32_t st = 0;
-            up = link_actor(k + 0x2f0);
+            up = coop_link_actor(k + 0x2f0);
             if (up && att && coop_rd(k + 0x420, &st, 4) && st == 4) *att = a;
         }
         if (!up) break;
@@ -494,7 +488,7 @@ static void rec_tick(Cpu *c, uint64_t actor, uint64_t node) {
     char sn[48];
     int spring = !strcmp(coop_actor_name(actor, sn, sizeof sn), "SpObj_SpringPiston_A_01");
     if (same && atomic_load(&rec[k].said) == now && !spring) return;
-    uint64_t item = link_actor(cmp + 0x2f0), link = item ? owner_of(item, NULL) : 0;
+    uint64_t item = coop_link_actor(cmp + 0x2f0), link = item ? owner_of(item, NULL) : 0;
     int id = link && link != item ? whose(link) : 0;
     if (!id) return;
     if (spring) rec_spring(c, actor, id, link == coop_world_me);

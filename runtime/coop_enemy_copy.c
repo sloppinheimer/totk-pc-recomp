@@ -1796,7 +1796,6 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
 // a straight line from a boss that stood (night-moves/DungeonBoss_Underground, PLAN.md D7: B takes over at 174065.40, its
 // prepare at 174065.43, A's log "its model bind cleared, as its owner's" before 174065.56, A's shark 22 m off at 174069 and
 // 246 m at 174085; and as A, its own lost so, takes over at 174084, B's bind is cleared in its turn).
-static uint64_t link_actor(uint64_t link);
 static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
     uint64_t a = 0;
     return coop_enemy_shots_held_actor(boss, "Enemy_DungeonBoss_Zora_Bullet_Shark", &a) ? a : 0;
@@ -1807,7 +1806,7 @@ static uint8_t shark_state(uint64_t shark) {
     int32_t st = 6;
     if (!k) return 0;
     if (sh && coop_rd(sh + 0x20, &f20, 4) && (f20 & 1)) coop_rd(sh + 0x24, &st, 4);   // (state: +0x24 while +0x20 bit 0, else 6)
-    return (uint8_t)(0x80 | (st == 0) | (mb && !link_actor(mb + 0x70)) << 1);
+    return (uint8_t)(0x80 | (st == 0) | (mb && !coop_link_actor(mb + 0x70)) << 1);
 }
 static uint8_t shark_stated(uint64_t shark, EnCell *m, uint32_t epoch) {   // (the owner's, as it states)
     static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[4096];
@@ -2201,11 +2200,6 @@ static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon
 // is carried out on the copy by those calls, with its own holder's children.
 static const uint8_t bg_slot[5] = {0, 1, 5, 4, 6};
 static int boss_gear(const char *name) { return !strncmp(name, "Enemy_DungeonBoss_Zonau", 23) || !strncmp(name, "Enemy_Kohga_Golem", 17); }
-static uint64_t bg_link(uint64_t link) {   // an ActorLink's actor, alive (as link_actor, below)
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    return ref && coop_rd(link + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
-}
 static uint8_t boss_gear_read(uint64_t actor) {   // (the owner)
     uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     uint8_t out = 0x80, b = 0;
@@ -2232,8 +2226,8 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
     static __thread _Alignas(16) uint8_t arg[16], blk[0x50];
     static _Atomic int said;
     for (int i = 0; i < 5; i++) {
-        uint64_t k = bg_slot[i], w = bg_link(eu + 0x20 + k * 0x18), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
-        uint64_t d = wc ? bg_link(wc + 0xb0) : 0;
+        uint64_t k = bg_slot[i], w = coop_link_actor(eu + 0x20 + k * 0x18), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
+        uint64_t d = wc ? coop_link_actor(wc + 0xb0) : 0;
         uint32_t want = m->eq_att[k];
         char dn[48] = "";
         if (!wc) continue;
@@ -2263,7 +2257,7 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
         if (wk && coop_rd(w + COOP_ACTOR_POS, p, 12)) {
             memset(blk, 0, sizeof blk), memcpy(blk, p, 12), blk[0x48] = 1;   // (the place alone, as the node gives it)
             woke = coop_guest_call(c, wk, ent, (uint64_t)(uintptr_t)blk, actor, 0) & 1;
-            kid = woke ? bg_link(ent + 0x28) : 0;
+            kid = woke ? coop_link_actor(ent + 0x28) : 0;
             if (kid && coop_rd(kid + 0x380, &box, 4)) coop_guest_call(c, MOD_MAIN_BASE + 0x1b74824, eu, box, k, 0);
         }
         if (atomic_fetch_add(&said, 1) < 60)
@@ -3058,20 +3052,14 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // was given this game's own flamethrower by the device's fuse call at the first try (its state 0 -> 4), with no finding
 // on it. Then, a second on, whether the weapon's link
 // gives that device: three tries 2 s apart, then the by-name remake below takes over again, logged.
-static uint64_t link_actor(uint64_t link) {   // (an ActorLink: +8 its reference, the actor [ref+0x40] while [ref+0x48] is the link's id +0x10)
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 static uint64_t slot0_weapon(uint64_t actor) {
     uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
-    return eu ? link_actor(eu + 0x20) : 0;
+    return eu ? coop_link_actor(eu + 0x20) : 0;
 }
 // (the owner, phase 0) what the mirror calls the thing fused to slot 0's weapon
 static void att_owner_read(uint64_t actor, int32_t *ato, uint32_t *ati) {
     *ato = 0, *ati = 0;
-    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? link_actor(wc + 0xb0) : 0;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? coop_link_actor(wc + 0xb0) : 0;
     char nm[48];
     if (!a || strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6)) return;   // (a placed Zonai device only)
     int o = 0;
@@ -3082,7 +3070,7 @@ static void att_owner_read(uint64_t actor, int32_t *ato, uint32_t *ati) {
 static void att_phase0(EnCell *m, uint64_t actor, const EnState *sl) {
     if (m->att_gave_up || !sl->ati) { atomic_store(&m->att_dev, 0); return; }
     uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
-    if (!wc || link_actor(wc + 0xb0)) { atomic_store(&m->att_dev, 0); return; }   // (no weapon, or something fused already)
+    if (!wc || coop_link_actor(wc + 0xb0)) { atomic_store(&m->att_dev, 0); return; }   // (no weapon, or something fused already)
     const char *an = sl->att[0] ? name_of(sl->att[0]) : NULL;
     uint64_t d = an ? coop_obj_find(sl->ato, sl->ati, an) : 0;
     atomic_store(&m->att_dev, d);
@@ -3097,7 +3085,7 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
     if (m->att_tries && !m->att_checked && fr - m->att_frame >= 60) {   // (a second after the call: the weapon's link?)
         m->att_checked = 1;
-        uint64_t got = wc ? link_actor(wc + 0xb0) : 0;
+        uint64_t got = wc ? coop_link_actor(wc + 0xb0) : 0;
         rt_log("coop: en: attach: the copy %llx's weapon after the fuse call: its link gives %s", (unsigned long long)actor, got == d ? "the device (fused)" : got ? "another actor" : "nothing");
         if (got == d) { atomic_store(&m->att_dev, 0); return; }
         if (m->att_tries >= 3) {
@@ -3111,7 +3099,7 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t f28 = 0;
     uint64_t cmp = coop_rd_ptr(coop_actor_comps(d) + 0x120);
     int32_t cs = -1;
-    if (!wc || link_actor(wc + 0xb0) || !coop_rd(d + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(d + 0x28, &f28, 4) || (f28 & (1u << 17 | 1u << 21)) ||
+    if (!wc || coop_link_actor(wc + 0xb0) || !coop_rd(d + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(d + 0x28, &f28, 4) || (f28 & (1u << 17 | 1u << 21)) ||
         !cmp || !coop_rd(cmp + 0x420, &cs, 4) || (cs >= 2 && cs <= 4) || (coop_guest_call(c, MOD_MAIN_BASE + 0x1b22a04, cmp, 0, 0, 0) & 1)) {
         static int said;
         if (said++ < 20) rt_log("coop: en: attach: the copy %llx: not fused now (device state %d, flags %08x, its component %llx in state %d)", (unsigned long long)actor, (int)st, f28, (unsigned long long)cmp, (int)cs);
@@ -5392,7 +5380,7 @@ static int deck_now(uint64_t body, float pe[3], float re[9], float pn[3], float 
     plat_mutex_unlock(&dk_lk);
     return 1;
 }
-static uint64_t body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
+static uint64_t body_actor(uint64_t body) { return body ? coop_link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // (the owner) the listed enemy whose body enemy E stands on: its actor and that body, 0 none
 // dragons: also a sky dragon (coop_dragon.c), which is no listed enemy, for this Link's own touch only (docs/coop/dragons.md:
 // the game whose Link stands on one runs it).
@@ -5494,7 +5482,7 @@ static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy
     if (arr && coop_rd(C + 0x50, &n, 4) && n > 0 && n <= 64)
         for (int i = 0; i < n; i++) {
             uint64_t K = coop_rd_ptr(arr + (uint64_t)i * 8);
-            if (K && coop_rd_ptr(K) == MOD_MAIN_BASE + CLIMB_K_VT) { a = link_actor(coop_rd_ptr(K + 0x1958)); break; }
+            if (K && coop_rd_ptr(K) == MOD_MAIN_BASE + CLIMB_K_VT) { a = coop_link_actor(coop_rd_ptr(K + 0x1958)); break; }
         }
     {   // (each climb's start and end: the verbs and the link then, to see that the cached verbs leave the climb when it
         // ends and the link is not read after; the review of daf0e272, item 4)

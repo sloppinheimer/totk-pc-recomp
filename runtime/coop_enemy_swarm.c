@@ -902,12 +902,6 @@ int coop_swarm_holding(void) {
 // many of them the kernel's slots name (u32 count at kernel+0x748, the slots behind the pointer at kernel+0x750, 0x58
 // each, +0x18 the hand; filled at the kernel's start, main+0x1bbc8a4). Stage 1's second question: does a copy's game
 // have its hands asleep, or none at all.
-static uint64_t sw_link_actor(uint64_t link) {   // (an actor link's actor, live: coop_enemy_rel.c link_actor)
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
     uint64_t H = comps ? coop_rd_ptr(comps + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
     int sp = 0, visited = 0, n = 0;
@@ -921,7 +915,7 @@ int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder'
         char kn[32] = "";
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, "MiasmaTentacle") || !arr || !coop_rd(nd + 0x28, &cnt, 4) || cnt > 16) continue;
         for (uint32_t i = 0; i < cnt && n < max; i++) {
-            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? sw_link_actor(e + 0x28) : 0;
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? coop_link_actor(e + 0x28) : 0;
             if (c) out[n++] = c;
         }
     }

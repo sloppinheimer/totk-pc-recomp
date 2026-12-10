@@ -65,13 +65,6 @@ static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor,
 static Rel rel[REL_N];
 static _Atomic int rel_n_used;
 
-static uint64_t link_actor(uint64_t link) {
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    uint64_t a = coop_rd_ptr(ref + 0x40);
-    return coop_actor_live(a) ? a : 0;
-}
 static uint32_t rel_key_of(uint64_t pa, uint32_t pb, const char *kname, uint32_t khash, uint32_t idx) {
     uint32_t h = COOP_FNV_SEED ^ 0x52u;   // (apart from the spawn sync's other keys)
     h = coop_fnv1a(h, &pa, 8), h = coop_fnv1a(h, &pb, 4);
@@ -147,7 +140,7 @@ static void walk_holder(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fram
         char kn[32] = "";
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || !kn[0] || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
         for (uint32_t i = 0; i < cnt; i++) {
-            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? link_actor(e + 0x28) : 0;
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? coop_link_actor_live(e + 0x28) : 0;
             if (c && c != parent) rel_put(c, parent, pa, pb, kn, 0, i, frame);
         }
     }
@@ -162,7 +155,7 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
         // (up to 64 shots a name: the Rito boss's SpreadBullet reserve holds more than 16, build/survey-ds-rito)
         if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 64 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
         for (uint32_t i = 0; i < n; i++) {
-            uint64_t c = link_actor(arr + 0xf8ull * i + 0x20);
+            uint64_t c = coop_link_actor_live(arr + 0xf8ull * i + 0x20);
             if (c && c != parent) rel_put(c, parent, pa, pb, NULL, h, i, frame);
         }
     }
@@ -181,7 +174,7 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
         uint64_t arr = way ? U + 0x28 : coop_rd_ptr(U + 0x28);
         int found = 0;
         for (uint32_t i = 0; arr && i < n; i++) {
-            uint64_t e = arr + 0x20ull * i, c = link_actor(e);
+            uint64_t e = arr + 0x20ull * i, c = coop_link_actor_live(e);
             uint8_t b14 = 1, b15 = 0;
             if (!c || c == parent || !coop_rd(e + 0x14, &b14, 1) || !coop_rd(e + 0x15, &b15, 1) || b14 || !b15) continue;
             rel_put(c, parent, pa, pb, "WeakPoint", 0, i, frame), found = 1;
@@ -217,7 +210,7 @@ static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx) {
     uint64_t arr = coop_rd_ptr(U + 0x28), e = arr ? arr + 0x20ull * (uint32_t)idx : 0;
     uint8_t b14 = 1, b15 = 0;
     if (!e || idx < 0 || (uint32_t)idx >= n || !coop_rd(e + 0x14, &b14, 1) || !coop_rd(e + 0x15, &b15, 1) || b14 || !b15) return 0;
-    return link_actor(e);
+    return coop_link_actor_live(e);
 }
 static void wpb_watch(En *e, uint32_t frame) {
     uint64_t U = coop_rd_ptr(coop_actor_comps(e->actor) + 0x500);
@@ -365,7 +358,7 @@ static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {  
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, want) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
         *entries = (int)cnt;
         for (uint32_t i = 0; i < cnt; i++) {
-            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? link_actor(e + 0x28) : 0;
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? coop_link_actor_live(e + 0x28) : 0;
             if (c && c != parent) return c;
         }
         return 0;
@@ -587,7 +580,7 @@ uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_
         char kn[32] = "";
         if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, kname) || !arr || !coop_rd(n + 0x28, &cnt, 4) || idx >= cnt || cnt > 16) continue;
         uint64_t e = coop_rd_ptr(arr + 8ull * idx);
-        return e && link_actor(e + 0x28) == child ? e : 0;
+        return e && coop_link_actor_live(e + 0x28) == child ? e : 0;
     }
     return 0;
 }
@@ -723,7 +716,7 @@ static int hk_live(uint64_t actor, const char *key, uint64_t *out, int max) {   
     uint64_t arr = hk_slot(actor, key, &cnt);
     int n = 0;
     for (uint32_t i = 0; arr && i < cnt && n < max; i++) {
-        uint64_t e = coop_rd_ptr(arr + 8ull * i), ch = e ? link_actor(e + 0x28) : 0;
+        uint64_t e = coop_rd_ptr(arr + 8ull * i), ch = e ? coop_link_actor_live(e + 0x28) : 0;
         if (ch && ch != actor) out[n++] = ch;
     }
     return n;

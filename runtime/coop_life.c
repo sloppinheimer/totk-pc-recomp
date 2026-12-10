@@ -282,10 +282,8 @@ static uint64_t v3_node_actor(uint64_t node) {   // an AI node's actor ([[node +
 // where the player is. (A frame in which a stand-in's and this Link's contacts are both on one device is taken as this
 // Link's; the three receiver-side toggle copies read no actor and are not covered.)
 static uint64_t hnd_actor(uint64_t h) {
-    int32_t serial = -1, have = 0, st = 0;
-    uint64_t ref = coop_rd_ptr(h + 8);
-    if (!ref || !coop_rd(h + 0x10, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
-    uint64_t a = coop_rd_ptr(ref + 0x40);
+    int32_t st = 0;
+    uint64_t a = coop_link_actor(h);
     return a && coop_rd(a + 0x24, &st, 4) && (st < 7 || st > 11) ? a : 0;
 }
 // Who holds or shot a: the first four owner links of main+0x1d19380, in its order (research notes sync-v3/m2/p6/

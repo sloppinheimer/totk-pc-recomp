@@ -57,12 +57,6 @@ static void dump(const char *what, uint64_t a, int n) {
     }
 }
 
-static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
-    uint64_t ref = coop_rd_ptr(link + 8);
-    uint32_t id = 0, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
 
 #define TRACK_N 128   // (an autobuild screen scrolled through makes previews of each schematic it passes)
 static _Atomic uint64_t tracked[TRACK_N];
@@ -102,7 +96,7 @@ int coop_autobuild_hook(Cpu *c, uint64_t addr) {
             coop_actor_name(a0, n0, sizeof n0);
             if (off == 0x1c0b94c) {   // createScotch (component, request): the request's +0x20 the argument, +0x78 its link B
                 uint64_t arg = coop_rd_ptr(c->x[1] + 0x20);
-                coop_actor_name(arg ? link_actor(arg + 0x78) : 0, n1, sizeof n1);
+                coop_actor_name(arg ? coop_link_actor(arg + 0x78) : 0, n1, sizeof n1);
             }
             rt_log("coop: ablog: main+%llx x0 %llx (%s) x1 %llx (%s) from main+%llx, %.2f s", (unsigned long long)off,
                    (unsigned long long)c->x[0], n0, (unsigned long long)c->x[1], n1, (unsigned long long)(lr - MOD_MAIN_BASE),
@@ -446,7 +440,7 @@ void coop_autobuild_tick(Cpu *c, uint64_t me) {   // the tests' tick (from coop_
             uint8_t fl = 0;
             char na[48], nb[48];
             coop_rd(e + 0x550, &est, 4), coop_rd(e + 0x554, &fl, 1), coop_rd(e + 0x438, &ha, 4), coop_rd(e + 0x4a0, &hb, 4);
-            uint64_t aa = link_actor(e + 0x420), bb = link_actor(e + 0x488);
+            uint64_t aa = coop_link_actor(e + 0x420), bb = coop_link_actor(e + 0x488);
             rt_log("coop: ablog:   entry %llx state %u flags %x: %s %llx (body %08x) to %s %llx (body %08x)", (unsigned long long)e, est, fl,
                    coop_actor_name(aa, na, sizeof na), (unsigned long long)aa, ha, coop_actor_name(bb, nb, sizeof nb), (unsigned long long)bb, hb);
             node = coop_rd_ptr(node + 8);

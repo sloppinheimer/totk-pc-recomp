@@ -60,6 +60,8 @@ uint32_t coop_actor_id(uint64_t actor);
 int coop_actor_live(uint64_t actor);
 int coop_actor_is(uint64_t a, uint32_t gen);   // the actor a of that generation, still in the world
 int coop_actor_gen_is(uint64_t a, uint32_t gen);   // a still carries that generation (+0x10)
+uint64_t coop_link_actor(uint64_t link);        // an ActorLink's actor, 0 when it no longer names one
+uint64_t coop_link_actor_live(uint64_t link);   // ... and in the world
 int coop_actor_imaginary(uint64_t a);   // an Autobuild preview's actor
 // A placed actor's placement hash ([actor+0x370]+0x88), the same in every game; 0: none (made at run time).
 uint64_t coop_actor_hash(uint64_t actor);
