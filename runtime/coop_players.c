@@ -1672,7 +1672,7 @@ static void ride_resolve(void) {
         }
         uint64_t a = 0;
         if (s->ride_owner == COOP_RIDE_LIFT) { a = coop_lift_find(s->ride_id, s->want_pos); }   // (this game's lift: coop_story.c)
-        if (s->ride_owner == coop_net_id())
+        if (!a && s->ride_owner == coop_net_id())
             a = prop_ridden(s->ride_id);
         if (!a) {
             static uint64_t parts[512];
