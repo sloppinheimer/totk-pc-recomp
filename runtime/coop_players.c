@@ -8010,7 +8010,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     float p[3] = {0};
     coop_rd(me + COOP_ACTOR_POS, p, 12);
     fprintf(f, "{\"t\":%.3f,\"id\":%d,\"world\":%.2f,\"tod\":%.1f,\"weather\":%d", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6,
-            day_seconds(), coop_weather_now());
+            day_seconds(), coop_weather_raw());
     fprintf(f, ",\"loading\":%d,\"paused\":%d", coop_sess_loading() != 0, coop_sess_paused() != 0);   // (the checks of left, away, star and sage leave such lines out)
     coop_hostworld_audit(f);   // (its weather's state: coop_hostworld.c)
     fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u,\"eaten\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> COOP_ST_HAND_SHIFT) & 7, (st->flags & COOP_ST_EATEN) != 0);
