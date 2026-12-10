@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
@@ -799,8 +800,8 @@ static int comp_hook(Cpu *c) {
         if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
         if (log && !coop_actor_hash(actor) && coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x440)) {
             char nm[48];
-            uint32_t h = 2166136261u;
-            for (const char *q = coop_actor_name(actor, nm, sizeof nm); *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+            uint32_t h = COOP_FNV_SEED;
+            h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
             h = (h | 1) ^ (uint32_t)mirror ^ (uint32_t)(frame / 150 * 2);
             for (int i = 0; i < 64; i++) {
                 uint32_t v = atomic_load(&seen[i]);

@@ -60,6 +60,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -199,7 +200,7 @@ static uint32_t verb_of(const uint8_t *req) {
     return f != VERB_NONE ? f : v;
 }
 static uint32_t fnv_txt(uint32_t h, const char *s) {
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    h = coop_fnv1a_str(h, s);
     return (h ^ 0xff) * 16777619u;   // (an end mark: "ab" + "" is not "a" + "b")
 }
 // Text read from the game (at most n - 1 bytes) cut at its end or at the first byte that is not printable.

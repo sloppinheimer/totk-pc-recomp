@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_far.h"
 #include "coop_game.h"
@@ -461,7 +462,7 @@ static uint32_t part_key(uint64_t a, const char *nm) {
     uint32_t h = 2166136261u ^ 0x41u;   // (FNV-1a of the Talus's identity and the arm's name)
     for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ha >> (8 * b))) * 16777619u;
     for (int b = 0; b < 4; b++) h = (h ^ (uint8_t)(hb >> (8 * b))) * 16777619u;
-    for (const char *q = nm; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    h = coop_fnv1a_str(h, nm);
     return h ? h : 1;
 }
 typedef struct { const char *name; uint32_t key; uint64_t found; } ArmFind;
@@ -503,9 +504,9 @@ static _Atomic uint32_t n_copy_not_sent;   // (actors the enemy sync binds as an
 static void animal_not_sent(const char *nm, const char *why) {
     static struct { uint32_t h; } said[64];
     if (strncmp(nm, "Animal_", 7)) return;
-    uint32_t h = 2166136261u;
-    for (const char *q = nm; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
-    for (const char *q = why; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, nm);
+    h = coop_fnv1a_str(h, why);
     for (int k = 0; k < 64; k++) {
         if (said[k].h == h) return;
         if (!said[k].h) { said[k].h = h; rt_log("coop: spawn sync: %s made here not sent: %s (said once per name and reason)", nm, why); return; }
@@ -1488,8 +1489,8 @@ static struct { SpawnPacket sp; int from; uint32_t sess, pres; uint8_t used; } a
 static struct { uint32_t h; float m; } show_kind[SHOW_N];
 static uint32_t n_asleep, n_asleep_made, n_asleep_gone;
 static uint32_t show_h(const char *nm) {
-    uint32_t h = 2166136261u;
-    for (; *nm; nm++) h = (h ^ (uint8_t)*nm) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, nm);
     return h | 1;
 }
 static float show_m(const char *nm) {

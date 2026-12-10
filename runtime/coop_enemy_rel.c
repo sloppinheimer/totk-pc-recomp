@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
@@ -79,17 +80,12 @@ static uint64_t link_actor(uint64_t link) {
     uint64_t a = coop_rd_ptr(ref + 0x40);
     return alive_st(a) ? a : 0;
 }
-static uint32_t fnv(uint32_t h, const void *p, size_t n) {
-    const uint8_t *b = p;
-    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
-    return h;
-}
 static uint32_t rel_key_of(uint64_t pa, uint32_t pb, const char *kname, uint32_t khash, uint32_t idx) {
     uint32_t h = 2166136261u ^ 0x52u;   // (apart from the spawn sync's other keys)
-    h = fnv(h, &pa, 8), h = fnv(h, &pb, 4);
-    if (kname) h = fnv(h, kname, strlen(kname));
-    else h = fnv(h, &khash, 4);
-    h = fnv(h, &idx, 4);
+    h = coop_fnv1a(h, &pa, 8), h = coop_fnv1a(h, &pb, 4);
+    if (kname) h = coop_fnv1a(h, kname, strlen(kname));
+    else h = coop_fnv1a(h, &khash, 4);
+    h = coop_fnv1a(h, &idx, 4);
     return h ? h : 1;
 }
 static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, const char *kname, uint32_t khash, uint32_t idx, uint32_t frame) {
@@ -118,7 +114,7 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
             if (!o || o == child || atomic_load_explicit(&rel[i].key, memory_order_relaxed) != key || !rel_live(&rel[i], o)) continue;
             static uint32_t gen;
             int id = coop_net_id();
-            uint32_t g = ++gen, k2 = fnv(fnv(key, &id, 4), &g, 4);
+            uint32_t g = ++gen, k2 = coop_fnv1a(coop_fnv1a(key, &id, 4), &g, 4);
             static int said_d;
             char cn[48];
             if (said_d++ < 40) rt_log("coop: en: rel: %s %llx comes to a place whose key %08x %llx holds: keyed %08x of its own", coop_actor_name(child, cn, sizeof cn), (unsigned long long)child, key, (unsigned long long)o, k2 ? k2 : 1);

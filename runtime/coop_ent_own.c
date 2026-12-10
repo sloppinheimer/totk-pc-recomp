@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
@@ -632,12 +633,12 @@ static void need_in(const CoopCtrMsg *m) {
     if (m->len < (int)sizeof q || p < 0 || p >= ENT_PEERS) return;
     memcpy(&q, m->d, sizeof q);
     if (eid_zero(q.id)) {
-        uint32_t count = 0, hash = 2166136261u;
+        uint32_t count = 0, hash = COOP_FNV_SEED;
         for (int i = 0; i < ISL_N; i++) if (isls[i].used) isls[i].owed[p] = 1;
         for (int i = 0; i < ENT_N; i++) {   // (ascending Eid is not needed for an order-free sum: the hashes are added)
             Ent *e = &ents[i];
             if (!e->used || e->owner != coop_ctr_me() || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
-            uint32_t h1 = ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+            uint32_t h1 = coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
             count++, hash += h1;
         }
         index_end_due[p] = q.number ? q.number : 1, index_end_count[p] = count, index_end_hash[p] = hash;
@@ -653,11 +654,11 @@ static void index_end_in(const CoopCtrMsg *m) {
     if (m->len < (int)sizeof x || p < 0 || p >= ENT_PEERS) return;
     memcpy(&x, m->d, sizeof x);
     if (x.number != ent_peers[p].need_number) return;
-    uint32_t count = 0, hash = 2166136261u;
+    uint32_t count = 0, hash = COOP_FNV_SEED;
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || e->owner != m->from || e->life != LIFE_LIVE || !e->named) continue;
-        count++, hash += ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+        count++, hash += coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
     }
     if (count != x.count || hash != x.hash) return;   // (the answer is not all here as it was queued: the next INDEX decides)
     for (int i = 0; i < ENT_N; i++) {
@@ -788,11 +789,11 @@ static void applied_in(const CoopCtrMsg *m) {
     if (now - is->peer[p].diff_since > 1000 && now - is->peer[p].owed_ms > 1000) is->owed[p] = 1, is->peer[p].owed_ms = now;
 }
 static uint32_t index_hash(uint64_t owner, uint32_t *count) {
-    uint32_t n = 0, hash = 2166136261u;
+    uint32_t n = 0, hash = COOP_FNV_SEED;
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
         if (!e->used || e->owner != owner || e->life != LIFE_LIVE || (e->flags & ENT_UNTOLD)) continue;
-        n++, hash += ent_fnv(ent_fnv(ent_fnv(2166136261u, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
+        n++, hash += coop_fnv1a(coop_fnv1a(coop_fnv1a(COOP_FNV_SEED, &e->id.inc, 8), &e->id.serial, 4), &e->epoch, 4);
     }
     *count = n;
     return hash;

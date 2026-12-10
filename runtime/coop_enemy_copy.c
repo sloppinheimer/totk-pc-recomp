@@ -73,12 +73,7 @@ typedef struct { _Atomic uint32_t hash; char name[40]; } Name;
 static Name names[NAME_N];            // strings live for the session: the game keeps the pointer a play request gives
 typedef struct { uint32_t hash; char name[40]; } MName;
 
-static uint32_t fnv_str(const char *s) {
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-    return h ? h : 1;
-}
-uint32_t en_cmd_hash(const char *s) { return fnv_str(s); }   // (an AS command's name as EnSlot.cmd hashes it: coop_enemy_fx.c copy_as_make)
+uint32_t en_cmd_hash(const char *s) { return coop_fnv_name(s); }   // (an AS command's name as EnSlot.cmd hashes it: coop_enemy_fx.c copy_as_make)
 static const char *name_of(uint32_t hash) {
     for (uint32_t i = hash % NAME_N, k = 0; k < NAME_N; k++, i = (i + 1) % NAME_N) {
         uint32_t h = atomic_load_explicit(&names[i].hash, memory_order_acquire);
@@ -199,7 +194,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     const MName *n = (const MName *)m->d;
     // (the name must hash to what it is given for: the first pair heard for a hash stays for the session, as the game
     // keeps the string's address, so a wrong pair from another game would have named every play and equipment of it)
-    if (m->len == (int)sizeof *n && n->hash && memchr(n->name, 0, sizeof n->name) && fnv_str(n->name) == n->hash) name_add(n->hash, n->name);
+    if (m->len == (int)sizeof *n && n->hash && memchr(n->name, 0, sizeof n->name) && coop_fnv_name(n->name) == n->hash) name_add(n->hash, n->name);
     return 1;
 }
 
@@ -870,7 +865,7 @@ static void slots_read(uint64_t actor, EnState *st, int learn) {
         memset(o, 0, sizeof *o);
         anim_cmd(s, cmd, sizeof cmd);
         if (!cmd[0]) continue;
-        o->cmd = fnv_str(cmd);
+        o->cmd = coop_fnv_name(cmd);
         if (learn && name_add(o->cmd, cmd)) { MName m; memset(&m, 0, sizeof m); m.hash = o->cmd, snprintf(m.name, sizeof m.name, "%s", cmd); en_send_all(ENM_PLAY, &m, sizeof m); }
         coop_rd(s + 0xd0, &o->rate, 4);
         uint8_t k = 0;
@@ -1081,7 +1076,7 @@ static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
         char nm[40] = "";
         coop_actor_name(held, nm, sizeof nm);
         if (!nm[0]) continue;
-        eq[s] = fnv_str(nm);
+        eq[s] = coop_fnv_name(nm);
         if (learn && name_add(eq[s], nm)) { MName m; memset(&m, 0, sizeof m); m.hash = eq[s], snprintf(m.name, sizeof m.name, "%s", nm); en_send_all(ENM_PLAY, &m, sizeof m); }
     }
 }
@@ -1111,7 +1106,7 @@ static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[E
         if (s == 3 || !a || !coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
         coop_actor_name(a, nm, sizeof nm);
         if (!nm[0]) continue;
-        att[s] = fnv_str(nm);
+        att[s] = coop_fnv_name(nm);
         if (learn && name_add(att[s], nm)) { MName m; memset(&m, 0, sizeof m); m.hash = att[s], snprintf(m.name, sizeof m.name, "%s", nm); en_send_all(ENM_PLAY, &m, sizeof m); }
     }
 }
@@ -2505,7 +2500,7 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
             uint8_t b = 0, on = m->show_devon >> i & 1;
             if (coop_rd(eu + 0x570 + k * 0x100 + 0xf5, &b, 1) && !b == !!on) arg[0] = on, coop_guest_call(c, MOD_MAIN_BASE + 0x1b6f608, eu, (uint64_t)(uintptr_t)arg, k, 0);
         }
-        if (d ? want == fnv_str(coop_actor_name(d, dn, sizeof dn)) : !want) continue;
+        if (d ? want == coop_fnv_name(coop_actor_name(d, dn, sizeof dn)) : !want) continue;
         if (st[x].tries[i] >= 5 || (st[x].tries[i] && fr - st[x].frame[i] < 40)) continue;
         if (d) {   // (another than its owner's, or none there)
             if (strncmp(dn, "SpObj_", 6)) continue;
@@ -2515,7 +2510,7 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
             continue;
         }
         const char *slot = NULL;
-        for (unsigned j = 0; j < sizeof kinds / sizeof *kinds; j++) if (fnv_str(kinds[j].dev) == want) slot = kinds[j].slot;
+        for (unsigned j = 0; j < sizeof kinds / sizeof *kinds; j++) if (coop_fnv_name(kinds[j].dev) == want) slot = kinds[j].slot;
         if (!slot) continue;
         st[x].frame[i] = fr, st[x].tries[i]++;
         uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + 0x1b1171c, holder, (uint64_t)(uintptr_t)&slot, 0, 0), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
@@ -3470,8 +3465,8 @@ static int brain_starting(uint64_t bsa) {   // (inside the brain's root's Enter 
     uint64_t tab = coop_rd_ptr(inst + 0x68);
     coop_rd(inst + 0x60, &n, 4);
     for (size_t k = 0; file && tab && k < sizeof seq / sizeof seq[0]; k++) {
-        uint32_t h = 2166136261u;
-        for (const char *p = seq[k].file; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+        uint32_t h = COOP_FNV_SEED;
+        h = coop_fnv1a_str(h, seq[k].file);
         if (h != file) continue;
         uint64_t nd = seq[k].node < n ? coop_rd_ptr(tab + 8ull * seq[k].node) : 0;
         uint8_t slot = 0xff;
@@ -6076,11 +6071,6 @@ static void en_take_warp_arm(EnCell *m) {   // (armed with the warp off too: the
     m->tw_left = 1, m->tw_first = 1, m->tw_clip = 0, m->tw_t0_ns = t, m->tw_frame0 = coop_sess_frame_no();
     atomic_store(&tw_until, t + TW_NS + SEC);
 }
-static uint32_t clip_hash(const char *s) {
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-    return h ? h : 1;
-}
 // (the entry of main+0x257310, x0 the actor, every actor's model phase: coop_spawn.c)
 void en_take_warp_hook(Cpu *c) {
     uint64_t t = plat_now_ns();
@@ -6092,7 +6082,7 @@ void en_take_warp_hook(Cpu *c) {
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
     int ns = en_read_anim(actor, cmd, clk);
-    uint32_t h = ns ? clip_hash(cmd[0]) : 0;
+    uint32_t h = ns ? coop_fnv_name(cmd[0]) : 0;
     int first = m->tw_first, cut = !first && h && m->tw_clip && h != m->tw_clip;
     unsigned since = coop_sess_frame_no() - (uint32_t)m->tw_frame0;
     if (h) m->tw_clip = h;
@@ -6533,7 +6523,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             char now_cmd[40];
             anim_cmd(s, now_cmd, sizeof now_cmd);
             if (m->c0_ok && ahead > 1 && ahead <= 3 && c0->pcmd && c0->pfr && o->cmd && c0->pcmd != o->cmd
-                && fnv_str(now_cmd) != c0->pcmd && name_of(c0->pcmd) && !hold && !m->give_on && !m->take_slots && m->qev_frame != frame) {
+                && coop_fnv_name(now_cmd) != c0->pcmd && name_of(c0->pcmd) && !hold && !m->give_on && !m->take_slots && m->qev_frame != frame) {
                 inj = *o, inj.cmd = c0->pcmd;
                 for (int j = 0; j < EN_CTRL_N; j++) inj.c[j].clock = 0;
                 o = &inj;
@@ -6567,7 +6557,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 if (sns != m->s0_sns) m->s0_sns = sns, m->s0_n = (uint8_t)(m->s0_n < 255 ? m->s0_n + 1 : 255);
                 char cmd[40], an[48] = "";
                 anim_cmd(s, cmd, sizeof cmd);
-                uint32_t ch = cmd[0] ? fnv_str(cmd) : 0;
+                uint32_t ch = cmd[0] ? coop_fnv_name(cmd) : 0;
                 if (ch != m->s0_done) m->s0_done = 0;   // (another command since the stop that took: asked again)
                 int due = ch && !m->s0_done && m->s0_n >= SLOT0_EMPTY_STATES && (!m->s0_try || frame - m->s0_try >= 12);
                 if (due) coop_actor_name(actor, an, sizeof an);
@@ -6653,7 +6643,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // (and a fall of any size over a unit to a play's first two frames, in what its owner stated: its AI played it again
         // before 6 units had run (whatever controller: one that starts at its first frames is a play from the start [guess: a cross-fade by phase starts elsewhere]). A Middle's SmallDamage, at 1.77 when a second blow played it from 0 again, stood on the copy
         // at 2.45 for three frames and went on from there: build/pose58d/Bokoblin, 14760.36, PLAN.md E40)
-        int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
+        int again = !hold && cmd[0] && coop_fnv_name(cmd) == o->cmd && m->was_cmd[i] == o->cmd && (sc < swas - 6.f || (c0 && sc <= 1.f && sc < swas - 1.f));
         int again_start = again && sc <= AS_FROM_START;   // (this fall to its play's start: copy_as_make's "played again unseen", as_nplay below)
         // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
         // change has no owner's clock before it to see a fall against, so a new owner that started the command again
@@ -6667,7 +6657,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // the fall above) is a new play, asked as that one is. Not past the window, so the lag test elsewhere is as it was.
         #define GIVE_FRAMES 30
         #define GIVE_FALL 1.f
-        if (!again && !hold && m->give_on && !m->was_cmd[i] && frame - m->give_frame < GIVE_FRAMES && cmd[0] && fnv_str(cmd) == o->cmd) {
+        if (!again && !hold && m->give_on && !m->was_cmd[i] && frame - m->give_frame < GIVE_FRAMES && cmd[0] && coop_fnv_name(cmd) == o->cmd) {
             int gc = 0;
             uint64_t gx = anim_ctx(s, &gc);
             float mine = 0;
@@ -6687,7 +6677,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // stood at 2.658 for 14 frames as the catch-up waited at rate 0. A crossfade of a moving clip keeps the 6 above)
         #define STOOD_NS 250000000ull
         uint64_t wns = en_now();
-        if (!again && !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && m->was_moved_ns[i] && wns - m->was_moved_ns[i] >= STOOD_NS
+        if (!again && !hold && cmd[0] && coop_fnv_name(cmd) == o->cmd && m->was_cmd[i] == o->cmd && m->was_moved_ns[i] && wns - m->was_moved_ns[i] >= STOOD_NS
             && owc < owas - GIVE_FALL) {
             again = 1;
             static _Atomic uint32_t n_stood;
@@ -6703,7 +6693,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner played %s again (its clock %.1f, was %.1f; shown %.1f, was %.1f): played again here", (unsigned long long)actor, i, cmd, sc, swas, owc, owas);   // (its stated clocks, the fall test's; the shown ones, the hand-over's and the stood clip's)
         }
-        if (again || fnv_str(cmd) != o->cmd || !cmd[0]) {
+        if (again || coop_fnv_name(cmd) != o->cmd || !cmd[0]) {
             // A command this actor did not take the last time is asked again 5 times a second at most. Only a play that
             // did not take starts that wait: a command that follows another within 200 ms (Turn, then Attack) plays at
             // once. When every play was limited, such a copy started its attack 12 frames late, and the clock jump
@@ -6744,8 +6734,8 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // naming its record again with no step back, so no word, and the copy's step back to 0 was held at the old
             // throw's last frame, none of the new throw's six keys on the copy. The lead's reviews of 59b81278d and of
             // build/giantbone-asb2)
-            if (i < 4 && (!again || again_start) && fnv_str(cmd) == o->cmd) m->as_nplay[i]++;
-            if (fnv_str(cmd) != o->cmd) {
+            if (i < 4 && (!again || again_start) && coop_fnv_name(cmd) == o->cmd) m->as_nplay[i]++;
+            if (coop_fnv_name(cmd) != o->cmd) {
                 m->slot_try[i] = frame;
                 if (o == &inj) m->slot_try[i] = 0, atomic_fetch_add_explicit(&n_c0_fail, 1, memory_order_relaxed);   // (a carry's play: the real command not held back, "A command of a frame")
                 // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
@@ -6884,7 +6874,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
         if (!cmd[0]) continue;
         // (an owner's reversed clip, a stated rate under 0, is put back as stated; only a rate of exactly 0, which a
         // copy's slot gets from the ahead-bend or from its owner's own 0, is taken for one left standing; a review)
-        if (m->rate_cmd[i] && fnv_str(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] != 0) back = m->rate_own[i];
+        if (m->rate_cmd[i] && coop_fnv_name(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] != 0) back = m->rate_own[i];
         else if (now == 0) back = 1.f;
         if (back < 0 || now == back) continue;
         memcpy((void *)(uintptr_t)(s + 0xd0), &back, 4);
@@ -8259,7 +8249,7 @@ static void gmc_log(uint64_t actor, const char *role) {
     char nm[48] = "", cmd[40] = "";
     if (!want || strncmp(coop_actor_name(actor, nm, sizeof nm), want, strlen(want))) return;
     anim_cmd(anim_slot(anim_g(actor), 0), cmd, sizeof cmd);
-    uint32_t h = fnv_str(cmd), frame = coop_sess_frame_no();
+    uint32_t h = coop_fnv_name(cmd), frame = coop_sess_frame_no();
     int k = -1;
     for (int i = 0; i < 8; i++) if (t[i].a == actor) k = i;
     if (k < 0) { for (int i = 0; i < 8 && k < 0; i++) if (!t[i].a) k = i; if (k < 0) return; t[k].a = actor, t[k].cmd = 0; }

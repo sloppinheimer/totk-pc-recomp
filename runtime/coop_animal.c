@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_game.h"
@@ -619,11 +620,6 @@ static int catch_msg(const CoopCtrMsg *msg) {
 // (ReinBridle, SpursWeak, TopGear) hundreds fewer than its owner's [inferred: played by that clip]
 // (build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree).
 // (drv_n, above coop_an_second: 0 not run, its name not its owner's command; 1 run for an event; 2 run, its name its owner's)
-static uint32_t drv_fnv(const char *s) {
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-    return h ? h : 1;   // (as coop_enemy_copy.c fnv_str, the stated command's hash)
-}
 int coop_an_driver_hook(Cpu *c) {
     atomic_fetch_add_explicit(&drv_n[3], 1, memory_order_relaxed);   // (every call, before any test: a 0 here means the hook is not reached)
     uint64_t qs = c->x[0];
@@ -644,7 +640,7 @@ int coop_an_driver_hook(Cpu *c) {
         if (p && coop_rd(p, nm, sizeof nm - 1)) nm[sizeof nm - 1] = 0; else nm[0] = 0;
         for (char *k = nm; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
     }
-    if (nm[0] && drv_fnv(nm) == want) { atomic_fetch_add_explicit(&drv_n[2], 1, memory_order_relaxed); return 0; }
+    if (nm[0] && coop_fnv_name(nm) == want) { atomic_fetch_add_explicit(&drv_n[2], 1, memory_order_relaxed); return 0; }
     atomic_fetch_add_explicit(&drv_n[0], 1, memory_order_relaxed);
     return 1;
 }

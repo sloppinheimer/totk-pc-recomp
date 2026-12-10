@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "host.h"
@@ -61,7 +62,7 @@ static uint32_t key_hash(int i) {
 static uint32_t table_hash(void) {
     uint32_t x = 2166136261u;
     for (int i = 0; i < nkeys(); i++) {
-        for (const char *p = coop_mode_keys[i].name; *p; p++) x = (x ^ (uint8_t)*p) * 16777619u;
+        x = coop_fnv1a_str(x, coop_mode_keys[i].name);
         x = (x ^ (uint8_t)coop_mode_keys[i].type) * 16777619u;
     }
     return x | 1;

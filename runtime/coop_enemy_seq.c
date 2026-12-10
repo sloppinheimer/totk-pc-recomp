@@ -36,6 +36,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -72,7 +73,7 @@ static uint32_t file_of(uint64_t node, char *name, int nn) {
     int32_t a = 0, b = 0;
     if (!coop_rd(raw + 0x24, &a, 4) || !coop_rd(raw + 8, &b, 4)) return 0;
     uint64_t p = raw + (uint64_t)(int64_t)a + (uint64_t)(int64_t)b;
-    uint32_t h = 2166136261u;
+    uint32_t h = COOP_FNV_SEED;
     char buf[96];
     int i = 0;
     for (; i < (int)sizeof buf - 1; i++) {
@@ -227,8 +228,8 @@ static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int
 static int child_result(uint64_t node, int slot);   // (below)
 static int child_count(uint64_t node);              // (below)
 static uint32_t name_hash(const char *s) {   // (file_of's, of a name)
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, s);
     return h;
 }
 static int paint_graph(uint32_t file) {   // ("Not a paint", above)

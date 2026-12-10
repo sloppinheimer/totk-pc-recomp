@@ -185,7 +185,6 @@ static inline int ent_i(const Ent *e) { return (int)(e - ents); }
 uint32_t ent_mint_serial(void);
 void ent_full(const char *table);          // a full table: counted, one log line per 10 s
 const char *ent_eid_str(Eid id, char *buf);   // "inc16.serial" (S 12.3); buf of 24
-uint32_t ent_fnv(uint32_t h, const void *p, int n);
 uint32_t ent_digest(const Eid *members, const uint8_t *life, int n, const Bond *b, int nb);   // S 3.4
 int ent_island_members(const Ent *e, Ent **out, int max);          // the connected set e is in here, ascending by Eid
 int ent_island_bonds(Ent **members, int n, Bond *out, int max);    // bonds with an end among them

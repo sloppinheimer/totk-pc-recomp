@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -83,7 +84,7 @@ static uint64_t enemy_of_id(Enid id) {
     return 0;
 }
 static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, property mask and properties: a guard tells from a hit
-    uint32_t h = 2166136261u;
+    uint32_t h = COOP_FNV_SEED;
     for (int i = 0x38; i < REQ_SZ; i++) h = (h ^ req[i]) * 16777619u;
     return h;
 }

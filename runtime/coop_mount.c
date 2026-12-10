@@ -241,8 +241,8 @@ static MCell mc[EN_MAP_N];
 static struct { uint32_t h; char s[40]; } tnames[TN_N];
 static _Atomic int tn_n;
 static uint32_t fnv(const char *s) {
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, s);
     return h;
 }
 static const char *tname_of(uint32_t h) {

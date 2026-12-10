@@ -45,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_game.h"
@@ -1409,7 +1410,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         float clk[EN_SLOT_N];
         int ns = en_read_anim(a, cmd, clk);
         if (ns && !isfinite(clk[0])) clk[0] = -1;
-        uint32_t h = 2166136261u;
+        uint32_t h = COOP_FNV_SEED;
         for (const char *t = cmd[0]; ns && *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
         fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));

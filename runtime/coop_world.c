@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_far.h"
 #include "coop_game.h"
@@ -53,8 +54,8 @@ static struct {
 static uint32_t name_hash_of(uint64_t a) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
-    uint32_t h = 2166136261u;
-    for (const char *p = nm; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, nm);
     return h;
 }
 uint32_t coop_world_name_hash(uint64_t a) { return name_hash_of(a); }   // (for coop_spawn_sync.c)
@@ -148,8 +149,8 @@ int coop_life_max_of(uint64_t a) {   // most life, -1 none
 }
 
 static uint32_t enemy_key(const char *name, const float home[3]) {
-    uint32_t h = 2166136261u;
-    for (const char *s = name; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, name);
     for (int k = 0; k < 3; k++) {
         int32_t q = (int32_t)lroundf(home[k] * 2.0f);   // half metres: both games create it at the same spot
         for (int b = 0; b < 4; b++) h = (h ^ (uint8_t)(q >> (8 * b))) * 16777619u;
@@ -179,7 +180,7 @@ static uint32_t place_key(uint64_t a, const char *name) {
     uint64_t ph = place_hash(a);
     if (!ph) return 0;
     uint32_t h = 2166136261u ^ 0x50u;   // (apart from enemy_key's)
-    for (const char *s = name; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    h = coop_fnv1a_str(h, name);
     for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ph >> (8 * b))) * 16777619u;
     return h ? h : 1;
 }

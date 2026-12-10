@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -1742,8 +1743,8 @@ static int act_say(int kind, uint64_t actor) {
     static struct { uint32_t h; uint8_t n[4]; } tab[128];
     static PlatMutex lk = PLAT_MUTEX_INIT;
     char nm[48];
-    uint32_t h = 2166136261u;
-    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
     int say = 0;
     plat_mutex_lock(&lk);
     for (int i = 0; i < 128; i++) {
@@ -2120,8 +2121,8 @@ static int xlreq_say(int kind, uint64_t actor) {   // (the first three of each k
     static struct { uint32_t h; uint8_t n[2]; } tab[128];
     static PlatMutex lk = PLAT_MUTEX_INIT;
     char nm[48];
-    uint32_t h = 2166136261u;
-    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
     int say = 0;
     plat_mutex_lock(&lk);
     for (int i = 0; i < 128; i++) {
@@ -2596,7 +2597,7 @@ static void xlc_say(uint64_t comp, uint64_t actor, EnCell *m) {
     char nm[48];
     uint32_t h = 2166136261u, fl = 0;
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY, say = 0;
-    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
     plat_mutex_lock(&lk);
     for (int i = 0; i < 128; i++) {
         if (tab[i].h && tab[i].h != h) continue;

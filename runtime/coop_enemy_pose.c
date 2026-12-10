@@ -1471,7 +1471,7 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
 // the pose's checksum, before the wire's encoding), the copy each it takes, and each frame's put the stamps and
 // checksums of the two it blends.
 static uint32_t pose_csum(const uint8_t *p, int len) {
-    uint32_t h = 2166136261u;
+    uint32_t h = COOP_FNV_SEED;
     for (int i = 0; i < len; i++) h = (h ^ p[i]) * 16777619u;
     return h;
 }

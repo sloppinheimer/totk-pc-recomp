@@ -376,9 +376,9 @@ int coop_enemy_flock_probe(Cpu *c, uint64_t actor, float out[12], uint32_t *cmd_
     {   // (its members' slot-0 command, FNV-1a of the name, 0 none)
         uint64_t A;
         char cm[32];
-        uint32_t h = 2166136261u;
+        uint32_t h = COOP_FNV_SEED;
         as_command(c, as_first(actor, &A), cm);
-        for (const char *t = cm; *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
+        h = coop_fnv1a_str(h, cm);
         *cmd_hash = cm[0] ? h : 0;
     }
     for (int i = 0; i < 4; i++) {

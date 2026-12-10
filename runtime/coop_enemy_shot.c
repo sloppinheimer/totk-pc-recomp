@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
@@ -547,7 +548,7 @@ static void foreign_note(const Shot *h, int co, const char *who) {
         char name[0x80] = "";
         memcpy(&type, h->q + co + ci * 0xc8, 4), memcpy(&v, h->q + co + ci * 0xc8 + 0x98, 8), memcpy(name, h->q + co + ci * 0xc8 + 0x14, 0x7f);
         if (type != 6 && type != 9 && type != 0xd && type != 0xe && type != 0x14) continue;
-        for (const char *s = name; *s; s++) hn = (hn ^ (uint8_t)*s) * 16777619u;
+        hn = coop_fnv1a_str(hn, name);
         int addr = v >= 0x10000 && !(v >= h->q_addr && v < h->q_addr + Q_SZ) && !(v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull) && plat_mem_read(v, t, 8);
         uint32_t tag = (hn ^ type * 2654435761u ^ (addr ? 0x5bd1e995u : 0)) | 1;
         for (int i = 0; i < 32; i++) {
@@ -589,7 +590,7 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
     if (atomic_load_explicit(&calls, memory_order_relaxed) > 2000) return;
     atomic_fetch_add(&calls, 1);
     uint32_t hw = 2166136261u;
-    for (const char *s = what; *s; s++) hw = (hw ^ (uint8_t)*s) * 16777619u;
+    hw = coop_fnv1a_str(hw, what);
     for (int k = 0; k + 8 <= n; k += 8) {
         uint64_t v;
         uint8_t t[25] = {0};

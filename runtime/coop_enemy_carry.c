@@ -127,8 +127,8 @@ static int pose_of(uint64_t a, float p[3], float r[9]) { return coop_rd(a + COOP
 static uint32_t name_hash(uint64_t a) {   // (FNV-1a of its name: a part's world key is its name and the place each game first saw it at, which
                                           // differs between the games for a build made at run time and moving, the rail rider's cart)
     char nm[48];
-    uint32_t h = 2166136261u;
-    for (const char *q = coop_actor_name(a, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, coop_actor_name(a, nm, sizeof nm));
     return h;
 }
 static void to_local(const float P[3], const float R[9], const float p[3], const float S[9], float lp[3], float lr[9]) {   // R^T (p - P), R^T S

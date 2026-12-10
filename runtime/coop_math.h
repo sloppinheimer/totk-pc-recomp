@@ -32,3 +32,23 @@ static inline void coop_rot_delta(const float *ra, const float *rb, float w[3]) 
         w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
     }
 }
+
+// FNV-1a, 32-bit: the hash every co-op name and record key is made with. Two games must agree on it bit for bit, so
+// every key goes through these. Start from COOP_FNV_SEED (or a key's own seed) and chain.
+#include <stddef.h>
+#include <stdint.h>
+#define COOP_FNV_SEED 2166136261u
+static inline uint32_t coop_fnv1a(uint32_t h, const void *p, size_t n) {
+    const uint8_t *b = (const uint8_t *)p;
+    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+static inline uint32_t coop_fnv1a_str(uint32_t h, const char *s) {
+    for (; s && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
+}
+// A name's FNV-1a from the seed, never 0 (0 stands for "no name" in the records and messages that carry it).
+static inline uint32_t coop_fnv_name(const char *s) {
+    uint32_t h = coop_fnv1a_str(COOP_FNV_SEED, s);
+    return h ? h : 1;
+}

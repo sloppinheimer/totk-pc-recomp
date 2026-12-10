@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_chars.h"
 #include "coop_ctr.h"
@@ -432,8 +433,8 @@ void coop_fn_args(uint64_t addr, Cpu *c) {
         char nm[40];
         uint64_t p = c->x[r];
         if (!name_like(p, nm) && !name_like(rd_ptr(p), nm) && !name_like(rd_ptr(p + 8), nm)) continue;
-        uint32_t h = 2166136261u;
-        for (const char *q = nm; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+        uint32_t h = COOP_FNV_SEED;
+        h = coop_fnv1a_str(h, nm);
         h ^= (uint32_t)r;
         uint32_t i = (uint32_t)(((addr * 0x9e3779b97f4a7c15ull) >> 40) ^ h) & 8191;
         for (int k = 0; k < 64; k++, i = (i + 1) & 8191) {

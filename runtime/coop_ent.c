@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctn.h"
 #include "coop_ctr.h"
@@ -66,11 +67,6 @@ void ent_full(const char *table) {
 const char *ent_eid_str(Eid id, char *buf) {
     snprintf(buf, 24, "%04x.%u", (unsigned)(id.inc & 0xffff), id.serial);
     return buf;
-}
-uint32_t ent_fnv(uint32_t h, const void *p, int n) {
-    const uint8_t *b = p;
-    for (int i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
-    return h;
 }
 
 static int16_t uf[ENT_N];   // the islands: union-find over the bonds (islands_build)
@@ -198,14 +194,14 @@ int ent_peer_loading(uint64_t inc) { return (peer_flags(inc) & COOP_CTR_HB_LOADI
 
 // ---- Digests (S 3.4) ------------------------------------------------------------------------------------------------------------
 uint32_t ent_digest(const Eid *members, const uint8_t *life, int n, const Bond *b, int nb) {
-    uint32_t h = 2166136261u;
+    uint32_t h = COOP_FNV_SEED;
     for (int i = 0; i < n; i++) {
-        h = ent_fnv(h, &members[i].inc, 8), h = ent_fnv(h, &members[i].serial, 4);
-        h = ent_fnv(h, &life[i], 1);
+        h = coop_fnv1a(h, &members[i].inc, 8), h = coop_fnv1a(h, &members[i].serial, 4);
+        h = coop_fnv1a(h, &life[i], 1);
     }
     for (int i = 0; i < nb; i++) {
-        h = ent_fnv(h, &b[i].a.inc, 8), h = ent_fnv(h, &b[i].a.serial, 4), h = ent_fnv(h, &b[i].b.inc, 8), h = ent_fnv(h, &b[i].b.serial, 4);
-        h = ent_fnv(h, &b[i].sa, 1), h = ent_fnv(h, &b[i].sb, 1);
+        h = coop_fnv1a(h, &b[i].a.inc, 8), h = coop_fnv1a(h, &b[i].a.serial, 4), h = coop_fnv1a(h, &b[i].b.inc, 8), h = coop_fnv1a(h, &b[i].b.serial, 4);
+        h = coop_fnv1a(h, &b[i].sa, 1), h = coop_fnv1a(h, &b[i].sb, 1);
     }
     return h;
 }

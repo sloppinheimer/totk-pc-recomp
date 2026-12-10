@@ -22,6 +22,7 @@ int coop_rd(uint64_t a, void *o, int n) {
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 uint64_t coop_resident_named(const char *n, uint64_t *ref) { (void)n; *ref = (uint64_t)(uintptr_t)pool; return 1; }
 static int seen_home(uint64_t a, float o[3]) { (void)a; memcpy(o, home_, 12); return have_home; }
+#include "coop_math.h"
 #include SRC
 static int bad;
 static void want(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }

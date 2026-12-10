@@ -202,7 +202,7 @@ static void keep_range_say(uint64_t a, float r, const char *why, float dr, float
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     uint32_t h = 2166136261u, n = atomic_load(&n_said);
-    for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    h = coop_fnv1a_str(h, nm);
     h = (h | 3) ^ (why ? 2 : 0);   // (once per name read and once not read: a world term that comes and goes shows both)
     for (uint32_t k = 0; k < n && k < 128; k++) if (said[k] == h) return;
     if (n >= 128) return;
@@ -1021,8 +1021,8 @@ static int claims_allowed(uint64_t now) {
 #define FAR_KIND_N 256
 static struct { uint32_t h; float m; } far_kind[FAR_KIND_N];
 static uint32_t far_kind_h(const char *nm) {
-    uint32_t h = 2166136261u;
-    for (const char *s = nm; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    uint32_t h = COOP_FNV_SEED;
+    h = coop_fnv1a_str(h, nm);
     return h | 1;
 }
 static void far_kind_note(uint64_t a) {
@@ -2632,17 +2632,13 @@ static void take_msg(const CoopCtrMsg *m) {
     }
 }
 
-static uint32_t fnv(uint32_t h, const void *p, size_t n) {
-    for (const uint8_t *b = p; n--; b++) h = (h ^ *b) * 16777619u;
-    return h;
-}
 static uint32_t index_of(uint64_t owner, uint32_t *count) {
     uint32_t x = 0, n = 0;
     for (int i = 0; i < EN_N; i++) {
         const En *e = &en_tab[i];
         if (!e->used || e->owner != owner || e->life != EN_LIVE) continue;
-        uint32_t h = fnv(2166136261u, &e->id.a, 8);
-        h = fnv(h, &e->id.b, 4), h = fnv(h, &e->epoch, 4);
+        uint32_t h = coop_fnv1a(2166136261u, &e->id.a, 8);
+        h = coop_fnv1a(h, &e->id.b, 4), h = coop_fnv1a(h, &e->epoch, 4);
         x ^= h, n++;
     }
     *count = n;
@@ -2813,8 +2809,8 @@ void coop_enemy_net(void) {
                 if (!e->used) continue;
                 if (e->life == EN_UNSYNCED) { uns++; continue; }
                 live++, mine += e->owner == me, bound += e->cell >= 0;
-                uint32_t x = fnv(2166136261u, &e->id.a, 8);
-                x = fnv(x, &e->id.b, 4), x = fnv(x, &e->owner, 8), x = fnv(x, &e->epoch, 4), x = fnv(x, &e->life, 1);
+                uint32_t x = coop_fnv1a(2166136261u, &e->id.a, 8);
+                x = coop_fnv1a(x, &e->id.b, 4), x = coop_fnv1a(x, &e->owner, 8), x = coop_fnv1a(x, &e->epoch, 4), x = coop_fnv1a(x, &e->life, 1);
                 h ^= x;
             }
             // (the most entries in use at once since the session began, and the entries refused for a full table:
