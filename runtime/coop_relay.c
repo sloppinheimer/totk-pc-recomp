@@ -30,6 +30,7 @@ typedef int Sock;
 #endif
 
 #include "cfg.h"
+#include "coop_game.h"
 #include "coop_net.h"
 #include "host.h"
 #include "platform/platform.h"
@@ -222,7 +223,7 @@ int coop_local_address(char *out, size_t n) {
 
 // Host: the relay here, joined through 127.0.0.1 (the menu's Host button and TOTK_COOP_TEST_HOST).
 void coop_host(const char *name) {
-    if (rt_game_version != 143) { coop_net_join("", name); return; }   // (it says why: nothing is hosted)
+    if (!coop_game_supported()) { coop_net_join("", name); return; }   // (it says why: nothing is hosted)
     if (!coop_relay_port()) new_code();
     coop_relay_start(COOP_PORT);   // (it asks the router to forward the port once it has bound it)
     char self[48];

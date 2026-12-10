@@ -5,6 +5,11 @@
 #include <stdint.h>
 
 #include "cpu.h"
+#include "host.h"
+
+// Whether co-op runs in this build: every address the mod hooks, reads or calls is 1.4.3's, and in another build it is
+// some other function or field. coop_net_join says so to the player; the hooks and the tick stay off.
+static inline int coop_game_supported(void) { return rt_game_version == 143; }
 
 #ifdef __cplusplus
 extern "C" {

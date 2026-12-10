@@ -28,6 +28,7 @@ typedef int Sock;
 #endif
 
 #include "cfg.h"
+#include "coop_game.h"
 #include "coop_net.h"
 #include "coop_state.h"
 #include "host.h"
@@ -624,7 +625,7 @@ void coop_net_join(const char *relay, const char *name) {
     started = 1;
     // (the hooks' addresses and what the syncs read are 1.4.3's; every co-op layer waits for a session, so with none the
     // game runs as alone: coop_spawn.c coop_hook and coop_tick do nothing either)
-    if (rt_game_version != 143) {
+    if (!coop_game_supported()) {
         snprintf(last_error, sizeof last_error, "co-op needs game version 1.4.3 (this is %d.%d.%d)", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
         rt_log("coop net: %s", last_error);
         return;
