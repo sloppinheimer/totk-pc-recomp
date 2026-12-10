@@ -7192,7 +7192,7 @@ static int heard_2s(int id, void *u) {
     (void)u;
     NetState st;
     uint64_t age = 0;
-    return coop_net_remote(id, &st, &age) && age < 2000000000ull;
+    return coop_net_remote(id, &st, &age) && age < COOP_STATE_FRESH_NS;
 }
 static int left_first(void) {   // the lowest player number here (this game's own when it is in no session)
     return coop_net_on() && coop_net_id() ? coop_net_lowest(heard_2s, NULL) : 0;
@@ -9984,7 +9984,7 @@ void coop_players_tick(Cpu *c) {
             continue;
         }
         if (s) s->leaving = 0;   // back before its Player came
-        if (id < host_id && age < 2000000000ull) {
+        if (id < host_id && age < COOP_STATE_FRESH_NS) {
             host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1, host_st = st;
             // The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a
             // Link warped away kept the cold of where the host stood and lost life to it. Measured level, in x and z:
@@ -10009,7 +10009,7 @@ void coop_players_tick(Cpu *c) {
         }
         coop_chars_seen(id, st.character[sizeof st.character - 1] ? "" : st.character, st.char_mod);
         int32_t ast = 0;   // (a live actor: one going away, or another at its address, gets no call; code review)
-        if (s->state == LIVE && s->actor && age < 2000000000ull && coop_rd(s->actor + COOP_ACTOR_STATE, &ast, 4) &&
+        if (s->state == LIVE && s->actor && age < COOP_STATE_FRESH_NS && coop_rd(s->actor + COOP_ACTOR_STATE, &ast, 4) &&
             ast >= 2 && ast <= 6 && actor_is(s->actor, s->standin[0] ? s->standin : "PlayerPuppet")) {   // (the name too: another actor at a freed one's address)
             static uint64_t y_was[COOP_MAX_PLAYERS];   // its owner's attack button down: logged (the suite's tour case)
             uint64_t y_now = st.buttons >> 3 & 1;

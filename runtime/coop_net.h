@@ -25,6 +25,9 @@ enum { COOP_PKT_HELLO = 1, COOP_PKT_WELCOME = 2, COOP_PKT_STATE = 3, COOP_PKT_LE
 // relay one second more before it calls a player gone itself.
 #define COOP_RELAY_SILENCE_NS 5000000000ull
 #define COOP_PEER_SILENCE_NS (COOP_RELAY_SILENCE_NS + 1000000000ull)
+// A player's state (coop_net_remote) heard within this tells where that player is now: an older one may be from before
+// a warp or a load, and decides nothing about its place or its world.
+#define COOP_STATE_FRESH_NS 2000000000ull
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
 #define COOP_NAME_SIZE 17     // a player's name: HELLO's 16 bytes and a NUL
 #define COOP_HELLO_LEN (COOP_NAME_SIZE - 1 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code

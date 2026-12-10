@@ -208,7 +208,7 @@ static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) 
         } else {
             NetState st;
             uint64_t age = 0;
-            if (!coop_net_remote(id, &st, &age) || age > 2000000000ull || st.map != coop_map_here()) continue;
+            if (!coop_net_remote(id, &st, &age) || age > COOP_STATE_FRESH_NS || st.map != coop_map_here()) continue;
             memcpy(p, st.pos, 12), ev = (st.flags >> COOP_ST_EVENT_SHIFT & 3) == 2;
         }
         float d = dist2(p, e->pos);

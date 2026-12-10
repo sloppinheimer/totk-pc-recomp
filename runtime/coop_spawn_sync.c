@@ -1513,7 +1513,7 @@ static int asleep_far(const SpawnPacket *sp, int from) {   // 1: out of both Lin
     uint64_t link = coop_player_actor(), age;
     NetState st;
     if (!(m > 0) || !link || !coop_rd(link + COOP_ACTOR_POS, p, 12) || dist3(p, sp->pos) <= m) return 0;
-    return coop_net_remote(from, &st, &age) && age < 2000000000ull && dist3(st.pos, sp->pos) > m;
+    return coop_net_remote(from, &st, &age) && age < COOP_STATE_FRESH_NS && dist3(st.pos, sp->pos) > m;
 }
 static int asleep_keep(const SpawnPacket *sp, int from) {   // (spawn_take) 1: kept for later
     if (!asleep_far(sp, from)) return 0;
@@ -1562,7 +1562,7 @@ static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 m
         NetState st;
         uint64_t age;
         if (asleep_far(&asleep[k].sp, asleep[k].from)) continue;
-        if (!coop_player_actor() || !coop_net_remote(asleep[k].from, &st, &age) || age >= 2000000000ull) continue;   // (a Link of the two is not known now: asked again)
+        if (!coop_player_actor() || !coop_net_remote(asleep[k].from, &st, &age) || age >= COOP_STATE_FRESH_NS) continue;   // (a Link of the two is not known now: asked again)
         asleep[k].used = 0, n++, n_asleep_made++;
         make_look = 0;
         spawn_make(c, asleep[k].sp.key, asleep[k].sp.name, asleep[k].sp.pos, asleep[k].sp.rot, asleep[k].from, "made in the other game before, near a Link now", 0);
@@ -1653,7 +1653,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         if (from < 1 || from > COOP_MAX_PLAYERS || !coop_net_remote(from, &st, &age)) return;
         float d2 = 0;
         for (int i = 0; i < 3; i++) d2 += (sp->pos[i] - st.pos[i]) * (sp->pos[i] - st.pos[i]);
-        if (age < 2000000000ull && d2 > 500.0f * 500.0f) return;   // (a place over 2 s old may be from before a warp)
+        if (age < COOP_STATE_FRESH_NS && d2 > 500.0f * 500.0f) return;   // (a place over 2 s old may be from before a warp)
         if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
         if (n[from]++ >= 32) return;   // (a camp loaded at once announces a few dozen)
     }
