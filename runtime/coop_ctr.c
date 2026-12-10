@@ -153,7 +153,7 @@ static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got, stat_r
 // (the streams' 5 s line, coop_ctr_tick: reliable messages given a number, the most in flight and the most waiting for
 // the window in one stream, and the longest from a message's first send to its ACK, a lost one's wait included;
 // reset at each line. docs/coop/internet-play.md: the queue's depth over a slow link)
-static uint32_t win_msgs, win_most_flight, win_most_pend, win_most_resends, win_early, stat_early, win_dup, stat_dup, win_held;
+static uint32_t win_msgs, win_most_flight, win_most_pend, win_most_resends, win_early, stat_early, win_dup, win_held;
 static uint64_t win_most_held_ns;   // (the receiver's side: messages handed on later than they came, behind an earlier one, and the longest wait)
 static uint64_t win_most_ack_ns;
 static CoopCtrHb hb_mine;          // what this game's HB says beyond the clock (coop_ctr_hb_set)
@@ -609,7 +609,7 @@ static void resend(void) {   // (lock held) messages unacknowledged past their t
                         CtrHdr h;
                         header(&h, m->type, m->flags, m->seq);
                         raw_send(id, &h, m->d, m->len);
-                        stat_dup++, win_dup++;
+                        win_dup++;
                         continue;
                     }
                 }

@@ -398,9 +398,8 @@ enum {
 // end), from its owner to the copies' games, which name their copy's slot so its triggers fire (coop_enemy_fx.c "A
 // copy's RagdollReaction slot").
 #define ENM_RAGXL 120
-// ENM_DYNBODY (121), reliable: the entries an enemy's AI put on its ragdoll component's dynamic-body list (a Construct's
-// death pieces: an entity number and a vector), from its owner to the copies' games, which put the same on their copy's
-// list before its model phase drains it (coop_enemy_pose.c "A death's pieces made dynamic").
+// ENM_DYNBODY (121), retired: was a death's dynamic pieces, owner to copies; the copy now draws its owner's pose
+// instead (coop_enemy_pose.c dynb_own). The number stays reserved.
 #define ENM_DYNBODY 121
 // ENM_ASBACK (122), reliable: an owner's AS[k] XLink record whose frame stepped back under the same name (its users'
 // one-shots fire again), for the copies' games to let their copy's own step back on that slot through

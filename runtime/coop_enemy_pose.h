@@ -36,7 +36,6 @@ void coop_enemy_look_counts(int cell, uint32_t out[3]);
 int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
 int en_pose_phys_hook(Cpu *c);
 int en_pose_target(Cpu *c);
-int en_dynb_msg(const CoopCtrMsg *m);
 void en_pose_copy_precalc(uint64_t actor, EnCell *m);
 
 #ifdef __cplusplus

@@ -110,10 +110,9 @@ __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: 
 __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
 static __thread uint32_t tl_act_refused;   // engine calls refused under one action call (the per-call log line)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
-static _Atomic int n_told, n_made, n_refused_msg, n_form;
+static _Atomic int n_told, n_made, n_form;
 static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
 
-static int family_listed(const char *name);
 // The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
 // graph families the camp fights of step 4 had (F01, Enemy/Bokoblin.action.root; F10, Enemy/BokoblinSenior.action.root;
 // research R3's q1_families.tsv), and of those only the names that were a copy the mismatch checker judged in the camp
@@ -138,12 +137,6 @@ static int act_default(const char *name) {
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) if (!strcmp(name, names[i])) return 1;
     return 0;
 }
-// Whether the owner tells verb v of an enemy of this name: an enemy of act_default every verb, any other 131 JumpAttack,
-// 145 OrderAttack and 108 Appear.
-static int verb_listed(uint32_t v, const char *name) {
-    if (act_default(name)) return v < VERB_NONE;
-    return v == 131 || v == 145 || v == 108;
-}
 // The interrupt reactions a copy may run (research R29 2.3 and 2.5): their roots act on nothing step 2 leaves open
 // (their knock-back and drops are denied, their plays answered "played"). 151 SmallHit, 152 MediumHit, 155 StealthHit,
 // 160 Guard, 162 GuardBreak, 164 GuardJustRepelled, 166 Repelled, 167 Combust, 169 Paralyze, 173 Fall, 237 SightDown
@@ -153,21 +146,18 @@ static int light_interrupt(uint32_t v) {
     for (size_t i = 0; i < sizeof light / sizeof light[0]; i++) if (light[i] == v) return 1;
     return 0;
 }
-// Whether an enemy of this actor name is one whose copies run its action.
-static int family_listed(const char *name) { return act_default(name); }
 // Whether a replay of the mod's is left out for this copy because its copies run their owner's actions (PLAN.md step
-// 5): the copy's name is one of act_default's. The letters: `a` the node-armed attack queue (B.35a, coop_enemy_arm.c
-// en_arm_precalc), `f` the effects started by key and the held effects (B.17a, B.23a, coop_enemy_fx.c en_fx_precalc),
-// `s` a slot's visible byte (B.34, coop_enemy_copy.c en_copy_precalc). Why each is left out, from research R19's node
-// table (F01 and F10 rows, shared modules included): `a` and `f`, those graphs have no node such a replay carries (no arm
-// node, no emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the
+// 5): the copy's name is one of act_default's. The replays that ask: the node-armed attack queue (B.35a, coop_enemy_arm.c
+// en_arm_precalc), the effects started by key and the held effects (B.17a, B.23a, coop_enemy_fx.c en_fx_precalc),
+// a slot's visible byte (B.34, coop_enemy_copy.c en_copy_precalc). Why each is left out, from research R19's node
+// table (F01 and F10 rows, shared modules included): the attack queue and the effects, those graphs have no node such a replay carries (no arm
+// node, no emit by key, no held emit); the visible byte, they have no EquipmentUserRequestSetVisible node, and what else writes the
 // byte, the draw and the put-away, the draw replay makes since the seventh survey (the copy's own node's draws and
 // put-aways are refused, en_act_refuse, as the node missed them). The replay's caller logs each one it drops.
-int en_act_replaces(uint64_t actor, char what) {
-    (void)what;
+int en_act_replaces(uint64_t actor) {
     char nm[48];
     coop_actor_name(actor, nm, sizeof nm);
-    return act_default(nm) && family_listed(nm);
+    return act_default(nm);
 }
 // The form keys a request may carry (research R29 3.2: every key OneShotBSAChangeForm sets by an immediate text, over
 // the enemies' graphs; `Search` from the component mode change main+0x1c36fe8). Keys that come through a graph's link
@@ -287,7 +277,7 @@ void en_act_owner(Cpu *c) {
     int intr = (int)(flags & 1);
     char an[48];
     // (None on slots 1 to 4 is never "listed": after a told request it goes as the slot's stop, the game's own None)
-    int listed = family_listed(coop_actor_name(actor, an, sizeof an)) && verb_listed(v, an) && !(slot && !v);
+    int listed = act_default(coop_actor_name(actor, an, sizeof an)) && v < VERB_NONE && !(slot && !v);   // (an enemy whose copies run its actions: every verb)
     if (intr && !light_interrupt(v)) listed = 0;   // (a heavy interrupt: a stop, as before step 3)
     char form[32];
     form_of(bsa, form);
@@ -305,9 +295,7 @@ void en_act_owner(Cpu *c) {
             uint32_t k = atomic_load(&named[i]);
             if (k == h) break;
             if (!k && atomic_compare_exchange_strong(&named[i], &z, h)) {
-                rt_log("coop: en: act: the first action of a %s is told to its copies (the layer %s; %s)", an,
-                       "on by default",
-                       act_default(an) ? "the replays step 5 took out stay out" : "its replays kept");
+                rt_log("coop: en: act: the first action of a %s is told to its copies (the layer on by default; the replays step 5 took out stay out)", an);
                 break;
             }
             z = 0;
@@ -429,7 +417,6 @@ int en_act_msg(const CoopCtrMsg *m) {
         if (why != 9) memcpy(&v, a->req + 0x28, 4), memcpy(&v4c, a->req + 0x4c, 4), memcpy(&fl, a->req + 0x50, 2);
         if (v == VERB_NONE) v = v4c;
         uint32_t key = (uint32_t)why << 16 | (v & 0xffff), z = 0;
-        atomic_fetch_add(&n_refused_msg, 1);
         for (int i = 0; i < 64; i++) {
             uint32_t k = atomic_load(&said[i]);
             if (k == key + 1) break;
@@ -1184,7 +1171,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     int k = atomic_load(&mv_step);
     if (k >= mv_n) return mv_n;   // (ended, early or not)
     int64_t t0 = atomic_load(&mv_step_us);
-    if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
+    if (k < 0) k = 0, t0 = now;   // (the first step: begun now)
     else if (k < mv_n) {
         int64_t age = now - t0;
         static _Atomic int perf_said = -1;   // (step k performed here: said once in the shared step file)

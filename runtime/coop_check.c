@@ -953,7 +953,7 @@ static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a 
 #define SKY_EVERY 6
 #define SKY_FALL_M 20.0f
 static struct { uint64_t actor; uint32_t gen; float last[3], y0; uint8_t rest; char name[40]; } sky_t[SKY_N];   // (y0: its height at its first line)
-static uint32_t sky_full;
+
 // Test hook TOTK_COOP_TEST_STAR_GO=1 (tools/coop/sky_test.ps1 -Kind star, game B only): this game's Link is sent to
 // where a shooting star ended (it rested or went, after its fall), through its own TOTK_COOP_TRAVEL_FILE, once: a player
 // walks to the fragment the same way (docs/coop/sky-drops.md). A number over 1: that many seconds after it ended (sky_test.ps1
@@ -987,7 +987,7 @@ static void sky_track(uint32_t fr) {
             else if (free < 0 && !sky_t[i].actor) free = i;
         }
         if (have) continue;
-        if (free < 0) { sky_full++; continue; }
+        if (free < 0) continue;
         sky_t[free].actor = a, sky_t[free].gen = cen_track[k].gen, sky_t[free].rest = 0;
         sky_t[free].last[0] = sky_t[free].last[1] = sky_t[free].last[2] = sky_t[free].y0 = NAN;
         snprintf(sky_t[free].name, sizeof sky_t[free].name, "%s", cen_track[k].name);

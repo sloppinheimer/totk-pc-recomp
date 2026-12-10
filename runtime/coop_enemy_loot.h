@@ -22,7 +22,7 @@ int coop_enemy_loot_binding(void);
 void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why);
 void coop_enemy_loot_adopt(uint64_t a);
 void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *holder);
-int coop_enemy_loot_take(uint64_t a, const char *nm, int first);
+int coop_enemy_loot_take(uint64_t a, const char *nm);
 int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thrown);
 int coop_enemy_loot_thrown(uint64_t a);
 int en_loot_hook(Cpu *c, uint64_t off);

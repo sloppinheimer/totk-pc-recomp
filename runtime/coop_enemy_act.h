@@ -12,7 +12,7 @@ extern "C" {
 // (an engine function an action ends in: skipped with the game's own "nothing done")
 // an engine call that action ends in, refused
 int en_act_refuse(Cpu *c, uint64_t off);
-int en_act_replaces(uint64_t actor, char what);
+int en_act_replaces(uint64_t actor);
 // What a copy's own node started (a copy that runs its owner's action, B.41): the stated emit of the same key is then
 // not made a second time. One entry an emit, used up by the stated one it answers; an entry not asked for in three
 // seconds is forgotten.

@@ -136,7 +136,7 @@ static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "re
 // to 0.18 m there and up to 0.6 m down the chain, while built on the owner's own matrix they matched to 0.000 m (the
 // rebuild test, build/survey-rebuild2, 2026-11-21): a Lynel's body turns off its actor's turn, which the copy drew as its
 // actor's. (A ridden mount's leaves its actor in a jump: build/survey-horse-mount3, 66579.8.)
-// A streamed copy (pose_stream_in) shows the two poses around its T while its
+// A streamed copy (every copy) shows the two poses around its T while its
 // owner states a ragdoll too, as it does at any other time. The ragdoll's branch shows its two newest poses by arrival,
 // one interval late, while the copy's root stands at its T, 70 to 80 ms behind: in the tester's Lynel play
 // (build/sessions/20261122-083744) the copy in A's streamed frames over 0.15 m were 41.6 % of the 413 put by that branch,
@@ -466,7 +466,6 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         static _Atomic int said;
         float d = sqrtf((f1[12] - f0[12]) * (f1[12] - f0[12]) + (f1[13] - f0[13]) * (f1[13] - f0[13]) + (f1[14] - f0[14]) * (f1[14] - f0[14]));
         if ((d > 2.0f || atomic_load(&said) % 20 == 0) && atomic_fetch_add(&said, 1) < 400) rt_log("coop: en: pose: put: bone 0 moved %.2f m by the put (from %.2f %.2f %.2f to %.2f %.2f %.2f)", d, f0[12], f0[13], f0[14], f1[12], f1[13], f1[14]);
-        else atomic_fetch_add(&said, 0);
     }
     return 1;
 }
@@ -494,8 +493,6 @@ double coop_enemy_pose_shown_at(uint64_t a) {
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
 // The probe's three bones (n/4, n/2, 3n/4 of the skeleton, each from bone 0 by its finals, turned into the actor's root
 // frame), and bone 0's final and the actor's rows for the probe's other values. 0: none read.
-static int probe3_of(uint64_t a, uint64_t sk, float out[9], float m0[16], float r[9]);
-static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) { return probe3_of(a, enemy_skeleton(a), out, m0, r); }
 static int probe3_of(uint64_t a, uint64_t sk, float out[9], float m0[16], float r[9]) {   // (sk: a's skeleton, enemy_skeleton)
     uint64_t wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -512,7 +509,7 @@ static int probe3_of(uint64_t a, uint64_t sk, float out[9], float m0[16], float 
     }
     return 1;
 }
-// Any actor's probe bones, as probe3 reads them, without the pose test's gate, and its skeleton's bone count in *nb:
+// Any actor's probe bones, as probe3_of reads them, without the pose test's gate, and its skeleton's bone count in *nb:
 // the mismatch checker's Link rows (coop_check.c links_line), this game's Link and each stand-in. The model is found by
 // the path coop_standin_anim.c anim_player_of takes for both: the players' census reads this game's Link's animation
 // slots through it ([[[Link+0x228]+8]+0x28]+0x40), and every kept record carries the Link's own clips. The steps from the
@@ -534,7 +531,7 @@ int coop_actor_bones3(uint64_t a, float out[9], int *nb) {
 static struct { uint32_t frame; float b[9]; } own_smp[4096];
 static void own_sample(uint64_t a, EnCell *m) {
     float b[9], m0[16], r[9];
-    if (!pose_test() || !probe3(a, b, m0, r)) return;
+    if (!pose_test() || !probe3_of(a, enemy_skeleton(a), b, m0, r)) return;
     own_smp[(m - en_map) & 4095].frame = coop_sess_frame_no();
     memcpy(own_smp[(m - en_map) & 4095].b, b, sizeof b);
 }
@@ -548,7 +545,7 @@ int coop_enemy_pose_probe(uint64_t a, float out[24]) {   // (timed: TM_PROBE)
 }
 static int pose_probe_impl(uint64_t a, float out[24]) {
     float m0[16], r[9];
-    if (!probe3(a, out, m0, r)) return 0;
+    if (!probe3_of(a, enemy_skeleton(a), out, m0, r)) return 0;
     out[22] = out[23] = -1;
     {   // (an owned enemy: the largest of the three bones' gaps between its sample after its model phase and now, and the
         // frames since that sample; -1 none within 2 frames or not this game's own)
@@ -1237,8 +1234,6 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
 static int pose_stream(EnCell *m) {
     return pose_stream_molduga(m) || (m && atomic_load_explicit(&pose_pick[(m - en_map) & 4095], memory_order_relaxed));
 }
-// (a copy) whether a pose it is sent is put: any
-static int pose_stream_in(EnCell *m) { return m != NULL; }
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
 static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
@@ -1665,7 +1660,6 @@ void en_pose_phase0(void) {
         if (!e->used || e->owner == me || !e->owner || e->cell < 0 || e->life == EN_UNSYNCED) continue;
         if (atomic_load_explicit(&en_map[e->cell].gen, memory_order_relaxed) != e->gen) continue;   // (its cell is another actor's by now: nothing of this one is put there)
         uint8_t rag = en_map[e->cell].show_rag;
-        if (!rag && !pose_stream_in(&en_map[e->cell])) continue;
         int id = en_peer_id(e->owner);
         static uint8_t wire[POSE_MAX], whole[POSE_MAX], kwhole[POSE_MAX];
         static PoseKey knew;
@@ -2752,7 +2746,6 @@ static void dynb_own(uint64_t actor, EnCell *m) {
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: dynbody: %s %llx (run here): %d of its pieces' entries made dynamic: its copies draw what is drawn of it", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)n);
 }
-int en_dynb_msg(const CoopCtrMsg *m) { return m->type == ENM_DYNBODY; }   // (the enemy reader, coop_enemy_copy.c: nobody tells it now)
 
 // The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
 // Each enemy's first entry of a frame (not the phase's own re-entries below) carries its death's pieces first: "A
@@ -2975,7 +2968,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
         return 1;
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    int strm = pose_stream_in(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
+    int strm = pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         model_follow(actor, m, enemy_model(actor));
         int cell = (int)(m - en_map), fresh = 0;

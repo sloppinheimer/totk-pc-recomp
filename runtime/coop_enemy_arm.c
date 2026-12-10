@@ -92,12 +92,8 @@ static void part_made(int c4, uint64_t actor, uint32_t gen, uint32_t fr) {
     plat_mutex_unlock(&part_lk);
 }
 #define ARM_SZ 0x24
-#define ARM_FRAMES 4   // a request not told again in this many frames is no longer made (the owner's node stopped)
-#define ARMQ 48
 
-typedef struct { Enid id; uint8_t p[ARM_SZ]; } MArm;
-static struct { _Atomic int cell; uint8_t p[ARM_SZ]; _Atomic uint32_t frame; } armq[ARMQ];   // cell + 1; 0 free, -1 being filled
-static _Atomic int n_told, n_made;
+static _Atomic int n_told;
 static void arms_note(int cell, const uint8_t *p);
 
 
@@ -149,7 +145,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     // made on the copy, from PART_RUN_LEAD frames before its first refusal, is "silent", so a run tells a copy armed
     // by its owner from one never armed.
     if (m && lr == 0x1d2e170 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->act_run) {
-        if (!en_act_replaces(actor, 'a')) {
+        if (!en_act_replaces(actor)) {
             int c4 = (int)(m - en_map) & 4095;
             uint32_t fr = coop_sess_frame_no(), gen = atomic_load_explicit(&m->gen, memory_order_relaxed), k = atomic_fetch_add(&n_part_own, 1) + 1;
             plat_mutex_lock(&part_lk);
@@ -198,10 +194,9 @@ int en_arm_hook(Cpu *c, uint64_t off) {
         }
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-    MArm a;
-    memset(&a, 0, sizeof a);
-    if (!coop_rd(c->x[1], a.p, ARM_SZ)) return 0;
-    en_foreign_scan("a node's arm request", a.p, ARM_SZ, -1);   // coop_enemy_shot.c
+    uint8_t req[ARM_SZ] = {0};
+    if (!coop_rd(c->x[1], req, ARM_SZ)) return 0;
+    en_foreign_scan("a node's arm request", req, ARM_SZ, -1);   // coop_enemy_shot.c
     {   // (log: the component's bits in the game that runs it, at the node's arm call)
         uint8_t b[8] = {0};
         static _Atomic int said;
@@ -211,38 +206,23 @@ int en_arm_hook(Cpu *c, uint64_t off) {
             coop_rd(actor + COOP_ACTOR_POS, p, 12);
             if (link) coop_rd(link + COOP_ACTOR_POS, lp, 12);
             char hex[ARM_SZ * 2 + 1];
-            for (int i = 0; i < ARM_SZ; i++) snprintf(hex + i * 2, 3, "%02x", a.p[i]);
+            for (int i = 0; i < ARM_SZ; i++) snprintf(hex + i * 2, 3, "%02x", req[i]);
             rt_log("coop: en: arm: %llx (run here) at its node's arm call: armed now %02x, last frame %02x, flags %02x, layer %02x, +0x24 %02x %02x, tg-off %02x%02x; it is at %.2f %.2f %.2f, this Link at %.2f %.2f %.2f; request %s", (unsigned long long)actor, b[0], b[1], b[2], b[3], b[4], b[5], b[7], b[6], p[0], p[1], p[2], lp[0], lp[1], lp[2], hex);
         }
     }
-    {   // (stated latest-only at phase 0 instead: "The node arms streamed")
-        arms_note((int)(m - en_map) & 4095, a.p);
-        atomic_fetch_add(&n_told, 1);
-        return 0;
-    }
-    coop_lock_wait(&en_lock);
-    int16_t ei = atomic_load(&m->en);
-    if (ei >= 0 && en_tab[ei].used) {
-        a.id = en_tab[ei].id;
-        en_send_all(ENM_ARM, &a, sizeof a);
-        if (atomic_fetch_add(&n_told, 1) % 600 == 0) {
-            uint32_t type = 0;
-            memcpy(&type, a.p + 4, 4);
-            rt_log("coop: en: arm: %s's graph arms an attack (type %u, from main+%#llx): told to its copies (%d so far)", en_tab[ei].name, type, (unsigned long long)lr, atomic_load(&n_told));
-        }
-    }
-    plat_mutex_unlock(&en_lock);
+    arms_note((int)(m - en_map) & 4095, req);   // (stated latest-only at phase 0: "The node arms streamed")
+    atomic_fetch_add(&n_told, 1);
     return 0;
 }
 
 // ---- The node arms streamed ----
 // A node arms its attack by calling again every frame, so the copy is told every frame. Told as reliable messages
-// (ENM_ARM above), one each frame for each armed request, they filled the enemies' one reliable stream to each player.
+// (ENM_ARM, retired), one each frame for each armed request, they filled the enemies' one reliable stream to each player.
 // That stream keeps 64 messages in flight, so at a 200 ms round trip it carries about 300 a second, and a camp of
 // armed Bokoblins asked for more (PLAN.md, "The pose stream over an internet link"; build/net-100b): its queue held
 // seconds of backlog, a claim behind it came 10 s late and both games ran the Boss Bokoblin for those 10 s, and 541
 // messages were dropped with the queue full. A lost packet also held the stream until it was sent again, about 0.35
-// s, and a copy's arming stopped after ARM_FRAMES without a message: the Lynel's copies armed in 79 and 82 % of their
+// s, and a copy's arming stopped after 4 frames without a message: the Lynel's copies armed in 79 and 82 % of their
 // owner's armed frames, against 100 % on one PC.
 // So the owner states them instead, latest-only: one message per enemy every second frame while any is on and for
 // 0.3 s after the last ends, at once at each start or end. Each request comes with the owner's frame stamp of the
@@ -341,27 +321,6 @@ void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
     atomic_store_explicit(&arms_copy[cell].frame, coop_sess_frame_no(), memory_order_release);
 }
 
-// A message of this file's (from en_copy_msg). 1: it was one.
-int en_arm_msg(const CoopCtrMsg *m) {
-    if (m->type != ENM_ARM) return 0;
-    const MArm *a = (const MArm *)m->d;
-    uint64_t me = coop_ctr_me();
-    uint32_t frame = coop_sess_frame_no();
-    if (m->len != (int)sizeof *a) return 1;
-    for (int i = 0; i < EN_N; i++) {
-        if (!en_tab[i].used || !enid_eq(en_tab[i].id, a->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0) continue;   // (its owner's word alone: PLAN.md A16)
-        int cell = en_tab[i].cell + 1, f = -1;
-        for (int k = 0; k < ARMQ; k++) {   // the same request again: it stays on
-            if (atomic_load(&armq[k].cell) == cell && !memcmp(armq[k].p, a->p, ARM_SZ)) { atomic_store(&armq[k].frame, frame); return 1; }
-            if (f < 0 && (!atomic_load(&armq[k].cell) || frame - atomic_load(&armq[k].frame) > 60)) f = k;
-        }
-        if (f < 0) return 1;
-        atomic_store(&armq[f].cell, -1);
-        memcpy(armq[f].p, a->p, ARM_SZ), atomic_store(&armq[f].frame, frame);
-        atomic_store(&armq[f].cell, cell);
-    }
-    return 1;
-}
 
 // The copy's pre-calc: the two held values of its SensorHit component, and with queue 1 its owner's node-armed attacks
 // made here (0: not this frame, the copy runs its owner's action; -1: never for this copy, its family's actions
@@ -419,26 +378,6 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
                            (unsigned long long)actor, type, atomic_load(&n_arms_made), atomic_load(&n_arms_sent), atomic_load(&n_arms_bad));
                 }
             }
-    }
-    for (int k = 0; k < ARMQ; k++) {
-        if (atomic_load_explicit(&armq[k].cell, memory_order_relaxed) != cell) continue;
-        if (queue < 0) {   // (none was expected: a run that logs this line had a node-armed attack the gate dropped)
-            uint32_t type = 0;
-            memcpy(&type, armq[k].p + 4, 4);
-            atomic_store(&armq[k].cell, 0);
-            static _Atomic int said;   // (one no longer told, which the code below would have let go of, unsaid)
-            if (frame - atomic_load(&armq[k].frame) <= ARM_FRAMES && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions", (unsigned long long)actor, type);
-            continue;
-        }
-        if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }
-        memcpy(p, armq[k].p, ARM_SZ);
-        coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);
-        part_made((cell - 1) & 4095, actor, atomic_load_explicit(&m->gen, memory_order_relaxed), frame);   // (en_arm_hook's silent-flight count)
-        if (atomic_fetch_add(&n_made, 1) % 600 == 0) {
-            uint32_t type = 0;
-            memcpy(&type, p + 4, 4);
-            rt_log("coop: en: arm: the copy %llx arms the attack its owner's graph arms (type %u; %d so far)", (unsigned long long)actor, type, atomic_load(&n_made));
-        }
     }
 }
 

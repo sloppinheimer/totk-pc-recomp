@@ -17,7 +17,6 @@ void coop_enemy_arm_flush(void);
 void en_arms_cell_reset(int cell);
 void en_arm_stream_owner(int cell, Enid id);
 void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T);
-int en_arm_msg(const CoopCtrMsg *m);
 void en_arm_read(uint64_t actor, uint8_t out[2]);
 int en_sweep_hook(Cpu *c, uint64_t off);
 int en_sweep_msg(const CoopCtrMsg *m);

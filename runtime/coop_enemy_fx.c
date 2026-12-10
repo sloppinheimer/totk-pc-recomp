@@ -2957,7 +2957,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); copy_xlreq(c, actor, m, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act, RagdollReaction and request slots, above; the calc's v0 and v1 put back)
     copy_matph(actor, m, (cell - 1) & 4095);   // (its material animations' phase, its owner's)
     xl_say(actor, m, "copy");
-    int replaced = en_act_replaces(actor, 'f');
+    int replaced = en_act_replaces(actor);
     // The copy's own node has started a held effect that the stated start had already started here (the node came
     // later than the wait below): the stated one is stopped, the node's own stays and is stopped by its leave.
     for (int j = 0; j < 8; j++) {

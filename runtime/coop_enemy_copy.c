@@ -160,13 +160,11 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     if (swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
     if (en_hitfx_msg(m, from)) return 1;   // coop_enemy_hitfx.c: a blow's hit reaction
     if (en_fx_msg(m)) return 1;   // coop_enemy_fx.c
-    if (en_arm_msg(m)) return 1;   // coop_enemy_arm.c
     if (en_sweep_msg(m)) return 1;   // coop_enemy_arm.c: a sweep-out request
     if (en_act_msg(m)) return 1;   // coop_enemy_act.c
     if (en_shs_msg(m)) return 1;   // coop_enemy_shot.c
     if (en_aim_msg(m)) return 1;   // coop_enemy_shot.c: a held shot's aim
     if (en_flux_msg(m)) return 1;   // coop_enemy_shot.c: a Flux Construct's block shot
-    if (en_dynb_msg(m)) return 1;   // coop_enemy_pose.c: a death's pieces made dynamic
     if (m->type == ENM_ATTN) {
         const MAttn *q = (const MAttn *)m->d;
         if (m->len != (int)sizeof *q) return 1;
@@ -8127,7 +8125,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint64_t sl = eu + 0x570 + (uint64_t)k * 0x100, ref = coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8);
                 if (!(want & 0x40) || !ref || !coop_rd_ptr(ref + 0x40) || !coop_rd(sl + 0xf4, &own, 1) || !own == !(want & 0x80)) continue;
                 uint8_t v = want & 0x80 ? 1 : 0;
-                if (replaced < 0) replaced = en_act_replaces(actor, 's');
+                if (replaced < 0) replaced = en_act_replaces(actor);
                 if (replaced) {   // (none was expected: a run that logs this line had a slot shown otherwise than its owner's)
                     static _Atomic int said;
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is %s, its owner's %s: not written", (unsigned long long)actor, k, own ? "shown" : "hidden", v ? "shown" : "hidden");
@@ -8216,7 +8214,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (the held attack layer and hit-receive bit always; the node-armed queue not while its own action runs, and
             // never for a copy whose family's actions replace it, PLAN.md step 5)
             {
-                en_arm_precalc(c, actor, m, en_act_replaces(actor, 'a') ? -1 : !m->act_run);
+                en_arm_precalc(c, actor, m, en_act_replaces(actor) ? -1 : !m->act_run);
                 en_sweep_precalc(c, actor, m);   // (its owner's sweep-out requests: coop_enemy_arm.c)
             }
             en_shs_precalc(c, actor, m);   // coop_enemy_shot.c

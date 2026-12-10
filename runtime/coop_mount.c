@@ -483,7 +483,7 @@ int coop_mount_claim(const En *e) {
     if (e->cell < 0) return 0;
     // (a Gloom hand this game's Link sits on is its owner's hold, the Link put there by that owner's word: gate D of
     // PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
-    if (coop_swarm_held_on() && !strncmp(e->name, "MiasmaTentacle", 14)) return 0;
+    if (!strncmp(e->name, "MiasmaTentacle", 14)) return 0;
     int i = (int)(e - en_tab);
     uint8_t who = sitter_of(e->actor, NULL, NULL);
     if (!who) return 0;

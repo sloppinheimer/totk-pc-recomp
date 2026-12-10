@@ -681,7 +681,7 @@ static void reframe(const float a[7], const float b[7], float v[3], int place) {
     for (int k = 0; k < 3; k++) l[k] = ra[0 + k] * d[0] + ra[3 + k] * d[1] + ra[6 + k] * d[2];   // R_a^T d
     for (int k = 0; k < 3; k++) v[k] = rb[3 * k] * l[0] + rb[3 * k + 1] * l[1] + rb[3 * k + 2] * l[2] + (place ? b[k] : 0);
 }
-static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40] the actor, [ref+0x48] its id
+uint64_t coop_actor_refobj(uint64_t a) {   // an actor's reference object: [ref+0x40] the actor, [ref+0x48] its id
     uint32_t id = 0, rid = 0;
     if (!a || !coop_rd(a + 0x10, &id, 4)) return 0;
     for (int o = 0; o < 0x1000; o += 8) {
@@ -690,7 +690,6 @@ static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40
     }
     return 0;
 }
-uint64_t coop_actor_refobj(uint64_t a) { return ref_of(a); }   // (coop_enemy_copy.c: a copy's pick-up of this game's own weapon)
 // ---- Weak points (research enemy/gaps/R44-weak-point-keying.md) [read there unless marked] -----------------------------
 // A blow's weak point is the struck enemy's own verdict, by geometry: main+0x1cd0514(EDC = Life+0x190, [Life+0x1940], q,
 // &i) takes the query q made from the entry's place (+0x40) and direction (+0x4c) and, for each entry i of the enemy's
@@ -753,7 +752,6 @@ static int wp_centres(Cpu *c, uint64_t L, int i, float C[3], float H[3]) {
     for (int k = 0; k < 3; k++) { if (!isfinite(cc[k]) || !isfinite(hh[k])) return 0; C[k] = cc[k], H[k] = hh[k]; }
     return 1;
 }
-static void q_rot(const float q[4], float r[9]);
 // (the copy's game, in its hit update after the contact filter) each blow kept for its owner this update gets the
 // game's own verdict here, with the place from its hit centre and the direction, in the copy's root frame
 // (the log's) why a blow of this Link's kept on a copy has no weak point by the game's test: the struck enemy's head-shot
@@ -825,7 +823,7 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
         if (i < 0) wp_none_why(c, dc, &b, p, d, len);
         if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
         float r[9], o[3] = {p[0] - H[0], p[1] - H[1], p[2] - H[2]};
-        q_rot(b.pose + 3, r);
+        rot_of_q(b.pose + 3, r);
         plat_mutex_lock(&blow_lk);
         for (int j = 0; j < blow_qn; j++)
             if (blow_q[j].serial == b.serial) {
@@ -844,7 +842,7 @@ static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const fl
     for (int k = 0; k < 3; k++)   // (another game's numbers: a place a few metres from the hit centre, a unit direction)
         if (!isfinite(wo[k]) || fabsf(wo[k]) > 20.f || !isfinite(wd[k]) || fabsf(wd[k]) > 1.01f) { snprintf(say, (size_t)n, "; the copy's weak point %d with a bad offset: left", i); return; }
     if (!isfinite(wlen) || wlen > 1e4f) wlen = 1.0f;
-    en_pose_of(a, me7), q_rot(me7 + 3, r);
+    en_pose_of(a, me7), rot_of_q(me7 + 3, r);
     uint8_t mask = 0;
     coop_rd(L + 0x114a, &mask, 1);
     if (!wp_centres(c, L, i, C, H)) { snprintf(say, (size_t)n, "; the copy's weak point %d, not found here", i); return; }
@@ -868,7 +866,6 @@ static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const fl
     snprintf(say, (size_t)n, "; on the copy's weak point %d%s (mask %02x, %.2f m from its check centre, %.2f from its hit centre; this game's test finds %d)",
              i, on_centre ? ", put on its hit centre" : "", mask, dc_, dh, j);
 }
-static void q_rot(const float q[4], float r[9]) { rot_of_q(q, r); }
 // (the copy's pre-calc) the owner's head-shot mask on the copy's Life, so the copy's own verdict follows its owner's AI
 void en_hsm_copy(uint64_t actor, EnCell *m) {
     if (!m->show_hsm_on) return;
@@ -920,7 +917,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         if (wait_ms < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); wait_ms = v ? atoi(v) : 0; if (wait_ms < 0 || wait_ms > 900) wait_ms = 0; }
         if (wait_ms && en_now() - blow_in[k].at_ns < (uint64_t)wait_ms * 1000000ull) return;
     }
-    uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = ref_of(sa);
+    uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = coop_actor_refobj(sa);
     int32_t cnt = 0, cap = 0;
     if (!a || !base || !coop_rd(list + 0x18, &cnt, 4) || !coop_rd(list + 8, &cap, 4) || cnt < 0 || cap <= 0) return;
     if (cnt >= cap || !sref) return;   // (no room, or no stand-in yet: tried again in the next update, up to 1 s)

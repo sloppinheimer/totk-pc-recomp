@@ -155,7 +155,7 @@ static int letgo_is(int i, uint64_t a) {   // let_go[i] is a, that very actor
 }
 static int taken_is(const Pend *e, uint64_t a) { return e->state == 3 && e->taken == a && is_still(a, e->taken_id); }
 static __thread int tl_in_drop;
-static _Atomic uint32_t n_items, n_weapons, n_taken, n_counters;
+static _Atomic uint32_t n_items, n_weapons, n_counters;
 
 // main+0x599670's entry (coop_spawn.c): inside a drop's item loop the name asked for is noted, with its dropper.
 void coop_enemy_loot_create(Cpu *c) {
@@ -788,7 +788,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // enemy has it in hand again, or when its end was declined once and a Link has it by now (held, built with or fused: theirs).
 #define HOLD_F 60
 #define END_AGAIN_F 30
-static _Atomic uint32_t n_hold, n_hold_word, n_hold_late;
+static _Atomic uint32_t n_hold;
 int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind) {   // (any thread) 1: that death is refused
     for (int i = 0; i < 16; i++) {
         if (atomic_load_explicit(&thrown[i].actor, memory_order_relaxed) != a || !is_still(a, atomic_load(&thrown[i].id))) continue;
@@ -828,7 +828,6 @@ static void thrown_watch(Cpu *c, int i) {   // (the hold is over, or an end was 
     uint32_t asked = atomic_load(&thrown[i].asked), frame = coop_sess_frame_no();
     if (!a || !asked || (!atomic_load(&thrown[i].done) && frame - asked <= HOLD_F) || !is_still(a, atomic_load(&thrown[i].id)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st > 6) return;
     if (atomic_load(&thrown[i].done) && thrown_taken_up(a)) { atomic_store(&thrown[i].actor, 0); return; }
-    if (!atomic_load(&thrown[i].done)) atomic_fetch_add(&n_hold_late, 1);
     thrown_end(c, i, "no word of its owner's");
 }
 void coop_enemy_loot_thrown_tick(Cpu *c) {   // (the co-op tick: coop_players.c)
@@ -844,7 +843,6 @@ int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]) {  
         if (d < bd) bd = d, best = i;
     }
     if (best < 0) return 0;
-    atomic_fetch_add(&n_hold_word, 1);
     thrown_end(c, best, "its owner's broke");
     return 1;
 }
@@ -903,7 +901,7 @@ void en_loot_phase0(Cpu *c) {
 
 // The object mirror asks of a loose object it looks at: 1 when it is a noted drop of this game's (or a weapon let go
 // of), taken for its note until the mirror makes it (coop_enemy_loot_made), and 1 again for it after.
-int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
+int coop_enemy_loot_take(uint64_t a, const char *nm) {
     uint32_t frame = coop_sess_frame_no();
     if (made_has(a, nm)) {   // (made for a note: not asked again)
         // A weapon made already that an enemy picked up and let go of again has a new note: it is this same object, under
@@ -944,12 +942,10 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
         plock();
         if (letgo_is(i, a)) let_go[i].taken = 1;
         punlock();
-        atomic_fetch_add(&n_taken, 1);
         return 1;
     }
     // (not only at the first look: a reserved item is made asleep at the death's start and woken at its end. One of the
     // name within 20 m of where its dropper was, made at run time: a placed one of the name is the map's, in every game.)
-    (void)first;
     float p[3];
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_actor_placed(a)) return 0;
     int got = 0;
@@ -961,7 +957,6 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
         e->state = 3, e->taken = a, e->taken_id = id_of(a), got = 2;
     }
     punlock();
-    if (got == 2) atomic_fetch_add(&n_taken, 1);
     return got != 0;
 }
 // A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
