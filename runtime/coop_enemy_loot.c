@@ -241,8 +241,7 @@ static _Atomic uint32_t n_auto_noted, n_auto_full, n_auto_bound;
 // (autop) its bound actor still that actor: alive, and its +0x10 as when bound
 static int auto_alive(const Pend *e) {
     uint64_t a = atomic_load_explicit(&e->bound, memory_order_relaxed);
-    uint32_t g = 0;
-    return a && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == e->gen;
+    return a && coop_actor_live(a) && coop_actor_gen_is(a, e->gen);
 }
 void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell) {
     uint32_t frame = coop_sess_frame_no();

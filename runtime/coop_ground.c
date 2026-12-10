@@ -297,14 +297,14 @@ static void rail_read(Cpu *c, uint64_t node) {   // the node's update, before it
 static void rail_tick(int64_t now_us, WavePacket *p) {   // from wave_tick: each node keyed once, the host's cursors stated
     for (int i = 0; i < RAIL_N; i++) {
         uint64_t node = atomic_load_explicit(&rnodes[i].node, memory_order_acquire), a = atomic_load(&rnodes[i].actor), rail;
-        uint32_t g = 0, n, key = atomic_load(&rnodes[i].key);
+        uint32_t n, key = atomic_load(&rnodes[i].key);
         int32_t st = 0;
         if (!node || !a) continue;
         if (now_us - atomic_load(&rnodes[i].seen_us) > 2000000) {
             atomic_store(&rnodes[i].key, 0), atomic_store(&rnodes[i].actor, 0), atomic_store_explicit(&rnodes[i].node, 0, memory_order_release);
             continue;
         }
-        if (atomic_load(&rnodes[i].unplaced) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&rnodes[i].gen)) continue;
+        if (atomic_load(&rnodes[i].unplaced) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, atomic_load(&rnodes[i].gen))) continue;
         if (!key) {
             char nm[64];
             float home[3];
@@ -377,7 +377,7 @@ void coop_ground_tap(uint64_t node, uint64_t actor) {   // (an AI node of a tap'
 static void tap_tick(int64_t now_us, WavePacket *p) {   // from wave_tick
     for (int i = 0; i < TAP_N; i++) {
         uint64_t node = atomic_load_explicit(&taps[i].node, memory_order_acquire), a = atomic_load(&taps[i].actor);
-        uint32_t g = 0, key = atomic_load(&taps[i].key);
+        uint32_t key = atomic_load(&taps[i].key);
         int32_t st = 0;
         float left, from;
         uint8_t on;
@@ -386,7 +386,7 @@ static void tap_tick(int64_t now_us, WavePacket *p) {   // from wave_tick
             atomic_store(&taps[i].key, 0), atomic_store(&taps[i].actor, 0), atomic_store_explicit(&taps[i].node, 0, memory_order_release);
             continue;
         }
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&taps[i].gen)) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, atomic_load(&taps[i].gen))) continue;
         if (!key) {
             char nm[64];
             float home[3];
@@ -594,9 +594,8 @@ static void wave_tick(int64_t now_us, uint64_t now) {
         {   // (the same actor still, and alive: a node seen up to 2 s ago may stand on a gone actor's memory. Its state and
             // generation, not coop_world_live_now: a ground control's actor may run no calc of its own, its logic node
             // turning the ground, and would read as not live while it sways)
-            uint32_t g = 0;
             int32_t st = 0;
-            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&wnodes[i].gen)) {
+            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, atomic_load(&wnodes[i].gen))) {
                 atomic_fetch_add(&n_wave_stale, 1);
                 continue;
             }

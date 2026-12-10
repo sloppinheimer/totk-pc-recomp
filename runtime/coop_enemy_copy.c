@@ -4653,8 +4653,7 @@ static void held_rebuild(void) {
     }
     plat_mutex_lock(&held_mx);
     for (int i = 0; i < HKEEP_N; i++) {   // (the blocks a shot launched lately, while still the same actor: en_held_keep_blocks)
-        uint32_t gen = 0;
-        if (hkeep[i].actor && coop_sess_frame_no() - hkeep[i].frame < 180 && coop_rd(hkeep[i].actor + 0x10, &gen, 4) && gen == hkeep[i].gen)
+        if (hkeep[i].actor && coop_sess_frame_no() - hkeep[i].frame < 180 && coop_actor_gen_is(hkeep[i].actor, hkeep[i].gen))
             held_put_nl(t, by, hkeep[i].actor, hkeep[i].holder);
     }
     plat_mutex_unlock(&held_mx);
@@ -6153,11 +6152,10 @@ int en_horse_model_hook(Cpu *c) {
     if (horse_fit_g) return 0;
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    uint32_t gen = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot || !m->show_slot[0].cmd) return 0;
     uint64_t comps = coop_actor_comps(actor);
     if (!comps || !coop_rd_ptr(comps + 0x2d0)) return 0;   // (a horse, by the function's own test)
-    if (!coop_rd(actor + 0x10, &gen, 4) || gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return horse_noread(actor, "its generation");
+    if (!coop_actor_gen_is(actor, atomic_load_explicit(&m->gen, memory_order_relaxed))) return horse_noread(actor, "its generation");
     uint64_t a1 = coop_rd_ptr(comps + 0x40), a2 = a1 > 0x10000 ? coop_rd_ptr(a1 + 0x18) : 0, g = a2 > 0x10000 ? coop_rd_ptr(a2 + 0x18) : 0;
     if (g <= 0x10000) return horse_noread(actor, "its animation player G");
     horse_fit_g = g, c->pc = MOD_MAIN_BASE + 0x2a1ba4;
@@ -7644,8 +7642,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 char on[48] = "";
                 // (alive and still the same actor: in build/survey-droppick4 game A the drop's address held a MergedActorD100
                 // by then, "another name", and a sword was made by name while the copy held nothing)
-                uint32_t oid = 0;
-                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && coop_rd(od + 0x10, &oid, 4) && oid == m->own_drop_id;
+                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && coop_actor_gen_is(od, m->own_drop_id);
                 int mine = live && equip_held(eu, 0) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
                 int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
                 // (kept while the copy's own slot 0 still holds it, its let-go not done; tried once otherwise)

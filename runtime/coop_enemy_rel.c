@@ -237,8 +237,7 @@ static void wpb_watch(En *e, uint32_t frame) {
         if (k >= 0) {   // (the actor it had: gone? Read only while its +0x10 is the one it had, so not after its memory went to
             // another actor; and found going whether or not the entry still links it: a dead board can stay linked)
             int32_t st = 0;
-            uint32_t g = 0;
-            int same = coop_rd(wpb[k].actor + 0x10, &g, 4) && g == wpb[k].gen;
+            int same = coop_actor_gen_is(wpb[k].actor, wpb[k].gen);
             int going = same && coop_rd(wpb[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 7 && st <= 11;
             if (!going && same && wpb[k].actor == c) { wpb[k].unlinked = 0; goto keep; }   // (alive, still its entry's)
             // (alive but no longer linked by its entry: watched 3 s more by its +0x10, for a break that comes after the unlink)

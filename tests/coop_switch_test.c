@@ -17,6 +17,7 @@ void plat_mutex_lock(PlatMutex *m) { (void)m; }
 void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 void rt_log(const char *f, ...) { (void)f; }
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
+int coop_actor_gen_is(uint64_t a, uint32_t gen) { uint32_t g = 0; return coop_rd(a + 0x10, &g, 4) && g == gen; }   // (as coop_game.c)
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "SwitchHit"); return b; }
 uint16_t coop_map_here(void) { return 36; }

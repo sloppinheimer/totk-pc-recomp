@@ -78,6 +78,12 @@ int coop_actor_live(uint64_t a) {
     return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
 }
 // The actor a, of that generation (its own id, coop_actor_id), still in the world: not one made since at its address.
+// Whether a still carries that generation (its own id, +0x10): it is the actor taken then, not one made since at its
+// address. 0 when it does not read.
+int coop_actor_gen_is(uint64_t a, uint32_t gen) {
+    uint32_t g = 0;
+    return coop_rd(a + 0x10, &g, 4) && g == gen;
+}
 int coop_actor_is(uint64_t a, uint32_t gen) {
     uint32_t g = 0;
     return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;

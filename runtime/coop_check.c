@@ -278,9 +278,8 @@ void coop_check_wild(uint64_t actor, uint32_t gen) {
     uint32_t h = (uint32_t)((actor >> 4) * 0x9e3779b1u) & (WILD_N - 1);
     for (int k = 0; k < 32; k++, h = (h + 1) & (WILD_N - 1)) {
         uint64_t a = atomic_load_explicit(&wild[h].actor, memory_order_relaxed);
-        uint32_t g = 0;
         // (a free place, this actor's own, or one whose actor is gone or another now)
-        if (a && a != actor && coop_rd(a + 0x10, &g, 4) && g == atomic_load_explicit(&wild[h].gen, memory_order_relaxed)) continue;
+        if (a && a != actor && coop_actor_gen_is(a, atomic_load_explicit(&wild[h].gen, memory_order_relaxed))) continue;
         if (!atomic_compare_exchange_strong(&wild[h].actor, &a, actor)) continue;
         atomic_store_explicit(&wild[h].gen, gen, memory_order_relaxed);
         return;
@@ -308,8 +307,8 @@ static void gait_frame(Cpu *c) {
     for (int i = 0; i < EN_MAP_N && go < (int)sizeof gl - 96; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
-        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;   // (any quadruped: coop_enemy_gait answers 0 for one with no Quadruped component; a Lynel too, whose copy is given its event as well)
+        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+        if (a <= 1 || !coop_actor_gen_is(a, gen)) continue;   // (any quadruped: coop_enemy_gait answers 0 for one with no Quadruped component; a Lynel too, whose copy is given its event as well)
         float pose[7];
         en_pose_of(a, pose);
         if (!isfinite(pose[0]) || near_link(pose, lp, nl) > CHECK_NEAR) continue;
@@ -331,8 +330,8 @@ void coop_check_gait0(Cpu *c) {
     uint32_t fr = coop_sess_frame_no();
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
-        uint32_t gen = atomic_load_explicit(&en_map[i].gen, memory_order_relaxed), g = 0;
-        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+        uint32_t gen = atomic_load_explicit(&en_map[i].gen, memory_order_relaxed);
+        if (a <= 1 || !coop_actor_gen_is(a, gen)) continue;
         Gait0 *o = &gait_c[i];
         if (coop_enemy_gait(c, a, &o->gear, &o->req, &o->stx)) o->actor = a, o->frame = fr;
     }
@@ -1001,7 +1000,7 @@ static void sky_track(uint32_t fr) {
         uint32_t g = 0;
         float p[3];
         if (!a) continue;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != sky_t[i].gen || st < 2 || st > 6 ||
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_actor_gen_is(a, sky_t[i].gen) || st < 2 || st > 6 ||
             !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) {
             // (a shooting star dies at its landing, docs/coop/sky-drops.md "Shooting stars": its last place, once it has
             // fallen, is its landing, written as a rest with "gone")
@@ -1168,8 +1167,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         for (int k = 0; k < CENSUS_TRACK; k++) {
             uint64_t a = cen_track[k].actor;
             int32_t st = 0;
-            uint32_t g = 0;
-            if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != cen_track[k].gen || st < 2 || st > 6) continue;
+            if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_actor_gen_is(a, cen_track[k].gen) || st < 2 || st > 6) continue;
             if (!cen_track[k].rk) {   // (its relation known after its "mk" line: said once, so check.py pairs it by the key; the Talus's ore
                 // in survey-builder's moves-four1 was A's before its attach, its key a moment later, and did not pair)
                 uint32_t rk = coop_enemy_rel_key(a);
@@ -1395,8 +1393,8 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 256; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
-        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+        if (a <= 1 || !coop_actor_gen_is(a, gen)) continue;
         float pose[7];
         en_pose_of(a, pose);
         for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;
@@ -1451,10 +1449,10 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
             EnCell *m = &en_map[i];
             uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0, d8 = 0;
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), d8 = 0;
             float rate = -1;
             uint8_t g126 = 0;
-            if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+            if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !coop_actor_gen_is(a, gen)) continue;
             if (!coop_enemy_clip_trace(a, &d8, &rate, &g126)) continue;
             char id[24];
             ident(m, a, id, sizeof id);
@@ -1470,10 +1468,10 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
             EnCell *m = &en_map[i];
             uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
             int t0 = -1, n0 = -1;
             float pose[7];
-            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || !coop_enemy_target_players(a, &t0, &n0)) continue;
+            if (a <= 1 || !coop_actor_gen_is(a, gen) || !coop_enemy_target_players(a, &t0, &n0)) continue;
             en_pose_of(a, pose);
             if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
             char id[24];
@@ -1488,11 +1486,11 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
             EnCell *m = &en_map[i];
             uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
             float mp[12];
             uint32_t mh = 0;
             int st = atomic_load_explicit(&m->state, memory_order_relaxed), nm;
-            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nm = coop_enemy_flock_probe(flock_cpu, a, mp, &mh)) <= 0) continue;
+            if (a <= 1 || !coop_actor_gen_is(a, gen) || (nm = coop_enemy_flock_probe(flock_cpu, a, mp, &mh)) <= 0) continue;
             float pose[7];
             en_pose_of(a, pose);
             if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
@@ -1510,10 +1508,10 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
             EnCell *m = &en_map[i];
             uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
             float vp[12];
             int st = atomic_load_explicit(&m->state, memory_order_relaxed), nv;
-            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nv = coop_enemy_carry_probe(a, i, vp)) <= 0) continue;
+            if (a <= 1 || !coop_actor_gen_is(a, gen) || (nv = coop_enemy_carry_probe(a, i, vp)) <= 0) continue;
             char id[24];
             ident(m, a, id, sizeof id);
             fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d,0", fv++ ? "," : ",\"fv\":{", id, st == EM_COPY ? 0 : 1, nv);
@@ -1657,8 +1655,8 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     for (int i = 0; i < EN_MAP_N; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
-        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;   // (the cell's actor is gone or another now)
+        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
+        if (a <= 1 || !coop_actor_gen_is(a, gen)) continue;   // (the cell's actor is gone or another now)
         float pose[7];
         en_pose_of(a, pose);
         for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;   // (nan or inf is no JSON: the line would be lost)
@@ -1703,10 +1701,9 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         int nlisted = 0;
         for (int i = 0; i < WILD_N; i++) {
             uint64_t a = atomic_load_explicit(&wild[i].actor, memory_order_relaxed);
-            uint32_t g = 0;
             int32_t st = 0;
             if (!a) continue;
-            if (!coop_rd(a + 0x10, &g, 4) || g != atomic_load_explicit(&wild[i].gen, memory_order_relaxed) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            if (!coop_actor_gen_is(a, atomic_load_explicit(&wild[i].gen, memory_order_relaxed)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
             float pose[7];
             en_pose_of(a, pose);
             for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;

@@ -94,9 +94,8 @@ static void sw_prune(void) {   // (gone or reused actors free their slot: nothin
     int n = atomic_load(&sw_n);
     for (int i = 0; i < n; i++) {
         uint64_t a = atomic_load(&sw[i].actor);
-        uint32_t g = 0;
         int32_t st = 0;
-        if (!a || (coop_rd(a + 0x10, &g, 4) && g == sw[i].gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 1 && st <= 6)) continue;
+        if (!a || (coop_actor_gen_is(a, sw[i].gen) && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 1 && st <= 6)) continue;
         plat_mutex_lock(&tl);
         atomic_store(&sw[i].actor, 0), atomic_store(&sw[i].bb, 0), atomic_store(&sw[i].last, -1);
         sw[i].hash = 0, sw[i].ix = -1;

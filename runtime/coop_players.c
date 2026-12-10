@@ -7987,8 +7987,7 @@ static int ride_place(const Slot *s, float out[3]) {
     float p[3], r[9];
     if (!s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id || !a) return 0;
     int32_t st = 0;
-    uint32_t g = 0;
-    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->ride_gen ||
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, s->ride_gen) ||
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
     if (s->ride_owner == COOP_RIDE_LIFT) {   // (this game's lift where it is at the owner's place; else its owner's world place: coop_story.c)
@@ -8033,8 +8032,7 @@ static void ride_resolve(void) {
         }
         // (kept for a second, a miss too, unless the actor found is gone or another at its address: findings 8 and 10)
         if (s->ride_res_owner == s->ride_owner && s->ride_res_id == s->ride_id && prop_tick - s->ride_res_tick < 30) {
-            uint32_t g = 0;
-            if (!s->ride_actor || (coop_actor_live(s->ride_actor) && coop_rd(s->ride_actor + 0x10, &g, 4) && g == s->ride_gen)) continue;
+            if (!s->ride_actor || (coop_actor_live(s->ride_actor) && coop_actor_gen_is(s->ride_actor, s->ride_gen))) continue;
         }
         uint64_t a = 0;
         if (s->ride_owner == COOP_RIDE_LIFT) { a = coop_lift_find(s->ride_id, s->want_pos); }   // (this game's lift: coop_story.c)

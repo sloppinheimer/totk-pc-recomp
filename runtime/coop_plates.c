@@ -105,7 +105,6 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
     for (int i = 0; i < PLATE_N; i++) {
         uint64_t a = plates[i].actor;
         int32_t st = 0;
-        uint32_t g = 0;
         float bp[3];
         if (!a || !more[i].hash || !plates[i].have_rest) continue;
         int push = 0;
@@ -113,7 +112,7 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
         for (int k = 0; k < 16 && !push; k++) push = heard[k].hash == more[i].hash && now - heard[k].ns < PLATE_HOLD;
         plat_mutex_unlock(&hk);
         if (!push && !judge) { more[i].pushing = 0; continue; }
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != more[i].gen || a != more[i].actor || !button_at(c, a, bp)) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, more[i].gen) || a != more[i].actor || !button_at(c, a, bp)) continue;
         float deep = on_depth(plates[i].name), dx = lp[0] - bp[0], dz = lp[2] - bp[2], dy = lp[1] - bp[1];
         int mine = have_lp && deep < 1 && dx * dx + dz * dz < 1 && dy > -0.3f && dy < 1.5f;   // (this Link stands on it; a large one is pushed all the same, as a Link may be too light for it)
         if (push && !mine) {

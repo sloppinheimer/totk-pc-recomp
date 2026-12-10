@@ -67,9 +67,8 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st, void *arg
     if (h) root[roots].actor = a, root[roots].hash = h, root[roots].gen = g, roots++;
 }
 static uint64_t root_live(int i) {   // root i's actor, still that one
-    uint32_t g = 0;
     uint64_t a = root[i].actor;
-    return coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == root[i].gen && coop_actor_hash(a) == root[i].hash ? a : 0;
+    return coop_actor_live(a) && coop_actor_gen_is(a, root[i].gen) && coop_actor_hash(a) == root[i].hash ? a : 0;
 }
 static uint64_t sender_of(uint64_t a) {   // its AttentionSender (class main+0x366d528), whose +0x18 is the actor
     uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;

@@ -69,8 +69,7 @@ _Static_assert(sizeof(MCarry) <= COOP_CTR_PAYLOAD, "one ENM_CARRY in one message
 // freed horse's memory for that horse.
 static int synced_enemy(uint64_t a) {
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
-    uint32_t g = 0;
-    return m && atomic_load_explicit(&m->state, memory_order_relaxed) != EM_FREE && coop_rd(a + 0x10, &g, 4) && g == atomic_load_explicit(&m->gen, memory_order_relaxed);
+    return m && atomic_load_explicit(&m->state, memory_order_relaxed) != EM_FREE && coop_actor_gen_is(a, atomic_load_explicit(&m->gen, memory_order_relaxed));
 }
 // The actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider), and 0 for a mount the enemy sync takes as
 // its own enemy (a horse: coop_enemy.c kind_of, coop_mount.c), as lifted_by leaves out an enemy held. Such a mount's

@@ -1556,9 +1556,8 @@ static void cnt_owner_scan(void) {
 static struct { uint64_t proj, rec; uint32_t gen; Enid id; uint32_t skey; int32_t idx; uint64_t rew_ns; uint32_t seq; } rcl;   // (this game's own recall, phase 0's; rec its record, gen its +0x10)
 static _Atomic uint64_t rcl_here_proj, rcl_here_until;   // (for the contact filter: the projectile this Link recalled, and until when)
 static _Atomic uint32_t rcl_here_gen;
-static int gen_is(uint64_t a, uint32_t g) { uint32_t x = 0; return a && coop_rd(a + 0x10, &x, 4) && x == g; }
 static _Atomic uint32_t n_rcl_found, n_rcl_sent, n_rcl_followed, n_rcl_missing;
-int coop_enemy_recalled_here(uint64_t a) { return a && atomic_load(&rcl_here_proj) == a && en_now() < atomic_load(&rcl_here_until) && gen_is(a, atomic_load(&rcl_here_gen)); }
+int coop_enemy_recalled_here(uint64_t a) { return a && atomic_load(&rcl_here_proj) == a && en_now() < atomic_load(&rcl_here_until) && coop_actor_gen_is(a, atomic_load(&rcl_here_gen)); }
 static void rcl_send(uint64_t p, int phase) {
     MRecall q;
     memset(&q, 0, sizeof q);
@@ -1573,7 +1572,7 @@ static void rcl_phase0(void) {   // (phase 0, under the enemy lock)
     if (rcl.proj) {
         // (still that actor, by its +0x10, and still its record's projectile: the pool reuses an actor for another shot,
         // and another's hits are not this Link's blows)
-        int alive = gen_is(rcl.proj, rcl.gen) && rec_proj(rcl.rec) == rcl.proj && coop_actor_live(rcl.proj);
+        int alive = coop_actor_gen_is(rcl.proj, rcl.gen) && rec_proj(rcl.rec) == rcl.proj && coop_actor_live(rcl.proj);
         if (alive && coop_rewound_here(rcl.proj)) rcl.rew_ns = now;
         if (alive && now - rcl.rew_ns < 3 * SEC) {
             atomic_store(&rcl_here_gen, rcl.gen), atomic_store(&rcl_here_proj, rcl.proj), atomic_store(&rcl_here_until, now + SEC / 2);
@@ -1636,7 +1635,7 @@ static struct { _Atomic uint64_t proj; _Atomic uint32_t gen; _Atomic uint64_t un
 static _Atomic uint32_t n_rcl_released, n_rcl_badq;
 int coop_enemy_recall_followed(uint64_t a) {
     uint64_t now = en_now();
-    for (int i = 1; i <= 8; i++) if (a && atomic_load(&rcl_fol[i].proj) == a && now < atomic_load(&rcl_fol[i].until) && gen_is(a, atomic_load(&rcl_fol[i].gen))) return 1;
+    for (int i = 1; i <= 8; i++) if (a && atomic_load(&rcl_fol[i].proj) == a && now < atomic_load(&rcl_fol[i].until) && coop_actor_gen_is(a, atomic_load(&rcl_fol[i].gen))) return 1;
     return 0;
 }
 // (a followed projectile whose statements stopped: let go here, its driven mark cleared and its forced velocity zeroed,
@@ -1644,7 +1643,7 @@ int coop_enemy_recall_followed(uint64_t a) {
 static void rcl_release(Cpu *c, int id, const char *why) {
     uint64_t p = atomic_load(&rcl_fol[id].proj);
     if (!p) return;
-    if (gen_is(p, atomic_load(&rcl_fol[id].gen))) coop_players_follow_release(c, p);
+    if (coop_actor_gen_is(p, atomic_load(&rcl_fol[id].gen))) coop_players_follow_release(c, p);
     atomic_store(&rcl_fol[id].proj, 0), atomic_store(&rcl_fol[id].until, 0);
     uint32_t n = atomic_fetch_add(&n_rcl_released, 1) + 1;
     if (n <= 20 || !(n % 50)) rt_log("coop: en: recall: player %d's recalled projectile %llx let go here: %s (%u let go so far)", id, (unsigned long long)p, why, n);

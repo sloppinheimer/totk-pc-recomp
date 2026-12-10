@@ -568,10 +568,9 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
 static int word_holds(const Hold *h, uint32_t fr) {
     if (!h->held_since || fr - h->word_frame > 6) return 0;
     EnCell *m = en_cell_of(h->hand);
-    uint32_t g = 0;
     char nm[32] = "";
     if (!m || atomic_load_explicit(&m->gen, memory_order_relaxed) != h->gen || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    if (!coop_rd(h->hand + 0x10, &g, 4) || g != h->gen) return 0;
+    if (!coop_actor_gen_is(h->hand, h->gen)) return 0;
     return !strncmp(coop_actor_name(h->hand, nm, sizeof nm), "MiasmaTentacle", 14);
 }
 static uint64_t selector_actor(uint64_t sel) {
@@ -647,8 +646,7 @@ static void holds_sweep(Cpu *c) {
         Off o = {0};
         hl_lock();
         Hold *h = &holds[i];
-        uint32_t g = 0;
-        int gone = h->hand && (!coop_rd(h->hand + 0x10, &g, 4) || g != h->agen);
+        int gone = h->hand && (!coop_actor_gen_is(h->hand, h->agen));
         if (gone) {
             if (h->rider) o = take_off(h, "its hand is gone");
             memset(h, 0, sizeof *h);

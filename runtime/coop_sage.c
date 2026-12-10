@@ -240,8 +240,7 @@ static void copy_drop(Cpu *c, SageCopy *s, const char *why, int id, int k) {
         if (got && !a) a = got, atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1), coop_rd(a + 0x10, &s->gen, 4);
     }
     if (a) {
-        uint32_t g = 0;
-        if (coop_rd(a + 0x10, &g, 4) && g == s->gen) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        if (coop_actor_gen_is(a, s->gen)) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
         atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), atomic_fetch_add(&n_deleted, 1), sfx_copy_users(id, k, 0);
         rt_log("coop: sage: player %d's %s copy deleted here (%s)", id, form_name(k, s->soul), why);
     }
@@ -351,8 +350,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
                        id, form_name(k, s->soul), st.pos[0], st.pos[1], st.pos[2], n + 1);
             }
             int32_t ast = 0;
-            uint32_t g = 0;
-            if (!coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->gen) {   // (gone here: asked for again after SAGE_RETRY_NS)
+            if (!coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6 || !coop_actor_gen_is(a, s->gen)) {   // (gone here: asked for again after SAGE_RETRY_NS)
                 sfx_stop_copy(c, id, k);
                 atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), s->have = 0, s->retry_ns = now + SAGE_RETRY_NS;
                 atomic_fetch_add(&n_remade, 1), sfx_copy_users(id, k, 0);

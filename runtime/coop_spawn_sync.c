@@ -922,7 +922,6 @@ void spawn_tick(Cpu *c) {
             int32_t st = 0;
             uint32_t ka = coop_world_spawn_key(a), id = 0, rid = 0;
             uint64_t ra = 0;
-            uint32_t ag = ~0u;
             // (the copy itself: its claim's link live and naming its address, and the actor at the address carrying the
             // link's id, the copy's own. A freed copy fails the first: the actor manager's delete pass main+0x54c354, at
             // the actor's state 7 to 8 and before its destructor (vtable +0x70) and its free, takes the reference
@@ -933,7 +932,7 @@ void spawn_tick(Cpu *c) {
             // between this read and the delete request below is not ruled out: which thread runs main+0x54c354 is not
             // read (facts/enemies.md, the slot link: +0x40 alone can read a later actor at a freed address, which the
             // id tests rule out))
-            int live = made_link(k, &id, &rid, &ra) && ra == a && coop_rd(a + 0x10, &ag, 4) && ag == id;
+            int live = made_link(k, &id, &rid, &ra) && ra == a && coop_actor_gen_is(a, id);
             int ours = live && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (!ka || ka == made[k].key);
             uint64_t age = now - made[k].ns;
             if (ours && st >= 0 && st < 2 && age > 10000000000ull) {

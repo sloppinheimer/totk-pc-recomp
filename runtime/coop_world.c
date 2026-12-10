@@ -323,9 +323,8 @@ void coop_actors_recent_st(int lo, void (*fn)(uint64_t actor, const char *name, 
         // (the look is up to ACTS_EVERY frames old: each actor is still that one, live, before it is handed on; one
         // gone or another actor at its address meanwhile is passed over, counted. The lead's review of 54c30cf9)
         int32_t st = 0;
-        uint32_t g = 0;
         uint64_t a = acts_live[i].a;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != acts_live[i].gen) { atomic_fetch_add(&acts_gone, 1); continue; }
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6 || !coop_actor_gen_is(a, acts_live[i].gen)) { atomic_fetch_add(&acts_gone, 1); continue; }
         fn(a, acts_live[i].nm, acts_live[i].key, (int)st, arg);
     }
     plat_mutex_unlock_shared(&acts_rw);
