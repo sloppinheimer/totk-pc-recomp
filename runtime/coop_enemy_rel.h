@@ -4,6 +4,7 @@
 #include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
+#include "coop_state.h"
 #include "cpu.h"
 #include <stddef.h>
 

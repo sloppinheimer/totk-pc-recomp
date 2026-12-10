@@ -20,6 +20,7 @@
 #include "coop_ent_msg.h"
 #include "coop_game.h"
 #include "coop_net.h"
+#include "coop_state.h"
 #include "dispatch.h"
 #include "host.h"
 #include "layout.h"

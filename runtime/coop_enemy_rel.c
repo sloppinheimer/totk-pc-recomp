@@ -31,6 +31,7 @@
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
+#include "coop_state.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"

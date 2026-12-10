@@ -29,6 +29,7 @@ typedef int Sock;
 
 #include "cfg.h"
 #include "coop_net.h"
+#include "coop_state.h"
 #include "host.h"
 #include "platform/platform.h"
 

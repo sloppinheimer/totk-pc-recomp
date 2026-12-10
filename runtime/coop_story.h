@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include "coop_net.h"
+#include "coop_state.h"
 
 #ifdef __cplusplus
 extern "C" {

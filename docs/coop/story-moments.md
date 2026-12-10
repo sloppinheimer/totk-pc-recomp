@@ -10,7 +10,7 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
 
 ## What the stand-in is made from
 
-- **The owner's game sends** its Link's state about 30 times a second (`NetState`, `runtime/coop_net.h`) [code]:
+- **The owner's game sends** its Link's state about 30 times a second (`NetState`, `runtime/coop_state.h`) [code]:
   - its place and turn, read at phase 0 with that frame's stamp (`coop_players.c` coop_players_phase0);
   - the first 16 slots of its Link's animation player (clip, weight, frame, rate, body mask), read from the model's
     player `[[[actor+0x228]+8]+0x28]+0x40` (`coop_standin_anim.c` coop_anim_pack, anim_player_of). The rate is
