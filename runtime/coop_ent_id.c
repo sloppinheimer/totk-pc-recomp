@@ -119,7 +119,7 @@ static int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
     uint64_t actor = c->x[0];
-    int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
+    int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_net_on();
     if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8)) return 0;
     // (main+0x54cb00 is the actor's state machine: it makes one, and it ends one, +0x28's bit 17 asked by the delete
     // (main+0x63baa8). One asked to go is no make: a thing made before the record began, whose making record is still at
@@ -412,12 +412,11 @@ void ent_ring_events(Cpu *c) {
             if (ev.flag & 1) break;                                   // a delete this code asked
             if (e->flags & ENT_UNTOLD) { ent_drop(e); break; }        // a cancelled hologram, a thing nothing was told of: nothing is sent (S 4.6)
             if (e->owner != me || e->life != LIFE_LIVE) break;        // a copy's going is local (S 5.8)
-            int dead = died_kind(ev.actor, ev.gen, &kind);
+            died_kind(ev.actor, ev.gen, &kind);
             uint64_t lr = ev.lr;
             // Reason 0 is the game's "delete this actor": every death procedure (straight, through the deferring wrapper
             // or its later runner), the lapse and green-kill fallbacks, a pick-up. The unloads have their own reasons
             // (3, 4, 5, 6, 7, 10). So reason 0 is a destroy, but for a refused creation (from main+0x54db94).
-            (void)dead;
             int destroy = ev.reason == 0 || ev.reason == 2;
             if (ev.reason == 2) kind = 0xff;
             if (ev.reason == 0 && lr == 0x54db94) break;              // a refused creation

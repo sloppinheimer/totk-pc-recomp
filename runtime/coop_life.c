@@ -53,12 +53,7 @@ int64_t frame_step_world_us(void);
 #define DEATH_COMPONENT 0x1b4b738
 #define BOND_MAKER 0x1916830
 #define ITEM_CHANGE 0x209b754
-#define FLAG_GET_BOOL 0x3d01a0         // (member hash) -> bool, in the game-data struct IsGet
-#define ISGET_AUTOBUILDER 0x5d930d12u  // IsGet.Obj_AutoBuilder
-#define ISGET_ULTRAHAND 0xdc817e80u    // IsGet.Obj_UltraHand
 #define AB_SINGLETON 0x3a62ef0         // the Autobuild ability (a game manager made at boot)
-#define GROUP_TABLE 0x395f6f8          // [[main+0x395f6f8]]: +0x20 count, +0x28 groups (0xa70 bytes each)
-#define BOND_POOL_ROOT 0x3ad27c8       // [[[[root]+0xc8]+0xe0]+0x188]: +0x20 free, +0x38 used
 
 static __thread int free_confirm;   // a copy's confirm runs on this thread (coop_life_free_confirm): an item change
                                    // another thread makes meanwhile (the player picking something up) still counts
@@ -192,7 +187,6 @@ static void x3_message(Cpu *c) {
 // directly) is refused, and so are the deletes the green kill and the lapse fall back to (from main+0x272178,
 // main+0x2f9264, main+0x2f7528). The game that runs the contraption decides its parts' deaths (P4 replays them here).
 // Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
-static _Atomic uint32_t g4_refused;   // all refusals since the start (coop_life_refused, the clean-run line)
 static __thread int death_allowed;   // (coop_ctn.c asks a copy the death its part had where the build runs)
 void coop_life_death_allow(int on) { death_allowed = on; }
 static int g4_refuse(Cpu *c, const char *what, uint64_t actor, uint64_t arg) {
@@ -208,7 +202,6 @@ static int g4_refuse(Cpu *c, const char *what, uint64_t actor, uint64_t arg) {
         if (!seen[i].lr) { seen[i].lr = lr[0], seen[i].arg = arg, n = seen[i].n = 1; break; }
     }
     plat_mutex_unlock(&sl);
-    atomic_fetch_add(&g4_refused, 1);
     if (n && (n & (n - 1)) == 0) {
         char nm[48];
         rt_log("coop: g4: %s %llu of a follower part %llx '%s' refused (%u from main+%#llx <- %#llx)", what, (unsigned long long)arg,
@@ -392,7 +385,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
 }
 
 static __thread int v3_inner, in_follow_sender, in_follow_cannon;
-static _Atomic uint32_t sender_dropped, shots_kept;
 static uint64_t v3_node_actor(uint64_t node) {   // an AI node's actor ([[node +8] +8] +0x1f8)
     return node ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
 }
@@ -605,7 +597,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
             }
         }
         if (!in_follow_sender) return 0;
-        atomic_fetch_add(&sender_dropped, 1);
         c->x[0] = 0;
         return 1;
     }
@@ -645,7 +636,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
             c->x[0] = 0xffffffffull;
             return 1;
         }
-        atomic_fetch_add(&shots_kept, 1);
         c->x[0] = 0xffffffffull;   // (the 32-bit -1 the function answers, zero-extended: finding 88)
         return 1;
     }

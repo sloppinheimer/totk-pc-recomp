@@ -574,11 +574,10 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     static int64_t said;
     if (coop_debug() && now - said > 500000) {
         said = now;
-        float vb[3] = {0}, f68 = 0;
+        float vb[3] = {0};
         uint64_t flags = 0;
         coop_rd(rb + 0xf8, vb, sizeof vb), coop_rd(rb + 0x68, &flags, 8);
         uint64_t in_world = coop_rd_ptr(rb + 0x70), req = coop_rd_ptr(rb + 0x60);
-        (void)f68;
         rt_log("coop: follow: %.2f s copy %08x: error %.3f m (%.3f %.3f %.3f) %.1f deg, age %.3f s, v* %.2f %.2f %.2f, V %.2f %.2f %.2f, gc %.3f, "
                "I %.2f %.2f %.2f; root y %.3f, its velocity %.2f %.2f %.2f, flags %#llx, +0x70 %llx, request %llx, target y %.3f",
                now / 1e6, key, ep, e_p[0], e_p[1], e_p[2], er * deg, age, v_star[0], v_star[1], v_star[2], V[0], V[1], V[2], fs->gc,

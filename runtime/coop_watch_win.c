@@ -49,7 +49,7 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *ep) {
     if (er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
     uint64_t a = (uint64_t)er->ExceptionInformation[1];
     if (a < page_lo || a >= page_hi || !page_lo) return EXCEPTION_CONTINUE_SEARCH;
-    if (a >= lo && a < hi && coop_watch_counts() && (!coop_watch_writes || er->ExceptionInformation[0] == 1)) note(rt_lifted_function((uintptr_t)ep->ContextRecord->Rip), a);
+    if (a >= lo && a < hi && (!coop_watch_writes || er->ExceptionInformation[0] == 1)) note(rt_lifted_function((uintptr_t)ep->ContextRecord->Rip), a);
     else InterlockedIncrement(&outside);
     DWORD o;
     VirtualProtect((void *)(uintptr_t)page_lo, page_hi - page_lo, old_prot, &o);

@@ -55,12 +55,8 @@
 
 #define SCENE_SLOT 0x3add238      // [main+] -> +0x1e8 scene (runtime/frame_rate.c player_pos)
 #define ACTOR_MGR_SLOT 0x395e008  // [[main+]] = the actor manager the AI node passes as x0
-#define REQUEST_CREATE 0x599670   // coop_ActorMgr_requestCreateActor
 #define CLAIM_ACTOR 0x1877160     // (handle, link out, 1, 0): what the AI node calls once the handle reads 3
-#define SET_DEPENDENCY 0x5b811c   // (actor system, parent, child): queues a parent -> child update dependency
-#define ACTOR_SYSTEM_SLOT 0x3ad6d80   // [main+] = the actor system SET_DEPENDENCY takes
 #define INPUT_MGR_SLOT 0x3960150      // [[main+]] = the game's controller manager; getController main+0x37ccc0
-#define EDGE_TABLE_SLOT 0x395da68     // [[main+]] +0x2f0 count, +0x2f8 edges {parent, child} (16 bytes each)
 #define ACTOR_NAME 0x218
 #define ACTOR_POS 0x2b4
 #define ACTOR_ROT 0x2c0
@@ -253,12 +249,6 @@ static void spawn(Cpu *c, int k) {
     last_status[k] = -1;
 }
 
-// The handle's status (low 16 bits of the word it points to): 0 none, 3 created and waiting to be claimed, 4 failed.
-static int handle_status(int k) {
-    uint64_t w = rd_ptr((uint64_t)(uintptr_t)handles[k]);
-    uint32_t st = 0;
-    return w && rd(w, &st, 4) ? (int)(st & 0xffff) : 0;
-}
 
 // Once per call site of the gamepad read: the guest call chain (x30, then the frame-pointer chain from x29), as main+
 // offsets, to find the code that hands controller input to the Player.
@@ -510,17 +500,12 @@ void coop_fn_hit(uint64_t addr, uint64_t lr, uint64_t x0) {
 #define INPUT_COPY 0x37d330   // (input object, controller): the per-frame update (main+0x37c944) fills its consumers
 
 #define ACTOR_CALC 0x41bb20   // per-actor update from the actor job (main+0x2f175c), x0 = actor (profiler, 2026-11-03)
-static __thread int in_calc;      // this thread runs ACTOR_CALC through the wrapper
-static uint8_t neutral[0x200];    // the input object while nothing is held: coop_tick takes it 3 s into the world
-static _Atomic int neutral_ok;
 
 
-int coop_watch_counts(void) { return 1; }   // (coop_watch_win.c: every fault counts)
 
 
 static int calc_wrap(Cpu *c, uint64_t addr) {
     uint64_t actor = c->x[0];
-    (void)in_calc;
     // This PC's Link: its update takes the controller lock (above), so no co-op Link's controller is in the manager
     // while it reads it. Only while there are co-op Links.
     static __thread int in_mine;
@@ -1092,11 +1077,6 @@ void coop_tick(struct Cpu *c) {
         if (!prof4 || frame_step_world_us() > 0) g_fnprof = 1;   // resolution.c switches it off once the render size is set
         if (++t % 300 == 0) p3_report();
     }
-    if (!atomic_load(&neutral_ok) && atomic_load(&copy_dst[0]) && frame_step_world_us() > 3000000 &&
-        rd(atomic_load(&copy_dst[0]), neutral, sizeof neutral)) {
-        atomic_store(&neutral_ok, 1);
-        rt_log("coop: idle input snapshot taken");
-    }
     coop_ctr_tick();   // the contraption channel (coop_ctr.c): before the players, so their pass sees this poll's messages
     coop_sess_net();   // session state (coop_sess.c)
     coop_enemy_net();   // the enemy sync's net half (coop_enemy.c)
@@ -1186,7 +1166,7 @@ void coop_tick(struct Cpu *c) {
             }
         }
         if (!rd_ptr((uint64_t)(uintptr_t)handles[k])) continue;
-        int st = handle_status(k);
+        int st = coop_handle_status((const uint8_t *)handles[k]);
         if (st != last_status[k]) rt_log("coop: %s handle status %d", names[k], st);
         last_status[k] = st;
         if (st == 4) {   // the game would not make it: the request's record freed, so the next spawn can ask again

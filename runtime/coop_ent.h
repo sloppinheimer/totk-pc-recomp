@@ -99,7 +99,6 @@ typedef struct {            // an island this game owns (S 3.3)
     uint32_t dev_sig;                                       // what the last POSE said of its devices: a change is sent at once
     uint8_t frozen; int64_t offer_ms;
     int16_t rec;                                            // its Recipe, -1 none
-    uint8_t due; int64_t read_ms;
 } Island;
 
 typedef struct {            // a statement of two or more members, or of one member with a bond (S 6.2)
@@ -139,11 +138,11 @@ typedef struct {            // the owner's memory of an answer, stored as fields
 
 typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms, ok_ms; uint32_t need_number; } EntPeer;   // ok_ms: when its index last agreed with this table
 
-enum { DEC_NONE, DEC_OURS, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
+enum { DEC_NONE, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
 
 enum { EV_NONE, EV_GLUE, EV_STRUCT, EV_DELETE, EV_DEATH, EV_CREATED, EV_GRAB, EV_TOGGLE, EV_SWITCH };
-typedef struct {            // (the ring is under a mutex; seq is not read)
-    _Atomic uint32_t seq; uint8_t kind, flag, decision, batch; uint32_t gen, reason; uint64_t actor, a2, lr, edge; float m[2][12];
+typedef struct {            // (the ring is under a mutex)
+    uint8_t kind, flag, decision, batch; uint32_t gen, reason; uint64_t actor, a2, lr, edge;
 } Ev;
 
 // ---- The group view: one island as the kept code of coop_ctn.c sees it, rebuilt by coop_ent.c each frame ---------------

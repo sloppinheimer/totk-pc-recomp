@@ -25,7 +25,6 @@
 // (coop_spawn.c coop_hook).
 void coop_ent_seq_calc(Cpu *c) {
     coop_ent_phase0(c);
-    coop_autobuild_seq_tests(c);
 }
 
 // The co-op tick while another player is in the session (coop_hitchan.c coop_hitchan_tick).

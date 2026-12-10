@@ -1093,7 +1093,7 @@ int coop_enemy_cell_runs(EnCell *m) {
 // swarm's later body that game A sent was never claimed by A and was claimed by B's copy five seconds on, and outlived
 // A's own body there: build/survey-swarm2, key 09241638.)
 static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
-    if (!m->rt || !m->hash || m->why_actor == actor || !coop_spawn_sent_here(m->hash)) return;
+    if (!m->rt || !m->hash || m->why_actor == actor || !coop_spawn_made_here(m->hash)) return;
     m->why_actor = actor;
     static _Atomic int said;
     char nm[48];

@@ -9,7 +9,6 @@ extern "C" {
 
 int coop_ab_log_on(void);
 int coop_autobuild_hook(Cpu *c, uint64_t addr);
-void coop_autobuild_seq_tests(Cpu *c);
 void coop_autobuild_tick(Cpu *c, uint64_t me);
 
 #ifdef __cplusplus

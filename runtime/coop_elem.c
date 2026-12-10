@@ -1339,7 +1339,6 @@ static void tests(Cpu *c) {
     }
 }
 
-static int lowest_here(void);
 static uint64_t thunder_mgr(void) {   // [[[main+0x395dc20]]+0xd0] the weather system, its +0x228 the thunder manager
     uint64_t wm = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20)), w = wm ? coop_rd_ptr(wm + 0xd0) : 0;
     return w ? coop_rd_ptr(w + 0x228) : 0;

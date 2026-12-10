@@ -525,7 +525,6 @@ void rec_pass(Cpu *c) {
             continue;
         }
         int hot = st->bond_step || st->state == ST_MAKING || now - st->ms < 200;
-        if (!hot && st->state == ST_AGREE && now - st->pass_ms < 1000) continue;
         if (!hot && now - st->pass_ms < (st->state == ST_AGREE ? 1000 : 250)) continue;
         st->pass_ms = now;
         rec_one(c, st, i);

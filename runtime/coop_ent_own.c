@@ -31,7 +31,7 @@
 static Req reqs[REQ_N];
 static Ask asks[ASK_N];
 static Ans ans[ANS_N];
-static uint32_t req_next = 1, stmt_number;
+static uint32_t req_next = 1;
 static uint8_t ent_owed[ENT_N];             // bit p: a statement of a DEAD or GONE entity is owed to peer p
 static int16_t became_mine[64];
 static int became_n;
@@ -799,9 +799,8 @@ static uint32_t index_hash(uint64_t owner, uint32_t *count) {
 static void index_in(const CoopCtrMsg *m, uint64_t age_ns) {
     IndexMsg x;
     int p = m->from_id - 1;
-    static int64_t seen_us[ENT_PEERS], grant_ms[ENT_PEERS];
+    static int64_t seen_us[ENT_PEERS];
     int64_t now = ent_ms();
-    (void)grant_ms;
     if (m->len < (int)sizeof x || p < 0 || p >= ENT_PEERS || age_ns > 3000000000ull) return;
     memcpy(&x, m->d, sizeof x);
     if (now - seen_us[p] < 1900) return;   // (each INDEX once: they come every 2 s)
@@ -1183,6 +1182,5 @@ void own_net(void) {
         int64_t keep = ans[i].kind == ANS_BOND ? 30000 : 10000;
         if (ans[i].used && !ans[i].send && now - ans[i].ms > keep) ans[i].used = 0;
     }
-    (void)stmt_number;
     plat_mutex_unlock(&ent_lock);
 }
