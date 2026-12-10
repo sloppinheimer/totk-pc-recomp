@@ -78,7 +78,7 @@ int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's sc
 int coop_ent_ice_unsent(void) { return atomic_load_explicit(&ice_unsent, memory_order_relaxed); }   // (that scan has the line)
 // main+0x599670, the asynchronous create request: (mgr, &name, arg, handle x3, lane, placement record x5, ...). It is
 // run inside the hook; afterwards [x3] is the pool record R the request made.
-int coop_ent_create_hook(Cpu *c, uint64_t addr) {
+static int coop_ent_create_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
     char nm[64] = "";
@@ -115,7 +115,7 @@ int coop_ent_create_hook(Cpu *c, uint64_t addr) {
 // main+0x54cb00(actor): the game marks an actor created here (the pool record R at actor +0x1b8 gets status 3 and the
 // actor at R +8). Run inside the hook, then the record is looked up. The read before the wrap is a plain load: the
 // function runs for every actor in the making, and x0 is the actor it was called for.
-int coop_ent_created_hook(Cpu *c, uint64_t addr) {
+static int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
     uint64_t actor = c->x[0];
@@ -153,7 +153,7 @@ void coop_ent_test_mint(uint64_t actor) {
 }
 // main+0xa1bc30, the synchronous create (placement record in x3): none of its callers read makes a device; a device
 // name through it is logged.
-int coop_ent_create_sync_hook(Cpu *c) {
+static int coop_ent_create_sync_hook(Cpu *c) {
     char nm[64] = "";
     uint64_t np = coop_rd_ptr(c->x[1]);
     static _Atomic int said;
@@ -217,7 +217,7 @@ void coop_ent_switch_seen(uint64_t actor, uint8_t bits) {   // a switch event pu
 }
 // The seat claim main+0x502e60(rider component, stick handle, mode, seat): refused for this Link on a stick of an
 // island whose owner holds or rides it (S 5.6). Every refusal of the game's own returns before any write.
-int coop_ent_seat_hook(Cpu *c) {
+static int coop_ent_seat_hook(Cpu *c) {
     uint64_t rider = c->x[0], h = c->x[1];
     if (!rider || !h || coop_rd_ptr(rider + 0x18) != coop_player_actor()) return 0;
     uint64_t slot = coop_rd_ptr(h + 8), stick = 0;

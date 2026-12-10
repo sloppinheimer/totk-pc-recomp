@@ -340,7 +340,6 @@ void en_entry_free(En *e);
 static inline uint64_t en_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 static inline uint64_t en_bsa(uint64_t a) { uint64_t k = en_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
 uint64_t en_hash_of(uint64_t actor);
-int en_gate_open(uint64_t actor);
 int32_t en_hp_of(uint64_t actor);
 int en_alive(uint64_t actor, uint32_t gen);
 void en_pose_of(uint64_t actor, float pose[7]);
@@ -502,7 +501,6 @@ int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);
 int en_tombed(uint64_t hash);
 void en_creator_deleted(uint64_t a);
 // ("Gone: ended or offered", below)
-void en_delete_forget(int i);
 int en_owner_id_of(uint64_t actor);
 int coop_enemy_cell_runs(EnCell *m);
 void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off);

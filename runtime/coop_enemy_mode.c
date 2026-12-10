@@ -48,7 +48,7 @@ typedef struct {
 } MMode;
 #define MODE_HEAD ((int)offsetof(MMode, ints))
 
-int en_mode_on(void) {
+static int en_mode_on(void) {
     return coop_mode_keys_n > 0;
 }
 static int nkeys(void) { return coop_mode_keys_n < MODE_KEYS ? coop_mode_keys_n : MODE_KEYS; }

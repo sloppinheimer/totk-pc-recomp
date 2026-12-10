@@ -29,7 +29,6 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr);
 void en_pose_phase0(void);
 int en_kack_on(void);
 int en_kack_say(int ei, uint32_t epoch, char *out, int max);
-void en_pose_precalc(uint64_t actor, EnCell *m);
 int en_bone_req_read(uint64_t actor, float out[16]);
 void en_look_cell_reset(int cell);
 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);

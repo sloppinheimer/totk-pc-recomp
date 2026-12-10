@@ -134,9 +134,6 @@ typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad; uint16_t seq; i
 //   - a player whose actor is not here yet: the shoot waits for it, up to TGT_WAIT frames, then goes without;
 //   - no target stated (0): a target the copy's reused record still holds from before is released;
 //   - a target that is no player (0xff): left as the copy's own.
-// Whether a shot's projectile has its owner's target here decides where that projectile's own shots are shown
-// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at): they are the owner's alone ("A
-// projectile's own shots"), and the object sync takes them.
 #define TGT_WAIT 3
 static uint64_t rec_target(uint64_t r) {   // the actor a record's target link names, 0 none
     uint64_t ref = coop_rd_ptr(r + 0x40);
@@ -153,31 +150,6 @@ static uint8_t tgt_who(uint64_t ta) {
     if (ta == coop_player_actor()) return (uint8_t)(1 + coop_net_id());
     for (int id = 0; id < 32; id++) if (coop_player_standin(id) == ta) return (uint8_t)(1 + id);
     return 0xff;
-}
-// The projectiles whose last shot has a player for its target in this game: the owner's when it stated one, a copy's
-// when it linked it. Keyed by the projectile (pooled, so its next shot decides again).
-#define SUBOK_N 64
-static _Atomic uint64_t subok_p[SUBOK_N];
-static _Atomic uint8_t subok_v[SUBOK_N];
-static void sub_ok_set(uint64_t proj, int ok) {
-    if (proj < 0x10000) return;
-    uint32_t h = (uint32_t)((proj >> 4) * 2654435761u) % SUBOK_N;
-    for (int k = 0; k < SUBOK_N; k++, h = (h + 1) % SUBOK_N) {
-        uint64_t v = atomic_load(&subok_p[h]);
-        if (!v) atomic_compare_exchange_strong(&subok_p[h], &v, proj), v = atomic_load(&subok_p[h]);
-        if (v == proj) { atomic_store(&subok_v[h], (uint8_t)ok); return; }
-    }
-    // (full: a projectile not found is "not ok", which leaves its shots to the object sync)
-}
-int en_shot_sub_ok(uint64_t proj) {
-    if (proj < 0x10000) return 0;
-    uint32_t h = (uint32_t)((proj >> 4) * 2654435761u) % SUBOK_N;
-    for (int k = 0; k < SUBOK_N; k++, h = (h + 1) % SUBOK_N) {
-        uint64_t v = atomic_load(&subok_p[h]);
-        if (v == proj) return atomic_load(&subok_v[h]);
-        if (!v) return 0;
-    }
-    return 0;
 }
 // 1: the record names this game's actor of the stated player; 0: not (none or no player stated, refused, or given up);
 // -1: the player's actor is not here yet (asked again next frame unless last_try).
@@ -327,7 +299,7 @@ static uint64_t via_actor(uint64_t enemy, uint8_t via) {
 
 // ---- A projectile's own shots ------------------------------------------------------------------------------------------
 // Some projectiles shoot too, with a Shooter of their own: the King Gleeok's huge ice beam rains its Drake_Icicles, a
-// Mucktorok's beams theirs. Before, each game's projectile made its own once it had its owner's target (en_shot_sub_ok),
+// Mucktorok's beams theirs. Before, each game's projectile made its own once it had its owner's target,
 // so the two games' rains fell apart, and where the copy's projectile had no such target its shots were left to the
 // object sync. Now they are the parent's owner's, as its own shots are: the owner
 // states each of them with the record whose projectile shot it (pkey/pidx of the Shooter via names, sub 1), the copy
@@ -1125,7 +1097,6 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         for (int k = 0; k < 16 && at < 0; k++) if (!own_shooting[k].cell || coop_sess_frame_no() - own_shooting[k].frame > 60) at = k;
         if (at >= 0) own_shooting[at].cell = ci + 1, own_shooting[at].frame = coop_sess_frame_no();
     }
-    if (h->kind == 2) sub_ok_set(rec_proj(r), tgt && tgt != 0xff);   // (its projectile's own shots: en_shot_sub_ok)
     if (h->kind == 1 && tl_in_eu && !sub) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
     if (h->kind == 2 && !via && !sub) arrow_say(m, h->key, h->idx, 0, att, b33);
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12), memcpy(h->start, start0, 12);
@@ -1644,7 +1615,7 @@ static void rcl_phase0(void) {   // (phase 0, under the enemy lock)
     }
 }
 // (coop_players.c coop_recall_follow) this game's projectile of that enemy's record, alive, 0 none; under the lock
-uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
+static uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
     uint64_t p = 0;
     coop_lock_wait(&en_lock);
     for (int i = 0; i < EN_N && !p; i++) {
@@ -2122,7 +2093,6 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                     if (!h->sub) start_give(c, r, h->start);   // ("Where a held throw starts")
                     if (fa_k >= 0) atomic_store(&fr_used[fa_k], 1);   // (its fruit's shot made: fruit_of_arrow passes it over from now)
-                    sub_ok_set(rec_proj(r), tg > 0);
                 }
                 if (h->kind == 1 && (ret & 1)) tgt_give(c, r, h->tgt, 1);   // (after the prepare, which filled it from the copy's own list)
                 // A record keeps its projectile for good (its link at R+0x20, which the prepare wakes, and by which the

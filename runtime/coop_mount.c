@@ -183,7 +183,7 @@ static uint64_t call_fv(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, float s0_
     return r;
 }
 // An actor's gait floats as its ASBB holds them now (n of its names; 0: no ASBB). Phase 0 or the actor's own thread.
-int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]) {
+static int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]) {
     int n = 0;
     const char *const *names = gait_names(coop_mount_kind(nm), nm, &n);
     uint64_t b = names ? asbb_of(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0, get_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x178) : 0;
@@ -567,7 +567,6 @@ static uint64_t horse_uid(uint64_t a) {
     }
     return 0;
 }
-int coop_mount_owned_horse(uint64_t a) { return horse_uid(a) != 0; }
 // The owned-horse manager's current horse (mgr+0x68): a wild horse registered at a stable keeps its actor, which the
 // register stores there, and gets no UidHash of the save's [read: the side notes horse-register-coat.md: the only
 // writers of UidHash are create lists]; a put-away clears or replaces it. The manager is resident 21: G =

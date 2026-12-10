@@ -10,7 +10,6 @@ extern "C" {
 #endif
 
 void coop_an_flock_sent(const En *e, uint32_t bytes);
-int coop_an_entry(const En *e);
 int coop_an_near_link(const float p[3], float r);
 void coop_an_insect_seen(int in);
 void coop_an_plan(void);

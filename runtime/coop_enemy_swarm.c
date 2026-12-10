@@ -444,6 +444,7 @@ static int held_rider(uint64_t r) {
     hl_unlock();
     return any;
 }
+static int coop_swarm_me_seated(void);
 void en_swarm_getoff_seen(Cpu *c, uint64_t off) {   // (coop_enemy_hooks.c: the three get-offs, before they run)
     if (!c->x[0]) return;
     {   // (this game's Link, put on a hand by its owner's word: what takes it off, gate D; research R75 round 5)
@@ -475,6 +476,7 @@ static int mash_test(uint32_t held_frames) {
     float s = held_frames / 60.f;
     return s >= a && s < a + b;
 }
+static int me_left_of(uint64_t hand);
 static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: is this game's player held by it?)
     MHold q, r = {0};
     int owner = 0;
@@ -755,8 +757,8 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     return 1;
 }
 // Whether this game's Link left the hand by itself in this hold (coop_swarm_held_phase0): held_answer tells the owner.
-int me_left_of(uint64_t hand) { return me_seat.left && me_seat.hand == hand; }
-int coop_swarm_me_seated(void) { return me_seat.seated; }
+static int me_left_of(uint64_t hand) { return me_seat.left && me_seat.hand == hand; }
+static int coop_swarm_me_seated(void) { return me_seat.seated; }
 // The selector's picks (main+0xd3c800, x0 the selector, w1 the child) of this game's Link while it sits on a Gloom hand
 // or in the 2 s after: logged with its HugeHit child (byte selector+0x26) and its Eaten child (+0x2b), so a run shows
 // whether a hit while held breaks the hold (PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.

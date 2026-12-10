@@ -27,7 +27,7 @@
 // Packet: u16 bone count, u16 0, then per bone 12 bytes: the rotation as the smallest three of its quaternion
 // (3 x s16, the dropped component's index in the low 2 bits of the first) and the position in model space
 // (3 x s16, 1/4096 m).
-int16_t coop_pose_q16(float v, float scale) {
+static int16_t coop_pose_q16(float v, float scale) {
     float x = v * scale;
     return (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
 }
@@ -53,6 +53,7 @@ static _Atomic int puppet_id[COOP_MAX_PLAYERS], puppet_n;
 // Proxy mode: the input pose object main+0x283c750 was last called with for a co-op Link's body skeleton (kept from
 // before its update stopped; the proxy driver calls the writer with it). 0: not seen yet.
 static _Atomic uint64_t my_body_skel;
+static void coop_link_pose_wire_say(void);
 void coop_puppet_tick(uint64_t me) {
     uint64_t s0 = me;
     for (int i = 0; i < 8 && s0; i++) s0 = coop_rd_ptr(s0 + coop_skel_path[i]);
@@ -240,13 +241,13 @@ static void pose_hist_take(int id, const uint8_t *in, int len, uint64_t age) {
 // bone, the earlier bone whose final matrix times this bone's record gives this bone's final matrix most closely.
 // Column-form here: A[r][c] = m[c * 4 + r], t = m[12..14]; a record's rotation R[r][c] = rec[8 + c * 4 + r].
 static int bone_parent[POSE_HIST_BONES], parents_n;   // parents_n: bones whose parent is known (0: not yet)
-void coop_pose_w_of(const float *m, float A[3][3], float t[3]) {
+static void coop_pose_w_of(const float *m, float A[3][3], float t[3]) {
     for (int r = 0; r < 3; r++) { t[r] = m[12 + r]; for (int c = 0; c < 3; c++) A[r][c] = m[c * 4 + r]; }
 }
 static void r_of(const float *rec, float R[3][3]) {
     for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) R[r][c] = rec[8 + c * 4 + r];
 }
-int coop_pose_inv3(const float a[3][3], float o[3][3]) {
+static int coop_pose_inv3(const float a[3][3], float o[3][3]) {
     float d = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
               a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
     if (fabsf(d) < 1e-12f) return 0;
@@ -257,7 +258,7 @@ int coop_pose_inv3(const float a[3][3], float o[3][3]) {
     return 1;
 }
 // How far bone i's final matrix is from parent p's final matrix times bone i's record (rotation and scale, translation).
-float coop_pose_fk_error(const float (*w)[16], const float (*rec)[24], int i, int p) {
+static float coop_pose_fk_error(const float (*w)[16], const float (*rec)[24], int i, int p) {
     float Ap[3][3], tp[3], Ai[3][3], ti[3], R[3][3];
     coop_pose_w_of(w[p], Ap, tp), coop_pose_w_of(w[i], Ai, ti), r_of(rec[i], R);
     float e = 0;
@@ -664,7 +665,7 @@ int coop_link_pose_decode(LinkPoseWire *lw, int id, uint32_t gen, const uint8_t 
 }
 // (every 10 s, with the pose line: keys and deltas sent, deltas told against an older key as the newest was not yet held,
 // poses refused for want of their key, bytes against the old form)
-void coop_link_pose_wire_say(void) {
+static void coop_link_pose_wire_say(void) {
     uint64_t bi = atomic_exchange(&n_lp_bytes_in, 0), bw = atomic_exchange(&n_lp_bytes_wire, 0);
     rt_log("coop: pose wire: %llu keys and %llu deltas sent (%llu against an older key), %llu refused for want of their key; %.0f %% of the old form's bytes",
            (unsigned long long)atomic_exchange(&n_lp_key, 0), (unsigned long long)atomic_exchange(&n_lp_delta, 0),

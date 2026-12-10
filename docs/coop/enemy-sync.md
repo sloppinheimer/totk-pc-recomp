@@ -247,7 +247,7 @@ Before each calc, `en_copy_precalc`:
   so of two in one frame the copy made one: the Lynel's new owner drew slots 0 and 4 at each take-over and the copy
   drew slot 4 only. A draw and a put-away of one slot between two states the copy shows leave it with the last. Until step 6.2 this
   compared the state byte +0x4620 + slot, which holds only for a moment, and made none of the survey's replay
-  families' draws. A copy whose owner's actions the layer runs (`en_act_runs`) follows the word too, and its own Drawn
+  families' draws. A copy whose owner's actions the layer runs (`coop_enemy_act.c act_default`) follows the word too, and its own Drawn
   and Sheathed actions' call (from OneShotEquipmentUserRequestChangeState, returning to main+0x25260ac) is refused
   (`coop_enemy_act.c en_act_refuse`), so it draws once. Those graphs make the call only on a graph tick that sees the
   clip's one-frame AS trigger (`QueryASGetTriggerEvent`), and a copy's graph ran 8 or 9 times a second: in the seventh

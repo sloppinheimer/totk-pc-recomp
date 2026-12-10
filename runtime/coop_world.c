@@ -346,7 +346,7 @@ void coop_actors_recent(void (*fn)(uint64_t actor, const char *name, uint32_t ke
     coop_actors_recent_st(2, acts_all_one, &x);
 }
 // The line every 10 s: the walks on events and the shared looks, their time, and what the looks served.
-void coop_actors_report(void) {
+static void coop_actors_report(void) {
     static uint64_t last;
     uint64_t now = plat_now_ns();
     if (now - last < 10000000000ull) return;

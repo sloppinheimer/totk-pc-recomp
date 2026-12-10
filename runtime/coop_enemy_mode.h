@@ -9,7 +9,6 @@ extern "C" {
 
 // (the owner) before an offer of e: its mode now
 void en_mode_offer(const En *e);
-int en_mode_on(void);
 // (the owner) its enemies' modes stated
 void en_mode_phase0(void);
 void en_mode_take(const En *e, const void *d, int len);

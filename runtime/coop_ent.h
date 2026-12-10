@@ -219,13 +219,11 @@ int ent_set_list(int which, uint64_t *out, int max);
 int coop_ent_ours_delete(void);                 // the thread is inside a delete this code asked
 
 // ---- declared here by their owner, coop_ent.c
-void ent_hash_tidy(void);
 uint32_t ent_ring_lost(void);
 int ent_ring_take(Ev *out);
 void ent_held_hint(uint64_t actor);
 // an entity as the riders name it
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);
-void ent_status_line(void);
 
 #ifdef __cplusplus
 }

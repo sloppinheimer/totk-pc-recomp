@@ -285,7 +285,7 @@ static uint64_t hash_of(const Watch *w, float v[3]) {
     else memcpy(v, b, w->len >= 12 ? 12 : w->len);
     return h | 1;
 }
-void coop_trace_hit(uint64_t addr, Cpu *c) {
+static void coop_trace_hit(uint64_t addr, Cpu *c) {
     if (!atomic_load_explicit(&tracing, memory_order_relaxed)) return;
     uint64_t now = plat_counter();
     if (now > t_end) { atomic_store(&tracing, 0); return; }

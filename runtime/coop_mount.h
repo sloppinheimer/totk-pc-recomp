@@ -19,7 +19,6 @@ int coop_mount_claim(const En *e);
 int coop_mount_keep(const En *e);
 int coop_mount_place(int net_id, float out[3]);
 int coop_mount_msg_bytes(void);
-int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]);
 // an entry freed (cell) or changing owner (cell -1)
 void coop_mount_forget(int i, int cell);
 uint64_t coop_mount_link_on(void);
@@ -41,7 +40,6 @@ int coop_mount_ridden(const En *e);
 int coop_mount_other_rider(const En *e);
 void coop_mount_owner_changes(const En *e, uint64_t owner);
 int coop_horse_look(uint64_t a, int *coat, int *feet);
-int coop_mount_owned_horse(uint64_t a);
 int coop_mount_own_back(const En *e, uint64_t now);
 // this game's player's own horse
 int coop_mount_own_keep(const En *e);

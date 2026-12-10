@@ -14,7 +14,6 @@ void coop_check_tick(Cpu *c, uint64_t me);
 void coop_check_wild(uint64_t actor, uint32_t gen);
 void coop_check_gait0(Cpu *c);
 int coop_check_wild_name(const char *nm);
-int coop_check_recording(void);
 // at main+0x1bf20cc, any thread
 void coop_check_arm(Cpu *c);
 void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]);

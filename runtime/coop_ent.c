@@ -104,7 +104,7 @@ static void hash_rebuild(void) {   // (deleted slots lengthen every miss: both t
     hash_tombs = 0;
 }
 static uint64_t actor_hash(uint64_t a) { return (a >> 4) * 0x9e3779b97f4a7c15ull >> 20; }
-void ent_hash_tidy(void) { if (hash_tombs > 400) hash_rebuild(); }
+static void ent_hash_tidy(void) { if (hash_tombs > 400) hash_rebuild(); }
 Ent *ent_by_id(Eid id) {
     uint64_t h = eid_hash(id);
     for (unsigned p = 0; p < HASH_N; p++) {
@@ -613,6 +613,7 @@ void ent_delete_actor(Cpu *c, Ent *e) {
 // ---- The frame's pass (S 1.1) -------------------------------------------------------------------------------------------------------
 
 static void ent_reader_open(void);
+static void ent_status_line(void);
 void coop_ent_phase0(Cpu *c) {
     ent_reader_open();
     coop_lock_wait(&ent_lock);
@@ -668,7 +669,7 @@ void coop_ent_net(void) {
 }
 
 // ---- The status line (S 12.3) -----------------------------------------------------------------------------------------------------
-void ent_status_line(void) {
+static void ent_status_line(void) {
     static int64_t said;
     static char last[200];
     int64_t now = ent_ms();

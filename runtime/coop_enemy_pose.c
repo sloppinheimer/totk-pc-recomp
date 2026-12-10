@@ -1374,7 +1374,7 @@ static void kack_send(uint64_t me) {   // (the copy's side, phase 0 under pose_l
     }
 }
 
-void en_pose_precalc(uint64_t actor, EnCell *m) {
+static void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);

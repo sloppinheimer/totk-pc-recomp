@@ -788,10 +788,8 @@ static void dev_msg(Cpu *c, uint64_t actor, int on) {
     memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, actor + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
 }
-// (coop_enemy_copy.c, a device a captain construct holds fused to its weapon: "A captain's device") its on state, and
-// the message that switches it
+// (coop_enemy_copy.c, a device a captain construct holds fused to its weapon: "A captain's device") its on state
 int coop_ctn_dev_on(uint64_t a) { return a > 0x10000 && part_on(a); }
-void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on) { if (a > 0x10000) dev_msg(c, a, on); }
 // A fused device switched as its holder's node switches it (research enemy/gaps R66 1): the holder E's own queue
 // +0x378 posts {the id word of E's weapon's attachment link, [D+0x10]; 0x6b510000 on / 0x6b510001 off; 0}, through
 // main+0x2b76c34, as OneShotSendMessageSpecialPartsControlOn does (main+0x2579604) [read]. The handler (main+0x245c114)
@@ -1416,7 +1414,7 @@ void ctn_place(Cpu *c, uint64_t actor, const float m[12]) {   // one teleport of
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)mm, 0, 0);
     sync_writing = 0;
 }
-void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more than 10 m off: put at the owner's newest pose
+static void ctn_teleport(Cpu *c, Grp *g) {   // an island of another owner more than 10 m off: put at the owner's newest pose
     if (g->mine || g->asked || !g->hus[2]) return;
     for (int k = 0; k < g->n && k < 21; k++) {
         float m[12];

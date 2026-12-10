@@ -53,9 +53,8 @@
     main+0x1aff9c(link) releases one. The copy now links through main+0x14f334 and builds no link of its own.
   - A shoot whose player's actor is not here yet waits up to 3 frames for it, then goes without ("shoots waited").
   - No target stated: a target the copy's reused record still holds is let go ("let go").
-  - The held set takes a projectile's own shots only when that projectile's last shot has a player for its target in
-    this game (en_shot_sub_ok): the owner's stated one, a copy's linked one. Otherwise its shots are left to the object
-    sync, as before, so the pillars and lightnings are never in one window only for a target the copy could not link.
+  - The held set takes a projectile's own shots whatever its target: they are the parent's owner's, as its own shots
+    are (coop_enemy_shot.c "A projectile's own shots"; the earlier rule, taken only with a player for its target, is gone).
   - Still open: a target the copy cannot link after its wait while the owner stated a player. The owner holds its own
     beam's shots then, and the copy's beam has no target: one window only. Counted in "not found here" and "refused".
 - **Not covered:**

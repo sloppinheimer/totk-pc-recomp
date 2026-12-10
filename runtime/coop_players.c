@@ -275,7 +275,7 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
 // reference whose +0x40 is the item actor), cleared when an item is put away. This PC's Link's table is read every
 // frame and sorted by item name (menu equips, unequips and broken weapons all show there); a remote Link's slot is
 // made with its owner's item by calling the create itself, as the save may have nothing for that slot.
-const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // weapon, bow, shield, head, body, legs
+static const int coop_gear_slot[COOP_GEAR_SLOTS] = {0, 7, 8, 9, 10, 11};   // weapon, bow, shield, head, body, legs
 #define GEAR_WEAPON_CREATE 0xaf100c
 #define GEAR_ARMOR_CREATE 0xc48ac0
 #define GEAR_IN_HAND 0x3e322c    // (eq, 0 weapon / 3 bow / 4 shield): 1 when out; c4a5f4 passes 1 for it, else 2
@@ -3217,6 +3217,7 @@ static int gear_name(const char *nm) {
         for (int k = 0; k < 3; k++) if (slots[i].actor && !strcmp(nm, slots[i].gear_want[k])) return 1;
     return 0;
 }
+static int old_fuse_name(const char *nm);
 // A name that is the material fused to a weapon, bow or shield of this Link or a co-op Link: an actor of its own, stuck
 // to the weapon. Sent as an object, the other game showed a loose copy of it on the proxy's weapon, over the fused one
 // the proxy's weapon has (a play session, 2026-11-06: "the real item is appended onto them"). What is sent goes by the
@@ -3313,7 +3314,7 @@ static int dkilled_has(uint64_t a) {
     return 0;
 }
 void coop_deleted_here(uint64_t a) { if (!dkilled_has(a)) dkilled_put(a); }   // (asked again for one that declines: one entry of the 64)
-int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
+static int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
 }
@@ -7381,7 +7382,6 @@ void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n
     left_fill(i, name, "", pos, rot, 0, 0, 0);
     left_[i].owner = owner, left_[i].st = first && first != coop_net_id() ? L_WAIT : L_MAKE;
 }
-int coop_left_first(void) { return left_first(); }
 // How many drops of that name player `from` (0: anyone) lists within m of p, first listed within the last `ticks`
 // (coop_enemy_loot.c: whether a refused one came).
 int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks) {

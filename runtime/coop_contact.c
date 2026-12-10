@@ -288,6 +288,8 @@ static int yunobo_charge(uint64_t victim, uint64_t by, uint64_t e) {
     return by && !strncmp(coop_actor_name(victim, vn, sizeof vn), "Enemy_DungeonBoss_Goron", 23) && (!strncmp(coop_actor_name(by, nm, sizeof nm), "Npc_Goron_Yunbo", 15) || !strcmp(nm, "Sage_Soul_Goron")) &&
            coop_rd(e + 0x1b2, &f, 1) && (f & 4) && !coop_sage_is_copy(by);
 }
+static void coop_contact_kept_note(uint64_t copy);
+static void coop_contact_link_blow(void);
 static void contacts_filter(uint64_t dc) {
     if (!coop_net_on()) return;
     uint64_t a = coop_rd_ptr(dc + 0x198), l, base;
@@ -521,14 +523,14 @@ static void contacts_filter(uint64_t dc) {
 // that life went through a kept blow or through some other way of this game's world (a ring of 16; any thread).
 static _Atomic uint64_t kept_actor[16], kept_ns[16];
 static _Atomic uint32_t kept_w;
-void coop_contact_kept_note(uint64_t copy) {
+static void coop_contact_kept_note(uint64_t copy) {
     for (int i = 0; i < 16; i++)
         if (atomic_load_explicit(&kept_actor[i], memory_order_relaxed) == copy) { atomic_store_explicit(&kept_ns[i], plat_now_ns(), memory_order_relaxed); return; }
     uint32_t i = atomic_fetch_add(&kept_w, 1) % 16;
     atomic_store_explicit(&kept_actor[i], copy, memory_order_relaxed), atomic_store_explicit(&kept_ns[i], plat_now_ns(), memory_order_relaxed);
 }
 static _Atomic uint64_t link_blow_ns;
-void coop_contact_link_blow(void) { atomic_store_explicit(&link_blow_ns, plat_now_ns(), memory_order_relaxed); }
+static void coop_contact_link_blow(void) { atomic_store_explicit(&link_blow_ns, plat_now_ns(), memory_order_relaxed); }
 uint64_t coop_contact_link_blow_ns(void) { return atomic_load_explicit(&link_blow_ns, memory_order_relaxed); }   // 0 never
 uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
     for (int i = 0; i < 16; i++)

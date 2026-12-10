@@ -61,7 +61,7 @@ static int stated_lists(uint64_t owner, const Bond *b) {   // a statement from t
     }
     return 0;
 }
-int rec_part_count(Cpu *c, Ent *e) {
+static int rec_part_count(Cpu *c, Ent *e) {
     Ent *set[64];
     int ours = ent_island_members(e, set, 64), game = e->actor ? ctn_group_count(e->actor) : 1;
     (void)c;
@@ -87,7 +87,7 @@ int rec_op_open_for(const Ent *e) {
 // ---- Breaking and making one bond (S 7.3) -----------------------------------------------------------------------------------------
 // The break is the game's own message main+0x1cf54d4(end A's owner actor +0x378, edge, 0, withEd), read back by the
 // caller on a later pass (the message is queued, and a full actor ring drops it silently).
-int rec_break(Cpu *c, const Bond *b) {
+static int rec_break(Cpu *c, const Bond *b) {
     Ent *a = ent_by_id(b->ea ? b->a : b->b);
     if (!a || !a->actor || !b->edge) return 0;
     for (int i = 0; i < 16; i++) if (breaking[i].edge == b->edge && ent_ms() - breaking[i].ms < 170) return 1;   // (asked, not yet read back)
@@ -110,7 +110,7 @@ static __thread uint64_t bond_cap_edge;
 int coop_ent_bond_capture(void) { return bond_cap_on; }             // the bond maker's hook asks (coop_life.c)
 void coop_ent_bond_captured(uint64_t edge) { bond_cap_edge = edge; }
 // Steps 3 to 5 of the make: the preconditions, the direct bond call, the glue look. 1 made; 0 with *why set.
-int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float rel[12], uint8_t *why) {
+static int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float rel[12], uint8_t *why) {
     uint64_t ba = 0, bb = 0;
     _Alignas(16) float wa[12], wb[12];
     float now_rel[12], inv[12];
@@ -575,7 +575,7 @@ static void op_send(Op *o) {
 }
 // An edge of this world between an entity this game owns (or holds under an open request) and one it does not, with
 // no operation: one opens at once (S 8.1).
-void rec_edge_found(Cpu *c, const Bond *b) {
+static void rec_edge_found(Cpu *c, const Bond *b) {
     uint64_t me = coop_ctr_me();
     Ent *ea = ent_by_id(b->a), *eb = ent_by_id(b->b);
     (void)c;

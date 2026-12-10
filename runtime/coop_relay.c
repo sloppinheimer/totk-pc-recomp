@@ -163,7 +163,7 @@ static void relay_thread(void *arg) {
     rt_log("coop relay: stopped");
 }
 
-int coop_relay_start(int port) {
+static int coop_relay_start(int port) {
     if (relay_port) return 1;
 #ifdef _WIN32
     WSADATA wsa;
@@ -174,7 +174,7 @@ int coop_relay_start(int port) {
     return 1;
 }
 
-void coop_relay_stop(void) {
+static void coop_relay_stop(void) {
     relay_gen++;
     relay_port = 0;
     relay_players = 0;

@@ -108,6 +108,7 @@ static struct {
 __thread uint64_t tl_act_actor;   // the copy whose action request this file is making (read by en_copy_hook)
 __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
 __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
+static __thread uint32_t tl_act_refused;   // engine calls refused under one action call (the per-call log line)
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
 static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
@@ -162,12 +163,6 @@ static int family_listed(const char *name) { return act_default(name); }
 // node, no emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the
 // byte, the draw and the put-away, the draw replay makes since the seventh survey (the copy's own node's draws and
 // put-aways are refused, en_act_refuse, as the node missed them). The replay's caller logs each one it drops.
-// Whether the layer runs this copy's owner's actions (its name is one the layer runs).
-int en_act_runs(uint64_t actor) {
-    char nm[48];
-    coop_actor_name(actor, nm, sizeof nm);
-    return family_listed(nm);
-}
 int en_act_replaces(uint64_t actor, char what) {
     (void)what;
     char nm[48];
@@ -1822,7 +1817,6 @@ int en_act_tick_seen(uint64_t node) {
 //
 // A refusal sets the answer in x0 and the hook returns 1, which makes the entry return at once with the guest seeing
 // x0 as the function's return; a void function's x0 is left as it is.
-__thread uint32_t tl_act_refused;   // engine calls refused under one action call (the per-call log line)
 static _Atomic uint64_t refuse_seen[512];   // (function << 32 | where it was called from), each logged once
 
 static const char *refuse_name(uint64_t off) {

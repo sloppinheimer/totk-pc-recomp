@@ -110,20 +110,16 @@ uint64_t en_support_any(void);
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb);
 uint64_t en_touch_body(uint64_t now);
 int en_rider_platform(const En *p, Enid *pid);
-void coop_enemy_fort_bodies(Cpu *c, uint64_t talus);
 int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);
 int coop_enemy_body_type(uint64_t body);
 int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]);
-void en_take_warp_arm(EnCell *m);
 int en_horse_stop_hook(Cpu *c);
 int en_horse_model_hook(Cpu *c);
-void en_test_drop(Cpu *c, uint64_t actor);
 void coop_enemy_drop_count(int k);
 int en_owner_place(const En *e, float pos[3], float quat[4]);
 // the state keys a copy holds)
 int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);
 // states taken off the wire, and refused)
-void en_st_counts(uint64_t *taken, uint64_t *refused);
 // (in a hand, not only on a Shooter's list)
 // (a weapon just let go of is still on its enemy's Shooter's list)
 // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)

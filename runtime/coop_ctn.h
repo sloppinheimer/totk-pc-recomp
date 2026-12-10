@@ -47,7 +47,6 @@ void ctn_phase0_kept(Cpu *c);
 // follow_rigid, dev_follow, floats_follow, events_out (the drive tick)
 void ctn_drive(Cpu *c);
 int coop_ctn_dev_on(uint64_t a);
-void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on);
 void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
 int ctn_alive(uint64_t a);
 // a group view's drive state, for a row that is another island's now
@@ -80,7 +79,6 @@ int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]);
 // one SetTransform of a main body, exempt from G1
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]);
 // one SetTransform of a foreign island to its newest pose (S 12.1)
-void ctn_teleport(Cpu *c, Grp *g);
 // the recipe (S 9.1) and the maker (S 9.2)
 int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member);
 int ctn_make_busy(void);

@@ -129,6 +129,7 @@ static void owner_say(uint64_t mgr) {   // (the line when it changed, at most ev
         rt_log("coop: sage: this game's follower slots: %s", now_s);
     }
 }
+static void sfx_owner_users(const uint64_t *mine);
 static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     static uint32_t seq;
     float lp[3];
@@ -182,6 +183,7 @@ static SageCopy sc[COOP_MAX_PLAYERS + 1][SAGE_N];
 static PlatMutex lk = PLAT_MUTEX_INIT;
 static _Atomic int n_copies;   // (copies made here now: the hooks' quick no)
 static _Atomic uint32_t n_heard, n_bad, n_made, n_deleted, n_remade, n_refused_follow, n_turned, n_emptied, n_nobrain, n_node, n_in_slot, n_rewritten, n_offer;
+static int sfx_msg(int id, const void *d, int len);
 
 int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread: a reliable one, kind 2) 1: it was one
     if (msg->type != ENM_SAGE) return 0;
@@ -494,7 +496,7 @@ static void sfx_refresh_any(void) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) for (int k = 0; k < SAGE_N; k++) any |= atomic_load(&sfx_ceu[id][k]) || atomic_load(&sfx_csu[id][k]);
     atomic_store(&sfx_any, any);
 }
-void sfx_owner_users(const uint64_t *mine) {   // (owner_tick: this game's avatars sent this round, 0 none)
+static void sfx_owner_users(const uint64_t *mine) {   // (owner_tick: this game's avatars sent this round, 0 none)
     for (int k = 0; k < SAGE_N; k++) {
         uint64_t eu = 0, su = 0;
         if (mine && mine[k]) sfx_users(mine[k], &eu, &su);
@@ -552,7 +554,7 @@ int coop_sage_emit(Cpu *c) {
     plat_mutex_unlock(&sfx_lk);
     return 1;
 }
-int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept for the tick) 1
+static int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept for the tick) 1
     const MSageFx *m = d;
     if (len != (int)sizeof *m || m->idx >= SAGE_N || (m->fx != 1 && m->fx != 2) || (m->mode != 1 && m->mode != 2) || !memchr(m->key, 0, sizeof m->key)) { atomic_fetch_add(&n_sfx_bad, 1); return 1; }
     for (const char *q = m->key; *q; q++) if (*q < 0x21 || *q > 0x7e) { atomic_fetch_add(&n_sfx_bad, 1); return 1; }   // (printable, no spaces: a key's own)

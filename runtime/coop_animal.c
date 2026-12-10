@@ -60,7 +60,6 @@ static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
 static float s_dist[EN_N];
 
 static unsigned budget_bps(void) { return 80u * 1024u; }
-int coop_an_entry(const En *e) { return e && en_kind_animal(e->kind); }
 
 // Kept at its tier whatever the budget: aiming at a Link, in a battle verb, or ridden.
 static int keep_of(const En *e) {

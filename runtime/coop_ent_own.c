@@ -28,7 +28,7 @@
 #include "coop_spawn.h"
 
 
-Req reqs[REQ_N];
+static Req reqs[REQ_N];
 static Ask asks[ASK_N];
 static Ans ans[ANS_N];
 static uint32_t req_next = 1, stmt_number;
@@ -92,7 +92,7 @@ void own_claim(Ent **members, int n, const char *why) {
     ent_mark_due(members[0]);
     rt_log("coop: ent: %lld claimed %s and %d more at epoch %u: %s", (long long)ent_ms(), ent_eid_str(members[0]->id, b), n - 1, ep, why);
 }
-void own_owe(Island *is, int peer) {
+static void own_owe(Island *is, int peer) {
     for (int p = 0; p < ENT_PEERS; p++) if (peer < 0 || peer == p) is->owed[p] = 1;
 }
 void own_owe_ent(Ent *e, int peer) {
@@ -142,7 +142,7 @@ static void req_send(Req *r) {
 }
 static void req_close(Req *r, uint8_t state) { r->state = state, r->closed = ent_ms(); }
 
-void own_grab(Cpu *c, Ent *e) {   // this Link's Ultrahand took hold of e
+static void own_grab(Cpu *c, Ent *e) {   // this Link's Ultrahand took hold of e
     uint64_t me = coop_ctr_me();
     char b[24];
     (void)c;
@@ -174,7 +174,7 @@ void own_grab(Cpu *c, Ent *e) {   // this Link's Ultrahand took hold of e
 // with the actor it holds (research notes sync-v4/seat-and-refusal, 6). Read back and sent again: the actor message
 // ring drops silently when full.
 static struct { uint64_t actor; int64_t sent; int tries; } hold_end;
-void own_end_hold(Cpu *c, Ent *e) {
+static void own_end_hold(Cpu *c, Ent *e) {
     uint64_t held = ent_held_actor(), link = coop_player_actor();
     (void)e;
     if (!held || !link) return;
@@ -192,7 +192,7 @@ void own_end_hold(Cpu *c, Ent *e) {
     }
 }
 // A ride is ended with the game's own get-off (S 5.6): main+0xc448c8(rider = [[Link +0x228] +0x410], 1, 1).
-void own_end_ride(Cpu *c) {
+static void own_end_ride(Cpu *c) {
     uint64_t link = coop_player_actor(), rider = link ? coop_rd_ptr(coop_rd_ptr(link + 0x228) + 0x410) : 0;
     if (rider) coop_guest_call(c, MOD_MAIN_BASE + 0xc448c8, rider, 1, 1, 0);
 }

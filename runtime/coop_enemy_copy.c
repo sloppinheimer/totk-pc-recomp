@@ -4787,10 +4787,8 @@ int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
 // The projectiles an actor's Shooter component keeps ready ([comps+0x448]: slots of 0x38 at +0x20, count +0x2c, each
 // with a count at +8 and records of 0xf8 at +0x10; a record's projectile is the link at +0x20) belong to the enemy
 // that actor is or is held by: a flame from a rod's ruby has no link back to anyone in a copy's game.
-// So do the projectiles of such a projectile's own Shooter, one level down, when
-// that projectile's last shot has a player for its target in this game (coop_enemy_shot.c en_shot_sub_ok: the owner's
-// stated one, a copy's linked one), or whatever its target, which makes them the owner's alone
-// (coop_enemy_shot.c "A projectile's own shots"); never under a record's projectile that is an enemy of its own (a
+// So do the projectiles of such a projectile's own Shooter, one level down, whatever its target, which makes them the
+// owner's alone (coop_enemy_shot.c "A projectile's own shots"); never under a record's projectile that is an enemy of its own (a
 // Stalnox's bone), whose Shooter is its own. The King Gleeok's huge beams keep their Drake_Icicles and Drake_Lightnings so, and
 // each game's beam then makes its own. Held, they are not taken by the object sync (coop_enemy_holds): before, window
 // 1's lightnings were sent as made objects, and with window 2's beam making its own, window 2 would show both and send
@@ -6071,7 +6069,7 @@ int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float
                ok ? "kinematic, used" : n <= FORT_DECK ? "too few bodies, not used" : "not kinematic or no pose, not used");
     return ok ? 1 : 0;
 }
-void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }
+static void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }
 int coop_enemy_body_type(uint64_t body) { return body ? body_type(body) : -1; }   // (coop_players.c, a held board)
 // (the copy's game, a board held: its deck as drawn this frame, pe re, and as drawn last frame, pn rn: deck_now) 1 found
 int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]) {
@@ -6095,7 +6093,7 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
 // that was made). Not while this game's Link stands on or climbs the enemy (below). (TW_NS above, with the touch scan
 // that logs those frames)
 static _Atomic uint64_t tw_until;   // (when no cell has a watch left: the hook returns at once then)
-void en_take_warp_arm(EnCell *m) {   // (armed with the warp off too: the frames after a take-over are logged for the flip)
+static void en_take_warp_arm(EnCell *m) {   // (armed with the warp off too: the frames after a take-over are logged for the flip)
     uint64_t t = plat_now_ns();
     m->tw_left = 1, m->tw_first = 1, m->tw_clip = 0, m->tw_t0_ns = t, m->tw_frame0 = coop_sess_frame_no();
     atomic_store(&tw_until, t + TW_NS + SEC);
@@ -7451,6 +7449,7 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
 }
 static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to run it, for the hold's band at a change of owner)
 static uint8_t lod_was_own[4096];
+static void en_test_drop(Cpu *c, uint64_t actor);
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
     // (whether it runs its owner's action this frame: set again below, after the early returns; a frame that returns
@@ -8074,7 +8073,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // so no put-away is made there. [guess: a slot whose load draws it calls the draw too, as the records'
             // loads did (main+0x4f4038), so dp_here says it.]
             //
-            // A copy whose owner's actions the layer runs (coop_enemy_act.c en_act_runs) follows the word too, and its own
+            // A copy whose owner's actions the layer runs (coop_enemy_act.c act_default) follows the word too, and its own
             // Drawn and Sheathed actions' call is refused (en_act_refuse), so it draws once. Their graphs
             // (Bokoblin.action.drawn.module, sheathed.module) play the clip and make the call only on a graph tick at which
             // QueryASGetTriggerEvent reads the clip's one-frame trigger, the slot's trigger words (E+0x30) that every AS
@@ -8366,7 +8365,6 @@ int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch) {
         if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch && enid_eq(st_rx[ix][j].id, en_tab[ix].id)) ids[n++] = st_rx[ix][j].keyid;
     return n;
 }
-void en_st_counts(uint64_t *taken, uint64_t *refused) { *taken = atomic_load(&st_n_taken), *refused = atomic_load(&st_n_refused); }
 static _Atomic uint32_t st_key_hist[64];   // (keys' wire sizes, by 32 bytes: the headroom's p99)
 // (a body against ref, ref NULL for zeros: the mask, then the words that differ; the stream's length)
 static int st_stream(const uint8_t *body, int blen, const uint8_t *ref, uint8_t *out) {
@@ -9645,7 +9643,7 @@ void coop_enemy_drop_count(int k) {
 // this game runs whose name begins so lets go of what slot 0 holds, in place, by the game's own let-go
 // (main+0x1b738e4(equipment user, request, slot): request +0 NaN, keep its place; +0x3c NaN, no speed [read: Ghidra]),
 // so the move tour's PickUp (verb 55) finds a weapon on the ground, and the copy's drop and pick-up are exercised.
-void en_test_drop(Cpu *c, uint64_t actor) {
+static void en_test_drop(Cpu *c, uint64_t actor) {
     static int parsed;
     static double from_s, period_s;
     static char pfx[48];

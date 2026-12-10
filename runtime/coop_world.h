@@ -34,7 +34,6 @@ uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3])
 int coop_world_live_now(uint64_t a);
 void coop_actors_keyed(void (*fn)(uint64_t actor, const char *name, uint32_t key, int first, void *arg), void *arg);
 void coop_actors_recent(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);
-void coop_actors_report(void);
 // every actor of the reference pool
 void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);
 void coop_actors_recent_st(int lo, void (*fn)(uint64_t actor, const char *name, uint32_t key, int st, void *arg), void *arg);

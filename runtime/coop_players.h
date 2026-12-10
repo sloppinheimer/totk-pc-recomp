@@ -28,7 +28,6 @@ int coop_puppet_place(Cpu *c, uint64_t addr);
 void coop_local_input(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);
 int coop_name_tags(CoopTag *out, int max, float aspect);
 // the EquipmentUser slots they are (coop_players.c)
-extern const int coop_gear_slot[COOP_GEAR_SLOTS];
 int coop_weather_now(void);
 void coop_players_tick(Cpu *c);
 int coop_world_role(void);
@@ -63,7 +62,6 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n);
 // an actor that is an entity now (the tick's tables)
 void coop_obj_entity(uint64_t actor);
 // the material of a co-op Link's old item, still watched (below)
-int old_fuse_name(const char *nm);
 int coop_standin_item(uint64_t actor);
 // the mirror's own test of "made by this game"
 int coop_obj_made_here(uint64_t actor);
@@ -102,7 +100,6 @@ int coop_fuse_held_att(uint64_t a);
 int coop_fuse_held_shot(uint64_t a);
 void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours);
 void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner);
-int coop_left_first(void);
 int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks);
 // unloaded here, its taker not known yet: its record goes on)
 // unloaded here, not yet another's

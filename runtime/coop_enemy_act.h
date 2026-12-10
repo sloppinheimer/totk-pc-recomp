@@ -23,8 +23,6 @@ extern __thread uint32_t tl_act_ticks;
 extern __thread uint32_t tl_act_runs;
 extern __thread uint32_t tl_act_other;
 extern __thread uint64_t tl_act_lr;
-extern __thread uint32_t tl_act_refused;
-int en_act_runs(uint64_t actor);
 int en_form_index(const char *f);
 const char *en_form_name(int i);
 int en_act_has(int cell);

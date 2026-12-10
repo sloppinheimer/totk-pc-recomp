@@ -287,7 +287,7 @@ static float keep_range_of(uint64_t a) {
     return why ? -1 : r;
 }
 // The far gate of the actor's calc (S 4.1): closed, the game does not run its graphs.
-int en_gate_open(uint64_t a) {
+static int en_gate_open(uint64_t a) {
     uint64_t comps = en_comps(a), bsa = en_bsa(a);
     if (!bsa) return 1;
     uint8_t b = 0;
@@ -586,6 +586,7 @@ static void cell_unbind(En *e) {
     }
     e->actor = 0, e->gen = 0, e->cell = -1;
 }
+static void en_delete_forget(int i);
 static void en_free(En *e) {
     coop_mount_forget((int)(e - en_tab), e->cell);
     cell_unbind(e);
@@ -1450,7 +1451,7 @@ void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off) {
     atomic_store(&del_ida[ei], ida), atomic_store(&del_idb[ei], idb), atomic_store(&del_lr[ei], ret_off);
     atomic_store(&del_seen[ei], fr << 32 | (uint64_t)kind << 24 | (reason & 0xff) << 16);
 }
-void en_delete_forget(int i) { if (i >= 0 && i < EN_N) atomic_store(&del_seen[i], 0), atomic_store(&del_lr[i], 0), atomic_store(&del_ida[i], 0), atomic_store(&del_idb[i], 0); }
+static void en_delete_forget(int i) { if (i >= 0 && i < EN_N) atomic_store(&del_seen[i], 0), atomic_store(&del_lr[i], 0), atomic_store(&del_ida[i], 0), atomic_store(&del_idb[i], 0); }
 static int del_kind(const En *e, uint32_t *reason, uint64_t *lr) {   // (phase 0) the delete seen for this entry in the last 10 s
     int i = (int)(e - en_tab);
     uint64_t v = atomic_load(&del_seen[i]);

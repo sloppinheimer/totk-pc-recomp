@@ -137,7 +137,7 @@ int coop_autobuild_hook(Cpu *c, uint64_t addr) {
     return 1;
 }
 
-void ci_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {   // bond_scan: CombinedActorIntegrator actors
+static void ci_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {   // bond_scan: CombinedActorIntegrator actors
     struct { uint64_t a[8]; int n; } *ci = arg;
     (void)key;
     if (!strcmp(nm, "CombinedActorIntegrator") && ci->n < 8) ci->a[ci->n++] = a;

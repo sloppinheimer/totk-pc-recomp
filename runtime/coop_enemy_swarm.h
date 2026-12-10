@@ -13,8 +13,6 @@ int coop_swarm_holds_standin(uint64_t actor);
 int en_swarm_hold_hook(Cpu *c, uint64_t off);
 int en_swarm_rumble_hook(Cpu *c);
 void en_swarm_getoff_seen(Cpu *c, uint64_t off);
-int coop_swarm_me_seated(void);
-int me_left_of(uint64_t hand);
 void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m);
 int coop_swarm_held_on(void);
 void coop_swarm_held_phase0(Cpu *c);
