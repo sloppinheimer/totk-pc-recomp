@@ -8,7 +8,6 @@
 extern "C" {
 #endif
 
-uint64_t en_contact_attacker(uint64_t entry);
 void en_hitfx_strikers(uint64_t dc);
 int en_hitfx_hook(Cpu *c);
 void en_hitfx_phase0(Cpu *c);

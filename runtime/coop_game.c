@@ -455,3 +455,14 @@ uint64_t coop_actor_ref(uint64_t a) {
     }
     return 0;
 }
+
+// A received-hit list entry's attacker (an entry of [dc+0x1910]+0x50, 0x1c0 bytes).
+// The attacker as the game takes it (main+0x1cd263c) [read]: the link at +0x78 only while the byte +0x94 has bit 0; with
+// the bit clear, the link at +0x60, the striking object itself. A link is its reference at +8 and the id at +0x10, the
+// reference's actor (+0x40) being the one meant only while the reference's id (+0x48) is that id. Read without the bit and
+// the id, a contact that names no attacker named whoever had a left-over reference's memory ("attacker
+// TwnObj_HyruleCastleMerge_A_01_Far", 4777 m off, the tester's plays of 2026-11-29 and 30).
+uint64_t coop_contact_attacker(uint64_t entry) {
+    uint8_t b = 0;
+    return coop_link_actor(coop_rd(entry + 0x94, &b, 1) && (b & 1) ? entry + 0x78 : entry + 0x60);
+}

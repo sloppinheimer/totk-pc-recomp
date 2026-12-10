@@ -57,10 +57,6 @@ static int ct_is_link(uint64_t a) {
 // when +0x94 bit 0 is set; with the bit clear the attacker is the striking object, and +0x78 is what an earlier contact
 // left there. A link names its actor only while the reference still has the link's id. (Used for a stand-in's fused
 // material; the other tests of this file read [+0x80]+0x40 and [+0x68]+0x40 without either check.)
-static uint64_t contact_attacker(uint64_t e, uint64_t w) {
-    uint8_t b = 0;
-    return coop_rd(e + 0x94, &b, 1) && (b & 1) ? coop_link_actor(e + 0x78) : w;
-}
 
 // The record of a blow on this game's Link that an enemy struck, by its own body or by what it holds, once per enemy and
 // attack id: the enemy and whether this game runs it; the contact's attacker ([entry+0x80]+0x40) and striking object
@@ -156,7 +152,7 @@ static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return 0;
     int keep = 0;
     for (int k = 0; k < cnt; k++) {
-        uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = coop_link_actor(e + 0x60), by = contact_attacker(e, w);
+        uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = coop_link_actor(e + 0x60), by = coop_contact_attacker(e);
         int lk = by ? ct_is_link(by) : 0;
         int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_shot_going(w) || coop_fuse_shown_att(w))) || (by && lk != 2 && (coop_fuse_shown_att(by) || coop_fuse_held_shot(by))));
         if (drop) {
@@ -246,7 +242,7 @@ static void parts_contacts(Cpu *c, uint64_t dc) {
         int left = fused_out(l, part[i], a), keep = 0;
         if (!left || !(base = coop_rd_ptr(l + 0x10))) continue;
         for (int k = 0; k < left; k++) {
-            uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = coop_link_actor(e + 0x60), by = contact_attacker(e, w);
+            uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = coop_link_actor(e + 0x60), by = coop_contact_attacker(e);
             const char *why = part_others(a, by, w);
             int st = en_cell_state(a), lk = by ? ct_is_link(by) : 0;
             char an[48], pn[48], bn[48], wn[48];
@@ -726,7 +722,7 @@ static void contacts_rec(uint64_t dc) {
     if (!coop_net_on() || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0 || !(base = coop_rd_ptr(l + 0x10)) || ct_is_link(a) == 2) return;
     for (int k = 0; k < cnt && k < cap && k < 64; k++) {
         uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = coop_link_actor(e + 0x60);
-        coop_fuse_struck_rec(a, contact_attacker(e, w), w);
+        coop_fuse_struck_rec(a, coop_contact_attacker(e), w);
     }
 }
 void coop_hit_update(Cpu *c) {
