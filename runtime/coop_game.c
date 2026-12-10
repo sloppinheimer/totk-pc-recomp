@@ -9,6 +9,7 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_ent_id.h"
 
 // Failed reads of a non-null address, counted per calling site (return address in this executable). A failed read is
 // unknown, not 0: a caller that takes the zero it gets back as game state decides on nothing (docs/coop/
@@ -171,7 +172,6 @@ int coop_request_create_params(Cpu *c, const char *name, const float pos[3], con
 // ours and mints no identity for the actor (coop_ent_id.c).
 static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t params, uint64_t parent);
 static int request_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag, uint64_t params, uint64_t parent) {
-    void coop_ent_creating(int on);
     coop_ent_creating(1);
     int r = request_create_do(c, name, pos, rot, handle, tag, params, parent);
     coop_ent_creating(0);

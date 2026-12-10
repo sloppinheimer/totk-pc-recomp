@@ -26,6 +26,15 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_check.h"
+#include "coop_elem.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_shot.h"
+#include "coop_ent.h"
+#include "coop_ent_fuse.h"
+#include "coop_korok.h"
+#include "coop_notices.h"
+#include "coop_players.h"
 
 // ---- the game (D 1.2, 1.3) ---------------------------------------------------------------------------------------
 #define FN_DRIVER 0x2dd070        // (system, cell context, step record): every live cell's step, then every cell's spread
@@ -77,7 +86,6 @@
 static _Atomic uint32_t n_cells_other_map, n_cells_other_layer, n_strikes_other_map;
 // 1: player id is in another map than this game's; *dy its Link's height less this Link's (0 when not known).
 static int peer_elsewhere(int id, float *dy) {
-    uint16_t coop_map_here(void);
     NetState st;
     uint64_t age = 0;
     *dy = 0;
@@ -384,7 +392,6 @@ static int is_standin(uint64_t actor) {
 static _Atomic uint32_t n_strikes_theirs;
 static uint64_t comp_of(uint64_t actor);
 static int strike_theirs(uint64_t el, const float p[3], float *dist) {
-    int coop_standin_holds(uint64_t actor);
     if (el) {
         uint64_t o = coop_rd_ptr(el + 0x60), comp = o ? coop_rd_ptr(o + 0x10) : 0, actor = comp ? coop_rd_ptr(comp + 0x18) : 0;
         if (actor && comp_of(actor) == comp) { *dist = -1; return coop_standin_holds(actor); }
@@ -393,7 +400,6 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
     float l[3];
     if (!link || !coop_rd(link + COOP_ACTOR_POS, l, 12)) return 0;
     float dl = hypotf(p[0] - l[0], p[2] - l[2]);
-    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float pl[COOP_MAX_PLAYERS][3], pr[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];
     uint64_t pa[COOP_MAX_PLAYERS];
@@ -449,7 +455,6 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
 // from those two readings]. The weather is the test, not the thunder manager's own state (main+0x62aac4, TM+0x34): a roller that
 // does not strike under it is seen by the starved hold (4 above).
 int coop_storm_on(void) {
-    int coop_weather_now(void);   // coop_players.c
     int w = coop_weather_now();
     return w == 6 || w == 7;
 }
@@ -508,7 +513,6 @@ static int strike_echo(const float p[3]) {
     return 0;
 }
 static int shown_only(uint64_t actor) {
-    int coop_enemy_shot_mirror(uint64_t proj), coop_standin_item(uint64_t actor);
     // (what a stand-in holds too: burning as its owner's does (links_phase0), its flame would light this world's things
     // and ground while its owner's game states the same fire; it reaches this game's own Link only, as the stand-in's)
     return is_inert(actor) || is_standin(actor) || strike_blast(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
@@ -553,7 +557,6 @@ static uint64_t hash_of(uint64_t actor) {
 // number, or for one made at run time the spawn sync's key), folded into one number; another placed actor its
 // placement hash. 0: none yet (an enemy made at run time has no key for its first 2 s).
 static uint64_t name_of(uint64_t actor, int enemy) {
-    int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);
     uint64_t a = 0;
     uint32_t b = 0;
     if (enemy) return coop_enemy_key(actor, &a, &b) ? (a ^ (uint64_t)b * 0x9e3779b97f4a7c15ull) | 1 : 0;
@@ -778,7 +781,6 @@ static int comp_hook(Cpu *c) {
     if (!n) return 0;
     // (a projectile shot by an enemy another game runs is the copy's own actor, made by the same calls as the owner's
     // (coop_enemy_shot.c): it is shown only, so it is inert here as an actor named to coop_elem_inert is)
-    int coop_enemy_shot_mirror(uint64_t proj);
     int mirror = coop_enemy_shot_mirror(actor), in = mirror || is_inert(actor) || strike_blast(actor), es = in ? EM_FREE : en_cell_state(actor);
     // A stand-in's weapon, bow or shield takes no reaction here, as a copy's elements take none: it is shown only, and
     // what its owner's real one does it does in its owner's game. Let burn, a stand-in's wooden shield burned up in this
@@ -791,10 +793,8 @@ static int comp_hook(Cpu *c) {
     // this drops as it does a copy's, is a guess: the burn itself is not logged]. The stand-in itself still burns as its
     // owner does (the flame put on it); only what it holds is kept out of this world's reactions, and shows what its
     // owner's item does by its owner's statement instead (links_phase0).
-    int coop_standin_item(uint64_t actor);   // coop_players.c
     // (and what is fused to it: lit or set off by this world's fire, a stand-in's fused bomb went off in this game alone. Not
     // one set off here on its owner's word, coop_players.c "A fused material going off")
-    int coop_fuse_shown_att(uint64_t actor);   // coop_players.c
     int held = !in && es == EM_FREE && (coop_standin_item(actor) || coop_fuse_shown_att(actor));
     {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
         // with what the enemy sync says of it as a projectile
@@ -814,8 +814,6 @@ static int comp_hook(Cpu *c) {
                     atomic_store(&seen[i], h);
                     uint64_t ref = sc ? coop_rd_ptr(sc + 0x78) : 0, sh = ref ? coop_rd_ptr(ref + 0x40) : 0;
                     char sn[48];
-                    int coop_enemy_role(uint64_t a);
-                    uint64_t coop_enemy_holder(uint64_t a);
                     uint64_t hd = sh ? coop_enemy_holder(sh) : 0;
                     char hn[48];
                     rt_log("coop: elem: test: component of %s updated: mirror %d, shooter %llx (%s), role %d; the shooter's holder %llx (%s), cell state %d, role %d",
@@ -939,13 +937,11 @@ static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; char src[32]
 static int ask_out_n;
 static struct { uint64_t hash; uint8_t i, what; uint32_t frame; } ask_recent[32];
 static void react_forward(Cpu *c) {
-    int coop_standin_item(uint64_t actor), en_owner_id_of(uint64_t actor);
     uint64_t to = coop_rd_ptr(c->x[0] + 0x60), tc = to ? coop_rd_ptr(to + 0x10) : 0, ta = tc ? coop_rd_ptr(tc + 0x18) : 0;
     if (!ta || comp_of(ta) != tc || en_cell_state(ta) != EM_COPY) return;
     uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
     uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, sc = o ? coop_rd_ptr(o + 0x10) : 0;
     uint64_t sa = sc ? coop_rd_ptr(sc + 0x18) : 0;
-    int coop_fuse_held_att(uint64_t a);   // (what a stand-in has fused: its owner's game has the same reaction)
     if (!sa || comp_of(sa) != sc || shown_only(sa) || coop_fuse_held_att(sa) || en_cell_state(sa) == EM_COPY) return;
     // Only a source the owner's world lacks: this game's Link, what it holds, an arrow, bomb or thrown thing made at
     // run time (no placement hash) that is no enemy and no thing the element sync states. A placed campfire or brazier
@@ -1071,7 +1067,6 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         // What is fused to a stand-in's item, and a device's pool of it, reaches nothing at all here, this Link neither: what
         // its owner's gives off acts in its owner's game (coop_players.c "What a stand-in's fused material gives off").
         // So does a thing it shot (a field of its own, by the link to its shooter).
-        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
         uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, comp = o ? coop_rd_ptr(o + 0x10) : 0;
         if (!comp) {
@@ -1100,7 +1095,6 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         uint64_t lr = c->x[30];
         int storm = lr == MOD_MAIN_BASE + 0x21c3fdc || lr == MOD_MAIN_BASE + 0x21c40d0;
         if (!coop_rd(c->x[1], p, 12)) return 0;
-        void coop_census_strike(const float p[3], int own, int storm);   // coop_check.c: the census's "ls" line
         if (strike_showing) { coop_census_strike(p, 0, 0); return 0; }   // (another game's, shown here)
         if (storm_hold(lr, p)) return 1;   // (the roller's storm strikes here: "The storm rolled once")
         int who = strike_theirs(c->x[4], p, &d);
@@ -1126,7 +1120,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         atomic_store_explicit(&tm_seen, c->x[0], memory_order_relaxed);
         return 0;
     }
-    if (off == 0x1b383b0) { int coop_fuse_emitter_hook(Cpu *c); return coop_fuse_emitter_hook(c); }   // coop_ent_fuse.c
+    if (off == 0x1b383b0) { return coop_fuse_emitter_hook(c); }   // coop_ent_fuse.c
     if (off == FN_COMP_UPDATE) return comp_hook(c);
     if (off == FN_CONTACT) {
         // What touches the ground is a chemical object an element's update makes (class main+0x3625660). Its +0x60 is
@@ -1137,7 +1131,6 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         // a copied, burning cell is that cell's.
         uint64_t obj = c->x[3], actor = object_actor(obj), vt = coop_rd_ptr(coop_rd_ptr(obj + 0x60));
         int drop = 0, how = 3;
-        int coop_fuse_held_att(uint64_t a), coop_fuse_held_shot(uint64_t a);
         uint64_t fa = actor ? 0 : free_actor(obj);
         if (fa && (coop_fuse_held_att(fa) || coop_fuse_held_shot(fa))) drop = 1, how = 2, actor = fa;
         else if (actor) drop = shown_only(actor) || coop_fuse_held_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY, how = 2;
@@ -1467,7 +1460,6 @@ int coop_elem_held_burnt(uint64_t standin, int k) {
 // the ice look as for any copy. A stand-in is shown only: it takes and gives no reaction and lights no ground.
 // The flame of another player's burning Link, kept on its stand-in (below). It is bound to nothing and goes on until it is
 // stopped, so it is stopped here too when its stand-in is not here any more (its player left, or it is made again).
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 static struct { uint8_t h[16]; int on; } flame[COOP_MAX_PLAYERS + 1];
 static void flames_left(Cpu *c) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
@@ -1480,7 +1472,6 @@ static void flames_left(Cpu *c) {
     }
 }
 static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
-    uint64_t coop_player_standin(int net_id);
     static uint32_t last_any, busy_until[COOP_MAX_PLAYERS + 1], asked[COOP_MAX_PLAYERS + 1][EL_MAX];
     static uint8_t shown[COOP_MAX_PLAYERS + 1][EL_MAX], ice_put[COOP_MAX_PLAYERS + 1];
     ElmLink m = {0};
@@ -1497,7 +1488,6 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     {
         static uint8_t said[3][2];
         static int said_init;
-        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
         uint64_t link = coop_player_actor();
         if (!said_init) memset(said, EL_NONE, sizeof said), said_init = 1;
         for (int k = 0; k < 3; k++) {
@@ -1528,7 +1518,6 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             if (k1) kind = atoi(k1 + 1);
             if (k2) snprintf(what, sizeof what, "%s", k2 + 1);
         }
-        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
         uint64_t it = at >= 0 && !done ? coop_link_held(coop_player_actor(), kind) : 0, comp = it ? comp_of(it) : 0;
         if (comp && frame_step_world_us() / 1e6 >= at && lowest_here()) {
             char nm[48];
@@ -1646,7 +1635,6 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             }
             static uint8_t shown_h[COOP_MAX_PLAYERS + 1][3][2];
             static uint64_t shown_it[COOP_MAX_PLAYERS + 1][3];
-            uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
             for (int k = 0; k < 3; k++) {
                 uint64_t it = coop_link_held(actor, k), hc = it ? comp_of(it) : 0, hels[EL_MAX];
                 uint8_t hcur[EL_MAX];
@@ -1808,7 +1796,6 @@ void coop_elem_phase0(Cpu *c) {
         }
         // (a Korok's puzzle this player is not at, or one solved without them: its fire there is not this game's, coop_korok.c)
         if (st && !t->enemy) {
-            int coop_korok_left(const char *nm, const float p[3], int made);
             char kn[48];
             float kp[3];
             if (coop_rd(t->actor + COOP_ACTOR_POS, kp, 12) && coop_korok_left(coop_actor_name(t->actor, kn, sizeof kn), kp, 0)) st = NULL, from = 0;

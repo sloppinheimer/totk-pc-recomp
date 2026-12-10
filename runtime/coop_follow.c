@@ -34,6 +34,11 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_follow.h"
+#include "coop_life.h"
+#include "coop_mount.h"
+#include "coop_players.h"
+#include "coop_world.h"
 
 #define CORR_M 0.25f        // a follower's Link this far (level) from the leader's is put on it
 #define CORR_UP_M 1.5f      // or this far above or below it
@@ -168,7 +173,6 @@ uint64_t coop_follow_link(void) {
     uint64_t at = atomic_load(&own_link_ns);
     return at && plat_now_ns() - at < 300000000ull ? atomic_load(&own_link) : 0;
 }
-uint64_t coop_mount_rides(int net_id);   // coop_mount.c: this game's copy of the mount that player's game states it on, 0 none
 int coop_follow_hides(int net_id, uint64_t standin) {
     if (follow_role() == ROLE_OFF || !my_pos_ok || !standin) return 0;
     if (coop_mount_rides(net_id)) return 0;   // (a rider on its mount is not this Link's place: shown)
@@ -215,7 +219,6 @@ int input_camera_context(void);   // (input.h: the camera mode the hooks saw las
 // throw, and in build/follow-hit-new2 a burn's losses kept the puts off 8 s). The Link's ragdoll state and its
 // animation player's ragdoll flag (facts/enemies.md sections 8 and 5.5, read for enemies) were tried and never set at
 // the Link in that run's throws, so they are not used.
-int coop_life_of(uint64_t a);   // (coop_world.c: -1 with no life component)
 // This Link's life as the pack last read it (once a frame; the record takes the mask the pack left), and when it last
 // fell by 4 or more. Forgotten in a load, for another Link and at the follow's waits (life_forget): a save
 // loaded with less life is no hit. (the players tick's thread)
@@ -243,7 +246,6 @@ void coop_follow_pack(uint64_t me, NetState *st) {
 }
 
 // ---- the record (TOTK_COOP_DEBUG=1): logs/follow.jsonl
-uint32_t coop_life_veto_follow_count(void);   // (coop_life.c: contacts of this Link with a stand-in refused, follow mode)
 static uint32_t n_puts, n_far;
 static void record(uint64_t me, int on) {
     static FILE *f;
@@ -477,7 +479,6 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         static uint32_t r_puts, r_far, r_blocked;
         static float worst, cam_err_worst;
         static uint64_t report_ns;
-        int coop_runs_for_ms(void);
         uint64_t age = 0, now = plat_now_ns();
         const char *why = NULL;
         if (!lead_id || !coop_net_remote(lead_id, &L, &age)) {   // (find the leader by its name)
@@ -488,7 +489,6 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
             for (int i = 0; i < n; i++) if (!strncmp(names[i], lead_name, 16)) lead_id = ids[i];
             if (!lead_id || !coop_net_remote(lead_id, &L, &age)) why = "waits: the leader is not in the session";
         }
-        uint16_t coop_map_here(void);
         if (!why && (age > STATE_MAX_NS || !L.frame_ns)) why = "waits: the leader's state is old";
         else if (!why && !in_world(L.pos)) why = "waits: the leader's place is not in the world";
         else if (!why && !rotation_ok(L.rot)) why = "waits: the leader's rotation is not one";

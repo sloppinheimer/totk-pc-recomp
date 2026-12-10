@@ -48,11 +48,14 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ctr.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_loot.h"
+#include "coop_enemy_zstuck.h"
+#include "coop_ent_rec.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
 
-const char *coop_actor_name(uint64_t a, char *out, size_t n);
-void coop_lock_wait(PlatMutex *m);        // coop_spawn.c
-void coop_deleted_here(uint64_t a);       // coop_players.c: not told to the others as destroyed
-extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
 
 #define ZS_VT 0x37ba848            // ExecuteZombieStuckWeapon's class (research R19 part9_classes.tsv)
 #define ZS_SLOTS 3
@@ -169,7 +172,6 @@ static void zs_send(const MZStuck *q, int n) {
 // game's object wherever it lies, past its rule for a Weapon_ within 3 m of an enemy (coop_players.c prop_fn), which kept
 // such a drop in this game alone while the dying Gibdo, or another beside it, stood there.
 static void zs_note_drop(uint64_t item, const char *by, const float at[3]) {
-    int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thrown);   // coop_enemy_loot.c
     coop_enemy_loot_letgo(item, by, at, 0);
 }
 // The owner's pre-calc (coop_enemy_fx.c en_fx_owned): its node's slots read, every 5 running frames.
@@ -563,7 +565,6 @@ static int zs_release(Cpu *c, uint64_t item, uint64_t ref, uint32_t rid, uint64_
 // owner's dropped object of that name ("A dropped weapon, once", coop_players.c coop_obj_adoptable), so the one the
 // mirror sends for it is this item, not a second made by name.
 static void zs_let_go(Cpu *c, uint64_t gibdo, ZIn *w, uint64_t item, uint64_t ref, uint32_t rid, uint64_t ilink, const char *how) {
-    void coop_obj_adoptable(uint64_t a);   // coop_players.c
     int weapon = w->rec[0xc] != 0;
     if (weapon && !w->by_death) {   // (let go of while its Gibdo lives: a Link took it there; deleted here, as before)
         zs_delete(c, item);

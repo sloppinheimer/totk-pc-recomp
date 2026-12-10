@@ -26,18 +26,26 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_animal.h"
+#include "coop_ctr.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_pose.h"
+#include "coop_enemy_swarm.h"
+#include "coop_follow.h"
+#include "coop_game.h"
+#include "coop_mount.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_world.h"
 
-void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 #define SEC 1000000000ull
-#define GAIT_N 12   // (KIND_HORSE and KIND_ANIMAL: coop_enemy.h)
 #define FN_RIDE 0x502e60    // (rider component, mount link, type, seat): seat a rider (research R20, H3)
 #define FN_GET_OFF 0xc448c8 // (rider component, flag, flags*): take a rider off
 #define FN_TACK 0xc48ac0    // (equipment user, slot, &name, dye, 0, 1): what a horse's tack node calls (H2 section 4)
 #define FN_HERD 0xd7ff68    // ExecuteWildHorseCreate's update: makes a tag's whole herd in one call (H2 section 3.2)
 #define TACK_SLOT0 0xf      // mane 0xf, reins 0x10, saddle 0x11
 
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 
 
 // ---- Kinds (spec 2; research H1: the actors with a brain and a life) -----------------------------------------------------
@@ -113,7 +121,6 @@ int coop_mount_kind(const char *nm) {
     return 0;
 }
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
-int coop_mount_msg_bytes(void);
 
 // ---- The gait values (spec 7) -------------------------------------------------------------------------------------------
 // The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_enemy_copy.c anim_bb). Its
@@ -299,12 +306,7 @@ uint64_t coop_mount_link_on(void) {
     uint64_t link = coop_player_actor();
     return link ? mount_of_rider(rider_of(link), NULL, NULL) : 0;
 }
-// The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
-// own Stal horse here, which then takes its owner's horse's key), 0 none.
-int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
 uint64_t coop_mount_copy_rider_of(uint64_t a) {
-    extern uint64_t coop_world_enemies[512];
-    extern int coop_world_n_enemies;
     for (int i = 0; a && i < coop_world_n_enemies && i < 512; i++) {
         uint64_t r = coop_world_enemies[i];
         if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
@@ -418,7 +420,6 @@ static void quat_mat3(const float q[4], float R[9]) {
 // The owner: this game's rider actor's matrix in its seat bone's frame. 0: no seat bone (the place in the mount's
 // frame is stated instead).
 static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16_t *bone, float rel_t[3], int16_t rq[4]) {
-    int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);   // coop_enemy_pose.c
     uint64_t mb = coop_rd_ptr(en_comps(rider_actor) + 0x18);
     uint16_t u = 0xffff, b = 0xffff;
     float F[12], p[3], R[9];
@@ -459,7 +460,6 @@ int coop_mount_keep(const En *e) {
 // while its owner's rose and fell 0.2 to 0.3 m, so the other player's stand-in on its seat bone sat still on a horse
 // that did not gallop: p95 0.37 m off its Link on the mount (build/survey-horse-mount, the hand-over row, 2026-11-25).
 // The pose stream sends the owner's drawn pose, as the Molduga's.
-int coop_mount_has_rider(int i);
 int coop_mount_player_ridden(int i) {
     return coop_mount_has_rider(i);
 }
@@ -484,12 +484,11 @@ int coop_mount_ridden(const En *e) {
 }
 // An entry another game runs that one of this game's actors sits on: this game claims it (spec 4.6), unless its owner
 // states a rider of its own (the ride hook refused that seat; one taken anyway is put off by coop_mount_scan).
-int coop_mount_other_rider(const En *e);
 int coop_mount_claim(const En *e) {
     if (!ride_on() || e->cell < 0) return 0;
     // (a Gloom hand this game's Link sits on is its owner's hold, the Link put there by that owner's word: gate D of
     // PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
-    { int coop_swarm_held_on(void); if (coop_swarm_held_on() && !strncmp(e->name, "MiasmaTentacle", 14)) return 0; }
+    if (coop_swarm_held_on() && !strncmp(e->name, "MiasmaTentacle", 14)) return 0;
     int i = (int)(e - en_tab);
     uint8_t who = sitter_of(e->actor, NULL, NULL);
     if (!who) return 0;
@@ -614,7 +613,6 @@ int coop_mount_own_keep(const En *e) {   // (coop_enemy.c handover: not offered 
 
 // ---- Phase 0: read and send, take and show (coop_enemy_copy.c en_copy_phase0) ---------------------------------------------
 static uint64_t key_of_id(Enid id) {
-    uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
     return en_state_key(id);
 }
 static void tack_read(uint64_t actor, uint32_t t[3]) {
@@ -718,7 +716,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     }
     sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
-    if (mount) { void coop_an_mount_sent(uint32_t bytes); coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
+    if (mount) { coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
     mt_sent_ride[i] = m.ride.a != 0;
     if (mt_fresh[i]) mt_fresh[i] = 0, atomic_fetch_add(&n_fresh_sent, 1);
 }
@@ -754,7 +752,6 @@ static void mring_put(int i, const En *e, const MMount *m) {
 // entry or seat bone than the newest (a re-seat since: the ring is put only when a new STATE came with it). The commit
 // review of c20f3d518.
 static void seat_mount(int i, MMount *out) {
-    int64_t en_pose_T_of(int cell);
     *out = mt[i];
     uint32_t n = atomic_load_explicit(&mring_n[i], memory_order_acquire);
     int64_t T = en_tab[i].cell >= 0 ? en_pose_T_of(en_tab[i].cell) : 0;
@@ -792,7 +789,6 @@ static void seat_mount(int i, MMount *out) {
 static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint64_t actor; float rel[12]; } seat_bone[EN_N];   // (under its own sequence, odd while written)
 // A bone against its actor as both stand now (1 read), and that bone's matrix from it and where the actor is now.
 static int bone_rel(uint64_t actor, uint16_t unit, uint16_t bone, float rel[12]) {
-    int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
     float F[12], p[3], R[9];
     if (!coop_enemy_bone_matrix(actor, unit, bone, F) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, R, 36)) return 0;
     orthonorm(F);
@@ -830,7 +826,6 @@ static void seat_bone_note(const En *e) {
 static _Atomic uint32_t n_seat_pose, n_seat_noted;   // (seats from this frame's pose; from the bone noted at phase 0)
 static int seat_bone_now(int i, uint64_t actor, uint16_t unit, uint16_t bone, float F[12]) {
     {
-        int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]);
         float now_rel[12];
         if (!unit && en_tab[i].cell >= 0 && en_pose_bone_at(en_tab[i].cell, actor, bone, now_rel)) {
             atomic_fetch_add_explicit(&n_seat_pose, 1, memory_order_relaxed);
@@ -873,7 +868,6 @@ static int bind_of(uint64_t rider_actor, uint64_t *mount, uint16_t *u, uint16_t 
     return mb && coop_rd(mb + 0x38, u, 2) && coop_rd(mb + 0x3a, b, 2) && *u != 0xffff && *b != 0xffff && coop_rd(mb + 0x40, L, 48);
 }
 static void held_bone_note(void) {   // (phase 0)
-    int coop_swarm_holds_standin(uint64_t actor);
     for (int p = 0; p <= COOP_MAX_PLAYERS; p++) {
         uint64_t a = p == coop_net_id() ? 0 : coop_player_standin(p), mount = 0;
         uint16_t u = 0xffff, b = 0xffff;
@@ -956,7 +950,6 @@ static void mount_take_in(En *e, int from) {
 // no statement of that epoch). Counted: rides cleared at a change of owner, and the new owners' first statements.
 // (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
-    void coop_an_forget(int i);   // coop_animal.c
     if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, atomic_store(&mring_n[i], 0), coop_an_forget(i);
     if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
         MCell *x = &mc[cell];
@@ -1006,7 +999,6 @@ static void ride_test(Cpu *c) {
         if (c2) who = atoi(c2 + 1), *c2 = 0;
     }
     if (who && coop_net_id() != who) return;
-    int64_t frame_step_world_us(void);
     uint32_t fr = coop_sess_frame_no();
     if (at < 0 || tries >= 5 || frame_step_world_us() / 1e6 < at || fr - last < 60) return;
     last = fr;
@@ -1244,7 +1236,6 @@ int coop_mount_held_place_on(void) {
     return on;
 }
 int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
-    int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
     uint64_t mount = 0;
     uint16_t u = 0xffff, b = 0xffff;
     float F[12], L[12];
@@ -1285,7 +1276,6 @@ uint64_t coop_mount_rides(int net_id) {
 static float seat_far(const char *name) { return !strncmp(name, "Enemy_LikeLike", 14) || !strncmp(name, "Enemy_Mogurudo", 14) ? SEAT_FAR_MOUTH_M : SEAT_FAR_M; }
 static _Atomic uint32_t n_seat_far;
 int coop_mount_seat(int net_id, float out[12]) {
-    int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
     if (!ride_on() || net_id < 0) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
@@ -1391,7 +1381,6 @@ int coop_mount_ride_hook(Cpu *c) {
     static _Atomic int said;
     // (follow mode: one pad presses A in both games, and the leader's Link is the one that rides. The follower's Link sits
     // on no mount while it follows; it stands by, coop_follow.c. An eater's mouth stays the game's)
-    int coop_follow_shields(void);
     if (who && who == coop_player_actor() && coop_follow_shields() && (kind_is_mount(en_tab[i].kind) || seatable_enemy(en_tab[i].name)) && !eater_enemy(en_tab[i].name)) {
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: mount: a seat on %s %016llx is refused here: this game's Link follows the leader's", en_tab[i].name, (unsigned long long)en_tab[i].id.a);
         c->x[0] = 0;

@@ -40,6 +40,9 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_flock.h"
+#include "coop_game.h"
 
 #define FLOCK_KEY 0x666c6f6b00000000ull   // "flok": this message's latest-only key, beside the enemy's state key
 #define FLOCK_N 60                         // members a message carries (18 bytes each, within one message)
@@ -74,7 +77,6 @@ static void as_command(Cpu *c, uint64_t inst, char out[32]) {
     else out[0] = 0;
     for (int i = 0; i < 31 && out[i]; i++) if ((unsigned char)out[i] < 0x20 || (unsigned char)out[i] > 0x7e) { out[0] = 0; break; }
 }
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 static uint64_t flock_key(Enid id, int part) { return en_state_key(id) ^ FLOCK_KEY ^ ((uint64_t)part << 24); }   // (part 0: the key as before)
 static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int part);
 static int16_t q16(float x, float k) {

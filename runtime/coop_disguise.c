@@ -31,10 +31,13 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_disguise.h"
+#include "coop_enemy.h"
+#include "coop_life.h"
+#include "coop_players.h"
+#include "coop_spawn_sync.h"
+#include "coop_world.h"
 
-uint64_t coop_player_standin(int net_id);         // coop_players.c
-int coop_enemy_is_copy(uint64_t actor);           // coop_enemy.c
-int coop_spawn_made_for_other(uint64_t actor);    // coop_spawn_sync.c
 
 // A hidden NPC: the actor and its generation (+0x10, as the other syncs keep an actor's identity: an actor the game
 // deletes and another made at the same address has another), what it was before (the request byte, the motion type),
@@ -46,8 +49,6 @@ static uint32_t n_hidden, n_shown, n_gone, n_reoff;
 #define NEAR_M 3.f
 #define AWAY_M 60.f
 
-void coop_life_veto_ghost_drop(uint64_t actor);   // coop_life.c
-uint32_t coop_life_veto_ghost_count(void);        // coop_life.c
 
 static uint64_t comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 static int alive(uint64_t a, uint32_t gen) {   // the same actor, still in the world (as coop_enemy.c's live test)
@@ -148,7 +149,6 @@ void coop_disguise_tick(Cpu *c) {
     if (tick++ % 10) return;
     static Scan s;
     memset(&s, 0, sizeof s);
-    void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
     coop_actors_live(scan_fn, &s);
     for (int k = 0; k < s.nn; k++) {   // hide each disguised NPC beside another game's revealed Yiga
         uint64_t a = s.npc[k];

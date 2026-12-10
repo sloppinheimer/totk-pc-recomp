@@ -2,6 +2,10 @@
 // source sha256 f64356e75fa681f7dbdd0d875f537d4e0082ef773477a39e01830d70d76e7940
 #pragma once
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 static const uint32_t coop_tag_vs_spv[] = {
     0x07230203, 0x00010300, 0x000d000b, 0x000000b4, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
     0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
@@ -99,3 +103,7 @@ static const uint32_t coop_tag_vs_spv[] = {
     0x000000a0, 0x000000a1, 0x0000009e, 0x0003003e, 0x00000095, 0x000000a2, 0x0004003d, 0x00000007,
     0x000000a6, 0x000000a5, 0x0003003e, 0x000000a4, 0x000000a6, 0x000100fd, 0x00010038,
 };
+
+#ifdef __cplusplus
+}
+#endif

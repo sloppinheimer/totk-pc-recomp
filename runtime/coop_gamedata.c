@@ -37,6 +37,12 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_ent.h"
+#include "coop_gamedata.h"
+#include "coop_lightroot.h"
+#include "coop_notices.h"
+#include "coop_players.h"
+#include "coop_story.h"
 
 // ---- the manager's per-type blocks
 enum { VT_BOOL = 0, VT_INT = 2, VT_FLOAT = 4, VT_ENUM = 6 };
@@ -189,7 +195,6 @@ static int boss_find(uint32_t h) {
     return -1;
 }
 static int boss_me(uint16_t *map, float p[3]) {   // this game's map and Link place
-    uint16_t coop_map_here(void);
     uint64_t me = coop_player_actor();
     *map = coop_map_here();
     return me && coop_rd(me + COOP_ACTOR_POS, p, 12);
@@ -235,7 +240,6 @@ static void boss_send(uint64_t now) {   // each flag sent three times, at once, 
     if (p.n) coop_net_hit_send(&p, (int)offsetof(BossPacket, hash) + p.n * 4), atomic_fetch_add(&n_boss_sent, p.n);
 }
 int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c's packet loop: 1 when it was a boss packet, or a lightroot's
-    int coop_lightroot_take(const void *data, int n, int from);   // coop_lightroot.c
     if (coop_lightroot_take(data, n, from)) return 1;
     const BossPacket *p = data;
     if (n < (int)offsetof(BossPacket, hash) || p->kind != BOSS_KIND) return 0;
@@ -244,7 +248,6 @@ int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c'
     float q[3];
     NetState st;
     uint64_t age = 0;
-    int coop_players_near_sender(int from, const float p[3], float m);   // coop_players.c: this game's own view of that player
     if (!boss_me(&map, q) || !coop_net_remote(from, &st, &age) || st.map != map || !coop_players_near_sender(from, q, BOSS_NEAR_M)) {
         atomic_fetch_add(&n_boss_far_in, p->n);
         return 1;
@@ -328,7 +331,6 @@ void coop_gamedata_calc(uint64_t gmd, uint64_t me) {
     plat_mutex_unlock(&boss_lock);
     boss_send(now);
     {   // an event's start in this game after a phase flag: its delay from the flag (coop_story.c's read)
-        int coop_story_event_name(char *name, int n);
         static char was[64];
         char ev[64];
         coop_story_event_name(ev, sizeof ev);

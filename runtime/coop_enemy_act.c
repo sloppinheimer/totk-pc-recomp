@@ -66,8 +66,16 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_pose.h"
+#include "coop_enemy_shot.h"
+#include "coop_game.h"
+#include "coop_net.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_world.h"
 
-void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 #define FN_ACT 0x50ad74
 #define FN_FORM_SET 0x88d524     // (scheduler, &key, force): the form key set, the brain verbs' containers picked again
@@ -101,7 +109,6 @@ __thread uint64_t tl_act_actor;   // the copy whose action request this file is 
 __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // under one call: node ticks, the slot's graph run, other runner entries turned away
 __thread uint64_t tl_act_lr;      // the last of those others: its entry << 32 | where it was called from
 static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last node the action ticked (named in a refusal's log)
-extern __thread uint32_t tl_act_refused;
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
 static _Atomic uint32_t n_slot_told[2][5], n_slot_made[5];   // (by slot: the changes told, plain and interrupts; the calls made on copies. PLAN.md D36: no kept record has a slot over 0, its lines being the first 80)
 
@@ -246,8 +253,6 @@ static void form_of(uint64_t bsa, char out[32]) {
 #define ACTL_KEY 0x6163746c00000000ull
 typedef struct { uint64_t key; MAct a; } MActL;
 _Static_assert(sizeof(MActL) <= COOP_CTR_PAYLOAD, "an action repeat fits one payload");
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
-int en_act_msg(const CoopCtrMsg *m);
 static _Atomic uint32_t n_stale_enter, n_stale_other;   // (told requests let go of as older than one put in: en_act_msg)
 // The copy's game at phase 0, under en_lock (coop_enemy_copy.c pass 2): its owner's newest repeat on Main, if not put.
 void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
@@ -271,7 +276,6 @@ void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
 // so what is told is the asked request, before slot 0's move-control adjustment, and a second request of the frame on
 // one slot (which the owner's slot refuses with 3) is told as well (R29 4.1: not measured whether that happens).
 static __thread uint32_t tl_act_verb;
-int en_act_tick_seen(uint64_t node);
 void en_act_owner(Cpu *c) {
     uint64_t bsa = c->x[0], actor = coop_rd_ptr(bsa + 0x18);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
@@ -321,7 +325,7 @@ void en_act_owner(Cpu *c) {
     // bytes after the valid byte, the bytes after the 16 flag bits (stored with a half-word store, main+0x2bbb0).
     for (int k = 0; k < 0x24; k += 0xc) { uint32_t x; memcpy(&x, a.req + k, 4); if ((x & 0x7fffffffu) > 0x7f800000u) memset(a.req + k + 4, 0, 8); }
     memset(a.req + 0x41, 0, 7), memset(a.req + 0x52, 0, 6);
-    { void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip); en_foreign_scan("an action request", a.req, ACT_REQ, 0x38); }   // coop_enemy_shot.c
+    en_foreign_scan("an action request", a.req, ACT_REQ, 0x38);   // coop_enemy_shot.c
     memset(a.req + 0x38, 0, 8);
     a.mode = (uint8_t)(c->x[2] & 1), a.stop = !listed, a.slot = (uint8_t)slot, a.intr = (uint8_t)(listed && intr), a.ns = (int64_t)coop_sess_frame_ns();
     memcpy(a.form, form, sizeof a.form);
@@ -573,7 +577,6 @@ void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) {
 // What a controller's ground is made of, for the record (coop_check.c): the move state, the contact D+0x20 and the main
 // body's type (0 static). 0: no character controller read.
 int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
-    int coop_enemy_body_type(uint64_t body);   // coop_enemy_copy.c
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, d = k ? coop_rd_ptr(k + 0x20) : 0, body = cc ? coop_rd_ptr(cc + 0x150) : 0;
     if (!sm || !d || !body || !coop_rd(sm + 0x50, &out[0], 4) || !coop_rd(d + 0x20, &out[1], 4)) return 0;
@@ -852,7 +855,6 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t frame = coop_sess_frame_no();
     int fk = -1;   // the queue whose last taken request carries the newest form
     {   // What was told and is due: this game shows the owner at the request's time (or it waited a second).
-        int64_t en_shot_T_of(int id);   // coop_enemy_shot.c
         int16_t ei = atomic_load(&m->en);
         int id = ei >= 0 && en_tab[ei].used ? en_peer_id(en_tab[ei].owner) : 0;
         int64_t T = en_shot_T_of(id);
@@ -1059,7 +1061,6 @@ static int moves_target_alive(void) {
     // ended at step 6 as a FAIL, and when B took the enemy over at step 11 nothing asked it any more; and the Hinox walked
     // past 40 m of both Links and B's tour said it died at step 20 of 25 while B ran it on at its full 600 life, the run
     // void under 80 %. The keep range is 160 m, so a live one is never 120 m across from every Link)
-    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS];
     uint64_t acts[COOP_MAX_PLAYERS];
@@ -1259,7 +1260,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
             if (atomic_compare_exchange_strong(&gone_us, &g0, now)) {
                 atomic_store(&tv_verb, 0u), moves_seq_disarm();   // (nothing forced while it waits)
                 rt_log("coop: test: moves: no living %s* within 120 m across (and not 120 m below) of a Link before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
-                if (!first && cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
+                if (!first && cfg_get("TOTK_COOP_TEST_SPAWN")) { coop_test_spawn_again(); }
             } else if (g0 && now - g0 > (int64_t)wait * 1000000) {
                 atomic_store(&gone_us, 0);
                 return moves_end(k, first ? "FAIL of the tour: no enemy of the tour near at its start" : "FAIL of the tour: no living enemy to ask");
@@ -1402,8 +1403,6 @@ static void moves_keep_life(void) {
     int64_t now = frame_step_world_us();
     if (!on || now - last_us < 250000) return;
     last_us = now;
-    int coop_life_of(uint64_t a);
-    void coop_set_life(uint64_t a, int v);
     uint64_t me = coop_player_actor();
     int hp = me ? coop_life_of(me) : -1;
     if (hp < 0) return;
@@ -1416,7 +1415,6 @@ static void moves_keep_life(void) {
 // sequence asked then is gone two frames later, and the Construct's and Talus's "ended at once" steps were all asked in
 // SmallDamage or Die. Returns 1 when it can; fills the life, ragdoll state and byte read.
 static int moves_free(uint64_t actor, int *life, int *rag, uint32_t *st) {
-    int coop_life_of(uint64_t a);   // coop_world.c: -1 when it has no life component
     uint64_t bsa = en_bsa(actor), rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     uint8_t b = 0;
@@ -1945,7 +1943,6 @@ _Atomic int coop_test_spawn_n;
 // 0.4 m; with a command, only while that enemy's slot-0 command holds it (the Molduga's rush: Tackle). 0: none now.
 // The molduga-bomb special: its mouth's EatCheck sphere is 6 m, 2 m forward of its head, and balls beside the Link
 // never came within its reach (build/survey-force7, 2026-11-21; research enemy/moves Molduga.md "The eat").
-int coop_enemy_front_point(uint64_t a, float out[3]);   // coop_enemy_pose.c
 // (coop_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemyat,<prefix>,<side>[,<command>]) three places fixed at the first moment the
 // enemy is ready, as coop_enemy_spawn_ahead's: at its actor's own x and z and its y + 0.4, and <side> m to each side
 // along its own x axis; then handed out one by one. The Molduga's eat seen in the runs is its jump's, which reads no
@@ -2021,8 +2018,6 @@ int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float a
     at[0] = fp[0] + d * r[2], at[1] = fp[1] + 0.4f, at[2] = fp[2] + d * r[8];
     return 1;
 }
-int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]);   // coop_enemy_pose.c
-int coop_enemy_bone_frame(uint64_t a, int bone, float pos[3], float xaxis[3]);   // coop_enemy_pose.c
 // (the EatCheck sphere: 6 m about a centre 2 m along the Head bone's own x axis, the Head being bone 7 of the Molduga's
 // skeleton; a ball of 0.375 m is a contact within 6.375 m of the centre [read: research enemy/moves Molduga.md, the
 // third reading]; bone 11, which came 4.7 m from a ball, is Chin_4)
@@ -2139,8 +2134,6 @@ int en_appear_hook(Cpu *c) {
         if (!m || !m->rt) return 0;
     }
     float base[3], me_p[3], sp[3];
-    uint64_t coop_player_actor(void);   // coop_game.c
-    int coop_players_all(uint64_t *out, int max);   // coop_players.c
     uint64_t me = coop_player_actor(), st[8];
     if (!bp || !coop_rd(bp, base, 12) || !me || !coop_rd(me + COOP_ACTOR_POS, me_p, 12)) return 0;
     float dme = hypotf(base[0] - me_p[0], base[2] - me_p[2]);
@@ -2189,7 +2182,6 @@ uint64_t coop_beh_record_since(void) { return atomic_load(&beh_rec_ns); }
 // when nothing is read): said at each own pick and each slot-0 verb start, so the matrix gives the height each move
 // fired at. The Lizalfos' and Horriblin's picks have height windows, research enemy R76 point 1.
 static void beh_height(uint64_t actor, char *out, size_t n) {
-    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     float ps[COOP_MAX_PLAYERS + 1][3], rs[COOP_MAX_PLAYERS][9], ep[3];
     int ids[COOP_MAX_PLAYERS];
     uint64_t acts[COOP_MAX_PLAYERS], me = coop_player_actor();
@@ -2221,7 +2213,6 @@ static void beh_height(uint64_t actor, char *out, size_t n) {
 // with the behaviour tour on: at most that many attack steps pictured by each game as owner (0 or unset: none, nothing
 // sent).
 #define PIC_N 16
-int coop_net_id(void);   // coop_net.h
 static struct { _Atomic int st; uint64_t due_ns; int step, by, plus; } pic[PIC_N];   // (st 0 free, 1 filled, 2 being taken)
 static _Atomic uint64_t zl_from_ns, zl_to_ns;
 static _Atomic int pic_steps;
@@ -2370,7 +2361,6 @@ void en_test_death_seen(Cpu *c) {
     rt_log("coop: test: beh: t %.3f death request cause %u (%s) on %s %llx (+0x3f0 %x), from main+%llx", en_now() / 1e9, cause, cause == 6 ? "Eaten" : cause == 7 ? "PickedUp" : "Exploded",
            nm[0] ? nm : "?", (unsigned long long)a, a3f0, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
 }
-int coop_test_name_match(const char *nm, const char *pat, size_t n);   // coop_enemy_copy.c
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static int on = -1;
     static char pfx[256], eqs[256];
@@ -2462,7 +2452,6 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         }
     }
     if (pics_max()) {   // (an attack armed in an AS step not yet pictured: "A tour step's pictures")
-        uint32_t coop_enemy_cnd_armed(uint64_t actor);   // coop_enemy_copy.c
         uint32_t a = coop_enemy_cnd_armed(actor);
         if (own && a && !w[k].armd && w[k].as_n > 0 && w[k].pic_step != w[k].as_n) {
             char wh[64];

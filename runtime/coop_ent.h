@@ -10,6 +10,10 @@
 #include "cpu.h"
 #include "platform/platform.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define ENT_N 768
 #define ISL_N 768
 #define BOND_N 1024
@@ -19,7 +23,7 @@
 #define SERVE_N 8
 #define ASK_N 16
 #define ANS_N 64
-#define PEND_N 64
+#define ENT_PEND_N 64
 #define EV_N 1024
 #define GRP_N 512
 #define REC_N 64
@@ -104,7 +108,7 @@ typedef struct {            // a statement of two or more members, or of one mem
     uint8_t cls, offer; int64_t cls_ms;
     struct { Eid id; uint8_t life, death_kind, green; float rel_root[12], radius; } m[ENT_MEMBERS];
     Bond bond[ENT_BONDS];
-    struct { Eid id; uint64_t owner; uint32_t epoch; } far[ENT_MEMBERS];
+    struct { Eid id; uint64_t owner; uint32_t epoch; } foreign[ENT_MEMBERS];
     float root_m[12]; int64_t pose_ms;
     uint8_t rec[BP_SIZE], rec_n; Eid rec_member[ENT_MEMBERS];
     int64_t ms; uint8_t state, why, passes, rung2_done; int64_t backoff_until, backoff, diff_ms, layout_ms;
@@ -133,7 +137,7 @@ typedef struct {            // the owner's memory of an answer, stored as fields
     uint64_t owner, asker; uint32_t epoch; Eid m[2 * ENT_MEMBERS]; uint32_t sw, on; uint64_t payer;
 } Ans;
 
-typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms, ok_ms; uint32_t need_number; } Peer;   // ok_ms: when its index last agreed with this table
+typedef struct { uint32_t sent_counter, taken_counter; uint8_t index_miss; int64_t need_ms, ok_ms; uint32_t need_number; } EntPeer;   // ok_ms: when its index last agreed with this table
 
 enum { DEC_NONE, DEC_OURS, DEC_MINT, DEC_MINT_PREVIEW, DEC_ASK_MIRROR };
 
@@ -168,10 +172,10 @@ extern Island isls[ISL_N];
 extern Stated stated[STATED_N];
 extern Recipe recipes[REC_N];
 extern Grp grps[GRP_N]; extern PlatMutex grp_lock;
-extern Peer peers[ENT_PEERS];
+extern EntPeer ent_peers[ENT_PEERS];
 int64_t ent_ms(void);                      // wall clock, ms
 Ent *ent_by_id(Eid id);
-int ent_saved_hold(uint64_t actor, uint32_t gen), ent_saved_waits(void), ent_saved_told(void); void ent_saved_pass(Cpu *c);   // coop_ent_saved.c
+int ent_saved_hold(uint64_t actor, uint32_t gen), ent_saved_waits(void), ent_saved_told(void); // coop_ent_saved.c
 int ent_is_loose(uint64_t a, char nm[48], float p[3]);   // a Zonai device that is no entity, its name and place
 Ent *ent_by_actor(uint64_t actor);         // checked against gen
 Ent *ent_new(Eid id);                      // NULL: the table is full (counted, logged)
@@ -201,87 +205,28 @@ void coop_ent_net(void);                   // beside coop_ctr_tick
 void coop_ent_drive(Cpu *c);               // where coop_ctn_tick was called
 
 // ---- coop_ent_own.c: ownership and the messages (S 5, 6) -------------------------------------------------------------------
-int ent_apply_owner(Ent *e, uint64_t owner, uint32_t epoch);       // 1: taken
-void own_receive(Cpu *c, const CoopCtrMsg *m);                     // one reliable message, at phase 0
-void own_slots(void);                                              // POSE, APPLIED, INDEX (phase 0 step 1)
-void own_timers(Cpu *c);                                           // step 6
-void own_causes(Cpu *c);                                           // step 7: TAKE for grabs and rides
-void own_send(Cpu *c);                                             // step 8: statements owed, POSE, APPLIED, INDEX, NEED
-void own_grant(uint64_t asker, uint32_t id, uint64_t new_owner, Ent **mem, int n, uint32_t epoch, uint8_t kind);
-void own_net(void);                                                // the net tick: pause queue, TAKE answers, repeats
-int own_pq_take(CoopCtrMsg *m);                                    // phase 0 reads the pause queue first
-void own_peer_events(void);
-void own_grab(Cpu *c, Ent *e);                                     // this Link's Ultrahand took hold of e
-void own_claim(Ent **members, int n, const char *why);             // S 5.1, 5.7: owner this game, stated at once
-void own_end_hold(Cpu *c, Ent *e);                                 // S 5.5: the refusal message; read back and resent
-void own_end_ride(Cpu *c);                                         // S 5.6
-void own_owe(Island *is, int peer);                                // a statement is owed (peer -1: all)
-void own_owe_ent(Ent *e, int peer);
-void own_death(Ent *e, uint8_t kind);                              // DEATH to all
-void own_req(Ent *e, uint8_t kind, uint32_t value);                // REQ to the owner (toggle, switch event)
-void own_unload(Cpu *c, Ent *e);                                   // S 5.8: an accepted unload of an owned entity
-int own_send_to(uint64_t inc, int type, int flags, const void *d, int len);   // per peer; 0: owed
-uint32_t own_req_open_for(const Ent *e);                           // the id of an open request on e's island, 0 none
-extern Req reqs[REQ_N];
 
 // ---- coop_ent_rec.c: reconcile, bonds, the glue across owners (S 7, 8) -----------------------------------------------------
-void rec_pass(Cpu *c);                                             // step 9
-void rec_glue_made(Cpu *c, const Ev *ev);                          // S 8.1
-void rec_edge_found(Cpu *c, const Bond *b);                        // an owned-foreign edge with no operation
-void rec_bond_req(Cpu *c, const CoopCtrMsg *m);                    // S 8.3
-void rec_bond_ans(Cpu *c, const CoopCtrMsg *m, int ack);           // S 8.4
-void rec_ops(Cpu *c);                                              // step 7: operations, requests in service
-int rec_op_open_for(const Ent *e);                                 // an operation of this game touches e's island
-int rec_break(Cpu *c, const Bond *b);                              // the break message; read back by the caller
-int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float rel[12], uint8_t *why);   // S 7.3 steps 3 to 5
-int rec_part_count(Cpu *c, Ent *e);                                // max(game group count, our union) of its island
-void rec_owned_now(Cpu *c, Ent **members, int n);                  // the strain fields stay as they are (S 7.6)
-extern Op ops[OP_N];
 
 // ---- coop_ctn.c: the kept code ---------------------------------------------------------------------------------------------
-int ctn_alive(uint64_t a);
-uint32_t ctn_gen_of(uint64_t a);
-int ctn_alive_as(uint64_t a, uint32_t gen);
-uint64_t ctn_main_body(uint64_t a);
-uint64_t ctn_spr(uint64_t a);
-uint64_t ctn_part_group(uint64_t a);
-int ctn_part_green(uint64_t a);
-uint64_t ctn_stick_rider(uint64_t a);
-int ctn_bodies(Cpu *c, uint64_t actor, uint64_t *body, uint8_t *key, int max);          // S 3.2: the part's body list
-uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint8_t key);
 typedef struct { uint64_t edge, other; uint8_t key, okey, end_a, ed; } CtnEdge;          // end_a: `actor` is the edge's end A
-int ctn_part_edges(Cpu *c, uint64_t actor, CtnEdge *out, int max);
-int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]);                                 // outA * inverse(outB)
-uint64_t ctn_body_actor(uint64_t body);                                                   // the actor a rigid body is of
-int ctn_group_count(uint64_t actor);                                                      // the game's count of its group (1: none)
-float ctn_delete_radius(uint64_t a);
-int ctn_part_delete(Cpu *c, uint64_t a);
-void ctn_m34_mul(float out[12], const float a[12], const float b[12]);
-int ctn_m34_inv(float out[12], const float m[12]);
-uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4);
-// the recipe (S 9.1) and the maker (S 9.2)
-int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec, Eid *rec_member);            // record parts, 0: none
-int ctn_make_start(Cpu *c, int st_i);                                                    // 0: the maker is busy or waits
-void ctn_make_pass(Cpu *c);
-int ctn_make_busy(void);
-int ctn_make_waits(const float root_m[12], float reach);                                 // a design selected, a preview open, the Link in the way
-// devices and the drive, from the group views
-void ctn_phase0_kept(Cpu *c);              // events_put, deaths_put, dev_flush, rider_weight, floats, springs, burning
-void ctn_drive(Cpu *c);                    // follow_rigid, dev_follow, floats_follow, events_out (the drive tick)
-void ctn_owner_state(Cpu *c, Grp *g);      // at the owner: sw, on, fw, fk, fb, fp, burn, pf, payer of an owned island
-void ctn_death_put(uint64_t actor, uint32_t gen, uint32_t kind);                         // replayed at phase 0
-void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits);
-void ctn_toggle_put(Cpu *c, uint64_t actor, int want);
-int ctn_part_on(uint64_t a);
-void ctn_teleport(Cpu *c, Grp *g);         // one SetTransform of a foreign island to its newest pose (S 12.1)
-void ctn_place(Cpu *c, uint64_t actor, const float m[12]);   // one SetTransform of a main body, exempt from G1
-void ctn_follow_reset(struct FollowState *fs);              // a group view's drive state, for a row that is another island's now
 
 // ---- The published sets (S 11): rebuilt by phase 0 each frame, read lock-free from any thread ---------------------------------
 enum { ENT_SET_ENT, ENT_SET_OWNED, ENT_SET_FOLLOWER, ENT_SET_DRIVEN, ENT_SET_DRIVEN_BODY, ENT_SET_FOLLOWER_BODY, ENT_SET_COPY,
        ENT_SET_NOCHARGE, ENT_SET_PART, ENT_SET_REFUSE_STICK, ENT_SET_SHOOTER, ENT_SET_FOLLOW_GROUP, ENT_SET_COUNT };
 int ent_set_has(int which, uint64_t key);
 int ent_set_list(int which, uint64_t *out, int max);
-void ent_enter_glued(Cpu *c, uint64_t actor);   // S 4.4: an end of a glue that is no entity yet
-void ent_mirror_forget(uint64_t actor);         // the object mirror frees its rows for an actor, on its own tick
 int coop_ent_ours_delete(void);                 // the thread is inside a delete this code asked
+
+// ---- declared here by their owner, coop_ent.c
+void ent_hash_tidy(void);
+uint32_t ent_ring_lost(void);
+int ent_ring_take(Ev *out);
+void ent_held_hint(uint64_t actor);
+// an entity as the riders name it
+int coop_ent_ride_name(uint64_t actor, uint32_t *id);
+void ent_status_line(void);
+
+#ifdef __cplusplus
+}
+#endif

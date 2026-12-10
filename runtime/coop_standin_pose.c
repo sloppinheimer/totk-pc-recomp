@@ -17,6 +17,9 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_players.h"
+#include "coop_standin_pose.h"
+#include "coop_world.h"
 
 // ---- body poses: each player's body pose goes to the others as a POSE packet and is put on
 // their copy of that player's Link right after main+0x283c750 (the world-matrix writer); that copy gets no input

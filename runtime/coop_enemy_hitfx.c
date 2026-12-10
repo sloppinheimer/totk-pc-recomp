@@ -50,12 +50,16 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_check.h"
+#include "coop_enemy_hitfx.h"
+#include "coop_game.h"
+#include "coop_players.h"
+#include "coop_world.h"
 
 #define FN_REACT_POST 0x2b4f008    // (manager+0x30, request): a reaction request, queued
 #define HIT_TYPE 0xfd30db51u       // "Hit"
 #define REQ_SZ 0x148
 
-int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);   // coop_enemy.c
 typedef struct { Enid id; uint8_t kind, pad[3]; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;   // kind 0 a Link struck the enemy, 1 the enemy struck a Link
 
 static uint64_t user_of(uint64_t a) {
@@ -83,8 +87,6 @@ static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, pro
     for (int i = 0x38; i < REQ_SZ; i++) h = (h ^ req[i]) * 16777619u;
     return h;
 }
-void coop_check_reaction(uint64_t actor, const char *key);   // coop_check.c: an "r" event
-int coop_check_recording(void);                            // coop_check.c
 static __thread int posting;
 static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
 #define OWN_N 16
@@ -135,7 +137,6 @@ static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
 static void pend_match(uint64_t victim);   // (below)
 void en_hitfx_strikers(uint64_t dc) {
-    extern uint64_t coop_world_me;   // (this Link as the checker's record names it, coop_check.c link_ident)
     uint64_t me = coop_world_me, v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
     int32_t cnt = 0, cap = 0;
     if (!me || !v || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
@@ -167,7 +168,6 @@ static double strike_age_ms(uint64_t victim) {   // (the newest note of this Lin
     return best ? (double)(en_now() - best) / 1e6 : -1.0;
 }
 static int standin_src(uint64_t src) {   // (the source is another player's stand-in or its gear)
-    uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     uint64_t co[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
     for (int i = 0; i < k; i++) {
@@ -252,7 +252,6 @@ int en_hitfx_hook(Cpu *c) {
     // (a Link's own blow: its source this Link's user, or its weapon's, bow's or shield's. build/survey-hitfx0 had no
     // "G0" in either game for 11 landed blows while the other game recorded its "T0"s: the blow's attacker, whose user
     // fills the source (main+0x1b92340, R35), is the weapon [guess: from that run and R35's attacker link])
-    uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     int mine_src = mu && src && src == mu, struck = 0;
     for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
     // (a shot or a shockwave this Link struck with: a Hit on an enemy it struck, from no stand-in. A shockwave's Hit can
@@ -275,7 +274,6 @@ int en_hitfx_hook(Cpu *c) {
     // blows were this Link's, by the hit-stop, with none): held for the strike's note, pend_match. Not a Hit from any
     // other source (fire, a bomb, an enemy on an enemy), which a strike by this Link in the next 150 ms would have taken
     // for its own [the lead's review of a4802320]. That a fire's or a bomb's Hit names a source user is a guess)
-    int coop_link_arrow_user(uint64_t user);   // coop_players.c
     if (!mine_src && mu && !posting && et && !struck && (!src || coop_link_arrow_user(src))) pend_add(et, req, me);
     else if (!mine_src && mu && !posting && et) {   // (a source not known as this Link's on an enemy: said, to read which it is)
         static int said;
@@ -354,7 +352,6 @@ int en_hitfx_msg(const CoopCtrMsg *msg, int from) {
     atomic_fetch_add(&n_got, 1);
     return 1;
 }
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 // At phase 0 (coop_enemy_copy.c en_copy_phase0): each received request posted here with this game's users.
 void en_hitfx_phase0(Cpu *c) {
     // (posted where the game's own posts go, the x0 it passed them. main+0x395f518 is a pointer slot: the poster

@@ -4,6 +4,10 @@
 
 #include "coop_net.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Message types (docs/coop/entity-sync.md, section 12.4). 200 and up are tests.
 enum {
     COOP_CTR_STATE = 1, COOP_CTR_ACK = 2, COOP_CTR_CENSUS = 3, COOP_CTR_HB = 4, COOP_CTR_HELLO = 5,
@@ -55,3 +59,12 @@ int coop_ctr_peer_event(uint64_t *inc, int *id, int *joined);
 // The heartbeat: what this game adds (its flags beyond PAUSED, its T3 count), and another player's latest.
 void coop_ctr_hb_set(const CoopCtrHb *hb);
 int coop_ctr_hb(int from_id, CoopCtrHb *out, uint64_t *age_ns);
+
+// ---- declared here by their owner, coop_ctr.c
+// coop_ctr.c: the latest-only slots of one type, one after another (*it starts at 0); 0 when there are no more
+int coop_ctr_slot_next(int type, int *it, CoopCtrMsg *m, uint64_t *age_ns);
+int coop_ctr_rtt(int id, double *srtt, double *rttvar);
+
+#ifdef __cplusplus
+}
+#endif

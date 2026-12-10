@@ -28,6 +28,11 @@
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "host.h"
+#include "coop_ctr.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_mode.h"
+#include "coop_game.h"
+#include "coop_mode_keys.h"
 
 #define MODE_KEYS 320   // the most keys the table carries (the RomFS of 1.4.3 has 279)
 #define MODE_INTS 64    // the most s32 keys one actor states (its blackboard decides; 1.4.3's table has 49 in all)

@@ -10,9 +10,10 @@
 #include "cfg.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_spawn.h"
+#include "coop_watch_win.h"
 
 uint64_t rt_lifted_function(uintptr_t rip);
-int coop_watch_counts(void);   // coop_spawn.c: 0 skips this fault (the camera-only watch)
 
 #define SLOTS 64
 static volatile LONG armed;

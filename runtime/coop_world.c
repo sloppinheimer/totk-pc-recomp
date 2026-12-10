@@ -28,6 +28,15 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_ground.h"
+#include "coop_hitchan.h"
+#include "coop_mount.h"
+#include "coop_players.h"
+#include "coop_sess.h"
+#include "coop_spawn_sync.h"
+#include "coop_standin_pose.h"
+#include "coop_world.h"
 
 
 // ---- the actors this game updates
@@ -138,7 +147,6 @@ int coop_life_max_of(uint64_t a) {   // most life, -1 none
     return p && coop_rd(p, &v, 4) ? (int)v : -1;
 }
 
-uint32_t coop_world_enemy_key(const char *name, const float home[3]);
 static uint32_t enemy_key(const char *name, const float home[3]) {
     uint32_t h = 2166136261u;
     for (const char *s = name; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
@@ -253,7 +261,6 @@ static int acts_have;
 static PlatMutex acts_rw = PLAT_MUTEX_INIT, acts_build = PLAT_MUTEX_INIT;
 static _Atomic uint64_t acts_walk_ns, acts_walk_max_ns, acts_look_ns;
 static _Atomic uint32_t acts_walks, acts_looks, acts_served, acts_full, acts_slots, acts_gone;
-uint32_t coop_sess_frame_no(void);   // coop_sess.c
 // The walk: each live actor at state lo to 6 (with its name and key), to fn. Returns the slots read.
 static int acts_walk(int lo, void (*fn)(uint64_t actor, const char *name, uint32_t key, int st, void *arg), void *arg) {
     uint64_t ref = 0;
@@ -386,8 +393,6 @@ int coop_world_n_enemies;
 static void dup_one(int cell, uint64_t a, void *arg) {
     (void)arg, (void)cell;
     char nm[64];
-    int coop_mount_kind(const char *nm);   // coop_mount.c: horses and animals, which the spawn sync takes too
-    int coop_enemy_test_kind(const char *nm);   // coop_enemy.c: a kind taken in by its own name (the Gloom Hands' hands)
     if ((!strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_", 6) || coop_mount_kind(nm) || coop_enemy_test_kind(nm)) && coop_world_n_enemies < 512) coop_world_enemies[coop_world_n_enemies++] = a;
 }
 static void dup_count(void) { coop_world_n_enemies = 0, each_live(dup_one, NULL); }
@@ -421,7 +426,6 @@ static void probe_one(int cell, uint64_t a, void *arg) {
 // ---- PROBE (TOTK_COOP_TRACE=target): where an enemy keeps the Link it is after. For enemies within 40 m: words in
 // the actor's first 0x1000 bytes, and in its components' first 0x800 (the table at actor +0x228), that equal a Link
 // actor (this PC's or a co-op one); logged with the offsets, every 2 s.
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
 static uint64_t tp_links[COOP_MAX_PLAYERS + 1], tp_refs[COOP_MAX_PLAYERS + 1];
 static uint32_t tp_ids[COOP_MAX_PLAYERS + 1];   // perception ids
 // An actor's perception id: its perception component [[actor+0x228] +0x378], then [[comp+0x30] +0x10] (AI query
@@ -595,7 +599,7 @@ static void peer_tick(Cpu *c, uint64_t me) {
         rt_log("coop: actors: the live enemies' list made again %u times in 10 s, %.2f ms in all, %.3f ms the longest (%d enemies now)", dup_n, dup_ns / 1e6, dup_max_ns / 1e6, coop_world_n_enemies);
         dup_ns = dup_max_ns = 0, dup_n = 0;
     }
-    { void coop_actors_report(void); coop_actors_report(); }
+    coop_actors_report();
 }
 
 void coop_world_tick(Cpu *c, uint64_t me) {
@@ -710,6 +714,6 @@ void coop_world_tick(Cpu *c, uint64_t me) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); on = e && strstr(e, "enemy"); }
     if (on && ++t % 300 == 0) { probe_me = me; each_live(probe_one, NULL); }
     if (coop_world_role()) peer_tick(c, me);
-    else { void coop_spawn_sync_alone(Cpu *c); coop_spawn_sync_alone(c); }   // (the session's end: coop_spawn_sync.c)
+    else { coop_spawn_sync_alone(c); }   // (the session's end: coop_spawn_sync.c)
     if (coop_world_role()) ground_tick(c, me);
 }

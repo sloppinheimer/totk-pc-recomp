@@ -34,9 +34,20 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_check.h"
+#include "coop_ctn.h"
+#include "coop_ctr.h"
+#include "coop_dragon.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_hit.h"
+#include "coop_enemy_rel.h"
+#include "coop_enemy_shot.h"
+#include "coop_game.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
 
 #define SEC 1000000000ull
-int coop_runs_for_ms(void);   // coop_players.c: how long this game has run since its last pause, -1 while it stands
 #define Q_SZ 0x1980
 static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
 static void held_vel_say(int copy, uint64_t r, int cleared);   // ("A held throw leaves its hand still", below)
@@ -137,7 +148,6 @@ static uint64_t rec_proj(uint64_t r) {   // a record's projectile (its link at R
     uint64_t pref = r ? coop_rd_ptr(r + 0x28) : 0;
     return pref ? coop_rd_ptr(pref + 0x40) : 0;
 }
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 static uint8_t tgt_who(uint64_t ta) {
     if (!ta) return 0;
     if (ta == coop_player_actor()) return (uint8_t)(1 + coop_net_id());
@@ -706,7 +716,6 @@ static void fruit_mark(uint64_t actor, uint32_t key, int32_t idx) {
     uint32_t id = ~0u, rid = 0;
     if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
     if (a < 0x10000) return;
-    void en_held_add(uint64_t actor, uint64_t holder);   // (its enemy's from now, not from the held set's next rebuild: a copy's
     en_held_add(a, actor);                               // fruit the object sync met first went out as this game's made one, and
                                                          // the owner's game showed a second beside its archer: build/rune2-1201/Lizalfos, 38046.26)
     uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
@@ -1138,7 +1147,6 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
 static __thread int tl_dragon_replay;   // (this game's replay of an owner's call: let through)
 int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     static __thread int deep;
-    int coop_dragon_index(uint64_t a), coop_dragon_runs_here(int i), coop_dragon_copy_peer(int i);   // coop_dragon.c
     int i = deep || tl_dragon_replay ? -1 : coop_dragon_index(actor);
     if (i < 0 || (off != FN_PREPARE && off != FN_SHOOT)) return 0;
     uint64_t s = c->x[0];
@@ -1231,9 +1239,6 @@ void en_shot_dragon_counts(uint32_t out[4]) {
     out[0] = atomic_exchange(&n_dr_cap, 0), out[1] = atomic_exchange(&n_dr_refused, 0), out[2] = atomic_exchange(&n_dr_done, 0), out[3] = atomic_exchange(&n_dr_miss, 0);
 }
 
-// The record: where a shot projectile is 1, 10, 30 and 60 frames after its shoot, in the game that shot it and on a copy
-// (the first 24 shots of each kind), so the two games' flights can be laid side by side.
-uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
 static struct { _Atomic uint64_t proj; uint64_t rec; uint32_t frame, key; uint8_t copy; } watch[8];
 static void watch_add(uint64_t r, uint32_t key, int copy) {
     static _Atomic int n;
@@ -1386,7 +1391,6 @@ static void jw_add(uint64_t enemy, uint64_t r, uint32_t key, int32_t idx, int co
     }
 }
 static void jw_phase0(void) {
-    void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, unsigned no, int d, const float p[3], const float aim[3], const float vel[3]);   // coop_check.c
     uint32_t frame = coop_sess_frame_no();
     for (int i = 0; i < 16; i++) {
         uint64_t p = atomic_load(&jw[i].proj);
@@ -1581,7 +1585,6 @@ static void cnt_owner_scan(void) {
 // this Link's blow in the caster's game, and the following games' driven one takes no hit of its own
 // (coop_contact.c contacts_filter, coop_enemy_recalled_here and coop_enemy_recall_followed). Counted.
 // [not read: that bit 3 is set on a pooled enemy projectile under Recall; the first "recall:" line will show it]
-int coop_rewound_here(uint64_t a);   // coop_ctn.c
 static struct { uint64_t proj, rec; uint32_t gen; Enid id; uint32_t skey; int32_t idx; uint64_t rew_ns; uint32_t seq; } rcl;   // (this game's own recall, phase 0's; rec its record, gen its +0x10)
 static _Atomic uint64_t rcl_here_proj, rcl_here_until;   // (for the contact filter: the projectile this Link recalled, and until when)
 static _Atomic uint32_t rcl_here_gen;
@@ -1643,7 +1646,6 @@ static void rcl_phase0(void) {   // (phase 0, under the enemy lock)
 // (coop_players.c coop_recall_follow) this game's projectile of that enemy's record, alive, 0 none; under the lock
 uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
     uint64_t p = 0;
-    void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
     coop_lock_wait(&en_lock);
     for (int i = 0; i < EN_N && !p; i++) {
         En *e = &en_tab[i];
@@ -1674,7 +1676,6 @@ int coop_enemy_recall_followed(uint64_t a) {
 // (a followed projectile whose statements stopped: let go here, its driven mark cleared and its forced velocity zeroed,
 // so it finishes its own flight from where it was put; counted)
 static void rcl_release(Cpu *c, int id, const char *why) {
-    void coop_players_follow_release(Cpu *c, uint64_t a);   // coop_players.c
     uint64_t p = atomic_load(&rcl_fol[id].proj);
     if (!p) return;
     if (gen_is(p, atomic_load(&rcl_fol[id].gen))) coop_players_follow_release(c, p);
@@ -1683,8 +1684,6 @@ static void rcl_release(Cpu *c, int id, const char *why) {
     if (n <= 20 || !(n % 50)) rt_log("coop: en: recall: player %d's recalled projectile %llx let go here: %s (%u let go so far)", id, (unsigned long long)p, why, n);
 }
 void coop_recall_follow(Cpu *c) {
-    void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);   // coop_players.c
-    int coop_players_near_sender(int from, const float p[3], float m);                          // coop_players.c
     static uint32_t last_seq[9];
     for (int id = 1; id <= 8; id++) {
         MRecall q;
@@ -1717,7 +1716,7 @@ void coop_recall_follow(Cpu *c) {
 }
 void en_shot_phase0(void) {
     uint64_t me = coop_ctr_me();
-    { void cct_vt_report(void); cct_vt_report(); }   // (the character controllers' vtables and the take-overs with none, every 30 s: coop_enemy_copy.c)
+    cct_vt_report();   // (the character controllers' vtables and the take-overs with none, every 30 s: coop_enemy_copy.c)
     for (int k = 0; k < 16; k++) {   // (prep_hist: the enemies run here that prepared in the last second, their frame done)
         if (!own_shooting[k].cell) continue;
         if (coop_sess_frame_no() - own_shooting[k].frame > 60) { own_shooting[k].cell = 0; continue; }
@@ -1734,7 +1733,6 @@ void en_shot_phase0(void) {
     for (int i = 0; i < SHOT_N; i++) {
         Shot *h = &shots[i];
         if (atomic_load(&h->state) == 3 && h->id.b == EN_DRAGON_B) {   // (a dragon's, due on this game's dragon: en_shot_dragon_replay)
-            int coop_dragon_copy_peer(int i);   // coop_dragon.c
             if (!coop_dragon_copy_peer((int)(h->id.a & 0xff)) || en_now() - h->taken_ns > 3 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1);
             continue;
         }
@@ -1763,7 +1761,6 @@ void en_shot_phase0(void) {
             uint64_t wait = en_now() - h->taken_ns;
             int mine = e && e->owner != me && e->cell == h->cell;
             if (mine && coop_runs_for_ms() < 0 && h->stood_ns * 2 > wait && wait > (h->kind == 2 ? SEC : 3 * SEC)) {
-                int coop_stood_for_ms(void);   // coop_players.c
                 atomic_fetch_add(&n_stood_drop, 1);
                 if (coop_debug() || atomic_load(&n_stood_drop) <= 12)
                     rt_log("coop: en: shot: the copy %llx's %s of %08x/%d dropped: due while this game's world stood, %.2f s of its %.2f s wait, the world standing for %.2f s now (enemy %016llx, number %u, pc %.3f)",
@@ -1784,7 +1781,6 @@ void en_shot_phase0(void) {
             continue;
         }
         if (!h->actor && h->id.b == EN_DRAGON_B) {   // taken from a dragon's owner: due when this game shows it at the shot's time
-            int coop_dragon_copy_peer(int i);   // coop_dragon.c: the game this game's dragon follows, 0 none
             int di = (int)(h->id.a & 0xff), pid = (h->id.a & ~0xffull) == EN_DRAGON_A(0) ? coop_dragon_copy_peer(di) : 0;
             if (!pid) { if (en_now() - h->taken_ns > 2 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1); continue; }
             if (peer_T[pid] && peer_T[pid] < h->ns && en_now() - h->taken_ns < SEC) continue;
@@ -1867,7 +1863,6 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     }
     if (!ok) { atomic_store(&h->state, 0); return 1; }
     if (ms->id.b == EN_DRAGON_B) {   // (a sky dragon's: only from the game this game's dragon follows now, its owner; the lead's review)
-        int coop_dragon_copy_peer(int i);   // coop_dragon.c
         if ((ms->id.a & ~0xffull) != EN_DRAGON_A(0) || (ms->id.a & 0xff) >= 4 || coop_dragon_copy_peer((int)(ms->id.a & 0xff)) != from) {
             atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1);
             return 1;
@@ -1942,7 +1937,6 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     }
     if (st < 2 || st > 5) return 0;
     uint8_t rs = 0;
-    uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
     if (!coop_rd(r + 0xdf, &rs, 1) || rs == 1 || coop_enemy_rel_key(rp)) return 0;
     float a[3], b[3];
     if (!shooter || !coop_rd(rp + COOP_ACTOR_POS, a, 12) || !coop_rd(shooter + COOP_ACTOR_POS, b, 12)) return 0;
@@ -2059,7 +2053,6 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t ret = 0;
             if (r) {
                 {   // (the record's projectile is this copy's from now, for whoever asks: coop_enemy_shot_mirror)
-                    void en_held_add(uint64_t actor, uint64_t holder);
                     uint64_t pref = coop_rd_ptr(r + 0x28);
                     en_held_add(pref ? coop_rd_ptr(pref + 0x40) : 0, actor);
                 }
@@ -2143,7 +2136,6 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 // (an enemy's part the relation keys: a Stalnox's bones, a Talus's arms. Arrows, rocks and bullets are no
                 // relation's, and are asked for as before: an arrow left lying stays its record's while its owner's
                 // graph asks for the next)
-                uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
                 int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && rps >= 2 && rps <= 6 && coop_enemy_rel_key(rp);
                 if (h->kind == 1 && (ret & 1)) atomic_fetch_add(h->tries && !h->res_asked ? &n_res_late : &n_res_bound, 1);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
@@ -2202,8 +2194,6 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // Shootable component [[proj+0x228]+0x440], is an enemy another game runs). Such a projectile is shown here and
 // decides nothing: what the owner's real one lights or freezes is stated by the game that runs the enemy.
 int coop_enemy_shot_mirror(uint64_t proj) {
-    int coop_enemy_role(uint64_t actor);
-    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
     // (first by the set of ready projectiles: one a copy's rod shoots by itself has no shooter link at all)
     {
         uint64_t h0 = coop_enemy_holder(proj);
@@ -2239,7 +2229,6 @@ int coop_enemy_shot_mirror(uint64_t proj) {
 // and then prepared, so its last prepared projectile stayed awake. A Lynel's fire breath prepares a LynelFlame and puts
 // the Shooter to sleep again (main+0x1bfa87c) while it charges: the copy's game showed 5 flames woken that its owner's
 // never did (survey-builder's Lynel move tour, build/moves-lynel2).
-void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 #define SHSQ 16
 static struct { _Atomic int cell; uint32_t fn, a1, a2; uint8_t via; uint32_t frame; int64_t ns; Enid id; int owner; uint64_t from; uint16_t seq; } shsq[SHSQ];   // cell + 1; 0 free, -1 being filled
 // A copy's own sleep of all its Shooter's shots. The sleep (main+0x1bfa87c) is also
@@ -2689,7 +2678,6 @@ static int handle_live(uint64_t h, uint32_t *ser) {
     return coop_rd(base + (uint64_t)ix * (uint64_t)sz + 0x20, &v, 4) && v == *ser;
 }
 static void charge_rec(void) {
-    void coop_check_charge(uint64_t enemy, uint64_t fruit, uint32_t key, int32_t idx, int copy, const char *ev, float rate);   // coop_check.c
     static struct { uint64_t a; uint32_t ser[4]; uint8_t on; } seen[64];
     uint64_t now = plat_now_ns();
     for (int k = 0; k < 64; k++) {
@@ -3111,7 +3099,6 @@ static void fx_line(const char *what, const char *name, const MFlux *q) {
                q->pos[0], q->pos[1], q->pos[2], atomic_load(&n_fx_sent), atomic_load(&n_fx_taken), atomic_load(&n_fx_made), atomic_load(&n_fx_refused), atomic_load(&n_fx_stale), atomic_load(&n_fx_own),
                atomic_load(&n_fx_nopos), atomic_load(&n_fx_full), atomic_load(&n_fx_bad), atomic_load(&n_fx_foreign), n);
 }
-void en_held_keep_blocks(uint64_t construct);   // coop_enemy_copy.c
 // (en_copy_hook, at the entry of the six) 1: refused here
 int en_flux_hook(Cpu *c, uint64_t off) {
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
@@ -3220,7 +3207,6 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // are the construct's at once rather than at the next rebuild.
 static struct { uint64_t actor; Enid id; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
 static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout, n_fx_made_block;
-extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the create request refuses a create under a copy's action
 static void fx_refill_make(Cpu *c, uint64_t actor, uint64_t comp, int32_t n, int32_t flag) {
     uint64_t ring = coop_rd_ptr(comp + 0x80);
     int32_t cap = 0, start = 0, cnt = 0, want[16] = {0};

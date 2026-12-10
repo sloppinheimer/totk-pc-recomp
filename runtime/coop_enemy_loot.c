@@ -46,11 +46,17 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_check.h"
+#include "coop_ctn.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_fx.h"
+#include "coop_enemy_loot.h"
+#include "coop_ent.h"
+#include "coop_players.h"
+#include "coop_star.h"
+#include "coop_world.h"
 
 void rt_dispatch(Cpu *c);
-uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
-int coop_enemy_role(uint64_t actor);          // coop_enemy.c
-const char *coop_actor_name(uint64_t a, char *out, size_t n);
 
 #define LOOT_N 48
 #define PEND_N 96
@@ -314,7 +320,6 @@ void coop_enemy_loot_bound(void (*fn)(uint64_t a, void *arg), void *arg) {
         // candidate list or object table can refuse, and a resting actor would then never be offered again)
         if ((pend[i].state == 2 || pend[i].state == 3) && pend[i].autop && auto_alive(&pend[i])) v[n++] = atomic_load(&pend[i].bound);
     punlock();
-    int coop_world_live_now(uint64_t a);   // coop_world.c
     for (int i = 0; i < n; i++) if (!coop_world_live_now(v[i])) fn(v[i], arg);
 }
 static void pend_free(Pend *e) {   // (under pend_lock)
@@ -338,7 +343,6 @@ static int pend_room(uint32_t frame) {   // (under pend_lock) a free entry, else
 #define YIELD_FRAMES 300
 static const char yield_why[] = "both games broke it: the lower player number's drop stays";
 static int yield_near(const char *name, const char *by, const float at[3], const char *want, const float q[3]) {
-    int coop_obj_name_sent(const char *nm);   // coop_players.c
     float dx = at[0] - q[0], dy = at[1] - q[1], dz = at[2] - q[2];
     return !strcmp(by, want) && strncmp(by, "Enemy_", 6) && dx * dx + dy * dy + dz * dz <= YIELD_M * YIELD_M && coop_obj_name_sent(name);
 }
@@ -356,8 +360,6 @@ void coop_enemy_loot_yield(const char *by, const float at[3], int from) {
     if (n) rt_log("coop: en: loot: player %d's %s broke there in the same moment as this game's: this game's %d drops of it go, theirs stay", from, by, n);
 }
 static void yield_tick(Cpu *c) {   // (phase 0)
-    int coop_held_here(uint64_t a);            // coop_ctn.c
-    void coop_deleted_here(uint64_t a);        // coop_players.c
     uint64_t go[16];
     int n = 0;
     plock();
@@ -465,7 +467,6 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
 }
 // A drop this game took over from a player who left (coop_players.c): its own from now on, never asked again.
 void coop_enemy_loot_adopt(uint64_t a) {
-    void coop_star_taken_over(uint64_t a);   // coop_star.c
     made_put(a), coop_star_taken_over(a);
 }
 // The object mirror made a (taken) object its own under number id: the note is done. 0 for an item of this game's auto
@@ -476,8 +477,6 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
     {   // (a shooting star this game made: the census's created hook never saw it, its create having no handle and so,
         // likely, no pool record; noted here from its announce instead, build/star-sync3; docs/coop/sky-drops.md)
         char sn[24];
-        int coop_census_on(void);   // coop_check.c
-        void coop_census_created_far(uint64_t actor);
         // (and its Star Fragment, Item_Ore_J, which the census of the owner's game also missed: build/star-sync6, where B
         // noted the mirror's copy at the landing and A, which made it, nothing. Given with the far reach: only these, told
         // apart here as this game's made objects, are noted within CENSUS_STAR_M)
@@ -514,7 +513,7 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
         break;
     }
     punlock();
-    if (star) { void coop_star_dropped(uint64_t a, uint32_t n); coop_star_dropped(a, id); }
+    if (star) { coop_star_dropped(a, id); }
     return drop;
 }
 // The object mirror (coop_players.c report_props) found a drop it made under number id held by an enemy once more (a
@@ -606,9 +605,7 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
 // word was never to come (it had left already): not refused at all.
 #define REF_N 16
 static struct { uint32_t frame; int from, n; uint64_t tag; float at[3]; char name[8][48]; uint8_t cnt[8], seen[8]; } refused[REF_N];   // (seen: how many of it that player has listed at once; plock)
-int coop_left_listed(int from, const char *name, const float p[3], float m, int ticks);   // coop_players.c
 static int drop_owner(uint64_t d, uint64_t h, uint64_t *tag) {   // (the player whose drop it is, 0 not known)
-    int coop_players_set_off_by(uint64_t a, uint64_t *tag), ent_peer_i(uint64_t inc);
     int p = coop_players_set_off_by(d, tag);
     EnCell *m = !p && h ? en_cell_of(h) : NULL;
     int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : -1;
@@ -636,7 +633,6 @@ static void refuse_note(uint64_t d, uint64_t items, int from, uint64_t tag) {
     punlock();
 }
 static void refused_tick(void) {   // (phase 0)
-    void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner);   // coop_players.c
     uint32_t frame = coop_sess_frame_no();
     for (int k = 0; k < REF_N; k++) {
         static typeof(refused[0]) r;   // (a copy: refuse_note fills a place from another thread)
@@ -671,10 +667,6 @@ static void refused_tick(void) {   // (phase 0)
 }
 // 0: made here. Else why not, for the log.
 static const char *drop_others(uint64_t d, uint64_t items) {
-    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c
-    int coop_players_set_off_here(uint64_t a);         // coop_players.c
-    int coop_enemy_loot_thrown(uint64_t a);            // (below)
-    int coop_obj_name_sent(const char *nm);            // coop_players.c
     if (d < 0x10000 || items < 0x10000) return 0;
     const char *why = coop_players_set_off_here(d) ? "set off here on another game's word" : coop_enemy_loot_thrown(d) ? "thrown here by an enemy's copy" : 0;
     uint64_t h = why ? 0 : coop_enemy_hand_holder(d), e = coop_rd_ptr(items + 8);
@@ -704,7 +696,6 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         {   // A shooting star the object mirror made here as another game's copy dies at its landing as its owner's does,
             // and its death drops a Star Fragment (its drop table, 100 %): not made here, so this game has the owner's
             // fragment only, sent as its drop (coop_enemy_fx.c "The shooting stars").
-            int coop_star_on(void), coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
             uint64_t d = c->x[1];
             char dn[40];
             int own = 0;
@@ -726,7 +717,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
             if (k <= 40 || !(k & (k - 1))) rt_log("coop: en: loot: %s's drop is not made here: it is %s, whose drop is sent (%u so far)", coop_actor_name(c->x[1], on, sizeof on), others, k);
             return 1;
         }
-        { void coop_players_broke(uint64_t a); coop_players_broke(c->x[1]); }   // (a placed thing that breaks here: told, whatever the watch of them makes of it)
+        coop_players_broke(c->x[1]);   // (a placed thing that breaks here: told, whatever the watch of them makes of it)
         uint64_t was = tl_dropper;
         deep = 1, tl_in_drop = 1, tl_dropper = c->x[1] > 0x10000 ? c->x[1] : 0, c->pc = MOD_MAIN_BASE + off;   // (x1: the dropper)
         rt_dispatch(c);
@@ -744,7 +735,6 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         if (!coop_rd(w + COOP_ACTOR_POS, at, 12)) coop_rd(holder + COOP_ACTOR_POS, at, 12);
         coop_enemy_loot_letgo(w, hn, at, off == 0x1b73be4);
         {   // the copies let go at once, not after the three looks of the held-things rule (0.8 s)
-            void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x30], uint64_t x3, uint64_t x4);   // coop_enemy_copy.c
             uint8_t req[0x30] = {0};
             coop_rd(c->x[1], req, sizeof req);   // (a drop's request too: the copy drops its own with it, coop_enemy_copy.c "A dropped weapon, once")
             en_equip_event(holder, (int)(c->x[2] & 0xff), off == 0x1b73be4, req, c->x[3], c->x[4]);
@@ -820,7 +810,6 @@ int coop_enemy_loot_thrown_spent(uint64_t a) {   // (any thread) its break is as
     return 0;
 }
 static int thrown_taken_up(uint64_t a) {   // (a Link's by now: asked no second time)
-    int coop_held_here(uint64_t a), coop_ctn_part(uint64_t a), coop_fuse_held_att(uint64_t a), coop_link_lift_holds(uint64_t a), coop_contraption_follower(uint64_t a);   // coop_ctn.c, coop_players.c
     return coop_contraption_follower(a) || coop_held_here(a) || coop_ctn_part(a) || coop_fuse_held_att(a) || coop_link_lift_holds(a);
 }
 static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co-op tick)
@@ -865,7 +854,7 @@ void en_loot_phase0(Cpu *c) {
     pend_tick(frame);   // (the noted drops)
     yield_tick(c);
     refused_tick();
-    { void coop_star_tick(Cpu *c); coop_star_tick(c); }   // coop_star.c
+    coop_star_tick(c);   // coop_star.c
     plock();
     for (int k = 0; k < MADE_N; k++) {   // (an object made for a note has gone: its entry with it)
         uint64_t a = atomic_load(&made_ring[k].actor);
@@ -905,7 +894,6 @@ void en_loot_phase0(Cpu *c) {
         if (thrown[i].del && frame - thrown[i].del < END_AGAIN_F) continue;
         if (thrown[i].del && thrown_taken_up(a)) { atomic_store(&thrown[i].actor, 0); continue; }
         char an[48];
-        void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed
         coop_deleted_here(a);
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
         if (!thrown[i].del) rt_log("coop: en: loot: the %s a copy threw here rests: deleted (the answer %llu); its owner's game's is the one that stays", coop_actor_name(a, an, sizeof an), (unsigned long long)(r & 1));
@@ -921,7 +909,6 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
         // A weapon made already that an enemy picked up and let go of again has a new note: it is this same object, under
         // its number, so the note is done (it was "given up" in the record 10 s later, though the object was sent).
         for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
-            int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
             int own = 0;
             uint32_t oid = 0;
             float p[3];
@@ -964,7 +951,6 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     // name within 20 m of where its dropper was, made at run time: a placed one of the name is the map's, in every game.)
     (void)first;
     float p[3];
-    int coop_actor_placed(uint64_t a);   // coop_world.c
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_actor_placed(a)) return 0;
     int got = 0;
     plock();
@@ -979,7 +965,6 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     return got != 0;
 }
 // A drop of this game's for sure: an object made for a note, a weapon let go of, or one of a noted name near its dropper.
-int coop_enemy_loot_noted(uint64_t a, const char *nm);
 int coop_enemy_loot_ours(uint64_t a, const char *nm) {
     for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) if (letgo_is(i, a)) return 1;
     return coop_enemy_loot_noted(a, nm);
@@ -989,7 +974,6 @@ int coop_enemy_loot_ours(uint64_t a, const char *nm) {
 // through to the take.
 int coop_enemy_loot_noted(uint64_t a, const char *nm) {
     float p[3];
-    int coop_actor_placed(uint64_t a);   // coop_world.c
     if (coop_actor_placed(a)) return 0;   // (the map's, in every game: never a drop)
     if (made_has(a, nm)) return 1;
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;

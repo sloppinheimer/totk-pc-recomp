@@ -66,6 +66,11 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_check.h"
+#include "coop_players.h"
+#include "coop_sage.h"
+#include "coop_standin_anim.h"
+#include "coop_story.h"
 
 #define SAGE_N 5
 #define SAGE_ANIM 7                          // (TotK Online sends seven slots to a stand-in; read for behaviour only)
@@ -87,10 +92,8 @@ typedef struct { uint8_t kind, idx, fx, mode; uint32_t ev; char key[48]; } MSage
 static int sages_on(void) { return coop_net_on() && coop_net_id() > 0; }
 static void mat_q(const float r[9], float q[4]);
 static void q_mat(const float q[4], float r[9]);
-void sfx_owner_users(const uint64_t *mine);
 static void sfx_copy_users(int id, int k, uint64_t actor);
 static void sfx_tick(Cpu *c);
-int coop_sage_is_copy(uint64_t actor);
 
 // ---- The follower manager --------------------------------------------------------------------------------------------
 static uint64_t follow_mgr(Cpu *c) {
@@ -153,7 +156,6 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         SageOne *o = &m.s;
         o->idx = (uint8_t)k, o->soul = (uint8_t)soul, memcpy(o->pos, p, 12), mat_q(r, o->q);
         CoopAnim all[COOP_ANIM_SLOTS];
-        void coop_anim_pack_k(uint64_t actor, CoopAnim *out, int k);
         coop_anim_pack_k(a, all, k + 1);
         memcpy(o->anim, all, sizeof o->anim);
         if (coop_ctr_send(0, ENM_SAGE, 0, &m, (int)sizeof m)) atomic_fetch_add(&n_bytes, (uint64_t)sizeof m), atomic_fetch_add(&n_states, 1);
@@ -184,7 +186,7 @@ static _Atomic uint32_t n_heard, n_bad, n_made, n_deleted, n_remade, n_refused_f
 int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread: a reliable one, kind 2) 1: it was one
     if (msg->type != ENM_SAGE) return 0;
     if (!sages_on()) return 1;
-    if (msg->len >= 1 && msg->d[0] == 2) { int sfx_msg(int id, const void *d, int len); return sfx_msg(msg->from_id, msg->d, msg->len); }
+    if (msg->len >= 1 && msg->d[0] == 2) { return sfx_msg(msg->from_id, msg->d, msg->len); }
     atomic_fetch_add(&n_bad, 1);
     return 1;
 }
@@ -243,7 +245,6 @@ static void copy_drop(Cpu *c, SageCopy *s, const char *why, int id, int k) {
     s->have = 0;
 }
 static void place_at_t(SageCopy *s, int id, SageOne *out) {   // (its owner's place at that owner's T, between its two newest states)
-    int64_t coop_player_t_ns(int net_id);
     int64_t T = coop_player_t_ns(id);
     plat_mutex_lock(&lk);
     *out = s->st[0];
@@ -284,7 +285,6 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     states_take();
     no_offer(me);
     uint64_t now = plat_now_ns();
-    int coop_player_unshown(int net_id);
     float lp[3];
     int have_lp = me && coop_rd(me + COOP_ACTOR_POS, lp, 12);
     int coop_story_event_playing(void), busy = coop_sess_loading() ? 1 : coop_story_event_playing() ? 2 : 0;   // coop_story.c
@@ -356,7 +356,6 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
                 continue;
             }
             {   // (its slots as this tick finds them: one whose clip is not what was played on it last is counted)
-                int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max);
                 uint16_t ix[SAGE_ANIM];
                 float wt[SAGE_ANIM];
                 int ns = coop_anim_slots(a, ix, wt, SAGE_ANIM);
@@ -369,7 +368,6 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             CoopAnim all[COOP_ANIM_SLOTS];
             for (int i = 0; i < COOP_ANIM_SLOTS; i++) all[i] = i < SAGE_ANIM ? st.anim[i] : (CoopAnim){.idx = 0xffff};
             for (int i = 0; i < SAGE_ANIM; i++) s->played[i] = st.anim[i].idx;
-            void coop_anim_apply(Cpu *c, uint64_t standin, const CoopAnim *in, int64_t age_ns);
             coop_anim_apply(c, a, all, (int64_t)(now - heard));
         }
 }
@@ -619,7 +617,6 @@ static void sfx_tick(Cpu *c) {
         memset(sfx_held[j].h, 0, sizeof sfx_held[j].h);
         sfx_held[j].h[0] = sfx_held[j].h[8] = 0xff, sfx_held[j].h[2] = sfx_held[j].h[3] = sfx_held[j].h[10] = sfx_held[j].h[11] = 0xff;   // (both halves blank, index -1)
         snprintf(key, sizeof key, "%s", m.key);
-        extern __thread int coop_check_quiet;
         sfx_inside = 1, coop_check_quiet = 1;
         coop_guest_call(c, MOD_MAIN_BASE + (m.fx == 1 ? 0xa98cf8 : 0xa98d00), m.fx == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(sfx_held[j].h + (m.fx == 1 ? 0 : 8)), 0);
         sfx_inside = 0, coop_check_quiet = 0;

@@ -46,6 +46,12 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_dragon.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_loot.h"
+#include "coop_enemy_shot.h"
+#include "coop_life.h"
+#include "coop_world.h"
 
 #define DR_N 4                                   // Fire, Ice, Electric, Light
 #define DR_KEY 0x4452414730000000ull             // "DRAG0" | its index: the latest-only slot's key
@@ -120,8 +126,6 @@ int coop_dragon_is(uint64_t a) {
 // This game's dragon i: found again once a second from the live enemies (coop_world.c), each checked by its
 // component's own actor.
 static void find_dragons(void) {
-    extern uint64_t coop_world_enemies[512];
-    extern int coop_world_n_enemies;
     uint64_t found[DR_N] = {0};
     int n = coop_world_n_enemies;
     if (n > 512) n = 512;
@@ -352,7 +356,6 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
                 d->note_frame = frame ? frame : 1;
                 if (tm > now) atomic_fetch_add(&n_part_refused, 1);   // (held off by another game's drop)
                 else {
-                    void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
                     coop_enemy_loot_note_drop(part_name[i][kind], a, buf);
                     atomic_fetch_add(&n_part_noted, 1);
                 }
@@ -429,7 +432,6 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
     static uint32_t last_find;
     if (frame - last_find >= 60 || !last_find) {
         last_find = frame ? frame : 1, find_dragons();
-        int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c: in an order every game has the same
         for (int i = 0; i < DR_N; i++) {
             dr[i].nb = dr[i].actor && c ? coop_life_entity_bodies(c, dr[i].actor, dr[i].body, DR_SLOTS) : 0;
             if (dr[i].nb && dr[i].nb != dr[i].said_nb && coop_debug()) body_list_say(i);   // (to lay the two games' lists side by side)
@@ -451,7 +453,6 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
         }
         if (ok) d->t_prev = cur.t, d->ns_prev = now;
         float mine = link_dist(d->actor);
-        uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb);   // coop_enemy_copy.c: what this Link touched in the last second
         int on = en_touch_raw(en_now(), NULL, NULL) == d->actor;
 
         // The others' word on this dragon: their distances and the owner's state.
@@ -560,7 +561,6 @@ void coop_dragon_precalc(Cpu *c) {
     if (i < 0 || coop_rd_ptr(en_comps(a) + DR_COMP) != comp) return;
     dr_items(c, i, comp, a);   // (every game: its parts and back items, before its drop module runs)
     if (!atomic_load(&dr[i].follow_id)) return;
-    void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor);   // coop_enemy_shot.c
     en_shot_dragon_replay(c, i, a);
 }
 // ---- A Link on a dragon's back, as the other games see it (docs/coop/dragons.md, design 4) ----------------------------
@@ -580,7 +580,6 @@ static int body_pose_rd(uint64_t body, float p[3], float r[9]) {   // its last t
 static _Atomic uint32_t n_ride_sent, n_ride_put, n_ride_miss, n_ride_nobody;
 // This Link on a dragon's body: its ride id, and the body's place and turn. 0: not on one.
 int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
-    uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb), en_touch_body(uint64_t now);   // coop_enemy_copy.c
     uint64_t now = en_now(), a = en_touch_raw(now, NULL, NULL), b = a ? en_touch_body(now) : 0;
     int i = a && b ? coop_dragon_index(a) : -1;
     if (i < 0) return 0;
@@ -615,7 +614,6 @@ void coop_dragon_second(void) {
     int here = 0;
     for (int i = 0; i < DR_N; i++) here += dr[i].actor != 0;
     uint32_t sh[4];
-    void en_shot_dragon_counts(uint32_t out[4]);   // coop_enemy_shot.c
     en_shot_dragon_counts(sh);
     uint32_t rs = atomic_exchange(&n_ride_sent, 0), rp = atomic_exchange(&n_ride_put, 0), rm = atomic_exchange(&n_ride_miss, 0), rn = atomic_exchange(&n_ride_nobody, 0);
     if (rs || rp || rm || rn) rt_log("coop: dragon: ride: %u frames this Link stood on a dragon's body (stated), %u on one not in the list (not stated), %u frames a stand-in put on one here, %u not found here", rs, rn, rp, rm);

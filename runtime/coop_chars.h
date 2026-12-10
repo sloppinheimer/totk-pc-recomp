@@ -3,6 +3,10 @@
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define COOP_CHAR_KEY 24   // NetState.character: "Link", "gb:<GameBanana file id>" or the mod's folder name
 
 typedef struct {
@@ -53,3 +57,7 @@ void coop_chars_answer(int yes);             // the player's answer to the curre
 // A GameBanana link or mod id typed into the menu: its info job, then the same ask (player_id 0: for this PC).
 void coop_chars_lookup(const char *link);
 int coop_chars_restart_needed(void);         // a set was rebuilt and not added while the game runs: it needs a restart
+
+#ifdef __cplusplus
+}
+#endif

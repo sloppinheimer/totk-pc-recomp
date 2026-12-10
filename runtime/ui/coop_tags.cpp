@@ -17,8 +17,8 @@ extern "C" {
 #include "coop_net.h"
 #include "host.h"
 #include "vk_tags.h"
-typedef struct { float x, y, dist, world[3]; int id; char name[17]; } CoopTag;
-int coop_name_tags(CoopTag *out, int max, float aspect);
+#include "coop_markers.h"
+#include "coop_players.h"
 int coop_markers_map_open(void);   // coop_markers.c: the game's full map shows
 uint32_t menu_font_gen(void);      // ui/menu.cpp: vk_tags_font's generation of the overlay font
 }

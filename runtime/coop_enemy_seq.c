@@ -43,6 +43,9 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_seq.h"
+#include "coop_players.h"
 
 #define SEQ_VT 0x3923910           // Element_Sequential's vtable (main+)
 #define FN_SET_CHILD 0x244be0      // (node, slot, flags): the node's running child set; flags 0 leaves, makes and enters
@@ -55,7 +58,6 @@ typedef struct { uint32_t file; uint16_t node; uint8_t slot, prev, on, pad[7]; i
 typedef struct { uint64_t key; Enid id; int64_t ns; uint8_t n, pad[7]; SeqRun r[SEQ_N]; } MSeqS;
 _Static_assert(sizeof(MSeqS) <= COOP_CTR_PAYLOAD, "the stated steps fit one payload");
 
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 
 #define TAKE_FRAMES 60
 #define TAKE_STALE_NS 1500000000ll   // (a statement older than this at the last T shown: stale; the owner states at least once a second)
@@ -115,7 +117,6 @@ static void own_note(int cell, uint32_t file, uint16_t node, uint8_t slot) {
 // The owner, at phase 0 for each enemy it runs (coop_enemy_copy.c, beside en_arm_stream_owner): stepped and stated.
 void en_seq_stream_owner(int cell, Enid id) {
     if (cell < 0 || cell >= 4096) return;
-    int coop_stood_for_ms(void);   // coop_players.c
     if (coop_stood_for_ms() >= 0) return;   // (its world stands: its graphs stop updating; its last statement holds, above)
     uint32_t f = coop_sess_frame_no();
     int64_t S = (int64_t)coop_sess_frame_ns();

@@ -2,6 +2,10 @@
 #pragma once
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void coop_sess_phase0(void);              // once a frame, first thing at GameDataMgr::calc: the frame stamp
 uint64_t coop_sess_frame_ns(void);        // the performance counter as read at this frame's phase 0
 uint64_t coop_sess_frame_pc_ns(void);     // the same on this PC's counter, without TOTK_COOP_TEST_CLOCK's skew (the record, the flip test)
@@ -22,3 +26,11 @@ void coop_sess_clock_sample(int id, int64_t peer_stamp_ns);
 // Once a frame per peer: the time on that peer's clock at which its states are shown now, the delay in it, and how
 // often the estimate was set at once (a change of that count is a teleport for every copy). 0: no estimate yet.
 int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_ns, uint32_t *teleports);
+
+// ---- declared here by their owner, coop_sess.c
+int64_t coop_test_script_us(int64_t w);
+uint32_t coop_sess_caps(void);
+
+#ifdef __cplusplus
+}
+#endif

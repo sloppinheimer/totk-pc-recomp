@@ -2,6 +2,11 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define COOP_MAX_PLAYERS 8
 #define COOP_NET_VERSION 59   // packet header version: games and relays of another version ignore each other
@@ -152,7 +157,6 @@ typedef struct {
 _Static_assert(offsetof(NetState, mask) == offsetof(NetState, anim) + sizeof(CoopAnim) * COOP_ANIM_SLOTS, "anim then mask");
 _Static_assert(sizeof(NetState) >= offsetof(NetState, mask) + sizeof(CoopMask) * COOP_ANIM_MASKS && sizeof(NetState) < offsetof(NetState, mask) + sizeof(CoopMask) * COOP_ANIM_MASKS + 8, "mask at the end");
 #define COOP_GEAR_SLOTS 6
-extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 
 int coop_net_on(void);                                         // starts the thread once; 1 when networking is on
 int coop_net_id(void);                                         // this player's id, 0 before the relay answered
@@ -165,12 +169,6 @@ void coop_net_pose_send(const void *data, int len, int key);   // key: it goes a
 int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest from player id; its length (0 none)
 // The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
 typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratch)
-LinkPoseWire *coop_link_pose_new(void);
-void coop_link_pose_free(LinkPoseWire *w);
-int coop_link_pose_encode(LinkPoseWire *w, const uint8_t *in, int len, uint8_t *out, int max, int force_key, const uint32_t *reps, int nreps);
-uint32_t coop_link_pose_held(LinkPoseWire *w, int id);
-int coop_link_pose_decode(LinkPoseWire *w, int id, uint32_t gen, const uint8_t *in, int len, uint8_t *out, int max);
-void coop_link_pose_wire_say(void);
 // World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
 #define COOP_OBJS_PACKET_MAX (4 + COOP_OBJS_PER_PACKET * (int)sizeof(CoopObj))
 void coop_net_objs_send(const void *data, int len);
@@ -201,19 +199,15 @@ const char *coop_net_target(void);                         // the relay joined o
 const char *coop_net_error(void);                          // why the last join failed, "" none
 int coop_net_players(int *ids, char (*names)[17], int max);   // the other players here
 
-// The relay inside this game (coop_relay.c): Host starts it and joins it at 127.0.0.1.
-int coop_relay_start(int port);
-const char *coop_relay_code(void);   // the session code of the relay here ("" when none runs here)
-void coop_relay_stop(void);
-int coop_relay_port(void);       // 0 when none runs here
-int coop_local_address(char *out, size_t n);   // this PC's LAN address, for the other players
 #define COOP_PORT 41900
-void coop_host(const char *name);   // the relay here, joined at 127.0.0.1
-void coop_end(void);                // leave, and stop the relay here if any
-void coop_session_tests(int64_t world_us);
 
 // The router (coop_upnp.c): Host asks it to forward UDP COOP_PORT here (UPnP), Leave takes that back.
 enum { COOP_UPNP_NONE, COOP_UPNP_WORKING, COOP_UPNP_OPEN, COOP_UPNP_OPEN_NOIP, COOP_UPNP_SHARED, COOP_UPNP_FAILED };
-void coop_upnp_open(void);
-void coop_upnp_close(void);
-int coop_upnp_status(char *detail, size_t n);   // COOP_UPNP_*; detail: the internet address, or why it failed
+
+// ---- declared here by their owner, coop_net.c
+// bytes and datagrams sent and received since the line before, by kind
+void coop_net_rate_audit(FILE *f);
+
+#ifdef __cplusplus
+}
+#endif

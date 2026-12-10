@@ -32,9 +32,12 @@
 #include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ctn.h"
+#include "coop_enemy_carry.h"
+#include "coop_enemy_copy.h"
+#include "coop_players.h"
+#include "coop_world.h"
 
-uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c
-uint64_t en_hash_of(uint64_t actor);          // coop_enemy.c: its placement hash, 0 none
 // A part's key, the same in both games: its placement hash, folded, for a placed part (a Yiga vehicle's parts are placed
 // in the map with their glue, the same in both games: research enemy/gaps/R61), else its world key. The world key alone
 // is its name and the place this game first saw it, which differs between the games for a part already moving when
@@ -144,8 +147,6 @@ static void from_local(const float P[3], const float R[9], const float lp[3], co
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++) S[i * 3 + j] = R[i * 3] * lr[j] + R[i * 3 + 1] * lr[3 + j] + R[i * 3 + 2] * lr[6 + j];
 }
-void en_held_add(uint64_t actor, uint64_t holder);   // coop_enemy_copy.c
-uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 
 // Per enemy (cell). own: (the owner) the build its enemy drives, as it states them. part: (copies) this game's parts of
 // the keys its owner's latest message (m) states, in the message's order. local: (copies) the build its own rider holds
@@ -184,7 +185,6 @@ static int part_live(uint64_t a, uint32_t key) {
     int32_t st = 0;
     return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key && !synced_enemy(a);   // (nor an enemy of the sync's own now: ridden_by)
 }
-int coop_life_of(uint64_t a);     // coop_world.c: -1 when it has no life component
 
 // The owner, at phase 0 for each enemy it runs: what it drives, stated every other frame.
 void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
@@ -314,10 +314,9 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
         for (int j = 0; j < CARRY_N && !a; j++) if (cs[s].part[j] && part_key(cs[s].part[j]) == gk) a = cs[s].part[j];
         char nm[48];
         if (!a) { atomic_fetch_add(&n_gone_missing, 1); rt_log("coop: en: carry: a part (key %08x) of the build of a copy here (%llx) destroyed in its owner's game: none of that key here", gk, (unsigned long long)enemy); continue; }
-        void coop_set_life(uint64_t a, int v);
         int life = coop_life_of(a);
         if (life > 0) coop_set_life(a, 0);
-        else { int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why); coop_players_gone_delete(c, a, "carry"); }   // (a placed part stays gone: coop_players.c)
+        else { coop_players_gone_delete(c, a, "carry"); }   // (a placed part stays gone: coop_players.c)
         atomic_fetch_add(&n_gone_applied, 1);
         rt_log("coop: en: carry: %s (key %08x) of the build of a copy here (%llx) destroyed in its owner's game: destroyed here too (%s; %llu so far)",
                coop_actor_name(a, nm, sizeof nm), gk, (unsigned long long)enemy, life > 0 ? "life taken" : "deleted", (unsigned long long)atomic_load(&n_gone_applied));
@@ -356,11 +355,7 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
     for (int j = 0; j < cs[s].nl; j++) if (cs[s].local[j] == a) return 1;
     return 0;
 }
-void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);              // coop_players.c
-uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);        // coop_players.c
 #include "coop_far.h"
-int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]);                 // coop_players.c
-void coop_props_carry_hold(uint64_t a);                                                             // coop_players.c
 #define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
 #define CARRY_SNAP_RAD 0.35f
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
@@ -599,7 +594,6 @@ void coop_enemy_carry_tick(Cpu *c) {
 // own part (coop_carry_held_run_here); its gone list then takes it to every other game. Counted in the carry's line.
 
 int coop_carry_held_run_here(uint64_t a) {   // 1: a held part whose holder this game runs (its destroy is applied here)
-    uint64_t coop_enemy_holder(uint64_t actor);
     uint64_t h = coop_enemy_holder(a);
     EnCell *m = h ? en_cell_of(h) : NULL;
     int st = m ? atomic_load(&m->state) : EM_FREE;

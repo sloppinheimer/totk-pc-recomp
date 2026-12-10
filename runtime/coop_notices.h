@@ -4,6 +4,11 @@
 #include <stdint.h>
 
 #include "cpu.h"
+#include "coop_ctr.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // A fast travel, sent in a HIT packet (coop_net_hit_send) and dispatched by coop_world.c peer_tick on its kind.
 #define COOP_TRAVEL_KIND 0x5254   // "TR"
@@ -29,3 +34,13 @@ int coop_notices_get(CoopNotice *out, int max);                         // the n
 // The place names of language `lang` (a ui_text catalog language), for the overlay font's glyphs: visited only when the
 // game's language is that one (ui/menu.cpp fonts_up).
 void coop_notices_glyphs(const char *lang, void (*visit)(void *ctx, const char *text), void *ctx);
+
+// ---- declared here by their owner, coop_notices.c
+void coop_notice_enemy_sync(int id);
+void coop_test_aim_stick(int32_t *rx, int32_t *ry);
+// the map this Link is in, in bits 16 to 31 (COOP_CTR_HB_MAP_SHIFT)
+uint16_t coop_map_here(void);
+
+#ifdef __cplusplus
+}
+#endif

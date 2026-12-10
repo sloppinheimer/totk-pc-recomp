@@ -2,6 +2,10 @@
 // source sha256 278c4021cd433406aaef7e2c540cc09653fb80ec7fe31073946643868335dbd7
 #pragma once
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 static const uint32_t coop_tag_fs_spv[] = {
     0x07230203, 0x00010300, 0x000d000b, 0x00000018, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
     0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
@@ -22,3 +26,7 @@ static const uint32_t coop_tag_fs_spv[] = {
     0x00000016, 0x00000011, 0x00000015, 0x00050085, 0x00000007, 0x00000017, 0x0000000c, 0x00000016,
     0x0003003e, 0x00000009, 0x00000017, 0x000100fd, 0x00010038,
 };
+
+#ifdef __cplusplus
+}
+#endif

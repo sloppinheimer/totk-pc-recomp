@@ -32,9 +32,16 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ctr.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_pose.h"
+#include "coop_ent.h"
+#include "coop_game.h"
+#include "coop_mount.h"
+#include "coop_net.h"
+#include "coop_players.h"
 
 void rt_dispatch(Cpu *c);
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 // Test (TOTK_COOP_EN_TEST_POSE=1): three bones' places from the actor's, in the game that runs the ragdoll at each pose
 // it sends and in the copy's game at the start of the copy's next calc after a pose was put, with the pose's number:
 // the two agree when what was put is what the copy's skeleton holds for the frame's picture.
@@ -1079,7 +1086,6 @@ static int pose_stream_molduga(EnCell *m) {
     // (and the Gloom Hands' swarm and hands: their copies are drawn from their owner's pose, the hands' bones with their
     // scale, PLAN.md "The Gloom Hands" gate A, which passed with the stream on; step 5 makes it their default)
     // (and a horse or an animal a player's Link sits on: coop_mount.c coop_mount_player_ridden says why)
-    int coop_mount_player_ridden(int i);
     return ei >= 0 && ei < EN_N && en_tab[ei].used && (!strncmp(en_tab[ei].name, "Enemy_Sandworm", 14) || !strncmp(en_tab[ei].name, "Miasma", 6) || coop_mount_player_ridden(ei));
 }
 // ---- Every family's pose, for the enemies another player sees (PLAN.md "The owner's pose for every family") ---------
@@ -1101,8 +1107,6 @@ static int pose_stream_molduga(EnCell *m) {
 // its newest pose 250 ms stale, 1.44 m off its owner, then its own clip, 0.45 m off)
 #define POSE_ALL_DROP_M 110.0f
 static _Atomic uint8_t pose_pick[4096];   // (owner) per cell: chosen for the stream this half second
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
-int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
 // (test, TOTK_COOP_EN_TEST_POSE=1: per enemy this game runs, its pick decisions in the last 5 s: chosen; within 40 m but
 // past the budget (counted as within 40 m and not chosen); beyond 40 m, with the nearest distance seen; not live, no cell
 // or no actor; no other player's place to measure from. Logged with the pick's counts, en_pose_phase0)
@@ -1257,8 +1261,6 @@ _Static_assert(sizeof(KAckMsg) <= COOP_CTR_PAYLOAD, "an answer's part fits one t
 typedef struct { int peer; uint64_t ns; uint32_t st_epoch; uint16_t pose[KEY_HELD], st[KEY_HELD]; uint8_t npose, nst; } KAckHeld;
 static KAckHeld kack[EN_N][COOP_MAX_PLAYERS];
 static _Atomic uint64_t kack_bytes, n_kack_none;   // (answers' bytes sent; deltas told against the newest key, as no kept key was held by every answer)
-int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);   // (coop_enemy_copy.c: the state keys a copy holds)
-void en_st_counts(uint64_t *taken, uint64_t *refused);              // (coop_enemy_copy.c: states taken off the wire, and refused)
 // Which of the owner's kept keys to tell a delta against, ids[j] and ok[j] its j-th newest (epoch: the state's, which
 // the answer must name): j; -1 no answer for it, -2 answers, none holding a kept key: both its newest, as before. A key
 // is not forced by the answers: over a link slower than the kept keys' span the forced keys fed themselves (each a new
@@ -2230,7 +2232,6 @@ int en_pose_push(Cpu *c) {
 static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]);
 // (the holder's streamed put done: its weapon noted with the put's frame and order)
 static void wp_note(uint64_t holder) {
-    uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c
     uint64_t w = coop_eq_weapon(holder);
     if (!w) return;
     int k = -1, fr = -1;
@@ -2247,7 +2248,6 @@ static int wp_find(uint64_t w) { for (int i = 0; i < 16; i++) if (atomic_load_ex
 // bound to another enemy, was measured against the old holder's hand, 45 to 55 m off in build/lan-m1 (PLAN.md, "The
 // pose stream over an internet link"). Else the entry goes, said with why.)
 static int wp_valid(int k, uint64_t w) {
-    uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c
     uint64_t holder = wp_tab[k].holder, held = coop_eq_weapon(holder);
     uint32_t ago = coop_sess_frame_no() - wp_tab[k].put_frame;
     if (held == w && ago <= 2) return 1;

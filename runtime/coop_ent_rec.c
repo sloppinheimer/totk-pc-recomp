@@ -20,6 +20,11 @@
 #include "coop_game.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ent_id.h"
+#include "coop_ent_own.h"
+#include "coop_ent_rec.h"
+#include "coop_ent_saved.h"
+#include "coop_korok.h"
 
 Op ops[OP_N];
 static Serve serves[SERVE_N];
@@ -213,7 +218,6 @@ static void backoff(Stated *st, uint8_t why) {
 // statement is undone, a copy deleted, and a placed thing of this game's own let go of, never deleted. Asked again each pass:
 // when it answers no the statement makes it so again. Not while this Link has it in hand.
 static int rec_left(Cpu *c, Stated *st, Ent **m, int n) {
-    int coop_korok_left(const char *nm, const float p[3], int made);
     static _Atomic uint32_t n_left;
     int left = 0;
     for (int k = 0; k < st->n && !left; k++) {
@@ -302,7 +306,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         in_range = sqrtf(dx * dx + dy * dy + dz * dz) < lim;
     }
     if (st->state == ST_NOT_SHOWN && now < st->backoff_until) return;   // (before the maker's guard: a failed make keeps its back-off)
-    { int ctn_make_is(Eid root); if (ctn_make_is(st->root)) { st->state = ST_MAKING, st->pass_ms = now; return; } }   // (the maker has it: coop_ctn.c)
+    { if (ctn_make_is(st->root)) { st->state = ST_MAKING, st->pass_ms = now; return; } }   // (the maker has it: coop_ctn.c)
     if (missing && !in_range) { st->state = ST_FAR, st->why = WHY_NONE, st->passes = 0; return; }
     if (st->state == ST_FAR) st->passes = 0, st->backoff = 0, st->rung2_done = 0, st->mk_fail = 0;   // (came into range)
     if (missing && !making && ent_saved_waits()) { st->state = ST_WAIT_MAKER; return; }   // (this game's own things are looked at first: coop_ent_saved.c)
@@ -317,7 +321,6 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
         if (missing == live && st->rec_n && live >= 2 && !paired && !refused) {   // nothing of it is here: made whole by the maker (S 9.2)
             float reach = max_rel + 1.5f;
             if (ctn_make_busy() || ctn_make_waits(st->root_m, reach)) {
-                extern const char *ctn_make_wait_why;
                 static int64_t said;   // (an island that waits for the maker is not shown: why, every 5 s)
                 if (st->state == ST_WAIT_MAKER && now - said > 5000) {
                     char wb[24];
@@ -460,7 +463,6 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
 }
 
 static int left_now(const Ent *e) {   // (a DEATH comes before the pass that would leave it)
-    int coop_korok_left(const char *nm, const float p[3], int made);
     float p[3];
     return coop_rd(e->actor + COOP_ACTOR_POS, p, 12) && coop_korok_left(e->name, p, 0);
 }

@@ -17,6 +17,13 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_enemy_rel.h"
+#include "coop_mount.h"
+#include "coop_spawn.h"
+#include "coop_spawn_sync.h"
+#include "coop_story.h"
+#include "coop_world.h"
 
 static float dist3(const float a[3], const float b[3]) {
     return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
@@ -184,7 +191,6 @@ static void keyed_prune(void) {
 // the 1.2.1 site by its code). An Enemy_ with no map placement (its placement hash, [actor+0x370]+0x88 in 1.2.1, 0) is
 // sent to the others (SPAWN_KIND: its key, name, place, rotation), and each makes one there with that key; when it goes
 // away here without dying (unloaded), SPAWN_GONE deletes the others' (a death goes by the enemy sync).
-int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
 static int spawn_kind(const char *nm) { return coop_enemy_spawn_synced(nm); }   // what the spawn sync announces and makes: the enemies the enemy sync takes, and their parts
 #define BORN_N 256   // (a load hands over hundreds; only enemies are kept)
 // (actor: the actor | 1 when it came from the create mark, so the mark and the actor are taken by one compare-and-swap;
@@ -227,12 +233,10 @@ void coop_actor_marked(uint64_t a) {
     if (!coop_spawn_at_mark_on() || !a) return;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
-    int coop_mount_kind(const char *nm);   // coop_mount.c
     if (!strncmp(nm, "Animal_", 7) || !strncmp(nm, "GameRomHorse", 12)) {
         if (coop_mount_kind(nm)) born_add(a, 1);
         return;
     }
-    int coop_weak_point_name(const char *nm);   // coop_enemy.c
     if (strncmp(nm, "Enemy_", 6) || coop_weak_point_name(nm) || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
         strstr(nm, "SecretStone") || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
         return;
@@ -366,7 +370,6 @@ static uint64_t dep_parent(uint64_t a) {
     }
     return 0;
 }
-int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
 // A part made here by this game's copy of an enemy, its update parent (a Talus's arms, a weak point): the copy's AI is
 // switched off, so its own body made it, and the owner's game, whose enemy makes its own, sends that one; its SPAWN
 // gives this one its key (spawn_make). Sent from here, the owner's game made a second one, standing free where this one
@@ -447,7 +450,6 @@ static uint32_t part_key(uint64_t a, const char *nm) {
     if (strncmp(nm, "Enemy_Golem", 11) || !strstr(nm, "_Arm_")) return 0;
     float p[3];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
-    int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);   // coop_enemy.c
     uint64_t best = 0, ha = 0;
     uint32_t hb = 0;
     float bd = 40;
@@ -538,7 +540,6 @@ static void animal_not_sent(const char *nm, const char *why) {
 // never sent. Other holder children made asleep (a Stal's head, a Stalnox's eye, a Keese swarm's bodies and members, an
 // Evermean's Real) are no summon_kid and go at their make as before: every game's own parent holds its own of them.
 static int summon_kid(uint64_t a, const char *nm) {
-    uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
     if (strncmp(nm, "Enemy_Chuchu", 12) && (strncmp(nm, "Enemy_Keese", 11) || strstr(nm, "Cadaver"))) return 0;
     uint64_t par = coop_enemy_rel_holder_parent(a, NULL, 0);
     char pn[48];
@@ -550,7 +551,6 @@ static int asleep_st(uint64_t a) {
     int32_t st = 0;
     return coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
 }
-uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
 static _Atomic uint32_t n_held, n_held_sent;
 static __thread int send_late;   // (this thread's spawn_send: a held summon now awake, keyed by its relation already)
 static __thread int send_soft;   // (set by spawn_send when it said no for now only: a read failed, or it fell asleep)
@@ -573,7 +573,6 @@ static int spawn_send(uint64_t a, const char *nm) {
     {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
         // key reached keyed[] (its make's claim comes later than the 0.3 s of a create mark's hand-over) would go back to
         // its owner's game as a new enemy; the lead's review of 4314878ce)
-        int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
         if (coop_enemy_is_copy(a)) {
             uint32_t k = atomic_fetch_add(&n_copy_not_sent, 1);
             if (k < 20 || !((k + 1) % 100)) rt_log("coop: spawn sync: %s %llx is the enemy sync's copy of another game's: not sent (%u so far)", nm, (unsigned long long)a, k + 1);
@@ -589,7 +588,6 @@ static int spawn_send(uint64_t a, const char *nm) {
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) { animal_not_sent(nm, "it is a copy this game made for another"); return 0; }
-    uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder or reserve child's relation key
     uint32_t pkey = coop_enemy_rel_key(a);
     // (A Talus arm is never sent under its part key, the key of its Talus and name, before the relation walk keys it: the
     // walk keyed every one so sent within the second (39 of 39 in the saved logs that have the walk), and its GONE then
@@ -625,7 +623,6 @@ static int spawn_send(uint64_t a, const char *nm) {
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
     {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
         // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
-        int coop_story_event_playing(void);   // coop_story.c
         static _Atomic uint32_t n_story;
         if (coop_story_event_playing()) {
             uint32_t k = atomic_fetch_add(&n_story, 1);
@@ -714,7 +711,6 @@ static int spawn_send(uint64_t a, const char *nm) {
         // its own copy (Colgera's thorns and shots, Gohma's weak point: build/survey-bossshots2, moves-b14). One keyed by
         // none is made by name in the other game beside that game's own: counted, so a temple play names any such part
         // (docs/coop/boss-fights.md #4))
-        uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c
         static _Atomic uint32_t n_boss_place;
         if (!strncmp(nm, "Enemy_DungeonBoss_", 18) && !coop_enemy_rel_key(a)) {
             uint32_t nb = atomic_fetch_add(&n_boss_place, 1) + 1;
@@ -725,7 +721,6 @@ static int spawn_send(uint64_t a, const char *nm) {
     keyed_set(a, sp.key);
     show_note(a, nm);
     {   // (the test enemy: marked, so every game keeps it from its far delete)
-        uint64_t coop_spawn_test_foe(void);   // coop_spawn.c
         if (a == coop_spawn_test_foe()) sp.pad = 1, atomic_store(&test_foe_key, sp.key);
         {   // (a horse's coat and feet, as its game drew or took them from the save: pad bits 8..15 coat + 1, 16..19 feet + 1;
             // the copy is made with them, spawn_make. coop_mount.c coop_horse_look)
@@ -809,7 +804,6 @@ static void foe_drop_test(Cpu *c, uint64_t now) {
     uint64_t a = 0;
     for (int i = 0; i < KEYED_N && !a; i++)
         if (atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == k) a = atomic_load_explicit(&keyed[i].actor, memory_order_acquire);
-    int coop_enemy_role(uint64_t actor);   // coop_enemy.c: 2 a copy (another game runs it)
     if (!a || keyed_of(a) != k || coop_enemy_role(a) != 2) return;   // (only while it is a copy here)
     if (!seen_ns) { seen_ns = now; return; }
     if ((double)(now - seen_ns) / 1e9 < after_s) return;
@@ -868,8 +862,6 @@ static void summon_late_tick(void) {
     uint64_t now = plat_now_ns();
     if (now - last < 500000000ull) return;
     last = now;
-    int coop_enemy_rel_list(uint64_t *child, uint32_t *key, uint64_t *parent, int max);   // coop_enemy_rel.c
-    int coop_enemy_rt_kept_elsewhere(uint32_t key);                                       // coop_enemy.c
     for (int j = 0; j < 32; j++)
         if (late_no[j].a && keyed_of(late_no[j].a) != late_no[j].key) late_no[j].a = 0;
     uint64_t ch[128], par[128];
@@ -1057,7 +1049,6 @@ void spawn_tick(Cpu *c) {
         if (alive && !spawned_mine[k].id) spawned_mine[k].id = actor_id(a);   // (taken now that it reads)
         if (alive && coop_life_of(a) == 0) spawned_mine[k].dead = 1;
         if (alive && keyed_of(a) == spawned_mine[k].key) continue;
-        int coop_enemy_rt_kept_elsewhere(uint32_t key);   // coop_enemy.c: 1 kept, 0 not, 2 not known now (its lock busy)
         if (!spawned_mine[k].dead && (!alive || coop_life_of(a) != 0)) {
             // (not while another game owns it alive: that game fights it, and its going here is this game's alone; this
             // game makes it again when its Link comes near, coop_enemy.c remake_pass)
@@ -1106,7 +1097,6 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
     // has no copy in the other games, whose own child of that place is the first body's: it is sent by that key, so they
     // make it by name where it stands. Keyed only, as a first child is, it went to no one: born dying, it is no enemy the
     // re-make makes again ("missing: in A only" for the five later bodies of build/survey-swarm, 2026-11-22).
-    int coop_enemy_rel_derived(uint64_t child);   // coop_enemy_rel.c
     if (!k && coop_enemy_rel_derived(a)) {
         char nm1[48];
         if (spawn_send(a, coop_actor_name(a, nm1, sizeof nm1))) return;
@@ -1313,7 +1303,6 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     }
     {   // A holder or reserve child: this game's own child of that relation key (coop_enemy_rel.c), asleep or not, takes
         // it; one this game's parent does not have (a summon its AI made) is made by name below. A re-make too.
-        uint64_t coop_enemy_rel_child(uint32_t key);
         uint64_t own = coop_enemy_rel_child(key);
         if (own && (!keyed_of(own) || keyed_of(own) == key)) {
             keyed_set(own, key);
@@ -1339,7 +1328,6 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // stood 0.8 s, asleep, bound as the copy and drawn at its owner's place for its last 0.05 s, and went as this game's
     // Talus loaded and its own arm took the key (build/night-moves Golem_D, A's 4f7bbecd and 717bb9d9, made at 166767.0).
     if (!strncmp(name, "Enemy_Golem", 11) && strstr(name, "_Arm_")) {
-        void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
         ArmFind af = {name, key, 0};
         coop_actors_all(arm_find_fn, &af);
         if (af.found) {
@@ -1418,7 +1406,6 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // its Stal horses 3 in A and 2 in B unpaired, A's own horses 3.2 to 5.5 m off its owner's at B's SPAWN
     // (build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree, A's "carry" and "spawn sync" lines).
     {
-        uint64_t coop_mount_copy_rider_of(uint64_t a);   // coop_mount.c
         static _Atomic uint32_t n_ridden;
         uint64_t mb = 0;
         float md = 20;

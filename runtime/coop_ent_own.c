@@ -22,8 +22,11 @@
 #include "coop_game.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ent_own.h"
+#include "coop_ent_rec.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
 
-void coop_lock_wait(PlatMutex *m);
 
 Req reqs[REQ_N];
 static Ask asks[ASK_N];
@@ -261,14 +264,14 @@ static int stmt_send(Cpu *c, Island *is, Ent *one, int p) {   // 1: every piece 
     IslandHdr h;
     if (!inc || inc == coop_ctr_me()) return 1;
     int len = stmt_build(c, is, one, buf, &h);
-    h.counter = peers[p].sent_counter + 1;
+    h.counter = ent_peers[p].sent_counter + 1;
     for (int k = 0; k < h.pieces; k++) {
         int at = k * PIECE_MAX, pl = len - at < PIECE_MAX ? len - at : PIECE_MAX;
         h.piece = (uint16_t)k;
         memcpy(pkt, &h, sizeof h), memcpy(pkt + sizeof h, buf + at, (size_t)pl);
         if (!coop_ctr_send(p + 1, ENT_ISLAND, COOP_CTR_RELIABLE | COOP_CTR_BULK, pkt, (int)sizeof h + pl)) return 0;
     }
-    peers[p].sent_counter = h.counter;
+    ent_peers[p].sent_counter = h.counter;
     return 1;
 }
 
@@ -293,7 +296,7 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
     int n = 0;
     char b24[24];
     if (h->n > ENT_MEMBERS || h->nb > ENT_BONDS || h->nf > ENT_MEMBERS) return;
-    if (p >= 0 && h->counter > peers[p].taken_counter) peers[p].taken_counter = h->counter;
+    if (p >= 0 && h->counter > ent_peers[p].taken_counter) ent_peers[p].taken_counter = h->counter;
     int fin = own_fin(h->root_m, 12, 1e5f);
     for (int k = 0; k < h->n && fin; k++) if (mr[k].life == LIFE_LIVE) fin = own_fin(mr[k].scale, 3, 1e3f) && own_fin(&mr[k].radius, 1, 1e9f) && own_fin(mr[k].rel_root, 12, 1e5f);
     for (int k = 0; k < h->nb && fin; k++) fin = own_fin(br[k].rel, 12, 1e5f);
@@ -388,7 +391,7 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
         memset(bd, 0, sizeof *bd);
         bd->a = br[k].a, bd->b = br[k].b, bd->sa = br[k].sa, bd->sb = br[k].sb, bd->ed = br[k].ed, memcpy(bd->rel, br[k].rel, sizeof bd->rel);
     }
-    for (int k = 0; k < h->nf; k++) st->far[st->nf].id = fr[k].id, st->far[st->nf].owner = fr[k].owner, st->far[st->nf].epoch = fr[k].epoch, st->nf++;
+    for (int k = 0; k < h->nf; k++) st->foreign[st->nf].id = fr[k].id, st->foreign[st->nf].owner = fr[k].owner, st->foreign[st->nf].epoch = fr[k].epoch, st->nf++;
     if (h->rec_n && h->rec_n <= ENT_MEMBERS) st->rec_n = h->rec_n, memcpy(st->rec, rec, BP_SIZE), memcpy(st->rec_member, rec + BP_SIZE, sizeof(Eid) * h->rec_n);
     if (same) {
         st->state = keep_st.state, st->why = keep_st.why, st->passes = keep_st.passes, st->rung2_done = keep_st.rung2_done;
@@ -404,7 +407,7 @@ static void island_in(const CoopCtrMsg *m) {
     memcpy(&h, m->d, sizeof h);
     int pl = m->len - (int)sizeof h, at = h.piece * PIECE_MAX;
     if (h.total > STMT_MAX || h.pieces > 32 || h.piece >= h.pieces || at + pl > STMT_MAX) return;
-    if (h.counter <= peers[p].taken_counter && !(h.counter == asm_buf[p].counter && asm_buf[p].have)) return;   // (not above the last taken)
+    if (h.counter <= ent_peers[p].taken_counter && !(h.counter == asm_buf[p].counter && asm_buf[p].have)) return;   // (not above the last taken)
     if (asm_buf[p].counter != h.counter || h.piece == 0) asm_buf[p].counter = h.counter, asm_buf[p].root = h.root, asm_buf[p].have = 0;
     memcpy(asm_buf[p].buf + at, m->d + sizeof h, (size_t)pl), asm_buf[p].have |= 1u << h.piece;
     if (asm_buf[p].have != (h.pieces >= 32 ? ~0u : (1u << h.pieces) - 1)) return;
@@ -540,7 +543,6 @@ void own_req(Ent *e, uint8_t kind, uint32_t value) {
 // meanwhile (both keep one). A delete the game refuses (a lock held) is asked again for 5 s.
 static struct { uint64_t actor; uint32_t gen; int64_t ms; } fused_del[8];
 static int own_fused_away(Cpu *c, Ent *e) {
-    int coop_fuse_mine(uint64_t actor);   // coop_players.c
     char b[24];
     if (e->life != LIFE_LIVE) return 1;
     if (e->actor && coop_fuse_mine(e->actor)) {
@@ -575,7 +577,6 @@ static void req_in(Cpu *c, const CoopCtrMsg *m) {
     if (q.kind == REQ_FUSED) {   // (done also for one that is dead here: a REQ that comes late or again)
         if (!e || (e->owner == coop_ctr_me() && own_fused_away(c, e))) a->reason = REQ_DONE;   // (no row: dead and dropped already)
     } else if (e && e->owner == coop_ctr_me() && e->actor) {
-        extern uint64_t ctn_payer_hint;   // (the asker pays for what it switches on)
         ctn_payer_hint = m->from;
         if (q.kind == REQ_TOGGLE) ctn_toggle_put(c, e->actor, (int)q.value);
         else ctn_event_put(e->actor, e->gen, (uint8_t)q.value);
@@ -650,7 +651,7 @@ static void index_end_in(const CoopCtrMsg *m) {
     char b[24];
     if (m->len < (int)sizeof x || p < 0 || p >= ENT_PEERS) return;
     memcpy(&x, m->d, sizeof x);
-    if (x.number != peers[p].need_number) return;
+    if (x.number != ent_peers[p].need_number) return;
     uint32_t count = 0, hash = 2166136261u;
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];
@@ -805,15 +806,15 @@ static void index_in(const CoopCtrMsg *m, uint64_t age_ns) {
     memcpy(&x, m->d, sizeof x);
     if (now - seen_us[p] < 1900) return;   // (each INDEX once: they come every 2 s)
     seen_us[p] = now;
-    if (peers[p].taken_counter < x.counter) return;   // (its statements up to that counter are not all here yet)
+    if (ent_peers[p].taken_counter < x.counter) return;   // (its statements up to that counter are not all here yet)
     if (now - grant_from_ms[p] < 1000) return;         // (ownership is moving between the two games right now)
     uint32_t count, hash = index_hash(m->from, &count);
-    if (count == x.count && hash == x.hash) { peers[p].index_miss = 0, peers[p].ok_ms = now; return; }
-    if (++peers[p].index_miss < 2 || now - peers[p].need_ms < 10000) return;
-    peers[p].index_miss = 0, peers[p].need_ms = now, peers[p].need_number++;
-    if (!peers[p].need_number) peers[p].need_number = 1;
+    if (count == x.count && hash == x.hash) { ent_peers[p].index_miss = 0, ent_peers[p].ok_ms = now; return; }
+    if (++ent_peers[p].index_miss < 2 || now - ent_peers[p].need_ms < 10000) return;
+    ent_peers[p].index_miss = 0, ent_peers[p].need_ms = now, ent_peers[p].need_number++;
+    if (!ent_peers[p].need_number) ent_peers[p].need_number = 1;
     for (int i = 0; i < ENT_N; i++) if (ents[i].used && ents[i].owner == m->from) ents[i].named = 0;
-    NeedMsg q = {{0, 0}, peers[p].need_number};
+    NeedMsg q = {{0, 0}, ent_peers[p].need_number};
     own_send_to(m->from, ENT_NEED, COOP_CTR_RELIABLE, &q, sizeof q);
     rt_log("coop: ent: %lld what %04x owns is not what this game holds for it (%u here, %u there): asked for all of it", (long long)now, (unsigned)(m->from & 0xffff), count, x.count);
 }
@@ -835,7 +836,7 @@ void own_peer_events(void) {
     while (coop_msg_peer_event(COOP_MSG_ENT, &inc, &id, &joined)) {
         int p = id - 1;
         if (p < 0 || p >= ENT_PEERS) continue;
-        memset(&peers[p], 0, sizeof peers[p]), asm_buf[p].have = 0, asm_buf[p].counter = 0, index_end_due[p] = 0;
+        memset(&ent_peers[p], 0, sizeof ent_peers[p]), asm_buf[p].have = 0, asm_buf[p].counter = 0, index_end_due[p] = 0;
         for (int i = 0; i < STATED_N; i++) if (stated[i].used && (stated[i].from == inc || !ent_peer_here(stated[i].from))) stated_free(&stated[i]);
         for (int i = 0; i < ENT_N; i++) if (ents[i].used && ents[i].owner == inc && !joined) ents[i].st_digest = 0;
         for (int i = 0; i < ISL_N; i++) {
@@ -1073,7 +1074,7 @@ void own_send(Cpu *c) {
         }
         static int64_t index_ms[ENT_PEERS];
         if (!owed_left && now - index_ms[p] > 2000) {
-            IndexMsg x = {0x494e444558ull, peers[p].sent_counter, 0, 0};
+            IndexMsg x = {0x494e444558ull, ent_peers[p].sent_counter, 0, 0};
             x.hash = index_hash(me, &x.count);
             coop_ctr_send(p + 1, ENT_INDEX, 0, &x, sizeof x), index_ms[p] = now;
         }

@@ -19,8 +19,10 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_trace.h"
 
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
 
 #define MAX_LINKS (1 + COOP_MAX_PLAYERS)
 #define MAX_NODES 300000
@@ -411,8 +413,6 @@ void coop_trace_tick(uint64_t me) {
 
 // ---- the function-entry profiler's co-op call (runtime/coop_hooks.h FN_ENTER, g_fnprof on): upstream's fnprof_hit
 // (main.c: the render size watch) and the co-op readers of the entry registers.
-void coop_fn_hit(uint64_t addr, uint64_t lr, uint64_t x0);   // coop_spawn.c
-void coop_fn_args(uint64_t addr, Cpu *c);   // coop_spawn.c: TOTK_COOP_PROF=8
 void coop_fnprof_hit(uint64_t addr, Cpu *c) {
     fnprof_hit(addr, c->x[30], c->x[0]);
     coop_fn_hit(addr, c->x[30], c->x[0]), coop_trace_hit(addr, c), coop_fn_args(addr, c);

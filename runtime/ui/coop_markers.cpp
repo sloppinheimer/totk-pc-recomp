@@ -15,9 +15,7 @@ extern "C" {
 #include "cfg.h"
 #include "coop_net.h"
 #include "host.h"
-typedef struct { float x, y; int id, edge, away; char name[17]; } CoopMarker;
-typedef struct { int mode; float x0, y0, x1, y1, alpha; } CoopMarkView;
-int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v);
+#include "coop_markers.h"
 int coop_markers_on(void);
 }
 

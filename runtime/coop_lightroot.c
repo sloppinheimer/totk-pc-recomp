@@ -29,6 +29,12 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_lightroot.h"
+#include "coop_notices.h"
+#include "coop_players.h"
+#include "coop_story.h"
+#include "coop_world.h"
 
 #define ROOT_KIND 0x544f4f52u   // "ROOT"
 #define ROOT_AT_M 30.0f
@@ -42,7 +48,6 @@
 #define SENDER_ID 0xb8
 
 typedef struct { uint32_t kind; uint16_t map, pad; uint64_t hash; } RootPacket;
-uint64_t en_hash_of(uint64_t actor);   // coop_enemy.c: the placement hash
 static struct { uint64_t actor, hash; uint32_t gen; } root[8];
 static int roots;
 static struct { uint64_t hash, next_ns; int left; } out;   // (one Link lights one at a time)
@@ -99,8 +104,6 @@ int coop_lightroot_take(const void *data, int n, int from) {   // the HIT channe
 
 // One told of: 1 done with (asked, or not this player's), 0 to be looked at again
 static int ask(Cpu *c, uint64_t hash, int from, uint64_t since, uint64_t *judged, const float p[3], uint64_t now) {
-    uint16_t coop_map_here(void);
-    int coop_players_near_sender(int from, const float p[3], float m);
     NetState st;
     uint64_t age = 0, a = 0;
     float q[3];
@@ -115,7 +118,6 @@ static int ask(Cpu *c, uint64_t hash, int from, uint64_t since, uint64_t *judged
         }
         *judged = hash;
     }
-    int coop_story_event_playing(void), coop_runs_for_ms(void);
     if (coop_story_event_playing() || coop_runs_for_ms() < 1000) {
         if (now - since < 15000000000ull) return 0;
         atomic_fetch_add(&n_busy, 1);
@@ -144,8 +146,6 @@ void coop_lightroot_phase0(Cpu *c) {
     char ev[64] = "";
     uint64_t me = coop_player_actor(), now = plat_now_ns();
     float p[3];
-    uint16_t coop_map_here(void);
-    int coop_story_event_name(char *name, int n);
     if (!coop_net_on() || !me || coop_sess_loading() || !coop_rd(me + COOP_ACTOR_POS, p, 12)) {
         out.left = 0, roots = 0, nmine = nasked = 0, was[0] = 0;
         memset(mine, 0, sizeof mine), memset(asked, 0, sizeof asked);
@@ -155,7 +155,6 @@ void coop_lightroot_phase0(Cpu *c) {
         return;
     }
     if (tick++ % 10 == 0) {
-        void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
         roots = 0;
         coop_actors_recent_st(2, scan_one, NULL);
     }

@@ -34,13 +34,16 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_life.h"
+#include "coop_plates.h"
+#include "coop_players.h"
+#include "coop_switch.h"
+#include "coop_world.h"
 
-uint64_t coop_player_standin(int net_id);                           // coop_players.c
-int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
 
 #define PLATE_N 64
 #define PLATE_HOLD 700000000ull    // a press heard holds the button so long
-uint64_t en_hash_of(uint64_t actor);                                // coop_enemy.c: the placement hash
 static struct { uint64_t hash, ns; } heard[16];                     // (the net thread's; hk)
 static PlatMutex hk = PLAT_MUTEX_INIT;
 static uint32_t n_told, n_pushed;
@@ -131,7 +134,6 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
     if (!judge || !send) return;
     last_sent = now;
     if (!n) return;
-    void coop_switch_plates_send(const uint64_t *hash, int n);   // coop_switch.c
     coop_switch_plates_send(h, n);
     if (n_told++ < 20) rt_log("coop: plate: %d plate(s) down here: told to the players in this map (%u such)", n, n_told);
 }
@@ -157,7 +159,6 @@ void coop_plates_tick(Cpu *c) {
             plates[i].actor = 0;
     }
     if (s.nw <= 1) return;   // (no stand-in here)
-    void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
     coop_actors_live(scan_fn, &s);
     for (int k = 0; k < s.n; k++) {
         uint64_t a = s.found[k];

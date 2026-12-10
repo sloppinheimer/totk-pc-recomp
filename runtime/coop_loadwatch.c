@@ -23,6 +23,7 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_loadwatch.h"
 
 #define ACTOR_SYSTEM_CELL 0x3ad6d80   // S
 #define RESOURCE_CELL 0x3ad74b8       // [[+]+8] = H

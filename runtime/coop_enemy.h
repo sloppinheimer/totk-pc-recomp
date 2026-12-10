@@ -9,6 +9,10 @@
 #include "cpu.h"
 #include "platform/platform.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define EN_N 256          // live entries
 #define EN_MAP_N 4096     // actors of a listed kind this game has
 #define EN_REST_N 1024    // resting records
@@ -316,7 +320,6 @@ extern _Atomic int en_world_stands;   // this game's enemies do not think though
 extern _Atomic int en_active;        // a session with every peer on this sync, and this game not loading
 
 EnCell *en_cell_of(uint64_t actor);                 // any thread; NULL when the actor is not of a listed kind
-void en_reserve_prepared(uint64_t child);           // a prepare here woke that Shooter child for its next use (coop_enemy_hit.c)
 int en_cell_state(uint64_t actor);                  // EM_* (EM_FREE: not ours)
 uint64_t en_now(void);
 int en_peer_id(uint64_t inc);
@@ -325,49 +328,12 @@ void en_send_all(int type, const void *d, int len);
 int en_out_room_of(int id);                              // the free places in that player's queue, -1 not ready
 void en_log_own(const En *e, const char *what, const char *why);
 
-// coop_enemy_copy.c
-void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);       // on the actor's update thread, before its calc
-int en_copy_hook(Cpu *c, uint64_t off);                        // the switch: nonzero, the function is not run
-void en_copy_phase0(Cpu *c);                                   // states read and sent, states taken, what copies show
-void en_copy_burst(int id);                                    // the command names, to a peer that came
-int en_copy_msg(const CoopCtrMsg *m, int from);                // 1: the message was this file's
-int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]);   // for coop_check.c: reads only
-void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N], int8_t shown[EN_EQ_N]);
 
-// coop_check.c (the mismatch checker's record, PLAN.md step 1)
-void coop_check_tick(Cpu *c, uint64_t me);                     // each tick in a session
-void coop_check_nudge(uint64_t actor, uint64_t key, float pos[3]);   // TOTK_COOP_TEST_NUDGE: a copy put where it is not
-void coop_check_arm(Cpu *c);                                   // at main+0x1bf20cc, any thread
 
-// coop_mount.c (horses and animals: docs/coop/facts/horses-animals.md)
-void coop_mount_scan(void);                                    // under en_lock, at the top of the ownership pass
-int coop_mount_keep(const En *e);                              // owned, sat on by this game's actor: not handed over
-int coop_mount_ridden(const En *e);                            // another game's, stated ridden: not taken for a pause
-int coop_mount_claim(const En *e);                             // another game's, sat on by this game's actor: claimed
-void coop_mount_forget(int i, int cell);                       // an entry freed (cell) or changing owner (cell -1)
-void coop_mount_phase0(Cpu *c);
-void coop_mount_owner(Cpu *c, En *e, int due);                 // an owned entry's MOUNT, with its STATE
-void coop_mount_take(En *e, int from);                         // a copy's latest MOUNT
-int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *m);   // 1: it sits on a horse here, its pose is not written
-void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *m);    // the gait values and the tack
 
-// coop_enemy_shot.c
-int en_shot_hook(Cpu *c, uint64_t off, EnCell *m);              // a prepare or a shoot of an enemy this game runs: made here and captured
-void en_shot_T(int id, int64_t t);                             // the time this game shows a peer at, this frame
-void en_shot_phase0(void);
-int en_shot_msg(const CoopCtrMsg *m, int from);
-void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m);       // a copy makes the stated calls on its own records
 
-// coop_enemy_hit.c
-void en_hit_phase0(void);                                      // hits sent and applied, deaths seen
-int en_blow_owed(Enid id, uint64_t actor);                     // a blow sent whole waits here for that enemy, or its life is not yet taken
-int en_blow_hold_on(void);                                     // the offers wait for it (TOTK_COOP_EN_TEST_BLOW_WAIT ...,nohold: not)
-void en_hit_hand_over(En *e);                                  // this game gave e up: what it owed goes to its new owner
-void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off);   // life, death and the put-away on the actor's thread
-void en_hit_leave(uint64_t actor, EnCell *m);                  // a copy thinks again: its death switches as they were
 int en_tomb_add(uint64_t hash, uint32_t no, int flag);
 uint32_t en_life_no(void);
-void en_dead(En *e, const char *why);                          // the owner's: its actor is gone after its death
 void en_entry_free(En *e);
 
 // Reads of the game (any thread; 0 or the neutral value when a pointer is missing).
@@ -501,16 +467,6 @@ static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_AN
 // they change, every 10 s and before each offer; a take-over writes them into the new owner's actor.
 #define ENM_MODE 103
 typedef struct { const char *name; int type; } CoopModeKey;   // (coop_mode_keys.c, per install) type 1 a bool, 2 an int
-extern const CoopModeKey coop_mode_keys[];
-extern const int coop_mode_keys_n;
-int en_mode_on(void);
-void en_mode_phase0(void);                                         // (the owner) its enemies' modes stated
-void en_mode_offer(const En *e);                                   // (the owner) before an offer of e: its mode now
-void en_mode_take(const En *e, const void *d, int len);            // ENM_MODE from e's owner
-void en_mode_write(uint64_t actor, int ei, const char *why);       // (a take-over) the mode last stated for en_tab[ei]
-uint32_t en_bb_hash(const char *name);                             // coop_enemy_copy.c: a blackboard key's hash
-int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
-uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
 // (coop_enemy_flock.c), every other frame.
 #define ENM_FLOCK 101
@@ -525,3 +481,40 @@ uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy
 // ENM_PHYSFX (111), reliable: an effect or sound an owned enemy's physics or contact path made on it, by key, or its
 // end (coop_enemy_physfx.c), made on its copy here.
 #define ENM_PHYSFX 111
+
+// ---- declared here by their owner, coop_enemy.c
+void coop_enemy_net(void);
+void coop_enemy_phase0(Cpu *c);
+// a kind taken in by its own name (the Gloom Hands' hands)
+int coop_enemy_test_kind(const char *nm);
+int coop_weak_point_name(const char *nm);
+int coop_enemy_spawn_synced(const char *nm);
+// (a menu in which phase 0 still runs: seen by the enemies not thinking)
+int coop_enemy_world_stands(void);
+// 2 a copy (another game runs it)
+int coop_enemy_role(uint64_t actor);
+// The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
+// own Stal horse here, which then takes its owner's horse's key), 0 none.
+int coop_enemy_is_copy(uint64_t actor);
+int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);
+// (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
+// branch, which en_hit_leave below is not on; coop_enemy_hit.c, "A copy ends as its owner did")
+int en_tombed(uint64_t hash);
+void en_creator_deleted(uint64_t a);
+// ("Gone: ended or offered", below)
+void en_delete_forget(int i);
+int en_owner_id_of(uint64_t actor);
+int coop_enemy_cell_runs(EnCell *m);
+void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off);
+int en_touched_here(const En *e);
+// 1 kept, 0 not, 2 not known now (its lock busy)
+int coop_enemy_rt_kept_elsewhere(uint32_t key);
+int coop_enemy_rt_shown_elsewhere(uint32_t key);
+int coop_enemy_rt_awake_elsewhere(uint32_t key);
+int coop_enemy_rt_place(uint32_t key, float out[3]);
+int coop_enemy_calc(Cpu *c);
+void en_moon_local(void);
+
+#ifdef __cplusplus
+}
+#endif

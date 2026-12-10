@@ -33,16 +33,11 @@
 #define BP_SIZE 0x1818          // a CmbAct: header, 21 parts of 0x118 from +0xc, 21 bonds of 12 from +0x1704, the tail
 
 #include "coop_ent.h"
+#include "coop_ent_id.h"
+#include "coop_life.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
 
-void coop_lock_wait(PlatMutex *m);    // coop_spawn.c
-void coop_deleted_here(uint64_t a);   // coop_players.c: not told to the others as destroyed
-uint64_t coop_life_ability(void);
-void coop_life_free_confirm(int on);
-void coop_ent_creating(int on);
-void coop_ent_toggle_seen(uint64_t actor, int want);
-void coop_ent_switch_seen(uint64_t actor, uint8_t bits);
-void coop_ent_death_seen(uint64_t actor, uint32_t kind);
-void coop_ent_structure_event(void);
 static void springs_phase0(Cpu *c);
 static int gauge_blocked(void);
 
@@ -513,7 +508,6 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     // run: 3 m/s written for 2 s, nothing moved, 0.49 m off). It is put in place at once, as by the 2 s rule.
     {
         float vb0[3] = {0}, vw = sqrtf(fs->v_written[0][0] * fs->v_written[0][0] + fs->v_written[0][1] * fs->v_written[0][1] + fs->v_written[0][2] * fs->v_written[0][2]);
-        int coop_runs_for_ms(void);   // coop_players.c: -1 while this game sits in a menu (nothing moves then)
         // Only while the runner rests (code review 3): a copy carried past an edge is held up for a moment too, and
         // put at the runner's last pose and held still it fell behind its owner and hung in the air; and counted with
         // the 2 s rule's placements, under the same limits.
@@ -1014,7 +1008,6 @@ static void floats_follow(Cpu *c) {
 // copy too. Death kinds: research notes sync-v3/m2/p5/rocket-timebomb (table at main+0x366f8b0).
 static struct { uint64_t actor; uint32_t kind; int64_t us; uint32_t gen; } death_put[64];
 static int death_put_n;
-void coop_life_death_allow(int on);
 void coop_ctn_death_seen(uint64_t actor, uint32_t kind) { coop_ent_death_seen(actor, kind); }
 static void deaths_put(Cpu *c) {   // actor phase 0
     uint64_t actor[64];
@@ -1072,7 +1065,6 @@ static uint64_t chem_comp(uint64_t a) {
 // a stand-in made a Dynamic body that touches the build (the mass reading found a null read in the game's foot-band test
 // for a character body without a controller holder, which a stand-in may lack), and the push of a walking rider.
 static void rider_weight(Cpu *c) {
-    int coop_riders(uint64_t *ridden, float (*at)[3], int max);
     uint64_t ridden[8];
     float at[8][3];
     int n = coop_riders(ridden, at, 8);

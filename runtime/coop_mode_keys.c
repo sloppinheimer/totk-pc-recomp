@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "coop_enemy.h"
+#include "coop_mode_keys.h"
 
 const CoopModeKey coop_mode_keys[] = {
 #include "coop_mode_keys.inc"

@@ -4,13 +4,14 @@
 #include <stdint.h>
 
 #include "cpu.h"
+#include "coop_ent.h"
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 
-// The entity sync's three entry points (coop_ent.c) and the mirror's answers (coop_ent_id.c).
-void coop_ent_phase0(Cpu *c);                // from GameDataMgr::calc, actor phase 0
-void coop_ent_drive(Cpu *c);                 // from the co-op tick: the copies moved, their devices set
-void coop_ent_mirror_tick(void);             // from the co-op tick: what the object mirror knows of an actor
-void coop_ent_net(void);                     // beside the transport's tick: heartbeat flags, the pause queue
 
 // Read from any game thread: the sets coop_ent.c publishes each frame.
 int coop_ent_is(uint64_t a);                 // an entity's actor (or a part of the batch being made)
@@ -38,3 +39,67 @@ void coop_ctn_death_seen(uint64_t actor, uint32_t kind);
 void coop_ctn_note_onoff(uint64_t node, uint64_t actor);
 void coop_ctn_note_fuse(uint64_t node, uint64_t actor);
 void coop_ctn_gauge_seen(uint64_t mgr);
+
+// ---- declared here by their owner, coop_ctn.c
+// devices and the drive, from the group views
+// events_put, deaths_put, dev_flush, rider_weight, floats, springs, burning
+void ctn_phase0_kept(Cpu *c);
+// follow_rigid, dev_follow, floats_follow, events_out (the drive tick)
+void ctn_drive(Cpu *c);
+int coop_ctn_dev_on(uint64_t a);
+void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on);
+void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
+int ctn_alive(uint64_t a);
+// a group view's drive state, for a row that is another island's now
+void ctn_follow_reset(struct FollowState *fs);
+// the drive lets this copy rest
+int ctn_follow_rests(const struct FollowState *fs);
+void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int *placed);
+int ctn_part_solid(uint64_t a);
+uint32_t ctn_gen_of(uint64_t a);
+int ctn_alive_as(uint64_t a, uint32_t gen);
+uint64_t ctn_main_body(uint64_t a);
+uint64_t ctn_spr(uint64_t a);
+uint64_t ctn_part_group(uint64_t a);
+int ctn_part_green(uint64_t a);
+uint64_t ctn_stick_rider(uint64_t a);
+// the actor a rigid body is of
+uint64_t ctn_body_actor(uint64_t body);
+float ctn_delete_radius(uint64_t a);
+int ctn_part_delete(Cpu *c, uint64_t a);
+void ctn_m34_mul(float out[12], const float a[12], const float b[12]);
+int ctn_m34_inv(float out[12], const float m[12]);
+uint64_t ctn_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4);
+// the game's count of its group (1: none)
+int ctn_group_count(uint64_t actor);
+uint64_t ctn_body_by_key(Cpu *c, uint64_t actor, uint8_t key);
+// S 3.2: the part's body list
+int ctn_bodies(Cpu *c, uint64_t actor, uint64_t *body, uint8_t *key, int max);
+int ctn_part_edges(Cpu *c, uint64_t actor, CtnEdge *out, int max);
+int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]);
+// one SetTransform of a main body, exempt from G1
+void ctn_place(Cpu *c, uint64_t actor, const float m[12]);
+// one SetTransform of a foreign island to its newest pose (S 12.1)
+void ctn_teleport(Cpu *c, Grp *g);
+// the recipe (S 9.1) and the maker (S 9.2)
+int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member);
+int ctn_make_busy(void);
+extern const char *ctn_make_wait_why;
+// a design selected, a preview open, the Link in the way
+int ctn_make_waits(const float root_m[12], float reach);
+int ctn_make_is(Eid root);
+// 0: the maker is busy or waits
+int ctn_make_start(Cpu *c, int st_i);
+void ctn_make_pass(Cpu *c);
+// (the asker pays for what it switches on)
+extern uint64_t ctn_payer_hint;
+void ctn_toggle_put(Cpu *c, uint64_t actor, int want);
+// at the owner: sw, on, fw, fk, fb, fp, burn, pf, payer of an owned island
+void ctn_owner_state(Cpu *c, Grp *g);
+int ctn_part_on(uint64_t a);
+void ctn_event_put(uint64_t actor, uint32_t gen, uint8_t bits);
+void ctn_death_put(uint64_t actor, uint32_t gen, uint32_t kind);
+
+#ifdef __cplusplus
+}
+#endif

@@ -22,9 +22,13 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_ctn.h"
+#include "coop_ent_fuse.h"
+#include "coop_ent_id.h"
+#include "coop_players.h"
+#include "coop_sess.h"
+#include "coop_world.h"
 
-int coop_fuse_held_att(uint64_t a);   // coop_players.c
-uint32_t coop_sess_frame_no(void);                             // coop_sess.c
 
 __thread int coop_fuse_in_node;   // (this thread is inside a node of a held device: coop_ent_hooks.c refuses its body writes)
 
@@ -36,10 +40,8 @@ __thread int coop_fuse_in_node;   // (this thread is inside a node of a held dev
 // IsIceMagic (param +0x47) as that order, and leaves the result at the piece's record +0x34 for the piece's own, which casts when
 // there is none. So while ice is held back it does not run for a held frost emitter (coop_fuse_emitter_hook): the pieces cast for
 // themselves.
-int coop_ent_ice_unsent(void);   // coop_ent_id.c
 static int ice_held(void) { return !coop_ent_ice_unsent(); }   // (the mirror's scan has not asked what is ice: it would send it, and a stand-in's would be a second block)
 static _Atomic int emitter_hook_seen;   // (that hook was called: without its address in coop_hooks.h the frost stays off)
-int coop_fuse_emitter_hook(Cpu *c);
 static _Atomic int node_seen;   // (a node's tick came here: without that line in coop_enemy_hooks.c nothing is held, so nothing is shown)
 int coop_fuse_dev_shown(const char *nm) {
     static const char *const always[] = {"SpObj_FlashLight_A_01", "SpObj_FloatingStone_A_01"};
@@ -144,7 +146,6 @@ static int att_state_of(uint64_t a) {
     return k && coop_rd(k + 0x420, &st, 4) ? st : 0;
 }
 static int held_before(uint64_t a) {
-    int coop_standin_item(uint64_t actor);   // coop_players.c
     int st = att_state_of(a);
     uint64_t w = st == 2 || st == 3 || st == 5 ? link_actor(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x120) + 0x2f0) : 0;
     return w && coop_standin_item(w);
@@ -306,7 +307,6 @@ int coop_fuse_shot_going(uint64_t w) {   // (any thread)
 int coop_fuse_arm_hook(Cpu *c) {
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
     uint64_t ac = c->x[0], a = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0, t = a > 0x10000 ? coop_rd_ptr(a + 0x228) : 0;
-    int coop_fuse_held_shot(uint64_t a);   // coop_players.c
     if (!t || !coop_rd_ptr(t + 0x440) || !(coop_fuse_held_shot(a) || coop_fuse_shot_going(a))) return 0;
     coop_guest_call(c, MOD_MAIN_BASE + 0xa12840, ac, 0, 0, 0);
     static _Atomic uint32_t n;
@@ -465,7 +465,6 @@ static void rec_spring(Cpu *c, uint64_t actor, int id, int own) {
     static struct { _Atomic uint64_t actor, ns; _Atomic int cm; } said[8];
     char nm[48];
     if (strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_SpringPiston_A_01")) return;
-    uint64_t ctn_body_by_key(Cpu * c, uint64_t actor, uint8_t key);
     uint64_t b = ctn_body_by_key(c, actor, 0), h = ctn_body_by_key(c, actor, 1), now = plat_now_ns();
     float p[12], q[12];
     if (!b || !h || b == h || !coop_rd(b + 0x98, p, 48) || !coop_rd(h + 0x98, q, 48)) return;

@@ -16,6 +16,8 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include "coop_relay.h"
+#include "coop_upnp.h"
 typedef SOCKET Sock;
 #define SOCK_BAD INVALID_SOCKET
 #else

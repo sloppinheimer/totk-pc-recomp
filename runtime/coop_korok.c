@@ -57,6 +57,12 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy_copy.h"
+#include "coop_korok.h"
+#include "coop_notices.h"
+#include "coop_players.h"
+#include "coop_story.h"
+#include "coop_world.h"
 
 #define BB_BOOLS 0x198
 #define BB_SET_BOOL 0xb37cc0   // the game's blackboard bool setter (bb, index, &value): coop_chest.c
@@ -83,7 +89,6 @@ _Static_assert(sizeof(MKorok) == 24, "the wire's");
 #define KIND_BEFORE 2
 #define KIND_BEFORE_CARRY 3
 
-uint32_t en_bb_hash(const char *name);   // coop_enemy_copy.c: murmur3_32
 
 
 static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_by_found, n_unread, n_early, n_full, n_refused;
@@ -327,7 +332,6 @@ int coop_korok_left_of(uint64_t actor, const char *nm, const float p[3], int mad
 }
 int coop_korok_left(const char *nm, const float p[3], int made) { return coop_korok_left_of(0, nm, p, made); }
 static int korok_event_plays(void) {
-    int coop_story_event_name(char *name, int n);   // coop_story.c
     char ev[64];
     coop_story_event_name(ev, sizeof ev);
     return !strncmp(ev, KOROK_EVENT, sizeof KOROK_EVENT - 1);
@@ -382,7 +386,6 @@ static void scan_one(uint64_t a, const char *nm, uint32_t key, int st0, void *ar
     kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, kr[nkr].checked = -2, nkr++;
 }
 static void scan(void) {   // (every hidden Korok actor live here, its own state 1 to 6: a hidden one stands at state 1)
-    void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     nkr = 0, nkc = 0, nkd = 0;
     coop_actors_recent_st(1, scan_one, NULL);
 }
@@ -471,7 +474,6 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
             rt_log("coop: korok: carry: %s %016llx is carried here, at %.1f %.1f %.1f (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, pos[0], pos[1], pos[2], n);
         }
         if (cl == 1 && wc == 0 && now_ns - since >= CARRY_LOAD_NS) {
-            uint16_t coop_map_here(void);   // coop_notices.c
             int ti = -1;
             for (int k = 0; k < nctold; k++) if (ctold[k].hash == h) ti = k;
             found_here(h, pos, coop_map_here(), 1, ti >= 0);
@@ -482,7 +484,6 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
             if (ti < 0) {   // (this game's own clear: told, once; a clear that followed another's is not told back)
                 MKorok m = {.hash = h, .player = (uint8_t)coop_net_id(), .kind = KIND_CARRY, .map = coop_map_here()};
                 memcpy(m.pos, pos, 12);
-                void en_send_all(int type, const void *d, int len);   // coop_enemy.c
                 en_send_all(ENM_KOROK, &m, (int)sizeof m);
                 atomic_fetch_add(&n_carry_sent, 1);
                 if (nctold < 64) memset(&ctold[nctold], 0, sizeof ctold[0]), ctold[nctold].hash = h, ctold[nctold++].done = 1;   // (its own: never waited on)
@@ -546,7 +547,6 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
 // To a player who joins, comes back or loads again (coop_enemy.c burst): every Korok found here in this session, as not
 // theirs, so that what this game then shows of its solved puzzle is not done in theirs.
 void coop_korok_burst(int id) {
-    void en_send(int id, int type, const void *d, int len);   // coop_enemy.c
     static MKorok out[TOLD_N];
     int n = 0;
     plat_mutex_lock(&lk);
@@ -626,7 +626,6 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     float p[3];
     int own = 0;
     uint32_t id = 0;
-    int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
     int keeper = !strcmp(nm, "KorokCarryProgressKeeper");
     if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && far3(p, cl_look.at) > 60.0f)) return;
     if (keeper) {
@@ -647,7 +646,6 @@ static void carry_look(void) {
     plat_mutex_lock(&lk);
     memcpy(cl_look.at, me_at.p, 12);
     plat_mutex_unlock(&lk);
-    void coop_actors_recent_st(int lo, void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     cl_look.n = 0;
     coop_actors_recent_st(1, carry_look_fn, NULL);
     if (!cl_look.n) rt_log("coop: test: carry: look %.1f s: nothing of a carry pair within 60 m of this Link", now / 1e6);
@@ -693,7 +691,6 @@ static void carry_test(Cpu *c) {
 void en_korok_phase0(Cpu *c) {
     static uint32_t tick;
     {   // (where this player is: kept through a menu or a load)
-        uint16_t coop_map_here(void);   // coop_notices.c
         uint64_t me = coop_player_actor();
         float p[3];
         if (me && !coop_sess_loading() && coop_rd(me + COOP_ACTOR_POS, p, 12) && isfinite(p[0]) && isfinite(p[1]) && isfinite(p[2])) {
@@ -737,7 +734,6 @@ void en_korok_phase0(Cpu *c) {
     {   // (another save: what was found, told and waited for was another time's. It is found again, told again, and nobody gets an event
         // for a find of the time before. What others found without this player stays theirs. Another session: what its players told
         // goes; those of the new one name theirs, coop_korok_burst)
-        uint32_t coop_net_session(void);   // coop_net.c
         static uint32_t saves, sess;
         int save = saves != coop_sess_saves_loaded(), other = sess != coop_net_session();
         if ((save && saves) || (other && sess)) {
@@ -762,7 +758,6 @@ void en_korok_phase0(Cpu *c) {
     scan();
     rocks_tick();
     carry_phase(c, now_ns);
-    uint16_t coop_map_here(void);   // coop_notices.c
     static uint32_t id_found, id_appear;
     if (!id_appear) id_found = en_bb_hash("Found"), id_appear = en_bb_hash("Appear");
     static int said_plugs;
@@ -809,7 +804,6 @@ void en_korok_phase0(Cpu *c) {
             MKorok m = {.hash = h, .player = (uint8_t)coop_net_id(), .map = coop_map_here()};
             coop_rd(a + COOP_ACTOR_POS, m.pos, 12);
             found_here(h, m.pos, m.map, 0, 0);
-            void en_send_all(int type, const void *d, int len);   // coop_enemy.c
             en_send_all(ENM_KOROK, &m, (int)sizeof m);
             sent_h[nsent++] = h;
             uint32_t n = atomic_fetch_add(&n_sent, 1) + 1;

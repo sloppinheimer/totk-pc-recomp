@@ -33,8 +33,17 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ctr.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_rel.h"
+#include "coop_ent.h"
+#include "coop_ent_rec.h"
+#include "coop_game.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_spawn_sync.h"
+#include "coop_world.h"
 
-const char *coop_actor_name(uint64_t a, char *out, size_t n);
 
 #define REL_N 512
 typedef struct {
@@ -46,8 +55,6 @@ typedef struct {
     uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
 } Rel;
-uint32_t coop_world_name_hash(uint64_t a);   // coop_world.c
-int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
 static uint32_t rel_num(uint64_t a) {   // an actor's number, 0 not read
     uint32_t g = 0;
     return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
@@ -294,8 +301,6 @@ int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_players.c destroy_wat
     plat_mutex_unlock(&wpb_lk);
     return n;
 }
-void coop_set_life(uint64_t a, int v);   // coop_world.c
-int coop_life_of(uint64_t a);            // coop_world.c
 void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs_receive, kind 6: another game's break)
     Enid id = {0};
     int idx = -1;
@@ -303,7 +308,6 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
     char want[48];
     snprintf(want, sizeof want, "%.47s", o->name);
     uint64_t a = 0, boss = 0;
-    void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
     coop_lock_wait(&en_lock);   // (the table read under its lock)
     for (int i = 0; i < EN_N && !boss; i++) {
         En *e = &en_tab[i];
@@ -318,7 +322,6 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
         return;
     }
     {   // (only from a game whose Link is near that enemy, as a placed object's destroy notice: coop_players.c near_sender)
-        int coop_players_near_sender(int from, const float p[3], float m);   // coop_players.c
         float bp[3];
         if (boss && (!coop_rd(boss + COOP_ACTOR_POS, bp, 12) || !coop_players_near_sender(from, bp, 60.0f))) {
             uint32_t nf = atomic_fetch_add(&n_wpb_far, 1) + 1;
@@ -349,8 +352,6 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
 // the Real: each game's Dummy made its own, paired by name and adoption. So once a second the Evermeans' Dummies here
 // are walked too, under the Dummy's own identity, the same in every game: its placement's hash, or for one made at
 // run time its spawn-sync key (EN_RT).
-uint32_t coop_world_spawn_key(uint64_t a);   // coop_world.c
-void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);   // coop_world.c
 typedef struct { uint64_t a[32]; int n; } Dummies;
 static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     (void)key;
@@ -425,7 +426,6 @@ static int real_runs_elsewhere(uint32_t key) {   // (under the enemy lock: phase
     }
     return 0;
 }
-uint32_t coop_enemy_rel_key(uint64_t child);
 static uint32_t dummy_real_key(uint64_t dm) {   // (the key its Real has here, made yet or not: walk_dummies')
     uint64_t h = en_hash_of(dm);
     uint32_t k = h ? 0 : coop_world_spawn_key(dm);
@@ -535,7 +535,6 @@ void en_rel_phase0(void) {
         if (c && (!rel_is(&rel[i], c) || (!alive_st(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
     }
     // (each child's spawn-sync key is its relation's: a child keyed before under another key, its place, is keyed again)
-    void coop_spawn_key_child(uint64_t a, uint32_t key);   // coop_spawn_sync.c
     for (int i = 0; i < REL_N; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
         if (rel_live(&rel[i], c)) coop_spawn_key_child(c, atomic_load_explicit(&rel[i].key, memory_order_relaxed));
@@ -697,8 +696,6 @@ int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb) {   // the
 // runs the enemy); a game that takes the enemy over carries on with the keys its copy was given, so its own look tells
 // them; the delete node's one-index form (its byte at +0x20 clear) is left to that look, which tells a key gone only
 // when it holds no live child (the advisor's review, 2026-11-25).
-extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
-void coop_lock_wait(PlatMutex *m);        // coop_spawn.c
 typedef struct { Enid id; uint32_t seq, life; uint8_t live, pad[3]; char key[32]; } MHoldKid;   // (life: the owner's record of that enemy, new at each actor or take-over, so its seq starting again is not taken as old)
 #define HK_KEYS 2
 #define HK_IN 64
@@ -976,7 +973,6 @@ void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t ta = tl_act_actor;
             tl_act_actor = 0;
             // (this code's delete, not told to the others as destroyed, as the equipment sync's own: coop_enemy_copy.c)
-            void coop_deleted_here(uint64_t a);   // coop_players.c
             for (int k = 0; k < n; k++) coop_deleted_here(ch[k]), coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, ch[k], 0, 0, 0), atomic_fetch_add(&n_hk_del, 1);
             tl_act_actor = ta;
             static _Atomic int said_del;

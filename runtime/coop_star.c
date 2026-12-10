@@ -47,6 +47,11 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy_fx.h"
+#include "coop_enemy_loot.h"
+#include "coop_notices.h"
+#include "coop_players.h"
+#include "coop_star.h"
 
 #define STAR_N 64
 #define NEW_MAX 64
@@ -88,18 +93,6 @@ static uint32_t from_n[COOP_MAX_PLAYERS + 1];
 static _Atomic uint64_t star_obj;        // (the roll's x0)
 static _Atomic uint32_t n_wait, n_ended, n_tower, n_due, n_made, n_lies, n_gone, n_heard, n_refused, n_deleted, n_notseen;
 
-int coop_star_on(void);                                                    // coop_enemy_fx.c
-uint64_t coop_made_named(const char *nm);                                  // coop_players.c: this game's made object of that name
-uint64_t coop_mirror_named(const char *nm, const float p[3], float m);     // coop_players.c: another game's, its copy here
-int coop_drop_taken(uint32_t n);                                           // coop_players.c: this game's drop n was picked up or broken
-int coop_away_has(uint32_t id);                                            // coop_players.c: unloaded here, not yet another's
-uint64_t coop_left_world(void);                                            // coop_players.c
-uint32_t coop_net_session(void);                                           // coop_net.c: another number, another session
-int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);                  // coop_players.c
-int coop_fuse_mine(uint64_t a);
-void coop_deleted_here(uint64_t a);
-void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);
-uint16_t coop_map_here(void);
 
 void coop_star_object(uint64_t o) { atomic_store_explicit(&star_obj, o, memory_order_relaxed); }   // (the roll's hook)
 static uint32_t id_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }

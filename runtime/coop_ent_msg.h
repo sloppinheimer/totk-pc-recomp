@@ -5,6 +5,10 @@
 
 #include "coop_ent.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum {
     ENT_POSE = 40, ENT_ISLAND = 41, ENT_TAKE = 42, ENT_GRANT = 43, ENT_REFUSE = 44, ENT_OFFER_ALL = 45, ENT_NEED = 46,
     ENT_BOND_REQ = 47, ENT_BOND_ACK = 48, ENT_BOND_NAK = 49, ENT_REQ = 50, ENT_DEATH = 51, ENT_INDEX = 52, ENT_APPLIED = 53,
@@ -56,5 +60,6 @@ typedef struct { uint32_t id; uint8_t ans; } ReqAns;
 typedef struct { uint32_t number, count, hash; } IndexEnd;      // bulk stream, after the last ISLAND of the answer
 #pragma pack(pop)
 
-// coop_ctr.c: the latest-only slots of one type, one after another (*it starts at 0); 0 when there are no more
-int coop_ctr_slot_next(int type, int *it, CoopCtrMsg *m, uint64_t *age_ns);
+#ifdef __cplusplus
+}
+#endif

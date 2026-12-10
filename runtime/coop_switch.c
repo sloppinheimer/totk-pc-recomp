@@ -32,6 +32,12 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_ground.h"
+#include "coop_notices.h"
+#include "coop_plates.h"
+#include "coop_switch.h"
+#include "coop_world.h"
 
 #define SW_N 32
 #define SW_KIND 0x48435753u   // "SWCH"
@@ -66,7 +72,6 @@ static int sw_find(uint64_t actor) {
 }
 
 // ---- the switches here, by placement hash (every 30 frames) ----
-uint64_t en_hash_of(uint64_t actor);   // coop_enemy.c: an actor's placement hash
 static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key, (void)arg;
     if (!sw_kind(nm) || sw_find(a) >= 0) return;
@@ -109,7 +114,7 @@ void coop_switch_node(uint64_t node) {
     if (!atomic_load_explicit(&sw_n, memory_order_relaxed) || node < 0x10000) return;
     uint64_t inst = coop_rd_ptr(node + 8), ctl = inst ? coop_rd_ptr(inst + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
     int i = a ? sw_find(a) : -1;
-    if (i >= 0 && sw[i].tap) { void coop_ground_tap(uint64_t node, uint64_t actor); coop_ground_tap(node, a); return; }
+    if (i >= 0 && sw[i].tap) { coop_ground_tap(node, a); return; }
     if (i < 0 || atomic_load_explicit(&sw[i].bb, memory_order_relaxed)) return;
     uint64_t bb = coop_rd_ptr(inst + 0x20);
     if (!bb) return;
@@ -174,14 +179,13 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
     const SwPacket *p = data;
     if (n < (int)offsetof(SwPacket, e) || p->kind != SW_KIND) return 0;
     if (p->n > 8 || n != (int)offsetof(SwPacket, e) + p->n * (int)sizeof p->e[0] || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
-    uint16_t coop_map_here(void);
     NetState st;
     uint64_t age = 0;
     uint16_t here = coop_map_here();
     if (!here || !coop_net_remote(from, &st, &age) || st.map != here) { atomic_fetch_add(&n_notmap, p->n); return 1; }   // (a shrine or stage, and the sender in it as this game sees it)
     plat_mutex_lock(&lk);
     for (int k = 0; k < p->n; k++) {
-        if (p->e[k].pad[0] == 1) { void coop_plates_take(uint64_t hash); coop_plates_take(p->e[k].hash); continue; }   // (a floor plate that is down there: coop_plates.c)
+        if (p->e[k].pad[0] == 1) { coop_plates_take(p->e[k].hash); continue; }   // (a floor plate that is down there: coop_plates.c)
         int w = 0;
         while (w < in_n && in[w].hash != p->e[k].hash) w++;
         if (w < in_n) {   // (one of this switch waits: the newer word takes its place, its wait new when it says another thing)
@@ -198,7 +202,6 @@ int coop_switch_take(const void *data, int n, int from) {   // (the packet loop)
 
 // The floor plates down here, for the others in this map (coop_plates.c; from the co-op tick)
 void coop_switch_plates_send(const uint64_t *hash, int n) {
-    uint16_t coop_map_here(void);
     SwPacket p;
     memset(&p, 0, sizeof p);
     p.kind = SW_KIND, p.map = coop_map_here();
@@ -212,7 +215,6 @@ void coop_switch_phase0(Cpu *c) {
     uint64_t now = plat_now_ns();
     if (!(++tick % 30)) {
         sw_prune();
-        void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
         coop_actors_all(scan_fn, NULL);
     }
     int n = atomic_load(&sw_n);
@@ -276,7 +278,6 @@ void coop_switch_phase0(Cpu *c) {
             }
     }
     SwPacket p = {.kind = SW_KIND};
-    uint16_t coop_map_here(void);
     p.map = coop_map_here();
     for (int k = 0; k < 16 && p.n < 8; k++) {
         if (!out[k].left || now < out[k].next_ns) continue;

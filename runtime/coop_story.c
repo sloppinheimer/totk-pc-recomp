@@ -25,8 +25,11 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_enemy.h"
+#include "coop_story.h"
+#include "coop_world.h"
 
-enum { EV_NONE, EV_TALK, EV_DEMO, EV_OTHER };
+enum { STORY_NONE, STORY_TALK, STORY_DEMO, STORY_OTHER };
 static const char *const ev_kinds[] = {"none", "a talk", "a cutscene", "another event"};
 
 // The temple bosses' arena events, which are cutscenes too though not "Dm" flows (parts-builder's boss read, gap 7, in
@@ -54,7 +57,7 @@ int coop_story_event_playing(void) {
 static int event_now(char *name, int n) {   // this game's playing event: its kind, and its name in name
     if (n > 0) name[0] = 0;
     uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558), P = E ? coop_rd_ptr(E + 0x58) : 0;
-    if (!P) return EV_NONE;
+    if (!P) return STORY_NONE;
     uint64_t arr = coop_rd_ptr(P + 0xeb8), ent = 0, s = 0;
     int32_t cnt = 0, len = 0;
     uint32_t idx = 0;
@@ -65,10 +68,10 @@ static int event_now(char *name, int n) {   // this game's playing event: its ki
         name[k] = 0;
         for (char *q = name; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     }
-    if (!strncmp(name, "Dm", 2)) return EV_DEMO;
-    if (arena_demo(name)) return EV_DEMO;
-    if (!strncmp(name, "Npc", 3) || !strncmp(name, "NPC", 3)) return EV_TALK;
-    return EV_OTHER;
+    if (!strncmp(name, "Dm", 2)) return STORY_DEMO;
+    if (arena_demo(name)) return STORY_DEMO;
+    if (!strncmp(name, "Npc", 3) || !strncmp(name, "NPC", 3)) return STORY_TALK;
+    return STORY_OTHER;
 }
 
 // This game's playing event's name ("" none), for coop_korok.c's count of how long a discovery event waited.
@@ -95,7 +98,7 @@ int coop_story_owner(const CoopAnim *anim) {
     static float ref_f[COOP_ANIM_SLOTS];
     static uint64_t ref_ns;
     uint64_t now = plat_now_ns();
-    if (kind != EV_NONE) {
+    if (kind != STORY_NONE) {
         atomic_fetch_add(&n_states, 1);
         int same = 1;
         for (int i = 0; i < COOP_ANIM_SLOTS && same; i++)
@@ -131,7 +134,6 @@ void coop_story_hidden(int slot, int was, int now) {
 // behind its owner's does not move the stand-in between the two every few frames (the lead's review); each switch is
 // counted. The cached lifts are checked for their generation and name before use (a freed actor's memory reused).
 #include "coop_world_int.h"
-uint64_t en_hash_of(uint64_t actor);   // coop_enemy.c
 #define LIFT_REACH_M 4.0f
 #define LIFT_TOP_M 3.0f
 #define LIFT_APART_M 1.5f
@@ -164,7 +166,7 @@ static void lift_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
 int coop_lifts_near(const float p[3], uint64_t *out, int max) {
     static LiftScan ls;
     static int calls;
-    if (calls++ % 30 == 0) { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_recent(lift_fn, &ls); }   // (the shared look: coop_world.c)
+    if (calls++ % 30 == 0) { memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_recent(lift_fn, &ls); }   // (the shared look: coop_world.c)
     int n = 0;
     for (int i = 0; i < ls.n && n < max; i++) {   // (live, and still that actor: its generation and name)
         int32_t st = 0;

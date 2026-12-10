@@ -20,6 +20,38 @@
 #include "layout.h"
 #include "patches.h"
 #include "platform/platform.h"
+#include "coop_autobuild.h"
+#include "coop_check.h"
+#include "coop_contact.h"
+#include "coop_ctn.h"
+#include "coop_elem.h"
+#include "coop_enemy.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_fx.h"
+#include "coop_enemy_hooks.h"
+#include "coop_enemy_loot.h"
+#include "coop_enemy_physfx.h"
+#include "coop_enemy_pose.h"
+#include "coop_enemy_swarm.h"
+#include "coop_ent.h"
+#include "coop_ent_hooks.h"
+#include "coop_ent_id.h"
+#include "coop_gamedata.h"
+#include "coop_ground.h"
+#include "coop_life.h"
+#include "coop_loadwatch.h"
+#include "coop_markers.h"
+#include "coop_players.h"
+#include "coop_sage.h"
+#include "coop_sess.h"
+#include "coop_spawn.h"
+#include "coop_spawn_sync.h"
+#include "coop_standin_anim.h"
+#include "coop_standin_pose.h"
+#include "coop_trace.h"
+#include "coop_watch_win.h"
+#include "coop_world.h"
 
 #define SCENE_SLOT 0x3add238      // [main+] -> +0x1e8 scene (runtime/frame_rate.c player_pos)
 #define ACTOR_MGR_SLOT 0x395e008  // [[main+]] = the actor manager the AI node passes as x0
@@ -42,8 +74,6 @@ static _Atomic int test_respawn_ask, test_respawned;
 void coop_test_spawn_again(void) { atomic_fetch_add(&test_respawn_ask, 1); }
 static uint64_t foe;   // the actor TOTK_COOP_TEST_SPAWN made (slot 1), for foe_log   // the actor link the claim fills (the node keeps it at node+0x28)
 static int last_status[2] = {-1, -1};
-int coop_watch_arm(uint64_t addr, uint64_t len);   // coop_watch_win.c
-void coop_watch_disarm(void);
 static uint64_t player_actor_cached;    // this PC's Link, refreshed by coop_tick for the calc wrapper
 static _Atomic uint64_t copy_dst[16];   // input objects the input copy (coop_hook) has written to
 
@@ -89,8 +119,6 @@ static void dump_resident(const char *tag) {
 
 
 
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
-int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
 // Test (TOTK_COOP_TEST_FOELOG=1): every second, the enemy TOTK_COOP_TEST_SPAWN made: its awareness words (component
 // +0x158, the words coop_world.c AWARE_OFF sends: 0xc182 unaware, 0xc082 aware in the first), its distance to this
 // PC's Link and to the first other player's stand-in, and the life of both (a stand-in fought by it loses life
@@ -173,14 +201,12 @@ static void spawn(Cpu *c, int k) {
             char px[48] = "", cm[24] = "";
             float sd = 3;
             sscanf(e + 8, "%47[^,],%f,%23s", px, &sd, cm);
-            int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]);
             if (!coop_enemy_spawn_at(px, sd, cm, 0, at)) { rt_log("coop: spawn %s: no place at the %s yet", names[k], px); return; }
             rt_log("coop: spawn %s at the %s this game runs, at %.1f %.1f %.1f", names[k], px, at[0], at[1], at[2]);
         } else if (e && !strncmp(e, "enemy,", 6)) {   // =enemy,<prefix>,<d>[,<command>]: ahead of that enemy (coop_enemy_act.c)
             char px[48] = "", cm[24] = "";
             float d = 5;
             sscanf(e + 6, "%47[^,],%f,%23s", px, &d, cm);
-            int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
             if (!coop_enemy_spawn_ahead(px, d, cm, at)) { rt_log("coop: spawn %s: no %s run here ahead of which to put it", names[k], px); return; }
             rt_log("coop: spawn %s %.1f m ahead of the front of the %s this game runs%s%s", names[k], d, px, cm[0] ? ", in its " : "", cm);
         } else if (e && !strncmp(e, "side,", 5)) {
@@ -221,7 +247,7 @@ static void spawn(Cpu *c, int k) {
     if (rd_ptr((uint64_t)(uintptr_t)handles[k])) coop_handle_release(c, handles[k]);   // (an earlier request's: its record freed, coop_game.h)
     memset(handles[k], 0, sizeof handles[k]);
     uint64_t ok = coop_request_create(c, nm_ask, at, rot, handles[k]);
-    if (k == 1 && (ok & 1)) { extern float coop_test_spawn_pt[8][3]; extern _Atomic int coop_test_spawn_n; int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
+    if (k == 1 && (ok & 1)) { int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
     rt_log("coop: spawn %s at %.1f %.1f %.1f (Link %.1f %.1f %.1f, facing %.2f %.2f): request %s", names[k], at[0],
            at[1], at[2], pos[0], pos[1], pos[2], rot[2], rot[8], ok & 1 ? "queued" : "refused");
     last_status[k] = -1;
@@ -258,15 +284,6 @@ static void log_callers(Cpu *c) {
 }
 
 
-// TOTK_COOP_PROF=3: every function entered on a thread inside a co-op Link's calc, with a sample x0, for finding
-// what such a calc changes outside its own actor (HUD prompts). Reported every 10 s with the x0s that a global of
-// main holds (a singleton), and cleared.
-int coop_in_remote_calc(void);   // coop_players.c
-int coop_players_phase(Cpu *c, uint64_t addr);   // coop_players.c: another update phase of a co-op Link
-int coop_is_coop_life(uint64_t comp);   // coop_world.c: a co-op Link's life component
-int coop_puppet_before_writer(uint64_t pose, uint64_t skel);   // coop_world.c: pose out / a player's pose in
-void coop_trace_tick(uint64_t me);   // coop_trace.c
-void coop_actor_seen(uint64_t actor);   // coop_world.c
 static int prof3;
 // TOTK_COOP_PROF=4: inside an enemy's calc (enemy_calc), the functions entered with x0 = this PC's Link or its reference
 // object, with their call site: where enemy AI uses the player it fetched.
@@ -376,7 +393,6 @@ static void p6_hit(uint64_t addr, uint64_t lr) {
 static uint64_t p7_lo[COOP_MAX_PLAYERS * 160], p7_hi[COOP_MAX_PLAYERS * 160];
 static uint32_t p7_slot[COOP_MAX_PLAYERS * 160];   // 0xffff the actor itself, else its component table offset
 static _Atomic int p7_n;
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
 static void p7_refresh(void) {
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], n = coop_player_actors(acts, ids, COOP_MAX_PLAYERS), k = 0;
@@ -498,14 +514,6 @@ static __thread int in_calc;      // this thread runs ACTOR_CALC through the wra
 static uint8_t neutral[0x200];    // the input object while nothing is held: coop_tick takes it 3 s into the world
 static _Atomic int neutral_ok;
 
-int coop_players_calc(Cpu *c, uint64_t addr);    // coop_players.c
-void coop_ctl_enter(void);                       // the controller lock (below)
-void coop_ctl_leave(void);
-int coop_puppet_place(Cpu *c, uint64_t addr);   // coop_players.c: a puppet put at its owner after its physics step
-void coop_players_tick(Cpu *c);
-int coop_players_gear(Cpu *c, uint64_t addr);
-extern __thread uint64_t tl_act_actor;          // coop_enemy_act.c: the copy whose action request the mod is making
-int en_act_refuse(Cpu *c, uint64_t off);         // coop_enemy_act.c: an engine call that action ends in, refused
 
 int coop_watch_counts(void) { return 1; }   // (coop_watch_win.c: every fault counts)
 
@@ -516,7 +524,6 @@ static int calc_wrap(Cpu *c, uint64_t addr) {
     // This PC's Link: its update takes the controller lock (above), so no co-op Link's controller is in the manager
     // while it reads it. Only while there are co-op Links.
     static __thread int in_mine;
-    int coop_players_any(void);   // coop_players.c
     if (!in_mine && actor && actor == player_actor_cached && coop_players_any()) {
         coop_ctl_enter();
         in_mine = 1;
@@ -614,48 +621,39 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (rt_game_version != 143) return 0;   // (every address hooked is 1.4.3's: in another build it is some other function)
     // an effect or a sound started by key (ELink main+0xa98cf8, SLink main+0xa98d00), hot: the mismatch checker's record
     if (addr == MOD_MAIN_BASE + 0xa98cf8 || addr == MOD_MAIN_BASE + 0xa98d00) {
-        void coop_check_emit(Cpu *c, int sound);   // coop_check.c
         coop_check_emit(c, addr == MOD_MAIN_BASE + 0xa98d00);
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
         {   // (the checker's own run of this emit: every hook below ran already. Taken once, so an emit the body makes runs its hooks)
-            extern __thread int coop_check_emit_redo;
             if (coop_check_emit_redo) { coop_check_emit_redo = 0; return 0; }
         }
-        { int coop_sage_emit(Cpu *c); if (coop_sage_emit(c)) return 1; }   // coop_sage.c: this game's Sages' carried to their copies, a copy's own refused
-        { int coop_linkfx_emit(Cpu *c); if (coop_linkfx_emit(c)) return 1; }   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused
-        { int coop_physfx_emit(Cpu *c); if (coop_physfx_emit(c)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects carried to its copies, a copy's own refused
-        int coop_check_emit_made(Cpu *c);
+        if (coop_sage_emit(c)) return 1;   // coop_sage.c: this game's Sages' carried to their copies, a copy's own refused
+        if (coop_linkfx_emit(c)) return 1;   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused
+        if (coop_physfx_emit(c)) return 1;   // coop_enemy_physfx.c: an enemy's physics and contact effects carried to its copies, a copy's own refused
         return coop_check_emit_made(c);   // (1: it ran the emit itself, a held one's, to read its event: coop_check.c)
     }
     if (addr == MOD_MAIN_BASE + 0x3aab38) {   // an XLink event freed, hot: the record's "q", a held effect's end (coop_check.c)
-        void coop_check_emit_end(Cpu *c);
         coop_check_emit_end(c);
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0x40a240) {   // the body-pair collision predicate (hot): stand-ins off contraptions (coop_life.c)
-        int coop_life_veto(Cpu *c);
         return coop_life_veto(c);
     }
     if (COOP_HOOKED_EN(addr)) {   // the enemy sync's hooks (coop_enemy_hooks.c); the node tick among them is hot
-        int coop_enemy_hook(Cpu *c, uint64_t off);
         return coop_enemy_hook(c, addr - MOD_MAIN_BASE);
     }
-    if (COOP_HOOKED_EL(addr)) { int coop_elem_hook(Cpu *c, uint64_t off); return coop_elem_hook(c, addr - MOD_MAIN_BASE); }   // the element sync (coop_elem.c)
+    if (COOP_HOOKED_EL(addr)) { return coop_elem_hook(c, addr - MOD_MAIN_BASE); }   // the element sync (coop_elem.c)
     if (addr == MOD_MAIN_BASE + 0x41bb20 || addr == MOD_MAIN_BASE + 0x50ad74) {   // the actor's calc and the action request: seen by the enemy sync first (coop_enemy_hooks.c)
-        int coop_enemy_shared(Cpu *c, uint64_t off);
         if (coop_enemy_shared(c, addr - MOD_MAIN_BASE)) return 1;
     }
     {   // the entity sync (coop_ent_id.c): where the game marks an actor created (hot: first), the synchronous create, the
         // seat claim, the glue manager's list add and the cap's kill
         uint64_t off = addr - MOD_MAIN_BASE;
         if (off == 0x54cb00 || off == 0xa1bc30 || off == 0x502e60 || off == 0x191642c || off == 0x190d924) {
-            int coop_ent_hook(Cpu *c, uint64_t addr);
             return coop_ent_hook(c, addr);
         }
         if (off == 0x1c0b83c) {   // an Ultrahand takes hold (x0 the SPR): noted, the function runs as it is
-            void coop_ent_grab_seen(uint64_t spr, uint64_t holder);
             coop_ent_grab_seen(c->x[0], 0);
         }
     }
@@ -663,11 +661,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0x567750 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x40e490 ||
         addr == MOD_MAIN_BASE + 0x44be18 || addr == MOD_MAIN_BASE + 0x29ae114 || addr == MOD_MAIN_BASE + 0x29ae7a8 ||
         addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc || addr == MOD_MAIN_BASE + 0x25a450) {
-        int coop_g1(Cpu *c, uint64_t off);   // G1: writes kept off contraptions another game runs (coop_autobuild.c)
         if (coop_g1(c, addr - MOD_MAIN_BASE)) return 1;
     }
     if (COOP_HOOKED_V3(addr)) {   // contraption sync v3 (coop_life.c)
-        int coop_life_v3(Cpu *c, uint64_t off);
         return coop_life_v3(c, addr - MOD_MAIN_BASE);
     }
     // actor lifetime (coop_life.c): the delete and death requests, BondMaker, and the confirm's Zonaite charge
@@ -677,7 +673,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
         addr == MOD_MAIN_BASE + 0x18ac48 || addr == MOD_MAIN_BASE + 0x8aaab0 || addr == MOD_MAIN_BASE + 0x1c042bc ||
         addr == MOD_MAIN_BASE + 0x1cf54d4 || addr == MOD_MAIN_BASE + 0x190f034 ||
         addr == MOD_MAIN_BASE + 0x1c0c9b0) {
-        int coop_life_hook(Cpu *c, uint64_t addr);
         return coop_life_hook(c, addr);
     }
     // entity-sync.md Phase 0 tests (coop_autobuild.c coop_phase0_hook): a fan's push, the velocity and impulse
@@ -685,59 +680,53 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // contraption copies (coop_autobuild.c): the device switch update, the device force nodes and
     // the body setters they use
     if (addr == MOD_MAIN_BASE + 0x4a3500 || addr == MOD_MAIN_BASE + 0x25a1f0 || addr == MOD_MAIN_BASE + 0x24343f4 || addr == MOD_MAIN_BASE + 0x22fc5f8 || addr == MOD_MAIN_BASE + 0x2458320 || addr == MOD_MAIN_BASE + 0x222d694 || addr == MOD_MAIN_BASE + 0x221cd04 || addr == MOD_MAIN_BASE + 0x230a3fc || addr == MOD_MAIN_BASE + 0x24730dc || addr == MOD_MAIN_BASE + 0x221a7dc || addr == MOD_MAIN_BASE + 0x221420c || addr == MOD_MAIN_BASE + 0x2251440 || addr == MOD_MAIN_BASE + 0x225c52c || addr == MOD_MAIN_BASE + 0x226abd4 || addr == MOD_MAIN_BASE + 0x29ae7a8 || addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc) {
-        int coop_phase0_hook(Cpu *c, uint64_t addr);
         return coop_phase0_hook(c, addr);
     }
     if (addr == MOD_MAIN_BASE + 0x2487104 || addr == MOD_MAIN_BASE + 0x567750 || addr == MOD_MAIN_BASE + 0x29ae114 ||
         addr == MOD_MAIN_BASE + 0x1fa4ca8 || addr == MOD_MAIN_BASE + 0x1fa4ed4 || addr == MOD_MAIN_BASE + 0x9f9088 ||
-        addr == MOD_MAIN_BASE + 0x9fad68) { int coop_phase0_hook(Cpu *c, uint64_t addr); return coop_phase0_hook(c, addr); }
+        addr == MOD_MAIN_BASE + 0x9fad68) { return coop_phase0_hook(c, addr); }
     // GameDataMgr::calc (main+0xa72b00, x0 the manager).
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
-        { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
-        { void coop_check_frame(Cpu *c); coop_check_frame(c); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
+        coop_sess_phase0();   // the frame stamp (coop_sess.c), before every sync's pass
+        coop_check_frame(c);   // the mismatch checker's frame line, at that stamp (coop_check.c)
         {   // and its gait reads (coop_check.c), guest calls: the registers kept as for the enemy pass below
-            void coop_check_gait0(Cpu *c);
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
             coop_check_gait0(c);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         }
-        { void coop_swarm_held_phase0(Cpu *c); coop_swarm_held_phase0(c); }   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
+        coop_swarm_held_phase0(c);   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
         {   // the enemy sync's pass (coop_enemy.c)
-            void coop_enemy_phase0(Cpu *c);
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
             coop_enemy_phase0(c);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         }
-        { void coop_players_phase0(void); coop_players_phase0(); }   // this Link's place and the stand-ins' T (coop_players.c)
-        { void coop_elem_phase0(Cpu *c); coop_elem_phase0(c); }   // the element sync's pass (coop_elem.c)
+        coop_players_phase0();   // this Link's place and the stand-ins' T (coop_players.c)
+        coop_elem_phase0(c);   // the element sync's pass (coop_elem.c)
         // the contraption sync's pass, which needs every actor link to resolve: GameDataMgr::calc runs each frame at
         // actor phase 0, outside the parallel actor update
         {
-            void coop_ent_seq_calc(Cpu *c);   // coop_ent_hooks.c
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
             coop_ent_seq_calc(c);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         }
-        void coop_gamedata_calc(uint64_t gmd, uint64_t me);
         coop_gamedata_calc(c->x[0], player_actor_cached);
         return 0;
     }
-    if (addr == MOD_MAIN_BASE + 0xc6a9f0) { int coop_gamedata_event_bool(Cpu *c, uint64_t addr); return coop_gamedata_event_bool(c, addr); }
+    if (addr == MOD_MAIN_BASE + 0xc6a9f0) { return coop_gamedata_event_bool(c, addr); }
     // Ultrahand glue (coop_glue.c): doScotch main+0x1d66e34 (a bond made: captured), a bond's break main+0x1c0bb54
     // Autobuild research (coop_autobuild.c, TOTK_COOP_TEST_ABLOG): the autobuild device class's constructor
     // main+0x6898dc, createScotch main+0x1c0b94c, the glue step main+0x1c0ba8c and its end main+0x1d61a6c, and the
     // component call that gives a device its contraption's group, main+0x1d93978.
     if (addr == MOD_MAIN_BASE + 0x6898dc || addr == MOD_MAIN_BASE + 0x1c0b94c || addr == MOD_MAIN_BASE + 0x1d61a6c || addr == MOD_MAIN_BASE + 0x1c0ba8c ||
-        addr == MOD_MAIN_BASE + 0x1d93978) { int coop_autobuild_hook(Cpu *c, uint64_t addr); return coop_autobuild_hook(c, addr); }
+        addr == MOD_MAIN_BASE + 0x1d93978) { return coop_autobuild_hook(c, addr); }
     // rotating ground (coop_world.c): the Rotate logic and AI nodes' updates and enters, their turn helper, the turn
     // set, and the blackboard byte read the logic node takes its switch from
     if (addr == MOD_MAIN_BASE + 0x1cf0260 || addr == MOD_MAIN_BASE + 0x1cf0160 || addr == MOD_MAIN_BASE + 0x2329170 || addr == MOD_MAIN_BASE + 0x2329078 ||
         addr == MOD_MAIN_BASE + 0x298a20c || addr == MOD_MAIN_BASE + 0x2988330 || addr == MOD_MAIN_BASE + 0x1b13c9c ||
         addr == MOD_MAIN_BASE + 0x2329edc || addr == MOD_MAIN_BASE + 0x1cf0668) {   // (and the WaveLoop AI and logic nodes' updates)
-        int coop_ground_hook(Cpu *c, uint64_t off);
         return coop_ground_hook(c, addr - MOD_MAIN_BASE);
     }
     if (addr == MOD_MAIN_BASE + 0x45a460) {
@@ -788,10 +777,10 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return 0;
     }
     // the SwordBlur component's update (coop_world.c): a stand-in's runs with its owner's WeaponBlur event
-    if (addr == MOD_MAIN_BASE + 0x275954) { int coop_blur_hook(Cpu *c, uint64_t addr); return coop_blur_hook(c, addr); }
-    if (addr == MOD_MAIN_BASE + 0x300a30) { void coop_hit_update(Cpu *c); coop_hit_update(c); return 0; }        // coop_world.c
+    if (addr == MOD_MAIN_BASE + 0x275954) { return coop_blur_hook(c, addr); }
+    if (addr == MOD_MAIN_BASE + 0x300a30) { coop_hit_update(c); return 0; }        // coop_world.c
     if (addr == MOD_MAIN_BASE + 0x50ad74) return 0;   // (an action request: the enemy sync saw it first, above)
-    if (addr == MOD_MAIN_BASE + 0x96c1ac) { void coop_markers_screen(uint64_t); coop_markers_screen(c->x[0]); return 0; }   // coop_markers.c: the AppMap screen's set-up
+    if (addr == MOD_MAIN_BASE + 0x96c1ac) { coop_markers_screen(c->x[0]); return 0; }   // coop_markers.c: the AppMap screen's set-up
     // main+0x1d1fc70 (x0 an actor link): the 1.4.3 copy of the function TotK Online makes return 1 for PlayerPuppet
     // (1.2.1 main+0x1736dec; the same code, matched by hand 2026-11-07; read for behaviour only). It is bow code, not
     // a target check: its one caller is main+0x1d1f9e8, in the function that loads "IsAdditionalArrowBow", and it
@@ -824,7 +813,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
         c->pc = addr;
         rt_dispatch(c);
         inside = 0;
-        void coop_actor_created(uint64_t a);
         coop_actor_created(c->x[0]);
         return 1;
     }
@@ -833,11 +821,10 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // (the loot note on the outer entry only: the entity hook runs the request again through rt_dispatch, whose
         // entry comes back here, and each drop item was noted twice; code review, 2026-11-17)
         static __thread int depth;
-        if (!depth) { void coop_enemy_loot_create(Cpu *c); coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
-        if (!depth) { void coop_enemy_roll_create(Cpu *c); coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
-        if (!depth) { void coop_sky_create(Cpu *c); coop_sky_create(c); }   // coop_enemy_fx.c: a block this game's sky drops make
-        if (!depth) { void coop_star_create(Cpu *c); coop_star_create(c); }   // coop_enemy_fx.c: a shooting star this game's world makes
-        int coop_ent_hook(Cpu *c, uint64_t addr);
+        if (!depth) { coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
+        if (!depth) { coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
+        if (!depth) { coop_sky_create(c); }   // coop_enemy_fx.c: a block this game's sky drops make
+        if (!depth) { coop_star_create(c); }   // coop_enemy_fx.c: a shooting star this game's world makes
         depth++;
         int ran = coop_ent_hook(c, addr);
         depth--;
@@ -852,16 +839,14 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // them: its ragdoll and tips ran there, outside the calc flag) (2026-11-04).
     if (addr == MOD_MAIN_BASE + 0x245030 || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
         if (addr == MOD_MAIN_BASE + 0x2f9910 && c->x[0] > 0x10000) {   // coop_enemy_act.c: a copy's components (its foot steps) see its owner's move state
-            void en_act_cct_phase_seen(void), en_act_cct_phase(uint64_t actor);
             uint64_t a20 = coop_rd_ptr(c->x[0] + 0x20);   // (the job's actor: f_70002f9910 loads it from x0 + 0x20)
             en_act_cct_phase_seen(), en_act_cct_phase(c->x[0]);
             if (a20 > 0x10000 && a20 != c->x[0]) en_act_cct_phase(a20);
-            void en_act_job_phase(uint64_t actor);   // (its landing and its speed, as its foot component reads them)
             en_act_job_phase(c->x[0]);
             if (a20 > 0x10000 && a20 != c->x[0]) en_act_job_phase(a20);
         }
-        { int en_cond_phase(Cpu *c, uint64_t addr); if (en_cond_phase(c, addr)) return 1; }   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
-        { int en_pose_phase(Cpu *c, uint64_t addr); if (en_pose_phase(c, addr)) return 1; }   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose
+        if (en_cond_phase(c, addr)) return 1;   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
+        if (en_pose_phase(c, addr)) return 1;   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose
         return coop_players_phase(c, addr);
     }
     // Puppet mode: main+0x283c750 (x0 the input pose, x1 the SkeletonObj) builds a body's local matrices. This
@@ -872,7 +857,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // it did not show (2026-11-05).
         static __thread int in4;
         if (in4) return 0;
-        int coop_puppet_is_co_skeleton(uint64_t skel);   // coop_world.c
         if (!coop_puppet_is_co_skeleton(c->x[1])) { coop_puppet_before_writer(c->x[0], c->x[1]); return 0; }
         static __thread Cpu saved;
         saved = *c;
@@ -959,7 +943,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     }
     if (addr == MOD_MAIN_BASE + ACTOR_CALC) {
         coop_actor_seen(c->x[0]);   // every live actor passes here each frame (coop_world.c)
-        { void coop_players_hold_calc(Cpu *c, uint64_t actor); coop_players_hold_calc(c, c->x[0]); }   // (test: TOTK_COOP_TEST_HOLD's lift, coop_players.c)
+        coop_players_hold_calc(c, c->x[0]);   // (test: TOTK_COOP_TEST_HOLD's lift, coop_players.c)
     if (prof4 && !enemy_calc && c->x[0]) {   // an enemy's calc, bracketed for the profiler
         char en[16];
         actor_name(c->x[0], en, sizeof en);
@@ -988,8 +972,8 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return calc_wrap(c, addr);
     }
-    if (addr == MOD_MAIN_BASE + 0x257310) { void en_take_warp_hook(Cpu *c); en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_copy.c "A take-over throws no one")
-    if (addr == MOD_MAIN_BASE + 0x257310) { int en_pose_weapon_hook(Cpu *c, uint64_t addr); if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
+    if (addr == MOD_MAIN_BASE + 0x257310) { en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_copy.c "A take-over throws no one")
+    if (addr == MOD_MAIN_BASE + 0x257310) { if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
     if (addr == MOD_MAIN_BASE + 0x257310 && coop_puppet_place(c, addr)) return 1;   // coop_players.c: puppet mode
     if (addr == MOD_MAIN_BASE + INPUT_COPY) {
         uint64_t dst = c->x[0];
@@ -1114,10 +1098,9 @@ void coop_tick(struct Cpu *c) {
         rt_log("coop: idle input snapshot taken");
     }
     coop_ctr_tick();   // the contraption channel (coop_ctr.c): before the players, so their pass sees this poll's messages
-    { void coop_sess_net(void); coop_sess_net(); }   // session state (coop_sess.c)
-    { void coop_enemy_net(void); coop_enemy_net(); }   // the enemy sync's net half (coop_enemy.c)
-    { void coop_ent_net(void); coop_ent_net(); }   // the entity sync's net half: heartbeat flags, the pause queue (coop_ent_own.c)
-    void coop_loadwatch_tick(void);   // coop_loadwatch.c
+    coop_sess_net();   // session state (coop_sess.c)
+    coop_enemy_net();   // the enemy sync's net half (coop_enemy.c)
+    coop_ent_net();   // the entity sync's net half: heartbeat flags, the pause queue (coop_ent_own.c)
     coop_loadwatch_tick();
     coop_players_tick(c);
     foe_log();
@@ -1139,13 +1122,11 @@ void coop_tick(struct Cpu *c) {
                 char px[48] = "", cm[24] = "";
                 float sd = 3, tmp[3];
                 sscanf(sa + 8, "%47[^,],%f,%23s", px, &sd, cm);
-                int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]);
                 ahead_ready = coop_enemy_spawn_at(px, sd, cm, 1, tmp);
             } else if (k == 1 && sa && !strncmp(sa, "enemy,", 6)) {
                 char px[48] = "", cm[24] = "";
                 float d = 5, tmp[3];
                 sscanf(sa + 6, "%47[^,],%f,%23s", px, &d, cm);
-                int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
                 ahead_ready = coop_enemy_spawn_ahead(px, d, cm, tmp);
             }
         }
@@ -1233,7 +1214,6 @@ void coop_tick(struct Cpu *c) {
             char mn[48] = "";
             if (made) actor_name(made, mn, sizeof mn);
             if (made && !strncmp(mn, "SpObj_", 6) && !strstr(mn, "Capsule")) {
-                void coop_ent_test_mint(uint64_t actor);   // coop_ent_id.c
                 coop_ent_test_mint(made);
                 rt_log("coop: %s: a device the test spawn made, given an identity here for the other games", names[k]);
             }

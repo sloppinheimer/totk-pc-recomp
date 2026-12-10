@@ -48,10 +48,15 @@
 #include "coop_net.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy.h"
+#include "coop_enemy_copy.h"
+#include "coop_ent_bench.h"
+#include "coop_ent_id.h"
+#include "coop_ent_log.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_world.h"
 
-int ctn_alive(uint64_t a);
-void coop_ent_test_mint(uint64_t actor);   // coop_ent_id.c
-void coop_lock_wait(PlatMutex *m);
 
 // ---- The audit ---------------------------------------------------------------------------------------------------------
 typedef struct { FILE *f; int n; } LooseScan;
@@ -118,8 +123,6 @@ void coop_ent_audit(FILE *f) {
     char hb[24] = "";
     fprintf(f, ",\"hand\":\"%s\"", he ? ent_eid_str(he->id, hb) : held ? "?" : "");
     // (a game in a menu moves nothing, though its actor phase 0 may go on: the report judges no place then)
-    int coop_runs_for_ms(void);   // coop_players.c: -1 while this game sits in a menu or a load
-    int coop_ent_log_mark(void);   // coop_ent_log.c: the tester's marks so far
     fprintf(f, ",\"paused\":%d,\"loading\":%d,\"menu\":%d,\"mark\":%d", ent_paused(), ent_loading(), coop_runs_for_ms() < 0, coop_ent_log_mark());
 }
 
@@ -239,7 +242,6 @@ static void part_hit_tick(Cpu *c, uint64_t me) {
     static int parsed, round;
     static double at = -1, next;
     static char name[48], pfx[48];
-    int coop_enemy_list_named(const char *prefix, uint64_t *out, int max), coop_enemy_is_copy(uint64_t actor);
     if (!parsed) {
         parsed = 1;
         const char *v = cfg_get("TOTK_COOP_TEST_PARTHIT");

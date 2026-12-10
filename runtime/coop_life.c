@@ -24,10 +24,28 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_animal.h"
+#include "coop_ctn.h"
+#include "coop_disguise.h"
+#include "coop_enemy.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_loot.h"
+#include "coop_enemy_shot.h"
+#include "coop_ent_fuse.h"
+#include "coop_ent_hooks.h"
+#include "coop_ent_id.h"
+#include "coop_ent_log.h"
+#include "coop_ent_rec.h"
+#include "coop_follow.h"
+#include "coop_life.h"
+#include "coop_players.h"
+#include "coop_sess.h"
+#include "coop_spawn.h"
+#include "coop_spawn_sync.h"
+#include "coop_world.h"
 
 int64_t frame_step_world_us(void);
-extern __thread uint64_t tl_act_actor;    // coop_enemy_act.c: the copy whose action request the mod is making
-int en_act_refuse(Cpu *c, uint64_t off);   // coop_enemy_act.c: an engine call that action ends in, refused
 
 #define DELETE_REQUEST 0x63baa8
 #define DELETE_DEFER 0x63b6b0
@@ -174,7 +192,6 @@ static void x3_message(Cpu *c) {
 // directly) is refused, and so are the deletes the green kill and the lapse fall back to (from main+0x272178,
 // main+0x2f9264, main+0x2f7528). The game that runs the contraption decides its parts' deaths (P4 replays them here).
 // Each refusal is counted by (kind, caller) and logged the first time and at powers of two.
-int coop_contraption_follower(uint64_t a);
 static _Atomic uint32_t g4_refused;   // all refusals since the start (coop_life_refused, the clean-run line)
 static __thread int death_allowed;   // (coop_ctn.c asks a copy the death its part had where the build runs)
 void coop_life_death_allow(int on) { death_allowed = on; }
@@ -208,7 +225,6 @@ static void foe_end_log(Cpu *c, uint64_t off) {
     static int on = -1;
     static _Atomic int said;
     if (on < 0) on = cfg_get("TOTK_COOP_TEST_FOELOG") != NULL;
-    uint64_t coop_spawn_test_foe(void);   // coop_spawn.c
     uint64_t foe = on ? coop_spawn_test_foe() : 0;
     if (!foe) return;
     uint64_t a = c->x[0];
@@ -227,7 +243,6 @@ static void foe_end_log(Cpu *c, uint64_t off) {
 // set-off by life does nothing (coop_players.c arrow_copies). The first 40.
 static void fuse_end_log(Cpu *c, uint64_t off) {
     static _Atomic int said;
-    int coop_my_arrow_fuse(uint64_t a, char *name, size_t n);   // coop_players.c
     uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
     char nm[48] = "", now[48] = "";
     int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
@@ -247,9 +262,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
     // material gives off")
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
-        int coop_fuse_held_att(uint64_t a);
         uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
-        int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind);   // (a thing a copy threw breaks as its owner's does: coop_enemy_loot.c)
         if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
         if (coop_fuse_held_att(a)) {
             static _Atomic uint32_t n;
@@ -261,18 +274,16 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         }
     }
     if (off == DEATH_REQUEST || off == DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
-        void coop_players_death_seen(uint64_t a, uint32_t kind);
         coop_players_death_seen(off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
     }
-    if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { void coop_an_caught(uint64_t a); coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
-    if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { void en_test_death_seen(Cpu *c); en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret); coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_players.c "A tree's cut")
-    if (off == DELETE_REQUEST) { void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours); coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
-    if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { void en_creator_deleted(uint64_t a); en_creator_deleted(c->x[0]); }
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { int coop_an_ai_delete(uint64_t a, uint64_t reason, uint64_t ret_off); coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off); en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
+    if (off == DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
+    if (off == DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
+    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_players.c "A tree's cut")
+    if (off == DELETE_REQUEST) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
+    if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
+    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
+    if (off == DELETE_REQUEST || off == DELETE_DEFER) { en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
     if (off == DELETE_REQUEST && (uint32_t)c->x[1] == 8) {   // (the owned-horse manager's delete of a horse: coop_animal.c)
-        int coop_an_horse_delete(uint64_t a, uint64_t ret_off, uint64_t ret2_off);
         uint64_t lr[4];
         lr_chain(c, lr);
         coop_an_horse_delete(c->x[0], lr[0], lr[1]);
@@ -280,8 +291,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
     {   // A death asked by a copy's story event: refused, its owner's decides (coop_enemy_copy.c "A copy in a story event")
-        extern __thread uint64_t tl_ev_actor;
-        int en_event_refuse(Cpu *c, uint64_t off);
         if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
     }
     // The enemy TOTK_COOP_TEST_SPAWN made is kept from its own AI's far delete: on the Great Sky Island platform its
@@ -291,8 +300,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // spawn sync marks it to the others (coop_spawn_sync.c coop_spawn_is_test_foe), and kept in one game only it went
     // in the game that ran it and was taken back by the other (PLAN.md step 1's session run; step 3 part 5).
     if ((off == DELETE_REQUEST || off == DELETE_DEFER) && c->x[1] == 3 && c->x[30] - MOD_MAIN_BASE == 0x2534d34) {
-        uint64_t coop_spawn_test_foe(void);   // coop_spawn.c
-        int coop_spawn_is_test_foe(uint64_t a);   // coop_spawn_sync.c
         uint64_t foe = coop_spawn_test_foe();
         static _Atomic int said;
         if ((foe && c->x[0] == foe) || coop_spawn_is_test_foe(c->x[0])) {
@@ -304,7 +311,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // A bond made or broken here: the builds recorded at once (coop_ctn.c). Before the x3 branch, which returns for the
     // break addresses (review 1 findings 68 and 79: breaks never reached it).
     if (off == BOND_MAKER || off == 0x1cf54d4 || off == 0x2999fe8 || off == 0x1c042bc || off == 0x2995024) {
-        void coop_ctn_structure_event(void);
         coop_ctn_structure_event();
     }
     // A glue this game's player finished: BondMaker called from the glue tick main+0x1d67060 (the call at main+0x1d677a4;
@@ -314,8 +320,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // which sends it to the game that runs the build if one end is a part of a build another game runs (plan 6.7).
     // Research notes sync-v3/run5/attach, section 7.
     {   // a bond the entity sync asks with the direct call: the edge the maker returns is handed to it (coop_ent_rec.c)
-        int coop_ent_bond_capture(void);
-        void coop_ent_bond_captured(uint64_t edge);
         static __thread int cap_inner;
         if (off == BOND_MAKER && cap_inner) cap_inner = 0;
         else if (off == BOND_MAKER && coop_ent_bond_capture()) {
@@ -335,7 +339,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         inner = 1;
         c->pc = MOD_MAIN_BASE + off;
         rt_dispatch(c);
-        void coop_ent_glue_made(uint64_t ba, uint64_t bb, uint64_t edge);   // coop_ent_id.c: posted for a non-zero edge only
         if (have && c->x[0]) coop_ent_glue_made(ba, bb, c->x[0]);
         return 1;
     }
@@ -345,7 +348,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         return 0;
     }
     if (off == 0x190f034) {   // the strain check: left to the owner for a copy's bonds (coop_ent_rec.c)
-        int coop_ent_hook(Cpu *c, uint64_t addr);
         if (coop_ent_hook(c, addr)) return 1;
         x3_strain(c);
         return 0;
@@ -360,8 +362,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     }
     if (off == DEATH_REQUEST && g4_refuse(c, "death", c->x[0], c->x[1])) return 1;
     if (off == DEATH_REQUEST) {   // a death of an entity this game owns: run here, and told to the others when the game accepted it
-        void coop_ctn_death_seen(uint64_t actor, uint32_t kind);
-        int coop_ctn_runs_part(uint64_t a);
         static __thread int death_inner;
         if (death_inner) death_inner = 0;
         else if (coop_ctn_runs_part(c->x[0])) {
@@ -380,25 +380,17 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
         if (!a) a = coop_rd_ptr(c->x[0] + 8);   // (only when +0x18 holds none: finding 54)
         if (g4_refuse(c, "death (component)", a, c->x[1])) return 1;
-        void coop_ctn_death_seen(uint64_t actor, uint32_t kind);
         coop_ctn_death_seen(a, (uint32_t)c->x[1]);
     }
     if (off == DELETE_DEFER || off == DELETE_REQUEST) {   // only the fallbacks of the green kill and the lapse
         uint64_t lr = c->x[30] - MOD_MAIN_BASE;
         if ((lr == 0x272178 || lr == 0x2f9264 || lr == 0x2f7528) && g4_refuse(c, "delete", c->x[0], c->x[1])) return 1;
         // an entity's delete request is run inside the entity sync's hook and posted when the game accepted it
-        int coop_ent_delete_hook(Cpu *c, uint64_t addr);
         if (off == DELETE_REQUEST && coop_ent_delete_hook(c, addr)) return 1;
     }
     return 0;
 }
 
-// The contraption sync v3 hooks (cpu.h COOP_HOOKED_V3): the gates G1 to G8, the touch hooks of section 5 and the
-// stand-in hooks of section 9. Each phase gives its own their behaviour; until then they let the game run as is.
-int coop_ctn_sender_entry(uint64_t group);
-int coop_ctn_driven(uint64_t a);
-int coop_phase0_hook(Cpu *c, uint64_t addr);
-int coop_ab_force_inert(void);
 static __thread int v3_inner, in_follow_sender, in_follow_cannon;
 static _Atomic uint32_t sender_dropped, shots_kept;
 static uint64_t v3_node_actor(uint64_t node) {   // an AI node's actor ([[node +8] +8] +0x1f8)
@@ -414,7 +406,6 @@ static uint64_t v3_node_actor(uint64_t node) {   // an AI node's actor ([[node +
 // its own game is sent as the state wanted. So a hit whose every contact is a stand-in's is no hit here: counted once,
 // where the player is. (A frame in which a stand-in's and this Link's contacts are both on one device is taken as this
 // Link's; the three receiver-side toggle copies read no actor and are not covered.)
-int coop_players_all(uint64_t *out, int max);
 static uint64_t hnd_actor(uint64_t h) {
     int32_t serial = -1, have = 0, st = 0;
     uint64_t ref = coop_rd_ptr(h + 8);
@@ -459,16 +450,13 @@ static int only_standin_contacts(uint64_t victim) {
     return 1;
 }
 int coop_ctn_part(uint64_t a), coop_ctn_follows(uint64_t a), coop_is_copy(uint64_t a);
-int coop_own_sent_objects(uint64_t *out, int max);
 static int synced_device(uint64_t a) {
-    int coop_ent_is(uint64_t a);   // (an entity, owned here or not: loose devices are entities, in no mirror table)
     if (coop_ent_is(a) || coop_ctn_part(a) || coop_ctn_follows(a) || coop_is_copy(a)) return 1;
     uint64_t own[256];
     int n = coop_own_sent_objects(own, 256);
     for (int i = 0; i < n; i++) if (own[i] == a) return 1;
     return 0;
 }
-void coop_ctn_note_fuse(uint64_t node, uint64_t actor);
 // (Probe C, below) the first live PlayerAttackGrave: with no stand-in in a one-game run, this game's Link's own
 static void grave_find_fn(uint64_t a, void *arg) {
     char nm[48];
@@ -509,7 +497,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         uint64_t bodies[2] = {coop_guest_call(c, MOD_MAIN_BASE + 0x1d61b08, c->x[0], 0, 0, 0), coop_guest_call(c, MOD_MAIN_BASE + 0x1d61b5c, c->x[0], 0, 0, 0)};
         for (int k = 0; k < 2; k++) {
             uint64_t f68 = 0, a = bodies[k] ? hnd_actor(coop_rd_ptr(bodies[k] + 0x110) + 0x18) : 0;
-            int coop_is_copy(uint64_t a);
             if (!a || !coop_is_copy(a) || !coop_rd(bodies[k] + 0x68, &f68, 8) || !(f68 >> 26 & 1)) continue;
             uint64_t req = coop_rd_ptr(bodies[k] + 0x60);
             uint32_t rq = 0;
@@ -593,8 +580,6 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         {   // The Earthwake on a stand-in (coop_players.c, "The Earthwake"): the burst and end messages this Link's node
             // queues to its grave, on this Link's channel, are counted for the other games. One compare first: this
             // function queues every actor message.
-            uint64_t coop_players_ew_channel(void);
-            void coop_players_grave_msg(uint64_t channel, uint32_t id);
             uint64_t ch = coop_players_ew_channel();
             uint32_t h2[2] = {0, 0};
             if (ch && c->x[0] == ch && c->x[1] && coop_rd(c->x[1], h2, 8)) coop_players_grave_msg(c->x[0], h2[1]);
@@ -604,12 +589,10 @@ int coop_life_v3(Cpu *c, uint64_t off) {
             // sends them to its PlayerAttackGrave: the channel (x0) beside this Link's +0x378, header word 0 beside the
             // live grave's id (+0x380), the payload (x2) and the caller. Fix B sends the same to the stand-in's grave.
             // First 10, read-only; the header is read with coop_rd, so a null x1 is no fault.
-            int coop_debug(void);   // coop_sess.c
             uint32_t hdr[2] = {0, 0};
             static _Atomic int said_g;
             if (coop_debug() && c->x[1] && coop_rd(c->x[1], hdr, 8) && (hdr[1] == 0x7691000bu || hdr[1] == 0x7691000cu) &&
                 atomic_fetch_add(&said_g, 1) < 10) {
-                void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
                 uint64_t grave = 0;
                 coop_actors_live(grave_find_fn, &grave);
                 uint32_t gid = 0;
@@ -651,12 +634,10 @@ int coop_life_v3(Cpu *c, uint64_t off) {
     }
     if (off == 0x1bf8df4) {
         // (the Shooter's prepare asked by a copy's action: refused with -1, coop_enemy_act.c; the owner's comes by the shot replay)
-        { void en_eu_force(Cpu *c); en_eu_force(c); }   // (the copy's replay of an EU arrow prepare: its owner's index, coop_enemy_shot.c)
+        en_eu_force(c);   // (the copy's replay of an EU arrow prepare: its owner's index, coop_enemy_shot.c)
         if (tl_act_actor && en_act_refuse(c, off)) return 1;
         if (!in_follow_cannon) {   // (the Shooter of what a stand-in has fused: coop_players.c, as the deaths above)
-            int coop_fuse_held_att(uint64_t a);
             uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
-            int coop_fuse_may_shoot(uint64_t a);   // coop_ent_fuse.c: the beam, held otherwise
             if (!a || !coop_fuse_held_att(a) || coop_fuse_may_shoot(a)) return 0;
             static _Atomic int said;
             char nm[48];
@@ -748,7 +729,6 @@ static void veto_note(int kind, uint64_t a, uint64_t b) {
     atomic_flag_clear_explicit(&vp_busy, memory_order_release);
 }
 static void veto_pairs_say(int64_t now) {
-    const char *coop_ent_label(uint64_t actor, char *buf, int n);   // coop_ent_log.c
     struct { uint64_t a, b; uint32_t n; int64_t first_us, last_us; uint8_t kind, begin; } say[VP_N];
     int ns = 0;
     while (atomic_flag_test_and_set_explicit(&vp_busy, memory_order_acquire)) plat_yield();
@@ -898,8 +878,6 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
     // gates of 0.25 s each on two clocks made the lists up to 0.5 s old, longer than the hold after a placement.)
     if (now - last < 50000 && now >= last) return;
     last = now;
-    int coop_players_all(uint64_t *out, int max);
-    uint64_t coop_eq_row_ref(uint64_t actor, int row);
     uint64_t sa[8];
     int nsa = coop_players_all(sa, 8), w = atomic_load(&veto_cur) == 0 ? 1 : 0, gear = 0;
     int ns = 0, np = 0, nd = 0;
@@ -940,7 +918,6 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
         veto_buf[w].nl = nl, veto_buf[w].nsl = nl ? ns : 0;
     }
     {   // (the actors kept out of reach: a disguised Yiga hidden here, coop_disguise.c; every contact pair of theirs refused)
-        int coop_disguise_ghosts(uint64_t *out, int max);
         uint64_t ga[16];
         int nga = coop_disguise_ghosts(ga, 16), ng = 0;
         for (int i = 0; i < nga; i++) ng = actor_holders(c, ga[i], veto_buf[w].g, ng, VETO_S, veto_buf[w].go, ga[i]);

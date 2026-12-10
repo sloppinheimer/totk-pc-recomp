@@ -45,8 +45,13 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_ctn.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_swarm.h"
+#include "coop_game.h"
+#include "coop_mount.h"
+#include "coop_players.h"
 
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 
 #define HOLD_N 16   // (the hands this game runs and its copy hands)
 #define HOLD_LOST_FRAMES 4
@@ -63,7 +68,6 @@ uint64_t coop_player_standin(int net_id);   // coop_players.c
 #define FN_REACT_PICK 0xd3c800        // (selector, child index): the Player's reaction selector picks that child
 #define FN_EATEN_PICK 0x2785b7c       // (selector, &already): the Eaten decision, from a fresh Eat contact (research R75)
 #define RET_EATEN_PICK 0x2785278      // (its one call, in main+0x27851f8)
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 // ENM_HOLD (coop_enemy.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
 // hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase, mash; } MHold;
@@ -75,7 +79,6 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase
 typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame, agen, blk_run; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int standin_catches;   // (stand-in holds caught here: TOTK_COOP_TEST_HELD_DYN ab's parity)
-int coop_swarm_holds_standin(uint64_t actor);
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
 static void hl_unlock(void) { atomic_store_explicit(&hold_lk, 0, memory_order_release); }
@@ -242,7 +245,6 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         // kernel+0xa8, not the swarm actor's place; or a body in contact holds the root. Per line: that body's place and
         // velocity, the hand's and the rider's main bodies (place, velocity) and their distance, kernel+0x80, and the
         // rider's Rider+0x12c)
-        uint64_t ctn_main_body(uint64_t a);   // coop_players.c
         uint64_t K = swarm ? coop_rd_ptr(en_comps(swarm) + 0x340) : 0, kb = K ? coop_rd_ptr(K + 0xa8) : 0;
         uint64_t hb = ctn_main_body(hand), rb = rider ? ctn_main_body(rider) : 0, rr = rider ? rider_of(rider) : 0;
         float km[12] = {NAN}, kv[3] = {NAN, NAN, NAN}, hm[12] = {NAN}, hv[3] = {NAN, NAN, NAN}, rm[12] = {NAN}, r12c = NAN;
@@ -258,7 +260,6 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         // +0x64, +0x74 [guess: the rows' layout]), beside the mod's bind matrix, and the rider's body velocity)
         float sm[12] = {NAN}, bm[12] = {NAN}, rv[3] = {NAN, NAN, NAN};
         sm[3] = sm[7] = sm[11] = bm[3] = bm[7] = bm[11] = NAN;
-        int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]);
         if (rr) coop_rd(rr + 0x48, sm, sizeof sm);
         if (rider) coop_mount_bind_matrix(rider, bm);
         if (rb) coop_rd(rb + 0xf8, rv, 12);
@@ -446,7 +447,6 @@ static int held_rider(uint64_t r) {
 void en_swarm_getoff_seen(Cpu *c, uint64_t off) {   // (coop_enemy_hooks.c: the three get-offs, before they run)
     if (!c->x[0]) return;
     {   // (this game's Link, put on a hand by its owner's word: what takes it off, gate D; research R75 round 5)
-        int coop_swarm_me_seated(void);
         uint64_t link = coop_player_actor();
         if (link && c->x[0] == rider_of(link) && coop_swarm_me_seated()) {
             static _Atomic int said_me;
@@ -508,7 +508,7 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     uint64_t link = coop_player_actor();
     int t = mash_test(fr - since);
     r.key = en_state_key(r.id) ^ MASH_KEY, r.kind = 2, r.who = (uint8_t)coop_net_id();
-    { int me_left_of(uint64_t hand); r.phase = (uint8_t)me_left_of(hand); }   // (1: this game's Link left the hand by itself, gate D)
+    r.phase = (uint8_t)me_left_of(hand);   // (1: this game's Link left the hand by itself, gate D)
     r.mash = (uint8_t)(t >= 0 ? t : link ? (int)(coop_guest_call(c, MOD_MAIN_BASE + FN_MASH, link, 0, 0, 0) & 1) : 0);
     coop_ctr_send(owner, ENM_HOLD, 0, &r, sizeof r);
 }
@@ -874,7 +874,6 @@ int coop_swarm_holds_standin(uint64_t actor) {
 // heard in the last 6 frames (the word is kept through the owner's pause, held_answer).
 int coop_swarm_keep_through_stand(const char *name) {
     if (!name || strncmp(name, "Miasma", 6)) return 0;
-    int coop_stood_for_ms(void);   // coop_players.c
     int ms = coop_stood_for_ms();
     uint32_t fr = coop_sess_frame_no(), stand = ms >= 0 ? (uint32_t)(ms * 60 / 1000) + 1 : 0;
     int any = 0;

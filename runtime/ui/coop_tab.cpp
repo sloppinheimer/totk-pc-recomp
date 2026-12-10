@@ -17,6 +17,8 @@ extern "C" {
 #include "mods.h"
 #include "ui_text.h"
 #include "platform/platform.h"
+#include "coop_relay.h"
+#include "coop_upnp.h"
 void menu_page_modal(bool on);   // ui/menu.cpp: B and the tab keys stay with the keyboard while it is open
 }
 

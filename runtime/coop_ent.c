@@ -28,12 +28,16 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_ent_id.h"
+#include "coop_ent_own.h"
+#include "coop_ent_rec.h"
+#include "coop_ent_saved.h"
+#include "coop_life.h"
+#include "coop_lightroot.h"
+#include "coop_players.h"
+#include "coop_relay.h"
+#include "coop_spawn.h"
 
-void coop_lock_wait(PlatMutex *m);                 // coop_spawn.c: waits without holding the caller's core
-void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uint64_t *driven, int ndriven, const uint64_t *moving, int nmoving);
-int ctn_follow_rests(const struct FollowState *fs);   // coop_ctn.c: the drive lets this copy rest
-int coop_held_here(uint64_t a);                    // coop_ctn.c
-void coop_obj_entity(uint64_t actor);              // coop_players.c: an actor that is an entity now (the tick's tables)
 
 PlatMutex ent_lock = PLAT_MUTEX_INIT, grp_lock = PLAT_MUTEX_INIT;
 Ent ents[ENT_N];
@@ -43,7 +47,7 @@ Island isls[ISL_N];
 Stated stated[STATED_N];
 Recipe recipes[REC_N];
 Grp grps[GRP_N];
-Peer peers[ENT_PEERS];
+EntPeer ent_peers[ENT_PEERS];
 
 int64_t ent_ms(void) { return (int64_t)plat_now_ms(); }
 
@@ -329,7 +333,6 @@ static void bonds_read(Cpu *c) {
         for (int k = 0; k < ne; k++) {
             Ent *o = ent_by_actor(ed[k].other);
             if (!o) {   // an end of a real glue edge of an entity that is none yet (S 4.4)
-                void ent_enter_glued(Cpu *c, uint64_t actor);
                 ent_enter_glued(c, ed[k].other);
                 o = ent_by_actor(ed[k].other);
                 if (!o) continue;
@@ -462,9 +465,6 @@ int ent_set_list(int which, uint64_t *out, int max) {
     return k;
 }
 
-// The group views (S 12.1) and the sets, from the table. A view is the members of one connected set that have one
-// owner and an actor here; the kept code (coop_ctn.c) drives and reads devices from them.
-int coop_fuse_mine(uint64_t actor);   // coop_players.c: fused to this Link's gear
 static Grp *grp_for(uint64_t key64, uint64_t owner) {
     Grp *free = NULL;
     for (int i = 0; i < GRP_N; i++) {
@@ -611,12 +611,8 @@ void ent_delete_actor(Cpu *c, Ent *e) {
 }
 
 // ---- The frame's pass (S 1.1) -------------------------------------------------------------------------------------------------------
-void ent_ring_events(Cpu *c);       // below: identity and the hooks' events
-void ent_creates(Cpu *c);
-void ent_status_line(void);
 
 static void ent_reader_open(void);
-void coop_lightroot_phase0(Cpu *c);   // coop_lightroot.c
 void coop_ent_phase0(Cpu *c) {
     ent_reader_open();
     coop_lock_wait(&ent_lock);
@@ -710,9 +706,6 @@ void ent_status_line(void) {
     rt_log("coop: ent: %lld %s", (long long)now, line);
 }
 
-// A Zonai device in the world that is no entity ("loose": one the sync does not know, as one that came with a save),
-// with its name and place: what the audit (coop_ent_bench.c) and the session record (coop_ent_log.c) count.
-int coop_ent_is(uint64_t a);   // coop_ctn.c
 int ent_is_loose(uint64_t a, char nm[48], float p[3]) {
     coop_actor_name(a, nm, 48);
     return !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && ctn_alive(a) && coop_rd(a + COOP_ACTOR_POS, p, 12);

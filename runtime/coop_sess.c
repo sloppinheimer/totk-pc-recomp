@@ -20,8 +20,12 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_elem.h"
+#include "coop_enemy.h"
+#include "coop_enemy_fx.h"
+#include "coop_notices.h"
+#include "coop_players.h"
 
-int coop_ctr_rtt(int id, double *srtt, double *rttvar);          // coop_ctr.c
 
 static _Atomic uint64_t frame_ns, phase0_at;
 static _Atomic uint32_t frame_no, run_no;
@@ -154,7 +158,6 @@ void coop_sess_phase0(void) {
     }
     atomic_store(&skew_ns, sk);
     atomic_store(&frame_ns, stamp), atomic_store(&phase0_at, pc), atomic_fetch_add(&frame_no, 1);
-    int coop_runs_for_ms(void);   // coop_players.c: -1 while this game's clock and Link stand (a menu)
     if (coop_runs_for_ms() >= 0) atomic_fetch_add(&run_no, 1);
 }
 uint64_t coop_sess_frame_ns(void) { return atomic_load(&frame_ns); }
@@ -302,12 +305,6 @@ int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_
 
 // Which syncs this game runs, in its heartbeat's flags (S 13): two games that differ say so and neither syncs enemies.
 uint32_t coop_sess_caps(void) {
-    int coop_enemy_world_stands(void);   // (a menu in which phase 0 still runs: seen by the enemies not thinking)
-    int coop_enemy_roll_on(void);   // coop_enemy_fx.c: the one roll (another game holds its members for this one only when this is set)
-    int coop_sky_on(void);   // coop_enemy_fx.c: the sky drops (another game holds its own for this one only when this is set)
-    int coop_storm_on(void);   // coop_elem.c: the storm rolled once (another game holds its storm strikes for this one only when this is set: this game syncs storms and its own weather is a thunderstorm)
-    int coop_star_on(void);   // coop_enemy_fx.c: the shooting stars (the same)
-    uint16_t coop_map_here(void);   // coop_notices.c: the map this Link is in, in bits 16 to 31 (COOP_CTR_HB_MAP_SHIFT)
     return COOP_CTR_HB_ENEMY | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) | (coop_sky_on() ? COOP_CTR_HB_SKY : 0) | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | (coop_star_on() ? COOP_CTR_HB_STAR : 0) |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
 }

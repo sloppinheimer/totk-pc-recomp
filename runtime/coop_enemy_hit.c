@@ -25,6 +25,18 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_contact.h"
+#include "coop_ctr.h"
+#include "coop_elem.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_hit.h"
+#include "coop_enemy_rel.h"
+#include "coop_enemy_zstuck.h"
+#include "coop_game.h"
+#include "coop_net.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
 
 #define SEC 1000000000ull
 #define FN_DEATH_REQ 0x1b4b738      // (death component, cause, second cause, flag)
@@ -81,12 +93,9 @@ static int death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
     return 1;
 }
 
-// (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
-// branch, which en_hit_leave below is not on; coop_enemy_hit.c, "A copy ends as its owner did")
-int en_tombed(uint64_t hash);   // coop_enemy.c
 void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     death_signal_due(actor, m, dc_of(actor));
-    { void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_zstuck_end_hold(c, actor, m); }   // (a Gibdo's items let go of at its death past the signal: coop_enemy_zstuck.c)
+    en_zstuck_end_hold(c, actor, m);   // (a Gibdo's items let go of at its death past the signal: coop_enemy_zstuck.c)
     // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
     // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
     if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
@@ -166,7 +175,6 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
     uint32_t at = atomic_load_explicit(&m->part_dw_at, memory_order_relaxed), fr = coop_sess_frame_no();
     if (!at) {
         if (shown) return 0;
-        int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
         uint64_t pa = 0;
         uint32_t pb = 0;
         if (!coop_enemy_rel_parent(actor, &pa, &pb)) return 0;
@@ -224,7 +232,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     uint64_t dc = dc_of(actor);
     // (a copy freed at its owner's DEATH_END: it thinks again; a Gibdo's stuck items let go of in this same pre-calc,
     // before the death tick runs on to its delete, whose leave deleted them: build/zstuck-drop3)
-    if (!off && death_signal_due(actor, m, dc)) { void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_zstuck_end_hold(c, actor, m); }
+    if (!off && death_signal_due(actor, m, dc)) { en_zstuck_end_hold(c, actor, m); }
     if (atomic_load_explicit(&m->flinch, memory_order_relaxed)) {   // a flinch not of this game's making: asked as the damage step asks
         // Not while the enemy lies in a full ragdoll (its ragdoll state [rag+0x20] 3): main+0x1bddcb0 takes a partial
         // request there too and turns the controller's follow back on, and the enemy was launched (10 m up in 0.1 s,
@@ -287,7 +295,6 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
                 memcpy(x, c->x, sizeof x);
                 // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
                 // ENM_AN_LEFT of a far form or one made at run time, coop_animal.c, is only deleted)
-                int en_tombed(uint64_t hash);   // coop_enemy.c
                 if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
                 uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
@@ -311,8 +318,6 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // (A 42 B 52) [read: both records and logs]. Such a loss is neither counted nor held: the copy's life is its
         // owner's again in this same frame, by the write below. (A tick alone is let go of
         // before it, own_cause_drop above; this is for one that came with another cause.)
-        uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
-        int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
         // (for a hot copy only a contact kept on this copy is this player's: this Link's blow on anything, which counts
         // for an enemy's part such as a weak point, is near every burn tick in a fight)
         uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
@@ -387,7 +392,6 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
 // of the survey's talus-throw run before: its copy, woken by the replayed prepare (coop_enemy_shot.c), was asked its
 // death again in the same second and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
 int en_reserve_woke(En *e) {
-    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
     uint64_t pa = 0, dc = 0;
     uint32_t pb = 0, w = 0;
     int32_t ast = 0;
@@ -460,7 +464,6 @@ typedef struct { Enid id; uint32_t cls, attack_id; } MOutcome;   // how a copy's
 // an actor of its own the enemy sync does not list, whose hits
 // the Talus's damage step pulls in (R41): its blow is kept as before.
 typedef struct { Enid id; uint32_t epoch, serial; float pose[7]; int32_t wp; float wo[3], wd[3], wlen; uint8_t e[0x1c0]; } MBlow;   // wp: the weak point the copy's game found (-1 none), wo, wd the hit's place from its hit centre and its direction in the copy's root frame, wlen the direction's length
-uint64_t coop_player_standin(int net_id);   // coop_players.c
 static PlatMutex blow_lk = PLAT_MUTEX_INIT;
 static MBlow blow_q[8];
 static uint64_t blow_q_dc[8];   // (the copy's Life whose hit update kept the blow: its weak-point verdict is made there, en_blow_verdict)
@@ -482,7 +485,6 @@ void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
         en_pose_of(copy, b->pose);
         coop_rd(entry, b->e, sizeof b->e);
         {   // (the struck leg of a Marbled Gohma, 1 + its number, in the entry's body pointer, which means nothing in another game)
-            int coop_gohma_leg(uint64_t actor, uint64_t body);   // coop_enemy_copy.c
             uint64_t bd = 0;
             memcpy(&bd, b->e + 0x58, 8);
             uint64_t leg = strncmp(en_tab[ei].name, "Enemy_DungeonBoss_Goron", 23) ? 0 : (uint64_t)(coop_gohma_leg(copy, bd) + 1);
@@ -970,7 +972,6 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     // enemy/gaps/R44 6) [read there]. [guess: nothing rewrites it between here and the enemy's damage step; 200 a
     // physics clamp]
     {
-        int coop_player_standin_vel(int net_id, float out[3]);   // coop_players.c
         float vel[3];
         if (coop_player_standin_vel(from, vel)) memcpy((void *)(uintptr_t)(sa + 0x320), vel, 12);
     }
@@ -1090,7 +1091,6 @@ void en_hit_phase0(void) {
             if (bv) snprintf(both, sizeof both, "%s", bv + 6);
         }
         if (after_tour && at && !done && !first_ns) {   // (the clock starts when this game's tour is done)
-            int coop_moves_done(void);
             if (coop_moves_done()) {
                 int ready = !both[0];
                 if (both[0] && !both_said) {   // (this game's line, once)
@@ -1125,7 +1125,6 @@ void en_hit_phase0(void) {
             // kill took a Gibdo holding nothing, and the drop went untested)
             static int stuck = -1;
             if (stuck < 0) { const char *sv = cfg_get("TOTK_COOP_EN_TEST_KILL_STUCK"); stuck = sv && *sv == '1'; }
-            int en_zstuck_held(int cell, uint64_t actor);   // coop_enemy_zstuck.c
             int any_held = 0;
             for (int k = 0; stuck && k < EN_N && !any_held; k++) {
                 En *o = &en_tab[k];
@@ -1208,7 +1207,6 @@ void en_hit_phase0(void) {
             // Kokko never reached it, and only the player of the game that ran it could anger it. At most once in half
             // a second per animal, on a contact of this Link's blow kept on the copy (coop_contact.c).
             if (d <= 0 && en_kind_animal(e->kind) && e->actor && e->life == EN_LIVE) {
-                uint64_t coop_contact_kept_ns(uint64_t copy);
                 uint64_t kn = coop_contact_kept_ns(e->actor);
                 if (kn && now >= kn && now - kn < SEC / 2 && now - e->my_hit_ns > SEC / 2) {
                     MHit h = { e->id, e->epoch, ++e->hit_serial, 0, 0, 0, -1 };
@@ -1232,7 +1230,6 @@ void en_hit_phase0(void) {
             // struck actor is not read, so leaving out the life lost without one could lose this player's own damage
             // on the other game's enemies. The rule is therefore off: every loss is sent, and one that the rule would
             // leave out says so on its line.
-            uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
             uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0, lb = coop_contact_link_blow_ns();
             int kept = kn && now >= kn && now - kn < 2 * SEC, blow = lb && now >= lb && now - lb < 2 * SEC;
             // A copy's life lost while it burned, froze or carried a charge (coop_elem_hot_recently: given by its
@@ -1250,7 +1247,6 @@ void en_hit_phase0(void) {
                 uint64_t bn = atomic_load(&m->blow_ns);
                 if (kept && bn && now >= bn && now - bn < 3 * SEC / 2) whole = atomic_load(&m->blow_serial);
             }
-            int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
             if (!kept && !blow && e->actor && coop_elem_hot_recently(e->actor)) {
                 static _Atomic int said_hot;
                 if (atomic_fetch_add(&said_hot, 1) < 60)
@@ -1304,10 +1300,8 @@ void en_hit_phase0(void) {
 // ---- Messages (the net tick) ------------------------------------------------------------------------------------------------
 // How a copy's blow on this game's Link ended (enemy-sync.md B.15), from the Link's hit update (coop_world.c): told
 // to the copy's owner once per blow. An enemy is found by the attacker actor, or by what it holds or shot.
-void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 static _Atomic uint32_t n_out_sent, n_out_taken;
 void coop_enemy_outcome(uint64_t attacker, int cls, uint32_t attack_id) {
-    uint64_t coop_enemy_holder(uint64_t actor);
     EnCell *m = en_cell_of(attacker);
     if (!m) { uint64_t h = coop_enemy_holder(attacker); m = h ? en_cell_of(h) : NULL; }
     if (!m || atomic_load(&m->state) != EM_COPY || (attack_id && m->out_id == attack_id)) return;

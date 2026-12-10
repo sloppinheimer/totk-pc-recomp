@@ -23,31 +23,30 @@
 #include "dispatch.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_check.h"
+#include "coop_enemy_loot.h"
+#include "coop_ent_id.h"
+#include "coop_ent_own.h"
+#include "coop_ent_rec.h"
+#include "coop_mount.h"
+#include "coop_players.h"
+#include "coop_spawn.h"
+#include "coop_spawn_sync.h"
+#include "coop_world.h"
 
-void coop_lock_wait(PlatMutex *m);
-int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);        // coop_players.c (the tick's tables)
-uint64_t coop_obj_find(int owner, uint32_t id, const char *name);
-int coop_is_copy(uint64_t a);
-int coop_obj_made_here(uint64_t actor);                           // the mirror's own test of "made by this game"
-void coop_obj_entity(uint64_t actor);
-int coop_actor_placed(uint64_t a);                                // coop_world.c: an actor of the map's placement
-uint32_t coop_actor_world_key(uint64_t a);
-int ent_ring_take(Ev *out);
-void ent_held_hint(uint64_t actor);
-int coop_ent_strand_hook(Cpu *c, uint64_t off);
 
 // ---- The create hooks (S 4.2) ----------------------------------------------------------------------------------------------------
-static struct { _Atomic uint64_t r; _Atomic uint32_t info; } pend[PEND_N];   // pool record -> decision | batch << 8
+static struct { _Atomic uint64_t r; _Atomic uint32_t info; } pend[ENT_PEND_N];   // pool record -> decision | batch << 8
 static __thread int creating;
 void coop_ent_creating(int on) { creating = on; }   // set around every create this code asks (coop_game.c, the maker)
 static _Atomic uint32_t stand_in_capsules, pend_full;
 
 // A row is claimed by a compare-exchange to a reserved value, so two threads never take one free row; its decision is
 // stored before its record. Rows older than 10 s are free again (a request that failed never reaches the second hook).
-static int64_t pend_ms[PEND_N];
+static int64_t pend_ms[ENT_PEND_N];
 static void pend_set(uint64_t r, uint32_t info) {
     int64_t now = ent_ms();
-    for (int i = 0; i < PEND_N; i++) {
+    for (int i = 0; i < ENT_PEND_N; i++) {
         uint64_t have = atomic_load_explicit(&pend[i].r, memory_order_relaxed);
         if (have != r) continue;
         if (info) atomic_store(&pend[i].info, info), pend_ms[i] = now;
@@ -56,7 +55,7 @@ static void pend_set(uint64_t r, uint32_t info) {
     }
     if (!info) return;
     for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < PEND_N; i++) {
+        for (int i = 0; i < ENT_PEND_N; i++) {
             uint64_t have = atomic_load(&pend[i].r);
             if (have == 1 || (have && (!pass || now - pend_ms[i] < 10000))) continue;   // (pass 1 takes a row left over for 10 s)
             if (!atomic_compare_exchange_strong(&pend[i].r, &have, 1)) continue;
@@ -73,7 +72,6 @@ static void pend_set(uint64_t r, uint32_t info) {
 static char ice_nm[64];
 static _Atomic int ice_have, ice_unsent;
 int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's scan asks it of what it would send: coop_players.c prop_fn)
-    int coop_actor_placed(uint64_t a);   // coop_world.c
     if (!atomic_load_explicit(&ice_unsent, memory_order_relaxed)) atomic_store(&ice_unsent, 1);
     return atomic_load_explicit(&ice_have, memory_order_acquire) == 2 && !strcmp(nm, ice_nm) && !coop_actor_placed(a);
 }
@@ -121,12 +119,6 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
     uint64_t actor = c->x[0];
-    int coop_census_on(void);              // coop_check.c: the checker's census of every actor made near a Link
-    void coop_census_created(uint64_t a);
-    int coop_enemy_loot_binding(void);     // coop_enemy_loot.c: an item the auto placement made waits for its actor
-    void coop_enemy_loot_bind(uint64_t a, const char *nm);
-    int coop_spawn_at_mark_on(void);       // coop_spawn_sync.c: an enemy marked created goes to the spawn sync
-    void coop_actor_marked(uint64_t a);
     int cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
     if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8)) return 0;
     // (main+0x54cb00 is the actor's state machine: it makes one, and it ends one, +0x28's bit 17 asked by the delete
@@ -142,7 +134,7 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;
-    for (int i = 0; i < PEND_N; i++) {
+    for (int i = 0; i < ENT_PEND_N; i++) {
         if (atomic_load_explicit(&pend[i].r, memory_order_relaxed) != r) continue;
         uint32_t info = atomic_load(&pend[i].info);
         atomic_store(&pend[i].r, 0);
@@ -244,7 +236,7 @@ int coop_ent_hook(Cpu *c, uint64_t addr) {
     if (off == 0x54cb00) return coop_ent_created_hook(c, addr);
     if (off == 0x599670) return coop_ent_create_hook(c, addr);
     if (off == 0xa1bc30) return coop_ent_create_sync_hook(c);
-    if (off == 0x502e60) { int coop_mount_ride_hook(Cpu *c); return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
+    if (off == 0x502e60) { return coop_mount_ride_hook(c) || coop_ent_seat_hook(c); }   // (a horse's seat: coop_mount.c)
     if (off == 0x190f034 || off == 0x191642c || off == 0x190d924) return coop_ent_strand_hook(c, off);
     return 0;
 }
@@ -355,7 +347,6 @@ static int died_kind(uint64_t actor, uint32_t gen, uint32_t *kind) {
     for (int i = 0; i < 64; i++) if (died[i].actor == actor && died[i].gen == gen && ent_ms() - died[i].ms < 10000) { *kind = died[i].kind; return 1; }
     return 0;
 }
-int coop_fuse_mine(uint64_t actor);   // coop_players.c: fused to this Link's gear
 static Ent *ent_by_actor_raw(uint64_t actor) {   // by pointer alone: the actor of a delete event may be past its states already
     for (int i = 0; actor && i < ENT_N; i++) if (ents[i].used && ents[i].actor == actor) return &ents[i];
     return NULL;
@@ -366,7 +357,6 @@ void ent_ring_events(Cpu *c) {
     int64_t now = ent_ms();
     char b[24];
     static uint32_t lost_seen;
-    uint32_t ent_ring_lost(void);
     if (ent_ring_lost() != lost_seen) {   // an overflow: every owned entity is read again by step 3 (S 10)
         lost_seen = ent_ring_lost();
         rt_log("coop: ent: the event ring overflowed (%u events lost so far): the world is read again", lost_seen);
@@ -519,7 +509,6 @@ void ent_ring_events(Cpu *c) {
     // one here. Kept, the other games went on showing it, at the weapon's place. One another game owns: that game is asked
     // (REQ_FUSED) to let its own go; here it is let go of at once, and for 12 s no statement of its owner brings a copy of
     // it back (stmt_apply), after which an owner that never answered is followed again.
-    void own_fused_tick(Cpu *c);   // coop_ent_own.c
     own_fused_tick(c);
     for (int i = 0; i < ENT_N; i++) {
         Ent *e = &ents[i];

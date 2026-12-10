@@ -29,8 +29,13 @@
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_arm.h"
+#include "coop_enemy_copy.h"
+#include "coop_enemy_shot.h"
+#include "coop_game.h"
+#include "coop_spawn.h"
 
-void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 #define FN_ARM 0x1bf20cc
 // (en_arm_hook's refusal of a copy part's own flight arm: per cell, its refusal run and the frame an owner's arm was
@@ -144,7 +149,6 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     // made on the copy, from PART_RUN_LEAD frames before its first refusal, is "silent", so a run tells a copy armed
     // by its owner from one never armed.
     if (m && lr == 0x1d2e170 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->act_run) {
-        int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
         if (!en_act_replaces(actor, 'a')) {
             int c4 = (int)(m - en_map) & 4095;
             uint32_t fr = coop_sess_frame_no(), gen = atomic_load_explicit(&m->gen, memory_order_relaxed), k = atomic_fetch_add(&n_part_own, 1) + 1;
@@ -165,7 +169,6 @@ int en_arm_hook(Cpu *c, uint64_t off) {
             // (a refusal under en_act_precalc's node ticks, where act_run is not yet this frame's: en_copy_precalc clears
             // it first. No path to this arm from those ticks was found (the lead's review of c26b7b66a); logged once per
             // cell, so a record with none settles it)
-            extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
             int in_act = tl_act_actor == actor && !part_run[c4].said_act;
             if (in_act) part_run[c4].said_act = 1;
             plat_mutex_unlock(&part_lk);
@@ -198,7 +201,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     MArm a;
     memset(&a, 0, sizeof a);
     if (!coop_rd(c->x[1], a.p, ARM_SZ)) return 0;
-    { void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip); en_foreign_scan("a node's arm request", a.p, ARM_SZ, -1); }   // coop_enemy_shot.c
+    en_foreign_scan("a node's arm request", a.p, ARM_SZ, -1);   // coop_enemy_shot.c
     {   // (log: the component's bits in the game that runs it, at the node's arm call)
         uint8_t b[8] = {0};
         static _Atomic int said;
@@ -268,7 +271,6 @@ void en_arms_cell_reset(int cell) {
     plat_mutex_unlock(&arms_lk);
     arms_copy[cell].n = 0, atomic_store(&arms_copy[cell].frame, 0);
 }
-uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 // The owner, at the node's arm call (calc threads): the request is on in this frame.
 static void arms_note(int cell, const uint8_t *p) {
     uint32_t f = coop_sess_frame_no();

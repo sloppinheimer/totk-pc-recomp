@@ -35,9 +35,14 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_animal.h"
+#include "coop_ctr.h"
+#include "coop_enemy_copy.h"
+#include "coop_mount.h"
+#include "coop_players.h"
+#include "coop_spawn_sync.h"
 
 #define SEC 1000000000ull
-int coop_mount_msg_bytes(void);               // coop_mount.c: one MOUNT's size
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
 // (every frame to 45 m, not 40: the distance is 3D to the other Link's reported place, and a copy is judged and seen
@@ -59,7 +64,6 @@ int coop_an_entry(const En *e) { return e && en_kind_animal(e->kind); }
 
 // Kept at its tier whatever the budget: aiming at a Link, in a battle verb, or ridden.
 static int keep_of(const En *e) {
-    int coop_mount_keep(const En *e);   // coop_mount.c: this game's actor sits on it
     uint8_t v = e->cur.verb;
     return e->cur.tgt != 0 || v == 6 || v == 10 || v == 12 || v == 22 || coop_mount_keep(e);
 }
@@ -76,7 +80,6 @@ static double cost_of(int i, int t, double mb) {
     // and so not kept, went once a second: its copy stood and jumped 0.57 m, build/run2-1130/Treant_D be51ba28, 36225 to 36231)
     // (one a player or an enemy rides sends it with every STATE, coop_mount_owner: an enemy's was charged at 20 a second, 6 KB
     // a second short of what a horse at every frame sends)
-    int coop_mount_has_rider(int i), coop_mount_enemy_rider(int i);
     double per = (est[i] > 0 ? est[i] : 220.f) + est_flock[i];
     int p = t == 0 && flee_half[i] ? 2 : period[t], k = en_tab[i].kind;
     double rate = p ? 60.0 / p : 1.0, most = k == KIND_HORSE ? 20 : k == KIND_ANIMAL ? 10 : 0;
@@ -134,13 +137,13 @@ void coop_an_plan(void) {
         // A's Link went every twelfth frame, then once a second, and A's copy held a state 1.7 m behind and stood while
         // its owner ran on, up to 10 m off, its rider with it (build/survey-horse-mount4, 69019 to 69028; the path's
         // p95 0.20 m of build/survey-horse-mount3 the same: every third and twelfth frame at 45 to 104 m). coop_mount.c coop_mount_has_rider)
-        { int coop_mount_has_rider(int i); if (coop_mount_has_rider(i)) t = 0; }
+        if (coop_mount_has_rider(i)) t = 0;
         // (one an enemy rides goes at least every third frame: its rider, stated by the enemy sync near every frame at
         // any distance, sits on the copy's seat in the other game. A Stal horse ridden 120 to 135 m from the other Link
         // went once a second, its copy held a state up to 1 s old and was 8.96 m off its owner for 76 s while its Stal
         // Bokoblin rider's copy took 50 states a second (build/night-moves/Bokoblin_D, GameRomHorseBone_AllDay 264c4195,
         // "3/3k@120" in its owner's tiers). Not every frame: four ridden horses at every frame would pass the budget.)
-        { int coop_mount_enemy_rider(int i); if (t > 1 && coop_mount_enemy_rider(i)) t = 1; }
+        if (t > 1 && coop_mount_enemy_rider(i)) t = 1;
         int busy = keep_of(e), keep = t == 0 || busy;
         // (a near one standing idle: brain verb None 0, Wait 1, Eat 9 or Wander 18 (research animals/C's enum), no
         // target, under 0.3 m/s: every third frame, still kept. A standing clip runs on smoothly between its states,
@@ -308,7 +311,6 @@ void coop_an_second(void) {
             rt_log("coop: an: driver: %u calls in the last second: %u not run (its name not its owner's command), %u run for an event, %u run as its name is its owner's, %u run as no copy with a stated command", k3, k0, k1, k2, k4);
     }
     if (coop_debug()) {
-        uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
@@ -503,7 +505,6 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
 
 void coop_an_standin_terror(Cpu *c) {
     if (coop_sess_frame_no() & 1) return;
-    uint64_t coop_player_standin(int net_id);   // coop_players.c
     int me = coop_net_id();
     uint64_t x[31], sp = c->sp, pc = c->pc, nzcv = c->nzcv;
     static __thread __uint128_t v[32];
@@ -664,7 +665,6 @@ int coop_an_driver_hook(Cpu *c) {
 // size and per-name additions in main+0x265928 are not applied: the base alone, which they only widen [read]. Counted
 // in the log ("an: orphan").
 static void orphans(void) {
-    int coop_spawn_made_here(uint32_t key);   // coop_spawn_sync.c
     float lp[COOP_MAX_PLAYERS + 1][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links)
     uint64_t link = coop_player_actor(), me = coop_ctr_me(), now = plat_now_ns();

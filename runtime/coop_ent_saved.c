@@ -41,8 +41,11 @@
 #include "coop_net.h"
 #include "host.h"
 #include "platform/platform.h"
+#include "coop_ent_saved.h"
+#include "coop_players.h"
+#include "coop_relay.h"
+#include "coop_world.h"
 
-void coop_lock_wait(PlatMutex *m);
 int coop_is_copy(uint64_t a), coop_obj_made_here(uint64_t actor), coop_actor_placed(uint64_t a), coop_runs_for_ms(void);
 
 #define SAME_M 0.75f      // the same thing: within this, the nearest of its name both ways,
@@ -364,7 +367,7 @@ void ent_saved_pass(Cpu *c) {   // (phase 0, before anything is told)
         int have = 1;
         for (int p = 0; p < ENT_PEERS; p++)
             if (against(p, looking_load))   // (30 s after it told without an index that agrees: with what is here)
-                have &= told_ms[p] && ((peers[p].ok_ms >= told_ms[p] + 2000 && peers[p].ok_ms >= t0) || now - told_ms[p] > 30000) && !ent_peer_loading(coop_ctr_incarnation(p + 1));
+                have &= told_ms[p] && ((ent_peers[p].ok_ms >= told_ms[p] + 2000 && ent_peers[p].ok_ms >= t0) || now - told_ms[p] > 30000) && !ent_peer_loading(coop_ctr_incarnation(p + 1));
         if (have) {
             int done = look();   // (one in a hand is asked again, to 18 s: then it is told, as it is being used)
             if (done || now - t0 >= 18000) { mode = SV_DONE, looking_load = 0; say("looked at"); }

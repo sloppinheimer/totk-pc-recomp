@@ -39,6 +39,8 @@
 #include "coop_game.h"
 #include "coop_net.h"
 #include "host.h"
+#include "coop_markers.h"
+#include "coop_players.h"
 
 #define LYT_ROOT 0x18
 #define LYT_PARTS 0x48
@@ -216,8 +218,6 @@ static void to_layout(const float m[12], const float ic[12], const float p[3], f
     *X = ic[0] * mx + ic[1] * my + ic[3], *Y = ic[4] * mx + ic[5] * my + ic[7];
 }
 
-typedef struct { float x, y; int id, edge, away; char name[17]; } CoopMarker;   // x, y: pixels; edge: held at the map's edge; away: on another layer than the view's, 1 above it, -1 below, 0 on it
-typedef struct { int mode; float x0, y0, x1, y1, alpha; } CoopMarkView;   // mode 0 nothing shown, 1 map, 2 minimap
 
 static int g_full_open;   // the full map shows (ui/coop_tags.cpp hides the name tags meanwhile)
 int coop_markers_map_open(void) { return g_full_open; }
@@ -286,7 +286,6 @@ int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
         CoopMarker *o = &out[r++];
         o->x = w / 2 + X * k, o->y = h / 2 - Y * k, o->id = ids[i], o->edge = 0, o->away = 0;
         {   // (its layer against the view's: "Layers")
-            int coop_player_layer(int net_id);   // coop_players.c
             int pl = ids[i] ? coop_player_layer(ids[i]) : my_layer;
             static int seen[COOP_MAX_PLAYERS + 1];
             static unsigned n_theirs;

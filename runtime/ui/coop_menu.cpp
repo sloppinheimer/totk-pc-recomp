@@ -11,6 +11,7 @@ extern "C" {
 #include "coop_net.h"
 #include "ui/coop_menu.h"
 #include "vk_tags.h"
+#include "coop_notices.h"
 bool coop_tags_wanted(void);   // ui/coop_tags.cpp: the other players' names over their Links
 void coop_tags_draw(float w, float h, float scale, bool menu_open);
 bool coop_markers_wanted(void);   // ui/coop_markers.cpp: the other players on the map and the minimap

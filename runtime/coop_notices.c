@@ -52,8 +52,12 @@
 #include "platform/platform.h"
 #include "ui_text.h"
 #include "utf16.h"
+#include "coop_enemy.h"
+#include "coop_enemy_act.h"
+#include "coop_enemy_copy.h"
+#include "coop_sess.h"
+#include "coop_world.h"
 
-int coop_life_of(uint64_t a);   // coop_world.c: -1 when it has no life component
 
 int coop_notices_on(void) {
     const char *v = cfg_get("TOTK_COOP_NOTICES");
@@ -742,7 +746,6 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (!pc_read) { pc_read = 1; const char *pv = cfg_get("TOTK_COOP_TEST_STRIKE_PC"); pc_mode = pv && *pv == '1'; }
     if (from_s < 0 || now > (int64_t)(to_s * 1e6) || (pc_mode ? now < (int64_t)(from_s * 1e6) : now < next_us)) return;
     if (pc_mode) {
-        uint64_t coop_sess_frame_pc_ns(void);
         int64_t sl = (int64_t)(coop_sess_frame_pc_ns() / 1000000ull / (uint64_t)period_ms);
         if (sl == pc_slot) return;
         int first = pc_slot < 0;
@@ -759,15 +762,12 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         // put still runs, 8 s at most, so a put does not cut off the attack its reach brought on; the lead, 2026-11-25)
         static int64_t put_us;
         static uint64_t put_ns;
-        uint64_t coop_beh_record_since(void);
-        uint64_t en_now(void);
         uint64_t rs = nreach > 1 && !pc_mode ? coop_beh_record_since() : 0;   // (not on the shared clock: a held put would land apart)
         if (rs && put_ns && rs > put_ns && now - put_us < 8000000) return;
         put_us = now, put_ns = en_now();
     }
     while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
     reach = reaches[ri++ % nreach];
-    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
     float p[3], q[3], above = 0;
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
     // TOTK_COOP_TEST_STAND=<x>,<y>,<z>: each put lands this Link on that recorded floor (0.3 m over it), facing the
@@ -984,7 +984,6 @@ static void aim_test(uint64_t me, int64_t now) {
         }
     }
     if (from_s < 0 || now < (int64_t)(from_s * 1e6) || now > (int64_t)(to_s * 1e6)) { atomic_store(&aim_on, 0); return; }
-    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
     int vk_tags_viewproj(float out[16]);   // vk_tags.c
     float p[3], q[3], above = 0, vp[16];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_enemy_nearest_named(p, prefixes, (float)radius, 1e9f, q, &above) || !vk_tags_viewproj(vp)) {
@@ -1136,7 +1135,6 @@ static void travel_file(Cpu *c, uint64_t me, int64_t now) {
     static uint64_t said_ns;
     if (!read) path = cfg_get("TOTK_COOP_TRAVEL_FILE"), read = 1;
     if (!path || !*path) return;
-    int coop_sess_loading(void), coop_sess_paused(void);   // coop_sess.c
     int stood = coop_sess_loading() || coop_sess_paused();
     if (stood || ran_from < 0 || now < ran_from) ran_from = now;   // (the world's time since it last stood)
     if (++tick % 15) return;
@@ -1180,7 +1178,6 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     }
     static float last_p[3], from_p[3], before_p[3];   // before_p: this Link's place the last tick no shrine was loaded
     static int have, waited, in = -1, cand = -1;      // in: a shrine's inside loaded (counted), -1 not known yet
-    uint32_t coop_sess_saves_loaded(void);   // coop_sess.c
     static uint32_t saves;
     static int64_t settle_us = -1, dead_us = -1, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
     static char before_load[sizeof out.p.label];   // (inside, as a save was loaded)
@@ -1205,7 +1202,6 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     // Not while this game loads or tears a scene down (coop_sess_loading, the heartbeat's own test): the getter walks
     // the scene chain. A name not read for TEMPLE_LOST_US leaves a temple's stage: the shrine's or the world's answer
     // again (counted), not the last temple kept for as long as nothing reads.
-    int coop_sess_loading(void);
     if (!coop_sess_loading() && (temple_us < 0 || now - temple_us >= 1000000)) {
         temple_us = now;
         char nm[96];

@@ -62,6 +62,10 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_check.h"
+#include "coop_enemy_physfx.h"
+#include "coop_enemy_pose.h"
+#include "coop_mount.h"
 
 typedef struct { Enid id; uint32_t ev; uint8_t kind, mode, pad[2]; char key[48]; } MPhysFx;   // kind 1 effect, 2 sound; mode 1 made, 2 ended
 #define PHX_OUT 1024
@@ -306,7 +310,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
-        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)((coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed); }
+        atomic_store_explicit(&phx_c_rid[n], (uint8_t)((coop_mount_has_rider(i) || en_tab[i].kind == KIND_HORSE)), memory_order_relaxed);
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -391,7 +395,6 @@ static void phx_foot_landed(uint64_t actor) {
 // attack's (85be04c4), at 64 to 83 ms.
 static _Atomic uint32_t n_foot_carried;
 static void phx_foot_carried(uint64_t actor, int cell) {
-    int64_t en_pose_T_of(int cell);   // coop_enemy_pose.c
     uint64_t F = actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x468) : 0;
     int64_t T = en_pose_T_of(cell), lag = T ? (int64_t)coop_sess_frame_ns() - T : 80000000ll;
     float clk = 0;
@@ -770,7 +773,6 @@ static int phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now) {
         snprintf(key, sizeof key, "%s", m.key);
         // (the effect's handle at +0 of the pair, the sound's at +8, as the stop reads them; the checker's record of an
         // emit by key not written, as its owner's emit was none: the made event's own record pairs it, coop_check.c)
-        extern __thread int coop_check_quiet;
         phx_inside = 1, coop_check_quiet = 1;
         coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? 0xa98cf8 : 0xa98d00), m.kind == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(held[j].h + (m.kind == 1 ? 0 : 8)), 0);
         phx_inside = 0, coop_check_quiet = 0;

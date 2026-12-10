@@ -30,6 +30,9 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_autobuild.h"
+#include "coop_players.h"
+#include "coop_world.h"
 
 int coop_ab_log_on(void) {   // (coop_ent_hooks.c coop_phase0_hook reads it too)
     static int on = -1;
@@ -157,10 +160,8 @@ static void bond_scan(int n) {
     }
     rt_log("coop: ablog: bond scan over %d live devices", live);
     {   // every CombinedActorIntegrator here, and whether it points at a device or the first device's group
-        void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
         static struct { uint64_t a[8]; int n; } ci;
         ci.n = 0;
-        void ci_fn(uint64_t a, const char *nm, uint32_t key, void *arg);
         coop_actors_all(ci_fn, &ci);
         uint64_t t0 = act[0] ? coop_rd_ptr(act[0] + 0x228) : 0, c0 = t0 ? coop_rd_ptr(t0 + 0x480) : 0, g0 = c0 ? coop_rd_ptr(c0 + 0x28) : 0;
         for (int i = 0; i < ci.n; i++) {
@@ -388,7 +389,6 @@ static void stick_test(Cpu *c, uint64_t me, int n) {
             k += snprintf(line + k, sizeof line - (size_t)k, " (bool %d) at %.2f %.2f %.2f", sf ? LD8(sf) : -1, sp[0], sp[1], sp[2]);
     }
     {   // where the other players' stand-ins are here (in the game that does not hold the stick: at its copy?)
-        int coop_player_positions(float (*out)[3], int max);   // coop_players.c
         float pp[4][3];
         int np = coop_player_positions(pp, 4);
         for (int j = 0; j < np && k < (int)sizeof line - 40; j++)
@@ -423,7 +423,6 @@ void coop_autobuild_tick(Cpu *c, uint64_t me) {   // the tests' tick (from coop_
         static int64_t last_scan;
         if (now - last_scan > 1000000) {
             last_scan = now;
-            void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
             d.n = 0;
             coop_rd(me + COOP_ACTOR_POS, d.me, 12);
             coop_actors_all(near_dev_fn, &d);

@@ -17,6 +17,9 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_ground.h"
+#include "coop_players.h"
+#include "coop_world.h"
 
 // ---- rotating ground (TotK Online's ActorGroundControlSync, read for behaviour only): a GroundControlActor_Rotate
 // actor turns the platforms tied to it. Two nodes in 1.4.3 drive the same turn helper (main+0x298a20c: (helper, input,
@@ -74,7 +77,6 @@ static _Atomic uint64_t map_host_ns;
 static int ground_map_host(void) {
     uint64_t now = plat_now_ns();
     if (now - atomic_load(&map_host_ns) < 100000000ull && atomic_load(&map_host_id)) return atomic_load(&map_host_id);
-    uint16_t coop_map_here(void);
     int me = coop_net_id(), low = me;
     uint16_t here = coop_map_here();
     for (int i = 1; i <= COOP_MAX_PLAYERS; i++) {
@@ -307,7 +309,6 @@ static void rail_tick(int64_t now_us, WavePacket *p) {   // from wave_tick: each
         if (!key) {
             char nm[64];
             float home[3];
-            int coop_actor_placed(uint64_t a);   // coop_world.c
             coop_actor_name(a, nm, sizeof nm);
             if (!coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
             if (!coop_actor_placed(a)) { atomic_store(&rnodes[i].unplaced, 1); continue; }
@@ -390,7 +391,6 @@ static void tap_tick(int64_t now_us, WavePacket *p) {   // from wave_tick
         if (!key) {
             char nm[64];
             float home[3];
-            int coop_actor_placed(uint64_t a);   // coop_world.c
             coop_actor_name(a, nm, sizeof nm);
             if (!coop_rd(a + COOP_ACTOR_POS, home, 12) || !coop_actor_placed(a)) continue;
             key = coop_world_actor_key(a, nm, home);
@@ -610,7 +610,6 @@ static void wave_tick(int64_t now_us, uint64_t now) {
             coop_actor_name(a, nm, sizeof nm);
             if (!coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
             // (by its placement alone: a key from where it is would differ between games for a swaying one)
-            int coop_actor_placed(uint64_t a);   // coop_world.c
             if (!coop_actor_placed(a)) {
                 atomic_store(&wnodes[i].unplaced, 1);
                 uint32_t n = atomic_fetch_add(&n_wave_unplaced, 1) + 1;

@@ -24,8 +24,8 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_players.h"
 
-int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c: the remote Links here
 
 // The players' places: this Link, each remote Link here, each other player's last reported place. Read again when
 // older than 100 ms. Game thread only: every caller runs under coop_spawn.c coop_tick (coop_players_tick, and

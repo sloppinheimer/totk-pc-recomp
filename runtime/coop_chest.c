@@ -33,6 +33,10 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_chest.h"
+#include "coop_notices.h"
+#include "coop_players.h"
+#include "coop_story.h"
 
 #define CHEST_N 32
 #define KIND_CHEST 4           // the OBJS packet's header word 1 (coop_players.c objs_receive)
@@ -191,8 +195,6 @@ static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 doe
 }
 static float dist2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) who is offered the press, and the record sent
-    uint16_t coop_map_here(void);
-    int coop_story_event_name(char *name, int n);
     char en[16];
     uint64_t now = plat_now_ns(), mine = coop_player_actor();
     float p[3], best = 0;
@@ -375,7 +377,6 @@ void coop_chest_tick(Cpu *c) {
         if (!e->owner) e->owner = me;   // (taken over between two sessions)
         int live = alive(e);
         if (e->owner == me) {
-            int coop_away_has(uint32_t id);   // (coop_players.c: unloaded here, its taker not known yet: its record goes on)
             if (!live && coop_away_has(e->id)) {
                 hold_pick(e, me, 0);
                 continue;

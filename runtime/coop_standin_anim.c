@@ -18,6 +18,7 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "coop_standin_anim.h"
 
 static uint16_t anim_bind_off(uint64_t g, uint64_t b, int learn);
 static uint64_t anim_graph_of(uint64_t a);
