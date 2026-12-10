@@ -8535,7 +8535,7 @@ void en_copy_phase0(Cpu *c) {
                 int nearl = 0;
                 for (int k = 0; k < nl && !nearl; k++) { float dx = links[k][0] - s->s.pos[0], dz = links[k][2] - s->s.pos[2]; nearl = dx * dx + dz * dz < 60.f * 60.f; }
                 if (nearl) rider_owner(c, e, s, frame); else s->sup_on = 0, e->sup_actor = 0;
-                if (nearl && !strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);
+                if (nearl && en_talus_fort(e->name)) coop_enemy_fort_bodies(c, e->actor);
                 (void)lp0;
             }
             slots_pace(e, s, dt, frame);
@@ -8968,7 +8968,7 @@ void en_copy_phase0(Cpu *c) {
         en_carry_frame(e->cell, pos, quat);   // (its owner's world place, before rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
-        if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
+        if (en_talus_fort(e->name)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
         {   // (its owner's looks at the same T, for its model phase: coop_enemy_pose.c, "An owner's looks")
             if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) coop_enemy_look_set(e->cell, a, b, (float)((double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns)));
             else coop_enemy_look_set(e->cell, a ? a : b, NULL, 0);

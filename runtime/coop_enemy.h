@@ -345,6 +345,8 @@ void en_entry_free(En *e);
 // which is neither and not a Pebblit (Enemy_Golem_Little*).
 static inline int en_talus_arm(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "_Arm_"); }
 static inline int en_talus_ore(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "WeakPoint"); }
+// A fort Talus (Enemy_Golem_Fort*): a Talus whose back carries a fort its riders stand on.
+static inline int en_talus_fort(const char *n) { return !strncmp(n, "Enemy_Golem_Fort", 16); }
 static inline int en_pebblit(const char *n) { return !strncmp(n, "Enemy_Golem_Little", 18); }
 // A Stal enemy's head (Enemy_*_Bone_*_Head*), a part its body throws or loses; the body is a _Bone_ name without it.
 static inline int en_stal_head(const char *n) { return strstr(n, "_Bone_") && strstr(n, "_Head"); }

@@ -2546,7 +2546,7 @@ static int skips_untouched(uint64_t unit) { uint16_t f = 0; return unit && coop_
 static void trk_say_body(uint64_t actor, uint64_t body, uint64_t unit) {   // (the fort Talus's bodies once, their fields)
     static _Atomic int said;
     char nm[48];
-    if (atomic_load(&said) >= 40 || strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Golem_Fort", 16)) return;
+    if (atomic_load(&said) >= 40 || !en_talus_fort(coop_actor_name(actor, nm, sizeof nm))) return;
     atomic_fetch_add(&said, 1);
     uint16_t f = 0; uint32_t h = 0, t = 0; uint64_t q = 0, p140 = 0;
     coop_rd(unit, &f, 2), coop_rd(body + 0x11c, &h, 4), coop_rd(body + 0x68, &q, 8);
@@ -2633,7 +2633,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     if (bb_cell[cell].actor != actor || bb_cell[cell].gen != agen) {
         char kn[48];
         const char *s = coop_actor_name(actor, kn, sizeof kn);
-        bb_cell[cell].actor = actor, bb_cell[cell].gen = agen, bb_cell[cell].kind = !strncmp(s, "Enemy_Golem_Fort", 16) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
+        bb_cell[cell].actor = actor, bb_cell[cell].gen = agen, bb_cell[cell].kind = en_talus_fort(s) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
     }
     if (bb_cell[cell].kind < 0) return;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);
