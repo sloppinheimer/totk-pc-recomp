@@ -26,7 +26,6 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
-#include "coop_enemy.h"
 #include "coop_story.h"
 #include "coop_world.h"
 

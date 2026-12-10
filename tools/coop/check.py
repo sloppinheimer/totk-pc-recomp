@@ -618,13 +618,13 @@ def audit_links(d):
 
 
 def enm_names():
-    """the enemy sync's message numbers by name (runtime/coop_enemy.h, its ENM_ enum), for the net rates' kinds"""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'runtime', 'coop_enemy.h')
+    """the enemy reader's message numbers by name (runtime/coop_enm.h, its enum and its #defines), for the net rates' kinds"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'runtime', 'coop_enm.h')
     try:
         txt = open(path, encoding='utf-8', errors='replace').read()
     except OSError:
         return {}
-    return {int(n): k for k, n in re.findall(r'\bENM_([A-Z0-9_]+) = (\d+)', txt)}
+    return {int(n): k for k, n in re.findall(r'\bENM_([A-Z0-9_]+)(?: = | +)(\d+)\b', txt)}
 
 
 def net_rates(args):

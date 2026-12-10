@@ -30,7 +30,6 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
-#include "coop_enemy.h"
 #include "coop_lightroot.h"
 #include "coop_notices.h"
 #include "coop_players.h"

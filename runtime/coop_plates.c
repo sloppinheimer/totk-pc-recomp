@@ -34,7 +34,6 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
-#include "coop_enemy.h"
 #include "coop_life.h"
 #include "coop_plates.h"
 #include "coop_players.h"

@@ -33,7 +33,6 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
-#include "coop_enemy.h"
 #include "coop_ground.h"
 #include "coop_notices.h"
 #include "coop_plates.h"

@@ -94,7 +94,7 @@ print(f'test settings read: {len(read)}; set by no script in tools/coop: {", ".j
 
 # ---- 4. Every message type a co-op file sends has a reader ------------------------------------------------------------
 # A reliable type goes to the reader coop_msg.c reader_of routes it to (the enemy sync's for the types in ENM_ALL,
-# coop_enemy.h; the entity sync's for every other), and must be handled there: a case or a comparison of that type in a
+# coop_enm.h; the entity sync's for every other), and must be handled there: a case or a comparison of that type in a
 # function its reader reaches with the message (from take_msg in coop_enemy.c, from own_receive in coop_ent_own.c,
 # through every function that takes a CoopCtrMsg). An unreliable type is kept only as the latest per (sender, type, key)
 # and must be read somewhere by coop_ctr_latest or coop_ctr_slot_next with that type. Twice on 2026-11-25 a type was sent
@@ -212,7 +212,7 @@ for p, s in code.items():
             if len(a) > ti and TYPE_RE.match(a[ti]):
                 latest.add(a[ti])
 
-enm_all = set(re.findall(r'X\((ENM_\w+)\)', re.search(r'#define ENM_ALL\(X\)(?:[^\n]*\\\n)*[^\n]*', (rt / 'coop_enemy.h').read_text(encoding='utf-8')).group(0)))
+enm_all = set(re.findall(r'X\((ENM_\w+)\)', re.search(r'#define ENM_ALL\(X\)(?:[^\n]*\\\n)*[^\n]*', (rt / 'coop_enm.h').read_text(encoding='utf-8')).group(0)))
 
 
 def reached(start):

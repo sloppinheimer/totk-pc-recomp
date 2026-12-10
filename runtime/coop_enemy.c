@@ -2936,8 +2936,8 @@ void en_moon_local(void) {
 
 // Every enemy message number once (the build refuses one taken twice: a duplicate case value is a compile error). ENM_AIM
 // was 81 beside ENM_BLOW for a day, and the aim's reader took every blow sent whole and dropped it: no copy's player's
-// blow reached its owner's damage step (2026-11-24). A new ENM_* number goes in coop_enemy.h ENM_ALL alone.
-__attribute__((unused)) static int enm_numbers_once(int t) {   // (from coop_enemy.h ENM_ALL)
+// blow reached its owner's damage step (2026-11-24). A new ENM_* number goes in coop_enm.h ENM_ALL alone.
+__attribute__((unused)) static int enm_numbers_once(int t) {   // (from coop_enm.h ENM_ALL)
     switch (t) {
 #define ENM_CASE(n) case n:
         ENM_ALL(ENM_CASE)

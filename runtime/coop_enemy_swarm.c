@@ -68,7 +68,7 @@
 #define FN_REACT_PICK 0xd3c800        // (selector, child index): the Player's reaction selector picks that child
 #define FN_EATEN_PICK 0x2785b7c       // (selector, &already): the Eaten decision, from a fresh Eat contact (research R75)
 #define RET_EATEN_PICK 0x2785278      // (its one call, in main+0x27851f8)
-// ENM_HOLD (coop_enemy.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
+// ENM_HOLD (coop_enm.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
 // hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase, mash; } MHold;
 

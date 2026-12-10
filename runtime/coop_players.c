@@ -9256,7 +9256,6 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
 // sound's at +8) checks each half's index for -1 and its generation first (main+0x6e367c) [read], so a blank or old
 // handle is passed over.
 #ifndef ENM_LINKFX
-#define ENM_LINKFX 110                 // (coop_enemy.h)
 #endif
 typedef struct { uint32_t ev; uint8_t kind, mode, pad[2]; char key[48]; } MLinkFx;   // kind 1 effect, 2 sound; mode 1 made, 2 ended
 #define LFX_OUT 1024
