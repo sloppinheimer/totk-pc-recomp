@@ -66,7 +66,7 @@ static int stood_lost, stood_dev;
 static void stood_fn(uint64_t a, void *arg) {
     (void)arg;
     char nm[48];
-    if (!ctn_alive(a) || !ctn_spr(a) || coop_is_copy(a) || coop_actor_placed(a)) return;
+    if (!coop_actor_live(a) || !ctn_spr(a) || coop_is_copy(a) || coop_actor_placed(a)) return;
     coop_actor_name(a, nm, sizeof nm);
     if (!strncmp(nm, "Player", 6) || !strncmp(nm, "Enemy_", 6) || !strncmp(nm, "Npc_", 4) || !strncmp(nm, "Weapon_", 7)) return;
     uint64_t t = coop_rd_ptr(a + 0x228), k = t ? coop_rd_ptr(t + 0x120) : 0;

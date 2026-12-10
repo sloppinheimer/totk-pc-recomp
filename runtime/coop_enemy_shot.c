@@ -1575,10 +1575,9 @@ static void rcl_phase0(void) {   // (phase 0, under the enemy lock)
     uint32_t fr = coop_sess_frame_no();
     uint64_t now = en_now();
     if (rcl.proj) {
-        int32_t st = 0;
         // (still that actor, by its +0x10, and still its record's projectile: the pool reuses an actor for another shot,
         // and another's hits are not this Link's blows)
-        int alive = gen_is(rcl.proj, rcl.gen) && rec_proj(rcl.rec) == rcl.proj && coop_rd(rcl.proj + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+        int alive = gen_is(rcl.proj, rcl.gen) && rec_proj(rcl.rec) == rcl.proj && coop_actor_live(rcl.proj);
         if (alive && coop_rewound_here(rcl.proj)) rcl.rew_ns = now;
         if (alive && now - rcl.rew_ns < 3 * SEC) {
             atomic_store(&rcl_here_gen, rcl.gen), atomic_store(&rcl_here_proj, rcl.proj), atomic_store(&rcl_here_until, now + SEC / 2);
@@ -1624,8 +1623,7 @@ static uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
         if (!e->used || !enid_eq(e->id, id) || e->cell < 0 || !en_alive(e->actor, e->gen)) continue;
         uint64_t s = coop_rd_ptr(en_comps(e->actor) + 0x448), r = s ? rec_at(s, skey, idx) : 0;
         p = r ? rec_proj(r) : 0;
-        int32_t st = 0;
-        if (p && !(coop_rd(p + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6)) p = 0;
+        if (p && !(coop_actor_live(p))) p = 0;
     }
     plat_mutex_unlock(&en_lock);
     if (p) atomic_fetch_add(&n_rcl_followed, 1);

@@ -83,9 +83,8 @@ uint32_t coop_world_spawn_key(uint64_t a) {   // 0: not an actor the spawn sync 
 static int key_held_by_other(uint32_t key, uint64_t a) {
     for (int i = 0; key && i < KEYED_N; i++) {
         uint64_t b = atomic_load_explicit(&keyed[i].actor, memory_order_acquire);
-        int32_t st = 0;
         if (b && b != a && atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == key && keyed[i].nh == coop_world_name_hash(b) && !id_other(atomic_load_explicit(&keyed[i].id, memory_order_relaxed), b) &&
-            coop_rd(b + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6)
+            coop_actor_live(b))
             return 1;
     }
     return 0;
@@ -168,10 +167,9 @@ static void keyed_set(uint64_t a, uint32_t key) {
 static void keyed_prune(void) {
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
-        int32_t st = 0;
         if (!a) continue;
         uint32_t kept = atomic_load_explicit(&keyed[i].id, memory_order_relaxed);
-        if (coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && keyed[i].nh == coop_world_name_hash(a)) {
+        if (coop_actor_live(a) && keyed[i].nh == coop_world_name_hash(a)) {
             if (!kept) atomic_store_explicit(&keyed[i].id, actor_id(a), memory_order_relaxed);   // (taken now that it reads)
             if (!id_other(kept, a)) continue;
             static uint32_t n;   // (another actor of its name there: before the id, it took the key)
@@ -907,9 +905,8 @@ void spawn_tick(Cpu *c) {
         uint64_t at = atomic_load_explicit(&born[i].at_ns, memory_order_relaxed);
         if (!a || now - at < 300000000ull) continue;
         char nm[48];
-        int32_t st = 0;
         coop_actor_name(a, nm, sizeof nm);
-        int ready = coop_enemy_spawn_synced(nm) && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+        int ready = coop_enemy_spawn_synced(nm) && coop_actor_live(a);
         if (!ready && now - at < 3000000000ull) continue;
         uint64_t want = raw;   // taken (unless another was handed over into the slot meanwhile)
         if (!atomic_compare_exchange_strong(&born[i].actor, &want, 0) || !ready) continue;
@@ -1035,9 +1032,8 @@ void spawn_tick(Cpu *c) {
     for (int k = 0; k < 64; k++) {
         if (!spawned_mine[k].key) continue;
         uint64_t a = spawned_mine[k].actor;
-        int32_t st = 0;
         char nm[48];
-        int alive = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm)) && !id_other(spawned_mine[k].id, a);
+        int alive = coop_actor_live(a) && coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm)) && !id_other(spawned_mine[k].id, a);
         if (alive && !spawned_mine[k].id) spawned_mine[k].id = actor_id(a);   // (taken now that it reads)
         if (alive && coop_life_of(a) == 0) spawned_mine[k].dead = 1;
         if (alive && coop_world_spawn_key(a) == spawned_mine[k].key) continue;

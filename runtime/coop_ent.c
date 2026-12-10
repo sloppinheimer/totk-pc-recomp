@@ -696,5 +696,5 @@ static void ent_status_line(void) {
 
 int ent_is_loose(uint64_t a, char nm[48], float p[3]) {
     coop_actor_name(a, nm, 48);
-    return !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && ctn_alive(a) && coop_rd(a + COOP_ACTOR_POS, p, 12);
+    return !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && coop_actor_live(a) && coop_rd(a + COOP_ACTOR_POS, p, 12);
 }

@@ -73,6 +73,10 @@ void coop_rd_fail_report(void) {
     if (lost != said_lost) rt_log("coop: reads: %u failed at sites past the table", lost), said_lost = lost;
 }
 
+int coop_actor_live(uint64_t a) {
+    int32_t st = 0;
+    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+}
 uint32_t coop_actor_id(uint64_t a) {
     uint32_t g = 0;
     return a && coop_rd(a + 0x10, &g, 4) ? g : 0;

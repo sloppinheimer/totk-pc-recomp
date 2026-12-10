@@ -63,22 +63,17 @@ static uint32_t rel_num(uint64_t a) {   // an actor's number, 0 not read
 static int rel_is(const Rel *r, uint64_t c) { return c && rel_num(c) == r->cg && coop_world_name_hash(c) == r->nh; }   // its child still that actor, of the name it was found with
 static int rel_of(const Rel *r, uint64_t parent) { return r->parent == parent && rel_num(parent) == r->pg; }            // its parent still that actor
 static int rel_live(const Rel *r, uint64_t c) {   // its child still that actor, and alive
-    int32_t st = 0;
-    return c && coop_rd(c + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && rel_is(r, c);
+    return c && coop_actor_live(c) && rel_is(r, c);
 }
 static Rel rel[REL_N];
 static _Atomic int rel_n_used;
 
-static int alive_st(uint64_t a) {
-    int32_t st = 0;
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
-}
 static uint64_t link_actor(uint64_t link) {
     uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
     uint32_t id = ~0u, rid = 0;
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     uint64_t a = coop_rd_ptr(ref + 0x40);
-    return alive_st(a) ? a : 0;
+    return coop_actor_live(a) ? a : 0;
 }
 static uint32_t rel_key_of(uint64_t pa, uint32_t pb, const char *kname, uint32_t khash, uint32_t idx) {
     uint32_t h = 2166136261u ^ 0x52u;   // (apart from the spawn sync's other keys)
@@ -265,7 +260,7 @@ static void wpb_watch(En *e, uint32_t frame) {
             }
             wpb[k].actor = 0;
         }
-        if (!c || !alive_st(c) || coop_enemy_spawn_synced(nm)) continue;
+        if (!c || !coop_actor_live(c) || coop_enemy_spawn_synced(nm)) continue;
         if (k >= 0 && wpb[k].actor) continue;
         if (k < 0) k = fr;
         if (k < 0) continue;
@@ -329,7 +324,7 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
         {
             uint64_t c = wp_entry_actor(U, n, idx);
             char nm[48];
-            if (c && alive_st(c) && !strcmp(coop_actor_name(c, nm, sizeof nm), want)) a = c;
+            if (c && coop_actor_live(c) && !strcmp(coop_actor_name(c, nm, sizeof nm), want)) a = c;
         }
     if (!a) {
         uint32_t nm_ = atomic_fetch_add(&n_wpb_missing, 1) + 1;
@@ -352,7 +347,7 @@ typedef struct { uint64_t a[32]; int n; } Dummies;
 static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     (void)key;
     Dummies *d = arg;
-    if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && alive_st(a)) d->a[d->n++] = a;
+    if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && coop_actor_live(a)) d->a[d->n++] = a;
 }
 // TOTK_COOP_TEST_DUMMY_PROBE=1: once a second, each Evermean Dummy here and its Real (holder slot Real): their states
 // (+0x24) and sleep masks (+0x28), and this Link's distance. The written question (research enemy/gaps R80 2): in the
@@ -528,7 +523,7 @@ void en_rel_phase0(void) {
     if (frame - last_d >= 60) last_d = frame, walk_dummies(frame);
     for (int i = 0; i < REL_N; i++) {   // (a child gone, or another actor in its memory: let go of)
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
-        if (c && (!rel_is(&rel[i], c) || (!alive_st(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
+        if (c && (!rel_is(&rel[i], c) || (!coop_actor_live(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
     }
     // (each child's spawn-sync key is its relation's: a child keyed before under another key, its place, is keyed again)
     for (int i = 0; i < REL_N; i++) {

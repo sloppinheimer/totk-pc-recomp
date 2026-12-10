@@ -98,9 +98,8 @@ void coop_star_object(uint64_t o) { atomic_store_explicit(&star_obj, o, memory_o
 static float d2_of(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 static float xz2(const float a[3], const float b[3]) { float x = a[0] - b[0], z = a[2] - b[2]; return x * x + z * z; }
 static int alive(uint64_t a, uint32_t gen, const char *nm) {
-    int32_t st = 0;
     char n[48];
-    return a && coop_actor_id(a) == gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n, sizeof n), nm);
+    return a && coop_actor_id(a) == gen && coop_actor_live(a) && !strcmp(coop_actor_name(a, n, sizeof n), nm);
 }
 // This game's own fragments, for the delete request's hook (any thread): reason 0, not this code's, is a pick-up's or a
 // break's. A fragment this game took over, or made and not numbered yet, is in no list of drops (coop_drop_taken).

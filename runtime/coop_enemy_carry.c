@@ -177,8 +177,7 @@ static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, 
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
 static int part_live(uint64_t a, uint32_t key) {
-    int32_t st = 0;
-    return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key && !synced_enemy(a);   // (nor an enemy of the sync's own now: ridden_by)
+    return a > 0x10000 && coop_actor_live(a) && part_key(a) == key && !synced_enemy(a);   // (nor an enemy of the sync's own now: ridden_by)
 }
 
 // The owner, at phase 0 for each enemy it runs: what it drives, stated every other frame.

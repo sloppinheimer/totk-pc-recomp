@@ -240,9 +240,8 @@ static _Atomic uint32_t n_auto_noted, n_auto_full, n_auto_bound;
 // (autop) its bound actor still that actor: alive, and its +0x10 as when bound
 static int auto_alive(const Pend *e) {
     uint64_t a = atomic_load_explicit(&e->bound, memory_order_relaxed);
-    int32_t st = 0;
     uint32_t g = 0;
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(a + 0x10, &g, 4) && g == e->gen;
+    return a && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == e->gen;
 }
 void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell) {
     uint32_t frame = coop_sess_frame_no();
@@ -390,7 +389,6 @@ static void pend_tick(uint32_t frame) {
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
         if (!e->state) continue;
-        int32_t st = 0;
         char nm[48];
         float p[3];
         if (e->autop && have_me && (me[0] - e->at[0]) * (me[0] - e->at[0]) + (me[2] - e->at[2]) * (me[2] - e->at[2]) <= AUTO_KEEP_M * AUTO_KEEP_M) e->alive = frame;   // (an auto note: while this Link is near)
@@ -402,7 +400,7 @@ static void pend_tick(uint32_t frame) {
             continue;
         }
         // (an enemy's death holds its note; any other dropper's, a tree's or a pot's, has its 10 s from the ask)
-        if (e->dropper && !strncmp(e->by, "Enemy_", 6) && is_still(e->dropper, e->dropper_id) && coop_rd(e->dropper + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 &&
+        if (e->dropper && !strncmp(e->by, "Enemy_", 6) && is_still(e->dropper, e->dropper_id) && coop_actor_live(e->dropper) &&
             !strcmp(coop_actor_name(e->dropper, nm, sizeof nm), e->by)) {
             e->alive = frame;
             if (coop_rd(e->dropper + COOP_ACTOR_POS, p, 12)) memcpy(e->last, p, 12);

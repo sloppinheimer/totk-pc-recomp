@@ -143,9 +143,8 @@ static void set_opened(Cpu *c, uint64_t a) {
 // Still that chest: the same name and id, not going away.
 static int alive(const Chest *e) {
     char nm[48];
-    int32_t st = 0;
     return e->actor && e->gen && coop_actor_id(e->actor) == e->gen && coop_actor_name(e->actor, nm, sizeof nm) && !strcmp(nm, e->name) &&
-           coop_rd(e->actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+           coop_actor_live(e->actor);
 }
 
 static void send_one(const Chest *e, uint8_t flags) {

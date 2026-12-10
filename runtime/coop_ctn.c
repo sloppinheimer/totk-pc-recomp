@@ -68,11 +68,7 @@ static void queue_full(const char *what) {   // a full queue drops what comes: s
     int64_t now = frame_step_world_us();
     if (now - atomic_load(&said) > 10000000) atomic_store(&said, now), rt_log("coop: contraption: the queue of %s is full: dropped", what);
 }
-int ctn_alive(uint64_t a) {
-    int32_t st = 0;
-    return a && coop_rd(a + 0x24, &st, 4) && st >= 2 && st <= 6;
-}
-int ctn_alive_as(uint64_t a, uint32_t gen) { return ctn_alive(a) && coop_actor_id(a) == gen; }
+int ctn_alive_as(uint64_t a, uint32_t gen) { return coop_actor_live(a) && coop_actor_id(a) == gen; }
 // A part of a version being replaced or retired. 1: gone, going, or the request was accepted; 0: the game refused it
 // now (a delete lock is held), to be asked again. The request main+0x63baa8 reads the actor's lock object
 // ([actor +0x1a8]) first, and the game drops that object once the actor has passed state 7: asked on such an actor it
@@ -80,7 +76,7 @@ int ctn_alive_as(uint64_t a, uint32_t gen) { return ctn_alive(a) && coop_actor_i
 // there. Reason 0 is "delete this actor"; reason 3 is the far delete of an unload (research sync-v3/m2/p4/death-delete).
 int ctn_part_delete(Cpu *c, uint64_t a) {
     if (!a) return 1;
-    if (!ctn_alive(a) || !coop_rd_ptr(a + 0x1a8)) return 1;
+    if (!coop_actor_live(a) || !coop_rd_ptr(a + 0x1a8)) return 1;
     // Already asked and accepted (actor +0x28 bit 17): the game answers 0 to a second ask, which is no refusal. It goes
     // once its locks let it (research notes sync-v3/m2/p7/delete-refused, Q1 and Q3). Taken as refused, one such part
     // held up every later build (plan 37, note 12).
@@ -229,7 +225,7 @@ uint64_t ctn_stick_rider(uint64_t a) {
             id == -1 || !coop_rd(slot + 0x48, &sid, 4) || sid != id)
             continue;
         uint64_t rider = coop_rd_ptr(slot + 0x40);
-        if (ctn_alive(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
+        if (coop_actor_live(rider)) return rider;   // (the game's own readers also want the occupant in state 2 to 6)
     }
     return 0;
 }
@@ -642,7 +638,7 @@ void coop_ctn_note_onoff(uint64_t node, uint64_t actor) {
     }
 }
 static uint64_t onoff_node(uint64_t actor) {
-    for (int p = 0; actor && ctn_alive(actor) && p < 4; p++) {   // (a dead actor's node may be freed: finding 27)
+    for (int p = 0; actor && coop_actor_live(actor) && p < 4; p++) {   // (a dead actor's node may be freed: finding 27)
         unsigned k = (unsigned)(((actor >> 4) + (uint64_t)p) % NODE_N);
         if (atomic_load(&onoff_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&onoff_nodes[k].node);
@@ -657,13 +653,13 @@ void coop_ctn_note_fuse(uint64_t node, uint64_t actor) {
     for (int k = 0; k < 32; k++) if (atomic_load_explicit(&fuse_nodes[k].actor, memory_order_relaxed) == actor) { atomic_store(&fuse_nodes[k].node, node); return; }
     for (int k = 0; k < 32; k++) {
         uint64_t have = atomic_load(&fuse_nodes[k].actor), n = atomic_load(&fuse_nodes[k].node);
-        if (have && coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(n + 8) + 8) + 0x1f8) == have && ctn_alive(have)) continue;   // (still that bomb's)
+        if (have && coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(n + 8) + 8) + 0x1f8) == have && coop_actor_live(have)) continue;   // (still that bomb's)
         atomic_store(&fuse_nodes[k].node, node), atomic_store(&fuse_nodes[k].actor, actor);
         return;
     }
 }
 static uint64_t fuse_node(uint64_t actor) {
-    for (int k = 0; actor && ctn_alive(actor) && k < 32; k++) {
+    for (int k = 0; actor && coop_actor_live(actor) && k < 32; k++) {
         if (atomic_load(&fuse_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&fuse_nodes[k].node);
         return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) == actor ? node : 0;
@@ -950,7 +946,7 @@ static void floats_follow(Cpu *c) {
     plat_mutex_unlock(&grp_lock);
     for (int i = 0; i < nw; i++) {
         const float *f = w[i].f;
-        if (!ctn_alive(w[i].part)) continue;
+        if (!coop_actor_live(w[i].part)) continue;
         // A time bomb: armed as where it runs (the bit its own arming message sets, fuse node +0xe8 bit 0), and its
         // fuse (node +0xdc now, +0xe0 before) the runner's, never under 2 frames: at 0 the node here would ask the
         // bomb's death and blast by itself. The blast comes with the runner's. Research notes
@@ -1046,7 +1042,7 @@ static void rider_weight(Cpu *c) {
             for (int r = 0; reg[q].used && runs(&reg[q]) && !reg[q].asked && r < reg[q].n && !here; r++)
                 here = reg[q].parts[r] == ridden[i];
         plat_mutex_unlock(&grp_lock);
-        uint64_t body = here && ctn_alive(ridden[i]) ? ctn_main_body(ridden[i]) : 0;
+        uint64_t body = here && coop_actor_live(ridden[i]) ? ctn_main_body(ridden[i]) : 0;
         float m = 0;
         if (!body || !coop_rd(body + 0x130, &m, 4) || !(m > 0) || m > 1e6f) continue;
         // (a standing Link presses with its own weight, 10 kg, whatever the part weighs: the reduced mass is a contact
@@ -1081,7 +1077,7 @@ static void burning_phase0(Cpu *c) {
         plat_mutex_unlock(&grp_lock);
         if (!go) continue;
         for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
-            uint64_t comp = ctn_alive(parts[r]) ? chem_comp(parts[r]) : 0;
+            uint64_t comp = coop_actor_live(parts[r]) ? chem_comp(parts[r]) : 0;
             if (comp && (coop_guest_call(c, MOD_MAIN_BASE + 0x1b306fc, comp, (uint64_t)-1, 0, 0) & 1)) have |= 1u << r;
         }
         if (mine) {
@@ -1094,7 +1090,7 @@ static void burning_phase0(Cpu *c) {
         // five times a second for as long as the part burned there, finding 64)
         static struct { uint64_t a; int64_t us; int want; } asked[64];
         for (int r = 0; r < np && r < ENT_MEMBERS; r++) {
-            uint64_t comp = ((want ^ have) >> r & 1) && ctn_alive(parts[r]) ? chem_comp(parts[r]) : 0;
+            uint64_t comp = ((want ^ have) >> r & 1) && coop_actor_live(parts[r]) ? chem_comp(parts[r]) : 0;
             if (!comp) continue;
             int k = -1, w = (int)(want >> r & 1), said = 0;
             for (int q = 0; q < 64 && k < 0; q++) if (asked[q].a == parts[r]) k = q;
@@ -1247,7 +1243,7 @@ static void springs_phase0(Cpu *c) {
             if ((e->fp >> r & 1) && e->parts[r]) want[nw].actor = e->parts[r], want[nw].ext = e->pf[r][0], want[nw].limit = e->pf[r][1], want[nw].flags = (uint32_t)e->pf[r][2], nw++;
     }
     plat_mutex_unlock(&grp_lock);
-    for (int i = 0; i < nw; i++) if (ctn_alive(want[i].actor)) spring_apply(c, want[i].actor, &want[i]);
+    for (int i = 0; i < nw; i++) if (coop_actor_live(want[i].actor)) spring_apply(c, want[i].actor, &want[i]);
 }
 int coop_ctn_emitter_of_followed(uint64_t a) {
     uint64_t x = a, sh[64];
@@ -1369,7 +1365,7 @@ int ctn_edge_held(Cpu *c, uint64_t edge, float held[12]) {
 }
 void ctn_place(Cpu *c, uint64_t actor, const float m[12]) {   // one teleport of an actor, let through G1 as the drive's writes are
     static _Alignas(16) float mm[12];
-    if (!ctn_alive(actor)) return;
+    if (!coop_actor_live(actor)) return;
     memcpy(mm, m, sizeof mm);
     sync_writing = 1;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)mm, 0, 0);

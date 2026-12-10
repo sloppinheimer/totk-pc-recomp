@@ -36,6 +36,8 @@ const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
 // An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a
 // gone actor's memory again, also for one of the same name, so a kept pointer is still that actor only while this matches.
 uint32_t coop_actor_id(uint64_t actor);
+// The actor is in the world: its state (COOP_ACTOR_STATE) 2 to 6, past its making and not going away.
+int coop_actor_live(uint64_t actor);
 // A placed actor's placement hash ([actor+0x370]+0x88), the same in every game; 0: none (made at run time).
 uint64_t coop_actor_hash(uint64_t actor);
 // MurmurHash3 x86 32-bit, seed 0: the game's hash of names (blackboard keys, game data, an Enum's values, logic plugs).

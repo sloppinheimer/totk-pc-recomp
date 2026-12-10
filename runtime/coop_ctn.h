@@ -48,7 +48,6 @@ void ctn_phase0_kept(Cpu *c);
 void ctn_drive(Cpu *c);
 int coop_ctn_dev_on(uint64_t a);
 void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
-int ctn_alive(uint64_t a);
 // a group view's drive state, for a row that is another island's now
 void ctn_follow_reset(struct FollowState *fs);
 // the drive lets this copy rest

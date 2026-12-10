@@ -256,7 +256,7 @@ static void part_hit_tick(Cpu *c, uint64_t me) {
             d[i].a = coop_claim(c, d[i].handle, d[i].link, &ref), d[i].st = d[i].a ? 2 : 9, d[i].on = now + 1;
             if (d[i].a) coop_ent_test_mint(d[i].a);
         }
-        if (d[i].st == 2 && now > d[i].on && ctn_alive(d[i].a)) {   // (its entity is there a frame after it is minted; asked again till it is on)
+        if (d[i].st == 2 && now > d[i].on && coop_actor_live(d[i].a)) {   // (its entity is there a frame after it is minted; asked again till it is on)
             d[i].on = now + 1;
             if (!ctn_part_on(d[i].a)) ctn_toggle_put(c, d[i].a, 1);
         }
@@ -359,7 +359,7 @@ void coop_ent_bench_tick(Cpu *c, uint64_t me) {
                 fan[k] = coop_claim(c, handle[k], link[k], &ref);
                 stage[k] = fan[k] ? 2 : 9;
             }
-            if (stage[k] == 2 && !minted[k] && ctn_alive(fan[k])) coop_ent_test_mint(fan[k]), minted[k] = 1;
+            if (stage[k] == 2 && !minted[k] && coop_actor_live(fan[k])) coop_ent_test_mint(fan[k]), minted[k] = 1;
             if (stage[k] == 9) { rt_log("coop: bench: fan %d could not be made: the scene is not ready", k); bench_scene = 0; return; }
             all &= minted[k];
         }
@@ -375,7 +375,7 @@ void coop_ent_bench_tick(Cpu *c, uint64_t me) {
     static double said;
     static float carry_max;
     double t = now - ready_at - 8;
-    uint64_t body = ctn_alive(fan[0]) ? ctn_main_body(fan[0]) : 0;
+    uint64_t body = coop_actor_live(fan[0]) ? ctn_main_body(fan[0]) : 0;
     float m[12];
     if (done || t < 0) return;
     if (!body || !coop_rd(body + 0x98, m, sizeof m)) { rt_log("coop: bench: %.1f s: fan 0 is gone: the scenario did not land", now), done = 1; return; }

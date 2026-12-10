@@ -3118,16 +3118,15 @@ void en_fx_phase0(Cpu *c) {
             coop_actors_all(pick_find, &q);
             a = q.hit;
         }
-        int32_t st = 0;
         if (a && held_by_anyone(a)) {   // (not a lying one: left, and the message is used up)
             static _Atomic int said_held;
             if (atomic_fetch_add(&said_held, 1) < 20) rt_log("coop: en: pick: this game's %s (object %d/%u) is held here: not deleted (another game's enemy picked up its own)", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
-        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && pick_own(pcell, a, pickq[k].arg)) {
+        } else if (a && coop_actor_live(a) && pick_own(pcell, a, pickq[k].arg)) {
             atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is the copy's to pick up: its owner's enemy picked it up", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
-        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+        } else if (a && coop_actor_live(a)) {
             coop_deleted_here(a);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
             atomic_fetch_add(&n_pick_done, 1);

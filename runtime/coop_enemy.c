@@ -161,9 +161,8 @@ static int kind_of(const char *nm) {
 
 // ---- Reads of the game -----------------------------------------------------------------------------------------------
 int en_alive(uint64_t a, uint32_t gen) {
-    int32_t st = 0;
     uint32_t g = 0;
-    return a > 1 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(a + 0x10, &g, 4) && g == gen;
+    return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
 }
 // An actor's keep range: the radius of the far test main+0x265928 (the actor's virtual +0x2b0, its answer turned into
 // delete reason 3), which deletes it once every observer is beyond it (take_far, "A taker beyond the enemy's keep

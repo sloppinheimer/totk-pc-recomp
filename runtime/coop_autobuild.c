@@ -234,9 +234,8 @@ static void dev_on(uint64_t a, uint32_t *on11, uint32_t *e28) {
 }
 static int live_device(int i, char *nm, size_t n) {
     uint64_t a = atomic_load(&tracked[i]);
-    int32_t st = 0;
     coop_actor_name(a, nm, n);
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+    return a && coop_actor_live(a);
 }
 // TOTK_COOP_TEST_ABHIT=<s> (with TOTK_COOP_TEST_ABLOG and tools/coop/autobuild_3rd.txt, whose sword swings come 2 s
 // and 4 s after it): at that world time game A's Link (the first joined) is put 1 m outside the build's first fan,

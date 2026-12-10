@@ -1912,9 +1912,8 @@ static int obj_sane(const CoopObj *o) {
     return l2 > 0.5f && l2 < 1.5f;
 }
 static int actor_is(uint64_t a, const char *name) {   // alive, and of that name (not another actor in its memory)
-    int32_t st = 0;
     char nm[48];
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, nm, sizeof nm), name);
+    return a && coop_actor_live(a) && !strcmp(coop_actor_name(a, nm, sizeof nm), name);
 }
 // (its id too: set with every actor a mirror slot is given; a same-named actor in a gone copy's memory is no copy)
 static int copy_alive(const Slot *s, int k) { return actor_is(s->mir[k].actor, s->mir[k].name) && coop_actor_id(s->mir[k].actor) == s->mir[k].gen; }
@@ -2474,8 +2473,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // here too, it flew on through the wall: a copy has no hit of its own, a play session, 2026-11-06. The burst
         // where the owner's beam hits is not shown here: what makes it is not found.)
         if (s->mir[k].blowing && s->mir[k].state == 3) {   // going off: left to do it, then let go (3 s)
-            int32_t st = 0;
-            int alive = coop_rd(s->mir[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+            int alive = coop_actor_live(s->mir[k].actor);
             if (++s->mir[k].ticks < COPY_WARMUP + 180 && alive) continue;
             static int said_go;
             if (said_go++ < 40)
@@ -3916,9 +3914,8 @@ static void fix_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     if (d2 < 15.f * 15.f) ff->found[ff->n++] = a;   // (9 m above, 6 m beside it on the map)
 }
 static int fix_board_ok(uint64_t a, const char *nm) {
-    int32_t st = 0;
     char n2[48];
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n2, sizeof n2), nm);
+    return a && coop_actor_live(a) && !strcmp(coop_actor_name(a, n2, sizeof n2), nm);
 }
 // Each tick: the enemies of each kind this game has, and their boards (looked for among every actor, at rest too,
 // every 2 s until two are found).
@@ -4345,8 +4342,7 @@ static uint64_t key_cached(uint32_t key, const char *name) {
     for (int i = 0; i < 128; i++)
         if (key_found[i].actor && key_found[i].key == key) {
             char nm[48];
-            int32_t st = 0;
-            if (coop_rd(key_found[i].actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && key_is(i, key_found[i].actor) &&
+            if (coop_actor_live(key_found[i].actor) && key_is(i, key_found[i].actor) &&
                 !strcmp(coop_actor_name(key_found[i].actor, nm, sizeof nm), key_found[i].name) && !strcmp(nm, name))
                 return key_found[i].actor;
             key_found[i].actor = 0;
@@ -4673,7 +4669,7 @@ static int gone_state(int i, uint32_t *rec, uint64_t *occ) {   // 0 gone, 1 stan
     uint64_t h = 0, o = 0;
     int32_t st = 0;
     *rec = 0, *occ = 0;
-    int here = coop_actor_id(gonew[i].a) == gonew[i].no && coop_rd(gonew[i].a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+    int here = coop_actor_id(gonew[i].a) == gonew[i].no && coop_actor_live(gonew[i].a);
     if (!gonew[i].place || !coop_rd(gonew[i].place + 0x88, &h, 8) || h != gonew[i].hash || !coop_rd(gonew[i].place + 0x98, rec, 4)) return here ? 1 : 3;
     coop_rd(gonew[i].place + 0x20, &o, 8), *occ = o &= ~3ull;   // (the actor on the record, its two low bits flags)
     if (here) return 1;
@@ -4707,9 +4703,8 @@ static struct { uint64_t ch, dc; uint32_t no; int tick; } gone_kid[GONE_KIDS];  
 static int gone_kid_at;
 static void gone_kid_back(int i) {
     uint64_t ch = gone_kid[i].ch;
-    int32_t st = 0;
     uint16_t w = 0;
-    if (coop_actor_id(ch) == gone_kid[i].no && coop_rd(ch + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8) == gone_kid[i].dc &&
+    if (coop_actor_id(ch) == gone_kid[i].no && coop_actor_live(ch) && coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8) == gone_kid[i].dc &&
         coop_rd(gone_kid[i].dc + 0x2c, &w, 2) && (w & 2)) {
         static int said;
         if (said++ < 20) rt_log("coop: gone: a child %llx lives on (its delete %s): its kill is recorded again", (unsigned long long)ch, gone_kid[i].tick < 0 ? "was refused" : "was taken 2 s ago");
@@ -5403,11 +5398,10 @@ static void tree_tell(uint64_t me) {
         dsent[dsent_n % 32].key = f[k].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
         CoopObj o[2];
         int no = 1, trunk = 0;
-        int32_t st = 0;
         memset(o, 0, sizeof o);
         o[0].id = COOP_OBJ_KEYED | f[k].key, o[0].flags = f[k].low ? 0 : COOP_OBJ_CUT, o[0].life = !f[k].low && f[k].pulled;
         snprintf(o[0].name, sizeof o[0].name, "%s", f[k].name), memcpy(o[0].pos, f[k].pos, 12);
-        if (!f[k].low && f[k].stump && coop_actor_id(f[k].stump) == f[k].stump_no && coop_rd(f[k].stump + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+        if (!f[k].low && f[k].stump && coop_actor_id(f[k].stump) == f[k].stump_no && coop_actor_live(f[k].stump)) {
             float m[9];   // (its own place, else its tree's)
             o[1].id = o[0].id, o[1].flags = COOP_OBJ_CUTPIECE;
             coop_actor_name(f[k].stump, o[1].name, sizeof o[1].name);
@@ -5416,7 +5410,7 @@ static void tree_tell(uint64_t me) {
             else memcpy(o[1].q, f[k].q, 16);
             no = 2;
         }
-        if (!f[k].pulled && f[k].trunk && coop_actor_id(f[k].trunk) == f[k].trunk_no && coop_rd(f[k].trunk + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+        if (!f[k].pulled && f[k].trunk && coop_actor_id(f[k].trunk) == f[k].trunk_no && coop_actor_live(f[k].trunk)) {
             trunk = coop_enemy_loot_letgo(f[k].trunk, f[k].name, f[k].pos, 0) != 0;
             if (trunk) my_trunks[my_trunks_n % 16].a = f[k].trunk, my_trunks[my_trunks_n % 16].no = f[k].trunk_no, my_trunks[my_trunks_n % 16].key = f[k].key, my_trunks[my_trunks_n++ % 16].tick = prop_tick;
         }
@@ -6071,8 +6065,7 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
 // the Fuse, main+0x456674).
 static uint64_t gear_attachment(uint64_t w) {
     uint64_t wc = w ? coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x208) : 0, a = wc ? att_link(wc + 0xb0) : 0;
-    int32_t st = 0;
-    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 ? a : 0;
+    return a && coop_actor_live(a) ? a : 0;
 }
 #define FUSE_REP 8
 static struct { CoopObj o; int at, left; } fuse_rep[FUSE_REP];   // kind 7 notices still to be repeated
@@ -7206,8 +7199,7 @@ static int left_first(void) {   // the lowest player number here (this game's ow
     return me;
 }
 static int left_alive(int i) {
-    int32_t st = 0;
-    return left_[i].actor && coop_actor_id(left_[i].actor) == left_[i].gen && coop_rd(left_[i].actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+    return left_[i].actor && coop_actor_id(left_[i].actor) == left_[i].gen && coop_actor_live(left_[i].actor);
 }
 // This game's own drops that were picked up or broken here, by their numbers (coop_life.c's delete hook, any thread; a
 // weapon taken into this Link's gear is no delete). Said to a player who comes, which may have taken one over.
@@ -7673,8 +7665,7 @@ static int away_list(CoopObj *out, int n, int max) {
     for (int i = 0; i < AWAY_N; i++) {
         if (away[i].st == 1) {
             uint64_t a = away[i].actor;
-            int32_t st = 0;
-            int there = coop_actor_id(a) == away[i].gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
+            int there = coop_actor_id(a) == away[i].gen && coop_actor_live(a);
             if (there && (prop_tick - away[i].tick > 60 || in_my_gear(a))) away[i].st = 0;   // (no longer asked, or taken into a hand)
             if (there) continue;
             if (coop_drop_taken(away[i].o.id)) { away[i].st = 0; continue; }   // (picked up or broken: said so already)
@@ -8100,9 +8091,8 @@ static void ride_resolve(void) {
         }
         // (kept for a second, a miss too, unless the actor found is gone or another at its address: findings 8 and 10)
         if (s->ride_res_owner == s->ride_owner && s->ride_res_id == s->ride_id && prop_tick - s->ride_res_tick < 30) {
-            int32_t st = 0;
             uint32_t g = 0;
-            if (!s->ride_actor || (coop_rd(s->ride_actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(s->ride_actor + 0x10, &g, 4) && g == s->ride_gen)) continue;
+            if (!s->ride_actor || (coop_actor_live(s->ride_actor) && coop_rd(s->ride_actor + 0x10, &g, 4) && g == s->ride_gen)) continue;
         }
         uint64_t a = 0;
         if (s->ride_owner == COOP_RIDE_LIFT) { a = coop_lift_find(s->ride_id, s->want_pos); }   // (this game's lift: coop_story.c)
@@ -8446,8 +8436,7 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
 // away for two minutes (coop_check.c, the "sl" entries).
 uint64_t coop_eq_weapon(uint64_t actor) {
     uint64_t w = eq_item(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230), 0);
-    int32_t st = -1;
-    return w && coop_rd(w + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 ? w : 0;
+    return w && coop_actor_live(w) ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
 // weapon of an arrow hit its owner's game sends on (coop_world.c, ce_take).

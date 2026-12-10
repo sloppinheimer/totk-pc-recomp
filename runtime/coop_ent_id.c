@@ -266,7 +266,7 @@ void ent_mirror_forget(uint64_t actor) { if (actor) enter_ask(actor, 3); }
 void ent_enter_glued(Cpu *c, uint64_t actor) {
     (void)c;
     char nm[48];
-    if (!actor || !ctn_alive(actor) || !ctn_spr(actor) || ent_by_actor(actor)) return;
+    if (!actor || !coop_actor_live(actor) || !ctn_spr(actor) || ent_by_actor(actor)) return;
     coop_actor_name(actor, nm, sizeof nm);
     if (!strncmp(nm, "Player", 6)) return;
     // (A part that is fused, or being fused (attachment state [comps+0x120]+0x420 2 to 5), was stated as gone. Its glue may be

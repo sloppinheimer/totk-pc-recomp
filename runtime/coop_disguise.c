@@ -52,9 +52,8 @@ static uint32_t n_hidden, n_shown, n_gone, n_reoff;
 
 static uint64_t comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 static int alive(uint64_t a, uint32_t gen) {   // the same actor, still in the world (as coop_enemy.c's live test)
-    int32_t st = 0;
     uint32_t g = 0;
-    return a > 1 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(a + 0x10, &g, 4) && g == gen;
+    return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
 }
 static uint64_t main_body(uint64_t a) {
     uint64_t c = comps(a), phys = c ? coop_rd_ptr(c + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;

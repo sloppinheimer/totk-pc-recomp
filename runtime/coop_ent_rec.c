@@ -339,7 +339,7 @@ static void rec_one(Cpu *c, Stated *st, int st_i) {
             if (!e || e->owner != st->from || e->actor || e->making || e->life != LIFE_LIVE) continue;
             if (e->death_ms && now - e->death_ms < 5000) continue;   // (its death was just replayed here, or its create just failed)
             if (e->mir_id && !e->mir_resolved) { if (now - e->entered_ms < 1500) continue; }   // (the mirror is asked: the tick answers)
-            if (e->mir_id && e->mir_resolved && e->mir_actor && ctn_alive(e->mir_actor)) {
+            if (e->mir_id && e->mir_resolved && e->mir_actor && coop_actor_live(e->mir_actor)) {
                 ent_bind(e, e->mir_actor);
                 if (e->mir_copy) e->flags |= ENT_COPY;
                 acted = 1;
