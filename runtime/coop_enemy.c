@@ -1314,7 +1314,6 @@ static void lg_refresh(uint64_t now) {
                    lg_why[i] == 1 ? "its map links name it, its boss's" : "it and that one link to the same army manager", n_lg_minion, n_lg_army, n_lg_mount);
     }
 }
-static int talus_body(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint"); }
 static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     if (e->part_ns && now - e->part_ns < SEC) {
         int k = e->part_of - 1;
@@ -1354,7 +1353,7 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     const char *n = e->name;
     char body[64] = "";
     float near = 0;
-    if (!strncmp(n, "Enemy_Golem", 11) && (strstr(n, "_Arm_") || strstr(n, "WeakPoint"))) near = 40;
+    if (en_talus_arm(n) || en_talus_ore(n)) near = 40;
     else if (strstr(n, "_Bone_") && strstr(n, "_Head")) {
         const char *h = strstr(n, "_Head");
         snprintf(body, sizeof body, "%.*s%s", (int)(h - n), n, h + 5);
@@ -1365,7 +1364,7 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     float bd = near * near, second = 1e30f;
     for (int i = 0; i < EN_N; i++) {
         En *b = &en_tab[i];
-        if (!b->used || b == e || b->life != EN_LIVE || !b->name[0] || (body[0] ? strcmp(b->name, body) : !talus_body(b->name))) continue;
+        if (!b->used || b == e || b->life != EN_LIVE || !b->name[0] || (body[0] ? strcmp(b->name, body) : !en_talus_body(b->name))) continue;
         float d = 0;
         for (int k = 0; k < 3; k++) d += (b->pose[k] - e->pose[k]) * (b->pose[k] - e->pose[k]);
         if (d < bd) second = bd < near * near ? bd : second, bd = d, best = i;

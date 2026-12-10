@@ -1327,7 +1327,7 @@ static const char *const mat_stal[MAT_N + 1] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 
 static const char *const mat_stalnox[MAT_N + 1] = {"Mt_Eye", "Mt_Rib_1", "Mt_Rib_2", "Mt_Rib_3", "Mt_Rib_4", "Mt_Chin", "Mt_Arm_L", 0};
 static int mat_wide(const char *const *k) { return k[0] && k[1] && k[2] && k[3] && k[4]; }
 static const char *const *mat_kind(const char *n) {
-    if (!strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint")) return mat_talus;
+    if (en_talus_body(n)) return mat_talus;
     if (!strcmp(n, "Enemy_Giant_Bone") || !strcmp(n, "Enemy_Giant_Bone_AllDay")) return mat_stalnox;
     if (!strncmp(n, "Enemy_Giant_Bone", 16)) return NULL;   // (its eye, Rib, Chin, Arm_L)
     if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
@@ -3261,8 +3261,8 @@ static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) +
 #define VT_MIMIC_GOLEM 0x3781790
 // 1 a Talus's body, 2 one of its arms, 3 a Pebblit; 0 none of them
 static int tex_kind(const char *n) {
-    if (strncmp(n, "Enemy_Golem", 11) || strstr(n, "WeakPoint")) return 0;
-    return strstr(n, "_Arm_") ? 2 : !strncmp(n, "Enemy_Golem_Little", 18) ? 3 : 1;
+    if (strncmp(n, "Enemy_Golem", 11) || en_talus_ore(n)) return 0;
+    return en_talus_arm(n) ? 2 : en_pebblit(n) ? 3 : 1;
 }
 static uint64_t tex_mgr(void) {
     uint64_t g = coop_rd_ptr(MOD_MAIN_BASE + 0x395dc78), o = g ? coop_rd_ptr(g) : 0;

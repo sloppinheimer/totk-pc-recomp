@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "coop_ctr.h"
 #include "coop_game.h"
@@ -338,6 +339,14 @@ uint32_t en_life_no(void);
 void en_entry_free(En *e);
 
 // Reads of the game (any thread; 0 or the neutral value when a pointer is missing).
+// A Talus by its actor's name (Enemy_Golem*): its arm, its ore (a weak point, an actor of its own), and its body,
+// which is neither and not a Pebblit (Enemy_Golem_Little*).
+static inline int en_talus_arm(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "_Arm_"); }
+static inline int en_talus_ore(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "WeakPoint"); }
+static inline int en_pebblit(const char *n) { return !strncmp(n, "Enemy_Golem_Little", 18); }
+static inline int en_talus_body(const char *n) {
+    return !strncmp(n, "Enemy_Golem", 11) && !en_pebblit(n) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint");
+}
 static inline uint64_t en_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 static inline uint64_t en_bsa(uint64_t a) { uint64_t k = en_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
 int32_t en_hp_of(uint64_t actor);

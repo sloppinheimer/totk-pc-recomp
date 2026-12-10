@@ -439,7 +439,7 @@ static void far_copy_test(Cpu *c) {
 // Enemy_Golem body (not a Pebblit) within 40 m that the enemy sync knows [guess: by place; the update-dependency edge to
 // it comes only at the arm's first prepare, research Talus-arms.md section 4]. 0: not an arm, or no Talus known.
 static uint32_t part_key(uint64_t a, const char *nm) {
-    if (strncmp(nm, "Enemy_Golem", 11) || !strstr(nm, "_Arm_")) return 0;
+    if (!en_talus_arm(nm)) return 0;
     float p[3];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
     uint64_t best = 0, ha = 0;
@@ -451,7 +451,7 @@ static uint32_t part_key(uint64_t a, const char *nm) {
         float q[3], d;
         int32_t st = 0;
         coop_actor_name(t, tn, sizeof tn);
-        if (strncmp(tn, "Enemy_Golem", 11) || !strncmp(tn, "Enemy_Golem_Little", 18) || strstr(tn, "_Arm_") || strstr(tn, "WeakPoint")) continue;
+        if (!en_talus_body(tn)) continue;
         if (!coop_rd(t + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = dist3(p, q)) > bd) continue;
         uint64_t xa = 0;
         uint32_t xb = 0;
@@ -473,12 +473,12 @@ static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) { 
     f->found = a;
 }
 static int reserve_child_name(const char *nm) {
-    if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "_Arm_")) return 1;
+    if (en_talus_arm(nm)) return 1;
     if (strstr(nm, "_Bone_") && strstr(nm, "_Head")) return 1;
     // (a Talus's weak point, its WeakPointUser's actor, and an Evermean's Real, its Dummy's holder child: coop_enemy_rel.c
     // walk_weakpoints, walk_dummies. A Real whose Dummy has neither a placement nor a spawn key is never sent: each game's
     // own Dummy makes its own.)
-    if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "WeakPoint")) return 1;
+    if (en_talus_ore(nm)) return 1;
     if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
     // An enemy's shots, the census's Shooter reserves of enemy names (research enemy/gaps/R3-data q1_child_actors.tsv,
     // "shootable"): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
@@ -1317,7 +1317,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     // keys them), and every game's Talus makes its own. Made by name before this game's Talus stood, the re-make's arm
     // stood 0.8 s, asleep, bound as the copy and drawn at its owner's place for its last 0.05 s, and went as this game's
     // Talus loaded and its own arm took the key (build/night-moves Golem_D, A's 4f7bbecd and 717bb9d9, made at 166767.0).
-    if (!strncmp(name, "Enemy_Golem", 11) && strstr(name, "_Arm_")) {
+    if (en_talus_arm(name)) {
         ArmFind af = {name, key, 0};
         coop_actors_all(arm_find_fn, &af);
         if (af.found) {
@@ -1330,8 +1330,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
             char tn[48];
             float q[3];
             coop_actor_name(t, tn, sizeof tn);
-            if (strncmp(tn, "Enemy_Golem", 11) || !strncmp(tn, "Enemy_Golem_Little", 18) || strstr(tn, "_Arm_") || strstr(tn, "WeakPoint") ||
-                !coop_rd(t + COOP_ACTOR_POS, q, 12) || dist3(q, pos) > 40)
+            if (!en_talus_body(tn) || !coop_rd(t + COOP_ACTOR_POS, q, 12) || dist3(q, pos) > 40)
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: this game's own %s here makes its own arms (keyed when one runs)", name, key, why, tn);
@@ -1343,8 +1342,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         // Made by name, they stood beside that Talus's own as a second set: build/moves-r2 Golem_Fort_D, B's three by-name
         // arms of A's Fort Talus at 89323.5, its parts 4 in A and 7 in B for 142 s.)
         for (int k = 0; k < 32; k++) {
-            if (!made[k].state || made[k].gone || strncmp(made[k].name, "Enemy_Golem", 11) || !strncmp(made[k].name, "Enemy_Golem_Little", 18) ||
-                strstr(made[k].name, "_Arm_") || strstr(made[k].name, "WeakPoint") || dist3(made[k].pos, pos) > 40)
+            if (!made[k].state || made[k].gone || !en_talus_body(made[k].name) || dist3(made[k].pos, pos) > 40)
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: the %s being made here makes its own arms (keyed when one runs)", name, key, why, made[k].name);
