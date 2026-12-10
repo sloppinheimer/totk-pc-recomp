@@ -177,6 +177,7 @@ had frames paired with its owner's had them measured ("judged N of M enemies", p
 """
 import bisect
 import json
+import record
 import math
 import os
 import re
@@ -340,17 +341,12 @@ def stood_of(d):
     out = []
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if r.get('menu') == 1 and 't' in r:
-                if out and r['t'] - 1 <= out[-1][1]:
-                    out[-1] = (out[-1][0], r['t'] + 1)
-                else:
-                    out.append((r['t'] - 1, r['t'] + 1))
+    for r in record.rows(path):
+        if r.get('menu') == 1 and 't' in r:
+            if out and r['t'] - 1 <= out[-1][1]:
+                out[-1] = (out[-1][0], r['t'] + 1)
+            else:
+                out.append((r['t'] - 1, r['t'] + 1))
     # (and its log's pause lines, from the second's clock line before "this Link is paused" to a second past the one
     # before "this Link runs": a survey's pause menu, which the audit's once-a-second record can miss)
     t = start = None
@@ -604,15 +600,10 @@ def audit_links(d):
     out = []
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8-sig', errors='replace') as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            q = (r.get('me') or {}).get('p')
-            if 't' in r and q and len(q) == 3:
-                out.append((r['t'], q[0], q[2]))
+    for r in record.rows(path, encoding='utf-8-sig'):
+        q = (r.get('me') or {}).get('p')
+        if 't' in r and q and len(q) == 3:
+            out.append((r['t'], q[0], q[2]))
     out.sort()
     return out
 
@@ -732,17 +723,12 @@ def load_stands(d):
     out, on = set(), False
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if 't' not in r:
-                continue
-            on = r.get('loading') == 1 or (on and r.get('menu') == 1)
-            if on:
-                out.add(int(r['t']))
+    for r in record.rows(path):
+        if 't' not in r:
+            continue
+        on = r.get('loading') == 1 or (on and r.get('menu') == 1)
+        if on:
+            out.add(int(r['t']))
     return out
 
 
@@ -1057,14 +1043,9 @@ def menu_samples(d):
     out = []
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if r.get('menu') == 1 and 't' in r:
-                out.append(r['t'])
+    for r in record.rows(path):
+        if r.get('menu') == 1 and 't' in r:
+            out.append(r['t'])
     return out
 
 
@@ -4655,23 +4636,16 @@ def mirror_copies(d):
     out, last = [], {}
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"copies":[{' not in line:
+    for r in record.rows(path, has='"copies":[{'):
+        t, me = r.get('t'), r.get('id')
+        for c in r.get('copies') or []:
+            if c.get('owner') == me or not c.get('p'):
                 continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            t, me = r.get('t'), r.get('id')
-            for c in r.get('copies') or []:
-                if c.get('owner') == me or not c.get('p'):
-                    continue
-                k = (c.get('owner'), c.get('id'), c.get('name'))
-                if k not in last or t - last[k][3] > 1.5:
-                    last[k] = [c.get('name'), t, c['p'], t, c['p']]
-                    out.append(last[k])
-                last[k][3], last[k][4] = t, c['p']
+            k = (c.get('owner'), c.get('id'), c.get('name'))
+            if k not in last or t - last[k][3] > 1.5:
+                last[k] = [c.get('name'), t, c['p'], t, c['p']]
+                out.append(last[k])
+            last[k][3], last[k][4] = t, c['p']
     return out
 
 
@@ -5586,29 +5560,22 @@ def link_rows(d):
     if not os.path.exists(path):
         return None
     out, nb, seen, ps = defaultdict(list), defaultdict(lambda: defaultdict(int)), False, []
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"k":"lk"' not in line:
+    for r in record.rows(path, has='"k":"lk"'):
+        seen = True
+        if r.get('ps'):
+            if ps and r['t'] - ps[-1][1] <= 0.1:
+                ps[-1][1] = r['t']
+            else:
+                ps.append([r['t'], r['t']])
+        for a in r.get('lk', []):
+            if len(a) < 9:
                 continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
+            pid = int(str(a[0])[1:]) if str(a[0])[1:].isdigit() else None
+            if pid is None:
                 continue
-            seen = True
-            if r.get('ps'):
-                if ps and r['t'] - ps[-1][1] <= 0.1:
-                    ps[-1][1] = r['t']
-                else:
-                    ps.append([r['t'], r['t']])
-            for a in r.get('lk', []):
-                if len(a) < 9:
-                    continue
-                pid = int(str(a[0])[1:]) if str(a[0])[1:].isdigit() else None
-                if pid is None:
-                    continue
-                pose = list(a[9:18]) + [3] if a[8] and len(a) >= 18 else None
-                nb[pid][a[8]] += 1
-                out[pid].append((r['t'], a[1:4], a[4:8], '00000000', 0.0, None, r.get('fr'), None, pose, None))
+            pose = list(a[9:18]) + [3] if a[8] and len(a) >= 18 else None
+            nb[pid][a[8]] += 1
+            out[pid].append((r['t'], a[1:4], a[4:8], '00000000', 0.0, None, r.get('fr'), None, pose, None))
     return (out, nb, [(a - 0.05, b + 0.05) for a, b in ps]) if seen else None
 
 
@@ -5731,30 +5698,23 @@ def sky_falls(d):
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"k":"sk"' not in line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            key = (r['id'], r.get('g'))
-            b = out.get(key)
-            if b is None or (b['n'] != r['n']):
-                b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
-            if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
-                b['rt'], b['rp'] = r['t'], r['p']
-            # (gone in its flight: the last two samples tell its speed, and it was nowhere at rest)
-            if r.get('gone') and not b['rest'] and 'lp' in b and b['lt'] > b['pt']:
-                n = math.dist(b['lp'], b['pp'])
-                b['v'], b['w'] = n / (b['lt'] - b['pt']), [(q - r) / n if n else 0.0 for q, r in zip(b['lp'], b['pp'])]
-            if not r.get('gone'):
-                b['pt'], b['pp'] = b.get('lt', r['t']), b.get('lp', r['p'])
-                b['lt'], b['lp'] = r['t'], r['p']
-            if not b['rest']:
-                fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
-                b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
+    for r in record.rows(path, has='"k":"sk"'):
+        key = (r['id'], r.get('g'))
+        b = out.get(key)
+        if b is None or (b['n'] != r['n']):
+            b = out[key] = {'n': r['n'], 't0': r['t'], 'p0': r['p'], 't': r['t'], 'p': r['p'], 'rest': 0}
+        if r.get('rest', 0) and 'rt' not in b:   # (its first rest whatever its fall: a counterpart's match only, below)
+            b['rt'], b['rp'] = r['t'], r['p']
+        # (gone in its flight: the last two samples tell its speed, and it was nowhere at rest)
+        if r.get('gone') and not b['rest'] and 'lp' in b and b['lt'] > b['pt']:
+            n = math.dist(b['lp'], b['pp'])
+            b['v'], b['w'] = n / (b['lt'] - b['pt']), [(q - r) / n if n else 0.0 for q, r in zip(b['lp'], b['pp'])]
+        if not r.get('gone'):
+            b['pt'], b['pp'] = b.get('lt', r['t']), b.get('lp', r['p'])
+            b['lt'], b['lp'] = r['t'], r['p']
+        if not b['rest']:
+            fell = r['p'][1] <= b['p0'][1] - SKY_FALL_M
+            b['t'], b['p'], b['rest'] = r['t'], r['p'], 1 if (r.get('rest', 0) and fell) else 0
     return out
 
 
@@ -5884,15 +5844,8 @@ def strikes_of(d):
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return out
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            if '"k":"ls"' not in line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            out.append({'t': r['t'], 'p': r['p'], 'own': r.get('own', 1), 'st': r.get('st', 0)})
+    for r in record.rows(path, has='"k":"ls"'):
+        out.append({'t': r['t'], 'p': r['p'], 'own': r.get('own', 1), 'st': r.get('st', 0)})
     return out
 
 
