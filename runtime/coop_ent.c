@@ -176,8 +176,6 @@ int ent_ring_take(Ev *out) {
 }
 
 // ---- Paused, loading, peers (S 1.2) -------------------------------------------------------------------------------------------
-static _Atomic int64_t phase0_ms;
-int ent_paused(void) { return ent_ms() - atomic_load(&phase0_ms) > 300; }
 int ent_peer_i(uint64_t inc) {
     int id = inc ? coop_ctr_route(inc) : 0;
     return id >= 1 && id <= ENT_PEERS ? id - 1 : -1;
@@ -604,7 +602,6 @@ static void ent_status_line(void);
 void coop_ent_phase0(Cpu *c) {
     ent_reader_open();
     coop_lock_wait(&ent_lock);
-    atomic_store(&phase0_ms, ent_ms());
     ent_hash_tidy();
     own_peer_events();
     // 1. the pause queue, then the transport, in arrival order; then the latest-only slots
@@ -633,7 +630,7 @@ void coop_ent_phase0(Cpu *c) {
     coop_lightroot_phase0(c);
 }
 void coop_ent_drive(Cpu *c) {
-    if (coop_sess_loading() || ent_paused()) return;
+    if (coop_sess_loading() || coop_sess_paused()) return;
     ctn_drive(c);
 }
 // The entity sync's reader of the transport's inbox (coop_msg.c). Opened before the first session, from the first poll:
@@ -647,7 +644,7 @@ static void ent_reader_open(void) {
 void coop_ent_net(void) {
     ent_reader_open();
     CoopCtrHb hb = {0};
-    if (ent_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
+    if (coop_sess_paused()) hb.flags |= COOP_CTR_HB_PAUSED;
     if (coop_sess_loading()) hb.flags |= COOP_CTR_HB_LOADING;
     if (coop_relay_port()) hb.flags |= COOP_CTR_HB_HOST;
     if (ent_saved_told()) hb.flags |= COOP_CTR_HB_TOLD;

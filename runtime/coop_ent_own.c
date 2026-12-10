@@ -1147,7 +1147,7 @@ int own_pq_take(CoopCtrMsg *m) {
 void own_net(void) {
     static int was_loading;
     int64_t now = ent_ms();
-    int paused = ent_paused(), loading = coop_sess_loading();
+    int paused = coop_sess_paused(), loading = coop_sess_loading();
     if (!coop_ctr_me()) return;
     coop_lock_wait(&ent_lock);
     static int64_t offer_all_ms;
