@@ -321,7 +321,7 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
         if (nb <= 20) rt_log("coop: en: weak point: player %d's break names entry %d of enemy %016llx, which has %u here: refused (%u so far)", from, idx, (unsigned long long)id.a, n, nb);
         return;
     }
-    {   // (only from a game whose Link is near that enemy, as a placed object's destroy notice: coop_players.c near_sender)
+    {   // (only from a game whose Link is near that enemy, as a placed object's destroy notice: coop_players.c coop_players_near_sender)
         float bp[3];
         if (boss && (!coop_rd(boss + COOP_ACTOR_POS, bp, 12) || !coop_players_near_sender(from, bp, 60.0f))) {
             uint32_t nf = atomic_fetch_add(&n_wpb_far, 1) + 1;

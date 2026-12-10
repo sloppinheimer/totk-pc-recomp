@@ -15,7 +15,6 @@ typedef struct {
     char bare[3][48];   // the bare head, upper and lower actors (tools/coop/charmod.py BARE)
 } CoopChar;
 
-void coop_chars_init(void);                  // once, after mods_scan; reads mods/zz-coop-characters/characters.tsv
 const CoopChar *coop_char_local(void);       // this PC's Link's character (the switched-on character mod, else Link)
 const CoopChar *coop_char_find(const char *key);   // NULL when this PC has no set for it
 int coop_char_count(void);

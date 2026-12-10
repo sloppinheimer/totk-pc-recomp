@@ -32,7 +32,7 @@ static char *field(char **p) {   // the next tab-separated field of a line, in p
     return s;
 }
 
-void coop_chars_init(void) {
+static void coop_chars_init(void) {   // (lazy: every getter below calls it first)
     if (inited) return;
     inited = 1;
     const char *md = mods_dir();
