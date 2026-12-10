@@ -1233,13 +1233,8 @@ static void send_pages(int type, const void *e, size_t z, int n, int per_page, u
         at += h.n;
     }
 }
-static int lowest_here(void) {
-    int ids[COOP_MAX_PLAYERS], me = coop_net_id();
-    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
-    int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
-    for (int i = 0; i < n; i++) if (ids[i] < me) return 0;
-    return me > 0;
-}
+static int live_player(int id, void *u) { (void)u; return coop_net_live(id); }
+static int lowest_here(void) { int me = coop_net_id(); return me > 0 && coop_net_lowest(live_player, NULL) == me; }
 // Test (TOTK_COOP_ELEM_TEST_ENEMY=<s>,<ignite|freeze|charge|thaw|out>[/<s>,<what>...]): at each of those world times
 // the first game asks the nearest enemy it decides for, within 40 m of its Link, with the game's own request.
 static void test_enemy(Cpu *c) {

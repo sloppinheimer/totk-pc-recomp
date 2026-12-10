@@ -75,18 +75,16 @@ static int ground_spin(void) {
 // ground (player 1 runs none of its nodes) and 2 and 3 refused each other's (the lead's review). Kept 100 ms.
 static _Atomic int map_host_id;
 static _Atomic uint64_t map_host_ns;
+static int live_on_map(int id, void *u) {
+    NetState st;
+    uint64_t age = 0;
+    return coop_net_live(id) && coop_net_remote(id, &st, &age) && st.map == *(const uint16_t *)u;
+}
 static int ground_map_host(void) {
     uint64_t now = plat_now_ns();
     if (now - atomic_load(&map_host_ns) < 100000000ull && atomic_load(&map_host_id)) return atomic_load(&map_host_id);
-    int me = coop_net_id(), low = me;
     uint16_t here = coop_map_here();
-    for (int i = 1; i <= COOP_MAX_PLAYERS; i++) {
-        if (i == me || !coop_net_live(i)) continue;
-        NetState st;
-        uint64_t age = 0;
-        if (!coop_net_remote(i, &st, &age) || st.map != here) continue;
-        if (!low || i < low) low = i;
-    }
+    int low = coop_net_lowest(live_on_map, &here);
     atomic_store(&map_host_id, low), atomic_store(&map_host_ns, now);
     return low;
 }

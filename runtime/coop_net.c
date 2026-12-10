@@ -665,12 +665,22 @@ int coop_net_players(int *ids, char (*names)[COOP_NAME_SIZE], int max) {
     int n = 0;
     plat_mutex_lock(&lock);
     for (int i = 1; i <= COOP_MAX_PLAYERS && n < max; i++)
-        if (others[i].live && i != my_id) ids[n] = i, memcpy(names[n], others[i].name, 17), names[n][16] = 0, n++;
+        if (others[i].live && i != my_id) ids[n] = i, memcpy(names[n], others[i].name, COOP_NAME_SIZE), names[n][COOP_NAME_SIZE - 1] = 0, n++;
     plat_mutex_unlock(&lock);
     return n;
 }
 
 int coop_net_id(void) { return my_id; }
+
+// The lowest player id among this game's own (when it has one) and the other players in_scope says yes to: the one
+// game that decides for a group (who rolls a storm, who hosts a map's ground). The scope is the caller's: live, on
+// one map, fresh.
+int coop_net_lowest(int (*in_scope)(int id, void *u), void *u) {
+    int low = my_id;
+    for (int i = 1; i <= COOP_MAX_PLAYERS && (!low || i < low); i++)
+        if (i != my_id && in_scope(i, u)) low = i;
+    return low;
+}
 
 void coop_net_publish(const NetState *st) {
     plat_mutex_lock(&lock);

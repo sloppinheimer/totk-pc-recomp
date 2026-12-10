@@ -7188,14 +7188,14 @@ static Slot *left_slot(uint64_t w) {   // the player here whose world that is
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (w && slots[i].world == w && slots[i].source == SRC_NET && slots[i].state != FREE && slots[i].state != LET_GO) return &slots[i];
     return NULL;
 }
+static int heard_2s(int id, void *u) {
+    (void)u;
+    NetState st;
+    uint64_t age = 0;
+    return coop_net_remote(id, &st, &age) && age < 2000000000ull;
+}
 static int left_first(void) {   // the lowest player number here (this game's own when it is in no session)
-    int me = coop_net_on() ? coop_net_id() : 0;
-    for (int id = 1; me && id < me; id++) {
-        NetState st;
-        uint64_t age = 0;
-        if (coop_net_remote(id, &st, &age) && age < 2000000000ull) return id;
-    }
-    return me;
+    return coop_net_on() && coop_net_id() ? coop_net_lowest(heard_2s, NULL) : 0;
 }
 static int left_alive(int i) {
     return left_[i].actor && coop_actor_id(left_[i].actor) == left_[i].gen && coop_actor_live(left_[i].actor);
