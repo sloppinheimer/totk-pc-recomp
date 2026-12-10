@@ -139,6 +139,15 @@ uint64_t coop_guest_call7(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_
     memcpy(c->x, saved_x, sizeof saved_x);
     return r;
 }
+uint64_t coop_guest_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 5, a0, a1, a2, a3, a4);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    return r;
+}
 uint64_t coop_guest_call6(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5) {
     uint64_t saved_x[31], sp0 = c->sp;
     memcpy(saved_x, c->x, sizeof saved_x);

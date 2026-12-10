@@ -1418,7 +1418,7 @@ int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) 
     memset(link, 0, sizeof link), memset(rec, 0, sizeof rec), memset(link + 0x10, 0xff, 4), link[0x14] = 1;
     coop_guest_call(c, MOD_MAIN_BASE + LINK_SET_FN, (uint64_t)(uintptr_t)link, a, 1, 0);
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + HISTORY_MGR_SLOT));
-    if (!(coop_guest_call6(c, MOD_MAIN_BASE + HISTORY_WRITE, mgr, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)align, (uint64_t)(uintptr_t)rec, (uint64_t)(uintptr_t)info, 0) & 1))
+    if (!(coop_guest_call5(c, MOD_MAIN_BASE + HISTORY_WRITE, mgr, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)align, (uint64_t)(uintptr_t)rec, (uint64_t)(uintptr_t)info) & 1))
         return 0;   // (the writer fails outright for a group with more than 21 qualifying edges)
     if (rec[9] != nmem) return 0;
     memcpy(rec, "CmbAct", 6), rec[6] = 0, rec[7] = 0, rec[8] = 2;   // (the header is its caller's: magic and version 2)

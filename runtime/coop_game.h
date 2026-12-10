@@ -57,6 +57,7 @@ uint64_t coop_resident_named(const char *name, uint64_t *ref_out);   // actor (a
 int coop_is_resident(uint64_t actor);
 uint64_t coop_player_actor(void);                                    // the resident "Player": this PC's Link
 uint64_t coop_guest_call(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
+uint64_t coop_guest_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4);
 uint64_t coop_guest_call6(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);   // (the same, six arguments)
 uint64_t coop_guest_call7(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6);
 

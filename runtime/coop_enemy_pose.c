@@ -2676,7 +2676,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
             _Alignas(16) float cur[12], out[12];
             if (!coop_rd(body + 0x98, cur, sizeof cur)) continue;
             memcpy(out, cur, sizeof out);
-            int ok = carried || say ? (int)(coop_guest_call6(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl, 0) & 1) : 0;
+            int ok = carried || say ? (int)(coop_guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
             float before = ok ? mat_angle_deg(cur, out) : -1;
             int acted = 0;
             if (carried && ok) {
