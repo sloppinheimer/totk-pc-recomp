@@ -30,6 +30,7 @@
 #include "coop_contact.h"
 #include "coop_ctr.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_arm.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"

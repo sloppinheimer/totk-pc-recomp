@@ -1,5 +1,5 @@
 """The behaviour tour's matrix for one run: each row of its setup (tools/coop/behaviour_setups.txt) looked for in both
-games' logs, as coop_enemy_act.c en_test_behave writes them ("coop: test: beh: ..."), and marked performed (the enemy's
+games' logs, as coop_enemy_act_test.c en_test_behave writes them ("coop: test: beh: ..."), and marked performed (the enemy's
 own pick made it), shown on the copy or not, missing (not picked), setup unproven, or not set up. Every row is printed,
 whatever happened.
 
@@ -554,7 +554,7 @@ def main():
             if not held:
                 void.append(f"{nm} never in its slot")
     # (a "<holder>+<device>" item: the device seen fused on the toured enemy's item, on the game that ran it and on the
-    # copy: coop_enemy_act.c en_test_behave's "equipment row N's attachment" lines. Only the toured enemy's lines count,
+    # copy: coop_enemy_act_test.c en_test_behave's "equipment row N's attachment" lines. Only the toured enemy's lines count,
     # by its sync id through each game's address of it, and owner and copy must be the same enemy; the device is matched by
     # its full actor name, the setup's text after '+', e.g. SpObj_FlameThrower_A_01)
     toured = {a['id'] for _, _, a in owners}

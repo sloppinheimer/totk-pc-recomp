@@ -99,7 +99,7 @@ The rejudged reports: coverage2's scratchpad, not kept; rerun `tools/coop/check.
 ## The tour's own re-entry (coverage2, 2026-11-25)
 
 Until 2026-11-25 a tour step's hold asked its verb with the force on every request, which re-entered the action each
-frame, and its enter's effects and draws with it (coop_enemy_act.c en_test_verb_req; now the force goes only on the first
+frame, and its enter's effects and draws with it (coop_enemy_act_test.c en_test_verb_req; now the force goes only on the first
 request and when the slot no longer runs the verb). A scan of every run here for one key at 25 a second or more inside a
 step's hold, on the enemy (a one-off scan, not kept) found: the Yiga rider's bow 120 draws and
 put-aways (Assassin_Rider), the Flux Constructs' Cube_Attack_Pre 57 and 59 (Zonau_BlockMaster), the Stal Bokoblins'

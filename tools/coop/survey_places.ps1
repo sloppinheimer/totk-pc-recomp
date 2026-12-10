@@ -241,7 +241,7 @@ $leftOut = @(
 # "extraA" in game A only, and is judged on its proof as well: "proof", a regex of the animation commands ("coop: en:
 # pos:" lines) the move plays, must be played by the enemy's owner in one game and by its copy in the other; "logproof",
 # a regex of log lines, must be in either game's log. A case short of its proof is NOT JUDGED, never PASS.
-# TOTK_COOP_TEST_VERB (coop_enemy_act.c en_test_verb) asks the enemy's own game for an action verb
+# TOTK_COOP_TEST_VERB (coop_enemy_act_test.c en_test_verb) asks the enemy's own game for an action verb
 # (build\re\enemy\verbs\action_verbs_ids.tsv). The verbs, the commands' names and the spots are from the moves reader's
 # notes (the research repository's enemy\moves) and the eleventh survey's records; where one is a guess it says so.
 $specials = @(

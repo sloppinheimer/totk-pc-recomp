@@ -8,6 +8,7 @@
 #include "coop_check.h"
 #include "coop_dragon.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"
 #include "coop_enemy_hitfx.h"

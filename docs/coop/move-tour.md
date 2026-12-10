@@ -74,7 +74,7 @@ the census found no attack of the Gleeok made).
   containers' records (a brain verb with "Battle" in its name; each record once, LandBattle's first) to its list as
   `s<brain verb>:<index>:<count>`: the Gleeok's six (First and Second Land Battle, First, Second and Third Air Battle,
   the gear-lapse attacks), the Lynel's seven, the Bokoblin Middle's twenty-one.
-- **How the tour asks one** (coop_enemy_act.c moves_seq_ask, from the enemy's own calc). A container whose record count
+- **How the tour asks one** (coop_enemy_act_test.c moves_seq_ask, from the enemy's own calc). A container whose record count
   is not the data's is not asked (logged). The picker's answer (moves_seq_pick, at main+0x46f770's entry, through
   en_take_resume_hook) is armed for the step and returns the tour's record untested at every pick. When the brain is in
   another verb it is asked the container's verb with force (main+0xad9844); when it is in that verb the running record

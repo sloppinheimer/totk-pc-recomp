@@ -29,6 +29,7 @@
 #include "coop_disguise.h"
 #include "coop_enemy.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_shot.h"

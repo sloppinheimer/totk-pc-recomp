@@ -412,7 +412,7 @@ foreach ($x in $todo) {
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                 # (and the attack steps' pictures in both games, 12 steps a game at most: coop_enemy_act.c "A tour step's pictures")
                 $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|');TOTK_COOP_TEST_STEP_SHOTS=12"
-                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3] -replace ';', ',')" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave; ',' between items, as run_pair.ps1 splits the settings on ';')
+                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3] -replace ';', ',')" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act_test.c en_test_behave; ',' between items, as run_pair.ps1 splits the settings on ';')
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
                 # (a tenth field "reach:<m>/<m>/...": the reaches the Links are put at in turn, for an enemy whose body
@@ -449,7 +449,7 @@ foreach ($x in $todo) {
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
             $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
             # (the two tours' shared step file: a step whose game does not run the enemy waits for it, from the other
-            # game's step when it takes it, and ends with the other's tour; coop_enemy_act.c moves_share. build/moves-live2:
+            # game's step when it takes it, and ends with the other's tour; coop_enemy_act_test.c moves_share. build/moves-live2:
             # B's tour was done before A handed it the Middle, and steps 31 to 37 ran in neither game)
             if ($mvN -and -not $bh) {
                 $mvShareF = Join-Path (Join-Path $root $rel) 'tour-steps.txt'
@@ -732,9 +732,9 @@ foreach ($x in $todo) {
         elseif ($l -match '^  checker: rc 2 \((.*)\)$') { $nj += "checker $($Matches[1].Trim())" }
         elseif ($l -match '^  \(the checker failed and named nothing') { if (-not @($out | Where-Object { $_ -match '^  checker: rc 2 ' }).Count) { $fail += 'the checker failed and named nothing' } }
     }
-    # (-Moves: a tour that ended early, its enemy gone (coop_enemy_act.c moves_step): the steps left untested listed;
+    # (-Moves: a tour that ended early, its enemy gone (coop_enemy_act_test.c moves_step): the steps left untested listed;
     # one with no living enemy to ask after its wait is a FAIL of the tour itself)
-    # (and what the tour did, from each step's outcome line in both games (coop_enemy_act.c moves_step_said), a step
+    # (and what the tour did, from each step's outcome line in both games (coop_enemy_act_test.c moves_step_said), a step
     # taken at its best in either: performed, a sequence ended at once, asked and not performed, not asked. M steps;
     # K asked; S performed of the M' startable, M less the E sequences that ended at once, which are listed and keep the
     # run from passing. VOID when S is under 80 % of M', or M' under half of M: a tour that did not do its moves judges
@@ -973,7 +973,7 @@ foreach ($x in $todo) {
             $lg = Join-Path $root "$rel\$g\totk.log"
             $pr[$g] = @{ o = @(); c = @() }
             if (-not (Test-Path $lg)) { continue }
-            # (a forced verb is the enemy's own request rewritten to it, coop_enemy_act.c en_test_verb_req: counted by its line)
+            # (a forced verb is the enemy's own request rewritten to it, coop_enemy_act_test.c en_test_verb_req: counted by its line)
             foreach ($m in Select-String -Path $lg -Pattern 'coop: test: verb: .* rewritten to verb') { $forced++; $answered++ }
             if ($x.logproof -and (Select-String -Path $lg -Pattern $x.logproof -Quiet)) { $logHit = $true }
             foreach ($m in Select-String -Path $lg -Pattern 'coop: en: pos: \S+ \S+ ([oc]) (?:\S+ ){7}(\S+) ') {

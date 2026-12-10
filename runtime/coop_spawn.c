@@ -28,6 +28,7 @@
 #include "coop_elem.h"
 #include "coop_enemy.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_fx.h"
 #include "coop_enemy_hooks.h"
@@ -65,7 +66,7 @@ static const char *names[2] = {"Item_Fruit_A", "Npc_Kokiri007"};   // [1]: TOTK_
 // The handle the manager fills when the actor exists; it keeps the address, so it outlives the call.
 static _Alignas(16) uint8_t handles[2][0x40];
 static _Alignas(16) uint8_t links[2][0x40];
-// The move tour's ask for a fresh test spawn (coop_enemy_act.c moves_step, its enemy dead): asked and made counts
+// The move tour's ask for a fresh test spawn (coop_enemy_act_test.c moves_step, its enemy dead): asked and made counts
 static _Atomic int test_respawn_ask, test_respawned;
 void coop_test_spawn_again(void) { atomic_fetch_add(&test_respawn_ask, 1); }
 static uint64_t foe;   // the actor TOTK_COOP_TEST_SPAWN made (slot 1), for foe_log   // the actor link the claim fills (the node keeps it at node+0x28)

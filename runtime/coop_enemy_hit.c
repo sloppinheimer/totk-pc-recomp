@@ -30,6 +30,7 @@
 #include "coop_ctr.h"
 #include "coop_elem.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_enemy_hit.h"
 #include "coop_enemy_rel.h"
@@ -1050,7 +1051,7 @@ void en_hit_phase0(void) {
     }
     {   // Test (TOTK_COOP_EN_TEST_KILL=<s>[,<name prefix>]): that long after this game first ran an enemy, its one nearest
         // this Link (of those whose name begins with the prefix, when given) loses all its life as if to another player's hit.
-        // <s> "tour+<n>": n seconds after this game's move tour is done (coop_enemy_act.c coop_moves_done), so the kill
+        // <s> "tour+<n>": n seconds after this game's move tour is done (coop_enemy_act_test.c coop_moves_done), so the kill
         // follows the tour's last step however long its steps took (tools/coop/survey.ps1 -Kill).
         static int at = -1, done, after_tour;
         static uint64_t first_ns;

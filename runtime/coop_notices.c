@@ -54,6 +54,7 @@
 #include "utf16.h"
 #include "coop_enemy.h"
 #include "coop_enemy_act.h"
+#include "coop_enemy_act_test.h"
 #include "coop_enemy_copy.h"
 #include "coop_sess.h"
 #include "coop_world.h"

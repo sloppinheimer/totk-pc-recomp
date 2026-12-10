@@ -5,6 +5,10 @@
 #include "coop_enemy.h"
 #include "cpu.h"
 
+// An action verb (a request's +0x28 or +0x4c): None, and Wait (the verb a copy is asked for to leave its root).
+#define VERB_NONE 0x11c
+#define VERB_WAIT 40
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -44,24 +48,12 @@ void en_act_cct_phase_seen(void);
 // (its landing and its speed, as its foot component reads them)
 void en_act_job_phase(uint64_t actor);
 void en_form_give(Cpu *c, uint64_t actor, const char *want);
-void en_test_verb(Cpu *c, uint64_t actor, EnCell *m);
-void en_test_verb_req(Cpu *c);
-int coop_moves_done(void);
-int moves_seq_pick(Cpu *c);
 // its action queues (the old actor's requests) let go of
 void en_act_forget(int cell);
 void en_act_leave(Cpu *c, uint64_t actor, EnCell *m);
 extern float coop_test_spawn_pt[8][3];
 extern _Atomic int coop_test_spawn_n;
-int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
-int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]);
-int en_test_eat_hook(Cpu *c, uint64_t off);
 int en_appear_hook(Cpu *c);
-uint64_t coop_beh_record_since(void);
-int coop_test_zl(void);
-int en_testshot_msg(const CoopCtrMsg *m);
-void en_test_death_seen(Cpu *c);
-void en_test_behave(Cpu *c, uint64_t actor, EnCell *m);
 
 #ifdef __cplusplus
 }
