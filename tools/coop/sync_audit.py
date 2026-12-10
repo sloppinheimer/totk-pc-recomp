@@ -49,7 +49,7 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after; nor while
               the guest's own clock stands (its menu or a load: it is set to the host's only once it runs) nor for 5 s
               after, which is counted and printed
-  weather     as the guest follows the host (coop_players.c follow_host_weather): within 300 m (level, in x and z) the guest is set to the
+  weather     as the guest follows the host (coop_hostworld.c follow_host_weather): within 300 m (level, in x and z) the guest is set to the
               host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
               300 m set to another weather than the host's, or showing another one a fade after it was set to the
               host's. An older record without the guest's "wx_forced" compares the two within 300 m
@@ -249,7 +249,7 @@ def check_pair(a, a_prev, b, b_prev, report):
     guest_prev = b_prev if host is a else a_prev
     t = a['t']
     if host_prev and host['tod'] >= 0 and host['tod'] == host_prev['tod']:
-        _clock['stood_until'] = t + 5   # the host's clock stands (coop_players.c follow_host_time: not followed)
+        _clock['stood_until'] = t + 5   # the host's clock stands (coop_hostworld.c follow_host_time: not followed)
     # (the guest's own clock stands too, in its menu or load: follow_host_time sets it only once it has moved again,
     # since sets all through a load hung it. The host's clock runs on meanwhile, and the guest's is set to it within
     # a second or two of running: in the tester's replay, build/play5, B's 36 s and 12 s in its menus were 46 of these
@@ -271,7 +271,7 @@ def check_pair(a, a_prev, b, b_prev, report):
         f, since = guest['wx_forced'], guest['world'] - guest.get('wx_forced_at', -1)
         fade_s = WX_STATE_S if 'wx' in host and 'wx' in guest else WEATHER_FADE_S   # (pinned to the host's state: no fade to wait out)
         # (the field: the climate object the guest's own place shows, the Depths' below-height one, an area's or the
-        # forecast's, and the host's state of that same object; coop_players.c "The weather's fields". The cave's is each
+        # forecast's, and the host's state of that same object; coop_hostworld.c "The weather's fields". The cave's is each
         # game's own and its forecast's is compared. Records without the fields: the forecast's and the host's shown type)
         k = guest.get('wxk', -1)
         fld = 'wxl' if k == 2 else 'wxa' if k == 0 else 'wx'

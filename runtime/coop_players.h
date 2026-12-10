@@ -28,8 +28,6 @@ int coop_player_actors(uint64_t *actors, int *net_ids, int max);
 int coop_puppet_place(Cpu *c, uint64_t addr);
 void coop_local_input(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);
 int coop_name_tags(CoopTag *out, int max, float aspect);
-// the EquipmentUser slots they are (coop_players.c)
-int coop_weather_now(void);
 void coop_players_tick(Cpu *c);
 int coop_world_role(void);
 // the remote Links' positions

@@ -102,12 +102,12 @@ typedef struct NetState {
     uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_standin_fx.c, "The shockwave"): their
     uint32_t wave_key;                // count mod 256, and the latest one's attack type (the shot request's +0x1924),
     float wave_pos[3], wave_scale;    // its Shooter row key (+0x1928), where (+0x1964) and how large (+0x193c)
-    int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_players.c, "The weather's state"):
+    int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_hostworld.c, "The weather's state"):
     uint8_t wx_have, pad4;            // its forecast climate object's from and to types and the fade between them,
     float wx_fade, wx_rain;           // and its rainfall (+0x2b8); wx_have 0: not read (the host's is followed)
     int8_t wx_a_from, wx_a_to;        // its area and below-height climate objects' ([W+0x240], [W+0x250], the Depths')
     int8_t wx_l_from, wx_l_to;        // from and to types and fades, as the forecast's above (-1: not read). A guest is
-    float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_players.c, "The weather's fields")
+    float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_hostworld.c, "The weather's fields")
     uint16_t map;                     // the map this Link is in (coop_notices.c coop_map_here): 0 the world (surface,
                                       // sky and Depths share its coordinates), 1 + n shrine Dungeon<n>, 0xffff a shrine
                                       // not known; pos and rot are in that map's frame. An older game sends 0.
