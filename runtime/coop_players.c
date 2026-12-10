@@ -240,7 +240,7 @@ int coop_name_tags(CoopTag *out, int max, float aspect) {
     const char *fv = cfg_get("TOTK_COOP_TAG_FOV");
     float fovy = (fv && *fv ? (float)atof(fv) : 50.0f) * 3.14159265f / 180.0f, ty = tanf(fovy / 2), tx = ty * aspect;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int nn = coop_net_players(ids, names, COOP_MAX_PLAYERS), n = 0;
     int pn = 0, pid[COOP_MAX_PLAYERS];
     uint64_t pa[COOP_MAX_PLAYERS];
@@ -7625,7 +7625,7 @@ static int away_with(int id) {   // that player's Link and this game's travel to
     if (coop_net_remote(id, &st, &age) && (st.flags >> 25 & 1)) return 1;
     if (!away_follows()) return 0;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     const char *v = cfg_get("TOTK_COOP_FOLLOW");
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int i = 0; v && i < n; i++) if (ids[i] == id && !strncmp(names[i], v, 16)) return 1;

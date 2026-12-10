@@ -124,7 +124,7 @@ int coop_notices_get(CoopNotice *out, int max) {
 }
 
 // ---- joins and leaves (render thread, each overlay frame)
-static struct { int here; char name[17]; uint64_t since_ns; int told; } roster[COOP_MAX_PLAYERS + 1];   // by id
+static struct { int here; char name[COOP_NAME_SIZE]; uint64_t since_ns; int told; } roster[COOP_MAX_PLAYERS + 1];   // by id
 
 static const char *name_or(const char *name, int id, char *buf, size_t n) {
     if (name && name[0]) return name;
@@ -144,7 +144,7 @@ static void roster_tick(void) {
     }
     if (!was_on) joined_ns = now, was_on = 1;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     int seen[COOP_MAX_PLAYERS + 1] = {0};
     char buf[24];
@@ -1323,7 +1323,7 @@ void coop_notice_travel_take(const CoopTravelPacket *p, int len, int from) {
     places_up();
     const char *where = label[0] ? place_name(label) : NULL;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17], buf[24];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE], buf[24];
     const char *who = NULL;
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int k = 0; k < n; k++)

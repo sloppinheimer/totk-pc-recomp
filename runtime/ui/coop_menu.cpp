@@ -42,7 +42,7 @@ extern "C" const char *coop_overlay_shot(uint64_t frame) {
 // The names of this session's players, for the menu's font: it draws Latin, Cyrillic and some signs (menu.cpp kRanges), and a letter
 // of another script needs to be in the atlas. A name is kept once told, so the atlas is made anew once for each new one.
 #define NAMES_N 24
-static char g_names[NAMES_N][17];
+static char g_names[NAMES_N][COOP_NAME_SIZE];
 static int g_names_n, g_names_built;
 static bool other_script(const char *s) {   // a letter outside the ranges that are always there
     for (const unsigned char *p = (const unsigned char *)s; *p;) {
@@ -65,7 +65,7 @@ extern "C" void coop_names_glyphs(void (*visit)(void *ctx, const char *text), vo
 }
 extern "C" bool coop_names_rebuild(void) {
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     names_take(cfg_get("TOTK_COOP_NAME"));
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) names_take(names[i]);

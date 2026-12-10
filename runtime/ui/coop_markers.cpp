@@ -24,7 +24,7 @@ extern "C" bool coop_markers_wanted(void) {
     if (!coop_markers_on()) return false;
     if (cfg_get("TOTK_COOP_TEST_MARKSELF")) return true;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     return *coop_net_target() && coop_net_players(ids, names, COOP_MAX_PLAYERS) > 0;
 }
 

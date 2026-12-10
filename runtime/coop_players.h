@@ -11,7 +11,7 @@
 // the vertical field of view is TOTK_COOP_TAG_FOV degrees (50 until it is found in the game).
 // x, y: 0..1 of the screen (the overlay's guess, TOTK_COOP_TAG_FOV); world: the anchor (vk_tags.c projects it with the
 // frame's own camera); id: the player's net id
-typedef struct { float x, y, dist, world[3]; int id; char name[17]; } CoopTag;
+typedef struct { float x, y, dist, world[3]; int id; char name[COOP_NAME_SIZE]; } CoopTag;
 
 #ifdef __cplusplus
 extern "C" {

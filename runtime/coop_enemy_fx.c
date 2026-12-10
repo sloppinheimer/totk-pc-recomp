@@ -1776,7 +1776,7 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
     memcpy(q.slot, act_own[cell].slot, sizeof q.slot), memcpy(q.action, act_own[cell].action, sizeof q.action);
     q.pserial = act_own[cell].pserial, q.pframe = act_own[cell].pframe, memcpy(q.paction, act_own[cell].paction, sizeof q.paction);
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int k = 0; k < n; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_ACTXL, 0, &q, sizeof q);
     uint32_t ns = atomic_fetch_add_explicit(&n_act_sent, 1, memory_order_relaxed);
@@ -1998,7 +1998,7 @@ static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     if (!n) return;
     q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ MATPH_KEY, q.n = (uint8_t)n, q.ns = (int64_t)coop_sess_frame_ns();
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int k = 0; k < np; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_MATPH, 0, &q, sizeof q);
     mat_own[cell].actor = actor, mat_own[cell].sent_at = fr;
@@ -2171,7 +2171,7 @@ static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
         memcpy(q.action, xr_own[cell].name[j], sizeof q.action);
         if (!xlreq_slot(comp, k, q.slot, sizeof q.slot)) continue;
         int ids[COOP_MAX_PLAYERS];
-        char names[COOP_MAX_PLAYERS][17];
+        char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
         int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
         for (int p = 0; p < np; p++) if (ids[p] > 0) coop_ctr_send(ids[p], ENM_XLREQ, 0, &q, sizeof q);
         uint32_t ns = atomic_fetch_add_explicit(&n_xr_sent, 1, memory_order_relaxed);

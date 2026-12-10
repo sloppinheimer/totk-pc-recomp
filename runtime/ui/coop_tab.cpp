@@ -22,7 +22,7 @@ extern "C" {
 void menu_page_modal(bool on);   // ui/menu.cpp: B and the tab keys stay with the keyboard while it is open
 }
 
-static char g_name[17], g_addr[128], g_gb[160];
+static char g_name[COOP_NAME_SIZE], g_addr[128], g_gb[160];
 static bool g_loaded;
 
 static void load_fields(void) {
@@ -181,7 +181,7 @@ static void characters_section(float scale) {
     snprintf(line, sizeof line, menu_text(UI_MENU_COOP_CHAR_SELF), coop_char_local()->name);
     opt_text_str(line);
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int n = *coop_net_target() ? coop_net_players(ids, names, COOP_MAX_PLAYERS) : 0;
     const char *ask_name = "?";
     CoopCharAsk ask;
@@ -305,7 +305,7 @@ extern "C" void tab_coop(float scale) {
     }
     if (*target) {
         int ids[COOP_MAX_PLAYERS];
-        char names[COOP_MAX_PLAYERS][17];
+        char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
         int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
         if (!n) opt_text(UI_MENU_COOP_ALONE);
         else {

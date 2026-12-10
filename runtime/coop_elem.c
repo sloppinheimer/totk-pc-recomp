@@ -1234,7 +1234,7 @@ static void send_pages(int type, const void *e, size_t z, int n, int per_page, u
 }
 static int lowest_here(void) {
     int ids[COOP_MAX_PLAYERS], me = coop_net_id();
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) if (ids[i] < me) return 0;
     return me > 0;
@@ -1700,7 +1700,7 @@ void coop_elem_phase0(Cpu *c) {
     // Taking: each other player's newest complete round; a player gone states nothing; one paused or loading keeps
     // what it last stated (S 4.2).
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     uint8_t here[COOP_MAX_PLAYERS + 1] = {0};
     for (int i = 0; i < np; i++) {

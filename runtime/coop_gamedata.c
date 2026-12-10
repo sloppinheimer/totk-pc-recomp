@@ -184,7 +184,7 @@ static int boss_peer_near(void) {   // another player in this game's map within 
     float p[3];
     if (!boss_me(&map, p)) return 0;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) {
         NetState st;

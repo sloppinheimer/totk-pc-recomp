@@ -59,7 +59,7 @@
 
 enum { ROLE_UNSET = -1, ROLE_OFF, ROLE_LEAD, ROLE_FOLLOW };
 static int role = ROLE_UNSET;
-static char lead_name[17];
+static char lead_name[COOP_NAME_SIZE];
 static int focus_only(void) { int input_pad_focus_only(void); return input_pad_focus_only(); }
 
 static int follow_role(void) {
@@ -483,7 +483,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         const char *why = NULL;
         if (!lead_id || !coop_net_remote(lead_id, &L, &age)) {   // (find the leader by its name)
             int ids[COOP_MAX_PLAYERS];
-            char names[COOP_MAX_PLAYERS][17];
+            char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
             int n = coop_net_players(ids, names, COOP_MAX_PLAYERS);
             lead_id = 0;
             for (int i = 0; i < n; i++) if (!strncmp(names[i], lead_name, 16)) lead_id = ids[i];

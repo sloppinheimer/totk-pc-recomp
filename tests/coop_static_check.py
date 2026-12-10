@@ -355,4 +355,22 @@ for ln in (plan[:plan.index('## Known gaps')] + plan[plan.index('## Left off'):]
         print(f'FAIL gap: something open outside Known gaps, where nobody works from it: {ln.strip()[:100]}')
         fail = True
 print(f'gaps: {len(rows)} rows, {sum(r in own for r in rows)} with an owner and a next step')
+# 11: the Python relay speaks the game's protocol (the version: check above): packet kinds, silence and player limit as coop_net.h says
+neth = (root / 'runtime' / 'coop_net.h').read_text(encoding='utf-8')
+relay = (root / 'server' / 'coop_relay.py').read_text(encoding='utf-8')
+want = {k: int(v) for k, v in re.findall(r'COOP_PKT_(\w+) = (\d+)', neth)}
+want['MAX_PLAYERS'] = int(re.search(r'#define COOP_MAX_PLAYERS (\d+)', neth).group(1))
+silence = int(re.search(r'#define COOP_RELAY_SILENCE_NS (\d+)ull', neth).group(1)) / 1e9
+names, values = re.search(r'^HELLO, ([A-Z, ]+) = ([\d, ]+)$', relay, re.M).groups()
+have = dict(zip(['HELLO'] + names.split(', '), map(int, values.split(', '))))
+mp, to = re.search(r'^MAX_PLAYERS, TIMEOUT = (\d+), ([\d.]+)$', relay, re.M).groups()
+have['MAX_PLAYERS'] = int(mp)
+for k, v in want.items():
+    if k != 'HEADER' and have.get(k) != v:
+        print(f'FAIL relay: server/coop_relay.py {k} is {have.get(k)}, coop_net.h says {v}')
+        fail = True
+if float(to) != silence:
+    print(f'FAIL relay: server/coop_relay.py TIMEOUT is {to}, coop_net.h COOP_RELAY_SILENCE_NS says {silence}')
+    fail = True
+print(f'relay: {len(want) - 1} protocol values the same in server/coop_relay.py')
 sys.exit(fail)

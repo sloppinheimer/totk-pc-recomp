@@ -32,20 +32,17 @@ typedef int Sock;
 #include "host.h"
 #include "platform/platform.h"
 
-enum { HELLO = 1, WELCOME = 2, STATE = 3, LEAVE = 4, BYE = 5, WORLD = 6, HIT = 7, POSE = 8, OBJS = 9, EPOSE = 10, CTR = 11,
-       VERSION = COOP_NET_VERSION, HEADER = 8 };
-
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static NetState mine;                 // lock
 static int mine_set;                  // lock
 // gear, gear_have: the gear part of the player's last state that carried one (state_unpack); a state without it takes
 // this one, and a player is not shown before its first (its character, "" Link, would make a Link stand-in first).
-static struct { NetState st; uint64_t at_ns; int live; char name[17]; uint8_t gear[COOP_STATE_GEAR]; int gear_have; } others[COOP_MAX_PLAYERS + 1];   // lock; by id
+static struct { NetState st; uint64_t at_ns; int live; char name[COOP_NAME_SIZE]; uint8_t gear[COOP_STATE_GEAR]; int gear_have; } others[COOP_MAX_PLAYERS + 1];   // lock; by id
 static _Atomic int my_id;            // 0 until WELCOME
 static int started;                   // the settings were looked at (TOTK_COOP_RELAY joins at start)
 static _Atomic int net_gen;          // a new value stops the running network thread (atomics: a C11 data race otherwise)
 static volatile int net_active;       // a network thread runs (joined or joining)
-static char target[256], my_name[17];   // the relay host[:port], this player's name; set before a thread starts
+static char target[256], my_name[COOP_NAME_SIZE];   // the relay host[:port], this player's name; set before a thread starts
 static char my_code[COOP_CODE_LEN + 1];  // the host's session code typed after the address ("" none): sent in HELLO
 static char last_error[160];           // why the last join failed ("" none)
 // HIT packets both ways, queued (coop_world.c hands them to their syncs). Kinds 6 (WORLD) and 10 (EPOSE) were the
@@ -76,13 +73,13 @@ static void set_live(int id, int live) {   // (lock held)
     if (!live) others[id].name[0] = 0, others[id].gear_have = 0;   // (a new player given this id was shown with the one before's name, or would be with its gear)
 }
 
-static void header(uint8_t *p, int kind) { memcpy(p, "TKCO", 4), p[4] = VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)my_id, p[7] = 0; }
+static void header(uint8_t *p, int kind) { memcpy(p, "TKCO", 4), p[4] = COOP_NET_VERSION, p[5] = (uint8_t)kind, p[6] = (uint8_t)my_id, p[7] = 0; }
 // HELLO: this player's name (16 bytes) and the host's session code (COOP_CODE_LEN bytes), each NUL padded.
 static void hello(uint8_t *p, const char *name) {
-    header(p, HELLO);
-    memset(p + HEADER, 0, COOP_HELLO_LEN);
-    snprintf((char *)p + HEADER, 16, "%s", name ? name : "Player");
-    memcpy(p + HEADER + 16, my_code, strlen(my_code));
+    header(p, COOP_PKT_HELLO);
+    memset(p + COOP_PKT_HEADER, 0, COOP_HELLO_LEN);
+    snprintf((char *)p + COOP_PKT_HEADER, 16, "%s", name ? name : "Player");
+    memcpy(p + COOP_PKT_HEADER + 16, my_code, strlen(my_code));
 }
 
 // The same address and port (IPv4 or IPv6).
@@ -152,7 +149,7 @@ static int state_clean(NetState *st) {
 // The longest: 1304 bytes and the header's 8, 1312 (940 without the gear part), against 8192 in every buffer it meets (this
 // thread's and netsim's, the two relays') and 1472 that one Ethernet frame carries. COOP_CTR_MAX's 1200 is the CTR queue's.
 #define STATE_WORST (4 + COOP_STATE_CORE + COOP_STATE_GEAR + sizeof(CoopAnim) * COOP_ANIM_SLOTS + sizeof(CoopMask) * COOP_ANIM_MASKS)
-_Static_assert(HEADER + STATE_WORST <= 1472, "a STATE packet goes in one Ethernet frame");
+_Static_assert(COOP_PKT_HEADER + STATE_WORST <= 1472, "a STATE packet goes in one Ethernet frame");
 _Static_assert(STATE_WORST <= sizeof(NetState) + 4, "state_pack's room");
 static int state_pack(const NetState *st, uint8_t *out, int with_gear) {
     uint16_t used = 0;
@@ -263,8 +260,8 @@ static void netsim_flush(NetSim *m, Sock s, const struct addrinfo *res) {
 #define NR_KEYS 512
 static _Atomic uint64_t nr_b[2][NR_KEYS], nr_n[2][NR_KEYS];   // [0 sent, 1 received][the kind, or 256 + the CTR type]
 static void nr_count(int dir, const uint8_t *p, int len) {
-    if (len < HEADER) return;
-    int k = p[5] == CTR && len > HEADER + 4 ? 256 + p[HEADER + 4] : p[5];
+    if (len < COOP_PKT_HEADER) return;
+    int k = p[5] == COOP_PKT_CTR && len > COOP_PKT_HEADER + 4 ? 256 + p[COOP_PKT_HEADER + 4] : p[5];
     atomic_fetch_add_explicit(&nr_b[dir][k], (uint64_t)len, memory_order_relaxed);
     atomic_fetch_add_explicit(&nr_n[dir][k], 1, memory_order_relaxed);
 }
@@ -322,7 +319,9 @@ static void net_thread(void *arg) {
     const char *name = my_name;
     char host[256];
     snprintf(host, sizeof host, "%s", target);
-    const char *port = "41900";
+    char port_dflt[8];
+    snprintf(port_dflt, sizeof port_dflt, "%d", COOP_PORT);
+    const char *port = port_dflt;
     char *colon = strrchr(host, ':');
     if (colon) *colon = 0, port = colon + 1;
 #ifdef _WIN32
@@ -380,7 +379,7 @@ static void net_thread(void *arg) {
         if (!my_id && now - last_hello > 1000000000ull) {
             last_hello = now;
             hello(buf, name);
-            net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
+            net_send(&sim, s, buf, COOP_PKT_HEADER + COOP_HELLO_LEN, res);
         }
         if (my_id && now - last_state >= 16000000ull) {
             last_state = now;
@@ -399,72 +398,72 @@ static void net_thread(void *arg) {
                 if (now - gear_ns >= 1000000000ull) with_gear = 1;
                 if (with_gear) gear_ns = now;
                 for (int i = 1; i <= COOP_MAX_PLAYERS; i++) st.pose_keys[i - 1] = coop_link_pose_held(lw, i);   // (the net thread's: it decodes the poses)
-                header(buf, STATE);
-                int len = state_pack(&st, buf + HEADER, with_gear);
-                net_send(&sim, s, buf, HEADER + len, res);
+                header(buf, COOP_PKT_STATE);
+                int len = state_pack(&st, buf + COOP_PKT_HEADER, with_gear);
+                net_send(&sim, s, buf, COOP_PKT_HEADER + len, res);
             }
             // Once a second (every 60th pass), state or none: keep the relay's seat. (Counted by the states sent, it
             // went once and never again while there was no state, and the relay let the seat go, code review.)
             if (++beat % 60 == 0) {
                 hello(buf, name);
-                net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
+                net_send(&sim, s, buf, COOP_PKT_HEADER + COOP_HELLO_LEN, res);
             }
         }
         if (my_id) {   // queued hits, as they come
-            uint8_t w[HEADER + COOP_HIT_MAX];
+            uint8_t w[COOP_PKT_HEADER + COOP_HIT_MAX];
             int nh = 0;
             static __thread struct { uint8_t d[COOP_HIT_MAX]; int len; } hits[HITQ];   // (per thread: a left session's thread may still run beside the new one's)
             plat_mutex_lock(&lock);
             for (int i = 0; i < hit_out_n; i++) memcpy(hits[i].d, hit_out[i].d, hit_out[i].len), hits[i].len = hit_out[i].len;
             nh = hit_out_n, hit_out_n = 0;
             plat_mutex_unlock(&lock);
-            uint8_t pp[HEADER + COOP_POSE_MAX];
+            uint8_t pp[COOP_PKT_HEADER + COOP_POSE_MAX];
             int pl = 0;
             plat_mutex_lock(&lock);
             int pkey = 0, nreps = 0;
             uint32_t reps[COOP_MAX_PLAYERS];   // (the other players' reports of the keys they hold of this player's)
-            if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pkey = pose_out_key, pose_out_new = pose_out_key = 0;
+            if (pose_out_new) memcpy(pp + COOP_PKT_HEADER, pose_out, pose_out_len), pl = pose_out_len, pkey = pose_out_key, pose_out_new = pose_out_key = 0;
             int me = my_id;   // (read once: coop_net_leave sets it to 0 before it takes the lock, and pose_keys[-1] read cam_have; the review of 1b64c7348)
             for (int i = 1; pl && me >= 1 && me <= COOP_MAX_PLAYERS && i <= COOP_MAX_PLAYERS; i++) if (i != me && others[i].live) reps[nreps++] = others[i].st.pose_keys[me - 1];
             plat_mutex_unlock(&lock);
             if (pl) {   // (the wire form: coop_link_pose_encode; a pose that does not read as one is not sent)
-                static __thread uint8_t pw[HEADER + COOP_POSE_MAX];
-                int wl = coop_link_pose_encode(lw, pp + HEADER, pl, pw + HEADER, COOP_POSE_MAX, pkey, reps, nreps);
-                if (wl > 0) header(pw, POSE), net_send(&sim, s, pw, HEADER + wl, res);
+                static __thread uint8_t pw[COOP_PKT_HEADER + COOP_POSE_MAX];
+                int wl = coop_link_pose_encode(lw, pp + COOP_PKT_HEADER, pl, pw + COOP_PKT_HEADER, COOP_POSE_MAX, pkey, reps, nreps);
+                if (wl > 0) header(pw, COOP_PKT_POSE), net_send(&sim, s, pw, COOP_PKT_HEADER + wl, res);
             }
             {   // world objects: every queued packet
-                static __thread uint8_t ob[HEADER + COOP_OBJS_PACKET_MAX];
+                static __thread uint8_t ob[COOP_PKT_HEADER + COOP_OBJS_PACKET_MAX];
                 for (;;) {
                     int ol = 0;
                     plat_mutex_lock(&lock);
                     if (objs_out_n) {
-                        memcpy(ob + HEADER, objs_out[0].d, objs_out[0].len), ol = objs_out[0].len;
+                        memcpy(ob + COOP_PKT_HEADER, objs_out[0].d, objs_out[0].len), ol = objs_out[0].len;
                         memmove(objs_out, objs_out + 1, (size_t)(objs_out_n - 1) * sizeof objs_out[0]), objs_out_n--;
                     }
                     plat_mutex_unlock(&lock);
                     if (!ol) break;
-                    header(ob, OBJS), net_send(&sim, s, ob, HEADER + ol, res);
+                    header(ob, COOP_PKT_OBJS), net_send(&sim, s, ob, COOP_PKT_HEADER + ol, res);
                 }
             }
             for (int i = 0; i < nh; i++) {
-                header(w, HIT);
-                memcpy(w + HEADER, hits[i].d, hits[i].len);
-                net_send(&sim, s, w, HEADER + hits[i].len, res);
+                header(w, COOP_PKT_HIT);
+                memcpy(w + COOP_PKT_HEADER, hits[i].d, hits[i].len);
+                net_send(&sim, s, w, COOP_PKT_HEADER + hits[i].len, res);
             }
             {   // contraption traffic: every queued packet, each to its destination (header byte 7)
-                static __thread uint8_t cp[HEADER + COOP_CTR_MAX];
+                static __thread uint8_t cp[COOP_PKT_HEADER + COOP_CTR_MAX];
                 for (;;) {
                     int cl = 0, to = 0;
                     plat_mutex_lock(&lock);
                     if (ctr_out_n) {
                         cl = ctr_out[ctr_out_head].len, to = ctr_out[ctr_out_head].peer;
-                        memcpy(cp + HEADER, ctr_out[ctr_out_head].d, cl);
+                        memcpy(cp + COOP_PKT_HEADER, ctr_out[ctr_out_head].d, cl);
                         ctr_out_head = (ctr_out_head + 1) % COOP_CTR_QUEUE, ctr_out_n--;
                     }
                     plat_mutex_unlock(&lock);
                     if (!cl) break;
-                    header(cp, CTR), cp[7] = (uint8_t)to;
-                    net_send(&sim, s, cp, HEADER + cl, res);
+                    header(cp, COOP_PKT_CTR), cp[7] = (uint8_t)to;
+                    net_send(&sim, s, cp, COOP_PKT_HEADER + cl, res);
                 }
             }
         }
@@ -476,7 +475,7 @@ static void net_thread(void *arg) {
         if (n >= 0 && !same_addr(&from, from_len, res->ai_addr, (int)res->ai_addrlen)) continue;
         // The relay went quiet (the host left, or the network dropped) or never answered: end here and say why.
         uint64_t t_now = plat_now_ns();
-        if ((joined && t_now - heard_ns > 6000000000ull) || (!joined && t_now - started_ns > 15000000000ull)) {
+        if ((joined && t_now - heard_ns > COOP_PEER_SILENCE_NS) || (!joined && t_now - started_ns > 15000000000ull)) {
             if (net_gen != gen) break;   // (left already: the new session's error stays)
             snprintf(last_error, sizeof last_error, joined ? "the session ended (the host left or cannot be reached)"
                                                            : "no answer from %s (check the address and the session code after it)", host);
@@ -495,21 +494,21 @@ static void net_thread(void *arg) {
             uint64_t tn = plat_now_ns();
             plat_mutex_lock(&lock);
             for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
-                if (others[i].live && tn - others[i].at_ns > 6000000000ull) rt_log("coop net: player %d silent for 6 s: gone", i), set_live(i, 0);
+                if (others[i].live && tn - others[i].at_ns > COOP_PEER_SILENCE_NS) rt_log("coop net: player %d silent for 6 s: gone", i), set_live(i, 0);
             plat_mutex_unlock(&lock);
         }
-        if (n < HEADER || memcmp(buf, "TKCO", 4) || buf[4] != VERSION) continue;
+        if (n < COOP_PKT_HEADER || memcmp(buf, "TKCO", 4) || buf[4] != COOP_NET_VERSION) continue;
         nr_count(1, buf, n);
         heard_ns = plat_now_ns();
         int kind = buf[5], id = buf[6];
-        if (kind == WELCOME) {
+        if (kind == COOP_PKT_WELCOME) {
             if (id < 1 || id > COOP_MAX_PLAYERS) continue;
             if (net_gen != gen) break;   // (a left session's thread does not set the new one's id)
             if (my_id != id) rt_log(my_id ? "coop net: the relay now calls this game player %d (was %d)" : "coop net: joined as player %d", id, my_id);
             joined = 1;
             set_my_id(id);
             uint32_t seated = 0;   // the relay's list of everyone else seated now
-            for (int off = HEADER; off + 17 <= n; off += 17) {
+            for (int off = COOP_PKT_HEADER; off + 17 <= n; off += 17) {
                 int other = buf[off];
                 if (other < 1 || other > COOP_MAX_PLAYERS) continue;
                 seated |= 1u << other;
@@ -526,12 +525,12 @@ static void net_thread(void *arg) {
             for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
                 if (i != id && others[i].live && !(seated >> i & 1)) rt_log("coop net: player %d is no longer seated: gone", i), set_live(i, 0);
             plat_mutex_unlock(&lock);
-        } else if (kind == STATE && id >= 1 && id <= COOP_MAX_PLAYERS) {
+        } else if (kind == COOP_PKT_STATE && id >= 1 && id <= COOP_MAX_PLAYERS) {
             NetState in;
             int with_gear = 0;
-            if (!state_unpack(buf + HEADER, n - HEADER, &in, &with_gear)) {
+            if (!state_unpack(buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER, &in, &with_gear)) {
                 static int said;
-                if (said++ < 5) rt_log("coop net: a state of player %d of %d bytes that does not read as one was dropped", id, n - HEADER);
+                if (said++ < 5) rt_log("coop net: a state of player %d of %d bytes that does not read as one was dropped", id, n - COOP_PKT_HEADER);
                 continue;
             }
             plat_mutex_lock(&lock);
@@ -552,39 +551,39 @@ static void net_thread(void *arg) {
             others[id].at_ns = plat_now_ns();
             set_live(id, 1);
             plat_mutex_unlock(&lock);
-        } else if (kind == POSE && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_POSE_MAX) {
+        } else if (kind == COOP_PKT_POSE && id >= 1 && id <= COOP_MAX_PLAYERS && n - COOP_PKT_HEADER <= COOP_POSE_MAX) {
             static __thread uint8_t pd[COOP_POSE_MAX];   // (back to the pose coop_proxy_pack_mine packs; a delta whose key is not held is dropped)
             plat_mutex_lock(&lock);
             uint32_t pgen = presence_gen[id];
             plat_mutex_unlock(&lock);
-            int dl = coop_link_pose_decode(lw, id, pgen, buf + HEADER, n - HEADER, pd, sizeof pd);
+            int dl = coop_link_pose_decode(lw, id, pgen, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER, pd, sizeof pd);
             if (dl <= 0) continue;
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
             memcpy(pose_in[id].d, pd, (size_t)dl), pose_in[id].len = dl, pose_in[id].at_ns = plat_now_ns();
             plat_mutex_unlock(&lock);
-        } else if (kind == OBJS && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_OBJS_PACKET_MAX) {
+        } else if (kind == COOP_PKT_OBJS && id >= 1 && id <= COOP_MAX_PLAYERS && n - COOP_PKT_HEADER <= COOP_OBJS_PACKET_MAX) {
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
-            if (objs_in_n < OBJQ) memcpy(objs_in[objs_in_n].d, buf + HEADER, n - HEADER), objs_in[objs_in_n].len = n - HEADER,
+            if (objs_in_n < OBJQ) memcpy(objs_in[objs_in_n].d, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER), objs_in[objs_in_n].len = n - COOP_PKT_HEADER,
                                   objs_in[objs_in_n].from = id, objs_in_n++;
             plat_mutex_unlock(&lock);
-        } else if (kind == HIT && id >= 1 && id <= COOP_MAX_PLAYERS && n - HEADER <= COOP_HIT_MAX) {
+        } else if (kind == COOP_PKT_HIT && id >= 1 && id <= COOP_MAX_PLAYERS && n - COOP_PKT_HEADER <= COOP_HIT_MAX) {
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
-            if (hit_in_n < HITQ) memcpy(hit_in[hit_in_n].d, buf + HEADER, n - HEADER), hit_in[hit_in_n].len = n - HEADER,
+            if (hit_in_n < HITQ) memcpy(hit_in[hit_in_n].d, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER), hit_in[hit_in_n].len = n - COOP_PKT_HEADER,
                                  hit_in[hit_in_n].from = id, hit_in_n++;
             plat_mutex_unlock(&lock);
-        } else if (kind == CTR && id >= 1 && id <= COOP_MAX_PLAYERS && n > HEADER && n - HEADER <= COOP_CTR_MAX) {
+        } else if (kind == COOP_PKT_CTR && id >= 1 && id <= COOP_MAX_PLAYERS && n > COOP_PKT_HEADER && n - COOP_PKT_HEADER <= COOP_CTR_MAX) {
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
             if (ctr_in_n < COOP_CTR_QUEUE) {
                 int at = (ctr_in_head + ctr_in_n++) % COOP_CTR_QUEUE;
-                memcpy(ctr_in[at].d, buf + HEADER, n - HEADER), ctr_in[at].len = n - HEADER, ctr_in[at].peer = id;
+                memcpy(ctr_in[at].d, buf + COOP_PKT_HEADER, n - COOP_PKT_HEADER), ctr_in[at].len = n - COOP_PKT_HEADER, ctr_in[at].peer = id;
             } else
                 ctr_in_dropped++;
             plat_mutex_unlock(&lock);
-        } else if (kind == LEAVE && id >= 1 && id <= COOP_MAX_PLAYERS) {
+        } else if (kind == COOP_PKT_LEAVE && id >= 1 && id <= COOP_MAX_PLAYERS) {
             plat_mutex_lock(&lock);
             if (net_gen != gen) { plat_mutex_unlock(&lock); break; }   // (a left session's thread writes nothing)
             if (others[id].live) rt_log("coop net: player %d left", id);
@@ -594,8 +593,8 @@ static void net_thread(void *arg) {
     }
     // Left (coop_net_leave, or a new join): say bye so the others drop this player at once.
     if (joined) {
-        header(buf, BYE);
-        sendto(s, (const char *)buf, HEADER, 0, res->ai_addr, (int)res->ai_addrlen);
+        header(buf, COOP_PKT_BYE);
+        sendto(s, (const char *)buf, COOP_PKT_HEADER, 0, res->ai_addr, (int)res->ai_addrlen);
     }
     closesocket(s);
     freeaddrinfo(res);
@@ -660,7 +659,7 @@ const char *coop_net_target(void) { return net_active ? target : ""; }
 const char *coop_net_error(void) { return last_error; }
 
 // The other players here: their ids and names, up to max; returns how many.
-int coop_net_players(int *ids, char (*names)[17], int max) {
+int coop_net_players(int *ids, char (*names)[COOP_NAME_SIZE], int max) {
     int n = 0;
     plat_mutex_lock(&lock);
     for (int i = 1; i <= COOP_MAX_PLAYERS && n < max; i++)

@@ -1298,7 +1298,7 @@ static PoseSlot *slot_peek(int cell) {   // (under pose_lk: a cell's slot, witho
 }
 static void kack_poll(uint64_t me) {   // (the owner's side, phase 0 under pose_lk: each other player's latest answers)
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     uint64_t now = plat_now_ns();
     static KAckMsg m;

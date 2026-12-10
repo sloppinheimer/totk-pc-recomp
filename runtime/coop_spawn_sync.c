@@ -408,7 +408,7 @@ static void far_copy_test(Cpu *c) {
     uint64_t me = coop_player_actor();
     if (done || !v || !me || frame_step_world_us() < (int64_t)(atof(v) * 1e6)) return;
     int other = 0, ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     if (coop_net_players(ids, names, COOP_MAX_PLAYERS) > 0) other = ids[0];
     if (!other) return;   // (waits for the other player)
     done = 1;
@@ -750,7 +750,7 @@ static void spawn_scan(void) {
     if (now - last < 500000000ull) return;
     last = now;
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     if (coop_net_players(ids, names, COOP_MAX_PLAYERS) <= 0) { nseen = 0; return; }
     static uint64_t next[SCAN_N];
     static int next_n[SCAN_N];
@@ -1141,7 +1141,7 @@ static void sp_resend(void) {   // (from spawn_tick: each kept packet some other
     // (from the first send: sent again at 0.25, 0.5, 1 and 2 s, and let go at 4 s, so the last one's answer has 2 s to come)
     static const uint64_t after[5] = {250000000ull, 500000000ull, 1000000000ull, 2000000000ull, 4000000000ull};
     int ids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
     uint64_t now = plat_now_ns();
     for (int k = 0; k < SP_OUT_N; k++) {

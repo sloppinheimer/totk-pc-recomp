@@ -17,8 +17,17 @@ extern "C" {
                               // which of the others' pose keys it holds, the deltas told against those;
                               // 56: the fused materials' names whole (COOP_FUSE_NAME), an object with what is fused
                               // to it and its lives, eight objects to a packet)
+// The packet header (COOP_PKT_HEADER bytes): "TKCO", COOP_NET_VERSION, kind, the sender's id, the addressee (0 all).
+// The relay (coop_relay.c, server/coop_relay.py) reads it and the kinds below; server/coop_relay.py keeps its own copy.
+enum { COOP_PKT_HELLO = 1, COOP_PKT_WELCOME = 2, COOP_PKT_STATE = 3, COOP_PKT_LEAVE = 4, COOP_PKT_BYE = 5, COOP_PKT_WORLD = 6,
+       COOP_PKT_HIT = 7, COOP_PKT_POSE = 8, COOP_PKT_OBJS = 9, COOP_PKT_EPOSE = 10, COOP_PKT_CTR = 11, COOP_PKT_HEADER = 8 };
+// A player the relay has not heard from in this long has left (server/coop_relay.py TIMEOUT too); a game gives the
+// relay one second more before it calls a player gone itself.
+#define COOP_RELAY_SILENCE_NS 5000000000ull
+#define COOP_PEER_SILENCE_NS (COOP_RELAY_SILENCE_NS + 1000000000ull)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
-#define COOP_HELLO_LEN (16 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
+#define COOP_NAME_SIZE 17     // a player's name: HELLO's 16 bytes and a NUL
+#define COOP_HELLO_LEN (COOP_NAME_SIZE - 1 + COOP_CODE_LEN)   // HELLO's payload: the name, then the code
 void coop_name_clean(char *s, int n);   // control bytes of a name from the network become '?'
 
 // A fused material's actor name, with its ending 0: 31 letters cut Obj_BalloonEnvelope_Capsule_A_01 short, and a stand-in's
@@ -197,7 +206,7 @@ void coop_net_join(const char *relay, const char *name);   // relay: host[:port]
 void coop_net_leave(void);
 const char *coop_net_target(void);                         // the relay joined or being joined, "" none
 const char *coop_net_error(void);                          // why the last join failed, "" none
-int coop_net_players(int *ids, char (*names)[17], int max);   // the other players here
+int coop_net_players(int *ids, char (*names)[COOP_NAME_SIZE], int max);   // the other players here
 
 #define COOP_PORT 41900
 

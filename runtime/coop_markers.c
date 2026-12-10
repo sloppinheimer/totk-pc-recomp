@@ -275,7 +275,7 @@ int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
     int have_me = me && coop_rd(me + COOP_ACTOR_POS, mine, 12);
     if (self_test && have_me && n <= COOP_MAX_PLAYERS) memcpy(pos[n], mine, 12), ids[n++] = 0;
     int nids[COOP_MAX_PLAYERS];
-    char names[COOP_MAX_PLAYERS][17];
+    char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
     int nn = coop_net_players(nids, names, COOP_MAX_PLAYERS), r = 0;
     float margin = (v->mode == 2 ? 6 : 10) * k;
     float ccx = w / 2 + c[3] * k, ccy = h / 2 - c[7] * k, rad = fminf(hx, hy) * k - margin;   // the minimap's circle
