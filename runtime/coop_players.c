@@ -7904,6 +7904,83 @@ static uint64_t made_actor(uint32_t id) {   // the actor of an object this game 
     }
     return 0;
 }
+// The audit line's part on this Link's attack effects since the last line, and those shown about each stand-in (audit_tick).
+static void obj_audit_fx(FILE *f) {
+    int first;
+    // this Link's attack effects since the last line, and those shown about each stand-in (attack_fx_scan)
+    fputs("],\"fx\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"name\":", first ? "" : ",", afx[i].t);
+        first = 0;
+        coop_audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fputs("],\"fx_near\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (!afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"owner\":%d,\"name\":", first ? "" : ",", afx[i].t, afx[i].owner);
+        first = 0;
+        coop_audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fprintf(f, "],\"fx_lost\":%d", afx_lost);
+    afx_n = 0;
+}
+// The audit line's part on the copies shown here of the others' objects (audit_tick).
+static void obj_audit_copies(FILE *f) {
+    int first;
+    // the copies shown here of the others' objects (where they are shown) and the placed objects held here at
+    // another game's report
+    fputs(",\"copies\":[", f);   // (the sent list was closed before the attack effects)
+    first = 1;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        for (int k = 0; k < COOP_OBJS; k++) {
+            Slot *s = &slots[i];
+            if (MIRS(s)[k].state != 3 || !MIRS(s)[k].actor) continue;
+            float q[3];
+            memcpy(q, MIRS(s)[k].pos, 12);   // where it is put (an arrow's actor is kept 300 m under)
+            int arrowish = strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK));
+            if (!arrowish || MIRS(s)[k].blowing) coop_rd(MIRS(s)[k].actor + COOP_ACTOR_POS, q, 12);
+            fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", s->net_id, MIRS(s)[k].id);
+            first = 0;
+            coop_audit_str(f, MIRS(s)[k].name);
+            fprintf(f, ",\"alive\":%d,\"blowing\":%d", copy_alive(s, k), MIRS(s)[k].blowing);
+            audit_vec(f, "p", q);
+            fputc('}', f);
+        }
+    fputs("]", f);
+}
+// The audit line's part on the objects held here at another game's report (audit_tick).
+static void obj_audit_held(FILE *f) {
+    int first;
+    fputs(",\"held\":[", f);
+    first = 1;
+    for (int k = 0; k < 128; k++) {
+        if (!key_is(k, key_found[k].actor) || !key_found[k].last || prop_tick - key_found[k].last > 60) continue;
+        float q[3];
+        if (!coop_rd(key_found[k].actor + COOP_ACTOR_POS, q, 12)) continue;
+        fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", key_found[k].from, COOP_OBJ_KEYED | key_found[k].key);
+        first = 0;
+        coop_audit_str(f, key_found[k].name);
+        audit_vec(f, "p", q);
+        fputc('}', f);
+    }
+    for (int k = 0; k < FIX_N * 2; k++) {   // (and the boards held here in an enemy copy's frame: fix_receive)
+        float q[3];
+        if (!fix_held[k].board || prop_tick - fix_held[k].last > 60 || !coop_rd(fix_held[k].board + COOP_ACTOR_POS, q, 12)) continue;
+        fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", fix_held[k].from, fix_held[k].id);
+        first = 0;
+        coop_audit_str(f, fix_held[k].name);
+        audit_vec(f, "p", q);
+        fputc('}', f);
+    }
+    fputs("]", f);   // (enemies: the mismatch checker's own record, coop_check.c)
+}
 static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, const NetState *st) {
     static int on = -1;
     static FILE *f;
@@ -7985,74 +8062,12 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         audit_vec(f, "p", q);
         fputc('}', f);
     }
-    // this Link's attack effects since the last line, and those shown about each stand-in (attack_fx_scan)
-    fputs("],\"fx\":[", f);
-    first = 1;
-    for (int i = 0; i < afx_n; i++) {
-        if (afx[i].owner) continue;
-        fprintf(f, "%s{\"t\":%.3f,\"name\":", first ? "" : ",", afx[i].t);
-        first = 0;
-        coop_audit_str(f, afx[i].name);
-        audit_vec(f, "p", afx[i].p);
-        fputc('}', f);
-    }
-    fputs("],\"fx_near\":[", f);
-    first = 1;
-    for (int i = 0; i < afx_n; i++) {
-        if (!afx[i].owner) continue;
-        fprintf(f, "%s{\"t\":%.3f,\"owner\":%d,\"name\":", first ? "" : ",", afx[i].t, afx[i].owner);
-        first = 0;
-        coop_audit_str(f, afx[i].name);
-        audit_vec(f, "p", afx[i].p);
-        fputc('}', f);
-    }
-    fprintf(f, "],\"fx_lost\":%d", afx_lost);
-    afx_n = 0;
+    obj_audit_fx(f);
     coop_enemy_loot_audit(f);   // the noted drops since the last line (coop_enemy_loot.c)
-    // the copies shown here of the others' objects (where they are shown) and the placed objects held here at
-    // another game's report
-    fputs(",\"copies\":[", f);   // (the sent list was closed before the attack effects)
-    first = 1;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-        for (int k = 0; k < COOP_OBJS; k++) {
-            Slot *s = &slots[i];
-            if (MIRS(s)[k].state != 3 || !MIRS(s)[k].actor) continue;
-            float q[3];
-            memcpy(q, MIRS(s)[k].pos, 12);   // where it is put (an arrow's actor is kept 300 m under)
-            int arrowish = strstr(MIRS(s)[k].name, "Arrow") || (MIRS(s)[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK));
-            if (!arrowish || MIRS(s)[k].blowing) coop_rd(MIRS(s)[k].actor + COOP_ACTOR_POS, q, 12);
-            fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", s->net_id, MIRS(s)[k].id);
-            first = 0;
-            coop_audit_str(f, MIRS(s)[k].name);
-            fprintf(f, ",\"alive\":%d,\"blowing\":%d", copy_alive(s, k), MIRS(s)[k].blowing);
-            audit_vec(f, "p", q);
-            fputc('}', f);
-        }
-    fputs("]", f);
+    obj_audit_copies(f);
     coop_sage_audit(f, c);   // coop_sage.c
     coop_korok_audit(f);   // coop_korok.c
-    fputs(",\"held\":[", f);
-    first = 1;
-    for (int k = 0; k < 128; k++) {
-        if (!key_is(k, key_found[k].actor) || !key_found[k].last || prop_tick - key_found[k].last > 60) continue;
-        float q[3];
-        if (!coop_rd(key_found[k].actor + COOP_ACTOR_POS, q, 12)) continue;
-        fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", key_found[k].from, COOP_OBJ_KEYED | key_found[k].key);
-        first = 0;
-        coop_audit_str(f, key_found[k].name);
-        audit_vec(f, "p", q);
-        fputc('}', f);
-    }
-    for (int k = 0; k < FIX_N * 2; k++) {   // (and the boards held here in an enemy copy's frame: fix_receive)
-        float q[3];
-        if (!fix_held[k].board || prop_tick - fix_held[k].last > 60 || !coop_rd(fix_held[k].board + COOP_ACTOR_POS, q, 12)) continue;
-        fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", fix_held[k].from, fix_held[k].id);
-        first = 0;
-        coop_audit_str(f, fix_held[k].name);
-        audit_vec(f, "p", q);
-        fputc('}', f);
-    }
-    fputs("]", f);   // (enemies: the mismatch checker's own record, coop_check.c)
+    obj_audit_held(f);
     coop_ent_audit(f);
     coop_net_rate_audit(f);
     fputs("}\n", f);
