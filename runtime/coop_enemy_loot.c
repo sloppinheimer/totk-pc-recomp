@@ -525,11 +525,6 @@ void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *h
     punlock();
 }
 // (audit_tick, coop_players.c) the notes since the last line: ,"loot":[...],"loot_over":n
-static void audit_name(FILE *f, const char *s) {
-    fputc('"', f);
-    for (; *s; s++) if (*s != '"' && *s != '\\' && (unsigned char)*s >= 32) fputc(*s, f);
-    fputc('"', f);
-}
 void coop_enemy_loot_audit(FILE *f) {
     static LootEv v[64];
     plock();
@@ -542,9 +537,9 @@ void coop_enemy_loot_audit(FILE *f) {
     for (int i = 0; i < n; i++) {
         fprintf(f, "%s{\"t\":%.3f,\"ev\":\"%s\",\"n\":%u,\"id\":%u,\"p\":[%.2f,%.2f,%.2f],\"name\":", i ? "," : "", v[i].t, kind[v[i].kind & 7], v[i].serial, v[i].id,
                 v[i].p[0], v[i].p[1], v[i].p[2]);
-        audit_name(f, v[i].name);
-        fputs(",\"by\":", f), audit_name(f, v[i].by);
-        if (v[i].why) fputs(",\"why\":", f), audit_name(f, v[i].why);
+        coop_audit_str(f, v[i].name);
+        fputs(",\"by\":", f), coop_audit_str(f, v[i].by);
+        if (v[i].why) fputs(",\"why\":", f), coop_audit_str(f, v[i].why);
         if (v[i].letgo) fputs(",\"letgo\":1", f);
         if (v[i].autop) fputs(",\"auto\":1", f);   // (made by this game's auto placement, not dropped: not judged as an enemy's drop)
         fputc('}', f);

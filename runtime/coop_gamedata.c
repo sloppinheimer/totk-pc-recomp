@@ -67,7 +67,6 @@ enum { VT_BOOL = 0, VT_INT = 2, VT_FLOAT = 4, VT_ENUM = 6 };
 static inline uint8_t g8(uint64_t a) { return *(volatile uint8_t *)(uintptr_t)a; }
 static inline uint32_t g32(uint64_t a) { uint32_t v; memcpy(&v, (const void *)(uintptr_t)a, 4); return v; }
 static inline uint64_t g64(uint64_t a) { uint64_t v; memcpy(&v, (const void *)(uintptr_t)a, 8); return v; }
-static inline void p32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
 
 
 // ---- the tables
@@ -112,7 +111,7 @@ static int push_bool(uint64_t gmd, uint8_t v, uint32_t h) {
     uint64_t e = q_claim(gmd, Q_OF(VT_BOOL), 8);
     if (!e) return 0;
     *(volatile uint8_t *)(uintptr_t)e = v;
-    p32(e + 4, h);
+    coop_wr32(e + 4, h);
     q_commit(gmd, TB(VT_BOOL) + F_QWORD);
     return 1;
 }

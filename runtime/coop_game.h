@@ -3,6 +3,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "cpu.h"
 #include "host.h"
@@ -46,6 +47,7 @@ extern "C" {
 #define COOP_ACTOR_STATE 0x24          // under 2 not ready, 7..11 going away
 
 int coop_rd(uint64_t a, void *out, size_t n);
+static inline void coop_wr32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }   // a word into guest memory, unchecked
 uint64_t coop_rd_ptr(uint64_t a);
 void coop_rd_fail_report(void);   // logs failed reads per calling site every 5 s (call once per tick)
 const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
@@ -55,6 +57,7 @@ uint32_t coop_actor_id(uint64_t actor);
 // The actor is in the world: its state (COOP_ACTOR_STATE) 2 to 6, past its making and not going away.
 int coop_actor_live(uint64_t actor);
 int coop_actor_is(uint64_t a, uint32_t gen);   // the actor a of that generation, still in the world
+int coop_actor_imaginary(uint64_t a);   // an Autobuild preview's actor
 // A placed actor's placement hash ([actor+0x370]+0x88), the same in every game; 0: none (made at run time).
 uint64_t coop_actor_hash(uint64_t actor);
 // MurmurHash3 x86 32-bit, seed 0: the game's hash of names (blackboard keys, game data, an Enum's values, logic plugs).

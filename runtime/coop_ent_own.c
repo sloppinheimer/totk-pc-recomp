@@ -284,10 +284,6 @@ static void stated_free(Stated *st) {
     st->used = 0;
 }
 // Another game's numbers (README rule 7): what is written to bodies and made from them is finite and in the world.
-static int own_fin(const float *v, int n, float lim) {
-    for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > lim) return 0;
-    return 1;
-}
 static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *body) {
     int64_t now = ent_ms();
     const IslandMember *mr = (const IslandMember *)body;
@@ -299,9 +295,9 @@ static void stmt_apply(uint64_t from, int p, const IslandHdr *h, const uint8_t *
     char b24[24];
     if (h->n > ENT_MEMBERS || h->nb > ENT_BONDS || h->nf > ENT_MEMBERS) return;
     if (p >= 0 && h->counter > ent_peers[p].taken_counter) ent_peers[p].taken_counter = h->counter;
-    int fin = own_fin(h->root_m, 12, 1e5f);
-    for (int k = 0; k < h->n && fin; k++) if (mr[k].life == LIFE_LIVE) fin = own_fin(mr[k].scale, 3, 1e3f) && own_fin(&mr[k].radius, 1, 1e9f) && own_fin(mr[k].rel_root, 12, 1e5f);
-    for (int k = 0; k < h->nb && fin; k++) fin = own_fin(br[k].rel, 12, 1e5f);
+    int fin = coop_finite_within(h->root_m, 12, 1e5f);
+    for (int k = 0; k < h->n && fin; k++) if (mr[k].life == LIFE_LIVE) fin = coop_finite_within(mr[k].scale, 3, 1e3f) && coop_finite_within(&mr[k].radius, 1, 1e9f) && coop_finite_within(mr[k].rel_root, 12, 1e5f);
+    for (int k = 0; k < h->nb && fin; k++) fin = coop_finite_within(br[k].rel, 12, 1e5f);
     if (!fin) {
         static int said;
         if (said++ < 10) rt_log("coop: ent: player %d: a statement (%u) with a number that is none is not taken", p + 1, h->counter);
@@ -710,8 +706,8 @@ static void pose_in(const CoopCtrMsg *m) {
     int64_t now = ent_ms();
     if (m->len < POSE_LEN(0)) return;
     memset(&s, 0, sizeof s), memcpy(&s, m->d, (size_t)(m->len < (int)sizeof s ? m->len : (int)sizeof s));
-    if (!own_fin(s.m, 12, 1e5f)) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: ent: player %d: a POSE with a place that is none is not taken (%u so far)", m->from_id, k_); } return; }   // (counted at each read of its slot)
-    if (!own_fin(s.v, 3, 1e4f)) s.flags &= (uint8_t)~POSE_VEL, memset(s.v, 0, sizeof s.v);
+    if (!coop_finite_within(s.m, 12, 1e5f)) { { static _Atomic uint32_t n_bad; uint32_t k_ = atomic_fetch_add(&n_bad, 1) + 1; if (k_ <= 10 || !(k_ % 100)) rt_log("coop: ent: player %d: a POSE with a place that is none is not taken (%u so far)", m->from_id, k_); } return; }   // (counted at each read of its slot)
+    if (!coop_finite_within(s.v, 3, 1e4f)) s.flags &= (uint8_t)~POSE_VEL, memset(s.v, 0, sizeof s.v);
     for (int k = 0; k < ENT_MEMBERS; k++) for (int j = 0; j < 4; j++) if (!isfinite(s.pf[k][j])) s.pf[k][j] = 0;
     Ent *e = ent_by_id(s.root);
     if (!m->from) return;

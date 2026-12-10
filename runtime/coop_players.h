@@ -1,5 +1,6 @@
 // coop_players.c: what it gives other files.
 #pragma once
+#include <stdio.h>
 #include <stdint.h>
 #include "coop_ctr.h"
 #include "coop_net.h"
@@ -135,6 +136,8 @@ int coop_players_all(uint64_t *out, int max);
 void coop_props_carry_hold(uint64_t a);
 int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]);
 uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);
+
+void coop_audit_str(FILE *f, const char *s);
 
 #ifdef __cplusplus
 }

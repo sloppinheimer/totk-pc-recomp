@@ -59,3 +59,9 @@ static inline uint32_t coop_fnv_name(const char *s) {
 typedef struct { uint64_t since; int n; } CoopRate;
 static inline void coop_rate_window(CoopRate *r, uint64_t now) { if (now - r->since > 1000000000ull) r->since = now, r->n = 0; }
 static inline int coop_rate_take(CoopRate *r, uint64_t now, int per_s) { coop_rate_window(r, now); return r->n++ < per_s; }
+
+// Each of n floats a number within lim of 0: the check of a vector or matrix another game sent before it is used.
+static inline int coop_finite_within(const float *v, int n, float lim) {
+    for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > lim) return 0;
+    return 1;
+}

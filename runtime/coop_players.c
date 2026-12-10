@@ -1814,18 +1814,12 @@ static void snap(Cpu *c, Slot *s) {
 // it (main+0x6898dc); its code tests the label by name (main+0x9e6af0, main+0x1b37958; the AI query
 // QuerySpecialPowerIsImaginaryAutoBuildedActor). The label stays once the build is confirmed: devices made from
 // Zonaite keep it, and the game draws them green.
-static int is_imaginary(uint64_t a) {
-    static const char tag[] = "ImaginaryAutoBuildedActor";
-    char buf[sizeof tag];
-    uint64_t s = coop_rd_ptr(a + 0x18);
-    return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
-}
 // The preview, before the build is confirmed: the see-through devices; copied, it showed solid in the other game
 //. A memory diff over a build found what confirming does
 // to every device at once: actor +0x440 gains bit 0x10 and +0x5d0 (a position, NaN until then) is filled in.
 static int is_preview(uint64_t a) {
     uint32_t f440 = 0, p = 0;
-    if (!is_imaginary(a) || !coop_rd(a + 0x440, &f440, 4) || !coop_rd(a + 0x5d0, &p, 4)) return 0;
+    if (!coop_actor_imaginary(a) || !coop_rd(a + 0x440, &f440, 4) || !coop_rd(a + 0x5d0, &p, 4)) return 0;
     return !(f440 & 0x10) && p == 0x7fc00000;
 }
 // The player's EquipmentUser as the game knows it: [[[main+0x39601e8]] +0x480]. After a save loads, main+0xd97d70
@@ -4268,7 +4262,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // game made a copy of the dying part and made it again each time it went: a live fan flying off (plan 37,
         // note 13).
         {
-            if (is_imaginary(props[e].actor)) continue;
+            if (coop_actor_imaginary(props[e].actor)) continue;
             // (nor a device's own beam: every game's copy of the device fires its own, and the copy of the owner's
             // beam, made and destroyed beside it, is a candidate for the emitters that stayed dark, plan 37 note 14)
             if (!strcmp(props[e].name, "BeamosBeam")) continue;
@@ -4287,7 +4281,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
                 o->life = lw > 0 ? lw : 0, o->att_life = la > 0 ? la : 0;
             } else o->att[0] = 0;
         }
-        o->flags = is_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (its copy taken apart by accident is made again: arrow_copies)
+        o->flags = coop_actor_imaginary(props[e].actor) ? COOP_OBJ_AUTOBUILT : 0;   // (its copy taken apart by accident is made again: arrow_copies)
         if (props[e].made && props[e].drop) o->flags |= COOP_OBJ_DROP;
         else if (props[e].made && !props[e].loot && put_item(o->name) && !(o->flags & COOP_OBJ_AUTOBUILT) && !strstr(o->name, "Arrow")) o->flags |= COOP_OBJ_STAYS;
         // The paraglider: sent in its Link's frame, so the other games hold it over the proxy as they show it (sent as
@@ -8769,14 +8763,14 @@ static void proxy_fuse_scale(Slot *s, const float sc[3]) {
     if (found[i]) memcpy((void *)(uintptr_t)(found[i] + 0x2e4), sc, 12);   // (sc: finite, 0.01 to 10, coop_net.c state_clean)
 }
 static void audit_vec(FILE *f, const char *key, const float *p) { fprintf(f, ",\"%s\":[%.3f,%.3f,%.3f]", key, p[0], p[1], p[2]); }
-static void audit_str(FILE *f, const char *s) {
+void coop_audit_str(FILE *f, const char *s) {   // a name in the audit line, as a JSON string (quotes, backslashes and controls dropped)
     fputc('"', f);
     for (; *s; s++) if (*s != '"' && *s != '\\' && (unsigned char)*s >= 32) fputc(*s, f);
     fputc('"', f);
 }
 static void audit_gear(FILE *f, const char *key, const char *g, int w, int n) {   // (n names of w letters each)
     fprintf(f, ",\"%s\":[", key);
-    for (int k = 0; k < n; k++) fputs(k ? "," : "", f), audit_str(f, g + k * w);
+    for (int k = 0; k < n; k++) fputs(k ? "," : "", f), coop_audit_str(f, g + k * w);
     fputc(']', f);
 }
 static uint64_t made_actor(uint32_t id) {   // the actor of an object this game sends, by its number or key
@@ -8866,7 +8860,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
             if (model && coop_rd(model + 0x1f8, mt, sizeof mt)) q[0] = mt[3], q[1] = mt[7], q[2] = mt[11];
         }
         fprintf(f, "%s{\"id\":%u,\"name\":", i ? "," : "", sent[i].id);
-        audit_str(f, sent[i].name);
+        coop_audit_str(f, sent[i].name);
         // (its own actor here: its state (+0x24; 4 awake, 6 asleep) and whether it ran its calc in the last second;
         // -1 both when this game's actor of it is not known. A copy elsewhere outliving this actor is a "ghost" to the
         // audit: the shock dome of the first camp play was sent 63 s after it ended, research players/P2 section 4)
@@ -8874,7 +8868,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (a && !coop_rd(a + COOP_ACTOR_STATE, &ast, 4)) ast = -1;
         fprintf(f, ",\"flags\":%u,\"st\":%d,\"live\":%d", sent[i].flags, (int)ast, a ? coop_world_live_now(a) : -1);
         if (sent[i].life || sent[i].ex) fprintf(f, ",\"life\":%d,\"ex\":%d", sent[i].life, sent[i].ex);
-        if (sent[i].att[0]) fputs(",\"att\":", f), audit_str(f, sent[i].att);
+        if (sent[i].att[0]) fputs(",\"att\":", f), coop_audit_str(f, sent[i].att);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
@@ -8885,7 +8879,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (afx[i].owner) continue;
         fprintf(f, "%s{\"t\":%.3f,\"name\":", first ? "" : ",", afx[i].t);
         first = 0;
-        audit_str(f, afx[i].name);
+        coop_audit_str(f, afx[i].name);
         audit_vec(f, "p", afx[i].p);
         fputc('}', f);
     }
@@ -8895,7 +8889,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (!afx[i].owner) continue;
         fprintf(f, "%s{\"t\":%.3f,\"owner\":%d,\"name\":", first ? "" : ",", afx[i].t, afx[i].owner);
         first = 0;
-        audit_str(f, afx[i].name);
+        coop_audit_str(f, afx[i].name);
         audit_vec(f, "p", afx[i].p);
         fputc('}', f);
     }
@@ -8916,7 +8910,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
             if (!arrowish || s->mir[k].blowing) coop_rd(s->mir[k].actor + COOP_ACTOR_POS, q, 12);
             fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", s->net_id, s->mir[k].id);
             first = 0;
-            audit_str(f, s->mir[k].name);
+            coop_audit_str(f, s->mir[k].name);
             fprintf(f, ",\"alive\":%d,\"blowing\":%d", copy_alive(s, k), s->mir[k].blowing);
             audit_vec(f, "p", q);
             fputc('}', f);
@@ -8932,7 +8926,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (!coop_rd(key_found[k].actor + COOP_ACTOR_POS, q, 12)) continue;
         fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", key_found[k].from, COOP_OBJ_KEYED | key_found[k].key);
         first = 0;
-        audit_str(f, key_found[k].name);
+        coop_audit_str(f, key_found[k].name);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
@@ -8941,7 +8935,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (!fix_held[k].board || prop_tick - fix_held[k].last > 60 || !coop_rd(fix_held[k].board + COOP_ACTOR_POS, q, 12)) continue;
         fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", fix_held[k].from, fix_held[k].id);
         first = 0;
-        audit_str(f, fix_held[k].name);
+        coop_audit_str(f, fix_held[k].name);
         audit_vec(f, "p", q);
         fputc('}', f);
     }

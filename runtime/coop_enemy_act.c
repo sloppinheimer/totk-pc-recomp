@@ -497,7 +497,6 @@ int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]) {
 // (main+0x255d54c; cct = [[[comps+0x50]+0x20]+0x10], main+0xc3c734) [read]. Its values are the names after
 // "AlignForwarDirUnitY" in the data (main+0x3927538): 0 AlignForwarDirUnitY (the body kept upright), 1
 // AlignForwarDirGivenY, 2 None, 3 Zero [read]. -1: not read.
-static void put32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
 static uint64_t cct_rot_block(uint64_t actor) {
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint32_t n = 0;
@@ -527,17 +526,17 @@ static void cct_state_set(Cpu *c, uint64_t sm, uint32_t want) {
     uint32_t own = 0;
     if (!sm || want > 2 || !coop_rd(sm + 0x50, &own, 4) || own == want || own > 2) return;
     uint64_t old = coop_rd_ptr(sm + 0x38 + 8ull * own), leave = old ? coop_rd_ptr(coop_rd_ptr(old) + 0x30) : 0;
-    put32(sm + 0x54, own);
+    coop_wr32(sm + 0x54, own);
     if (leave) {
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
         coop_guest_call(c, leave, old, 0, 0, 0);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         uint8_t z8 = 0;
-        put32(old + 0xc, 0);
+        coop_wr32(old + 0xc, 0);
         memcpy((void *)(uintptr_t)(old + 0x10), &z8, 1);
     }
-    put32(sm + 0x50, want);
+    coop_wr32(sm + 0x50, want);
 }
 // The copy's controller given its owner's move state and velocity, before its action is asked for.
 static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
@@ -591,7 +590,7 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (rt_said && rt_own >= 0 && rt_own != rt_want) {
         uint64_t r = cct_rot_block(actor);
         uint32_t t = (uint32_t)rt_want;
-        if (r) put32(r + 0x34, t);
+        if (r) coop_wr32(r + 0x34, t);
     }
     // AlignForwarDirGivenY (1) keeps the body's up along the block's given up, three floats at R+0x50: in a hanging
     // Horriblin run here it is its body's up axis (0.19 -0.98 0.04 against its up axis 0.19 -0.98 0.04), and a game

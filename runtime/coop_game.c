@@ -415,3 +415,11 @@ uint32_t coop_murmur3(const char *s) {
     h ^= h >> 16, h *= 0x85ebca6bu, h ^= h >> 13, h *= 0xc2b2ae35u, h ^= h >> 16;
     return h;
 }
+
+// An Autobuild preview's actor ("ImaginaryAutoBuildedActor" as its name record): shown, never a real object.
+int coop_actor_imaginary(uint64_t a) {
+    static const char tag[] = "ImaginaryAutoBuildedActor";
+    char buf[sizeof tag];
+    uint64_t s = coop_rd_ptr(a + 0x18);
+    return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
+}

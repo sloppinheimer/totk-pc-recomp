@@ -8246,18 +8246,14 @@ static int st_gather(int id, uint64_t base, MStW *h, uint8_t *out, int *olen, ui
 }
 // The copy's latest MState of an entry from its owner's game (id): the old format as it came, or the wire decoded, the
 // newer of its latest state and its latest key. Its length as coop_ctr_latest's; 0 none.
-static int st_fin(const float *v, int n, float lim) {
-    for (int i = 0; i < n; i++) if (!isfinite(v[i]) || fabsf(v[i]) > lim) return 0;
-    return 1;
-}
 // Another game's numbers, before anything is made of them (README rule 7): a place or a turn that is none refuses the
 // state, any other is left out of it. (The controller's, the rider's, the bone's and the animation floats are checked
 // where they are used.)
 static int st_numbers(MState *ms, int len) {
     if (len < (int)(offsetof(MState, st) + offsetof(EnState, sl))) return 1;   // (too short: its readers refuse it)
     EnState *s = &ms->st;
-    if (!st_fin(s->s.pos, 3, 1e5f) || !st_fin(s->s.quat, 4, 2.f)) return 0;
-    if (!st_fin(s->s.vel, 3, 1e5f)) memset(s->s.vel, 0, sizeof s->s.vel);
+    if (!coop_finite_within(s->s.pos, 3, 1e5f) || !coop_finite_within(s->s.quat, 4, 2.f)) return 0;
+    if (!coop_finite_within(s->s.vel, 3, 1e5f)) memset(s->s.vel, 0, sizeof s->s.vel);
     for (int k = 0; k < 4; k++) if (!isfinite(s->look[k])) { s->lk[3] = 0, memset(s->look, 0, sizeof s->look); break; }
     for (int k = 0; k < 8; k++) if (s->bbn >> k & 1 && (!isfinite(s->bbv[k][0]) || !isfinite(s->bbv[k][1]) || !isfinite(s->bbv[k][2]))) s->bbn &= (uint8_t)~(1u << k);
     if (!isfinite(s->g30) || !isfinite(s->stx)) s->gon = 0, s->g30 = s->stx = 0;

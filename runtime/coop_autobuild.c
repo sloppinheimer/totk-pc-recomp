@@ -61,12 +61,6 @@ static void dump(const char *what, uint64_t a, int n) {
     }
 }
 
-static int is_label(uint64_t a) {
-    static const char tag[] = "ImaginaryAutoBuildedActor";
-    char buf[sizeof tag];
-    uint64_t s = coop_rd_ptr(a + 0x18);
-    return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
-}
 static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
     uint64_t ref = coop_rd_ptr(link + 8);
     uint32_t id = 0, rid = 0;
@@ -85,7 +79,7 @@ int coop_autobuild_hook(Cpu *c, uint64_t addr) {
     if (off == 0x1d93978) {   // a component's group call (x0 its owner, [x0+8] the actor; x2+0x90 the group's holder)
         static _Atomic int said;
         uint64_t actor = coop_rd_ptr(c->x[0] + 8);
-        if (!is_label(actor) || atomic_fetch_add(&said, 1) >= 24) return 0;
+        if (!coop_actor_imaginary(actor) || atomic_fetch_add(&said, 1) >= 24) return 0;
         char line[400], nm[48];
         uint64_t holder = c->x[2] ? coop_rd_ptr(c->x[2] + 0x90) : 0;
         int k = snprintf(line, sizeof line, "coop: ablog: group call on %s %llx: x1 %llx x2 %llx (+0x90 %llx, vtable main+%llx), %.2f s, lr main+%llx",
@@ -126,7 +120,7 @@ int coop_autobuild_hook(Cpu *c, uint64_t addr) {
     c->pc = addr;
     rt_dispatch(c);
     inside = 0;
-    if (!is_label(actor)) return 1;
+    if (!coop_actor_imaginary(actor)) return 1;
     int n = atomic_fetch_add(&tracked_n, 1);
     if (n < TRACK_N) atomic_store(&tracked[n], actor);
     if (n < 40)
