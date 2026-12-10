@@ -104,11 +104,11 @@ static uint64_t link_actor(uint64_t link) {   // an ActorLink (link_actor)
     return coop_rd_ptr(ref + 0x40);
 }
 uint64_t ctn_part_group(uint64_t a) {   // a part's contraption group (SPR +0x28)
-    uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
+    uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0;
     return spr ? coop_rd_ptr(spr + 0x28) : 0;
 }
 static uint64_t part_switch(uint64_t a) {   // component 166 when the device takes the switch (+0x60)
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c166 = t ? coop_rd_ptr(t + 0x530) : 0;
+    uint64_t t = coop_actor_comps(a), c166 = t ? coop_rd_ptr(t + 0x530) : 0;
     uint8_t b60 = 0;
     return c166 && coop_rd(c166 + 0x60, &b60, 1) && b60 ? c166 : 0;
 }
@@ -120,7 +120,7 @@ static uint64_t part_switch(uint64_t a) {   // component 166 when the device tak
 #define BB_BOOLS 0x198
 #define BB_FLOATS 0x120
 static uint64_t actor_bb(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0;
+    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
 // The device's on state: the blackboard bool SpecialParts_IsOn (0xbcd1015f), which the on/off node writes at every
@@ -132,7 +132,7 @@ static int part_on(uint64_t a) {
     int i = coop_bb_index(bb, BB_BOOLS, 0xbcd1015fu);
     uint8_t b = 0;
     if (i >= 0) return coop_rd(coop_rd_ptr(bb + BB_BOOLS + 8) + (uint64_t)i, &b, 1) && b;
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c11 = t ? coop_rd_ptr(t + 8 * 11) : 0;
+    uint64_t t = coop_actor_comps(a), c11 = t ? coop_rd_ptr(t + 8 * 11) : 0;
     uint32_t v = 0;
     return c11 && coop_rd(c11 + 0x348, &v, 4) && (v & 0x2000);
 }
@@ -161,7 +161,7 @@ static void bb_set_f32(Cpu *c, uint64_t bb, uint32_t hash, float v) {
     else memcpy((void *)(uintptr_t)(arr + 4 * (uint64_t)i), &v, 4);
 }
 int ctn_part_green(uint64_t a) {   // made from zonaite by an Autobuild confirm (SPR +0x150 bit 0, as main+0x1b0f7d4 reads it)
-    uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
+    uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0;
     uint32_t f = 0;
     return spr && coop_rd(spr + 0x150, &f, 4) && (f & 1);
 }
@@ -172,7 +172,7 @@ int ctn_part_green(uint64_t a) {   // made from zonaite by an Autobuild confirm 
 // Research notes sync-v3/m2/p5/stick-head, section 4.
 // This game's Link holds a with Ultrahand: SPR +0x20 bit 16, and the holder handle at [SPR +0x30] +0x10 this Link
 int coop_held_here(uint64_t a) {
-    uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0, me = coop_player_actor();
+    uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0, me = coop_player_actor();
     uint64_t f = 0;
     if (!spr || !me || !coop_rd(spr + 0x20, &f, 8) || !(f & 0x10000)) return 0;
     uint64_t h = coop_rd_ptr(spr + 0x30), slot = h ? coop_rd_ptr(h + 0x10 + 8) : 0;
@@ -186,7 +186,7 @@ int coop_held_here(uint64_t a) {
 // every place that hands an object over to the game whose Link holds it takes a rewound one the same way
 // (coop_hand_has), and the old owner's game shows its flight back.
 int coop_rewound_here(uint64_t a) {
-    uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
+    uint64_t spr = a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0;
     uint32_t f = 0;
     return spr && coop_rd(spr + 0x150, &f, 4) && (f & 8);
 }
@@ -210,7 +210,7 @@ int coop_hand_has(uint64_t a, int site) {
 // pointers), one with state +0x18 == 2, +0x74 <= 0 and a live handle (slot [src+8]: +0x48 its id, +0x40 the actor),
 // as main+0x42cbdc reads them (research devices2/control/)
 uint64_t ctn_stick_rider(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c129 = t ? coop_rd_ptr(t + 0x408) : 0;
+    uint64_t t = coop_actor_comps(a), c129 = t ? coop_rd_ptr(t + 0x408) : 0;
     int32_t n = 0;
     if (!c129 || !coop_rd(c129 + 0x20, &n, 4) || n <= 0 || n > 8) return 0;
     uint64_t arr = coop_rd_ptr(c129 + 0x28);
@@ -248,7 +248,7 @@ static int m34_inv(float out[12], const float m[12]) {
     }
     return 1;
 }
-static uint64_t phys_sys(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) : 0; }
+static uint64_t phys_sys(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) : 0; }
 uint64_t ctn_body_by_key(Cpu *c, uint64_t a, uint32_t slot) {
     uint64_t sys = phys_sys(a);
     return sys ? coop_guest_call(c, MOD_MAIN_BASE + 0x44bba4, sys, slot, 0, 0) : 0;
@@ -589,7 +589,7 @@ int coop_g1(Cpu *c, uint64_t off) {
     uint64_t lr = c->x[30] - MOD_MAIN_BASE;
     if (lr == 0x221a9c0 || lr == 0x221aa14) return 0;   // (the spring's launches: returns after main+0x221a9bc / 0x221aa10)
     uint64_t actor = ctn_body_actor(body);
-    uint64_t spr = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x480) : 0, f20 = 0;
+    uint64_t spr = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x480) : 0, f20 = 0;
     if (spr && coop_rd(spr + 0x20, &f20, 8) && (f20 >> 16 & 1)) return 0;   // (held here)
     atomic_fetch_add(&g1_dropped[k], 1);
     {   // each (function, caller) the first time, with the caller's caller: which game code writes to followers
@@ -1014,7 +1014,7 @@ static int gauge_blocked(void) {
 // "forced"), extinguish main+0xb2b804(comp, 0, -1). The burned-out end comes as the part's death (kind 9), sent with
 // the deaths above. The copy is compared again each 0.2 s, so a request that did not bring it there is given again.
 static uint64_t chem_comp(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0;
+    uint64_t t = coop_actor_comps(a);
     return t ? coop_rd_ptr(t + 0x180) : 0;
 }
 // ---- A rider's weight on a build this game runs (plan 41.2, P6; research notes sync-v3/p6/mass and controller) -------
@@ -1196,7 +1196,7 @@ static uint64_t handle_actor(uint64_t h) {
     return coop_rd_ptr(ref + 0x40);
 }
 static int shot_of(uint64_t device, uint64_t a) {
-    uint64_t t = coop_rd_ptr(device + 0x228), sh = t ? coop_rd_ptr(t + 0x448) : 0, rows = sh ? coop_rd_ptr(sh + 0x20) : 0;
+    uint64_t t = coop_actor_comps(device), sh = t ? coop_rd_ptr(t + 0x448) : 0, rows = sh ? coop_rd_ptr(sh + 0x20) : 0;
     uint32_t nrows = 0;
     if (!rows || !coop_rd(sh + 0x2c, &nrows, 4) || nrows > 16) return 0;
     for (uint32_t r = 0; r < nrows; r++) {
@@ -1246,7 +1246,7 @@ int coop_ctn_emitter_of_followed(uint64_t a) {
     uint64_t x = a, sh[64];
     for (int hop = 0; x && hop < 3; hop++) {
         if (coop_ctn_follows(x)) return 1;
-        uint64_t t = coop_rd_ptr(x + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
+        uint64_t t = coop_actor_comps(x), sb = t ? coop_rd_ptr(t + 0x440) : 0;
         x = sb ? handle_actor(sb + 0x70) : 0;
     }
     int n = ent_set_list(ENT_SET_SHOOTER, sh, 64);
@@ -1279,7 +1279,7 @@ int ctn_part_solid(uint64_t a) {
     if (!h || !coop_rd(h + 8, &w, 8)) return 1;
     return (w >> 32) != 0;
 }
-uint64_t ctn_spr(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0; }
+uint64_t ctn_spr(uint64_t a) { return a ? coop_rd_ptr(coop_actor_comps(a) + 0x480) : 0; }
 void ctn_m34_mul(float out[12], const float a[12], const float b[12]) { m34_mul(out, a, b); }
 int ctn_m34_inv(float out[12], const float m[12]) { return m34_inv(out, m); }
 int ctn_group_count(uint64_t actor) {
@@ -1393,7 +1393,7 @@ int ctn_recipe(Cpu *c, Ent **members, int n, uint8_t *rec_out, Eid *rec_member) 
     uint64_t arr = coop_rd_ptr(g + 0x60);
     if (!arr || !coop_rd(g + 0x58, &gcount, 4) || gcount != n) return 0;   // (the group is not the island: a regroup is under way)
     for (int j = 0; j < gcount; j++) {
-        uint64_t b = link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)), spr = b ? coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x480) : 0;
+        uint64_t b = link_actor(coop_rd_ptr(arr + 8 * (uint64_t)j)), spr = b ? coop_rd_ptr(coop_actor_comps(b) + 0x480) : 0;
         uint8_t f26 = 0, f2e8 = 0;
         int mine = 0;
         for (int k = 0; k < n; k++) mine |= members[k]->actor == b;
@@ -1664,7 +1664,7 @@ void ctn_make_pass(Cpu *c) {
         coop_life_free_confirm(0);
         for (int j = 0; j < ncost; j++) ST32(costs_at[j] + 0x48, costs_were[j]);
         for (int i = 0; i < mk.n; i++) {
-            uint64_t spr = mk.parts[i] ? coop_rd_ptr(coop_rd_ptr(mk.parts[i] + 0x228) + 0x480) : 0;
+            uint64_t spr = mk.parts[i] ? coop_rd_ptr(coop_actor_comps(mk.parts[i]) + 0x480) : 0;
             if (!spr) continue;
             __atomic_fetch_or((uint32_t *)(uintptr_t)(spr + 0x27c), 1u, __ATOMIC_SEQ_CST);
             ST64(spr + 0x20, (LD64(spr + 0x20) & ~(1ull << 51)) | (1ull << 28));

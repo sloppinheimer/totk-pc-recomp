@@ -122,7 +122,7 @@ static int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float 
         // bit 24 clear: an edge on a body with no node joins nothing and is never listed). The game's own node
         // look-up main+0xa2d39c is not called: it writes its answer through x8.
         uint64_t actor = side ? b->actor : a->actor, body = side ? bb : ba;
-        uint64_t comps = coop_rd_ptr(actor + 0x228), c50 = comps ? coop_rd_ptr(comps + 0x50) : 0, phys = c50 ? coop_rd_ptr(c50 + 0x20) : 0;
+        uint64_t comps = coop_actor_comps(actor), c50 = comps ? coop_rd_ptr(comps + 0x50) : 0, phys = c50 ? coop_rd_ptr(c50 + 0x20) : 0;
         uint64_t d8 = phys ? coop_rd_ptr(phys + 0xd8) : 0, f68 = 0;
         if (!comps || !phys || !d8 || !coop_rd_ptr(d8 + 0x18) || !coop_rd_ptr(comps + 0x288) || !coop_rd_ptr(phys + 0x150)) return 0;
         if (!coop_rd(body + 0x68, &f68, 8) || (f68 >> 24 & 1)) return 0;   // (bit 24: the body has no graph node)

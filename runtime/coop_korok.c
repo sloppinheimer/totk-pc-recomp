@@ -112,7 +112,7 @@ static int tree_find(uint64_t root, uint32_t id, uint64_t *node) {   // (1 found
     return root ? -1 : 0;
 }
 static int plug_bool(uint64_t actor, uint32_t id) {
-    uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0, L = t ? coop_rd_ptr(t + 0xd0) : 0, nd = 0;
+    uint64_t t = coop_actor_comps(actor), L = t ? coop_rd_ptr(t + 0xd0) : 0, nd = 0;
     uint8_t b = 0, b2 = 0;
     if (!L || !coop_rd_ptr(L + 0x20)) return -1;
     if (tree_find(coop_rd_ptr(L + 0x120), id, &nd) == 1 && coop_rd(nd + 0x1c, &b, 1)) {
@@ -136,7 +136,7 @@ static int plug_bool(uint64_t actor, uint32_t id) {
 // An output of the actor's logic (Appear, Hide): 1, 0, -1 not readable, PLUG_NONE. (The definitions' tree by id ^ 7, as
 // main+0x2367670 writes it: a node of type 7 at +0x38, its value at [+0x28] without the two tag bits.)
 static int plug_out(uint64_t actor, uint32_t id) {
-    uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0, L = t ? coop_rd_ptr(t + 0xd0) : 0, nd = 0;
+    uint64_t t = coop_actor_comps(actor), L = t ? coop_rd_ptr(t + 0xd0) : 0, nd = 0;
     uint8_t mode = 1, b = 0;
     if (!L || !coop_rd_ptr(L + 0x20) || !coop_rd(L + 0x30, &mode, 1) || mode) return -1;
     uint64_t d = coop_rd_ptr(L + 0x28), d8 = d ? coop_rd_ptr(d + 8) : 0, root = d8 ? coop_rd_ptr(d8 + 0x20) : 0;
@@ -164,7 +164,7 @@ static int checked_index(uint64_t bb, uint32_t h) {
     return PLUG_NONE;
 }
 static uint64_t actor_bb(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0;
+    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
 static int is_checked(uint64_t a) {   // 1 set, 0 not, -1 not readable, PLUG_NONE no such bool (values at +0x198 +8: coop_chest.c is_opened)
@@ -566,7 +566,7 @@ void coop_korok_burst(int id) {
 typedef struct { uint64_t hash, set_ns; uint8_t asked; } Want;
 static Want want[TOLD_N];   // (told[]'s)
 static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
-    uint64_t a = kr[i].actor, t = coop_rd_ptr(a + 0x228), E = t ? coop_rd_ptr(t + EVMEMBER) : 0;
+    uint64_t a = kr[i].actor, t = coop_actor_comps(a), E = t ? coop_rd_ptr(t + EVMEMBER) : 0;
     if (kr[i].req == 1 && !w->set_ns) w->set_ns = now_ns | 1;   // (its own brain has asked already)
     if (kr[i].appear == 1 || kr[i].req == 1) return 1;
     if (kr[i].st != 4 || kr[i].hide != 1 || kr[i].appear != 0 || korok_event_plays()) return 0;
@@ -765,7 +765,7 @@ void en_korok_phase0(Cpu *c) {
         uint64_t a = kr[i].actor, h = kr[i].hash;
         int ap = plug_out(a, id_appear), hd = plug_out(a, coop_murmur3("Hide")), fo = plug_bool(a, id_found), ck = is_checked(a);
         int32_t st = -1, rq = -1;
-        uint64_t tc = coop_rd_ptr(a + 0x228), E = tc ? coop_rd_ptr(tc + EVMEMBER) : 0;
+        uint64_t tc = coop_actor_comps(a), E = tc ? coop_rd_ptr(tc + EVMEMBER) : 0;
         coop_rd(a + COOP_ACTOR_STATE, &st, 4);
         if (E) coop_rd(E + 0x24, &rq, 4);
         kr[i].appear = (int8_t)ap, kr[i].checked = (int8_t)ck, kr[i].hide = (int8_t)hd, kr[i].found = (int8_t)fo, kr[i].st = (int8_t)st, kr[i].req = (int8_t)rq;

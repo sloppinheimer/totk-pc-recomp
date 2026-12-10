@@ -41,6 +41,7 @@ static void left_gone(Cpu *c, Slot *s, uint32_t n) { (void)c, (void)s, (void)n; 
 static void away_take(Cpu *c, Slot *s, uint32_t n) { (void)c, (void)s, (void)n; }
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
+static uint64_t coop_actor_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }   // (as coop_game.h)
 void mem_guest_write(uint64_t a, const void *p, size_t n) { memcpy((void *)(uintptr_t)a, p, n); }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) { (void)a; snprintf(b, n, "child"); return b; }
 #define COOP_ACTOR_STATE 0x24

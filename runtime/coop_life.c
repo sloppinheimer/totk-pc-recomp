@@ -294,7 +294,7 @@ static uint64_t hnd_actor(uint64_t h) {
 // the game takes the third only when [a +0x3e8] answers a type test (its virtual call not read), and its fifth source.
 static uint64_t owner_step(uint64_t a) {
     static const uint32_t link[4][2] = {{0x208, 0x20}, {0x508, 0x530}, {0x440, 0x70}, {0x120, 0x2f0}};
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0;
+    uint64_t t = coop_actor_comps(a);
     for (int k = 0; t && k < 4; k++) {
         uint64_t comp = coop_rd_ptr(t + link[k][0]), o = comp ? hnd_actor(comp + link[k][1]) : 0;
         if (o) return o;
@@ -315,7 +315,7 @@ static _Atomic uint32_t standin_hits;
 static int only_standin_contacts(uint64_t victim) {
     uint64_t st[8];
     int n = coop_players_all(st, 8);
-    uint64_t t = victim ? coop_rd_ptr(victim + 0x228) : 0, atk = t ? coop_rd_ptr(t + 0x428) : 0, l = atk ? coop_rd_ptr(atk + 0x50) : 0;
+    uint64_t t = coop_actor_comps(victim), atk = t ? coop_rd_ptr(t + 0x428) : 0, l = atk ? coop_rd_ptr(atk + 0x50) : 0;
     uint32_t cap = 0, cnt = 0;
     uint64_t base = l ? coop_rd_ptr(l + 0x10) : 0;
     if (n <= 0 || !base || !coop_rd(l + 8, &cap, 4) || !coop_rd(l + 0x18, &cnt, 4)) return 0;
@@ -415,7 +415,7 @@ int coop_life_v3(Cpu *c, uint64_t off) {
             // bodies' +0x68 bits 10, 24, 26 (the entry is released unless bit 10 is set and 26 clear). Plan 47.3, note 23.
             if (pr <= 0.5f && el <= 1.5f) {
                 uint64_t entry = gs - 0x558, aa = hnd_actor(entry + 0x420), ab = hnd_actor(entry + 0x488);
-                uint64_t sa = aa ? coop_rd_ptr(coop_rd_ptr(aa + 0x228) + 0x480) : 0, sb = ab ? coop_rd_ptr(coop_rd_ptr(ab + 0x228) + 0x480) : 0;
+                uint64_t sa = aa ? coop_rd_ptr(coop_actor_comps(aa) + 0x480) : 0, sb = ab ? coop_rd_ptr(coop_actor_comps(ab) + 0x480) : 0;
                 uint64_t ga = sa ? coop_rd_ptr(sa + 0x28) : 0, gb = sb ? coop_rd_ptr(sb + 0x28) : 0, f68a = 0, f68b = 0;
                 int32_t na = 1, nb = 1;
                 uint32_t a24 = 0, b150 = 0;
@@ -688,7 +688,7 @@ static void ab_list(uint64_t L, int need2, uint64_t *out, int *n, int max) {
 }
 int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     int n = 0;
-    uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20) : 0;
+    uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) : 0;
     if (!ctl) return 0;
     ab_add(out, &n, max, coop_rd_ptr(ctl + 0x150));                       // the main body
     uint64_t H = coop_rd_ptr(ctl + 0x10), P = H ? coop_rd_ptr(H + 8) : 0;
@@ -715,7 +715,7 @@ int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
 // log the list in each game to check the order.
 int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     int n = 0;
-    uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20) : 0;
+    uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) : 0;
     if (!ctl) return 0;
     ab_slots = 1;
     ab_add(out, &n, max, coop_rd_ptr(ctl + 0x150));

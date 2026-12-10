@@ -157,7 +157,7 @@ static void bond_scan(int n) {
         static struct { uint64_t a[8]; int n; } ci;
         ci.n = 0;
         coop_actors_all(ci_fn, &ci);
-        uint64_t t0 = act[0] ? coop_rd_ptr(act[0] + 0x228) : 0, c0 = t0 ? coop_rd_ptr(t0 + 0x480) : 0, g0 = c0 ? coop_rd_ptr(c0 + 0x28) : 0;
+        uint64_t t0 = coop_actor_comps(act[0]), c0 = t0 ? coop_rd_ptr(t0 + 0x480) : 0, g0 = c0 ? coop_rd_ptr(c0 + 0x28) : 0;
         for (int i = 0; i < ci.n; i++) {
             float p[3] = {0};
             coop_rd(ci.a[i] + COOP_ACTOR_POS, p, 12);
@@ -173,7 +173,7 @@ static void bond_scan(int n) {
     }
     for (int i = 0; i < n; i++) {   // the glue component's +0x28 (device 0's held the others' references)
         if (!act[i]) continue;
-        uint64_t t = coop_rd_ptr(act[i] + 0x228), comp = t ? coop_rd_ptr(t + 0x480) : 0, g = comp ? coop_rd_ptr(comp + 0x28) : 0;
+        uint64_t t = coop_actor_comps(act[i]), comp = t ? coop_rd_ptr(t + 0x480) : 0, g = comp ? coop_rd_ptr(comp + 0x28) : 0;
         char nm[48];
         uint64_t ph = t ? coop_rd_ptr(t + 0x50) : 0, ctl = ph ? coop_rd_ptr(ph + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0, bf = 0;
         int32_t bi = 0;
@@ -188,7 +188,7 @@ static void bond_scan(int n) {
     static uint64_t w[0x1000 / 8], v[0x200 / 8];
     for (int i = 0; i < n && hits < 400; i++) {
         if (!act[i]) continue;
-        uint64_t t = coop_rd_ptr(act[i] + 0x228);
+        uint64_t t = coop_actor_comps(act[i]);
         for (int j = -1; j < 256 && hits < 400; j++) {   // -1: the actor itself
             uint64_t base = j < 0 ? act[i] : coop_rd_ptr(t + 8 * (uint64_t)j);
             int len = j < 0 ? 0x1000 : 0x800;
@@ -221,7 +221,7 @@ static void bond_scan(int n) {
 // A Zonai device's on state as the fan tests read it (coop_players.c fanset_test): [comp 11]+0x348 bit 0x2000 and
 // [comp 28]+0x398 (its energy, 10 when on).
 static void dev_on(uint64_t a, uint32_t *on11, uint32_t *e28) {
-    uint64_t t = coop_rd_ptr(a + 0x228), c11 = t ? coop_rd_ptr(t + 8 * 11) : 0, c28 = t ? coop_rd_ptr(t + 8 * 28) : 0;
+    uint64_t t = coop_actor_comps(a), c11 = t ? coop_rd_ptr(t + 8 * 11) : 0, c28 = t ? coop_rd_ptr(t + 8 * 28) : 0;
     *on11 = 0, *e28 = 0;
     if (c11) coop_rd(c11 + 0x348, on11, 4), *on11 &= 0x2000;
     if (c28) coop_rd(c28 + 0x398, e28, 4);
@@ -247,7 +247,7 @@ static void near_dev_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     if (dx * dx + dy * dy + dz * dz < 225) d->a[d->n++] = a;
 }
 static uint64_t on_flag(uint64_t actor) {   // a device's on bool (coop_players.c dev_on_flag_at)
-    uint64_t tbl = coop_rd_ptr(actor + 0x228), c0 = tbl ? coop_rd_ptr(tbl) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    uint64_t tbl = coop_actor_comps(actor), c0 = tbl ? coop_rd_ptr(tbl) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
     uint32_t n = 0, nb = 0;
     if (!bb || !coop_rd(bb + 0x1d4, &n, 4) || !n || n > 65536 || !coop_rd(bb + 0x198, &nb, 4)) return 0;
     uint64_t ht = coop_rd_ptr(bb + 0x1c8), bools = coop_rd_ptr(bb + 0x1a0);
@@ -321,7 +321,7 @@ static void hit_test(Cpu *c, uint64_t me, int n) {
         static uint64_t prev[0x400 / 8], g_prev;
         uint64_t g = 0, cur[0x400 / 8];
         for (int i = 0; i < n && !g; i++) {
-            uint64_t a = atomic_load(&tracked[i]), t = coop_rd_ptr(a + 0x228), comp = t ? coop_rd_ptr(t + 0x480) : 0;
+            uint64_t a = atomic_load(&tracked[i]), t = coop_actor_comps(a), comp = t ? coop_rd_ptr(t + 0x480) : 0;
             if (live_device(i, nm, sizeof nm) && comp) g = coop_rd_ptr(comp + 0x28);
         }
         if (g && coop_rd(g, cur, sizeof cur)) {
@@ -435,7 +435,7 @@ void coop_autobuild_tick(Cpu *c, uint64_t me) {   // the tests' tick (from coop_
         float p[3] = {0};
         coop_rd(a + COOP_ACTOR_STATE, &st, 4), coop_rd(a + 0x440, &f440, 4), coop_rd(a + 0x668, &f668, 4), coop_rd(a + 0x5d0, &p5d0, 4);
         coop_rd(a + COOP_ACTOR_POS, p, 12), coop_rd(a + 0x10, &uid, 4);
-        uint64_t t = coop_rd_ptr(a + 0x228), comp = t ? coop_rd_ptr(t + 0x480) : 0;
+        uint64_t t = coop_actor_comps(a), comp = t ? coop_rd_ptr(t + 0x480) : 0;
         uint32_t on11 = 0, e28 = 0;
         dev_on(a, &on11, &e28);
         rt_log("coop: ablog: %.0f s: device %d %llx %s id %08x state %d +440 %x +668 %x +5d0 %08x at %.2f %.2f %.2f, glue component %llx "

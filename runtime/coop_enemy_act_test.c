@@ -520,7 +520,7 @@ static void moves_keep_life(void) {
 // sequence asked then is gone two frames later, and the Construct's and Talus's "ended at once" steps were all asked in
 // SmallDamage or Die. Returns 1 when it can; fills the life, ragdoll state and byte read.
 static int moves_free(uint64_t actor, int *life, int *rag, uint32_t *st) {
-    uint64_t bsa = en_bsa(actor), rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+    uint64_t bsa = en_bsa(actor), rg = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
     int32_t rs = 0;
     uint8_t b = 0;
     if (rg) coop_rd(rg + 0x20, &rs, 4);
@@ -1162,7 +1162,7 @@ static void beh_window_cut(int n, const char *what, double ran_s, double min_s) 
 // Weapon_Shield_107+SpObj_FlameThrower_A_01; without one it is "", as before)
 static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name) {
     static _Alignas(16) uint8_t st[2][0x60];
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     if (!eu) return 0;
     const char *plus = strchr(name, '+');
     int nl = plus ? (int)(plus - name) : (int)strlen(name);
@@ -1278,7 +1278,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     }
     {   // (slot 0's AS command, in both games)
         char cmd[40] = "";
-        uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+        uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
         uint64_t s0 = g ? coop_rd_ptr(coop_rd_ptr(g + 0x20)) : 0, p = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
         if (p && coop_rd(p, cmd, sizeof cmd - 1)) { cmd[sizeof cmd - 1] = 0; for (char *q = cmd; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; } }
         else cmd[0] = 0;
@@ -1315,7 +1315,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             // +8 the reference cell, +0x10 the id (written last, -1 empty); valid when the id is not -1, the cell's +0x48 is
             // that id and its actor +0x40 is not in state 7..11; "in hand" is bit 1 of the byte EQ+0x4620+k, set by the draw
             // and cleared by the put-away after the row is filled: a weapon held in its row may not be drawn)
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             for (int s = 0; eu && s < EN_EQ_N; s++) {
                 uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, cell = coop_rd_ptr(row + 8), ea = 0;
                 int32_t id = -1, cid = 0, est = 0;
@@ -1332,7 +1332,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
                 // link at +0xb8, the actor at that cell's +0x40, as coop_enemy_copy.c reads it for the equipment sync; said
                 // in both games, so a setup's "<holder>+<device>" is seen fused on the owner's and on the copy's)
                 char an[40] = "";
-                uint64_t wc = ok ? coop_rd_ptr(en_comps(ea) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+                uint64_t wc = ok ? coop_rd_ptr(coop_actor_comps(ea) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
                 if (att) coop_actor_name(att, an, sizeof an);
                 if (strcmp(an, w[k].att[s])) {
                     char hn[40] = "";
@@ -1350,7 +1350,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     }
     {   // (its rigid body's layer, both games: a thrown actor's "Thrown" state sets it to 0x10, research enemy R75 [a
         // candidate, unproven for a Lifter's throw]; rb = [P+0x60], P = [[[actor+0x228]+0x50]+0x20] + 0x150, layer rb+0x8c)
-        uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
+        uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
         uint32_t ly = 0;
         if (rb && coop_rd(rb + 0x8c, &ly, 4) && (int)ly != w[k].layer) {
             if (w[k].layer >= 0) rt_log("coop: test: beh: t %.3f %s %llx (%s): rigid body layer %x -> %x%s", t, nm, (unsigned long long)actor, who, w[k].layer, ly, ly == 0x10 ? " (thrown)" : "");
@@ -1362,7 +1362,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // 0 at every release of beh-b1-unarmed+barrel. The held actor is the Lifter's link as coop_enemy_carry.c
         // lifted_by reads it: L+0xd8 the holder, L+0xe0 the id it was made with, valid while the holder's +0x48 is that
         // id; the actor the holder's +0x40, its +0x3f0 the bound id L+0xc8)
-        uint64_t L = coop_rd_ptr(en_comps(actor) + 0x308), ha = 0;
+        uint64_t L = coop_rd_ptr(coop_actor_comps(actor) + 0x308), ha = 0;
         int32_t ph = 0, lid = -1, hid = 0, aid = 0, aown = 0, st = 0;
         if (L && coop_rd(L + 0x98, &ph, 4) && (ph & 0xff) == 3) {
             uint64_t h = coop_rd_ptr(L + 0xd8);
@@ -1381,7 +1381,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t fa = w[k].fly_a;
             float fp[3];
             int32_t fst = 0;
-            uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(fa + 0x228) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
+            uint64_t q = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(fa) + 0x50) + 0x20), rb = q ? coop_rd_ptr(q + 0x150 + 0x60) : 0;
             uint32_t ly = 0;
             if (coop_rd(fa + 0x24, &fst, 4) && (uint32_t)(fst - 7) >= 5 && coop_rd(fa + COOP_ACTOR_POS, fp, 12)) {
                 if (rb) coop_rd(rb + 0x8c, &ly, 4);
@@ -1463,7 +1463,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     {   // (its Lifter, research enemy R75 [read in Ghidra]: L = [comps+0x308]; L+0x98 its state, 0 idle, 1 reach, 2 lifting,
         // 3 held; L+0xc8 the bound actor's handle, -1 none; at a release L+0x174 says how, 1 drop, 2 throw, 3
         // ThrowObjectByKey, 4 fall, and L+0x168..0x170 the velocity given. A lift is judged by state 3, a throw by 2 or 3)
-        uint64_t L = coop_rd_ptr(en_comps(actor) + 0x308);
+        uint64_t L = coop_rd_ptr(coop_actor_comps(actor) + 0x308);
         int32_t ls = -1, how = 0;
         uint32_t hb = 0;
         float vel[3] = {0};
@@ -1488,7 +1488,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // "chosen, the behaviour never ran")
         static const int ts[3] = {2, 3, 11};
         static const char *const tn[3] = {"Sub", "Throw", "Chemical"};
-        uint64_t T = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x4b0);
+        uint64_t T = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0);
         for (int s = 0; T && s < 3; s++) {
             uint64_t el = T + 0x28 + (uint64_t)ts[s] * 0xe8;
             uint8_t ty = 0;
@@ -1506,7 +1506,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         // [[actor+0x228]+0x330] - 8 (accessor 0x1952a9c), count C+0x28, an array of record pointers at C+0x30; a record's
         // +0 is its id and its flag byte +0x24 bit 2 makes it a candidate (meaning unread). The rescan runs only while
         // equipment rows 0 and 3 hold nothing (0x21b150 on EQ). Said when the count or the flagged ids change, at most 8)
-        uint64_t lp = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x330), C = lp ? lp - 8 : 0, arr = 0;
+        uint64_t lp = coop_rd_ptr(coop_actor_comps(actor) + 0x330), C = lp ? lp - 8 : 0, arr = 0;
         int32_t cn = 0;
         if (C && coop_rd(C + 0x28, &cn, 4) && cn >= 0 && cn < 256 && (arr = coop_rd_ptr(C + 0x30))) {
             uint32_t ids[8];

@@ -528,7 +528,7 @@ static void publish(Cpu *c) {
                     set_add(ENT_SET_DRIVEN, mem[k]->actor), set_add(ENT_SET_DRIVEN_BODY, mem[k]->main_body);
                     if (nd < ENT_N) drv_list[nd++] = mem[k]->actor;
                     if (nmv < ENT_N && !ctn_follow_rests(g->fs)) mov_list[nmv++] = mem[k]->actor;
-                    if (coop_rd_ptr(coop_rd_ptr(mem[k]->actor + 0x228) + 0x448)) set_add(ENT_SET_SHOOTER, mem[k]->actor);   // (it has a Shooter component)
+                    if (coop_rd_ptr(coop_actor_comps(mem[k]->actor) + 0x448)) set_add(ENT_SET_SHOOTER, mem[k]->actor);   // (it has a Shooter component)
                 }
             }
         }

@@ -379,7 +379,7 @@ int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
 }
 
 uint64_t coop_main_body(uint64_t a) {
-    uint64_t k = a ? coop_rd_ptr(a + 0x228) : 0, phys = k ? coop_rd_ptr(k + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    uint64_t k = coop_actor_comps(a), phys = k ? coop_rd_ptr(k + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
     return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
 }
 int coop_body_pose(uint64_t body, float p[3], float r[9]) {

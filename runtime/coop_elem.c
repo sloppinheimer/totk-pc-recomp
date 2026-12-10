@@ -535,11 +535,11 @@ static uint64_t free_actor(uint64_t obj) {
 static uint64_t object_actor(uint64_t obj) {
     uint64_t q = coop_rd_ptr(obj) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(obj + 0x60) : 0;
     uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, comp = o ? coop_rd_ptr(o + 0x10) : 0;
-    uint64_t actor = comp ? coop_rd_ptr(comp + 0x18) : 0, t = actor ? coop_rd_ptr(actor + 0x228) : 0;
+    uint64_t actor = comp ? coop_rd_ptr(comp + 0x18) : 0, t = coop_actor_comps(actor);
     return t && coop_rd_ptr(t + 0x180) == comp ? actor : 0;
 }
 static uint64_t comp_of(uint64_t actor) {
-    uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0;
+    uint64_t t = coop_actor_comps(actor);
     return t ? coop_rd_ptr(t + 0x180) : 0;
 }
 
@@ -639,12 +639,12 @@ static void el_dump(const char *when, uint64_t comp, uint64_t el) {
 // a frozen enemy through main+0x1b87a9c (which also sets bit 0x1000 of the controller's word +0xac). A copy runs no
 // such node, so its owner states the amount and the copy is written.
 static uint8_t ice_read(uint64_t actor) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), gmc = t ? coop_rd_ptr(t + 0x280) : 0;
+    uint64_t t = coop_actor_comps(actor), gmc = t ? coop_rd_ptr(t + 0x280) : 0;
     float f = gmc ? rdf(gmc + 0x4c) : 0;
     return (uint8_t)(f <= 0 ? 0 : f >= 1 ? 255 : f * 255);
 }
 static void ice_write(uint64_t actor, uint8_t amount) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), gmc = t ? coop_rd_ptr(t + 0x280) : 0;
+    uint64_t t = coop_actor_comps(actor), gmc = t ? coop_rd_ptr(t + 0x280) : 0;
     float f = amount / 255.0f;
     uint32_t w = 0;
     if (!gmc || !coop_rd(gmc + 0xac, &w, 4)) return;
@@ -658,14 +658,14 @@ static void ice_write(uint64_t actor, uint8_t amount) {
 // (main+0x326434), and then lasts by the slot's own timer. A copy takes no reaction, so its owner states the condition
 // and the copy's slots are written as that code writes them.
 static uint8_t cond_read(uint64_t actor) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    uint64_t t = coop_actor_comps(actor), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
     uint32_t n = 0, w = 0, all = 0;
     if (!slots || !coop_rd(cc + 0x140, &n, 4)) return 0;
     for (uint32_t i = 0; i < n && i < 8; i++) if (coop_rd(slots + i * 0x100 + 0x2c, &w, 4)) all |= w;
     return (uint8_t)(all & 0xf);
 }
 static void shock_write(uint64_t actor, int on) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    uint64_t t = coop_actor_comps(actor), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
     uint32_t n = 0;
     if (!slots || !coop_rd(cc + 0x140, &n, 4)) return;
     for (uint32_t i = 0; i < n && i < 8; i++) {
@@ -689,7 +689,7 @@ static void shock_write(uint64_t actor, int on) {
 // second of "just ended by itself" was over (comp_hook): seen in build/bomb1130, owner's 6.3 s without a gap, copy's out at 2.0 and
 // 4.5 s for 0.52 s each.
 static void burn_hold(uint64_t actor) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    uint64_t t = coop_actor_comps(actor), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, slots = cc ? coop_rd_ptr(cc + 0x148) : 0;
     uint32_t n = 0;
     if (!slots || !coop_rd(cc + 0x140, &n, 4)) return;
     for (uint32_t i = 0; i < n && i < 8; i++) {
@@ -792,7 +792,7 @@ static int comp_hook(Cpu *c) {
         static int log = -1;
         static _Atomic uint32_t seen[64];
         if (log < 0) log = cfg_get("TOTK_COOP_ELEM_TEST_LOG") != NULL;
-        if (log && !coop_actor_hash(actor) && coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x440)) {
+        if (log && !coop_actor_hash(actor) && coop_rd_ptr(coop_actor_comps(actor) + 0x440)) {
             char nm[48];
             uint32_t h = COOP_FNV_SEED;
             h = coop_fnv1a_str(h, coop_actor_name(actor, nm, sizeof nm));
@@ -801,7 +801,7 @@ static int comp_hook(Cpu *c) {
                 uint32_t v = atomic_load(&seen[i]);
                 if (v == h) break;
                 if (!v) {
-                    uint64_t sc = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x440);
+                    uint64_t sc = coop_rd_ptr(coop_actor_comps(actor) + 0x440);
                     atomic_store(&seen[i], h);
                     uint64_t ref = sc ? coop_rd_ptr(sc + 0x78) : 0, sh = ref ? coop_rd_ptr(ref + 0x40) : 0;
                     char sn[48];
@@ -1327,7 +1327,7 @@ static void tests(Cpu *c) {
 
 static uint64_t thunder_mgr(void) {   // [[[main+0x395dc20]]+0xd0] the weather system, its +0x228 the thunder manager
     uint64_t wm = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dc20)), w = wm ? coop_rd_ptr(wm + 0xd0) : 0;
-    return w ? coop_rd_ptr(w + 0x228) : 0;
+    return coop_actor_comps(w);
 }
 static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     static ElmStrike sent[STRIKES];           // this game's last strikes, sent again for a second

@@ -57,7 +57,7 @@ typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pa
 
 // The swarm component's members: its count (0 none) and the address of its pointer table.
 static int members_of(uint64_t actor, uint64_t *tab) {
-    uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498);
+    uint64_t s = coop_rd_ptr(coop_actor_comps(actor) + 0x498);
     int32_t n = 0;
     *tab = s ? coop_rd_ptr(s + 0xf8) : 0;
     if (!s || !*tab || !coop_rd(s + 0xf0, &n, 4) || n <= 0) return 0;
@@ -66,7 +66,7 @@ static int members_of(uint64_t actor, uint64_t *tab) {
 // The members' animation component's first instance (0 none), and its slot-0 command into out ("" none).
 static uint64_t as_first(uint64_t actor, uint64_t *A) {
     int32_t n = 0;
-    *A = coop_rd_ptr(en_comps(actor) + 0x1f0);
+    *A = coop_rd_ptr(coop_actor_comps(actor) + 0x1f0);
     uint64_t arr = *A ? coop_rd_ptr(*A + 0x28) : 0;
     return arr && coop_rd(*A + 0x20, &n, 4) && n > 0 ? coop_rd_ptr(arr) : 0;
 }
@@ -111,7 +111,7 @@ static void rot_take(void) { while (atomic_flag_test_and_set_explicit(&rot_lock,
 static void rot_give(void) { atomic_flag_clear_explicit(&rot_lock, memory_order_release); }
 static void rot_back(uint64_t actor, int cell) {   // (the owner's pass: its own type again, if a copy here had it set to 0)
     if (cell < 0 || cell >= EN_MAP_N) return;
-    uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498);
+    uint64_t s = coop_rd_ptr(coop_actor_comps(actor) + 0x498);
     rot_take();
     if (rot_have[cell]) {
         int same = s && rot_comp[cell] == s && rot_gen[cell] == atomic_load(&en_map[cell].gen);
@@ -141,7 +141,7 @@ static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int 
     en_pose_of(actor, pose);
     memcpy(f.root, pose, 12);
     { uint64_t A; as_command(c, as_first(actor, &A), f.cmd); }
-    { uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498); if (s) coop_rd(s + 0x9c, &f.live, 4); }   // (its live count: main+0x1c1595c lowers it at each kill)
+    { uint64_t s = coop_rd_ptr(coop_actor_comps(actor) + 0x498); if (s) coop_rd(s + 0x9c, &f.live, 4); }   // (its live count: main+0x1c1595c lowers it at each kill)
     int k = 0;
     for (int i = part * FLOCK_N; i < n && k < FLOCK_N; i++) {
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
@@ -265,7 +265,7 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     float pose[7];
     en_pose_of(actor, pose);
     {   // its live count, as its owner's (with the members' flags below: the kills are its owner's)
-        uint64_t sc = coop_rd_ptr(en_comps(actor) + 0x498);
+        uint64_t sc = coop_rd_ptr(coop_actor_comps(actor) + 0x498);
         int32_t lv = b->live;
         if (sc && lv >= 0 && lv <= 255) memcpy((void *)(uintptr_t)(sc + 0x9c), &lv, 4);
         int32_t rt = 0;   // (its calc's turn rewrite off: above rot_back)

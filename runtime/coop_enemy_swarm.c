@@ -97,7 +97,7 @@ static Hold *hold_of(uint64_t hand, int make) {
     return free_h;
 }
 
-static uint64_t rider_of(uint64_t actor) { uint64_t k = en_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
+static uint64_t rider_of(uint64_t actor) { uint64_t k = coop_actor_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
 // What a Rider sits on (riding word +0x38 is 1, its mount link at +0x20: +8 the reference, whose +0x40 is the actor and
 // +0x48 its id, +0x10 the id the link holds), 0 nothing (coop_mount.c mount_of_rider)
 static uint64_t rides(uint64_t rider) {
@@ -113,7 +113,7 @@ static uint64_t rides(uint64_t rider) {
 // the attacker an actor link at entry+0x78 when byte entry+0x94 bit 0 is set, else at entry+0x60 ({+8 the reference,
 // +0x10 its id}); the flag byte entry+0x1b2 bit 5 [guess: the Eat attribute]. The link, 0 none.
 static uint64_t hand_contact(uint64_t standin, uint64_t hand, int *n_seen) {
-    uint64_t k = en_comps(standin), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
+    uint64_t k = coop_actor_comps(standin), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
     uint32_t a = 0, b = 0;
     if (!tab || !coop_rd(L + 8, &a, 4) || !coop_rd(L + 0x18, &b, 4)) return 0;
     uint32_t n = a < b ? a : b;
@@ -133,7 +133,7 @@ static uint64_t hand_contact(uint64_t standin, uint64_t hand, int *n_seen) {
 // HoldAttackTargetType on the hand's animation: G = [[[[hand+0x228]+0x40]+0x18]+0x18], the call
 // (*[[G+0x40]]+0x30)([G+0x40], &name, type), name the game's own string (round 9 2)
 static void hold_type_write(Cpu *c, uint64_t hand, uint32_t type) {
-    uint64_t k = en_comps(hand), a = k ? coop_rd_ptr(k + 0x40) : 0, b = a ? coop_rd_ptr(a + 0x18) : 0, G = b ? coop_rd_ptr(b + 0x18) : 0;
+    uint64_t k = coop_actor_comps(hand), a = k ? coop_rd_ptr(k + 0x40) : 0, b = a ? coop_rd_ptr(a + 0x18) : 0, G = b ? coop_rd_ptr(b + 0x18) : 0;
     uint64_t obj = G ? coop_rd_ptr(G + 0x40) : 0, vt = obj ? coop_rd_ptr(obj) : 0, fn = vt ? coop_rd_ptr(vt + 0x30) : 0;
     if (!fn) return;
     static _Alignas(16) uint64_t name;
@@ -226,7 +226,7 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
     if (h && h->rider) rider = coop_rd_ptr(h->rider + 0x18);
     hl_unlock();
     if (!rider && !standin) rider = coop_player_actor();   // (a hold of this game's Link)
-    uint64_t ap = rider ? coop_rd_ptr(en_comps(rider) + 0xe0) : 0;
+    uint64_t ap = rider ? coop_rd_ptr(coop_actor_comps(rider) + 0xe0) : 0;
     if (ap) coop_rd(ap + 0x38, apc, 12);
     if (rider) coop_rd(rider + COOP_ACTOR_POS, rp, 12);
     coop_rd(node + 0xa8, a8, 12), coop_rd(node + 0xcc, cc, 12), coop_rd(node + 0xd8, &d8, 4);
@@ -243,7 +243,7 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         // kernel+0xa8, not the swarm actor's place; or a body in contact holds the root. Per line: that body's place and
         // velocity, the hand's and the rider's main bodies (place, velocity) and their distance, kernel+0x80, and the
         // rider's Rider+0x12c)
-        uint64_t K = swarm ? coop_rd_ptr(en_comps(swarm) + 0x340) : 0, kb = K ? coop_rd_ptr(K + 0xa8) : 0;
+        uint64_t K = swarm ? coop_rd_ptr(coop_actor_comps(swarm) + 0x340) : 0, kb = K ? coop_rd_ptr(K + 0xa8) : 0;
         uint64_t hb = coop_main_body(hand), rb = rider ? coop_main_body(rider) : 0, rr = rider ? rider_of(rider) : 0;
         float km[12] = {NAN}, kv[3] = {NAN, NAN, NAN}, hm[12] = {NAN}, hv[3] = {NAN, NAN, NAN}, rm[12] = {NAN}, r12c = NAN;
         int32_t k80 = -1;
@@ -620,7 +620,7 @@ static void gloom_log(uint64_t link, int on_hand) {
     if (fr - last < (near ? 15u : 60u)) return;
     uint32_t frames = fr - last, calls = react_calls;
     last = fr, react_calls = 0;
-    uint64_t k = en_comps(link), L = k ? coop_rd_ptr(k + 0x2f8) : 0, cond = k ? coop_rd_ptr(k + 0x1a8) : 0, wi = k ? coop_rd_ptr(k + 0x518) : 0;
+    uint64_t k = coop_actor_comps(link), L = k ? coop_rd_ptr(k + 0x2f8) : 0, cond = k ? coop_rd_ptr(k + 0x1a8) : 0, wi = k ? coop_rd_ptr(k + 0x518) : 0;
     uint64_t pg = L ? coop_rd_ptr(L + 0x1848) : 0, pl = L ? coop_rd_ptr(L + 0x1830) : 0, pm = L ? coop_rd_ptr(L + 0x1838) : 0;
     uint64_t cr = cond ? coop_rd_ptr(cond + 0x158) : 0, wf = wi ? coop_rd_ptr(wi + 0x1e8) : 0, cr2 = L ? coop_rd_ptr(coop_rd_ptr(L + 0x1908) + 0x158) : 0;
     int32_t gl = -1, lf = -1, mx = -1;
@@ -640,7 +640,7 @@ static void gloom_log(uint64_t link, int on_hand) {
 // while the word still held (its struggle's GrabEnd is the owner's; a hit's HugeHit or its death here are its own).
 static struct { uint64_t hand; uint32_t gen, frame; int seated, left; } me_seat;
 static void seat_bit(uint64_t link, int on) {   // (the eaten node's enter needs Player +0xb00 bit 0x20000: R75 round 1)
-    uint64_t pc = coop_rd_ptr(en_comps(link) + 0x3a8);
+    uint64_t pc = coop_rd_ptr(coop_actor_comps(link) + 0x3a8);
     uint32_t w = 0;
     if (pc && coop_rd(pc + 0xb00, &w, 4)) ST32(pc + 0xb00, on ? w | 0x20000 : w & ~0x20000u);
 }
@@ -810,7 +810,7 @@ int en_swarm_eaten_hook(Cpu *c) {
     // and the hit's reaction ends the eaten node; research R75 round 3. The native "already riding" answer is left to
     // the game, and the run logs what the reaction picks while held: en_swarm_pick_seen)
     { uint64_t r = rider_of(link); if (r && rides(r)) return 0; }
-    uint64_t k = en_comps(link), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
+    uint64_t k = coop_actor_comps(link), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
     uint32_t a = 0, b = 0;
     if (!tab || !coop_rd(L + 8, &a, 4) || !coop_rd(L + 0x18, &b, 4)) return 0;
     uint32_t n = a < b ? a : b;
@@ -981,9 +981,9 @@ static void swarm_kill_test(uint64_t actor) {
     if (!first_ns) first_ns = now;
     if (now - first_ns < (uint64_t)at * 1000000000ull) return;
     uint64_t hands[16];
-    int n = coop_swarm_hands(en_comps(actor), hands, 16), k = 0;
+    int n = coop_swarm_hands(coop_actor_comps(actor), hands, 16), k = 0;
     for (int i = 0; i < n; i++) {
-        uint64_t L = coop_rd_ptr(en_comps(hands[i]) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+        uint64_t L = coop_rd_ptr(coop_actor_comps(hands[i]) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
         uint32_t life = 0;
         if (v && coop_rd(v + 8, &life, 4)) ST32(v + 8, 0), k++;
     }
@@ -1001,11 +1001,11 @@ static void swarm_kill_test(uint64_t actor) {
 // may die again.
 typedef struct { Enid id; uint32_t epoch; uint8_t kind, idx, pad[2]; } MSwarm;
 static int sw_hand_life(uint64_t hand, uint32_t *life) {
-    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    uint64_t L = coop_rd_ptr(coop_actor_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
     return v && coop_rd(v + 8, life, 4);
 }
 static void sw_hand_kill(uint64_t hand) {
-    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    uint64_t L = coop_rd_ptr(coop_actor_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
     uint32_t life = 0;
     if (v && coop_rd(v + 8, &life, 4) && life) ST32(v + 8, 0);
 }
@@ -1015,7 +1015,7 @@ void en_swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
         En *e = &en_tab[i];
         if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
         uint64_t hands[16];
-        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        int n = coop_swarm_hands(coop_actor_comps(e->actor), hands, 16);
         for (int k = 0; k < n; k++) {
             uint32_t life = 0;
             if (en_cell_of(hands[k]) || !sw_hand_life(hands[k], &life)) continue;   // (a hand the enemy sync holds: its death is the sync's, gate A)
@@ -1053,7 +1053,7 @@ int en_swarm_msg(const CoopCtrMsg *m) {
         if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
         if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
         uint64_t hands[16];
-        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        int n = coop_swarm_hands(coop_actor_comps(e->actor), hands, 16);
         if (q->idx >= n) return 1;
         if (en_cell_of(hands[q->idx])) return 1;   // (a hand the enemy sync holds: its death is the sync's; a life written on a copy is taken for a blow)
         uint16_t bit = (uint16_t)(1u << q->idx);
@@ -1075,7 +1075,7 @@ int en_swarm_msg(const CoopCtrMsg *m) {
 int8_t en_swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
     if (strncmp(name, "MiasmaSwarm", 11)) return 0;
     swarm_kill_test(actor);
-    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    uint64_t k = coop_rd_ptr(coop_actor_comps(actor) + 0x340);
     int32_t st = -1;
     return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
 }
@@ -1162,7 +1162,7 @@ void en_swarm_hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTenta
     for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
         En *e = &en_tab[i];
         if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !coop_actor_is(e->actor, e->gen)) continue;
-        uint64_t k = coop_rd_ptr(en_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
+        uint64_t k = coop_rd_ptr(coop_actor_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
         uint32_t ns = 0;
         if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;
         for (uint32_t s = 0; s < ns && !slot; s++) if (coop_rd_ptr(arr + (uint64_t)s * 0x58 + 0x18) == hand) slot = arr + (uint64_t)s * 0x58;
@@ -1182,7 +1182,7 @@ void en_swarm_hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTenta
 void en_swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
     int want = m->show_kst - 1;
-    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    uint64_t k = coop_rd_ptr(coop_actor_comps(actor) + 0x340);
     int32_t st = -1;
     if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == 7 || st == 8 || want == 7 || want == 8) return;
     uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];

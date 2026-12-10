@@ -175,7 +175,7 @@ static void map_link(int link, uint64_t actor) {
     uint32_t root = add_node(actor, 0x4000, ~0u, 0, link, 0, 1, an);
     first_seen(actor);
     // Named: the component table and its entries, the model object, the body skeleton's path.
-    uint64_t tab = coop_rd_ptr(actor + 0x228);
+    uint64_t tab = coop_actor_comps(actor);
     if (readable_ptr(tab) && first_seen(tab)) {
         uint32_t ti = add_node(tab, 0x800, root, 0x228, link, 1, 1, "components");
         for (int j = 0; j < 0x100; j++) {

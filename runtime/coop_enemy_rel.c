@@ -133,7 +133,7 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
     atomic_store_explicit(&r->child, child, memory_order_release);
 }
 static void walk_holder(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t frame) {
-    uint64_t H = coop_rd_ptr(en_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0;
+    uint64_t H = coop_rd_ptr(coop_actor_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0;
     uint64_t stack[64];
     int sp = 0, visited = 0;
     if (root) stack[sp++] = root;
@@ -153,7 +153,7 @@ static void walk_holder(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fram
     }
 }
 static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t frame) {
-    uint64_t S = coop_rd_ptr(en_comps(parent) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
+    uint64_t S = coop_rd_ptr(coop_actor_comps(parent) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
     uint32_t cap = 0;
     if (!base || !coop_rd(S + 0x2c, &cap, 4) || !cap || cap > 256) return;
     for (uint32_t s = 0; s < cap; s++) {
@@ -174,7 +174,7 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
 // Keyed here under the slot name "WeakPoint", the index its place. [guess: whether +0x28 holds the entries or a pointer
 // to them; both are tried, and the one that names a live actor is logged]
 static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t frame) {
-    uint64_t U = coop_rd_ptr(en_comps(parent) + 0x500);
+    uint64_t U = coop_rd_ptr(coop_actor_comps(parent) + 0x500);
     uint32_t n = 0;
     if (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 8) return;
     for (int way = 0; way < 2; way++) {
@@ -220,7 +220,7 @@ static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx) {
     return link_actor(e);
 }
 static void wpb_watch(En *e, uint32_t frame) {
-    uint64_t U = coop_rd_ptr(en_comps(e->actor) + 0x500);
+    uint64_t U = coop_rd_ptr(coop_actor_comps(e->actor) + 0x500);
     uint32_t n = 0;
     if (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 16) return;
     int gone_now = 0, gone_idx[16];
@@ -302,7 +302,7 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
         if (e->used && enid_eq(e->id, id) && e->cell >= 0 && coop_actor_is(e->actor, e->gen)) boss = e->actor;
     }
     plat_mutex_unlock(&en_lock);
-    uint64_t U = boss ? coop_rd_ptr(en_comps(boss) + 0x500) : 0;
+    uint64_t U = boss ? coop_rd_ptr(coop_actor_comps(boss) + 0x500) : 0;
     uint32_t n = 0;
     if (boss && (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 16 || idx < 0 || (uint32_t)idx >= n)) {   // (an index its enemy has, only)
         uint32_t nb = atomic_fetch_add(&n_wpb_badidx, 1) + 1;
@@ -353,7 +353,7 @@ static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
 // (main+0x1b129f0) finds it in state 6 or 3. A Real held in another state answers that; a Real in 6 or 3 that stays
 // asleep points at the Dummy's own update (its AI's update count is not read here: no offset is known).
 static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {   // (walk_holder's tree read, one slot's first actor)
-    uint64_t H = coop_rd_ptr(en_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    uint64_t H = coop_rd_ptr(coop_actor_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
     int sp = 0, visited = 0;
     *entries = -1;
     if (root) stack[sp++] = root;
@@ -443,7 +443,7 @@ static void dummy_wake(const Dummies *d) {
     static struct { uint64_t dm, lod, since; uint8_t done; } held[32];   // (done: held EMPTY_HOLD_NS with its slot still empty, let go till its Evermean runs nowhere else)
     for (int i = 0; i < d->n; i++) {
         int ents = -1, slot = -1, has = -1;
-        uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(en_comps(dm) + 0xb0);
+        uint64_t dm = d->a[i], real = holder_slot(dm, "Real", &ents), lod = coop_rd_ptr(coop_actor_comps(dm) + 0xb0);
         uint32_t key = real ? coop_enemy_rel_key(real) : ents > 0 ? dummy_real_key(dm) : 0;
         int32_t rs = real ? 0 : 3, ds = 0;
         coop_rd(dm + COOP_ACTOR_STATE, &ds, 4);
@@ -472,7 +472,7 @@ static void dummy_wake(const Dummies *d) {
         for (int i = 0; i < d->n && !here; i++) here = d->a[i] == held[k].dm;
         if (here || !held[k].dm) continue;
         char nm[48] = "";
-        if (strstr(coop_actor_name(held[k].dm, nm, sizeof nm), "Dummy") && coop_rd_ptr(en_comps(held[k].dm) + 0xb0) == held[k].lod)
+        if (strstr(coop_actor_name(held[k].dm, nm, sizeof nm), "Dummy") && coop_rd_ptr(coop_actor_comps(held[k].dm) + 0xb0) == held[k].lod)
             __atomic_fetch_and((uint32_t *)(uintptr_t)(held[k].lod + 0x90), ~DUMMY_LOD_BIT, __ATOMIC_SEQ_CST);
         held[k].dm = 0;
     }
@@ -574,7 +574,7 @@ int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t 
 // entries at node +0x30, each entry's +0x28 the child's actor link), 0 none: the one entry a wake of exactly that child
 // is asked of (coop_enemy_copy.c holder_kid_follow).
 uint64_t coop_enemy_rel_holder_entry(uint64_t parent, const char *kname, uint32_t idx, uint64_t child) {
-    uint64_t H = parent && kname ? coop_rd_ptr(en_comps(parent) + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0;
+    uint64_t H = parent && kname ? coop_rd_ptr(coop_actor_comps(parent) + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0;
     uint64_t stack[64];
     int sp = 0, visited = 0;
     if (root) stack[sp++] = root;
@@ -608,7 +608,7 @@ int coop_enemy_rel_pool_key(uint32_t key) {
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_actor_is(e->actor, e->gen)) continue;
-        uint64_t S = coop_rd_ptr(en_comps(e->actor) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
+        uint64_t S = coop_rd_ptr(coop_actor_comps(e->actor) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
         uint32_t cap = 0;
         if (!base || !coop_rd(S + 0x2c, &cap, 4) || !cap || cap > 256) continue;
         for (uint32_t s = 0; s < cap; s++) {
@@ -703,7 +703,7 @@ static PlatMutex hk_lk = PLAT_MUTEX_INIT;
 static _Atomic uint32_t n_hk_noted, n_hk_sent, n_hk_gone, n_hk_notitem, n_hk_taken, n_hk_made, n_hk_failed, n_hk_del, n_hk_noslot, n_hk_bad, n_hk_reask;
 // (the slot of that key in an actor's holder: its entries' array and count; 0 none)
 static uint64_t hk_slot(uint64_t actor, const char *want, uint32_t *cnt) {
-    uint64_t H = coop_rd_ptr(en_comps(actor) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    uint64_t H = coop_rd_ptr(coop_actor_comps(actor) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
     int sp = 0, visited = 0;
     *cnt = 0;
     if (root) stack[sp++] = root;

@@ -29,11 +29,11 @@ static uint64_t anim_graph_of(uint64_t a);
 // (Q, slot, animation index, partial bind or 0, 0, 0xffff, s0 weight, s1 frame); it writes the slot of the player
 // [[Q+8]+0x40] (the model's, anim_player_of).
 static uint64_t anim_player_of(uint64_t a) {
-    uint64_t mc = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 8), model = mc ? coop_rd_ptr(mc + 0x28) : 0;
+    uint64_t mc = coop_rd_ptr(coop_actor_comps(a) + 8), model = mc ? coop_rd_ptr(mc + 0x28) : 0;
     return model ? coop_rd_ptr(model + 0x40) : 0;
 }
 static uint64_t anim_graph_of(uint64_t a) {
-    uint64_t c8 = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x40), x = c8 ? coop_rd_ptr(c8 + 0x18) : 0;
+    uint64_t c8 = coop_rd_ptr(coop_actor_comps(a) + 0x40), x = c8 ? coop_rd_ptr(c8 + 0x18) : 0;
     return x ? coop_rd_ptr(x + 0x18) : 0;
 }
 static uint64_t anim_caller_of(uint64_t a) {
@@ -534,7 +534,7 @@ int coop_blur_hook(Cpu *c, uint64_t addr) {
         s1 = atomic_load(&blur_live[k].seq);
     } while ((s0 != s1 || (s0 & 1)) && ++tries < 100);
     if (s0 != s1 || (s0 & 1) || !until || plat_now_ns() > until) return 0;
-    uint64_t c8 = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x40), x = c8 ? coop_rd_ptr(c8 + 0x18) : 0, g = x ? coop_rd_ptr(x + 0x18) : 0;
+    uint64_t c8 = coop_rd_ptr(coop_actor_comps(actor) + 0x40), x = c8 ? coop_rd_ptr(c8 + 0x18) : 0, g = x ? coop_rd_ptr(x + 0x18) : 0;
     BlurFake *f = &blur_fake[k][b.serial & 1];
     if (!g || !coop_rd(g, f->g, BLUR_G)) return 0;
     memset((uint8_t *)f + BLUR_G, 0, sizeof *f - BLUR_G);

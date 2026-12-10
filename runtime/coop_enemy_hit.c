@@ -51,9 +51,9 @@ typedef struct { Enid id; uint32_t dstate; uint8_t kill, end, woke, pad; } MDeat
 
 static uint32_t n_hits_sent, n_hits_taken, n_hits_lost, n_deaths, n_struck_sent, n_struck_taken;   // (n_struck_*: blows of no damage on an animal's copy)
 
-static uint64_t dc_of(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x1c8); }
+static uint64_t dc_of(uint64_t actor) { return coop_rd_ptr(coop_actor_comps(actor) + 0x1c8); }
 static uint64_t hp_word(uint64_t actor) {
-    uint64_t l = coop_rd_ptr(en_comps(actor) + 0x2f8), h = l ? coop_rd_ptr(l + 0x1830) : 0;
+    uint64_t l = coop_rd_ptr(coop_actor_comps(actor) + 0x2f8), h = l ? coop_rd_ptr(l + 0x1830) : 0;
     return h ? h + 8 : 0;
 }
 static void hp_write(uint64_t actor, int32_t v) {
@@ -209,7 +209,7 @@ static int part_death_held(uint64_t actor, EnCell *m, int shown) {
 // not read.
 static void own_cause_drop(Cpu *c, uint64_t actor, EnCell *m) {
     enum { KINDS = 1u << 4 | 1u << 9, WHAT = 2u | 0x80u | 0x400u | 0x8000u | 0x40000u };
-    uint64_t l = coop_rd_ptr(en_comps(actor) + 0x2f8), vt = l ? coop_rd_ptr(l + 0x1218) : 0, fn = vt ? coop_rd_ptr(vt + 0x20) : 0;
+    uint64_t l = coop_rd_ptr(coop_actor_comps(actor) + 0x2f8), vt = l ? coop_rd_ptr(l + 0x1218) : 0, fn = vt ? coop_rd_ptr(vt + 0x20) : 0;
     int32_t n = 0;
     uint32_t kinds = 0, what = 0;
     if (!fn || !coop_rd(l + 0x1230, &n, 4) || n <= 0 || !coop_rd(l + 0x122c, &kinds, 4) || !coop_rd(l + 0x1240, &what, 4)) return;
@@ -237,7 +237,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // Not while the enemy lies in a full ragdoll (its ragdoll state [rag+0x20] 3): main+0x1bddcb0 takes a partial
         // request there too and turns the controller's follow back on, and the enemy was launched (10 m up in 0.1 s,
         // sliding at 30 to 66 m/s: four of four such pairs flew, no full or partial ragdoll alone did; research R28).
-        uint64_t rag = coop_rd_ptr(en_comps(actor) + 0x3e8);
+        uint64_t rag = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
         int32_t rs = 0;
         atomic_store(&m->flinch, 0);
         if (rag && coop_rd(rag + 0x20, &rs, 4) && rs != 3) __atomic_fetch_or((uint8_t *)(uintptr_t)(rag + 0x149), 1, __ATOMIC_SEQ_CST);
@@ -255,7 +255,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // main+0x1bdc9a8, takes 1 to 0 only once another component's flag and the first body's agree.) Recovery start
         // again in state 1 repeats what the Recover module did at its start. (research enemy/gaps R2 1.12 and 1.13,
         // R12 2; read in Ghidra 2026-11-18)
-        uint64_t rag = coop_rd_ptr(en_comps(actor) + 0x3e8);
+        uint64_t rag = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
         int32_t rs = 0;
         if (rag && coop_rd(rag + 0x20, &rs, 4) && (rs == 3 || rs == 1)) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
@@ -263,7 +263,7 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             coop_guest_call(c, MOD_MAIN_BASE + FN_RAG_RECOVER, rag, 0, 0, 0);
             coop_guest_call(c, MOD_MAIN_BASE + FN_RAG_STATE, rag, 0, 0, 0);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-            uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+            uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
             uint8_t gf = 0;
             if (g && coop_rd(g + 0x124, &gf, 1) && (gf & 0x20)) __atomic_fetch_and((uint8_t *)(uintptr_t)(g + 0x124), (uint8_t)~0x20, __ATOMIC_SEQ_CST);
             int32_t now_rs = -1;
@@ -491,7 +491,7 @@ void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
             memcpy(b->e + 0x58, &leg, 8);
             if (leg) rt_log("coop: en: legs: this player's blow %u is on the copy's leg body %llu", b->serial, (unsigned long long)leg - 1);
         }
-        blow_q_dc[blow_qn - 1] = coop_rd_ptr(en_comps(copy) + 0x2f8), blow_q_wd[blow_qn - 1] = 0;
+        blow_q_dc[blow_qn - 1] = coop_rd_ptr(coop_actor_comps(copy) + 0x2f8), blow_q_wd[blow_qn - 1] = 0;
         atomic_store(&m->blow_ns, en_now()), atomic_store(&m->blow_serial, b->serial & 0xffffffu);
     }
     plat_mutex_unlock(&blow_lk);
@@ -654,7 +654,7 @@ static void blow_take(const MBlow *b, int from) {   // (the net tick)
         if (said++ < 20) rt_log("coop: en: hit: player %d's blow %u: not run here, not added", from, b->serial);
         return;
     }
-    uint64_t dc = coop_rd_ptr(en_comps(e->actor) + 0x2f8);
+    uint64_t dc = coop_rd_ptr(coop_actor_comps(e->actor) + 0x2f8);
     plat_mutex_lock(&blow_lk);
     int k = 0;
     for (; k < 8 && blow_in[k].used; k++) {}
@@ -854,7 +854,7 @@ static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const fl
 // (the copy's pre-calc) the owner's head-shot mask on the copy's Life, so the copy's own verdict follows its owner's AI
 void en_hsm_copy(uint64_t actor, EnCell *m) {
     if (!m->show_hsm_on) return;
-    uint64_t L = coop_rd_ptr(en_comps(actor) + 0x2f8);
+    uint64_t L = coop_rd_ptr(coop_actor_comps(actor) + 0x2f8);
     uint8_t now = 0;
     if (!L || !coop_rd(L + 0x114a, &now, 1) || now == m->show_hsm) return;
     memcpy((void *)(uintptr_t)(L + 0x114a), &m->show_hsm, 1);
@@ -957,7 +957,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         float vel[3];
         if (coop_player_standin_vel(from, vel)) memcpy((void *)(uintptr_t)(sa + 0x320), vel, 12);
     }
-    uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(a) + 0x50) + 0x20) + 0x150);
+    uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x150);
     {   // (a Marbled Gohma's leg: this game's own body of that name, which its MetaAI reads)
         uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i), leg = 0, lb;   // coop_enemy_copy.c
         char gn[48];
@@ -1309,7 +1309,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
             // (ExecuteGamebalancePauseAttackIntervalAfterGuard, main+0x2314ab0: the float at [[comps+0x268]+0x3c] is
             // set to 10 + 5 * a random number below 1). The node runs in a behaviour graph on the enemy's own guard
             // record, which this game's enemy never gets from a stand-in.
-            uint64_t gb = coop_rd_ptr(en_comps(e->actor) + 0x268);
+            uint64_t gb = coop_rd_ptr(coop_actor_comps(e->actor) + 0x268);
             float was = -1, to = 10.0f + 5.0f * (float)((en_now() >> 8) % 1000) / 1000.0f;
             if ((o->cls == 1 || o->cls == 3) && gb && coop_rd(gb + 0x3c, &was, 4)) memcpy((void *)(uintptr_t)(gb + 0x3c), &to, 4);
             if (atomic_fetch_add(&n_out_taken, 1) < 60)

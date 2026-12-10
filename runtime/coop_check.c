@@ -154,7 +154,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     uint32_t dw = 0, fl = 0;
     uint8_t hide = 0, hm = 0;
     coop_rd(a + COOP_ACTOR_STATE, &st, 4);
-    uint64_t comps = en_comps(a), dc = comps ? coop_rd_ptr(comps + 0x1c8) : 0, rg = comps ? coop_rd_ptr(comps + 0x3e8) : 0,
+    uint64_t comps = coop_actor_comps(a), dc = comps ? coop_rd_ptr(comps + 0x1c8) : 0, rg = comps ? coop_rd_ptr(comps + 0x3e8) : 0,
              gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     if (dc) coop_rd(dc + 0x20, &dw, 4);          // the death word (what the sync states as dstate)
     if (rg) coop_rd(rg + 0x20, &rag, 4);         // the ragdoll state
@@ -251,7 +251,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         // them. A copy this game does not draw is not posed: a Keese's and a Fire Chuchu's copies held bone 0 still for
         // 3 and 7 s while their actors followed their owners within 0.2 m, check.py's drawn-pose 1.0 to 1.4 m, the survey's
         // gate batch 1)
-        uint64_t lodc = coop_rd_ptr(en_comps(a) + 0xb0);
+        uint64_t lodc = coop_rd_ptr(coop_actor_comps(a) + 0xb0);
         uint8_t vw = 0;
         if (lodc) coop_rd(lodc + 0xad, &vw, 1);
         fprintf(f, ",\"vw\":%u,\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", vw, bo[0], bo[1], bo[2]);
@@ -769,7 +769,7 @@ static int stand_ins_json(char *out, int cap) {
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
     for (int i = 0; i < k && so < (int)sizeof sb - 96; i++) {
-        uint64_t eq = coop_rd_ptr(en_comps(acts[i]) + 0x230), w = coop_eq_weapon(acts[i]);
+        uint64_t eq = coop_rd_ptr(coop_actor_comps(acts[i]) + 0x230), w = coop_eq_weapon(acts[i]);
         uint8_t att = 0;
         float wp[3];
         if (eq) coop_rd(eq + 0x660, &att, 1);
@@ -790,7 +790,7 @@ static int stand_ins_json(char *out, int cap) {
 // frame x y z]: who "me" for this Link, "L<id>" for a stand-in. Its mount: what its Rider rides (riding word +0x38 1, the
 // link +0x28/+0x30) or, for a stand-in, the mount its owner's game states it on (coop_mount.c coop_mount_rides).
 static uint64_t rider_mount(uint64_t actor) {
-    uint64_t k = en_comps(actor), r = k ? coop_rd_ptr(k + 0x410) : 0, ref = r ? coop_rd_ptr(r + 0x28) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t k = coop_actor_comps(actor), r = k ? coop_rd_ptr(k + 0x410) : 0, ref = r ? coop_rd_ptr(r + 0x28) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
     int32_t on = 0;
     uint32_t id = 0, rid = 0;
     if (!r || !coop_rd(r + 0x38, &on, 4) || on != 1 || !a || !coop_rd(r + 0x30, &id, 4) || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
@@ -843,7 +843,7 @@ static int riders_json(char *out, int cap) {
 // the checker can tell a body that was thrown (PLAN.md step 6.2, the Zombie_Boss run of survey 5: an electric Chuchu's own
 // body blows, its contact naming another enemy as the attacker, were taken for a throw).
 static unsigned liftable_of(uint64_t a) {
-    uint64_t lb = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x300);
+    uint64_t lb = coop_rd_ptr(coop_actor_comps(a) + 0x300);
     uint8_t on = 0;
     int32_t ls = 0;
     if (!lb) return 0;
@@ -1254,7 +1254,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
 #define PL_N (COOP_MAX_PLAYERS + 1)
 #define PL_SLOTS 7
 static void link_cmd(uint64_t a, char out[40]) {   // (slot 0's command name, "" none)
-    uint64_t comps = coop_rd_ptr(a + 0x228), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, a1 = ac ? coop_rd_ptr(ac + 0x18) : 0,
+    uint64_t comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, a1 = ac ? coop_rd_ptr(ac + 0x18) : 0,
              AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, s0 = AS ? coop_rd_ptr(coop_rd_ptr(AS + 0x20)) : 0, np = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
     out[0] = 0;
     if (np && coop_rd(np, out, 39)) out[39] = 0;
@@ -1534,7 +1534,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
 // longest run of them, and the gloom at the line)
 static uint32_t sw_seat_frames, sw_seat_run, sw_seat_long;
 static int sw_seated(uint64_t me) {
-    uint64_t R = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x410) : 0;
+    uint64_t R = me ? coop_rd_ptr(coop_actor_comps(me) + 0x410) : 0;
     int32_t on = 0;
     if (!R || !coop_rd(R + 0x38, &on, 4) || on != 1) return 0;
     uint64_t ref = coop_rd_ptr(R + 0x28), a = 0;
@@ -1548,7 +1548,7 @@ static void sw_seat_tick(uint64_t me) {
     else sw_seat_run = 0;
 }
 static int32_t sw_gloom(uint64_t me) {
-    uint64_t L = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x2f8) : 0, v = L ? coop_rd_ptr(L + 0x1848) : 0;
+    uint64_t L = me ? coop_rd_ptr(coop_actor_comps(me) + 0x2f8) : 0, v = L ? coop_rd_ptr(L + 0x1848) : 0;
     uint32_t g = 0;
     return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
 }
@@ -1562,7 +1562,7 @@ static void swarm_line(void) {
     SwList l = {0};
     coop_actors_live(sw_fn, &l);
     for (int i = 0; i < l.n; i++) {
-        uint64_t a = l.a[i], comps = coop_rd_ptr(a + 0x228), k = comps ? coop_rd_ptr(comps + 0x340) : 0, bsa = comps ? coop_rd_ptr(comps + 0x158) : 0;
+        uint64_t a = l.a[i], comps = coop_actor_comps(a), k = comps ? coop_rd_ptr(comps + 0x340) : 0, bsa = comps ? coop_rd_ptr(comps + 0x158) : 0;
         EnCell *m = en_cell_of(a);
         int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : EM_FREE;
         int32_t body = -1, act = -1;
@@ -1665,7 +1665,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         float d = near_link(pose, lp, nl);
         if (d > CHECK_FAR) continue;
         if (un < USERS_N) {
-            uint64_t comps = en_comps(a), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
+            uint64_t comps = coop_actor_comps(a), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
             atomic_store_explicit(&users[ub][un].actor, a, memory_order_relaxed);
             atomic_store_explicit(&users[ub][un].eu, xl ? coop_rd_ptr(xl + 0x70) : 0, memory_order_relaxed);
             atomic_store_explicit(&users[ub][un].su, xl ? coop_rd_ptr(xl + 0x78) : 0, memory_order_relaxed);
@@ -1726,7 +1726,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         int ids[COOP_MAX_PLAYERS + 1], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
         co[k] = me, ids[k] = coop_net_id(), k++;
         for (int i = 0; i < k && un < USERS_N; i++) {
-            uint64_t comps = co[i] ? coop_rd_ptr(co[i] + 0x228) : 0, xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
+            uint64_t comps = coop_actor_comps(co[i]), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
             if (!xl) continue;
             atomic_store_explicit(&users[ub][un].actor, co[i], memory_order_relaxed);
             atomic_store_explicit(&users[ub][un].eu, coop_rd_ptr(xl + 0x70), memory_order_relaxed);

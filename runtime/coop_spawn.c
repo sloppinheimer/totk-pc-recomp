@@ -211,7 +211,7 @@ static void p7_refresh(void) {
     atomic_store(&p7_n, 0);
     for (int i = 0; i < n; i++) {
         p7_lo[k] = acts[i], p7_hi[k] = acts[i] + 0x4000, p7_slot[k] = 0xffff, k++;
-        uint64_t t = coop_rd_ptr(acts[i] + 0x228);
+        uint64_t t = coop_actor_comps(acts[i]);
         for (int j = 0; t && j < 150; j++) {
             uint64_t comp = coop_rd_ptr(t + j * 8);
             if (comp > 0x100000000ull && comp < 0x8000000000ull) p7_lo[k] = comp, p7_hi[k] = comp + 0x400, p7_slot[k] = j * 8, k++;
@@ -548,7 +548,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
             uint64_t holder = coop_rd_ptr(c->x[1]);
             char hn[16] = "";
             if (holder && coop_char_is_standin(coop_actor_name(holder, hn, sizeof hn))) {
-                uint64_t eq = coop_rd_ptr(coop_rd_ptr(holder + 0x228) + 0x230);
+                uint64_t eq = coop_rd_ptr(coop_actor_comps(holder) + 0x230);
                 // (one copy a stand-in, put in by the first of its items' calls and taken out by the last: with one a
                 // thread, two of its items placed at once could save and put back each other's copy for good)
                 static struct { uint64_t eq, saved; int n; _Alignas(16) uint8_t copy[0x800]; } held_c[16];

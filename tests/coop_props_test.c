@@ -16,6 +16,7 @@ static float others = 1e6f, sender_near;
 static uint8_t link[0x400], thing[0x400], comps[0x400], lifter[0x400], ref[0x100];
 int coop_rd(uint64_t a, void *o, int n) { if (a < 0x10000) return 0; memcpy(o, (void *)(uintptr_t)a, (size_t)n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
+static uint64_t coop_actor_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }   // (as coop_game.h)
 uint64_t coop_player_actor(void) { return (uint64_t)(uintptr_t)link; }
 int coop_net_id(void) { return my_id; }
 int coop_net_remote(int id, NetState *s, uint64_t *age) { (void)id, (void)s; *age = heard ? 0 : 5000000000ull; return 1; }

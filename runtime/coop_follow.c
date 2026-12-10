@@ -227,7 +227,7 @@ static int life_was = -1;
 static uint64_t life_lost_ns, life_me;
 static void life_forget(void) { life_was = -1, life_lost_ns = 0; }
 static int link_reacts(uint64_t me) {
-    uint64_t k = me ? coop_rd_ptr(me + 0x228) : 0, pc = k ? coop_rd_ptr(k + 0x3a8) : 0;
+    uint64_t k = coop_actor_comps(me), pc = k ? coop_rd_ptr(k + 0x3a8) : 0;
     uint32_t w = 0;
     int m = 0;
     if (pc && coop_rd(pc + 0xad8, &w, 4) && (w & 0x20)) m |= 1;
@@ -318,7 +318,7 @@ static uint64_t hold_until;
 // 0 also when it is not found. (the players tick's thread)
 #define RAGDOLL_MAX_NS 15000000000ull
 static int link_ragdoll(Cpu *c, uint64_t me) {
-    uint64_t k = coop_rd_ptr(me + 0x228), a = k ? coop_rd_ptr(k + 0x50) : 0, b = a ? coop_rd_ptr(a + 0x20) : 0, h = b ? coop_rd_ptr(b + 0x10) : 0;
+    uint64_t k = coop_actor_comps(me), a = k ? coop_rd_ptr(k + 0x50) : 0, b = a ? coop_rd_ptr(a + 0x20) : 0, h = b ? coop_rd_ptr(b + 0x10) : 0;
     uint32_t n = 0;
     uint64_t arr = h && coop_rd(h + 0x50, &n, 4) && n <= 64 ? coop_rd_ptr(h + 0x58) : 0;
     for (uint32_t i = 0; arr && i < n; i++) {

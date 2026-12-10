@@ -137,13 +137,13 @@ void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a devic
 // Being fused to what a stand-in holds, or coming off it: the attachment's state 2, 3 or 5, its item one a stand-in has.
 static uint64_t link_actor(uint64_t l);
 static int att_state_of(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, k = t ? coop_rd_ptr(t + 0x120) : 0;
+    uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t st = 0;
     return k && coop_rd(k + 0x420, &st, 4) ? st : 0;
 }
 static int held_before(uint64_t a) {
     int st = att_state_of(a);
-    uint64_t w = st == 2 || st == 3 || st == 5 ? link_actor(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x120) + 0x2f0) : 0;
+    uint64_t w = st == 2 || st == 3 || st == 5 ? link_actor(coop_rd_ptr(coop_actor_comps(a) + 0x120) + 0x2f0) : 0;
     return w && coop_standin_item(w);
 }
 
@@ -193,7 +193,7 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
             FX_STOP(p);
             pair_empty(p);
             look[i].asked = now;
-            uint64_t t = coop_rd_ptr(actor + 0x228), xl = t ? coop_rd_ptr(t + 0x68) : 0, eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0, mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
+            uint64_t t = coop_actor_comps(actor), xl = t ? coop_rd_ptr(t + 0x68) : 0, eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0, mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
             if (kind == 1 && eu) coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)p, 0);
             if (kind == 1 && su) coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, MOD_MAIN_BASE + 0x2bf22ce, (uint64_t)(uintptr_t)(p + 8), 0);
             if (kind == 2 && mgr) coop_guest_call(c, MOD_MAIN_BASE + 0x6ec950, mgr, MOD_MAIN_BASE + 0x2ceacb1, (uint64_t)(uintptr_t)p, 2);
@@ -285,7 +285,7 @@ int coop_fuse_may_shoot(uint64_t actor) {
 int coop_fuse_shot_going(uint64_t w) {   // (any thread)
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
     for (int hop = 0; w && hop < 2; hop++) {
-        uint64_t t = coop_rd_ptr(w + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
+        uint64_t t = coop_actor_comps(w), sb = t ? coop_rd_ptr(t + 0x440) : 0;
         w = sb ? link_actor(sb + 0x70) : 0;
         int i = w ? held_slot(w) : -1;
         if (w && (held_before(w) || (i >= 0 && coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= 120))) return 1;
@@ -302,7 +302,7 @@ int coop_fuse_shot_going(uint64_t w) {   // (any thread)
 // of what it struck alone, for the time between two blows.
 int coop_fuse_arm_hook(Cpu *c) {
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
-    uint64_t ac = c->x[0], a = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0, t = a > 0x10000 ? coop_rd_ptr(a + 0x228) : 0;
+    uint64_t ac = c->x[0], a = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0, t = a > 0x10000 ? coop_actor_comps(a) : 0;
     if (!t || !coop_rd_ptr(t + 0x440) || !(coop_fuse_held_shot(a) || coop_fuse_shot_going(a))) return 0;
     coop_guest_call(c, MOD_MAIN_BASE + 0xa12840, ac, 0, 0, 0);
     static _Atomic uint32_t n;
@@ -314,7 +314,7 @@ int coop_fuse_arm_hook(Cpu *c) {
 
 // The emitter (component [comps+0x190]) of a flame or frost device.
 static uint64_t emitter_of(uint64_t actor) {
-    uint64_t t = coop_rd_ptr(actor + 0x228), e = t ? coop_rd_ptr(t + 0x190) : 0;
+    uint64_t t = coop_actor_comps(actor), e = t ? coop_rd_ptr(t + 0x190) : 0;
     return e && coop_rd_ptr(e + 0x18) == actor ? e : 0;
 }
 static int emitter_atk(uint64_t e, int on) {   // its bit "attack sensors are given out" (+0x20 bit 0); was it set
@@ -436,7 +436,7 @@ static uint64_t link_actor(uint64_t l) {
 }
 static uint64_t owner_of(uint64_t a, uint64_t *att) {   // the topmost owner of a; att: the attachment on the way, 0 none
     for (int hop = 0; a && hop < 5; hop++) {
-        uint64_t t = coop_rd_ptr(a + 0x228), k = t ? coop_rd_ptr(t + 0x508) : 0, up = k ? link_actor(k + 0x530) : 0;
+        uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x508) : 0, up = k ? link_actor(k + 0x530) : 0;
         if (!up && t && (k = coop_rd_ptr(t + 0x440))) up = link_actor(k + 0x70);
         if (!up && t && (k = coop_rd_ptr(t + 0x120))) {
             int32_t st = 0;
@@ -474,7 +474,7 @@ static void rec_spring(Cpu *c, uint64_t actor, int id, int own) {
 }
 static void rec_tick(Cpu *c, uint64_t actor, uint64_t node) {
     static struct { _Atomic uint64_t actor; _Atomic uint32_t gen, frame; _Atomic int said; } rec[32];
-    uint64_t t = actor ? coop_rd_ptr(actor + 0x228) : 0, cmp = t ? coop_rd_ptr(t + 0x120) : 0;
+    uint64_t t = coop_actor_comps(actor), cmp = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t st = 0;
     uint8_t on = 0;
     if (!cmp || !coop_rd(cmp + 0x420, &st, 4) || st != 4 || !coop_rd(node + 0x9a, &on, 1)) return;

@@ -49,6 +49,8 @@ extern "C" {
 int coop_rd(uint64_t a, void *out, size_t n);
 static inline void coop_wr32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }   // a word into guest memory, unchecked
 uint64_t coop_rd_ptr(uint64_t a);
+// An actor's component table (+0x228; component k at +8k): 0 for no actor.
+static inline uint64_t coop_actor_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 void coop_rd_fail_report(void);   // logs failed reads per calling site every 5 s (call once per tick)
 const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
 // An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a

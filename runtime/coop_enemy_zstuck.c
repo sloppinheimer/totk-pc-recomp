@@ -176,7 +176,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
     // 9.2. The update's release by state is cause 16 LifeDepleted at phase 7, the death's last tick, so while it dies the
     // slots are looked at every frame, not every 5)
     uint32_t dw = 0;
-    { uint64_t D = coop_rd_ptr(en_comps(actor) + 0x1c8); if (D) coop_rd(D + 0x20, &dw, 4); }
+    { uint64_t D = coop_rd_ptr(coop_actor_comps(actor) + 0x1c8); if (D) coop_rd(D + 0x20, &dw, 4); }
     // (the release by death is a cause-16 death's: any other death leaves the items to the node's leave, which deletes
     // them; an unlink with the item alive while the Gibdo lives is a drop too (a Link took it). Its release is at phase
     // 7, but this pre-calc may never see 7: in build/zstuck-drop2 the killed Gibdo's last word seen here was phase 4,
@@ -218,7 +218,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
         uint8_t done = 0;
         uint64_t L = node ? node + ZN_L + 0x18ull * k : 0, item = k < n && L && coop_rd(node + ZN_DONE + k, &done, 1) && done ? zs_link_actor(L) : 0;
         if (item) {
-            uint64_t C = coop_rd_ptr(en_comps(item) + 0x18), bp = C ? coop_rd_ptr(C + 0x88) : 0;
+            uint64_t C = coop_rd_ptr(coop_actor_comps(item) + 0x18), bp = C ? coop_rd_ptr(C + 0x88) : 0;
             MZStuck *w = &q[nq];
             memset(w, 0, sizeof *w);
             if (!C || !coop_rd(C + 0x40, w->mat, 48) || !coop_rd(item + 0x2e4, &w->scale, 4) || !coop_rd(node + ZN_REC + 16ull * k, w->rec, 16) || !zs_rd_str(bp, w->bone, sizeof w->bone)) continue;
@@ -244,7 +244,7 @@ void en_zstuck_owned(uint64_t actor, EnCell *m) {
         if (lives) coop_actor_name(it, rname[nq - 1], sizeof rname[0]), coop_rd(it + COOP_ACTOR_POS, rpos[nq - 1], 12), memcpy(w->pos, rpos[nq - 1], 12), ritem[nq - 1] = it;   // (its place, sent)
         // (the release by its LifeDepleted death: a drop, pad 1; not one a Link took off it while it died, its parent
         // link C+0x70 a live actor other than the Gibdo: that one is in the Link's hands, pad 0, as for a live Gibdo)
-        uint64_t IC = lives ? coop_rd_ptr(en_comps(it) + 0x18) : 0, holder = IC ? zs_link_actor(IC + 0x70) : 0;
+        uint64_t IC = lives ? coop_rd_ptr(coop_actor_comps(it) + 0x18) : 0, holder = IC ? zs_link_actor(IC + 0x70) : 0;
         w->pad = (uint8_t)(lives && death16 && (!holder || holder == actor));
         zo[cell].k[k].st = w->st;
         atomic_fetch_add(lives ? &n_rel : &n_gone, 1);
@@ -445,9 +445,9 @@ static void zs_delete(Cpu *c, uint64_t item) {
 // The update's writes on a linked item, every frame (research file, "The set-up calls"), while it is still the Gibdo's:
 // its parent link C+0x70 the Gibdo's. 0: not the Gibdo's any more (taken, or put elsewhere), nothing written
 static int zs_hold(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo) {
-    uint64_t C = coop_rd_ptr(en_comps(item) + 0x18);
+    uint64_t C = coop_rd_ptr(coop_actor_comps(item) + 0x18);
     if (!C || zs_link_actor(C + 0x70) != gibdo) return 0;
-    uint64_t e = coop_rd_ptr(en_comps(item) + 0x480), fl = 0;
+    uint64_t e = coop_rd_ptr(coop_actor_comps(item) + 0x480), fl = 0;
     if (e && coop_rd(e + 0x20, &fl, 8) && !(fl & 4) && zs_still(link, item)) *(volatile uint64_t *)(uintptr_t)(e + 0x20) = fl | 4;
     uint64_t body = coop_guest_call(c, g(FN_BODY), item, 0, 0, 0);
     if (body && zs_still(link, item)) coop_guest_call(c, g(FN_BODY_LOCK), body, 1, 0, 0);
@@ -474,7 +474,7 @@ static int zs_attach(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo, const
     uint64_t body = coop_guest_call(c, g(FN_BODY), item, 0, 0, 0);
     if (!body || !(coop_guest_call(c, g(FN_BODY_OK), body, 0, 0, 0) & 1)) return -1;
     uint64_t pc = coop_guest_call(c, g(FN_PHYS), item, 0, 0, 0), P = pc ? coop_rd_ptr(pc + 0x20) : 0;
-    uint64_t C = coop_rd_ptr(en_comps(item) + 0x18);
+    uint64_t C = coop_rd_ptr(coop_actor_comps(item) + 0x18);
     if (!P || !C || !zs_still(link, item)) return -1;
     coop_guest_call(c, g(FN_PHYS_SET), P, 0, 0, 0);
     coop_guest_call(c, g(FN_BODY_LOCK), body, 1, 0, 0);
@@ -504,7 +504,7 @@ static int zs_attach(Cpu *c, uint64_t item, uint64_t link, uint64_t gibdo, const
     }
     if (!zs_still(link, item)) return -1;
     memcpy((void *)(uintptr_t)(C + 0x40), z->mat, 48);
-    uint64_t X = coop_rd_ptr(en_comps(item) + 0x130);
+    uint64_t X = coop_rd_ptr(coop_actor_comps(item) + 0x130);
     if (X && zs_still(link, item)) {
         *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 1;
         coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 0);
@@ -529,7 +529,7 @@ static int zs_release(Cpu *c, uint64_t item, uint64_t ref, uint32_t rid, uint64_
     if (P && ZS_LIVE()) coop_guest_call(c, g(FN_PHYS_SET), P, 0, 0, 0);
     if (body && ZS_LIVE()) coop_guest_call(c, g(FN_BODY_LOCK), body, 0, 0, 0);
     if (P && ZS_LIVE()) zs_bodies(c, P, 1);
-    uint64_t C = coop_rd_ptr(en_comps(item) + 0x18), X = coop_rd_ptr(en_comps(item) + 0x130);
+    uint64_t C = coop_rd_ptr(coop_actor_comps(item) + 0x18), X = coop_rd_ptr(coop_actor_comps(item) + 0x130);
     if (C && ZS_LIVE()) coop_guest_call(c, g(FN_C_RESET), C, 0, 0, 0);
     if (X && ZS_LIVE()) {
         *(volatile uint8_t *)(uintptr_t)(X + 0x81) = 0, coop_guest_call(c, g(FN_MASK), X, 0, 0x34, 1);
@@ -672,7 +672,7 @@ static int zs_work(Cpu *c, uint64_t actor, ZIn *z, ZIn *w, uint64_t node, int16_
 // record's end. Kept as dropped: the owner's word since settles it (en_zstuck_frame): a let-go places it at its owner's
 // item's place, a gone deletes it. From the copy's pre-calc, with its entry or ended as its owner did.
 static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
-    uint64_t D = coop_rd_ptr(en_comps(actor) + 0x1c8);
+    uint64_t D = coop_rd_ptr(coop_actor_comps(actor) + 0x1c8);
     uint32_t dw = 0, f = coop_sess_run_no();
     if (!D || !coop_rd(D + 0x20, &dw, 4) || !(dw & 1) || ((dw >> 4) & 0x1f) != 16 || ((dw >> 1) & 7) < 4) return;
     int cell = en_cell(m);
@@ -690,7 +690,7 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t item = own ? own : mine, ilink = own ? L : (uint64_t)(uintptr_t)zi[j].link;
             // (still its Gibdo's, its parent link C+0x70 the Gibdo's as zs_hold reads it: one this game's Link took is
             // its Link's, left alone; zs_work, which sees that, does not run on this path)
-            uint64_t C = item ? coop_rd_ptr(en_comps(item) + 0x18) : 0;
+            uint64_t C = item ? coop_rd_ptr(coop_actor_comps(item) + 0x18) : 0;
             n_item += item != 0;
             if (item && (!C || zs_link_actor(C + 0x70) != actor)) item = 0, w.let_go = 1, n_link++;
             if (item) {
@@ -833,7 +833,7 @@ void en_zstuck_frame(Cpu *c) {
             memset(w, 0, sizeof *w), memset(nm[nq], 0, sizeof nm[0]), memset(at[nq], 0, sizeof at[0]), its[nq] = 0, edw[nq] = dw;
             w->id = zo[cell].id, w->seq = ++zo[cell].k[k].seq, w->life = zo[cell].life, w->slot = (uint8_t)k, w->st = lives ? ZS_REL : ZS_GONE;
             {   // (a drop, pad 1, unless a live actor other than its gone Gibdo holds it: a Link took it, pad 0)
-                uint64_t IC = lives ? coop_rd_ptr(en_comps(it) + 0x18) : 0, holder = IC ? zs_link_actor(IC + 0x70) : 0;
+                uint64_t IC = lives ? coop_rd_ptr(coop_actor_comps(it) + 0x18) : 0, holder = IC ? zs_link_actor(IC + 0x70) : 0;
                 w->pad = (uint8_t)(lives && (!holder || holder == zo[cell].actor));
             }
             memcpy(gname[nq], zo[cell].name, sizeof gname[0]);
@@ -875,7 +875,7 @@ void en_zstuck_sweep(Cpu *c) {
         // neither came: build/zstuck-drop3, B's three items deleted by the leave 0.23 s after the copy's end, nothing let go)
         // (2 s after its owner's last word at most: a death that never reaches its delete keeps nothing for long)
         if (stale && w.st == ZS_ATT && !w.dropped && w.gibdo && coop_actor_live(w.gibdo) && coop_actor_id(w.gibdo) == w.ggen && f - w.at < 120) {
-            uint64_t GD = coop_rd_ptr(en_comps(w.gibdo) + 0x1c8);
+            uint64_t GD = coop_rd_ptr(coop_actor_comps(w.gibdo) + 0x1c8);
             uint32_t gw = 0;
             if (GD && coop_rd(GD + 0x20, &gw, 4) && (gw & 1) && (gw & 0xe) && ((gw >> 4) & 0x1f) == 16) stale = 0;
         }

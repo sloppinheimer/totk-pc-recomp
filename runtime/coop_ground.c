@@ -490,7 +490,7 @@ static void ground_near_one(uint64_t a, const char *nm, uint32_t key, void *arg)
     if (d > 80 || g->n >= 12 || g->len > (int)sizeof g->line - 160) return;
     int32_t st = 0;
     coop_rd(a + COOP_ACTOR_STATE, &st, 4);
-    uint64_t t = coop_rd_ptr(a + 0x228), ph = t ? coop_rd_ptr(t + 0x50) : 0, ctl = ph ? coop_rd_ptr(ph + 0x20) : 0;
+    uint64_t t = coop_actor_comps(a), ph = t ? coop_rd_ptr(t + 0x50) : 0, ctl = ph ? coop_rd_ptr(ph + 0x20) : 0;
     uint64_t gc = ctl ? coop_rd_ptr(ctl + 0x140) : 0;
     uint16_t idx = 0xffff;
     if (gc) coop_rd(gc + 0xc, &idx, 2);

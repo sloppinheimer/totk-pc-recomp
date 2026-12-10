@@ -90,7 +90,7 @@ static Chest *slot_for(int owner, uint32_t id) {
 
 // An actor's blackboard ([[[actor+0x228]+0]+0x10], as coop_ctn.c actor_bb).
 static uint64_t chest_bb(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0;
+    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0;
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
 // One of its instance strings, as the drop-table node reads Drop__DropTable (main+0x2624df0, by main+0x9f7a78 and
@@ -174,7 +174,7 @@ static uint8_t record_flags(const Chest *e) { return (uint8_t)(e->opened ? F_OPE
 // A talk or another event of theirs, and any event of one who has not had it, keeps nobody from it.
 static uint32_t n_turns;
 static uint64_t sender_of(uint64_t a) {   // its AttentionSender, whose +0x18 is the actor (as coop_lightroot.c)
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, s = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;
     return s && coop_rd_ptr(s + 0x18) == a ? s : 0;
 }
 static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 does it for bit 0)

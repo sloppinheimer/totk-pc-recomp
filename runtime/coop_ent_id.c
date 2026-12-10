@@ -274,7 +274,7 @@ void ent_enter_glued(Cpu *c, uint64_t actor) {
     // (A part that is fused, or being fused (attachment state [comps+0x120]+0x420 2 to 5), was stated as gone. Its glue may be
     // there still: of the steps of a Fuse only one breaks it, main+0x474040 (main+0x455e10), each tick while its item is put away;
     // with the weapon in hand it goes by the strain. Entered again, the others made it again in the build and lost it again.)
-    uint64_t t = coop_rd_ptr(actor + 0x228), k = t ? coop_rd_ptr(t + 0x120) : 0;
+    uint64_t t = coop_actor_comps(actor), k = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t fs = 0;
     if (k && coop_rd(k + 0x420, &fs, 4) && fs >= 2 && fs <= 5) {
         static uint64_t said;

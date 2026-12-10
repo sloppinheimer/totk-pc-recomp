@@ -69,7 +69,7 @@ static void stood_fn(uint64_t a, void *arg) {
     if (!coop_actor_live(a) || !ctn_spr(a) || coop_is_copy(a) || coop_actor_placed(a)) return;
     coop_actor_name(a, nm, sizeof nm);
     if (!strncmp(nm, "Player", 6) || !strncmp(nm, "Enemy_", 6) || !strncmp(nm, "Npc_", 4) || !strncmp(nm, "Weapon_", 7)) return;
-    uint64_t t = coop_rd_ptr(a + 0x228), k = t ? coop_rd_ptr(t + 0x120) : 0;
+    uint64_t t = coop_actor_comps(a), k = t ? coop_rd_ptr(t + 0x120) : 0;
     int32_t fs = 0;
     if (k && coop_rd(k + 0x420, &fs, 4) && fs) return;   // (fused, or being fused)
     if (stood_n >= STOOD_N) { stood_lost++; return; }

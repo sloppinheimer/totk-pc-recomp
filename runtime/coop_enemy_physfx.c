@@ -174,7 +174,7 @@ static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }
 static int users_of(uint64_t actor, uint64_t *eu, uint64_t *su) {
-    uint64_t xl = actor ? coop_rd_ptr(en_comps(actor) + 0x68) : 0;
+    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
     *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     return xl != 0;
 }
@@ -364,7 +364,7 @@ static int put(MPhysFx *q, int *n, int cap, _Atomic uint32_t *drops, Enid id, ui
 static _Atomic uint32_t n_foot_land;
 static void phx_foot_landed(uint64_t actor) {
     if (actor < 0x10000) return;
-    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    uint64_t F = coop_rd_ptr(coop_actor_comps(actor) + 0x468);
     float clk = 0;
     if (F < 0x10000 || !coop_rd(F + 0xa8, &clk, 4) || !isfinite(clk)) return;
     mem_guest_write(F + 0x98, &clk, 4), mem_guest_write(F + 0xac, &clk, 4);
@@ -384,7 +384,7 @@ static void phx_foot_landed(uint64_t actor) {
 // attack's (85be04c4), at 64 to 83 ms.
 static _Atomic uint32_t n_foot_carried;
 static void phx_foot_carried(uint64_t actor, int cell) {
-    uint64_t F = actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x468) : 0;
+    uint64_t F = actor > 0x10000 ? coop_rd_ptr(coop_actor_comps(actor) + 0x468) : 0;
     int64_t T = en_pose_T_of(cell), lag = T ? (int64_t)coop_sess_frame_ns() - T : 80000000ll;
     float clk = 0;
     if (lag < 0) lag = 0;

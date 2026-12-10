@@ -137,7 +137,7 @@ static void find_dragons(void) {
         coop_actor_name(a, nm, sizeof nm);
         for (int i = 0; i < DR_N; i++)
             if (!strcmp(nm, dr_name[i])) {
-                uint64_t comp = coop_rd_ptr(en_comps(a) + DR_COMP);
+                uint64_t comp = coop_rd_ptr(coop_actor_comps(a) + DR_COMP);
                 if (comp && coop_rd_ptr(comp + 0x18) == a) found[i] = a;
             }
     }
@@ -152,7 +152,7 @@ static void find_dragons(void) {
 typedef struct { uint64_t M; float t, speed, pos[3]; uint32_t rflag; uint16_t count; uint8_t closed, back, mode, runs, flagged; } DrNow;
 static int dragon_now(uint64_t a, DrNow *o) {
     memset(o, 0, sizeof *o);
-    uint64_t comp = a ? coop_rd_ptr(en_comps(a) + DR_COMP) : 0;
+    uint64_t comp = a ? coop_rd_ptr(coop_actor_comps(a) + DR_COMP) : 0;
     if (!comp || coop_rd_ptr(comp + 0x18) != a) return 0;
     int32_t mode = 0;
     uint8_t fl = 0, f0 = 0, closed = 0, enabled = 0;
@@ -556,7 +556,7 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
 void coop_dragon_precalc(Cpu *c) {
     uint64_t comp = c->x[0], a = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
     int i = a ? coop_dragon_index(a) : -1;
-    if (i < 0 || coop_rd_ptr(en_comps(a) + DR_COMP) != comp) return;
+    if (i < 0 || coop_rd_ptr(coop_actor_comps(a) + DR_COMP) != comp) return;
     dr_items(c, i, comp, a);   // (every game: its parts and back items, before its drop module runs)
     if (!atomic_load(&dr[i].follow_id)) return;
     en_shot_dragon_replay(c, i, a);

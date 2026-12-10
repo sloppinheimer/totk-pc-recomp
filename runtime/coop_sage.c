@@ -138,7 +138,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     if (!mgr || !me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return;
     uint64_t mine[SAGE_N] = {0}, fns = coop_sess_frame_ns();
     for (int k = 0; k < SAGE_N; k++) {
-        uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x280) : 0;
+        uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_actor_comps(a) + 0x280) : 0;
         float p[3], r[9];
         uint8_t hidden = 0;
         char nm[48];
@@ -267,7 +267,7 @@ static void place_at_t(SageCopy *s, int id, SageOne *out) {   // (its owner's pl
 }
 // What a copy offers this game's Link, in the lists its action pick reads: none (the file's head).
 static void no_offer(uint64_t me) {
-    uint64_t I = me && atomic_load(&n_copies) ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x128) : 0;
+    uint64_t I = me && atomic_load(&n_copies) ? coop_rd_ptr(coop_actor_comps(me) + 0x128) : 0;
     static const struct { int n, arr; } lists[2] = {{0x28, 0x30}, {0x58, 0x60}};
     for (int l = 0; I && l < 2; l++) {
         int32_t n = 0;
@@ -382,7 +382,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
 #define SOUL_VT 0x367c1d8   // the SageSoul component's
 static void soul_still(uint64_t actor) {   // (the file's head)
     static _Atomic int at;   // (where the component stands in a component table: the same for every actor)
-    uint64_t t = coop_rd_ptr(actor + 0x228);
+    uint64_t t = coop_actor_comps(actor);
     int o = atomic_load_explicit(&at, memory_order_relaxed);
     for (int i = 8; t && !o && i < 0x500; i += 8) {
         uint64_t q = coop_rd_ptr(t + (uint64_t)i);
@@ -476,7 +476,7 @@ static struct { int from; uint8_t idx; uint32_t ev; uint64_t actor, ns; _Alignas
 static _Atomic uint32_t n_sfx_sent, n_sfx_made, n_sfx_ended, n_sfx_refused, n_sfx_drop, n_sfx_bad, n_sfx_unmade, n_sfx_aged;
 static __thread int sfx_inside;
 static int sfx_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
-    uint64_t xl = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x68) : 0;
+    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
     *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     return xl != 0;
 }
@@ -748,7 +748,7 @@ void coop_sage_audit(FILE *f, Cpu *c) {
     int n = 0;
     fputs(",\"sages\":[", f);
     for (int k = 0; mgr && k < SAGE_N; k++) {
-        uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x280) : 0;
+        uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_actor_comps(a) + 0x280) : 0;
         char nm[48] = "";
         float p[3];
         uint8_t hid = 0;

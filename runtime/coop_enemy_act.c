@@ -485,7 +485,7 @@ int en_act_msg(const CoopCtrMsg *m) {
 // machine [K+0x40] keeps three state objects from +0x38 (each its type at +8) and the current one's index at +0x50;
 // the velocity is three floats at [K+0x18]+0xf8 (the getter main+0x298ce1c). 1: read (the index with 0x80).
 int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]) {
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, vb = k ? coop_rd_ptr(k + 0x18) : 0;
     uint32_t i = 0;
     if (!sm || !vb || !coop_rd(sm + 0x50, &i, 4) || i > 2 || !coop_rd(vb + 0xf8, vel, 12)) return 0;
@@ -498,7 +498,7 @@ int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]) {
 // "AlignForwarDirUnitY" in the data (main+0x3927538): 0 AlignForwarDirUnitY (the body kept upright), 1
 // AlignForwarDirGivenY, 2 None, 3 Zero [read]. -1: not read.
 static uint64_t cct_rot_block(uint64_t actor) {
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint32_t n = 0;
     uint64_t arr = cct && coop_rd(cct + 0xd8, &n, 4) ? coop_rd_ptr(cct + 0xe0) : 0;
     return arr ? coop_rd_ptr(arr + (n >= 4 ? 0x18 : 0)) : 0;
@@ -546,7 +546,7 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
 void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) {
     cct_write(c, actor, m);
     if ((m->show_cct & 0x93) != 0x90) return;
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     if (!sm) return;
     cct_state_set(c, sm, 1);
@@ -557,7 +557,7 @@ void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) {
 // What a controller's ground is made of, for the record (coop_check.c): the move state, the contact D+0x20 and the main
 // body's type (0 static). 0: no character controller read.
 int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, d = k ? coop_rd_ptr(k + 0x20) : 0, body = cc ? coop_rd_ptr(cc + 0x150) : 0;
     if (!sm || !d || !body || !coop_rd(sm + 0x50, &out[0], 4) || !coop_rd(d + 0x20, &out[1], 4)) return 0;
     out[2] = (uint32_t)coop_enemy_body_type(body);
@@ -576,7 +576,7 @@ int en_act_ground_read(uint64_t actor, uint32_t out[3]) {
 // logged at a take-over into Free (coop_enemy_copy.c cct_place).
 static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (!(m->show_cct & 0x80)) return;
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, vb = k ? coop_rd_ptr(k + 0x18) : 0;
     uint32_t own = 0, want = m->show_cct & 3;
     float ov[3] = {0};
@@ -632,7 +632,7 @@ void en_act_cct_phase(uint64_t actor) {
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
     atomic_fetch_add_explicit(&n_cct_phases, 1, memory_order_relaxed);
     if (!(m->show_cct & 0x80)) return;
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t own = 0, want = m->show_cct & 3;
     if (!sm || want > 2 || !coop_rd(sm + 0x50, &own, 4) || own == want) return;
@@ -661,7 +661,7 @@ void en_act_job_phase(uint64_t actor) {
     int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (jp[cell].actor != actor || jp[cell].gen != agen) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].gen = agen, jp[cell].want = 0xff;
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t six = 0;   // (the copy's own live machine: its index read and in range before its +0x58 is written)
     if (sm && (m->show_cct & 0x80) && coop_rd(sm + 0x50, &six, 4) && six <= 2) {
@@ -886,7 +886,7 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         else if (!s) run = 1;
     }
     if (run && coop_debug()) {   // (record: the SensorHit component's armed bits right after the action ran, when any is set)
-        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
+        uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x428);
         uint8_t b[8] = {0};
         static _Atomic int said;
         if (ac && coop_rd(ac + 0x20, b, 8) && (b[0] || b[1]) && atomic_fetch_add(&said, 1) % 30 == 0) {

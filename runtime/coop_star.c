@@ -318,7 +318,7 @@ static void show_tower(Cpu *c, Star *s) {   // (another game's waiting star: the
     static struct { const char *p; uint8_t handles[0x20]; } arg;
     uint64_t a = coop_mirror_named(STAR_NAME, s->m.pos, 10.0f);
     if (!a || (s->tower == a && s->tower_gen == coop_actor_id(a))) return;
-    uint64_t comps = coop_rd_ptr(a + 0x228), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
+    uint64_t comps = coop_actor_comps(a), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
     s->tower = a, s->tower_gen = coop_actor_id(a);
     if (!xl) return;
     memset(arg.handles, 0xff, sizeof arg.handles);

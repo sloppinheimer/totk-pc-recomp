@@ -123,7 +123,7 @@ void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x3
 // so a copy kept the loaded zeros: every client offered at all times, and a Sneakstrike prompt on an enemy in battle
 // (research R4 1.3). The owner states the 0x40 bytes when they change and a copy's are kept the same.
 typedef struct { Enid id; uint8_t b[0x40]; } MAttn;
-static uint64_t attn_sender(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x130); }   // (the component itself: its bytes at +0x24 are the reason masks)
+static uint64_t attn_sender(uint64_t actor) { return coop_rd_ptr(coop_actor_comps(actor) + 0x130); }   // (the component itself: its bytes at +0x24 are the reason masks)
 static void attn_owner(En *e) {
     uint64_t s = attn_sender(e->actor);
     uint8_t b[0x40];
@@ -200,7 +200,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
 }
 
 // ---- The animation player of an actor ---------------------------------------------------------------------------------
-static uint64_t anim_g(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(a) + 0x40) + 0x18) + 0x18); }
+static uint64_t anim_g(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x40) + 0x18) + 0x18); }
 static int anim_count(uint64_t g) {
     int32_t n = 0;
     return g && coop_rd(g + 0x18, &n, 4) && n > 0 ? (n > EN_SLOT_N ? EN_SLOT_N : n) : 0;
@@ -466,7 +466,7 @@ static void nodes_meet(uint64_t actor, EnCell *m, uint64_t g, int slot, uint32_t
 static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt);
 static int chg_bits(uint64_t actor, uint64_t *chem) { int n; return chg_bits_n(actor, chem, &n); }
 static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
-    uint64_t ch = coop_rd_ptr(en_comps(actor) + 0x180), head = ch + 0x40, it = ch ? coop_rd_ptr(ch + 0x48) : 0;
+    uint64_t ch = coop_rd_ptr(coop_actor_comps(actor) + 0x180), head = ch + 0x40, it = ch ? coop_rd_ptr(ch + 0x48) : 0;
     uint32_t n = 0;
     int32_t off = 0;
     *chem = ch, *cnt = 0;
@@ -508,7 +508,7 @@ int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &c
 // prefix, default Enemy_Chuchu), it states that enemy's touch bits all off for d seconds, so the copy's touches stop
 // for that window while its owner's go on; logged at both edges.
 static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n their count up to 8; 0 none)
-    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, sl = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    uint64_t t = coop_actor_comps(actor), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, sl = cc ? coop_rd_ptr(cc + 0x148) : 0;
     *n = 0;
     if (!sl || !coop_rd(cc + 0x140, n, 4) || !*n) return 0;
     if (*n > 8) *n = 8;
@@ -741,7 +741,7 @@ int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot
     for (int i = 0; i < EN_MAP_N && n < max; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed), eu;
-        if (a <= 1 || !m->hash || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
+        if (a <= 1 || !m->hash || !(eu = coop_rd_ptr(coop_actor_comps(a) + 0x230))) continue;
         for (int k = 0; k < EN_EQ_N && n < max; k++) {
             uint64_t h = equip_held(eu, k);
             if (h) obj[n] = h, ha[n] = m->hash, rt[n] = m->rt, slot[n] = (uint8_t)k, n++;
@@ -763,7 +763,7 @@ int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj) {
         int32_t st = 0;
         if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hp_of(a) <= 0) return 0;
-        uint64_t eu = coop_rd_ptr(en_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
+        uint64_t eu = coop_rd_ptr(coop_actor_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
         return ref && coop_rd_ptr(ref + 0x40) == obj ? 1 : 2;
     }
     return 0;
@@ -777,7 +777,7 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
         if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
         *enemy = a, *runs_here = atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY;
-        return equip_held(coop_rd_ptr(en_comps(a) + 0x230), slot);
+        return equip_held(coop_rd_ptr(coop_actor_comps(a) + 0x230), slot);
     }
     return 0;
 }
@@ -809,7 +809,7 @@ static int eq_slot_takes(int k, const char *name) { return k != 7 || !strncmp(na
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
 static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
     memset(s, 0, sizeof *s), s->hst = -1;
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     uint32_t bits = 0, rs = 0;
     uint8_t b3fc = 0;
     if (!eu || kind < 0 || kind > 0x13 || !coop_rd(eu + 0x43a4, &bits, 4) || !coop_rd(eu + 0x43a8 + (uint64_t)kind * 8, &s->st, 4)) return 0;
@@ -826,7 +826,7 @@ static void eq_create_text(const EqCreate *s, char *b, size_t n) {
     snprintf(b, n, "pending bit %u, state %u (w3 %u), record %s status %u, the copy's state %d, %s body", s->bit, s->st, s->w3, s->rec ? "set" : "none", s->rst, s->hst, s->red ? "reduced" : "full");
 }
 static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     for (int s = 0; s < EN_EQ_N; s++) {
         eq[s] = 0;
         uint64_t held = equip_held(eu, s);
@@ -845,7 +845,7 @@ static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
 // again "with the attachment", which failed and left the bow gone in one game for good (research R30 1). A bow takes
 // no fused material in the enemies' placements (research G8 3.1).
 static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[EN_EQ_N], int learn) {
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     for (int s = 0; s < EN_EQ_N; s++) {
         att[s] = 0, eqs[s] = 0;
         uint64_t ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -858,7 +858,7 @@ static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[E
             uint8_t vb = 0;
             if (coop_rd(eu + 0x570 + (uint64_t)s * 0x100 + 0xf4, &vb, 1)) eqs[s] |= (uint8_t)(0x40 | (vb ? 0x80 : 0));
         }
-        uint64_t wc = coop_rd_ptr(en_comps(held) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, a = aref ? coop_rd_ptr(aref + 0x40) : 0;
+        uint64_t wc = coop_rd_ptr(coop_actor_comps(held) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, a = aref ? coop_rd_ptr(aref + 0x40) : 0;
         int32_t ast = 0;
         char nm[40] = "";
         if (s == 3 || !a || !coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
@@ -886,7 +886,7 @@ int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]
     return n;
 }
 void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N], int8_t shown[EN_EQ_N]) {
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     for (int s = 0; s < EN_EQ_N; s++) {
         uint64_t h = equip_held(eu, s);
         uint8_t vb = 0;
@@ -927,7 +927,7 @@ static int mem_index(uint64_t bb, int key) {
     return -1;
 }
 uint64_t en_bb_of(uint64_t actor) {
-    uint64_t c0 = coop_rd_ptr(en_comps(actor));
+    uint64_t c0 = coop_rd_ptr(coop_actor_comps(actor));
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
 // A Horriblin's way of moving (the eleventh survey's Horablin FAIL; research enemy/moves Horriblin-hang-arming). Its
@@ -965,7 +965,7 @@ uint64_t en_bb_of(uint64_t actor) {
 // [read]. Scale 0 is put by those three starts alone; sight is disabled by a Hinox's sleep and crouch and a Gibdo's sleep
 // [read: every graph].
 static uint64_t sense_of(uint64_t actor, int k) {
-    uint64_t pc = coop_rd_ptr(en_comps(actor) + 0x380);
+    uint64_t pc = coop_rd_ptr(coop_actor_comps(actor) + 0x380);
     return pc ? coop_rd_ptr(pc + 0x40 + 8 * (uint64_t)k) : 0;
 }
 static int sense_shut(uint64_t sense, int *off, int *zero) {
@@ -987,7 +987,7 @@ static int senses_open(Cpu *c, uint64_t actor) {
         uint64_t s = sense_of(actor, k);
         int off, zero;
         if (!sense_shut(s, &off, &zero)) continue;
-        if (zero) coop_guest_call(c, MOD_MAIN_BASE + 0x1bc6d38, coop_rd_ptr(en_comps(actor) + 0x380), (uint64_t)k, 0, 0), done = 1;
+        if (zero) coop_guest_call(c, MOD_MAIN_BASE + 0x1bc6d38, coop_rd_ptr(coop_actor_comps(actor) + 0x380), (uint64_t)k, 0, 0), done = 1;
         uint64_t fn = off ? coop_rd_ptr(coop_rd_ptr(s) + 0x38) : 0;
         if (fn) {
             uint16_t f = 0;
@@ -1054,13 +1054,13 @@ static int gear_family(const char *name) {
     return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11) || !strncmp(name, "Animal_", 7) || !strncmp(name, "GameRomHorse", 12);
 }
 static uint64_t anim_bb(uint64_t actor) {
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
     return g ? coop_rd_ptr(g + 0x40) : 0;
 }
 // (the owner, phase 0)
 static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     s->gon = 0, s->qev = 0;
-    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = anim_bb(actor);
     if (!gear_family(name) || !q || !b) return;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
     if (!get_i || !get_f) return;
@@ -1104,7 +1104,7 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
 // reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. From phase 0 only
 // (coop_check.c coop_check_gait0): the reads are calls through the actor's blackboard.
 int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
-    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = q ? anim_bb(actor) : 0;
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = q ? anim_bb(actor) : 0;
     if (!q || !b) return 0;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
     uint8_t g = 0;
@@ -1125,7 +1125,7 @@ int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
 // (the copy, before its calc: every frame)
 static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (!m->show_gon) return;
-    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
+    uint64_t q = coop_rd_ptr(coop_actor_comps(actor) + 0x3e0), b = anim_bb(actor);
     if (!q || !b) return;
     uint64_t vt = coop_rd_ptr(b), set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0;
     if (!set_i || !set_f) return;
@@ -1279,7 +1279,7 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
 static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     uint8_t want = m->show_mv;
     if (!(want & 0x80) || m->mv_done == want) return;
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18), b = g ? coop_rd_ptr(g + 0x40) : 0;
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18), b = g ? coop_rd_ptr(g + 0x40) : 0;
     uint64_t set = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x30) : 0;
     if (!set) return;
     static __thread const char *nm;
@@ -1802,7 +1802,7 @@ static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_
     return coop_enemy_shots_held_actor(boss, "Enemy_DungeonBoss_Zora_Bullet_Shark", &a) ? a : 0;
 }
 static uint8_t shark_state(uint64_t shark) {
-    uint64_t k = en_comps(shark), sh = k ? coop_rd_ptr(k + 0x440) : 0, mb = k ? coop_rd_ptr(k + 0x18) : 0;
+    uint64_t k = coop_actor_comps(shark), sh = k ? coop_rd_ptr(k + 0x440) : 0, mb = k ? coop_rd_ptr(k + 0x18) : 0;
     uint32_t f20 = 0;
     int32_t st = 6;
     if (!k) return 0;
@@ -1826,7 +1826,7 @@ static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     // game's shark)
     uint8_t want = m->show_shark & 3, had = m->shark_app & 3, now = shark_state(sh) & 3, mine = (m->shark_app >> 2) & now & 3;
     static _Atomic uint32_t n_act, n_stuck;
-    uint64_t k = en_comps(sh);
+    uint64_t k = coop_actor_comps(sh);
     if ((want & 2) && !(had & 2) && !(now & 2)) {   // (its bind cleared, as the message's handler does)
         uint64_t mb = k ? coop_rd_ptr(k + 0x18) : 0;
         if (mb) coop_guest_call(c, MOD_MAIN_BASE + 0x954074, mb, 0, 0, 0);
@@ -1849,7 +1849,7 @@ static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     m->shark_app = (uint8_t)(want | mine << 2);
 }
 static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
-    uint64_t k = en_comps(actor);
+    uint64_t k = coop_actor_comps(actor);
     if (!k) return;
     static int said;   // (each apply logged, so a run shows the copy's side of each owner "no-hit" / "perception" line)
     char an[48];
@@ -1900,7 +1900,7 @@ int coop_enemy_ai_hidden(EnCell *m) { return atomic_load_explicit(&m->state, mem
 // while its owner's is, and cleared only where this code set it or this game's own AI had when it gave the enemy away.
 // Other graphs with the node (asleep Pebblits, Taluses and Evermeans, most families' death) follow the same way.
 static void gauge_apply(uint64_t actor, EnCell *m, int leave) {   // (the copy, its pre-calc; leave: a copy no longer)
-    uint64_t bi = coop_rd_ptr(en_comps(actor) + 0x140);
+    uint64_t bi = coop_rd_ptr(coop_actor_comps(actor) + 0x140);
     uint16_t w = 0, *pw = (uint16_t *)(uintptr_t)(bi + 0x40);
     if (!bi || !coop_rd(bi + 0x40, &w, 2)) return;
     if (m->gauge_seed) m->gauge_seed = 0, m->gauge_set = w & 1;   // (this game's own AI ran it until now)
@@ -1990,7 +1990,7 @@ static void gohma_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     }
     if (m->hb_actor != actor) m->hb_actor = actor, m->hb_looked = 0;   // (hb_looked: the legs shown broken here)
     uint8_t is = m->hb_looked & 0xf, w = want & 0xf;
-    uint64_t comps = en_comps(actor), as1 = comps ? coop_rd_ptr(comps + 0x40) : 0, as2 = as1 ? coop_rd_ptr(as1 + 0x18) : 0, as = as2 ? coop_rd_ptr(as2 + 0x18) : 0;
+    uint64_t comps = coop_actor_comps(actor), as1 = comps ? coop_rd_ptr(comps + 0x40) : 0, as2 = as1 ? coop_rd_ptr(as1 + 0x18) : 0, as = as2 ? coop_rd_ptr(as2 + 0x18) : 0;
     uint64_t abb = as ? coop_rd_ptr(as + 0x40) : 0;   // (main+0x2b08888's, and its +0x40: where main+0x229ba74 sets the bools)
     if (!(want & 0x80) || is == w || !abb) return;
     static __thread uint64_t nk[0x10], p1[4], p2[0x48];
@@ -2061,7 +2061,7 @@ static int bur_kind(const char *nm) { return !strncmp(nm, "Enemy_Lizalfos_", 15)
 static uint64_t bur_unit(Cpu *c, uint64_t actor, EnCell *m, int again) {   // its Tgt sensor unit (entries at [+0x18], count +0x10), 0 none; again: looked up afresh
     if (m->bur_actor != actor) m->bur_actor = actor, m->bur_unit = 0, m->bur_set = 0, m->bur_frame = 0;
     if (m->bur_unit && !again) return m->bur_unit > 1 ? m->bur_unit : 0;
-    uint64_t t = en_comps(actor), ph = t ? coop_rd_ptr(t + 0x50) : 0, phys = ph ? coop_rd_ptr(ph + 0x20) : 0;
+    uint64_t t = coop_actor_comps(actor), ph = t ? coop_rd_ptr(t + 0x50) : 0, phys = ph ? coop_rd_ptr(ph + 0x20) : 0;
     const char *nm = "Tgt";
     const char *const *pn = &nm;   // (the name input is a pointer to a pointer to the string, as the node's own input)
     uint64_t u = phys ? coop_guest_call(c, MOD_MAIN_BASE + 0xc0d798, phys, (uint64_t)(uintptr_t)&pn, 0, 0) : 0;
@@ -2120,7 +2120,7 @@ static int bur_at_put(Cpu *c, uint64_t at, int valid) {   // its lock-on; 1 chan
 }
 static uint8_t bur_read(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the owner) 0x80 | Tgt in | Tg on << 1 | lock-on valid << 2, 0 none found
     if (!bur_kind(name)) return 0;
-    uint64_t t = en_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
     int in = bur_tgt_in(bur_unit(c, actor, m, 0));
     uint16_t tw = 0;
     uint32_t aw = 0;
@@ -2133,7 +2133,7 @@ static void bur_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   /
     uint8_t want = m->show_bur;
     if (!bur_kind(name) || (!(want & 0x80) && !m->bur_seed)) return;
     uint32_t fr = coop_sess_frame_no();
-    uint64_t t = en_comps(actor), u = bur_unit(c, actor, m, 0), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), u = bur_unit(c, actor, m, 0), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
     int in = bur_tgt_in(u);
     if (m->bur_seed) {   // (this game ran it until now: what its own AI left off is this code's to put back, as its new owner states)
         uint16_t tw = 0;
@@ -2162,7 +2162,7 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
     uint8_t set = m->bur_actor == actor ? m->bur_set : 0;
     m->bur_set = m->bur_seed = 0;
     if (!set) return;
-    uint64_t t = en_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
     if (set & 1) { uint64_t u = bur_unit(c, actor, m, 1); if (u) bur_tgt_put(c, u, 1); }   // (asked whatever its bodies read: a removal may be pending)
     if ((set & 2) && tg) bur_tg_put(c, tg, 1);
     if ((set & 4) && at) bur_at_put(c, at, 1);
@@ -2183,8 +2183,8 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
 // at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
 // the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none.
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    uint64_t wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
     char dn[48] = "";
     return d && !strncmp(coop_actor_name(d, dn, sizeof dn), "SpObj_", 6) ? d : 0;   // (a Zonai device: a fused rock has no on or off)
 }
@@ -2207,7 +2207,7 @@ static uint64_t bg_link(uint64_t link) {   // an ActorLink's actor, alive (as li
     return ref && coop_rd(link + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id ? coop_rd_ptr(ref + 0x40) : 0;
 }
 static uint8_t boss_gear_read(uint64_t actor) {   // (the owner)
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     uint8_t out = 0x80, b = 0;
     if (!eu) return 0;
     for (int i = 0; i < 5; i++) if (coop_rd(eu + 0x570 + bg_slot[i] * 0x100ull + 0xf5, &b, 1) && b) out |= (uint8_t)(1 << i);
@@ -2217,7 +2217,7 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
     static struct { _Atomic uint64_t actor; _Atomic uint32_t seen; uint32_t want[5], frame[5]; uint8_t tries[5]; } st[8];
     static const struct { const char *dev, *slot; } kinds[] = {{"SpObj_Cannon_A_01", "Cannon"}, {"SpObj_ElectricBoxGenerator", "ElectricRod"},
                                                               {"SpObj_Rocket_A_01", "Rocket"}, {"SpObj_WindGenerator_A_01", "WindGenerator"}};
-    uint64_t t = en_comps(actor), eu = coop_rd_ptr(t + 0x230), holder = coop_rd_ptr(t + 0xc8);
+    uint64_t t = coop_actor_comps(actor), eu = coop_rd_ptr(t + 0x230), holder = coop_rd_ptr(t + 0xc8);
     if (!(m->show_devon & 0x80) || !boss_gear(name) || !eu || !holder) return;
     uint32_t fr = coop_sess_frame_no();
     int x = -1;   // (its row: each copy's calc runs on its own thread, so a row is claimed; one unused for 10 s is free)
@@ -2232,7 +2232,7 @@ static void boss_gear_write(Cpu *c, uint64_t actor, EnCell *m, const char *name)
     static __thread _Alignas(16) uint8_t arg[16], blk[0x50];
     static _Atomic int said;
     for (int i = 0; i < 5; i++) {
-        uint64_t k = bg_slot[i], w = bg_link(eu + 0x20 + k * 0x18), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+        uint64_t k = bg_slot[i], w = bg_link(eu + 0x20 + k * 0x18), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
         uint64_t d = wc ? bg_link(wc + 0xb0) : 0;
         uint32_t want = m->eq_att[k];
         char dn[48] = "";
@@ -2360,7 +2360,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
             if (!kept && !(*sd & 2)) *sd |= 2, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; no live or dying entry of its head %08x run by another game: not woken", name, (unsigned long long)body, key);
             return;
         }
-        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        uint64_t holder = coop_rd_ptr(coop_actor_comps(body) + 0xc8);
         float p[3];
         if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
         static __thread const char *kp;
@@ -2455,7 +2455,7 @@ static void holder_kid_follow(Cpu *c, uint64_t body, EnCell *m, const char *name
         if (!coop_rd(ch[i] + COOP_ACTOR_STATE, &st, 4) || (st != 6 && st != 3)) continue;
         if (coop_enemy_rt_awake_elsewhere(keys[i]) != 1) continue;
         uint64_t ent = coop_enemy_rel_holder_entry(body, kn[i], ix[i], ch[i]), vt = ent ? coop_rd_ptr(ent) : 0, wk = vt ? coop_rd_ptr(vt + 0x18) : 0;
-        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
+        uint64_t holder = coop_rd_ptr(coop_actor_comps(body) + 0xc8), hp = holder ? coop_rd_ptr(holder + 0x18) : 0;   // (the holder's parent, as its own wake passes it)
         float p[3];
         if (!wk || !hp || !coop_rd(body + COOP_ACTOR_POS, p, 12)) continue;
         // (woken where its owner's body is stated, not at the swarm: the game's own wake puts it where the block says, and
@@ -2587,7 +2587,7 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
 // 1 << 5) (part_sleep_follow's notes), once a second at most. Then it is shown at its owner's place as any copy.
 // Counted: woken, and still asleep after (another reason holds it).
 static void part_wake_follow(Cpu *c, uint64_t boss) {
-    uint64_t s = coop_rd_ptr(en_comps(boss) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    uint64_t s = coop_rd_ptr(coop_actor_comps(boss) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return;
     static uint32_t awake_since[4096], tried[4096];
@@ -2934,7 +2934,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120 && (mask & 1)) {
             last = fr;
-            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             static int said;
@@ -2998,7 +2998,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120) {
             last = fr;
-            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             float cur = -999;
@@ -3065,13 +3065,13 @@ static uint64_t link_actor(uint64_t link) {   // (an ActorLink: +8 its reference
     return coop_rd_ptr(ref + 0x40);
 }
 static uint64_t slot0_weapon(uint64_t actor) {
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     return eu ? link_actor(eu + 0x20) : 0;
 }
 // (the owner, phase 0) what the mirror calls the thing fused to slot 0's weapon
 static void att_owner_read(uint64_t actor, int32_t *ato, uint32_t *ati) {
     *ato = 0, *ati = 0;
-    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, a = wc ? link_actor(wc + 0xb0) : 0;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? link_actor(wc + 0xb0) : 0;
     char nm[48];
     if (!a || strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6)) return;   // (a placed Zonai device only)
     int o = 0;
@@ -3081,7 +3081,7 @@ static void att_owner_read(uint64_t actor, int32_t *ato, uint32_t *ati) {
 // (the copy, phase 0) this game's own actor of the device its owner's weapon has fused, when the copy's has none
 static void att_phase0(EnCell *m, uint64_t actor, const EnState *sl) {
     if (m->att_gave_up || !sl->ati) { atomic_store(&m->att_dev, 0); return; }
-    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
     if (!wc || link_actor(wc + 0xb0)) { atomic_store(&m->att_dev, 0); return; }   // (no weapon, or something fused already)
     const char *an = sl->att[0] ? name_of(sl->att[0]) : NULL;
     uint64_t d = an ? coop_obj_find(sl->ato, sl->ati, an) : 0;
@@ -3094,7 +3094,7 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t d = atomic_load(&m->att_dev);
     uint32_t fr = coop_sess_frame_no();
     if (!d || m->att_gave_up) return;
-    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0;
     if (m->att_tries && !m->att_checked && fr - m->att_frame >= 60) {   // (a second after the call: the weapon's link?)
         m->att_checked = 1;
         uint64_t got = wc ? link_actor(wc + 0xb0) : 0;
@@ -3109,7 +3109,7 @@ static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (m->att_tries && fr - m->att_frame < 120) return;
     int32_t st = 0;
     uint32_t f28 = 0;
-    uint64_t cmp = coop_rd_ptr(en_comps(d) + 0x120);
+    uint64_t cmp = coop_rd_ptr(coop_actor_comps(d) + 0x120);
     int32_t cs = -1;
     if (!wc || link_actor(wc + 0xb0) || !coop_rd(d + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(d + 0x28, &f28, 4) || (f28 & (1u << 17 | 1u << 21)) ||
         !cmp || !coop_rd(cmp + 0x420, &cs, 4) || (cs >= 2 && cs <= 4) || (coop_guest_call(c, MOD_MAIN_BASE + 0x1b22a04, cmp, 0, 0, 0) & 1)) {
@@ -3223,7 +3223,7 @@ static __thread int tl_grace_narrow;     // the narrow form of the hold
 static __thread EnCell *tl_grace_cell;
 static __thread int tl_brain_mine;       // inside this file's own call of the verb request
 static __thread int tl_brain_same;       // brain_hold asks the verb with force even when the brain already holds it (a take-over)
-static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x158); }
+static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(coop_actor_comps(actor) + 0x158); }
 
 // ---- The ground's texture on a Talus (the tester's plays of 2026-11-20 and 2026-11-30: brown in the game that ran it,
 // gray and mossy in the other) ------------------------------------------------------------------------------------------
@@ -3456,7 +3456,7 @@ static int8_t sidx_of(uint64_t actor) {
 // QueryPhysicsCctGetGravity reads (main+0x26daf74); OneShotPhysicsCctSetGravity gives a new one to +0x200 (main+0x2554e30)
 // [read]. The address is asked once per controller and kept. 1: read.
 static uint64_t cct_k(uint64_t actor) {
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     return cct ? coop_rd_ptr(cct + 8) : 0;
 }
 // (K's vtable, before its slots +0xc0, +0x1f8 and +0x200 are called: one of the character controllers' vtables listed
@@ -3691,7 +3691,7 @@ int en_take_resume_hook(Cpu *c) {
     return 0;
 }
 static uint64_t brain_slot(uint64_t actor, int k) {
-    uint64_t holder = coop_rd_ptr(en_comps(actor) + 0x4b0);
+    uint64_t holder = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0);
     return holder ? holder + 0x28 + (uint64_t)k * 0xe8 : 0;
 }
 static uint64_t brain_slot_actor(uint64_t slot) {
@@ -3747,7 +3747,7 @@ static uint64_t inline_inst(uint64_t actor, uint64_t *ctrl_out);
 static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t n = m->show_ntc;
     if (n == m->ntc_done || !m->graph_started || n == 0xff) return;
-    uint64_t holder = coop_rd_ptr(en_comps(actor) + 0x4b0), slot6 = brain_slot(actor, 6);
+    uint64_t holder = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0), slot6 = brain_slot(actor, 6);
     if (!holder || !slot6) return;
     char an[48] = "", tn[48] = "";
     if (!n) {
@@ -3770,7 +3770,7 @@ static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
     int ok = brain_slot_actor(slot6) == want;
     m->ntc_done = n;   // (one try a change: a refused fill is logged, not asked every frame)
     uint32_t f = 0;
-    uint64_t bi = coop_rd_ptr(en_comps(actor) + 0x140);
+    uint64_t bi = coop_rd_ptr(coop_actor_comps(actor) + 0x140);
     if (bi) coop_rd(bi + 0x38, &f, 4);
     rt_log("coop: en: noticed: the copy %s %llx's slot 6 %s %s, as its owner's names (its battle flags %08x before this frame's build)",
            coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, ok ? "given" : "NOT given", coop_actor_name(want, tn, sizeof tn), f);
@@ -4204,7 +4204,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
         if (!inst || !(q || bits)) return;
         m->graph_started = 1;
     }
-    uint64_t bsa = brain_bsa(actor), slot0 = brain_slot(actor, 0), holder = coop_rd_ptr(en_comps(actor) + 0x4b0);
+    uint64_t bsa = brain_bsa(actor), slot0 = brain_slot(actor, 0), holder = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0);
     uint64_t want = !m->grace_tgt || m->grace_tgt == 0xff ? 0 : m->grace_tgt - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(m->grace_tgt - 1);
     uint32_t v = 0;
     int filled = 0, asked = 0;
@@ -4299,7 +4299,7 @@ void en_held_add(uint64_t actor, uint64_t holder) {
 // its address and its id (actor+0x10, as coop_enemy_in_hand reads it): an address freed and reused for another actor
 // within the 3 s is not taken for the construct's.
 static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, void (*each)(uint64_t block, uint64_t holder)) {
-    uint64_t bm = coop_rd_ptr(en_comps(a) + 0x528), root = bm ? coop_rd_ptr(bm + 0x28) : 0, stack[32];
+    uint64_t bm = coop_rd_ptr(coop_actor_comps(a) + 0x528), root = bm ? coop_rd_ptr(bm + 0x28) : 0, stack[32];
     int sp = 0, visited = 0;
     if (root) stack[sp++] = root;
     while (sp && visited++ < 32) {
@@ -4379,7 +4379,7 @@ int coop_enemy_in_hand(uint64_t actor, uint64_t enemy) {
     if (actor < 0x10000) return 0;
     uint64_t who[2] = {coop_enemy_holder(actor), enemy};
     for (int i = 0; i < 2; i++) {
-        uint64_t eu = who[i] > 1 ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        uint64_t eu = who[i] > 1 ? coop_rd_ptr(coop_actor_comps(who[i]) + 0x230) : 0;
         // (a slot's link counts only while its id is its actor's, as equip_held reads it: after a let-go the copy's slot
         // link still named the dropped sword under another id, and that sword lying on the ground was taken for one in a
         // hand, build/survey-droppick3: "in another hand here", and a second made by name; the fused part's link likewise)
@@ -4387,7 +4387,7 @@ int coop_enemy_in_hand(uint64_t actor, uint64_t enemy) {
             uint64_t w = equip_held(eu, s);
             if (!w) continue;
             if (w == actor) return 1;
-            uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
+            uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
             uint32_t lid = 0, aid = 0;
             if (aref && coop_rd_ptr(aref + 0x40) == actor && coop_rd(wc + 0xb0 + 0x10, &lid, 4) && coop_rd(actor + 0x10, &aid, 4) && lid == aid) return 1;
         }
@@ -4515,7 +4515,7 @@ int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
 static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder, int depth);
 static void held_shooter(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder) { held_shooter_at(t, by, of, holder, 0); }
 static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder, int depth) {
-    uint64_t s = coop_rd_ptr(en_comps(of) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    uint64_t s = coop_rd_ptr(coop_actor_comps(of) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 32) return;
     for (int i = 0; i < n; i++) {
@@ -4563,7 +4563,7 @@ static void held_rebuild(void) {
             const char *want = cfg_get("TOTK_COOP_EN_TEST_GMC");
             char nm[48] = "";
             if (want && did != a && !strncmp(coop_actor_name(a, nm, sizeof nm), want, strlen(want))) {
-                uint64_t e0 = coop_rd_ptr(en_comps(a) + 0x230), w[9] = {0};
+                uint64_t e0 = coop_rd_ptr(coop_actor_comps(a) + 0x230), w[9] = {0};
                 did = a;
                 if (e0) coop_rd(e0 + 0x20, w, sizeof w);
                 rt_log("coop: en: equip: %s equipment user %llx; +0x20: %llx %llx %llx | %llx %llx %llx | %llx %llx %llx", nm, (unsigned long long)e0, (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2],
@@ -4572,7 +4572,7 @@ static void held_rebuild(void) {
         }
         if (a > 1) held_shooter(t, by, a, a);
         if (a > 1) held_blocks(t, by, a, NULL);   // (a Flux Construct's blocks: above)
-        if (a <= 1 || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
+        if (a <= 1 || !(eu = coop_rd_ptr(coop_actor_comps(a) + 0x230))) continue;
         // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
         // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
         // in the table past the Link test above, so coop_contact.c's own test is the only one left: tools/coop/held_test.ps1)
@@ -4593,7 +4593,7 @@ static void held_rebuild(void) {
             if (s < EN_EQ_N) {
                 uint32_t lid = 0, wg = 0;
                 int same = coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &lid, 4) && coop_rd(w + 0x10, &wg, 4) && lid == wg;
-                if (!same && !coop_rd_ptr(en_comps(w) + 0x208)) {
+                if (!same && !coop_rd_ptr(coop_actor_comps(w) + 0x208)) {
                     static _Atomic uint32_t n_stale;
                     uint32_t k0 = atomic_fetch_add(&n_stale, 1);
                     char en[48], wn[40];
@@ -4619,14 +4619,14 @@ static void held_rebuild(void) {
                 int was = 0;
                 for (int k = 0; k < nseen; k++) was |= seen[k] == w;
                 if (!was && nseen < 64) {
-                    uint64_t wc0 = coop_rd_ptr(en_comps(w) + 0x208);
+                    uint64_t wc0 = coop_rd_ptr(coop_actor_comps(w) + 0x208);
                     char wn[40] = "", en[48] = "";
                     seen[nseen++] = w;
                     rt_log("coop: en: equip: %s slot %d holds %s (%llx); its component +0x208 is %llx, link at +0xb0: %llx %llx %llx", coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn),
                            (unsigned long long)w, (unsigned long long)wc0, (unsigned long long)(wc0 ? coop_rd_ptr(wc0 + 0xb0) : 0), (unsigned long long)(wc0 ? coop_rd_ptr(wc0 + 0xb8) : 0), (unsigned long long)(wc0 ? coop_rd_ptr(wc0 + 0xc0) : 0));
                 }
             }
-            uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+            uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
             int32_t as = 0;
             if (coop_debug()) {   // (record) each weapon's attachment once: the actor the link gives, its name and state
                 static uint64_t seen[64];
@@ -4734,7 +4734,7 @@ static void lift_rec_drop(uint64_t lifter) {
 static uint64_t hold_lifter, hold_body, hold_rec_ns, hold_since, hold_given_up;   // (under lift_lk; one Link here)
 #define LIFT_HOLD_MS 400
 static int player_action_is(uint64_t P, int want) {
-    uint64_t pa = coop_rd_ptr(P + 0x18), comps = pa ? coop_rd_ptr(pa + 0x228) : 0, as = comps ? coop_rd_ptr(comps + 0x158) : 0;
+    uint64_t pa = coop_rd_ptr(P + 0x18), comps = coop_actor_comps(pa), as = comps ? coop_rd_ptr(comps + 0x158) : 0;
     uint64_t s = as ? coop_rd_ptr(as + 0x1f0) : 0;
     int32_t id = 0, alt = 0;
     if (!s || !coop_rd(s + 0x28, &id, 4)) return 0;
@@ -4746,7 +4746,7 @@ static int lift_hold(Cpu *c) {
     uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
     int32_t nph = -1;
     if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
-    uint64_t comps = coop_rd_ptr(actor + 0x228), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+    uint64_t comps = coop_actor_comps(actor), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
     uint8_t due = 0;
     if (!P || !lifter || !coop_rd(P + 0xad9, &due, 1) || !(due & 1)) return 0;   // (the request is not due this frame)
     uint64_t body = 0, rns = 0, now = en_now();
@@ -4816,7 +4816,7 @@ static int lift_hold(Cpu *c) {
 __thread uint64_t tl_ev_actor;   // (the copy whose event controller runs now, for en_event_refuse)
 static _Atomic uint32_t n_ev_frames, n_ev_runs, n_ev_ticks, n_ev_resumes, n_ev_refused, n_ev_let, n_ev_cap;
 #define EV_CAP (300u * 60u)   // frames: a cutscene longer than five minutes is not waited for
-static uint64_t ev_c90(uint64_t actor) { return actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x90) : 0; }
+static uint64_t ev_c90(uint64_t actor) { return actor > 0x10000 ? coop_rd_ptr(coop_actor_comps(actor) + 0x90) : 0; }
 // 1: it performs in this game's event now (the c90 bits); its tests logged once per actor
 static int ev_performing(uint64_t actor) {
     uint64_t c90 = ev_c90(actor);
@@ -5395,7 +5395,7 @@ static uint64_t body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr
 // dragons: also a sky dragon (coop_dragon.c), which is no listed enemy, for this Link's own touch only (docs/coop/dragons.md:
 // the game whose Link stands on one runs it).
 static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out, int dragons) {
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(E + 0x228) + 0x50) + 0x20), h = ctl ? coop_rd_ptr(ctl + 0x10) : 0, P = h ? coop_rd_ptr(h + 8) : 0;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(E) + 0x50) + 0x20), h = ctl ? coop_rd_ptr(ctl + 0x10) : 0, P = h ? coop_rd_ptr(h + 8) : 0;
     // (the contact list by the game's own getter, main+0x298f9cc(P), as the node gets it; its iterator main+0x525574(X)
     // writes its result through x8, the node's sp+0x18 [read: the lifted call site in f_70026dc5ec])
     uint64_t X = P ? coop_guest_call(c, MOD_MAIN_BASE + 0x298f9cc, P, 0, 0, 0) : 0;
@@ -5474,7 +5474,7 @@ uint64_t en_support_any(void) {
 #define TW_NS 2000000000ull   // (how long a take-over's warp watch lasts: "A take-over throws no one", below)
 #define TW_LOG_NS 500000000ull   // (and how long the frames after it are logged for what this Link touches)
 static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy actor this Link climbs, 0 none
-    uint64_t bsa = coop_rd_ptr(coop_rd_ptr(A + 0x228) + 0x158);
+    uint64_t bsa = coop_rd_ptr(coop_actor_comps(A) + 0x158);
     uint32_t v[5];
     if (!bsa || !coop_rd(bsa + 0x84, v, sizeof v)) return 0;
     uint64_t w = 0;
@@ -5486,7 +5486,7 @@ static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy
         if (v[i] == 69 || v[i] == 70) wall = 1, *verb = v[i];
     }
     int climbing = (w >> 22 & 1) && wall;
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(A + 0x228) + 0x50) + 0x20), C = ctl ? coop_rd_ptr(ctl + 0x10) : 0;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(A) + 0x50) + 0x20), C = ctl ? coop_rd_ptr(ctl + 0x10) : 0;
     int32_t n = 0;
     uint64_t arr = C ? coop_rd_ptr(C + 0x58) : 0, a = 0;
     if (arr && coop_rd(C + 0x50, &n, 4) && n > 0 && n <= 64)
@@ -5678,7 +5678,7 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     {   // (not while it is in a ragdoll or lifted: it is off its deck then, its place its bones', and its support goes at
         // once, as research R48 recipe 1 says; in the fort Talus repro of 2026-11-20 a lookout knocked into a full
         // ragdoll was still stated on its deck)
-        uint64_t rg = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+        uint64_t rg = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
         if ((rg && coop_rd(rg + 0x20, &rs, 4) && rs) || s->rag || (s->lift & 0x80 && (s->lift & 0x7f))) { s->sup_on = 0, e->sup_actor = 0; return; }
     }
@@ -5835,7 +5835,7 @@ void en_take_warp_hook(Cpu *c) {
             return;
         }
     }
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), mb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), mb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!ctl) return;
     if (mb && body_type(mb) == 0) {   // ("A static body at a take-over")
         static _Atomic int said_s;
@@ -6094,7 +6094,7 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
     if (cell < 0 || cell >= EN_MAP_N) return;
     Snap n;
     memset(&n, 0, sizeof n);
-    uint64_t comps = en_comps(actor), q = comps ? coop_rd_ptr(comps + 0x3e0) : 0, c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, rl = c88 ? coop_rd_ptr(c88 + 0x18) : 0;
+    uint64_t comps = coop_actor_comps(actor), q = comps ? coop_rd_ptr(comps + 0x3e0) : 0, c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, rl = c88 ? coop_rd_ptr(c88 + 0x18) : 0;
     uint64_t cf8 = comps ? coop_rd_ptr(comps + 0xf8) : 0;
     n.g = anim_g(actor), n.s0 = n.g ? anim_slot(n.g, 0) : 0, n.m = n.g ? coop_rd_ptr(n.g + 0x60) : 0, n.m18 = n.m ? coop_rd_ptr(n.m + 0x18) : 0;
     anim_cmd(n.s0, n.cmd, sizeof n.cmd);
@@ -6155,7 +6155,7 @@ int en_horse_model_hook(Cpu *c) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     uint32_t gen = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot || !m->show_slot[0].cmd) return 0;
-    uint64_t comps = en_comps(actor);
+    uint64_t comps = coop_actor_comps(actor);
     if (!comps || !coop_rd_ptr(comps + 0x2d0)) return 0;   // (a horse, by the function's own test)
     if (!coop_rd(actor + 0x10, &gen, 4) || gen != atomic_load_explicit(&m->gen, memory_order_relaxed)) return horse_noread(actor, "its generation");
     uint64_t a1 = coop_rd_ptr(comps + 0x40), a2 = a1 > 0x10000 ? coop_rd_ptr(a1 + 0x18) : 0, g = a2 > 0x10000 ? coop_rd_ptr(a2 + 0x18) : 0;
@@ -6730,7 +6730,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     if (!coop_rd(actor + 0x3fc, &a3fc, 4)) return;
     int red = a3fc & 3, maskc = 0;
     if (!red && (a3fc & 0xc4) && !(a3fc >> 18 & 1)) {   // (gate C, and not gate B's IsAS mask, which is left to the game)
-        uint64_t cc = en_comps(actor), c88 = cc ? coop_rd_ptr(cc + 0x88) : 0;
+        uint64_t cc = coop_actor_comps(actor), c88 = cc ? coop_rd_ptr(cc + 0x88) : 0;
         uint16_t c20 = 0;
         maskc = !(c88 && coop_rd(c88 + 0x20, &c20, 2) && (c20 >> 4 & 1));
     }
@@ -6745,7 +6745,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     if (maskc && (!m->clip_c_since || cns - m->clip_c_last > CLIP_MASK_GAP_NS)) m->clip_c_since = cns;
     if (maskc) m->clip_c_last = cns;
     if (own && maskc) {   // (an owner: only the thinning mask R47 read, 0x40 kept at LOD+0xb8; another pause of its own game is its own)
-        uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
+        uint64_t lod = coop_rd_ptr(coop_actor_comps(actor) + 0xb0);
         uint32_t b8 = 0;
         if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
     }
@@ -6777,7 +6777,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     }
     // The update, when it can be made: AS_update needs the player and a sane step, and returns at once when
     // G+0x126 & 6. The arm poll below does not depend on it: it reads the slots' hold events as they stand.
-    uint64_t comps = en_comps(actor), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(actor);
+    uint64_t comps = coop_actor_comps(actor), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(actor);
     uint8_t g126 = 0;
     uint32_t f5ac = 0;
     float dt = -1, rate = 0, step = -1;
@@ -6846,7 +6846,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
 #define FN_LIFT_FALL 0x1ba756c
 #define FN_LIFT_UNARM 0x1ba5718   // (Liftable) the thrown attack off, its thrown state's leave's call
 static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
-    uint64_t cc = en_comps(actor), lf = cc ? coop_rd_ptr(cc + 0x308) : 0, lb = cc ? coop_rd_ptr(cc + 0x300) : 0;
+    uint64_t cc = coop_actor_comps(actor), lf = cc ? coop_rd_ptr(cc + 0x308) : 0, lb = cc ? coop_rd_ptr(cc + 0x300) : 0;
     if (lb) {   // (the copy's own Liftable state, at each change: a held or thrown copy's, against its owner's clip)
         uint8_t on = 0;
         int32_t ls = -1;
@@ -6940,7 +6940,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 #define LOD_HOLD_N 0x10
 #define LOD_FAR_M EN_SEEN_FAR_M   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
 static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
-    uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
+    uint64_t lod = coop_rd_ptr(coop_actor_comps(actor) + 0xb0);
     if (!lod || want == m->lod_held) return;
     coop_guest_call(c, MOD_MAIN_BASE + (want ? 0x4e6a4c : 0x2b244fc), lod, LOD_HOLD_N, 0, 0);
     m->lod_held = (uint8_t)want;
@@ -7506,7 +7506,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
             // it unseen, and its own graphs would not know to show it.
-            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             int nw = 0;
             uint8_t zero = 0;
             who[nw++] = actor;
@@ -7514,11 +7514,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
                 if (!w) continue;
                 who[nw++] = w;
-                uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+                uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
                 if (att) who[nw++] = att;
             }
             for (int k = 0; k < nw; k++) {
-                uint64_t gmc = coop_rd_ptr(en_comps(who[k]) + 0x280);
+                uint64_t gmc = coop_rd_ptr(coop_actor_comps(who[k]) + 0x280);
                 uint8_t hm = 0;
                 if (!gmc || !coop_rd(gmc + 0x9d, &hm, 1) || !hm) continue;
                 memcpy((void *)(uintptr_t)(gmc + 0x9d), &zero, 1);
@@ -7625,7 +7625,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             static const char *const no_eq[] = {"Player", "Npc", "Enemy_", "Animal_", "Horse_", "TBox_", "Dgn", "Miasma", "Armor_"};
             for (size_t j = 0; wn && j < sizeof no_eq / sizeof *no_eq; j++) if (!strncmp(wn, no_eq[j], strlen(no_eq[j]))) wn = NULL;
             if (wn && !eq_slot_takes(k, wn)) wn = NULL;   // (slot 7: an Octorok's thing)
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             uint32_t fr = coop_sess_frame_no();
             // The create's second argument is an equipment kind, not the holder's slot: the game's own node
             // OneShotEquipAndAttachmentByLevelSensor passes 8 for a shield and 7 for a bow (main+0x25237d8, 0x25238d4),
@@ -7743,7 +7743,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // main+0xb5aa84, main+0x619ccc and main+0x896190 (the lifted code's direct calls, tools/coop/callers.py). What runs that entry, and whether the reduced body skips it, were not read. Should the game make the
             // update in that frame as well, the second moves nothing: each state moves once (1 to 2, 2 to done).
             uint8_t pend = atomic_load(&m->eq_pend);
-            uint64_t eu = pend ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
+            uint64_t eu = pend ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0;
             int any = 0, red = 0;
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 EqCreate s;
@@ -7792,7 +7792,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             static _Atomic int said;
             if (!m->dp_have && atomic_load_explicit(&m->seq, memory_order_acquire) != m->dp_mark) {   // (a state shown since it became a copy)
                 m->dp_have = 1, m->dp_seen = w;
-                uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+                uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
                 uint16_t here = atomic_load_explicit(&m->dp_here, memory_order_relaxed);
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!((w >> (2 * k + 1)) & 1) || ((here >> (2 * k + 1)) & 1) || !equip_held(eu, k)) continue;
@@ -7805,7 +7805,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             else if (m->dp_have && w != m->dp_seen) {
                 uint16_t was = m->dp_seen;
                 m->dp_seen = w;
-                uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+                uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!(((w ^ was) >> 2 * k) & 3)) continue;
                     int mode = (w >> (2 * k + 1)) & 1 ? 1 : 2;
@@ -7822,7 +7822,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // EquipmentUserRequestSetVisible node, and the draw and put-away write the byte, made by the draw replay
             // above since the seventh survey, by its own Drawn and Sheathed actions before): each write it would have
             // made is logged instead, and check.py's "shown" judges it.
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             int replaced = -1;   // (looked up only once a slot differs)
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 uint8_t want = m->eq_state[k], own = 0;
@@ -7851,7 +7851,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t x3 = m->throw_x3, x4 = m->throw_x4;
             m->throw_drop = 0;
             atomic_store_explicit(&m->throw_due, 0, memory_order_release);
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             if (eu && held && dropped) {   // ("A dropped weapon, once": the copy's own falls where its owner's enemy let go)
                 char hn[40] = "";
                 uint64_t r = rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, (uint64_t)slot, x3, x4);
@@ -7874,7 +7874,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // deleted by request, as coop_ctn.c ctn_part_delete asks (a ready actor with its lock object). The owner's
             // dropped thing itself is a world object and the object mirror's.
             if (!(drop >> k & 1)) continue;
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             int32_t hs = 0;
             if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
             if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
@@ -7925,7 +7925,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             en_aim_precalc(c, actor, m);   // coop_enemy_shot.c: its owner's held shots' aim
             en_flux_precalc(c, actor, m);   // coop_enemy_shot.c: its owner's block shots
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)
-                uint64_t g = coop_rd_ptr(en_comps(actor) + 0x280);
+                uint64_t g = coop_rd_ptr(coop_actor_comps(actor) + 0x280);
                 static const struct { uint16_t off; uint32_t bit; } F[4] = {{0x4c, 0x1000}, {0x54, 0x10000000}, {0x58, 0x100}, {0x5c, 0x20000}};
                 static const struct { uint16_t off; uint32_t bit; } Bt[3] = {{0x9b, 1}, {0x9c, 0x100000}, {0x9e, 0x10000}};
                 uint32_t dirty = 0;
@@ -7947,18 +7947,18 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 }
             }
             uint8_t want = m->show_hide & 1;   // (its owner's mask alone: its AI's hide is the drawn bit's, "The AI's hide")
-            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            uint64_t who[1 + EN_EQ_N * 2], eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
             int nw = 0;
             who[nw++] = actor;
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
                 if (!w) continue;
                 who[nw++] = w;
-                uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
+                uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
                 if (att) who[nw++] = att;
             }
             for (int k = 0; k < nw; k++) {
-                uint64_t gmc = coop_rd_ptr(en_comps(who[k]) + 0x280);
+                uint64_t gmc = coop_rd_ptr(coop_actor_comps(who[k]) + 0x280);
                 uint8_t hm = 0;
                 if (!gmc || !coop_rd(gmc + 0x9d, &hm, 1) || hm == want) continue;
                 memcpy((void *)(uintptr_t)(gmc + 0x9d), &want, 1);
@@ -7990,7 +7990,7 @@ static void gmc_log(uint64_t actor, const char *role) {
     int now = t[k].cmd != h, later = t[k].at && frame - t[k].at == 40;
     if (now) t[k].cmd = h, t[k].at = frame;
     if (!now && !later) return;
-    uint64_t gmc = coop_rd_ptr(en_comps(actor) + 0x280);
+    uint64_t gmc = coop_rd_ptr(coop_actor_comps(actor) + 0x280);
     uint8_t b[0x90] = {0};
     char hex[0x90 * 2 + 0x90 / 4 + 4];
     int n = 0;
@@ -8396,7 +8396,7 @@ static void grass_drop_test(Cpu *c) {
         if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || (who && a != who) ||
             strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_Octarock", 14))
             continue;
-        uint64_t g = equip_held(coop_rd_ptr(en_comps(a) + 0x230), 7);
+        uint64_t g = equip_held(coop_rd_ptr(coop_actor_comps(a) + 0x230), 7);
         if (!g) continue;
         if (!who) { who = a, first_ns = now; return; }
         if (now - first_ns < (uint64_t)at * SEC) return;
@@ -8539,9 +8539,9 @@ void en_copy_phase0(Cpu *c) {
             { uint32_t eq[EN_EQ_N]; equip_read(e->actor, eq, 1); if (memcmp(eq, s->eq, sizeof eq)) e->send_burst = 3; memcpy(s->eq, eq, sizeof eq); }
             { uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; equip_read_more(e->actor, att, eqs, 1); if (memcmp(att, s->att, sizeof att) || memcmp(eqs, s->eqs, sizeof eqs)) e->send_burst = 3; memcpy(s->att, att, sizeof att), memcpy(s->eqs, eqs, sizeof eqs); }
             { int32_t ao; uint32_t ai; att_owner_read(e->actor, &ao, &ai); if (ai != s->ati) e->send_burst = 3; s->ato = ao, s->ati = ai; }   // (a placed device fused to its weapon: "A placed device")
-            { uint64_t rg = coop_rd_ptr(en_comps(e->actor) + 0x3e8); int32_t rs = 0; if (rg) coop_rd(rg + 0x20, &rs, 4); if ((uint8_t)rs != s->rag) { e->send_burst = 3; rt_log("coop: en: rag: %s %016llx ragdoll state %d -> %d", e->name, (unsigned long long)e->id.a, s->rag, (int)rs); } s->rag = (uint8_t)rs; }
+            { uint64_t rg = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8); int32_t rs = 0; if (rg) coop_rd(rg + 0x20, &rs, 4); if ((uint8_t)rs != s->rag) { e->send_burst = 3; rt_log("coop: en: rag: %s %016llx ragdoll state %d -> %d", e->name, (unsigned long long)e->id.a, s->rag, (int)rs); } s->rag = (uint8_t)rs; }
             {   // the model's hidden mask and the actor's fallback bit (test: logged when they change)
-                uint64_t gmc = coop_rd_ptr(en_comps(e->actor) + 0x280);
+                uint64_t gmc = coop_rd_ptr(coop_actor_comps(e->actor) + 0x280);
                 uint8_t hm = 0;
                 uint32_t fl = 0;
                 if (gmc) coop_rd(gmc + 0x9d, &hm, 1);
@@ -8597,7 +8597,7 @@ void en_copy_phase0(Cpu *c) {
             }
             {   // the battle-info component's words ([comps+0x140]: the flags at +0x38, the word at +0x40 in the low half and the
                 // int at +0x90 in the high; research R15: the life gauge, the marks and the battle music hang on it)
-                uint64_t bi = coop_rd_ptr(en_comps(e->actor) + 0x140);
+                uint64_t bi = coop_rd_ptr(coop_actor_comps(e->actor) + 0x140);
                 uint32_t f = 0, n = 0;
                 uint16_t w = 0;
                 if (bi) coop_rd(bi + 0x38, &f, 4), coop_rd(bi + 0x40, &w, 2), coop_rd(bi + 0x90, &n, 4);
@@ -8613,7 +8613,7 @@ void en_copy_phase0(Cpu *c) {
             {   // Its attack is a swift one (B.31; research R4 section 5): bit 7 of its game-balance client's word +0x34
                 // ([comps+0x268]), which the node OneShotGameBalanceSetSwiftAttack of its attack's graph sets and
                 // clears. A copy's graph does not run, so the bit is stated.
-                uint64_t cl = coop_rd_ptr(en_comps(e->actor) + 0x268);
+                uint64_t cl = coop_rd_ptr(coop_actor_comps(e->actor) + 0x268);
                 uint32_t w34 = 0;
                 uint8_t gb = cl && coop_rd(cl + 0x34, &w34, 4) ? (uint8_t)(0x80 | (w34 >> 7 & 1)) : 0;
                 // (bit 1: this game's Link stands on or climbs it, so no other game claims it by its own Link's touch:
@@ -8690,7 +8690,7 @@ void en_copy_phase0(Cpu *c) {
                 {   // its Liftable's state (PLAN.md step 6.2): a copy left thrown in its own game while this one is not
                     // has its thrown attack ended there (lift_let_go). Logged at each change, so a run shows every lift
                     // and throw in the game that made it, beside the copies' lines.
-                    uint64_t lb = coop_rd_ptr(en_comps(e->actor) + 0x300);
+                    uint64_t lb = coop_rd_ptr(coop_actor_comps(e->actor) + 0x300);
                     uint8_t on = 0, lift = 0;
                     int32_t ls = 0;
                     if (lb) {
@@ -8761,14 +8761,14 @@ void en_copy_phase0(Cpu *c) {
                     memcpy(s->bbv, bv, sizeof bv);
                 }
                 // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)
-                uint64_t life = coop_rd_ptr(en_comps(e->actor) + 0x2f8);
+                uint64_t life = coop_rd_ptr(coop_actor_comps(e->actor) + 0x2f8);
                 uint8_t hsm = 0;
                 if (life && coop_rd(life + 0x114a, &hsm, 1)) { if (hsm != s->hsm || !s->hsm_on) e->send_burst = 3; s->hsm = hsm, s->hsm_on = 1; }
                 uint8_t mm = mem_read(e->actor);
                 if (mm != s->mem) { e->send_burst = 3; if (s->mem) rt_log("coop: en: memory: %s %016llx (run here) %02x -> %02x (bit 0 IsMagicWeather, 1 IsShootMagicObj)", e->name, (unsigned long long)e->id.a, s->mem, mm); }
                 s->mem = mm;
             }
-            { uint32_t dw = 0; uint64_t dc = coop_rd_ptr(en_comps(e->actor) + 0x1c8); if (dc) coop_rd(dc + 0x20, &dw, 4); if (dw != s->dstate) e->send_burst = 3; s->dstate = dw; }
+            { uint32_t dw = 0; uint64_t dc = coop_rd_ptr(coop_actor_comps(e->actor) + 0x1c8); if (dc) coop_rd(dc + 0x20, &dw, 4); if (dw != s->dstate) e->send_burst = 3; s->dstate = dw; }
             float near2 = 1e30f;
             for (int k = 0; k < nl; k++) {
                 float dx = links[k][0] - s->s.pos[0], dy = links[k][1] - s->s.pos[1], dz = links[k][2] - s->s.pos[2], q = dx * dx + dy * dy + dz * dz;
@@ -8809,7 +8809,7 @@ void en_copy_phase0(Cpu *c) {
                 // The owner's animation once a second, as the copy's line below gives it (the tester's Lynel play on
                 // 0c71f55f: an owner after a take-over stood with its clip clock running on, which no line of an owner
                 // showed). check.py reads "AS_update runs 0" of an enemy near a Link as a FAIL, in either role.
-                uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = coop_main_body(a);
+                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = coop_main_body(a);
                 uint64_t gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
                 uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0), ours = atomic_exchange(&m->clip_ours, 0), red = atomic_exchange(&m->clip_red, 0), maskc = atomic_exchange(&m->clip_maskc, 0);
                 atomic_store(&m->clip_polls, 0), atomic_store(&m->clip_seen_c, 0);
@@ -9091,7 +9091,7 @@ void en_copy_phase0(Cpu *c) {
             }
         }
         if (coop_debug()) {   // (record) the copy's own hidden mask and bit against its owner's
-            uint64_t gmc = coop_rd_ptr(en_comps(e->actor) + 0x280);
+            uint64_t gmc = coop_rd_ptr(coop_actor_comps(e->actor) + 0x280);
             uint8_t hm = 0;
             uint32_t fl = 0;
             static uint8_t was[EN_N][4];
@@ -9103,7 +9103,7 @@ void en_copy_phase0(Cpu *c) {
             was[i][0] = hm, was[i][1] = vb, was[i][2] = sl->hide, was[i][3] = sl->vis;
         }
         if (coop_debug() && (frame & 15) == (uint32_t)((i + 5) & 15)) {   // (the record: the copy's battle-info words against its owner's, at each change)
-            uint64_t bi = coop_rd_ptr(en_comps(e->actor) + 0x140);
+            uint64_t bi = coop_rd_ptr(coop_actor_comps(e->actor) + 0x140);
             uint32_t f = 0, n = 0;
             uint16_t w = 0;
             static uint32_t was[EN_N][2];
@@ -9158,7 +9158,7 @@ void en_copy_phase0(Cpu *c) {
                 EqCreate s;
                 if (eq_create_state(e->actor, eq_kind_of(k), &s)) eq_create_text(&s, st, sizeof st);
                 unsigned drives = atomic_load(&m->eq_drives);
-                if (eq[k]) { coop_census_maker(equip_held(coop_rd_ptr(en_comps(e->actor) + 0x230), k), 2); }   // (the census: made by the equipment sync, coop_check.c)
+                if (eq[k]) { coop_census_maker(equip_held(coop_rd_ptr(coop_actor_comps(e->actor) + 0x230), k), 2); }   // (the census: made by the equipment sync, coop_check.c)
                 if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first; %u updates made in the reduced body so far", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0, drives);
                 else if (!said) {
                     atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k)), m->eq_said |= (uint8_t)(1u << k);
@@ -9171,7 +9171,7 @@ void en_copy_phase0(Cpu *c) {
                         if (eq[k] != sl->eq[k]) {
                             const char *a0 = name_of(sl->eq[k]), *b0 = name_of(eq[k]);
                             // (with the state of what the copy's slot holds: 4 is there, 7 to 11 going away, -1 none)
-                            uint64_t ceu = coop_rd_ptr(en_comps(e->actor) + 0x230), cref = ceu ? coop_rd_ptr(ceu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, ch = cref ? coop_rd_ptr(cref + 0x40) : 0;
+                            uint64_t ceu = coop_rd_ptr(coop_actor_comps(e->actor) + 0x230), cref = ceu ? coop_rd_ptr(ceu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, ch = cref ? coop_rd_ptr(cref + 0x40) : 0;
                             int32_t cst = -1;
                             if (ch) coop_rd(ch + COOP_ACTOR_STATE, &cst, 4);
                             rt_log("coop: en: equip: %s %016llx slot %d: its owner's holds %s, this game's copy %s (its slot's actor in state %d)", e->name, (unsigned long long)e->id.a, k, sl->eq[k] ? a0 ? a0 : "?" : "nothing", eq[k] ? b0 ? b0 : "(a name not stated)" : "nothing", (int)cst);
@@ -9254,7 +9254,7 @@ void en_copy_phase0(Cpu *c) {
                            (unsigned long long)e->id.a, gs.rgear, m->gear_wrote_rg, gs.stx, m->gear_wrote_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1], m->show_stx);   // (type/gear)
             }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
-                uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
+                uint64_t a = e->actor, comps = coop_actor_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
                 float g11c = -1, ac98 = -1;
                 uint32_t a3fc = 0, g124 = 0, l84 = 0;
@@ -9362,7 +9362,7 @@ static void en_test_drop(Cpu *c, uint64_t actor) {
     if (k < 0) k = f, seen[k].actor = actor, seen[k].last = now - (int64_t)(period_s * 1e6) + 2000000;   // (each enemy's first 2 s on)
     if (now - seen[k].last < (int64_t)(period_s * 1e6)) return;
     seen[k].last = now;
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (!eu || !held) return;
     static __thread _Alignas(16) uint8_t req[0x70];
     memset(req, 0, sizeof req);

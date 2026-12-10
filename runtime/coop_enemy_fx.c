@@ -766,7 +766,7 @@ void en_jav_sweep(Cpu *c) {
         if (jav_copy[i].st != 2) continue;
         uint64_t a = jav_copy[i].actor;
         int alive = coop_actor_is(a, jav_copy[i].gen);
-        uint64_t cl = alive ? coop_rd_ptr(en_comps(a) + 0x268) : 0;
+        uint64_t cl = alive ? coop_rd_ptr(coop_actor_comps(a) + 0x268) : 0;
         if (!alive || cl != jav_copy[i].client || !en_jav_held(cl)) { jav_copy[i].st = 0, jav_copy[i].actor = 0, atomic_fetch_add(&n_jav_copy_freed, 1); continue; }
         EnCell *m = en_cell_of(a);
         if (!m || atomic_load(&m->state) != EM_COPY) jav_copy[i].st = 3, give[ngive++] = i;
@@ -790,7 +790,7 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
     plat_mutex_unlock(&jav_lk);
     jav_give_all(c, give, ngive);   // (this copy's own actor: live, its client its own)
     if (ask < 0) return;
-    uint64_t cl = coop_rd_ptr(en_comps(actor) + 0x268);
+    uint64_t cl = coop_rd_ptr(coop_actor_comps(actor) + 0x268);
     int ok = 0;
     if (cl && !en_jav_held(cl)) {   // (as the node's enter: not while its +0x34 bit 1 is set)
         _Alignas(16) uint64_t rec[2] = {cl, 1};
@@ -963,7 +963,7 @@ static int xl_has_crc(uint64_t U, uint32_t crc) {
 // after the take): cc's vtable as a main+ offset names its class, and whether the holder is cc itself is printed.
 // Log only.
 int en_fx_cc_dump(uint64_t actor, char *out, int n) {
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph > 0x10000 ? coop_rd_ptr(ph + 0x20) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph > 0x10000 ? coop_rd_ptr(ph + 0x20) : 0;
     uint64_t vt = cc > 0x10000 ? coop_rd_ptr(cc) : 0, cct = cc > 0x10000 ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct > 0x10000 ? coop_rd_ptr(cct + 8) : 0, h = k > 0x10000 ? coop_rd_ptr(k + 0x30) : 0;
     uint64_t hvt = h > 0x10000 ? coop_rd_ptr(h) : 0;
@@ -985,23 +985,23 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
     uint32_t f = coop_sess_frame_no();
     if (said_at[cell] && f - said_at[cell] < 120) return;
     said_at[cell] = f | 1;
-    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    uint64_t F = coop_rd_ptr(coop_actor_comps(actor) + 0x468);
     uint8_t b8 = 0xff, b9 = 0xff;
     float t9c = NAN, ta8 = NAN;
     int32_t w200 = -1;
     if (F > 0x10000) {
         coop_rd(F + 0xb8, &b8, 1), coop_rd(F + 0xb9, &b9, 1), coop_rd(F + 0x9c, &t9c, 4), coop_rd(F + 0xa8, &ta8, 4);
-        uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
+        uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_actor_comps(p) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
         if (r > 0x10000) coop_rd(r + 200, &w200, 4);
     }
     char nm[48], sl[2][300];
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68);
     for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
     // (the controller the foot test reads, by its own path: cc = [[comps+0x50]+0x20], its +0x189; K = [[cc+0x10]+8];
     // the machine [K+0x40]: its index +0x50, its +0x58 byte, and the type (+8) of each of its three state objects from
     // +0x38. The foot test counts air time while the current object's type is 1; a copy's index matched its owner's
     // and still read air in build/survey-foot1)
-    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t six = 9;
     int32_t ty[3] = {-1, -1, -1};
@@ -1015,7 +1015,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
     // window test skipped), its event set +0x60 and that set's counts +0xa0 and +0x20 (main+0x3291a0's foot loop))
     char ws[160];
     {
-        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+        uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
         int32_t nsl = 0;
         size_t o = (size_t)snprintf(ws, sizeof ws, "-");
         if (tb && coop_rd(AS + 0x18, &nsl, 4)) {
@@ -1077,12 +1077,12 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
     int cell = en_cell(m);
     uint32_t f = coop_sess_frame_no();
     {   // (the per-frame count the foot line reports: build/survey-fx3 read a copy's effect user holding no action in any sampled line)
-        uint64_t xq = coop_rd_ptr(en_comps(actor) + 0x68);
+        uint64_t xq = coop_rd_ptr(coop_actor_comps(actor) + 0x68);
         hold_fr[cell]++;
         if (xq && xl_holds(coop_rd_ptr(xq + 0x70))) hold_e[cell]++;
         if (xq && xl_holds(coop_rd_ptr(xq + 0x78))) hold_s[cell]++;
         // (its AS slot 0's name as the AS poll main+0x2b7ffcc reads it, main+0x2ad40c: [[AS+0x20]]+0x10)
-        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0;
+        uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0;
         uint64_t s0 = AS ? coop_rd_ptr(coop_rd_ptr(AS + 0x20)) : 0, np = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
         char nm0[40] = "";
         if (np) coop_rd(np, nm0, sizeof nm0 - 1);
@@ -1097,7 +1097,7 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
     foot_say(actor, cell, role);
     if (said_at[cell] && f - said_at[cell] < 1800) return;
     said_at[cell] = f | 1;
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     int eg, er, sg, sr;
     xl_state(eu, &eg, &er), xl_state(su, &sg, &sr);
     char nm[48];
@@ -1292,8 +1292,8 @@ static void asb_say(uint64_t actor, int k, const char *how, const char *nm, int3
 static _Atomic uint32_t n_as_over;
 static uint32_t as_over[4096];   // (the frame a copy's AS frame was held at its owner's last clock: its Skl slots are not given then either)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
     int32_t nsl = 0;
     if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
     // (one try, never a wait: a cell the bridge's watch holds is given next frame, its frames put back by the watch)
@@ -1713,7 +1713,7 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
 static struct { uint32_t act; float frame; } act_last[4096];   // (the owner's: its AI's action and frame at its last read)
 static int act_say(int kind, uint64_t actor);
 static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
-    uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
+    uint64_t ai = coop_rd_ptr(coop_actor_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
     uint32_t act = 0;
     float f = 0;
     if (!o || !coop_rd(o + 0x28, &act, 4) || !coop_rd(o + 0x60, &f, 4)) {
@@ -1788,7 +1788,7 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
     act_own[cell].sent_at = fr ? fr : 1;
 }
 static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (the copy's pre-calc, after its AS slots)
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (a new actor at a freed one's address: copy_as_make)
     if (act_copy[cell].actor != actor || act_copy[cell].gen != agen) {
@@ -1916,7 +1916,7 @@ static struct { uint64_t actor; uint32_t sent_at; } mat_own[4096];
 static struct { uint64_t actor; uint32_t look; } mat_copy[4096];
 static _Atomic uint32_t n_mat_sent, n_mat_moved, n_mat_wrapped, n_mat_other, n_mat_nonode, n_mat_loops, n_mat_forgot;
 static int mat_entries(uint64_t actor, uint64_t *arr) {   // (the player's material animations: their count, their entries)
-    uint64_t c8 = en_comps(actor) ? coop_rd_ptr(en_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
+    uint64_t c8 = coop_actor_comps(actor) ? coop_rd_ptr(coop_actor_comps(actor) + 8) : 0, vt = c8 ? coop_rd_ptr(c8) : 0;
     // (main+0x2be374 returns the unit's +0x28 when its +0xf0 virtual is the plain one, main+0xb2d7c0; any other is not read)
     if (!vt || coop_rd_ptr(vt + 0xf0) != MOD_MAIN_BASE + 0xb2d7c0) return 0;
     uint64_t u = coop_rd_ptr(c8 + 0x28), p = u ? coop_rd_ptr(u + 0x40) : 0;
@@ -2101,7 +2101,7 @@ static _Atomic uint32_t n_xr_noted, n_xr_sent, n_xr_bad, n_xr_applied, n_xr_slot
 // (the actor's XLink component and its request slots: the first index and how many, up to XLREQ_N; 0 none. Its +0x70
 // is the actor and its +0x80 the users' holder the rest of this file reads, else it is not taken)
 static uint64_t xlreq_comp(uint64_t actor, int *first, int *n) {
-    uint64_t comps = en_comps(actor), comp = comps ? coop_rd_ptr(comps + XL_COMP_OFF) : 0;
+    uint64_t comps = coop_actor_comps(actor), comp = comps ? coop_rd_ptr(comps + XL_COMP_OFF) : 0;
     int8_t f = 0;
     uint8_t cnt = 0;
     uint32_t nsl = 0;
@@ -2317,7 +2317,7 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
     int fresh = rag_own[cell].actor != actor || rag_own[cell].gen != en_tab[i].gen;
@@ -2648,7 +2648,7 @@ int en_actpart_hook(Cpu *c) {
     return 1;
 }
 static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-calc; cell 0-based)
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
     // (by the actor's generation too, as copy_as_make: build/zstuck-drop4's copy Gibdo in B was made at a freed Heron
@@ -2718,7 +2718,7 @@ static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
-    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
     uint32_t fno = coop_sess_frame_no();
     int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen;
@@ -2794,7 +2794,7 @@ static void asb_take(EnCell *m, uint8_t n[4]) {   // (the copy's pre-calc: the s
     atomic_fetch_add(&n_asb_used, (uint32_t)(n[0] + n[1] + n[2] + n[3]));
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
-    uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
+    uint64_t ai = coop_rd_ptr(coop_actor_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
     __uint128_t v[2];
     memcpy(v, c->v, sizeof v);   // (the calls below leave their results in v0 and v1; the calc's own are put back)
@@ -2864,7 +2864,7 @@ int en_asbridge_hook(Cpu *c) {
     if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 2)) { atomic_fetch_add_explicit(&n_asbr_busy, 1, memory_order_relaxed); return 0; }   // (copy_as_make gives them now: left to run as before, counted)
     // (and of this actor's generation: a new actor at a freed one's address before copy_as_make took its records holds
     // the old one's, copy_as_make's own test; the lead's review of 856918cfe)
-    if (asp[cell].actor != actor || asp[cell].gen != atomic_load_explicit(&m->gen, memory_order_relaxed) || !xl || xl != coop_rd_ptr(en_comps(actor) + 0x68)) { atomic_store(&asp_busy[cell], 0); return 0; }   // (records not taken by copy_as_make yet, or another holder: left)
+    if (asp[cell].actor != actor || asp[cell].gen != atomic_load_explicit(&m->gen, memory_order_relaxed) || !xl || xl != coop_rd_ptr(coop_actor_comps(actor) + 0x68)) { atomic_store(&asp_busy[cell], 0); return 0; }   // (records not taken by copy_as_make yet, or another holder: left)
     asbr_hold = cell + 1;
     uint64_t U[2] = {coop_rd_ptr(xl + 0x70), coop_rd_ptr(xl + 0x78)}, rec[4][2] = {{0}}, act[4][2] = {{0}};
     int32_t fr[4][2] = {{0}}, seen[4][2] = {{0}};   // (+0x24 the frame, +0x28 the frame the pass saw last, which a naming sets too)
@@ -2941,7 +2941,7 @@ void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m) {
         memcpy(key, fxq[k].key, sizeof key);
         if (own_take(cell, key, 0)) { atomic_fetch_add(&n_fx_late_own, 1), fxq[k].late = 0, atomic_store(&fxq[k].cell, 0); continue; }
         if (frame - fxq[k].frame < 6) continue;
-        uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+        uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
         if (frame - fxq[k].frame < 60) {
             fx_make_once(c, actor, k, key, eu, su, "enemy taken over", "its old owner's last");
             atomic_fetch_add(&n_fx_late, 1);
@@ -2978,7 +2978,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             atomic_store(&fxq[k].cell, 0);
             continue;
         }
-        uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+        uint64_t xl = coop_rd_ptr(coop_actor_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
         memcpy(key, fxq[k].key, sizeof key);
         // A copy that runs its owner's action (B.41): what its own node started is not made again. Its node may come
         // a few frames after the stated emit (the action is made at the time this game shows its owner at), so a start
@@ -3007,7 +3007,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
     en_jav_copy(c, actor, (m->show_gb & 0x84) == 0x84);   // (its owner's perfect-dodge permission, gb bit 2: below)
     if (m->show_gb & 0x80) {   // the swift-attack bit as its owner's graph has it (B.31)
-        uint64_t cl = coop_rd_ptr(en_comps(actor) + 0x268);
+        uint64_t cl = coop_rd_ptr(coop_actor_comps(actor) + 0x268);
         uint32_t w34 = 0;
         if (cl && coop_rd(cl + 0x34, &w34, 4)) {
             uint32_t to = (w34 & ~0x80u) | (uint32_t)(m->show_gb & 1) << 7;
@@ -3045,7 +3045,7 @@ static int held_by_anyone(uint64_t a) {
     uint64_t me = coop_player_actor();
     if (me) who[n++] = me;
     for (int i = 0; i < n; i++) {
-        uint64_t eu = who[i] ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        uint64_t eu = who[i] ? coop_rd_ptr(coop_actor_comps(who[i]) + 0x230) : 0;
         for (int s = 0; eu && s < EN_EQ_N; s++) {
             uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8);
             if (ref && coop_rd_ptr(ref + 0x40) == a) return 1;

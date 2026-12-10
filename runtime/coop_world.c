@@ -126,7 +126,7 @@ void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg) {
 // Life component [[actor+0x228] +0x2f8]: life u32 at [comp+0x1830] +8, max life at [comp+0x1838] +8 (AI query
 // QueryActorLife; Link reads 14 of 152 with 3.5 of 38 hearts, quarter hearts) (2026-11-04).
 static uint64_t life_word(uint64_t a, int k) {
-    uint64_t lc = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x2f8);
+    uint64_t lc = coop_rd_ptr(coop_actor_comps(a) + 0x2f8);
     uint64_t p = lc ? coop_rd_ptr(lc + 0x1830 + 8 * (uint64_t)k) : 0;
     return p ? p + 8 : 0;
 }
@@ -420,7 +420,7 @@ static uint32_t tp_ids[COOP_MAX_PLAYERS + 1];   // perception ids
 // An actor's perception id: its perception component [[actor+0x228] +0x378], then [[comp+0x30] +0x10] (AI query
 // QueryActorGetPerceptionID, main+0x1b0c67c); 0xffffffff none.
 static uint32_t perception_id(uint64_t a) {
-    uint64_t comp = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x378), d = comp ? coop_rd_ptr(comp + 0x30) : 0;
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(a) + 0x378), d = comp ? coop_rd_ptr(comp + 0x30) : 0;
     uint32_t id = 0xffffffffu;
     if (d) coop_rd(d + 0x10, &id, 4);
     return id;
@@ -470,7 +470,7 @@ static void target_probe_one(int cell, uint64_t a, void *arg) {
         for (int i = 0; i < 0x400 / 8 && n < 1900; i++)
             if (link_of(ow[i])) n += snprintf(line + n, sizeof line - n, " [actor+%#x]+%#x=%s", j * 8, i * 8, link_of(ow[i]));
     }
-    uint64_t table = coop_rd_ptr(a + 0x228);
+    uint64_t table = coop_actor_comps(a);
     if (table && coop_rd(table, tw, sizeof tw))
         for (int k = 0; k < 0x800 / 8 && n < 1900; k++) {
             uint64_t comp = tw[k];
@@ -515,7 +515,7 @@ static void cache_links(uint64_t me) {
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS];
     int n = coop_world_role() ? coop_player_actors(acts, ids, COOP_MAX_PLAYERS) : 0;
-    for (int i = 0; i < n; i++) atomic_store(&coop_life_comps[i], coop_rd_ptr(coop_rd_ptr(acts[i] + 0x228) + 0x2f8));
+    for (int i = 0; i < n; i++) atomic_store(&coop_life_comps[i], coop_rd_ptr(coop_actor_comps(acts[i]) + 0x2f8));
     for (int i = n; i < COOP_MAX_PLAYERS; i++) atomic_store(&coop_life_comps[i], 0);
 }
 // A co-op Link's life component: its life update (main+0x4400b0) must not take life in this game (coop_spawn.c).
@@ -557,7 +557,7 @@ static void link_dump_test(uint64_t me) {
     static uint8_t buf[AS + CN * CS];
     memset(buf, 0, sizeof buf);
     coop_rd(me, buf, AS);
-    uint64_t tab = coop_rd_ptr(me + 0x228);
+    uint64_t tab = coop_actor_comps(me);
     for (int k = 0; tab && k < CN; k++) {
         uint64_t cp = coop_rd_ptr(tab + 8 * k);
         if (cp > 0x100000000ull && cp < 0x8000000000ull) coop_rd(cp, buf + AS + k * CS, CS);
@@ -630,7 +630,7 @@ void coop_world_tick(Cpu *c, uint64_t me) {
                 rt_log("coop: registry player entry is %s", w ? w : "neither Link nor its ref");
                 // Words of both objects (0x1000) and of what they point to (0x400) equal to a Link, its ref, or its
                 // perception component or data.
-                uint64_t pc = coop_rd_ptr(coop_rd_ptr(tp_links[0] + 0x228) + 0x378), pdat = pc ? coop_rd_ptr(pc + 0x30) : 0;
+                uint64_t pc = coop_rd_ptr(coop_actor_comps(tp_links[0]) + 0x378), pdat = pc ? coop_rd_ptr(pc + 0x30) : 0;
                 uint64_t roots[2] = {o, p};
                 for (int k = 0; k < 2; k++)
                     for (int j = 0; roots[k] && j < 0x1000 / 8; j++) {
@@ -653,7 +653,7 @@ void coop_world_tick(Cpu *c, uint64_t me) {
             scanned = 1;
             uint64_t want[4];
             for (int i = 0; i < 2; i++) {
-                want[i * 2] = coop_rd_ptr(coop_rd_ptr(tp_links[i] + 0x228) + 0x378);
+                want[i * 2] = coop_rd_ptr(coop_actor_comps(tp_links[i]) + 0x378);
                 want[i * 2 + 1] = want[i * 2] ? coop_rd_ptr(want[i * 2] + 0x30) : 0;
             }
             static const char *const what[4] = {"this Link's component", "this Link's data", "co-op Link's component", "co-op Link's data"};
@@ -685,7 +685,7 @@ void coop_world_tick(Cpu *c, uint64_t me) {
         if (tp_n > 1 && !dumped && tt > 600) {
             dumped = 1;
             for (int lvl = 0; lvl < 2; lvl++) {
-                uint64_t c0 = coop_rd_ptr(coop_rd_ptr(tp_links[0] + 0x228) + 0x378), c1 = coop_rd_ptr(coop_rd_ptr(tp_links[1] + 0x228) + 0x378);
+                uint64_t c0 = coop_rd_ptr(coop_actor_comps(tp_links[0]) + 0x378), c1 = coop_rd_ptr(coop_actor_comps(tp_links[1]) + 0x378);
                 if (lvl) c0 = coop_rd_ptr(c0 + 0x30), c1 = coop_rd_ptr(c1 + 0x30);
                 uint64_t a0[0x300 / 8] = {0}, a1[0x300 / 8] = {0};
                 coop_rd(c0, a0, sizeof a0), coop_rd(c1, a1, sizeof a1);

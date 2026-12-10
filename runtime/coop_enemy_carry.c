@@ -82,7 +82,7 @@ static int synced_enemy(uint64_t a) {
 // stepped back in one frame (747 of game B's carried-group jumps over 0.3 m; the owner's offset stayed within 0.2 m
 // of the seat). Every carried group judged in the nine records re-judged with check.py's jump rule was such a horse.
 static uint64_t ridden_by(uint64_t enemy) {
-    uint64_t k = en_comps(enemy), rider = k ? coop_rd_ptr(k + 0x410) : 0;
+    uint64_t k = coop_actor_comps(enemy), rider = k ? coop_rd_ptr(k + 0x410) : 0;
     int32_t on = 0;
     uint32_t id = 0, rid = 0;
     if (!rider || !coop_rd(rider + 0x38, &on, 4) || on != 1) return 0;
@@ -99,7 +99,7 @@ static uint64_t ridden_by(uint64_t enemy) {
 // link so, main+0x1ba7388 resolves it]. Read without the game's call, which takes a reference on the actor. An enemy
 // held (a Moblin's Bokoblin) is its own enemy sync's, not this file's.
 static uint64_t lifted_by(uint64_t enemy) {
-    uint64_t k = en_comps(enemy), lf = k ? coop_rd_ptr(k + 0x308) : 0;
+    uint64_t k = coop_actor_comps(enemy), lf = k ? coop_rd_ptr(k + 0x308) : 0;
     int32_t ph = 0, lid = -1, hid = 0, aid = 0, own = 0, st = 0;
     if (!lf || !coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2) return 0;
     uint64_t h = coop_rd_ptr(lf + 0xd8);

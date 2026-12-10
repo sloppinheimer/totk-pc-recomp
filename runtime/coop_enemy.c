@@ -278,7 +278,7 @@ static float keep_range_of(uint64_t a) {
 }
 // The far gate of the actor's calc (S 4.1): closed, the game does not run its graphs.
 static int en_gate_open(uint64_t a) {
-    uint64_t comps = en_comps(a), bsa = en_bsa(a);
+    uint64_t comps = coop_actor_comps(a), bsa = en_bsa(a);
     if (!bsa) return 1;
     uint8_t b = 0;
     if (coop_rd(bsa + 0x26ad, &b, 1) && (b & 0x20)) return 1;
@@ -293,7 +293,7 @@ static int en_gate_open(uint64_t a) {
     return d2 <= r * r;
 }
 int32_t en_hp_of(uint64_t a) {
-    uint64_t l = coop_rd_ptr(en_comps(a) + 0x2f8), h = l ? coop_rd_ptr(l + 0x1830) : 0;
+    uint64_t l = coop_rd_ptr(coop_actor_comps(a) + 0x2f8), h = l ? coop_rd_ptr(l + 0x1830) : 0;
     int32_t hp = -1;
     if (h) coop_rd(h + 8, &hp, 4);
     return hp;
@@ -821,7 +821,7 @@ typedef struct { Enid id; uint32_t epoch, pad; } MLift;
 
 // An enemy's Liftable state (its component [comps+0x300]: +0x30 bit 0 on, +0x34 the state; 6 thrown), -1 none or off.
 static int lift_state_of(uint64_t a) {
-    uint64_t lb = a ? coop_rd_ptr(en_comps(a) + 0x300) : 0;
+    uint64_t lb = a ? coop_rd_ptr(coop_actor_comps(a) + 0x300) : 0;
     uint8_t on = 0;
     int32_t ls = -1;
     if (!lb || !coop_rd(lb + 0x30, &on, 1) || !(on & 1)) return -1;
@@ -981,7 +981,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (was == me && owner != me) en_hit_hand_over(e);
     if (was == me && owner != me && e->cell >= 0) en_map[e->cell].ho_arm = 1;   // (its place eased onto the new owner's stream: coop_enemy_copy.c, "The old owner's ease")
     if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
-        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+        uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
@@ -1725,7 +1725,7 @@ static void handover(En *e, uint64_t now) {
     uint64_t bsa = en_bsa(e->actor);
     if (bsa && coop_rd(bsa + 0x26a8, &status, 1) && (status == 1 || status == 2)) return;
     {   // (no hit, flinch or ragdoll under way: see above)
-        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+        uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
@@ -2548,7 +2548,7 @@ static void take_msg(const CoopCtrMsg *m) {
         // 2026-11-22: a Pebblit this game's Link had put down lay in its Lifted action, an interrupt, for about 3 s,
         // and both of the other Link's presses then were kept for it. PLAN.md "A Link's lift of a copy enemy")
         int ls = lift_state_of(e->actor);
-        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+        uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);

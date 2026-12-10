@@ -74,7 +74,7 @@ static void foe_log(void) {
     last_us = (uint64_t)us;
     static const uint16_t off[6] = {0x24, 0x58, 0x60, 0x64, 0x70, 0x84};
     uint32_t w[6] = {0};
-    uint64_t aw = coop_rd_ptr(coop_rd_ptr(foe + 0x228) + 0x158);
+    uint64_t aw = coop_rd_ptr(coop_actor_comps(foe) + 0x158);
     for (int i = 0; aw && i < 6; i++) coop_rd(aw + off[i], &w[i], 4);
     uint32_t verb = 0;
     float home[3] = {0};

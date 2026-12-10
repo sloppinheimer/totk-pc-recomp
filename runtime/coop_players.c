@@ -795,7 +795,7 @@ static int gear_kind(const char *n) {
 // whether its bow was in hand, read that as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68) [read: the FATAL's
 // registers and memory]. Whether that memory was the new Player's EquipmentUser not built yet or an object at an address
 // an old one had held is not known [guess: the latter]; the claim's log line names the field's EquipmentUser to settle it.
-static uint64_t eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230) : 0; }
+static uint64_t eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x230) : 0; }
 // A row reads as main+0x3e322c reads it, without a fault: the actor link at +0x20 + row * 0x18 (row 0 for a row past
 // 7), its id (+0x10) -1, or its reference object (+8) readable at +0x40 and +0x48 and, when that id is the object's
 // (+0x48), the object's actor (+0x40) 0 or readable at its state (+0x24).
@@ -1157,7 +1157,7 @@ static void set_driven(uint64_t a);
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
 static int bow_frame(uint64_t link, float rot[9], float pos[3]) {
     uint64_t bow = link ? eq_item(eq_of_actor(link), 1) : 0;
-    uint64_t model = bow ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(bow + 0x228) + 0x8) + 0x28) : 0;
+    uint64_t model = bow ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(bow) + 0x8) + 0x28) : 0;
     float w[12];
     if (!model || !coop_rd(model + 0x1f8, w, sizeof w)) return 0;
     for (int i = 0; i < 3; i++) {
@@ -1375,7 +1375,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     in = 0;
     {   // the physics body's own position (main+0x45ce70's [[actor+0x228]+0x50]+0x20 -> +0x150; its mLastTransform at
         // +0x98, 3x4 rows, main+0x25a91c), for snap's distance check
-        uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+        uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
         float bm[12];
         if (body && coop_rd(body + 0x98, bm, sizeof bm)) {
             s->body_pos[0] = bm[3], s->body_pos[1] = bm[7], s->body_pos[2] = bm[11], s->have_body = 1;
@@ -1444,7 +1444,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), pos, 12);
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_ROT), rot, 36);
     }
-    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x8) + 0x28);
+    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x8) + 0x28);
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
         ST8(model + 0x240, LD8(model + 0x240) | 1);
@@ -1861,7 +1861,7 @@ static struct { uint64_t actor; uint32_t id, gen; int mine, seen, fused_to, shot
 // (coop_enemy_hitfx.c) 1 when that user is one of this Link's own arrows' ([[comps+0x80]+0x20], as a Hit's source names it)
 int coop_link_arrow_user(uint64_t user) {
     for (int i = 0; user && i < 32; i++) {
-        uint64_t a = my_arrows[i].actor, k = a && my_arrows[i].mine ? coop_rd_ptr(a + 0x228) : 0, u = k ? coop_rd_ptr(k + 0x80) : 0;
+        uint64_t a = my_arrows[i].actor, k = a && my_arrows[i].mine ? coop_actor_comps(a) : 0, u = k ? coop_rd_ptr(k + 0x80) : 0;
         if (u && coop_rd_ptr(u + 0x20) == user) return 1;
     }
     return 0;
@@ -1921,7 +1921,7 @@ static uint64_t att_link(uint64_t link) {   // (an actor link: its actor while t
     if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
-static uint64_t att_comp(uint64_t a) { uint64_t cs = a ? coop_rd_ptr(a + 0x228) : 0; return cs ? coop_rd_ptr(cs + 0x120) : 0; }
+static uint64_t att_comp(uint64_t a) { uint64_t cs = coop_actor_comps(a); return cs ? coop_rd_ptr(cs + 0x120) : 0; }
 static int att_state(uint64_t a) {
     uint64_t cmp = att_comp(a);
     int32_t st = 0;
@@ -1970,7 +1970,7 @@ _Static_assert(sizeof(FuseParam) == 200, "an instance parameter is 200 bytes");
 // and _ExEffectValue (by their murmur3), and read there by the pick-up (main+0x209ce1c) [read]. In a listing: the type in
 // the top byte, the value in the rest; 0 none.
 static int32_t weapon_ex(uint64_t a) {
-    uint64_t k = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x208);
+    uint64_t k = coop_rd_ptr(coop_actor_comps(a) + 0x208);
     int32_t t = 0, v = 0;
     if (!k || !coop_rd(k + 0x4f8, &t, 4) || !coop_rd(k + 0x4fc, &v, 4) || t < 1 || t > 127 || v < 0 || v > 0xffffff) return 0;
     return t << 24 | v;
@@ -2394,7 +2394,7 @@ static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
         mb[r * 4 + 3] = s->mir[k].pos[r];
     }
     memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), s->mir[k].pos, 12);
-    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    uint64_t phys = coop_rd_ptr(coop_actor_comps(a) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
     int life = coop_life_of(s->mir[k].actor);
     setoff_put(a);   // (what its death drops is its owner's to leave: coop_enemy_loot.c "A drop once")
@@ -2749,7 +2749,7 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
     uint64_t actor = s->mir[k].actor;
     float sc[3] = {0.3f, 0.3f, 0.3f};
     memcpy((void *)(uintptr_t)(actor + 0x2e4), sc, sizeof sc);
-    uint64_t phys = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    uint64_t phys = coop_rd_ptr(coop_actor_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
     uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     const float *q = s->mir[k].pos;
     _Alignas(16) float v[4] = {0, 0, 0, 0}, w[4] = {0, 0, 0, 0};
@@ -2806,7 +2806,7 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
     int moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > ARROW_FLY_M * ARROW_FLY_M;
     memcpy(s->mir[k].tlast, s->mir[k].pos, 12);
     s->mir[k].tstill = moved ? 0 : s->mir[k].tstill + 1;
-    uint64_t comp = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x3d8), fo = comp ? comp + 0x340 : 0;
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x3d8), fo = comp ? comp + 0x340 : 0;
     if (fo && coop_rd_ptr(fo) != MOD_MAIN_BASE + 0x3693970) fo = 0;
     if (s->mir[k].trail == 0 && moved && s->mir[k].ticks > 1) {   // (its flight's start: at its place, the game's own start run on it)
         s->mir[k].trail = 1;
@@ -2892,7 +2892,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         float low[3] = {s->mir[k].pos[0], s->mir[k].pos[1] - 300.0f, s->mir[k].pos[2]};
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), low, 12);
     }
-    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x8) + 0x28);
+    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x8) + 0x28);
     static int copylog = -1, n;   // TOTK_COOP_TEST_COPYLOG=1: where each copy is put, every 30th time (test)
     if (copylog < 0) copylog = cfg_get("TOTK_COOP_TEST_COPYLOG") != NULL;
     if (copylog && n++ % 8 == 0) {
@@ -2927,7 +2927,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         _Alignas(16) float mb[12];
         memcpy(mb, m, sizeof mb);
         mb[7] -= 300.0f;
-        uint64_t phys = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+        uint64_t phys = coop_rd_ptr(coop_actor_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
         uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
         if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
         static int said;
@@ -2948,13 +2948,13 @@ static void place_copy(Cpu *c, Slot *s, int k) {
             (ap[0] - m[3]) * (ap[0] - m[3]) + (ap[1] - m[7]) * (ap[1] - m[7]) + (ap[2] - m[11]) * (ap[2] - m[11]) > 0.09f) {
             _Alignas(16) float mb[12];
             memcpy(mb, m, sizeof mb);
-            uint64_t ph = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
+            uint64_t ph = coop_rd_ptr(coop_actor_comps(actor) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
             if (bd) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, bd, (uint64_t)(uintptr_t)mb, 0, 0);
             memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), s->mir[k].pos, 12);
         }
         // ... and stopped there: with its speed kept, a rolling apple's copy rolled on 1.5 m past where the owner's
         // came to rest (the sync audit, pickup test, 2026-11-06)
-        uint64_t phys = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+        uint64_t phys = coop_rd_ptr(coop_actor_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
         uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
         if (body) {
             _Alignas(16) float z[4] = {0, 0, 0, 0};
@@ -2967,7 +2967,7 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         static struct { float pos[3], rot[9]; int64_t us, teleported; } last[COOP_MAX_PLAYERS][COOP_OBJS];
         typeof(&last[0][0]) l = &last[s - slots][k];
         int64_t now = frame_step_world_us();
-        uint64_t phys = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+        uint64_t phys = coop_rd_ptr(coop_actor_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
         uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
         float dt = l->us ? (float)(now - l->us) / 1e6f : 0;
         float dx = s->mir[k].pos[0] - l->pos[0], dy = s->mir[k].pos[1] - l->pos[1], dz = s->mir[k].pos[2] - l->pos[2];
@@ -3633,7 +3633,7 @@ static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
 // from lifter +0xc8 and coop_enemy_carry.c lifted_by does. (Both were read 8 lower until 2026-12-01, so this never found
 // anything: no kept record has the line below.)
 static uint64_t link_lifts(void) {   // what this Link's hands lift or hold, 0 none
-    uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+    uint64_t me = coop_player_actor(), comps = coop_actor_comps(me), lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
     int32_t ph = 0, serial = -1, have = 0;
     if (!lifter || !coop_rd(lifter + 0x98, &ph, 4) || ph < 2 || ph > 3) return 0;
     uint64_t ref = coop_rd_ptr(lifter + 0xd8);
@@ -3645,7 +3645,7 @@ int coop_link_lift_holds(uint64_t a) {
     int32_t n = 0;
     if (!a || !box) return 0;
     if (box == a) return 1;   // (a barrel or a rock: lifted itself, in no box)
-    uint64_t bc = box ? coop_rd_ptr(box + 0x228) : 0, dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
+    uint64_t bc = coop_actor_comps(box), dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
     uint64_t arr = dac ? coop_rd_ptr(dac + 0x48) : 0;
     if (!arr || coop_rd_ptr(dac + 0x18) != box || !coop_rd(dac + 0x40, &n, 4) || n <= 0 || n > 64) return 0;
     for (int i = 0; i < n; i++) {
@@ -4052,7 +4052,7 @@ static void fix_receive(Cpu *c) {
                     float cp[3], cr[9];
                     fixes[f].said_s[side] = sec;
                     local_in(pn, rn, b, cp, cr);
-                    uint64_t ph0 = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct0 = ph0 ? coop_rd_ptr(ph0 + 0x20) : 0, bd0 = ct0 ? coop_rd_ptr(ct0 + 0x150) : 0;
+                    uint64_t ph0 = coop_rd_ptr(coop_actor_comps(b) + 0x50), ct0 = ph0 ? coop_rd_ptr(ph0 + 0x20) : 0, bd0 = ct0 ? coop_rd_ptr(ct0 + 0x150) : 0;
                     int hk = -1;
                     for (int k = 0; k < FIX_N * 2 && hk < 0; k++) if (fix_held[k].board == b) hk = k;
                     rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f; its body's type %d, %s", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2],
@@ -4070,7 +4070,7 @@ static void fix_receive(Cpu *c) {
             if (fix_held[h].board != b) fix_held[h].kf = 0;
             fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
             if (deck == 1) {   // (keyframed while held: above; again whenever its body is found not keyframed)
-                uint64_t ph = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
+                uint64_t ph = coop_rd_ptr(coop_actor_comps(b) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
                 int ty = coop_enemy_body_type(bd);
                 if (ty == 0 || ty == 2) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, bd, 1, 0, 0);
@@ -4363,7 +4363,7 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
     if (last[k].us == now) return;   // the tick runs twice at one world time: once a frame
     float dt = last[k].us ? (float)(now - last[k].us) / 1e6f : 0;
     float dx = p[0] - pos[0], dy = p[1] - pos[1], dz = p[2] - pos[2];
-    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    uint64_t phys = coop_rd_ptr(coop_actor_comps(a) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
     uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!body || dx * dx + dy * dy + dz * dz > 0.25f || dt <= 0 || dt > 0.5f) {
         if (dx * dx + dy * dy + dz * dz >= 4e-4f || !body) {
@@ -4561,7 +4561,7 @@ static int cut_piece_made(uint64_t a) { for (int i = 0; i < 32; i++) if (a && cu
 #define LUMBER_VT (MOD_MAIN_BASE + 0x3676238)
 static uint64_t tree_lumber(uint64_t a) {
     static _Atomic int at = -1;
-    uint64_t t[0x520 / 8], k = coop_rd_ptr(a + 0x228);
+    uint64_t t[0x520 / 8], k = coop_actor_comps(a);
     int i = atomic_load_explicit(&at, memory_order_relaxed);
     if (!k) return 0;
     if (i >= 0) {
@@ -4691,7 +4691,7 @@ static int gone_kid_at;
 static void gone_kid_back(int i) {
     uint64_t ch = gone_kid[i].ch;
     uint16_t w = 0;
-    if (coop_actor_id(ch) == gone_kid[i].no && coop_actor_live(ch) && coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8) == gone_kid[i].dc &&
+    if (coop_actor_id(ch) == gone_kid[i].no && coop_actor_live(ch) && coop_rd_ptr(coop_actor_comps(ch) + 0x1c8) == gone_kid[i].dc &&
         coop_rd(gone_kid[i].dc + 0x2c, &w, 2) && (w & 2)) {
         static int said;
         if (said++ < 20) rt_log("coop: gone: a child %llx lives on (its delete %s): its kill is recorded again", (unsigned long long)ch, gone_kid[i].tick < 0 ? "was refused" : "was taken 2 s ago");
@@ -4708,7 +4708,7 @@ static void gone_kids_answer(int took, int now) {
 }
 static void gone_kids_tick(int now) { for (int i = 0; i < GONE_KIDS; i++) if (gone_kid[i].ch && gone_kid[i].tick >= 0 && now - gone_kid[i].tick >= 120) gone_kid_back(i); }
 static void gone_children(uint64_t a, const char *nm) {
-    uint64_t comp = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x118), list = comp ? coop_rd_ptr(comp + 0x38) : 0;
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(a) + 0x118), list = comp ? coop_rd_ptr(comp + 0x38) : 0;
     int32_t n = 0;
     if (!list || !coop_rd(comp + 0x30, &n, 4)) return;
     for (int i = 0; i < n && i < 64; i++) {
@@ -4716,7 +4716,7 @@ static void gone_children(uint64_t a, const char *nm) {
         uint32_t id = 0, hid = 1, pf = 0;
         uint16_t w = 0;
         if (!ch || !coop_rd(list + 0x28ull * (uint64_t)i + 0x10, &id, 4) || !coop_rd(hold + 0x48, &hid, 4) || id != hid) continue;
-        uint64_t dc = coop_rd_ptr(coop_rd_ptr(ch + 0x228) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
+        uint64_t dc = coop_rd_ptr(coop_actor_comps(ch) + 0x1c8), rec = coop_rd_ptr(ch + 0x370);
         if (!dc || !coop_rd(dc + 0x2c, &w, 2)) continue;
         if (!(w & 2)) {
             int k = gone_kid_at++ % GONE_KIDS;
@@ -4738,7 +4738,7 @@ static void gone_children(uint64_t a, const char *nm) {
 #define KIND_NAMES 0x366f8b0
 #define COLUMN_DATA 0x2bfaf12
 static int gone_marks_dead(Cpu *c, uint64_t a, int kind) {
-    uint64_t D = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x1c8), h = D ? coop_rd_ptr(D + 0x78) : 0, tab = h ? coop_rd_ptr(h + 0x150) : 0;
+    uint64_t D = coop_rd_ptr(coop_actor_comps(a) + 0x1c8), h = D ? coop_rd_ptr(D + 0x78) : 0, tab = h ? coop_rd_ptr(h + 0x150) : 0;
     uint64_t row_name = coop_rd_ptr(MOD_MAIN_BASE + KIND_NAMES + 8ull * (uint64_t)kind), col = MOD_MAIN_BASE + COLUMN_DATA;
     uint8_t b = 0;
     if (!tab || !row_name) return 0;
@@ -4824,7 +4824,7 @@ static PlatMutex felled_lk = PLAT_MUTEX_INIT;
 // (D = [comps+0x1c8], the word at +0x20, read as main+0xd183c0 reads it) [read; no record has one]. Any other delete of
 // an uncut tree is not told: an Evermean's of its tree (main+0x24f49c0) is coop_enemy.c's.
 static int tree_dies(uint64_t a, uint64_t ret) {
-    uint64_t d = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x1c8);
+    uint64_t d = coop_rd_ptr(coop_actor_comps(a) + 0x1c8);
     uint32_t w = 0;
     return ret == 0x1b4b8f4 || ret == 0x1b4be78 || ret == 0x1b4bf24 || ret == 0x1b4c17c || ret == 0x1b4c2fc ||
            (d && coop_rd(d + 0x20, &w, 4) && (w & 0xc000) != 0x4000 && (w & 0xe) && (w & 1) && (w >> 4 & 0x1f) < 0x15);
@@ -5744,7 +5744,7 @@ int coop_players_near_sender(int from, const float p[3], float m) {
 // place and rotation (rows) as a placed object another player moves is: marked driven, and force_to
 void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cleared and its body's velocity zeroed)
     for (int i = 0; i < 64; i++) if (driven[i].actor == a) driven[i].until = prop_tick - 1, driven[i].actor = 0;
-    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    uint64_t phys = coop_rd_ptr(coop_actor_comps(a) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     if (!body) return;
     _Alignas(16) float z[4] = {0, 0, 0, 0};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
@@ -5858,7 +5858,7 @@ static void blast_tick(Cpu *c) {
             if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
             else if (!strcmp(bmk[k].name, "Obj_CannonBall_A_01")) {   // ("A cannon's ball", below)
                 static const float none[3] = {NAN, NAN, NAN};
-                uint64_t t = coop_rd_ptr(bmk[k].actor + 0x228), ch = t ? coop_rd_ptr(t + 0x180) : 0;
+                uint64_t t = coop_actor_comps(bmk[k].actor), ch = t ? coop_rd_ptr(t + 0x180) : 0;
                 if (ch) coop_guest_call(c, MOD_MAIN_BASE + 0x1b34b0c, ch, 2, 0xffffffffull, (uint64_t)(uintptr_t)none);
             } else if (life >= 0) coop_set_life(bmk[k].actor, 0);
             else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 16, 0, 0);
@@ -5956,7 +5956,7 @@ void coop_players_hold_calc(Cpu *c, uint64_t actor) {
         if (!(coop_guest_call(c, MOD_MAIN_BASE + 0x459460, 0, 0, 0, 0) & 1)) {
             if (!wait) {   // (what the box is: its resident record's actor, its state, its container's counts)
                 uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0), ref = rec ? coop_rd_ptr(rec + 8) : 0;
-                uint64_t box = ref ? coop_rd_ptr(ref + 0x40) : 0, bc = box ? coop_rd_ptr(box + 0x228) : 0, dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
+                uint64_t box = ref ? coop_rd_ptr(ref + 0x40) : 0, bc = coop_actor_comps(box), dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
                 int32_t bst = -1, slotted = -1, n = -1, rs = -1, hs = -1;
                 uint8_t fl = 0;
                 if (rec) coop_rd(rec + 0x10, &rs, 4);
@@ -5969,7 +5969,7 @@ void coop_players_hold_calc(Cpu *c, uint64_t actor) {
             return;
         }
         atomic_store(&hold_wait, 0);
-        uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+        uint64_t me = coop_player_actor(), comps = coop_actor_comps(me), lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
         uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0);
         uint64_t ok = lifter && rec ? coop_guest_call(c, MOD_MAIN_BASE + 0x1ba75d0, lifter, rec, coop_rd_ptr(MOD_MAIN_BASE + 0x395db70), 0) & 1 : 0;
         int32_t bst;
@@ -6049,7 +6049,7 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
 // The actor fused to a gear item, 0 none: the item's own link to it (written by the item's update a frame or two after
 // the Fuse, main+0x456674).
 static uint64_t gear_attachment(uint64_t w) {
-    uint64_t wc = w ? coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x208) : 0, a = wc ? att_link(wc + 0xb0) : 0;
+    uint64_t wc = w ? coop_rd_ptr(coop_actor_comps(w) + 0x208) : 0, a = wc ? att_link(wc + 0xb0) : 0;
     return a && coop_actor_live(a) ? a : 0;
 }
 #define FUSE_REP 8
@@ -6170,7 +6170,7 @@ int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_i
 //   attacker is the stand-in is left to the rules of the stand-in's blows.
 int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the projectile's link to its shooter (as coop_ctn_emitter_of_followed)
     for (int hop = 0; a && hop < 2; hop++) {
-        uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
+        uint64_t t = coop_actor_comps(a), sb = t ? coop_rd_ptr(t + 0x440) : 0;
         a = sb ? att_link(sb + 0x70) : 0;
         if (a && coop_fuse_shown_att(a)) return 1;
     }
@@ -6313,7 +6313,7 @@ static int fuse_off_n;
 static int own_ball(uint64_t a) {
     char nm[48];
     if (strcmp(coop_actor_name(a, nm, sizeof nm), CANNON_BALL)) return 0;
-    uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? att_link(sb + 0x70) : 0;
+    uint64_t t = coop_actor_comps(a), sb = t ? coop_rd_ptr(t + 0x440) : 0, d = sb ? att_link(sb + 0x70) : 0;
     if (!d || (!coop_fuse_mine(d) && !coop_ctn_runs_part(d))) return 0;
     for (int e = 0; e < PROPS_N; e++) if (props[e].actor == a && props[e].made && props[e].gen == coop_actor_id(a)) return 0;
     return 1;
@@ -6991,7 +6991,7 @@ static void link_hit_test(uint64_t me) {
     for (int i = 0; i <= COOP_MAX_PLAYERS && said < 60; i++) {
         uint64_t a = i == COOP_MAX_PLAYERS ? me : slots[i].actor;
         if (!a || (i < COOP_MAX_PLAYERS && slots[i].state != LIVE)) continue;
-        uint64_t dc = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x2f8);
+        uint64_t dc = coop_rd_ptr(coop_actor_comps(a) + 0x2f8);
         uint32_t w[0x60 / 4];
         if (!dc || !coop_rd(dc + 0x1a0, w, sizeof w)) continue;
         uint32_t stt = w[1];
@@ -8142,7 +8142,7 @@ int coop_standin_holds(uint64_t actor) {
         Slot *s = &slots[i];
         if (s->state != LIVE || s->source != SRC_NET || !s->actor) continue;
         if (s->actor == actor) return s->net_id;
-        uint64_t eq = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x230);
+        uint64_t eq = coop_rd_ptr(coop_actor_comps(s->actor) + 0x230);
         for (int row = 0; eq && row < 24; row++) {
             uint64_t g = gear_row_actor(eq, row);
             if (g == actor || (on && g == on)) return s->net_id;
@@ -8404,7 +8404,7 @@ uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? eq_item(eq_of
 // A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
 // deleted actor would name another actor made at its address (coop_life.c's veto would keep that one off a contraption).
 uint64_t coop_eq_row_ref(uint64_t actor, int row) {
-    uint64_t eq = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230);
+    uint64_t eq = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     return eq && row >= 0 && row < 24 && gear_row_actor(eq, row) ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
 // The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) in an alive actor state (2 to
@@ -8412,7 +8412,7 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
 // in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
 // away for two minutes (coop_check.c, the "sl" entries).
 uint64_t coop_eq_weapon(uint64_t actor) {
-    uint64_t w = eq_item(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230), 0);
+    uint64_t w = eq_item(coop_rd_ptr(coop_actor_comps(actor) + 0x230), 0);
     return w && coop_actor_live(w) ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
@@ -8460,7 +8460,7 @@ static void shield_place(Cpu *c, Slot *s) {
     s->shield_actor = sh;
     memcpy((void *)(uintptr_t)(sh + COOP_ACTOR_POS), t3, 12);
     memcpy((void *)(uintptr_t)(sh + COOP_ACTOR_ROT), w, 36);
-    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(sh + 0x228) + 0x8) + 0x28);
+    uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(sh) + 0x8) + 0x28);
     if (model) {
         memcpy((void *)(uintptr_t)(model + 0x1f8), m, sizeof m);
         ST8(model + 0x240, LD8(model + 0x240) | 1);
@@ -8470,7 +8470,7 @@ static void shield_place(Cpu *c, Slot *s) {
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, sh, (uint64_t)(uintptr_t)m, 0, 0);
 }
 
-static uint64_t model_of(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x8) + 0x28) : 0; }
+static uint64_t model_of(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x8) + 0x28) : 0; }
 // Test (TOTK_COOP_TEST_FANSET=<1..9>, one game; 9: no writes, this Link faces the fan for the script's hits): which of a fan's three on/off words (found by the played dump
 // test, 2026-11-05) turns it on. At 21 s this Link is put at 31.5 1514.6 1510.2 (the flat ground where the tester's fans
 // stood still), at 22 s a fan (SpObj_WindGenerator_A_01) is made beside it; at 30 s the chosen word is written to
@@ -8482,7 +8482,7 @@ static uint64_t model_of(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(coop_r
 static uint64_t dev_on_flag_at(uint64_t actor, uint64_t *bb_out, uint32_t *index_out);
 static uint64_t dev_on_flag(uint64_t actor) { return dev_on_flag_at(actor, NULL, NULL); }
 static uint64_t dev_on_flag_at(uint64_t actor, uint64_t *bb_out, uint32_t *index_out) {
-    uint64_t tbl = coop_rd_ptr(actor + 0x228), c0 = tbl ? coop_rd_ptr(tbl) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    uint64_t tbl = coop_actor_comps(actor), c0 = tbl ? coop_rd_ptr(tbl) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
     uint32_t n = 0, nb = 0;
     if (!bb || !coop_rd(bb + 0x1d4, &n, 4) || !n || n > 65536 || !coop_rd(bb + 0x198, &nb, 4)) return 0;
     uint64_t ht = coop_rd_ptr(bb + 0x1c8), bools = coop_rd_ptr(bb + 0x1a0);
@@ -8500,7 +8500,7 @@ static uint64_t dev_on_flag_at(uint64_t actor, uint64_t *bb_out, uint32_t *index
         if (i == start) return 0;
     }
 }
-static uint64_t fan_comp(uint64_t a, int k) { uint64_t t = coop_rd_ptr(a + 0x228); return t ? coop_rd_ptr(t + 8 * (uint64_t)k) : 0; }
+static uint64_t fan_comp(uint64_t a, int k) { uint64_t t = coop_actor_comps(a); return t ? coop_rd_ptr(t + 8 * (uint64_t)k) : 0; }
 static void fanset_test(Cpu *c, uint64_t me) {
     static int which = -1, stage;
     static _Alignas(16) uint8_t handle[0x40], link[0x40];
@@ -8573,7 +8573,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
         }
         if (f2 == 1 && coop_handle_status(h2) == 3) { uint64_t ref; fan2 = coop_claim(c, h2, l2, &ref); f2 = fan2 ? 2 : 9; }
         {
-            uint64_t d0 = coop_rd_ptr(coop_rd_ptr(fan + 0x228) + 0x2f8);
+            uint64_t d0 = coop_rd_ptr(coop_actor_comps(fan) + 0x2f8);
             uint32_t flag = 0;
             if (!have_rec && d0 && coop_rd(d0 + 0x1a4, &flag, 4) && flag && have_prev) {
                 coop_rd(d0 + 0x1a0, rec, sizeof rec), have_rec = 1;
@@ -8581,7 +8581,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
                 for (int i = 0; i < 0x160 / 4; i++) n += chg[i] = memcmp(rec + 4 * i, prev + 4 * i, 4) != 0;
                 rt_log("coop: test: fanset: hit record kept at %.3f s, %d words changed", now, n);
             } else if (!have_rec && d0 && coop_rd(d0 + 0x1a0, prev, sizeof prev)) have_prev = 1;
-            uint64_t d2 = fan2 ? coop_rd_ptr(coop_rd_ptr(fan2 + 0x228) + 0x2f8) : 0;
+            uint64_t d2 = fan2 ? coop_rd_ptr(coop_actor_comps(fan2) + 0x2f8) : 0;
             if (have_rec && !replayed && now > 38 && d2) {
                 float p1[3], p2[3], hp[3];
                 coop_rd(fan + COOP_ACTOR_POS, p1, 12), coop_rd(fan2 + COOP_ACTOR_POS, p2, 12);
@@ -8630,7 +8630,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
         static int have;
         static int64_t last_us;
         int64_t us = frame_step_world_us();
-        uint64_t dc = coop_rd_ptr(coop_rd_ptr(fan + 0x228) + 0x2f8);
+        uint64_t dc = coop_rd_ptr(coop_actor_comps(fan) + 0x2f8);
         if (now > 33.5 && now < 35 && dc && us != last_us) {
             static uint32_t cur[0x2000 / 4];
             last_us = us;
@@ -8659,7 +8659,7 @@ static void fanset_test(Cpu *c, uint64_t me) {
             rt_log("coop: test: fanset: arrow %llx", (unsigned long long)arrow);
         }
         if (ast == 2 && av++ < 6) {
-            uint64_t phys = coop_rd_ptr(coop_rd_ptr(arrow + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+            uint64_t phys = coop_rd_ptr(coop_actor_comps(arrow) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
             uint64_t body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
             _Alignas(16) float v[4] = {0, 0, -30, 0};
             if (body) coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
@@ -8855,7 +8855,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         memcpy(q, sent[i].pos, 12);
         if (a) coop_rd(a + COOP_ACTOR_POS, q, 12);
         if (a && (sent[i].flags & COOP_OBJ_LOCAL)) {   // nocked: kept where its model is
-            uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x8) + 0x28);
+            uint64_t model = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x8) + 0x28);
             float mt[12];
             if (model && coop_rd(model + 0x1f8, mt, sizeof mt)) q[0] = mt[3], q[1] = mt[7], q[2] = mt[11];
         }
@@ -8977,7 +8977,7 @@ static void grave_count_fn(uint64_t a, void *arg) {
     if (l + 48 < 512) snprintf(line + l, 512 - l, " [%llx state %d id %u]", (unsigned long long)a, (int)st, id);
 }
 static void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
-    uint64_t ck[2] = {coop_rd_ptr(standin + 0x228), coop_rd_ptr(me + 0x228)}, sh[2], s128[2], eq[2], shoot[2] = {0, 0};
+    uint64_t ck[2] = {coop_actor_comps(standin), coop_actor_comps(me)}, sh[2], s128[2], eq[2], shoot[2] = {0, 0};
     uint32_t r4614[2] = {0, 0}, max = 0;
     int row = -1;
     uint64_t w28 = 0;
@@ -9019,7 +9019,7 @@ static void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
 // copies into its handle): +0x28 the holder, +0x30 the id; the actor is [holder+0x40] while [holder+0x48] is that id
 // (main+0x1b2f20). Read from the code only: the pool's layout has not been seen in a run (the log below says).
 static uint64_t grave_of(uint64_t actor) {
-    uint64_t comps = actor ? coop_rd_ptr(actor + 0x228) : 0, sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
+    uint64_t comps = coop_actor_comps(actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
     int row = -1;
     if (!sh || !grave_row(sh, &row, &w28) || row < 0) return 0;
     uint64_t tab = coop_rd_ptr(sh + 0x20), ent = tab ? coop_rd_ptr(tab + (uint64_t)row * 0x38 + 0x10) : 0;
@@ -9039,7 +9039,7 @@ void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a
     if (!me_ch || channel != me_ch || (id != 0x7691000bu && id != 0x7691000cu)) return;
     if (id == 0x7691000cu) { atomic_fetch_add(&ew_end_n, 1); return; }
     // (the EquipmentUser at [comps+0x230], read without eq_of_actor, which writes its cache: this may be another thread)
-    uint64_t me = me_ch - 0x378, eq = coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x230);
+    uint64_t me = me_ch - 0x378, eq = coop_rd_ptr(coop_actor_comps(me) + 0x230);
     uint32_t r = 0;
     if (eq) coop_rd(eq + 0x4614, &r, 4);
     atomic_store(&ew_ratio, (uint8_t)(r > 3 ? 3 : r));
@@ -9107,7 +9107,7 @@ static void ew_send(Cpu *c, int i, Slot *s, uint32_t id) {
                             (unsigned long long)g, key, (int)st);
 }
 static void ew_shoot(Cpu *c, int i, Slot *s) {
-    uint64_t comps = coop_rd_ptr(s->actor + 0x228), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
+    uint64_t comps = coop_actor_comps(s->actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, w28 = 0;
     int row = -1;
     static int said;
     s->ew_shot = 0;
@@ -9163,7 +9163,7 @@ static void ew_shoot(Cpu *c, int i, Slot *s) {
 // +0xb68; its name is [[G+0x20] + entry * 0x48]+0x10, under the count [G+0x18] (main+0x1bccd80).
 static int ew_as_code(uint64_t me) {
     if (!me) return 0;
-    uint64_t comps = coop_rd_ptr(me + 0x228), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
+    uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
     if (!pc || coop_rd_ptr(pc + 0x18) != me) return 0;   // (the component names its actor at +0x18)
     int32_t idx = -1, n = 0;
     uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18);
@@ -9181,7 +9181,7 @@ static int ew_as_code(uint64_t me) {
 }
 // The AS's XLink bridge (above) of an actor, 0 when it has none naming it at +0x70.
 static uint64_t ew_bridge(uint64_t actor) {
-    uint64_t b = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x298) : 0;
+    uint64_t b = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x298) : 0;
     return b && coop_rd_ptr(b + 0x70) == actor ? b : 0;
 }
 static void ew_as_tick(Cpu *c, int i, Slot *s) {
@@ -9193,7 +9193,7 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
     const char *a = action_of[s->ew_as_want & 3];
     if (!*a && s->ew_fx_slot < 0) return;   // (nothing played: nothing to end)
     uint64_t own = ew_bridge(s->actor), b = own ? own : ew_bridge(coop_player_actor());
-    uint64_t xl = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x68);
+    uint64_t xl = coop_rd_ptr(coop_actor_comps(s->actor) + 0x68);
     if (own && coop_rd_ptr(own + 0x80)) xl = coop_rd_ptr(own + 0x80);   // (the bridge's own users when it has some)
     uint64_t eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     int8_t base = 0;
@@ -9255,7 +9255,7 @@ static __thread int lfx_inside;
 // stand-in's, by slot. The hook reads none.
 static _Atomic uint64_t lfx_me_eu, lfx_me_su, lfx_si_eu[COOP_MAX_PLAYERS], lfx_si_su[COOP_MAX_PLAYERS];
 static int users_of(uint64_t actor, uint64_t *eu, uint64_t *su) {
-    uint64_t xl = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x68) : 0;
+    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
     *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     return xl != 0;
 }
@@ -9419,7 +9419,7 @@ static void ew_standin_tick(Cpu *c, int i, Slot *s) {
     int charge = (w ^ h) & 3, burst = (w ^ h) & 0xc, end = (w ^ h) & 0x30;
     if (s->ew_shot && burst) {
         s->ew_have = (uint8_t)((h & ~0xc) | (w & 0xc));
-        uint64_t eq = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x230);   // (the EquipmentUser the grave's ratio query reads)
+        uint64_t eq = coop_rd_ptr(coop_actor_comps(s->actor) + 0x230);   // (the EquipmentUser the grave's ratio query reads)
         if (eq) ST32(eq + 0x4614, (uint32_t)(w >> 6 & 3));   // (the grave reads its parent's)
         ew_send(c, i, s, 0x7691000bu);
     } else if (s->ew_shot && end) {
@@ -9483,7 +9483,7 @@ static _Atomic uint64_t wave_shooter;
 static _Atomic uint32_t wave_key_me, wave_n_me, wave_type_me, wave_bits_me[4];
 static uint64_t wave_of(uint64_t actor) {
     uint32_t key = atomic_load(&wave_key_me);
-    uint64_t sh = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x448) : 0;
+    uint64_t sh = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x448) : 0;
     int row = key ? row_index(sh, key) : -1;
     return row < 0 ? 0 : row_actor(sh, row);
 }
@@ -9510,7 +9510,7 @@ void coop_players_shot_seen(Cpu *c) {
 }
 // The name of the Player's running AS command (ew_as_code's read, any name): what this Link did when it shot.
 static int as_command_name(uint64_t me, char *out, int n) {
-    uint64_t comps = me ? coop_rd_ptr(me + 0x228) : 0, pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
+    uint64_t comps = coop_actor_comps(me), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
     int32_t idx = -1, cnt = 0;
     uint64_t g = comps ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18) : 0;
     out[0] = 0;
@@ -9521,7 +9521,7 @@ static int as_command_name(uint64_t me, char *out, int n) {
     return 1;
 }
 static void wave_owner_tick(uint64_t me, NetState *st) {
-    uint64_t sh = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x448) : 0;
+    uint64_t sh = me ? coop_rd_ptr(coop_actor_comps(me) + 0x448) : 0;
     static uint64_t sh_was;
     if (sh != sh_was) {   // (a new Shooter, or none: its PlayerShockWave row found again by the pool actor's name)
         uint32_t key = 0;
@@ -9570,10 +9570,10 @@ static uint64_t guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a
 }
 static void wave_shoot(Cpu *c, int i, Slot *s) {
     static int said, probed[COOP_MAX_PLAYERS];
-    uint64_t comps = coop_rd_ptr(s->actor + 0x228), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, eq = comps ? coop_rd_ptr(comps + 0x230) : 0;
+    uint64_t comps = coop_actor_comps(s->actor), sh = comps ? coop_rd_ptr(comps + 0x448) : 0, eq = comps ? coop_rd_ptr(comps + 0x230) : 0;
     int row = row_index(sh, s->wave_key);
     uint64_t pool = row >= 0 ? row_actor(sh, row) : 0, weapon = eq ? gear_row_actor(eq, 0) : 0;
-    uint64_t watk = weapon ? coop_rd_ptr(coop_rd_ptr(weapon + 0x228) + 0x508) : 0, e1620 = eq ? coop_rd_ptr(eq + 0x1620) : 0;
+    uint64_t watk = weapon ? coop_rd_ptr(coop_actor_comps(weapon) + 0x508) : 0, e1620 = eq ? coop_rd_ptr(eq + 0x1620) : 0;
     uint64_t gpt = comps ? coop_rd_ptr(comps + 0xa8) : 0;
     if (!probed[i]++)   // (once per slot: what the call reads)
         rt_log("coop: wave: slot %d: its stand-in's Shooter %llx, row %d of key %08x (pool actor %llx), EquipmentUser %llx (+0x18 %s, "
@@ -9609,7 +9609,7 @@ static void wave_standin_tick(Cpu *c, int i, Slot *s) {
 // GMC+0x9b, and the model's update flag GMC+0xac bit 0 when the byte goes from none to some or back [read]. Only that
 // bit: the stand-in's other hidden reasons stay its own game's.
 static void standin_eaten_hide(int i, Slot *s) {
-    uint64_t comps = s->actor ? coop_rd_ptr(s->actor + 0x228) : 0, gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
+    uint64_t comps = coop_actor_comps(s->actor), gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
     // (and while its owner is in another map: "Another map"; or in a cutscene: coop_story.c)
@@ -9840,7 +9840,7 @@ void coop_players_tick(Cpu *c) {
         // drew its stand-in where its actor was, at the mouth, outside their copy (the tester's Like Like play,
         // 2026-11-22). Sent as flags bit 14 and set on the stand-in the same way (standin_eaten_hide).
         {
-            uint64_t comps = coop_rd_ptr(me + 0x228), gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
+            uint64_t comps = coop_actor_comps(me), gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
             uint8_t hb = 0;
             if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= COOP_ST_EATEN;
         }
@@ -10272,7 +10272,7 @@ void coop_players_tick(Cpu *c) {
             // main+0xae4300 from 1.2.1's 0xe8be30, the same code; TotK Online does it, read for behaviour only), so
             // the physics does not push it about.
             if (s->state == LIVE && s->actor) {
-                uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x50) + 0x20) + 0x150);
+                uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(s->actor) + 0x50) + 0x20) + 0x150);
                 if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")

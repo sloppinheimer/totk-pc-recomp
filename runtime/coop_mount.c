@@ -165,7 +165,7 @@ static const char *const *gait_names(int kind, const char *nm, int *n) {
 }
 #undef GN
 static uint64_t asbb_of(uint64_t actor) {
-    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x40) + 0x18) + 0x18);
     return g ? coop_rd_ptr(g + 0x40) : 0;
 }
 // A guest call with a float in s0 and the float result read from s0 (the vector registers are put back).
@@ -280,7 +280,7 @@ static void tnames_seed(void) {
 }
 
 // ---- Reads of the game --------------------------------------------------------------------------------------------------
-static uint64_t rider_of(uint64_t actor) { uint64_t k = en_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
+static uint64_t rider_of(uint64_t actor) { uint64_t k = coop_actor_comps(actor); return k ? coop_rd_ptr(k + 0x410) : 0; }
 // What a rider component sits on: its riding word +0x38 is 1 and its mount link (+0x20: +8 the reference object,
 // whose +0x40 is the actor and +0x48 its id; +0x10 the id the link holds) names a live actor (research R20).
 static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
@@ -398,7 +398,7 @@ static void orthonorm(float m[12]) {   // (the rotation rows made orthonormal: a
 // The owner: this game's rider actor's matrix in its seat bone's frame. 0: no seat bone (the place in the mount's
 // frame is stated instead).
 static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16_t *bone, float rel_t[3], int16_t rq[4]) {
-    uint64_t mb = coop_rd_ptr(en_comps(rider_actor) + 0x18);
+    uint64_t mb = coop_rd_ptr(coop_actor_comps(rider_actor) + 0x18);
     uint16_t u = 0xffff, b = 0xffff;
     float F[12], p[3], R[9];
     if (!mb || !coop_rd(mb + 0x38, &u, 2) || !coop_rd(mb + 0x3a, &b, 2) || u == 0xffff || b == 0xffff) return 0;
@@ -513,7 +513,7 @@ void coop_mount_owner_changes(const En *e, uint64_t owner) {
 #define HORSE_COAT_MAX 40   // the coat the init draws: (r * 31) >> 32 or (r * 41) >> 32, 0..40 [read: main+0xc2a2cc]
 #define HORSE_FEET_MAX 2    // the feet: (r * 3) >> 32, 0..2 [read: main+0xc2a2cc]
 int coop_horse_look(uint64_t a, int *coat, int *feet) {
-    uint64_t h = a ? coop_rd_ptr(en_comps(a) + 0x2d0) : 0;
+    uint64_t h = a ? coop_rd_ptr(coop_actor_comps(a) + 0x2d0) : 0;
     int32_t c = -1, f = -1;
     if (!h || coop_rd_ptr(h + 0x18) != a || !coop_rd(h + 0x20, &c, 4) || !coop_rd(h + 0x24, &f, 4)) return 0;
     if (c < 0 || c > HORSE_COAT_MAX || f < 0 || f > HORSE_FEET_MAX) return 0;   // (the init's own ranges: coop_spawn_sync.c horse_create)
@@ -525,7 +525,7 @@ int coop_horse_look(uint64_t a, int *coat, int *feet) {
 // as Horse_IsRide's 0x9f7690f3 is]. Not 0: a player's own horse, made in this game from its save; a copy made by name
 // has none.
 static uint64_t horse_uid(uint64_t a) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
+    uint64_t t = coop_actor_comps(a), c0 = t ? coop_rd_ptr(t) : 0, bb = c0 ? coop_rd_ptr(c0 + 0x10) : 0;
     uint64_t tab = bb ? coop_rd_ptr(bb + 0x5d0 + 0x30) : 0, vals = bb ? coop_rd_ptr(bb + 0x5d0 + 8) : 0;
     int32_t size = 0, count = 0;
     if (!tab || !vals || !coop_rd(bb + 0x5d0 + 0x3c, &size, 4) || !coop_rd(bb + 0x5d0, &count, 4) || size <= 0 || size > 4096) return 0;
@@ -585,7 +585,7 @@ int coop_mount_own_keep(const En *e) {   // (coop_enemy.c handover: not offered 
 
 // ---- Phase 0: read and send, take and show (coop_enemy_copy.c en_copy_phase0) ---------------------------------------------
 static void tack_read(uint64_t actor, uint32_t t[3]) {
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     for (int s = 0; s < 3; s++) {
         t[s] = 0;
         uint64_t ln = eu + 0x20 + (uint64_t)(TACK_SLOT0 + s) * 0x18, ref = eu ? coop_rd_ptr(ln + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -609,7 +609,7 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
 static void lynel_rodeo(Cpu *c, const En *e, uint8_t rider) {
     int i = (int)(e - en_tab);
     if (rider != 1 + coop_net_id() || sit.i != i || strncmp(e->name, "Enemy_Lynel", 11)) return;
-    uint64_t now = en_now(), bsa = coop_rd_ptr(en_comps(e->actor) + 0x158);
+    uint64_t now = en_now(), bsa = coop_rd_ptr(coop_actor_comps(e->actor) + 0x158);
     uint32_t v = 0;
     EnCell *m = &en_map[e->cell];
     int ok = e->life == EN_LIVE && bsa && coop_rd(bsa + 0x58, &v, 4) && v && v != LYNEL_RODEO_VERB && en_hp_of(e->actor) > 0 &&
@@ -831,7 +831,7 @@ static int seat_bone_now(int i, uint64_t actor, uint16_t unit, uint16_t bone, fl
 static struct { _Atomic uint32_t seq; uint32_t frame; uint16_t unit, bone; uint64_t rider, mount; float rel[12]; } held_bone[COOP_MAX_PLAYERS + 1];
 static int bind_of(uint64_t rider_actor, uint64_t *mount, uint16_t *u, uint16_t *b, float L[12]) {
     uint64_t r = rider_of(rider_actor), mb = 0;
-    *mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = *mount ? coop_rd_ptr(en_comps(rider_actor) + 0x18) : 0;
+    *mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = *mount ? coop_rd_ptr(coop_actor_comps(rider_actor) + 0x18) : 0;
     return mb && coop_rd(mb + 0x38, u, 2) && coop_rd(mb + 0x3a, b, 2) && *u != 0xffff && *b != 0xffff && coop_rd(mb + 0x40, L, 48);
 }
 static void held_bone_note(void) {   // (phase 0)
@@ -1114,7 +1114,7 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     uint32_t have[3];
     tack_read(actor, have);
     uint32_t fr = coop_sess_frame_no();
-    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230);
     int flying = 0;
     for (int s = 0; eu && s < 3; s++) flying |= tack_pending(eu, TACK_SLOT0 + s) << s;
     uint8_t body = 0;

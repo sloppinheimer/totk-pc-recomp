@@ -62,7 +62,7 @@ static int body_type(uint64_t body) {   // (as coop_enemy_copy.c body_type: 0 st
 // apply takes the old byte up, and is not saved or cleared (clearing it could drop a change the game made meanwhile).
 // Which code clears it after the apply is not read.
 static void set_drawn(uint64_t a, uint8_t hm) {
-    uint64_t g = coop_rd_ptr(en_comps(a) + 0x280);
+    uint64_t g = coop_rd_ptr(coop_actor_comps(a) + 0x280);
     if (!g) return;
     memcpy((void *)(uintptr_t)(g + 0x9d), &hm, 1);
     __atomic_fetch_or((uint32_t *)(uintptr_t)(g + 0xac), 0x200u, __ATOMIC_SEQ_CST);
@@ -73,12 +73,12 @@ static void set_drawn(uint64_t a, uint8_t hm) {
 // and undone here each tick; the game switching it off during the hide is not seen (it ORs a bit already set, and the
 // word does not change), so the show switches it on when this code holds it off, as the last state seen was on.
 static int talk_is_on(uint64_t a) {
-    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
     uint32_t w = 0;
     return s && coop_rd(s + 0x20, &w, 4) && !(w & 1);
 }
 static void talk_off(uint64_t a) {
-    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
     uint32_t w = 0, n = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || (w & 1)) return;
     __atomic_fetch_or((uint32_t *)(uintptr_t)(s + 0x20), 1u, __ATOMIC_SEQ_CST);
@@ -87,7 +87,7 @@ static void talk_off(uint64_t a) {
         for (uint32_t i = 0; i < n; i++) __atomic_fetch_and((uint16_t *)(uintptr_t)(arr + (uint64_t)i * 0x88 + 0x20), (uint16_t)~1u, __ATOMIC_SEQ_CST);
 }
 static void talk_on(Cpu *c, uint64_t a) {
-    uint64_t s = coop_rd_ptr(en_comps(a) + 0x130);
+    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
     uint32_t w = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || !(w & 1)) return;
     __atomic_fetch_and((uint32_t *)(uintptr_t)(s + 0x20), ~1u, __ATOMIC_SEQ_CST);
@@ -150,7 +150,7 @@ void coop_disguise_tick(Cpu *c) {
         for (int i = 0; i < HID_N && at < 0; i++) if (!atomic_load(&hid[i].actor)) at = i;
         uint32_t gen = 0;
         if (at < 0 || !coop_rd(a + 0x10, &gen, 4)) continue;
-        uint64_t g = coop_rd_ptr(en_comps(a) + 0x280), b = coop_main_body(a);
+        uint64_t g = coop_rd_ptr(coop_actor_comps(a) + 0x280), b = coop_main_body(a);
         hid[at].gen = gen;
         hid[at].hm = 0;
         if (g) coop_rd(g + 0x9d, &hid[at].hm, 1);

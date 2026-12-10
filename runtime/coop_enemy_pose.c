@@ -94,7 +94,7 @@ static int is_skeleton(uint64_t s) {
     return n >= 4 && n <= 600 && w[4] && w[4] == w[0xc] && (w[3] - w[4] == (uint64_t)n * 0x40 || w[0xb] - w[4] == (uint64_t)n * 0x40);
 }
 
-static uint64_t enemy_model(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x8) + 0x28); }
+static uint64_t enemy_model(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x8) + 0x28); }
 // An actor's body skeleton from its model: model +0x18 +0 +0x58 +0xb0.
 static uint64_t enemy_skeleton(uint64_t a) {
     static const uint32_t path[4] = {0x18, 0, 0x58, 0xb0};
@@ -549,7 +549,7 @@ static int pose_probe_impl(uint64_t a, float out[24]) {
             out[22] = g, out[23] = (float)(fr - o->frame);
         }
     }
-    uint64_t lod = coop_rd_ptr(en_comps(a) + 0xb0);
+    uint64_t lod = coop_rd_ptr(coop_actor_comps(a) + 0xb0);
     uint8_t view = 0;
     if (lod) coop_rd(lod + 0xad, &view, 1);
     out[9] = view;
@@ -1357,7 +1357,7 @@ static void kack_send(uint64_t me) {   // (the copy's side, phase 0 under pose_l
 }
 
 static void en_pose_precalc(uint64_t actor, EnCell *m) {
-    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+    uint64_t rg = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);
     // (a pose each 33 ms or so, pose_send_frame, and each frame for those in pose_full. Sent every frame the Molduga's copy
@@ -1480,7 +1480,7 @@ static int pose_len_of(const uint8_t *p) {   // (a whole pose in the old format:
     return n && n <= PUP_BONES ? POSE_ROOT + n * POSE_BONE : 0;
 }
 static int rag_full(uint64_t actor) {
-    uint64_t rg = actor ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
+    uint64_t rg = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x3e8) : 0;
     int32_t rs = 0;
     return rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
 }
@@ -1819,7 +1819,7 @@ void en_pose_phase0(void) {
 // Skl_Root, body bone 3 under Root: read as the body's record number, an earlier try moved another bone (bone 0 agreed
 // and the bones under Skl_Root stood 8 m off whatever was written). The body record found, or -1.
 static int req_body_record(uint64_t actor, uint64_t sk, int16_t *pose_bone) {
-    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
     uint32_t n = 0;
     if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
     uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
@@ -1861,7 +1861,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
     if (now - was > 1000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
-        uint64_t S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158), M = S ? coop_rd_ptr(S + 0x148) : 0;
+        uint64_t S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158), M = S ? coop_rd_ptr(S + 0x148) : 0;
         uint32_t m20 = 0, s158 = 0, s160 = 0;
         if (M) coop_rd(M + 0x20, &m20, 4);
         if (S) coop_rd(S + 0x158, &s158, 4), coop_rd(S + 0x160, &s160, 4);
@@ -1909,7 +1909,7 @@ void en_look_cell_reset(int cell) {
     plat_mutex_unlock(&lk_lk);
 }
 static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton's records the actor's looks turn; 0 none
-    uint64_t sk = enemy_skeleton(a), S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) + 0x158), arr;
+    uint64_t sk = enemy_skeleton(a), S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x158), arr;
     int32_t nc = 0;
     uint16_t nbones = 0;
     int n = 0;
@@ -2114,7 +2114,7 @@ int en_pose_phys_hook(Cpu *c) {
     float before[3][3] = {{0}}, after[3][3] = {{0}};
     static const int bones[3] = {5, 20, 40};
     for (int k = 0; k < 3; k++) coop_enemy_bone_world(a, bones[k], before[k]);
-    uint64_t comps = en_comps(a), rag = comps ? coop_rd_ptr(comps + 0x3e8) : 0, mc = comps ? coop_rd_ptr(comps + 0x50) : 0;
+    uint64_t comps = coop_actor_comps(a), rag = comps ? coop_rd_ptr(comps + 0x3e8) : 0, mc = comps ? coop_rd_ptr(comps + 0x50) : 0;
     int32_t rs = -1, cnt = 0;
     uint32_t w10 = 0, fl = 0;
     uint16_t h16 = 0;
@@ -2167,7 +2167,7 @@ int en_pose_push(Cpu *c) {
         if (lkp.done > 0) ST8(lkp.model + 0x240, was | 1);
         static _Atomic int said;
         if (lkp.done > 0 && atomic_fetch_add(&said, 1) < 8) {   // (once an actor or so: the model's mark and the controller set's warp bits at this push)
-            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(lkp.actor + 0x228) + 0x50) + 0x20);
+            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(lkp.actor) + 0x50) + 0x20);
             uint32_t f188 = 0;
             char nm[48];
             if (ctl) coop_rd(ctl + 0x188, &f188, 4);
@@ -2186,7 +2186,7 @@ int en_pose_push(Cpu *c) {
             skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
             // (R70's open guess: whether the put bits 0 and 1 of Ctl+0x188 are clear by the phase, the calc's warp having
             // run; Ctl = [[actor+0x228]+0x50]+0x20)
-            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(pre.actor + 0x228) + 0x50) + 0x20);
+            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(pre.actor) + 0x50) + 0x20);
             uint32_t f188 = 0;
             if (ctl) coop_rd(ctl + 0x188, &f188, 4);
             rt_log("coop: en: pose: the copy %llx's controller set %llx holds +0x188 & 0x403 = %#x at its push", (unsigned long long)pre.actor, (unsigned long long)ctl, f188 & 0x403);
@@ -2245,7 +2245,7 @@ static int wp_valid(int k, uint64_t w) {
 }
 // (the place a bound weapon should have: its holder's bone final as drawn now, times the bind's local matrix)
 static int wp_expect(uint64_t w, uint64_t holder, float out[3], int *mode, int *bone) {
-    uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+    uint64_t bind = coop_rd_ptr(coop_actor_comps(w) + 0x18);
     int32_t pid = -1, md = -1;
     int16_t ui = -1, bi = -1;
     float L[12], F[12];
@@ -2283,7 +2283,7 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
         float g = sqrtf((wp[0] - e[0]) * (wp[0] - e[0]) + (wp[1] - e[1]) * (wp[1] - e[1]) + (wp[2] - e[2]) * (wp[2] - e[2]));
         static _Atomic int said_gap;
         if (g > 0.05f && atomic_fetch_add(&said_gap, 1) < 12) {
-            uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+            uint64_t bind = coop_rd_ptr(coop_actor_comps(w) + 0x18);
             int32_t pid = -1;
             char nm[48];
             if (bind) coop_rd(bind + 0x80, &pid, 4);
@@ -2293,7 +2293,7 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
     }
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 6) {
-        uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+        uint64_t bind = coop_rd_ptr(coop_actor_comps(w) + 0x18);
         int32_t pid = -1;
         uint8_t f1a4 = 0;
         char bname[40] = "", nm[48];
@@ -2426,7 +2426,7 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     // (every frame for the owner's own while its ragdoll is full: the every-30 sample saw one parity of frames only, and a
     // Stal copy is drawn off its owner on one frame in two in a ragdoll; PLAN.md "Stal heads and a Stal body's collapse")
     int32_t rs = 0;
-    uint64_t rg = kind == 0 ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
+    uint64_t rg = kind == 0 ? coop_rd_ptr(coop_actor_comps(actor) + 0x3e8) : 0;
     int every = rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
     // (and every frame of every kind while the enemy is dying: a construct's copy drew a fall of its own through its
     // death while put on every frame, and its owner's pieces lay where physics put them; do its owner's records hold
@@ -2636,7 +2636,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
         bb_cell[cell].actor = actor, bb_cell[cell].gen = agen, bb_cell[cell].kind = en_talus_fort(s) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
     }
     if (bb_cell[cell].kind < 0) return;
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20), model = enemy_model(actor);
     uint64_t mainb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     _Alignas(16) float mb[12];
     if (!ctl || !model || !mainb || !coop_rd(mainb + 0x98, mb, sizeof mb)) return;
@@ -2712,7 +2712,7 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
 // Generic: any enemy whose AI puts an entry on that list (R19: the soldier and captain Constructs, families F04, F31,
 // F52, F95, and CDungeon_Practice, F57).
 static void dynb_own(uint64_t actor, EnCell *m) {
-    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+    uint64_t rg = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
     int32_t n = 0;
     if (!rg || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) return;
     int cl = en_cell(m);
@@ -2883,7 +2883,7 @@ static void model_follow(uint64_t actor, EnCell *m, uint64_t model) {
     uint32_t fl = 0, red = 0;
     float was[12], p[3], r[9], A[12], now[12], d = 0;
     if (!model || !coop_rd(actor + 0x5ac, &fl, 4) || !coop_rd(actor + 0x3fc, &red, 4) || (!(fl & 0x20) && !(red & 3))) return;
-    uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+    uint64_t rg = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
     int32_t rs = 0;
     if (rg && coop_rd(rg + 0x20, &rs, 4) && rs) return;
     if (!coop_rd(model + 0x1f8, was, sizeof was) || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
@@ -2929,7 +2929,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     diag_enter(m);
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) {   // this game's own: the phase, then its bones are kept to send
-        uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
+        uint64_t rg = coop_rd_ptr(coop_actor_comps(actor) + 0x3e8);
         int32_t rs = 0;
         int rag = (rg && coop_rd(rg + 0x20, &rs, 4) && rs) || pose_stream(m);
         if (pose_test() && pose_stream(m)) atomic_fetch_add(&pk_phase[en_cell(m)], 1);

@@ -334,7 +334,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
         uint32_t fr = coop_sess_frame_no(), was = atomic_load(&swept);
         if (was != fr && atomic_compare_exchange_strong(&swept, &was, fr)) part_sweep(fr, 0);
     }
-    uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
+    uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x428);
     if (!ac) return;
     if (m->show_arm[1] & 0x80) {
         uint8_t layer = m->show_arm[0], own = 0;
@@ -383,7 +383,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
 
 // The owner's two held values, for STATE (0x80 in the second: stated).
 void en_arm_read(uint64_t actor, uint8_t out[2]) {
-    uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
+    uint64_t ac = coop_rd_ptr(coop_actor_comps(actor) + 0x428);
     uint16_t mask = 0;
     out[0] = 0x16, out[1] = 0;
     if (ac && coop_rd(ac + 0x23, &out[0], 1) && coop_rd(ac + 0x26, &mask, 2)) out[1] = (uint8_t)(0x80 | (mask & 1));
@@ -494,7 +494,7 @@ void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (sw_open[cell].actor != actor || sw_open[cell].gen != agen) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor, sw_open[cell].gen = agen; return; }
-    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), now = plat_now_ns();
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x4a0), now = plat_now_ns();
     int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
     for (int k = 0; comp && k < 4; k++) {
         if (!sw_open[cell].hash[k]) continue;
@@ -518,7 +518,7 @@ void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
 // The copy's pre-calc: its owner's requests, each made once, in the order they came
 void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = en_cell(m) + 1, c4 = en_cell(m);
-    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0);
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x4a0);
     for (;;) {   // (oldest first)
         int best = -1;
         for (int k = 0; k < SWQ; k++)
@@ -561,7 +561,7 @@ void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 void en_sweep_state(uint64_t actor, const char *name, EnState *s) {
     s->swn = 0;
     if (strncmp(name, "Enemy_Treant", 12)) return;
-    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
+    uint64_t comp = coop_rd_ptr(coop_actor_comps(actor) + 0x4a0), arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
     uint32_t cap = 0;
     if (!arr || !coop_rd(comp + 0x34, &cap, 4) || !cap || cap >= 4096) return;
     int n = 0;

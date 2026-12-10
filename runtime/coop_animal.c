@@ -511,7 +511,7 @@ void coop_an_standin_terror(Cpu *c) {
     int saved = 0;
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (id == me) continue;
-        uint64_t a = coop_player_standin(id), t = a ? coop_rd_ptr(a + 0x228) : 0, em = t ? coop_rd_ptr(t + 0x378) : 0;
+        uint64_t a = coop_player_standin(id), t = coop_actor_comps(a), em = t ? coop_rd_ptr(t + 0x378) : 0;
         if (!a) continue;
         if (!em || !coop_rd_ptr(em + 0x20)) { atomic_fetch_add(&n_terror_noem, 1); continue; }   // (no emitter, or no object in it)
         if (!saved) memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v), saved = 1;

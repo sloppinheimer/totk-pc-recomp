@@ -353,8 +353,7 @@ static inline int en_stal_head(const char *n) { return strstr(n, "_Bone_") && st
 static inline int en_talus_body(const char *n) {
     return !strncmp(n, "Enemy_Golem", 11) && !en_pebblit(n) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint");
 }
-static inline uint64_t en_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
-static inline uint64_t en_bsa(uint64_t a) { uint64_t k = en_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
+static inline uint64_t en_bsa(uint64_t a) { uint64_t k = coop_actor_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
 int32_t en_hp_of(uint64_t actor);
 void en_pose_of(uint64_t actor, float pose[7]);
 

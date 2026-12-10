@@ -97,7 +97,7 @@ static void enemy_blow_log(uint64_t e) {
     uint8_t tl[4] = {0}, cls = 0;
     int32_t power = 0, rs = -1;
     coop_rd(e + 0x90, tl, 4), coop_rd(e + 0xa0, &power, 4), coop_rd(e + 0x0b, &cls, 1);
-    uint64_t rag = coop_rd_ptr(coop_rd_ptr(en + 0x228) + 0x3e8);   // (the enemy's components, then its ragdoll)
+    uint64_t rag = coop_rd_ptr(coop_actor_comps(en) + 0x3e8);   // (the enemy's components, then its ragdoll)
     if (rag) coop_rd(rag + 0x20, &rs, 4);
     float lp[3] = {0}, bp[3] = {0}, wp[3] = {0};
     coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
@@ -118,7 +118,7 @@ static void enemy_blow_log(uint64_t e) {
 // The actor that shot x, by the handle at +0x70 of its Shootable component ([x +0x228] +0x440; as coop_ctn.c
 // coop_ctn_emitter_of_followed), 0 none.
 static uint64_t shooter_of(uint64_t x) {
-    uint64_t t = x ? coop_rd_ptr(x + 0x228) : 0, sb = t ? coop_rd_ptr(t + 0x440) : 0;
+    uint64_t t = coop_actor_comps(x), sb = t ? coop_rd_ptr(t + 0x440) : 0;
     return sb ? contact_link(sb + 0x70) : 0;
 }
 // x, or the thing it was shot by, is another player's object here: a thrown material's field is no object of its own, its
@@ -187,7 +187,7 @@ static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
 // each asked by its calls +0x30 whether it counts and +0x98 for its actor, as main+0x1cd4db8 asks).
 #define PARTS_MAX 96
 static int parts_of(Cpu *c, uint64_t a, uint64_t *out) {
-    uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, tree = t ? coop_rd_ptr(t + 0x528) : 0, arr;
+    uint64_t t = coop_actor_comps(a), l = t ? coop_rd_ptr(t + 0x500) : 0, tree = t ? coop_rd_ptr(t + 0x528) : 0, arr;
     int32_t n = 0;
     int got = 0;
     if (l && coop_rd(l + 0x20, &n, 4) && n > 0 && n <= 64 && (arr = coop_rd_ptr(l + 0x28)))
@@ -212,7 +212,7 @@ static int parts_of(Cpu *c, uint64_t a, uint64_t *out) {
     return got;
 }
 static uint64_t part_list(uint64_t part) {
-    uint64_t t = part ? coop_rd_ptr(part + 0x228) : 0, o = t ? coop_rd_ptr(t + 0x428) : 0;
+    uint64_t t = coop_actor_comps(part), o = t ? coop_rd_ptr(t + 0x428) : 0;
     return o ? coop_rd_ptr(o + 0x50) : 0;
 }
 // A contact (attacker by, striking object w) on a part of the enemy a, which a's own step takes: the reason it is another game's to
@@ -628,7 +628,7 @@ static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
         coop_rd(node, &b, 1);
         if (src) coop_rd(src + COOP_ACTOR_POS, at, 12);
         // (what was struck: the actor the struck element leads to, its place, and its main body's, [[[comps+0x50]+0x20]+0x150]+0x98)
-        uint64_t st = blast_end(node, 0x50), ph = st ? coop_rd_ptr(st + 0x228) : 0, body;
+        uint64_t st = blast_end(node, 0x50), ph = coop_actor_comps(st), body;
         float sp[3] = {0, 0, 0}, bm[12] = {0};
         char tn[48];
         if (st) coop_rd(st + COOP_ACTOR_POS, sp, 12);
@@ -643,14 +643,14 @@ static void blast_nodes_log(uint64_t a, uint64_t part, uint64_t o, int role) {
 static void parts_blast_log(uint64_t dc) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_DEBUG"); on = v && *v == '1'; }
-    uint64_t a = on ? coop_rd_ptr(dc + 0x198) : 0, t = a ? coop_rd_ptr(a + 0x228) : 0, l = t ? coop_rd_ptr(t + 0x500) : 0, arr;
+    uint64_t a = on ? coop_rd_ptr(dc + 0x198) : 0, t = coop_actor_comps(a), l = t ? coop_rd_ptr(t + 0x500) : 0, arr;
     int role = t ? coop_enemy_role(a) : 0;
     int32_t n = 0;
     if (!role) return;
     blast_nodes_log(a, 0, coop_rd_ptr(dc + 0x1900), role);
     if (!l || !coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
     for (int i = 0; i < n; i++) {
-        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0;
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = coop_actor_comps(part);
         blast_nodes_log(a, part, pt ? coop_rd_ptr(pt + 0x180) : 0, role);
     }
 }
@@ -667,10 +667,10 @@ static void parts_blast_log(uint64_t dc) {
 static void parts_blasts_skip(uint64_t dc) {
     uint64_t a = coop_rd_ptr(dc + 0x198), t, l, arr;
     int32_t n = 0;
-    if (!a || en_cell_state(a) != EM_COPY || !(t = coop_rd_ptr(a + 0x228)) || !(l = coop_rd_ptr(t + 0x500))) return;
+    if (!a || en_cell_state(a) != EM_COPY || !(t = coop_actor_comps(a)) || !(l = coop_rd_ptr(t + 0x500))) return;
     if (!coop_rd(l + 0x20, &n, 4) || n <= 0 || n > 64 || !(arr = coop_rd_ptr(l + 0x28))) return;
     for (int i = 0; i < n; i++) {
-        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = part ? coop_rd_ptr(part + 0x228) : 0, o = pt ? coop_rd_ptr(pt + 0x180) : 0;
+        uint64_t part = contact_link(arr + (uint64_t)i * 0x20), pt = coop_actor_comps(part), o = pt ? coop_rd_ptr(pt + 0x180) : 0;
         int32_t cnt = 0, off = 0;
         if (!o || !coop_rd(o + 0x120, &cnt, 4) || cnt <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400) continue;
         uint64_t first = coop_rd_ptr(o + 0x118), head = o + 0x110;

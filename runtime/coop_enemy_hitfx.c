@@ -64,7 +64,7 @@
 typedef struct { Enid id; uint8_t kind, pad[3]; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;   // kind 0 a Link struck the enemy, 1 the enemy struck a Link
 
 static uint64_t user_of(uint64_t a) {
-    uint64_t k = en_comps(a), u = k ? coop_rd_ptr(k + 0x80) : 0;
+    uint64_t k = coop_actor_comps(a), u = k ? coop_rd_ptr(k + 0x80) : 0;
     return u ? coop_rd_ptr(u + 0x20) : 0;
 }
 static uint64_t enemy_of_user(uint64_t user) {   // the sync's enemy actor here whose user that is, 0 none
