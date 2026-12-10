@@ -39,7 +39,6 @@
 #include "coop_story.h"
 
 #define CHEST_N 32
-#define KIND_CHEST 4           // the OBJS packet's header word 1 (coop_players.c objs_receive)
 #define F_OPENED 1             // record: the chest is opened (its opener in bits 4..7)
 #define F_CLAIM 2              // claim: this player's game opened its copy of the owner's chest
 #define IS_OPENED 0xbf903519u  // murmur3 of "IsOpened", the actor blackboard's bool (TreasureBox BlackboardParamTable)
@@ -159,7 +158,7 @@ static void send_one(const Chest *e, uint8_t flags) {
     uint32_t owner = (uint32_t)e->owner;
     memcpy(&o.pos[0], &owner, 4);
     uint8_t pk[4 + sizeof o];
-    uint16_t h[2] = {1, KIND_CHEST};
+    uint16_t h[2] = {1, COOP_OBJS_CHEST};
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, (int)sizeof pk);
 }
@@ -209,7 +208,7 @@ static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) 
             NetState st;
             uint64_t age = 0;
             if (!coop_net_remote(id, &st, &age) || age > 2000000000ull || st.map != coop_map_here()) continue;
-            memcpy(p, st.pos, 12), ev = (st.flags >> 17 & 3) == 2;
+            memcpy(p, st.pos, 12), ev = (st.flags >> COOP_ST_EVENT_SHIFT & 3) == 2;
         }
         float d = dist2(p, e->pos);
         if (!(d <= HOLD_M * HOLD_M)) continue;

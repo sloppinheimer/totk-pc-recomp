@@ -241,7 +241,7 @@ static int link_reacts(uint64_t me) {
 static int my_react, my_hands;   // (the players tick's thread) link_reacts and the gear in hand at this frame's pack, for the record
 void coop_follow_pack(uint64_t me, NetState *st) {
     if (follow_role() == ROLE_OFF) return;
-    my_react = link_reacts(me), my_hands = (int)(st->flags >> 8 & 7);
+    my_react = link_reacts(me), my_hands = (int)(st->flags >> COOP_ST_HAND_SHIFT & 7);
     st->flags |= (uint32_t)(input_camera_context() & 15) << FL_CAM_SHIFT;
 }
 
@@ -495,7 +495,7 @@ void coop_follow_tick(Cpu *c, uint64_t me, const NetState *st) {
         else if (!why && L.map != st->map) why = "waits: the leader is in another map";
         else if (!why && (coop_sess_loading() || coop_runs_for_ms() < 0)) why = "waits: this game is in a menu or a load";
         else if (!why && focus_only()) why = "waits: the pad moves only the game in focus";
-        else if (!why && (((L.flags | st->flags) >> 17) & 3)) why = "waits: a Link is in an event";
+        else if (!why && (((L.flags | st->flags) >> COOP_ST_EVENT_SHIFT) & 3)) why = "waits: a Link is in an event";
         else if (!why && (L.ride_owner || st->ride_owner)) why = "waits: a Link rides";
         travel_note(st->pos, L.pos, !why, now);
         uint64_t mount = why ? 0 : coop_mount_rides(lead_id);

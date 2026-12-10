@@ -277,9 +277,14 @@ extern "C" void tab_coop(float scale) {
         opt_text_str(line);
         char detail[160];
         int up = coop_upnp_status(detail, sizeof detail);
-        static const UiTextId kUpnp[] = {UI_MENU_COOP_UPNP_WORKING, UI_MENU_COOP_UPNP_WORKING, UI_MENU_COOP_UPNP_OPEN,
-                                         UI_MENU_COOP_UPNP_OPEN_NOIP, UI_MENU_COOP_UPNP_SHARED, UI_MENU_COOP_UPNP_FAILED};
-        snprintf(line, sizeof line, menu_text(kUpnp[up]), detail);
+        UiTextId said = UI_MENU_COOP_UPNP_WORKING;   // (also COOP_UPNP_NONE: not asked yet)
+        switch (up) {
+        case COOP_UPNP_OPEN: said = UI_MENU_COOP_UPNP_OPEN; break;
+        case COOP_UPNP_OPEN_NOIP: said = UI_MENU_COOP_UPNP_OPEN_NOIP; break;
+        case COOP_UPNP_SHARED: said = UI_MENU_COOP_UPNP_SHARED; break;
+        case COOP_UPNP_FAILED: said = UI_MENU_COOP_UPNP_FAILED; break;
+        }
+        snprintf(line, sizeof line, menu_text(said), detail);
         opt_text_str(line, up == COOP_UPNP_FAILED || up == COOP_UPNP_SHARED);
         char addr[96];   // what a joining player types: the address, the port when it is not the usual one, the code
         if (coop_relay_port() == COOP_PORT) snprintf(addr, sizeof addr, "%s %s", ip, code);

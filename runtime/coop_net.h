@@ -157,6 +157,16 @@ typedef struct {
     CoopAnim anim[COOP_ANIM_SLOTS];   // this Link's animation player's first slots (coop_world.c, coop_anim_pack)
     CoopMask mask[COOP_ANIM_MASKS];   // the masks those slots use, as the owner's graph set them
 } NetState;
+// NetState.flags (comments at the field say what each means); follow mode's bits 19, 24, 26..29 are coop_follow.c's.
+#define COOP_ST_HAND_SHIFT 8               // 3 bits: weapon, bow, shield in hand
+#define COOP_ST_SHIELD_PLACED (1u << 11)   // shield_pos / shield_q are set
+#define COOP_ST_LIGHTNING (1u << 12)
+#define COOP_ST_ATTACK (1u << 13)
+#define COOP_ST_EATEN (1u << 14)
+#define COOP_ST_LAYER_SHIFT 15             // 2 bits: map layer
+#define COOP_ST_EVENT_SHIFT 17             // 2 bits: event kind
+#define COOP_ST_FUSEDEV_SHIFT 20           // 2 bits: fused Zonai device, its shield on
+#define COOP_ST_FOLLOWS_AWAY (1u << 25)
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
 // The STATE packet (net version 51) is not the struct: a u8 of parts (bit 0 the gear part), a u16 of the used slots
 // (bit i: anim[i] sent) and a u8 count of masks, then the core (the struct up to gear), the gear part (gear up to
@@ -179,6 +189,9 @@ int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest
 // The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
 typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratch)
 // World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
+// An OBJS packet: u16 count, u16 kind, then count CoopObj. The kinds (coop_players.c objs_receive takes each):
+enum { COOP_OBJS_LIST = 0, COOP_OBJS_TAKEN = 1, COOP_OBJS_HANDOVER = 2, COOP_OBJS_DESTROY = 3, COOP_OBJS_CHEST = 4,
+       COOP_OBJS_WORN = 5, COOP_OBJS_WEAKPOINT = 6, COOP_OBJS_FUSE = 7, COOP_OBJS_FUSE_OFF = 8, COOP_OBJS_LEFT = 9 };
 #define COOP_OBJS_PACKET_MAX (4 + COOP_OBJS_PER_PACKET * (int)sizeof(CoopObj))
 void coop_net_objs_send(const void *data, int len);
 int coop_net_objs_take(void *out, int max, int *from);             // the oldest received; its length, 0 when none

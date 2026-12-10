@@ -1199,7 +1199,7 @@ static void take_send(int owner, uint32_t id) {
     CoopObj o = {.id = id, .flags = (uint8_t)owner};
     snprintf(o.name, sizeof o.name, "taken");
     uint8_t pk[4 + sizeof o];
-    uint16_t h[2] = {1, 1};
+    uint16_t h[2] = {1, COOP_OBJS_TAKEN};
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, sizeof pk);
 }
@@ -5414,7 +5414,7 @@ static void tree_tell(uint64_t me) {
             if (trunk) my_trunks[my_trunks_n % 16].a = f[k].trunk, my_trunks[my_trunks_n % 16].no = f[k].trunk_no, my_trunks[my_trunks_n % 16].key = f[k].key, my_trunks[my_trunks_n++ % 16].tick = prop_tick;
         }
         uint8_t pk[4 + sizeof o];
-        uint16_t h[2] = {(uint16_t)no, 3};
+        uint16_t h[2] = {(uint16_t)no, COOP_OBJS_DESTROY};
         memcpy(pk, h, 4), memcpy(pk + 4, o, no * sizeof o[0]);
         coop_net_objs_send(pk, 4 + no * (int)sizeof o[0]);
         glog_add(&o[0], 1, 0), atomic_fetch_add(&n_gl_own, 1);   // ("The session's destroys": as done here, with its stump)
@@ -5460,7 +5460,7 @@ static void broke_tell(void) {   // (each tick, game thread)
     plat_mutex_unlock(&broke_lk);
     for (int i = 0; i < n;) {
         uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
-        uint16_t h[2] = {0, 3};
+        uint16_t h[2] = {0, COOP_OBJS_DESTROY};
         for (; i < n && h[0] < COOP_OBJS_PER_PACKET; i++) {
             Slot *cs;
             int ck, dup = 0;
@@ -5489,7 +5489,7 @@ static void destroy_watch(uint64_t me) {
         plat_mutex_unlock(&mdied_lk);
         if (ng) {
             uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
-            uint16_t h[2] = {(uint16_t)ng, 3};
+            uint16_t h[2] = {(uint16_t)ng, COOP_OBJS_DESTROY};
             memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
             coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
             for (int i = 0; i < ng; i++) rt_log("coop: my made %s (number %u) went off or broke here; the others are told", gone[i].name, gone[i].id);
@@ -5679,7 +5679,7 @@ static void destroy_watch(uint64_t me) {
         int nwg = coop_enemy_wp_gone(wg, COOP_OBJS_PER_PACKET);
         if (nwg) {
             uint8_t pk6[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
-            uint16_t h[2] = {(uint16_t)nwg, 6};
+            uint16_t h[2] = {(uint16_t)nwg, COOP_OBJS_WEAKPOINT};
             memcpy(pk6, h, 4), memcpy(pk6 + 4, wg, nwg * sizeof(CoopObj));
             coop_net_objs_send(pk6, 4 + nwg * (int)sizeof(CoopObj));
         }
@@ -5687,7 +5687,7 @@ static void destroy_watch(uint64_t me) {
     if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
     if (ng) {
-        uint16_t h[2] = {(uint16_t)ng, 3};
+        uint16_t h[2] = {(uint16_t)ng, COOP_OBJS_DESTROY};
         memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
         coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
         for (int i = 0; i < ng; i++) {   // ("The session's destroys": logged as done here, a cut with its pieces)
@@ -5698,7 +5698,7 @@ static void destroy_watch(uint64_t me) {
         for (int i = 0; i < ng; i++) rt_log("coop: %s (key %08x) was destroyed here; the others are told", gone[i].name, gone[i].id & ~COOP_OBJ_KEYED);
     }
     if (nw) {
-        uint16_t h[2] = {(uint16_t)nw, 5};   // (kind 5: 4 is coop_chest.c KIND_CHEST, both new on 2026-11-23)
+        uint16_t h[2] = {(uint16_t)nw, COOP_OBJS_WORN};
         memcpy(pk, h, 4), memcpy(pk + 4, gone_w, nw * sizeof(CoopObj));
         coop_net_objs_send(pk, 4 + nw * (int)sizeof(CoopObj));
         for (int i = 0; i < nw; i++) {
@@ -6071,7 +6071,7 @@ static struct { CoopObj o; int at, left; } fuse_rep[FUSE_REP];   // kind 7 notic
 static int fuse_rep_n;
 static void fuse_send(const CoopObj *o) {
     uint8_t pk[4 + sizeof *o];
-    uint16_t h[2] = {1, 7};
+    uint16_t h[2] = {1, COOP_OBJS_FUSE};
     memcpy(pk, h, 4), memcpy(pk + 4, o, sizeof *o);
     coop_net_objs_send(pk, sizeof pk);
 }
@@ -6195,7 +6195,7 @@ static uint32_t fuse_dev_flags(uint64_t my_eq) {
     for (int k = 0; my_eq && k < 2; k++) {
         uint64_t a = gear_attachment(eq_item(my_eq, k * 2));
         char nm[48];
-        if (a && !strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6) && coop_ctn_dev_on(a)) f |= 1u << (20 + k);
+        if (a && !strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6) && coop_ctn_dev_on(a)) f |= 1u << (COOP_ST_FUSEDEV_SHIFT + k);
     }
     return f;
 }
@@ -6361,7 +6361,7 @@ static void fuse_off_tick(void) {   // (the players tick: told)
         plat_mutex_unlock(&fuse_off_lk);
         if (!send) continue;
         uint8_t pk[4 + sizeof o];
-        uint16_t h[2] = {1, 8};
+        uint16_t h[2] = {1, COOP_OBJS_FUSE_OFF};
         memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
         coop_net_objs_send(pk, sizeof pk);
         if (send & 2) rt_log("coop: fuse: %s fused to this Link's gear went off or broke (death kind %u): the others are told", o.name, o.flags);
@@ -6867,7 +6867,7 @@ static int obj_take_over(Slot *s, int k) {
     snprintf(o.name, sizeof o.name, "handed over");
     memcpy(&o.pos[0], &props[e].id, 4);
     uint8_t pk[4 + sizeof o];
-    uint16_t h[2] = {1, 2};
+    uint16_t h[2] = {1, COOP_OBJS_HANDOVER};
     memcpy(pk, h, 4), memcpy(pk + 4, &o, sizeof o);
     coop_net_objs_send(pk, sizeof pk);
     coop_star_taken_over(a);   // coop_star.c
@@ -7076,7 +7076,7 @@ static void objs_send(const CoopObj *cur, int n) {
     int in_pk = 0, budget = OBJS_PER_TICK;
     objs_tick++;
 #define OBJS_PUT(o) do { memcpy(pk + 4 + in_pk * sizeof(CoopObj), (o), sizeof(CoopObj)); \
-        if (++in_pk == COOP_OBJS_PER_PACKET) { uint16_t h[2] = {(uint16_t)in_pk, 0}; memcpy(pk, h, 4); \
+        if (++in_pk == COOP_OBJS_PER_PACKET) { uint16_t h[2] = {(uint16_t)in_pk, COOP_OBJS_LIST}; memcpy(pk, h, 4); \
             coop_net_objs_send(pk, 4 + in_pk * (int)sizeof(CoopObj)); in_pk = 0; } budget--; } while (0)
     for (int j = 0; j < objs_sent_n; j++) objs_sent[j].here = 0;
     // Marked here first, all of them: marked only by the loop that stops at the budget, the ones after it went for
@@ -7115,7 +7115,7 @@ static void objs_send(const CoopObj *cur, int n) {
         objs_sent[j] = objs_sent[--objs_sent_n];
     }
     if (in_pk) {
-        uint16_t h[2] = {(uint16_t)in_pk, 0};
+        uint16_t h[2] = {(uint16_t)in_pk, COOP_OBJS_LIST};
         memcpy(pk, h, 4);
         coop_net_objs_send(pk, 4 + in_pk * (int)sizeof(CoopObj));
     }
@@ -7148,7 +7148,6 @@ static void objs_send(const CoopObj *cur, int n) {
 // What travels: OBJS kind 9, entries of a CoopObj (flags: what it says; pos[0]: the number; q: the world; id: the
 // sender's number). Checked: a world is its sender's word about itself alone and no other player here may have it, a
 // claim on a player's drop counts only while that player is not heard, one pick-up's word only of the sender's own.
-#define KIND_LEFT 9
 enum { LEFT_HELLO = 1, LEFT_CLAIM, LEFT_GONE, LEFT_AWAY };   // (LEFT_AWAY: "A drop whose owner goes away")
 enum { L_FREE, L_MINE, L_DONE, L_OTHER, L_WAIT, L_MAKE };   // taken over here; picked up or broken here since; another's; the claim waited for; being made
 #define LEFT_N 128
@@ -7491,7 +7490,7 @@ static void left_send(int what, uint32_t id, uint32_t n, uint64_t w) {   // (id 
         memcpy(pk + 4 + in_pk++ * sizeof o, &o, sizeof o);
     }
     if (in_pk && (!id || in_pk == COOP_OBJS_PER_PACKET)) {
-        uint16_t h[2] = {(uint16_t)in_pk, KIND_LEFT};
+        uint16_t h[2] = {(uint16_t)in_pk, COOP_OBJS_LEFT};
         memcpy(pk, h, 4);
         coop_net_objs_send(pk, 4 + in_pk * (int)sizeof(CoopObj));
         in_pk = 0;
@@ -7622,7 +7621,7 @@ static int away_follows(void) {
 static int away_with(int id) {   // that player's Link and this game's travel together: it follows this one's game, or this follows it
     static NetState st;
     uint64_t age = 0;
-    if (coop_net_remote(id, &st, &age) && (st.flags >> 25 & 1)) return 1;
+    if (coop_net_remote(id, &st, &age) && (st.flags & COOP_ST_FOLLOWS_AWAY)) return 1;
     if (!away_follows()) return 0;
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][COOP_NAME_SIZE];
@@ -7786,7 +7785,7 @@ static void objs_receive(Cpu *c) {
         uint16_t h[2];
         memcpy(h, pk, 4);
         if (h[0] > COOP_OBJS_PER_PACKET || 4 + h[0] * (int)sizeof(CoopObj) > n) continue;
-        if (h[1] == KIND_LEFT) {   // ("What a leaving player's enemies dropped")
+        if (h[1] == COOP_OBJS_LEFT) {   // ("What a leaving player's enemies dropped")
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7794,7 +7793,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 4) {   // a chest an enemy dropped: its owner's record, or a claim that another player opened it (coop_chest.c)
+        if (h[1] == COOP_OBJS_CHEST) {   // a chest an enemy dropped: its owner's record, or a claim that another player opened it (coop_chest.c)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7802,7 +7801,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 7) {   // a placed or keyed object another player fused ("A fused object")
+        if (h[1] == COOP_OBJS_FUSE) {   // a placed or keyed object another player fused ("A fused object")
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7811,7 +7810,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 8) {   // what another player's Link had fused went off on it ("A fused material going off")
+        if (h[1] == COOP_OBJS_FUSE_OFF) {   // what another player's Link had fused went off on it ("A fused material going off")
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7820,7 +7819,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 6) {   // an enemy's weak point broken in another player's game (coop_enemy_rel.c coop_enemy_wp_apply)
+        if (h[1] == COOP_OBJS_WEAKPOINT) {   // an enemy's weak point broken in another player's game (coop_enemy_rel.c coop_enemy_wp_apply)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7829,7 +7828,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 5) {   // what an enemy wore, gone in another player's game (destroy_watch, worn_apply)
+        if (h[1] == COOP_OBJS_WORN) {   // what an enemy wore, gone in another player's game (destroy_watch, worn_apply)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7838,7 +7837,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 3) {   // another player's placed objects destroyed there (destroy_watch)
+        if (h[1] == COOP_OBJS_DESTROY) {   // another player's placed objects destroyed there (destroy_watch)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7849,7 +7848,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 2) {   // another player took objects of this game's with Ultrahand (obj_take_over)
+        if (h[1] == COOP_OBJS_HANDOVER) {   // another player took objects of this game's with Ultrahand (obj_take_over)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -7857,7 +7856,7 @@ static void objs_receive(Cpu *c) {
             }
             continue;
         }
-        if (h[1] == 1) {   // another player picked up objects: this game's own ones are deleted (take_note)
+        if (h[1] == COOP_OBJS_TAKEN) {   // another player picked up objects: this game's own ones are deleted (take_note)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
@@ -8456,11 +8455,11 @@ static int item_local(uint64_t link, uint64_t item, float local[3]) {
 static void shield_send(uint64_t me, uint64_t eq, NetState *st) {
     uint64_t sh = eq_item(eq, 2);
     float l[3], r[9], sr[9], m[9];
-    if (!sh || (st->flags >> 10 & 1) || !item_local(me, sh, l) || l[1] > 0.5f) return;
+    if (!sh || (st->flags >> (COOP_ST_HAND_SHIFT + 2) & 1) || !item_local(me, sh, l) || l[1] > 0.5f) return;
     if (!coop_rd(me + COOP_ACTOR_ROT, r, 36) || !coop_rd(sh + COOP_ACTOR_ROT, sr, 36)) return;
     for (int i = 0; i < 3; i++)   // the shield's rotation in the Link's frame: R^T S
         for (int j = 0; j < 3; j++) m[i * 3 + j] = r[0 * 3 + i] * sr[0 * 3 + j] + r[1 * 3 + i] * sr[1 * 3 + j] + r[2 * 3 + i] * sr[2 * 3 + j];
-    st->flags |= 1u << 11;
+    st->flags |= COOP_ST_SHIELD_PLACED;
     static int said_ss;
     if (said_ss++ < 3) rt_log("coop: this Link's shield is out of hand under it (%.2f %.2f %.2f in its frame): sent as placed", l[0], l[1], l[2]);
     memcpy(st->shield_pos, l, 12);
@@ -8832,7 +8831,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     // this game is pinned to; "The weather's fields")
     if (wx_have) fprintf(f, ",\"wxa\":[%d,%d,%.3f],\"wxl\":[%d,%d,%.3f],\"wxk\":%d,\"wx_pin_k\":%d", wx_obj[0].from, wx_obj[0].to, wx_obj[0].fade,
                          wx_obj[2].from, wx_obj[2].to, wx_obj[2].fade, wx_k, wx_pinned ? wx_pin_k : -1);
-    fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u,\"eaten\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7, (st->flags >> 14) & 1);
+    fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u,\"eaten\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> COOP_ST_HAND_SHIFT) & 7, (st->flags & COOP_ST_EATEN) != 0);
     audit_vec(f, "p", p);
     audit_gear(f, "gear", my_gear[0], sizeof my_gear[0], COOP_GEAR_SLOTS);
     audit_gear(f, "fuse", st->fuse[0], sizeof st->fuse[0], 3);
@@ -9843,7 +9842,7 @@ void coop_players_tick(Cpu *c) {
         if (my_eq && !eq_points_to(my_eq, me)) my_eq = 0;
         static const uint64_t hand_of[3] = {0, 3, 4};
         for (int k = 0; my_eq && k < 3; k++)
-            if (gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (8 + k);
+            if (gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (COOP_ST_HAND_SHIFT + k);
         shield_send(me, my_eq, &st);
         // The EquipmentUser's lightning wait: bit 16 of its flags at +0x4600 (the wait time at +0x3f14). Its setters in
         // 1.4.3 are the AI node OneShotEquipmentUserSetLightningWait (main+0x2529c3c; no AI graph of the game uses it),
@@ -9851,11 +9850,11 @@ void coop_players_tick(Cpu *c) {
         // sent only from that node's code, main+0x2439a34); an arrow shot meanwhile carries lightning
         // (ShootableArrow_IsLightningWait, main+0x1d1fb70). A thunderstorm's static warning on metal gear is not this
         // bit but the gear's own chemistry (docs/coop/facts/elements.md, section 6). Sent as NetState flags bit 12.
-        if (my_eq && eq_points_to(my_eq, me) && (LD64(my_eq + 0x4600) >> 16 & 1)) st.flags |= 1u << 12;
+        if (my_eq && eq_points_to(my_eq, me) && (LD64(my_eq + 0x4600) >> 16 & 1)) st.flags |= COOP_ST_LIGHTNING;
         // The weapon's attack is on (EquipmentUser +0x660, 1 for about 0.1 s in each swing in 1.4.3 as in 1.2.1:
         // TOTK_COOP_TEST_EQDIFF, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
         // for behaviour only), so the stand-in's swing hits there.
-        if (my_eq && LD8(my_eq + EQ_ATTACKING)) st.flags |= 1u << 13;
+        if (my_eq && LD8(my_eq + EQ_ATTACKING)) st.flags |= COOP_ST_ATTACK;
         st.flags |= fuse_dev_flags(my_eq);   // (bits 20, 21: "A Link's fused Zonai device, on or off")
         // This Link's model hidden by its eaten reaction (a Like Like's swallow): the node ExecutePlayerReactionEaten's
         // enter (main+0x23fdd58) hides the Link's model with main+0xbb0dd0(GMC, 0, 2), bit 2 of the model controller's
@@ -9865,9 +9864,9 @@ void coop_players_tick(Cpu *c) {
         {
             uint64_t comps = coop_rd_ptr(me + 0x228), gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
             uint8_t hb = 0;
-            if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= 1u << 14;
+            if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= COOP_ST_EATEN;
         }
-        st.flags |= (uint32_t)(coop_markers_my_layer() & 3) << 15;   // (its map layer: coop_markers.c)
+        st.flags |= (uint32_t)(coop_markers_my_layer() & 3) << COOP_ST_LAYER_SHIFT;   // (its map layer: coop_markers.c)
         st.map = coop_map_here();   // (the map its place is in: coop_notices.c)
         audit_tick(c, me, cur, n_objs, &st);
         coop_check_tick(c, me);
@@ -9890,7 +9889,7 @@ void coop_players_tick(Cpu *c) {
         const char *fat = cfg_get("TOTK_COOP_FAKE_AT");
         int fakes = !fat || frame_step_world_us() / 1e6 >= atof(fat);
         const char *fh = fakes ? cfg_get("TOTK_COOP_FAKEHAND") : NULL;   // test: these in hand instead (bits 0..2 weapon, bow, shield)
-        if (fh) st.flags = (st.flags & ~0x700u) | (uint32_t)(atoi(fh) & 7) << 8;
+        if (fh) st.flags = (st.flags & ~(7u << COOP_ST_HAND_SHIFT)) | (uint32_t)(atoi(fh) & 7) << COOP_ST_HAND_SHIFT;
         const char *fdye = fakes ? cfg_get("TOTK_COOP_FAKEDYE") : NULL;   // test: report these dyes instead (slot order, comma-separated)
         for (int k = 0; fdye && *fdye && k < COOP_GEAR_SLOTS; k++) {
             if (*fdye != ',') st.dye[k] = (int8_t)atoi(fdye);
@@ -9939,11 +9938,11 @@ void coop_players_tick(Cpu *c) {
         if (fw && *fw) st.weather = atoi(fw);
         coop_anim_pack(me, st.anim);
         coop_anim_masks_pack(me, st.anim, st.mask);
-        st.flags |= (uint32_t)(coop_story_owner(st.anim) & 3) << 17;   // (its event's kind: coop_story.c)
+        st.flags |= (uint32_t)(coop_story_owner(st.anim) & 3) << COOP_ST_EVENT_SHIFT;   // (its event's kind: coop_story.c)
         coop_blur_pack(c, me, &st);
         coop_cam_pack(c, &st);   // (this game's camera, for an enemy run elsewhere that fights this Link: coop_enemy_copy.c)
         coop_follow_pack(me, &st);   // (follow mode: this Link's hit reaction and this camera's mode, coop_follow.c)
-        if (away_follows()) st.flags |= 1u << 25;   // (follow mode: "A drop whose owner goes away")
+        if (away_follows()) st.flags |= COOP_ST_FOLLOWS_AWAY;   // (follow mode: "A drop whose owner goes away")
         coop_net_publish(&st);
         coop_follow_tick(c, me, &st);   // (one pad, two games: the other game keeps with the leader, coop_follow.c)
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch_timed(me), old_items_tick(c), blast_tick(c), cut_tick(c), lowfell_tick(c), gone_tick(c), glog_tick(c, me), coop_recall_follow(c), fuse_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
@@ -10142,7 +10141,7 @@ void coop_players_tick(Cpu *c) {
                 s->ride_owner = 0;
             }
         }
-        s->shield_placed = (st.flags >> 11) & 1;
+        s->shield_placed = (st.flags & COOP_ST_SHIELD_PLACED) != 0;
         s->ew_want = st.earthwake;   // (its Earthwake, played in ew_standin_tick; the first state heard is taken as is)
         if (!s->ew_seen) s->ew_have = s->ew_want, s->ew_seen = 1;
         s->ew_as_want = st.earthwake_as <= 3 ? st.earthwake_as : 0;
@@ -10154,7 +10153,7 @@ void coop_players_tick(Cpu *c) {
         {   // its owner's lightning wait (flags bit 12, the Sage's thunder field's: see the sender) on the stand-in's
             // EquipmentUser, as the AI node OneShotEquipmentUserSetLightningWait sets it (bit 16 of +0x4600, the wait
             // time +0x3f14 to 0); cleared when its owner's is
-            int want_l = (st.flags >> 12) & 1;
+            int want_l = (st.flags & COOP_ST_LIGHTNING) != 0;
             uint64_t peq = s->actor && s->state == LIVE ? eq_of_actor(s->actor) : 0;
             if (peq && eq_points_to(peq, s->actor)) {
                 int has_l = (int)(LD64(peq + 0x4600) >> 16 & 1);
@@ -10179,13 +10178,13 @@ void coop_players_tick(Cpu *c) {
             if (bare) snprintf(s->gear_want[k], sizeof s->gear_want[k], "%s", bare), s->dye_want[k] = -1;
             if (k < 3) memcpy(s->fuse_want[k], st.fuse[k], COOP_FUSE_NAME), s->fuse_want[k][COOP_FUSE_NAME - 1] = 0;
             if (k < 3 && deny_prefix(s->fuse_want[k])) s->fuse_want[k][0] = 0;
-            if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
-            if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
-            if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
-            if (k == 0) s->dev_on_want = (int)(st.flags >> 20 & 3);
-            if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
+            if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (COOP_ST_HAND_SHIFT + k)) & 1) << k;
+            if (k == 0) s->attack_want = (st.flags & COOP_ST_ATTACK) != 0;
+            if (k == 0) s->eaten_hide = (st.flags & COOP_ST_EATEN) != 0;
+            if (k == 0) s->dev_on_want = (int)(st.flags >> COOP_ST_FUSEDEV_SHIFT & 3);
+            if (k == 0) s->layer = (int)(st.flags >> COOP_ST_LAYER_SHIFT & 3);
             if (k == 0) {   // (its owner's event's kind: hidden through a cutscene, story-moments.md)
-                int ev = (int)(st.flags >> 17 & 3);
+                int ev = (int)(st.flags >> COOP_ST_EVENT_SHIFT & 3);
                 coop_story_hidden((int)(s - slots), s->ev_kind == 2, ev == 2);
                 s->ev_kind = ev;
             }
