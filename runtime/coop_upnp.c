@@ -278,6 +278,15 @@ static void upnp_session(int gen);
 // old one's removal of the same port could come after the new one's forwarding, and both used the same buffers
 // (code review, 2026-11-06).
 static PlatMutex run_lock = PLAT_MUTEX_INIT;
+// The menu's word once the router forwards the port: the address players join, or why it is not one they can.
+static void open_status(const char *ip) {
+    if (ip[0] && private_v4(ip))
+        set_status(COOP_UPNP_SHARED, ip);
+    else if (ip[0])
+        set_status(COOP_UPNP_OPEN, ip);
+    else
+        set_status(COOP_UPNP_OPEN_NOIP, NULL);
+}
 static void upnp_thread(void *arg) {
     int gen = (int)(intptr_t)arg;
     plat_mutex_lock(&run_lock);
@@ -310,18 +319,26 @@ static void upnp_session(int gen) {
     plat_mutex_lock(&lock);
     if (upnp_gen == gen) snprintf(external_ip, sizeof external_ip, "%s", ip);
     plat_mutex_unlock(&lock);
-    if (ip[0] && private_v4(ip))
-        set_status(COOP_UPNP_SHARED, ip);
-    else if (ip[0])
-        set_status(COOP_UPNP_OPEN, ip);
-    else
-        set_status(COOP_UPNP_OPEN_NOIP, NULL);
+    open_status(ip);
     rt_log("coop upnp: lease %d s, control %s:%d%s (%s)", lease_used, gw.host, gw.port, gw.path, gw.service);
-    // Keep it: renew the lease every 30 minutes; remove it when the session ends.
+    // Keep it: renew the lease every 30 minutes; remove it when the session ends. A renewal the router refuses is
+    // said in the menu (the port closes when the lease runs out) and asked again each minute until it is taken.
     uint64_t renew = plat_now_ns() + 1800000000000ull;
+    int lost = 0;
     while (upnp_gen == gen) {
         plat_sleep_ms(200);
-        if (plat_now_ns() > renew) add_mapping(&gw, lan, out, sizeof out), renew = plat_now_ns() + 1800000000000ull;
+        if (plat_now_ns() <= renew) continue;
+        int ok = add_mapping(&gw, lan, out, sizeof out);
+        renew = plat_now_ns() + (ok ? 1800000000000ull : 60000000000ull);
+        if (!ok && !lost) {
+            char code[32] = "";
+            xml_value(out, "errorCode", code, sizeof code);
+            snprintf(why, sizeof why, "the router refused to renew (error %s)", code[0] ? code : "?");
+            set_status(COOP_UPNP_FAILED, why);
+        } else if (ok && lost) {
+            open_status(ip);
+        }
+        lost = !ok;
     }
     delete_mapping(&gw, out, sizeof out);
 }
