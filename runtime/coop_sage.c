@@ -57,6 +57,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -90,7 +91,6 @@ typedef struct { uint64_t key; uint32_t seq, pad; uint64_t frame_ns; SageOne s; 
 typedef struct { uint8_t kind, idx, fx, mode; uint32_t ev; char key[48]; } MSageFx;   // kind 2: an effect (fx 1) or sound (fx 2) of Sage idx made (mode 1) or ended (2)
 
 static int sages_on(void) { return coop_net_on() && coop_net_id() > 0; }
-static void mat_q(const float r[9], float q[4]);
 static void q_mat(const float q[4], float r[9]);
 static void sfx_copy_users(int id, int k, uint64_t actor);
 static void sfx_tick(Cpu *c);
@@ -155,7 +155,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         memset(&m, 0, sizeof m);
         m.key = SAGE_KEY(k), m.seq = ++seq, m.frame_ns = fns;
         SageOne *o = &m.s;
-        o->idx = (uint8_t)k, o->soul = (uint8_t)soul, memcpy(o->pos, p, 12), mat_q(r, o->q);
+        o->idx = (uint8_t)k, o->soul = (uint8_t)soul, memcpy(o->pos, p, 12), coop_quat_of_rot(r, o->q);
         CoopAnim all[COOP_ANIM_SLOTS];
         coop_anim_pack_k(a, all, k + 1);
         memcpy(o->anim, all, sizeof o->anim);
@@ -628,20 +628,10 @@ static void sfx_tick(Cpu *c) {
     }
 }
 
-static void mat_q(const float r[9], float q[4]) {   // (as coop_players.c mat_quat)
-    float t = r[0] + r[4] + r[8];
-    if (t > 0) { float s = sqrtf(t + 1) * 2; q[3] = 0.25f * s, q[0] = (r[7] - r[5]) / s, q[1] = (r[2] - r[6]) / s, q[2] = (r[3] - r[1]) / s; }
-    else if (r[0] > r[4] && r[0] > r[8]) { float s = sqrtf(1 + r[0] - r[4] - r[8]) * 2; q[3] = (r[7] - r[5]) / s, q[0] = 0.25f * s, q[1] = (r[1] + r[3]) / s, q[2] = (r[2] + r[6]) / s; }
-    else if (r[4] > r[8]) { float s = sqrtf(1 + r[4] - r[0] - r[8]) * 2; q[3] = (r[2] - r[6]) / s, q[0] = (r[1] + r[3]) / s, q[1] = 0.25f * s, q[2] = (r[5] + r[7]) / s; }
-    else { float s = sqrtf(1 + r[8] - r[0] - r[4]) * 2; q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = 0.25f * s; }
-}
-static void q_mat(const float q[4], float r[9]) {   // (as coop_players.c quat_mat)
+static void q_mat(const float q[4], float r[9]) {   // (normalised first)
     float x = q[0], y = q[1], z = q[2], w = q[3], n = sqrtf(x * x + y * y + z * z + w * w);
     if (!(n > 0)) n = 1, x = y = z = 0, w = 1;
-    x /= n, y /= n, z /= n, w /= n;
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
+    coop_rot_of_quat((const float[4]){x / n, y / n, z / n, w / n}, r);
 }
 
 // ---- The test hook: TOTK_COOP_TEST_SAGE=<name> (the lead's item, 2026-11-25) ------------------------------------------

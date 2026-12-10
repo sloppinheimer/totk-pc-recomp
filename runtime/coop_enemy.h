@@ -343,8 +343,6 @@ uint64_t en_hash_of(uint64_t actor);
 int32_t en_hp_of(uint64_t actor);
 int en_alive(uint64_t actor, uint32_t gen);
 void en_pose_of(uint64_t actor, float pose[7]);
-void en_quat_of_rot(const float r[9], float q[4]);
-void en_rot_of_quat(const float q[4], float r[9]);
 
 // Message types (60 to 89, through coop_msg.c), the horse and animal sync's (coop_mount.c) among them. Free: 81, 85.
 // ENM_LIFT (73): a lifter of the sender's game would lift this game's enemy; it is offered to the sender (own_pass).

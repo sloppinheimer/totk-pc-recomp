@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -129,12 +130,6 @@ static uint32_t name_hash(uint64_t a) {   // (FNV-1a of its name: a part's world
     uint32_t h = 2166136261u;
     for (const char *q = coop_actor_name(a, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
     return h;
-}
-static void quat_mat(const float q[4], float r[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
 }
 static void to_local(const float P[3], const float R[9], const float p[3], const float S[9], float lp[3], float lr[9]) {   // R^T (p - P), R^T S
     float d[3] = {p[0] - P[0], p[1] - P[1], p[2] - P[2]};
@@ -337,19 +332,6 @@ static void key_scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
             if (dx * dx + dy * dy + dz * dz < 80.f * 80.f) ks->part[i] = a;   // (this game's part of that key near its copy)
         }
 }
-static void rot_delta(const float *ra, const float *rb, float w[3]) {   // the turn from rb to ra, as an axis times its angle
-    float d[9];
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) d[i * 3 + j] = ra[i * 3 + 0] * rb[j * 3 + 0] + ra[i * 3 + 1] * rb[j * 3 + 1] + ra[i * 3 + 2] * rb[j * 3 + 2];
-    float ca = (d[0] + d[4] + d[8] - 1) * 0.5f;
-    ca = ca > 1 ? 1 : ca < -1 ? -1 : ca;
-    float ang = acosf(ca), sa = sinf(ang);
-    w[0] = w[1] = w[2] = 0;
-    if (ang > 1e-4f && sa > 1e-4f) {
-        float f = ang / (2 * sa);
-        w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
-    }
-}
 static float len3(const float v[3]) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
 static int in_local(int s, uint64_t a) {   // a is glued to the build this game's own rider holds
     for (int j = 0; j < cs[s].nl; j++) if (cs[s].local[j] == a) return 1;
@@ -413,7 +395,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         uint64_t enemy = atomic_load(&em->actor);
         if (enemy <= 1 || atomic_load(&em->state) != EM_COPY || atomic_load(&em->gen) != cs[s].gen) continue;
         float P[3], R[9];
-        if (cs[s].f_on && fr - cs[s].f_at <= 2) memcpy(P, cs[s].fp, 12), quat_mat(cs[s].fq, R);   // (its owner's place: en_carry_frame)
+        if (cs[s].f_on && fr - cs[s].f_at <= 2) memcpy(P, cs[s].fp, 12), coop_rot_of_quat(cs[s].fq, R);   // (its owner's place: en_carry_frame)
         else if (!pose_of(enemy, P, R)) continue;
         int miss = 0;
         for (int i = 0; i < cs[s].m.n; i++)   // (a part no longer alive or no longer that actor: let go of, found again below)
@@ -486,7 +468,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         if (!root || !pose_of(root, rp, rr) || now < 0) continue;
         if (cs[s].lt_us == now) continue;   // (the tick runs twice at one world time: once a frame)
         float off[3] = {rp[0] - tp[0][0], rp[1] - tp[0][1], rp[2] - tp[0][2]}, turn[3];
-        rot_delta(tr[0], rr, turn);   // (the turn from where the root is to its target)
+        coop_rot_delta(tr[0], rr, turn);   // (the turn from where the root is to its target)
         float gap = len3(off), tgap = len3(turn);
         if ((gap > CARRY_SNAP_M || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
             // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
@@ -536,7 +518,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         } else if (cs[s].lt_us > 0 && now - cs[s].lt_us <= 500000) {
             float dt = (float)(now - cs[s].lt_us) / 1e6f, tv[3], tw[3];
             for (int j = 0; j < 3; j++) tv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
-            rot_delta(tr[0], cs[s].lt_r, tw);
+            coop_rot_delta(tr[0], cs[s].lt_r, tw);
             for (int j = 0; j < 3; j++) tw[j] /= dt;
             if (!cs[s].all && len3(tv) < CARRY_REST_MPS && len3(tw) < CARRY_REST_MPS && gap < CARRY_REST_M) atomic_fetch_add(&n_rest, 1);   // (at rest, in place)
             else {

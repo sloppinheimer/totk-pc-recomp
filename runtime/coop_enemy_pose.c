@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_sess.h"
@@ -73,20 +74,7 @@ static int16_t q16(float v, float scale) {
     return (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
 }
 
-static void mat_quat(const float r[9], float q[4]) {   // rows; q x y z w
-    float trc = r[0] + r[4] + r[8];
-    if (trc > 0) { float s = sqrtf(trc + 1) * 2; q[3] = s / 4, q[0] = (r[7] - r[5]) / s, q[1] = (r[2] - r[6]) / s, q[2] = (r[3] - r[1]) / s; }
-    else if (r[0] > r[4] && r[0] > r[8]) { float s = sqrtf(1 + r[0] - r[4] - r[8]) * 2; q[3] = (r[7] - r[5]) / s, q[0] = s / 4, q[1] = (r[1] + r[3]) / s, q[2] = (r[2] + r[6]) / s; }
-    else if (r[4] > r[8]) { float s = sqrtf(1 + r[4] - r[0] - r[8]) * 2; q[3] = (r[2] - r[6]) / s, q[0] = (r[1] + r[3]) / s, q[1] = s / 4, q[2] = (r[5] + r[7]) / s; }
-    else { float s = sqrtf(1 + r[8] - r[0] - r[4]) * 2; q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = s / 4; }
-}
 
-static void quat_mat(const float q[4], float r[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
-}
 
 static void qblend(const float a[4], const float b[4], float f, float out[4]) {
     float dot = 0, l = 0;
@@ -282,7 +270,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     {   // (bone 0's record is from the actor's matrix: the pose is whole only with the actor's place and turn of the instant)
         float rp[3] = {0}, rr[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, rq[4];
         coop_rd(a + COOP_ACTOR_POS, rp, 12), coop_rd(a + COOP_ACTOR_ROT, rr, 36);
-        mat_quat(rr, rq);
+        coop_quat_of_rot(rr, rq);
         memcpy(out + 2, rp, 12), memcpy(out + 14, rq, 16);
         float mm[12], rel[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, rt[3] = {0, 0, 0}, rlq[4];
         uint64_t model = enemy_model(a);
@@ -292,7 +280,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
                 rt[i] = rr[0 * 3 + i] * (mm[3] - rp[0]) + rr[1 * 3 + i] * (mm[7] - rp[1]) + rr[2 * 3 + i] * (mm[11] - rp[2]);
             }
         }
-        mat_quat(rel, rlq);
+        coop_quat_of_rot(rel, rlq);
         memcpy(out + 30, rt, 12), memcpy(out + 42, rlq, 16);   // (bytes 30..41 and 42..57: POSE_ROOT 58)
         static _Atomic int said;   // (test: the model's matrix against the actor's, as the owner packs them)
         if (atomic_fetch_add(&said, 1) < 8)
@@ -305,7 +293,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         uint32_t w0;
         memcpy(&w0, f, 4);
         if ((w0 & BONE_STILL) == BONE_STILL) memset(tr, 0, sizeof tr), memset(R, 0, sizeof R), R[0] = R[4] = R[8] = 1;   // (its turn and place are not looked at: it is its parent's final, so it goes as no turn and no place)
-        mat_quat(R, q);
+        coop_quat_of_rot(R, q);
         float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         int big = 0;
         for (int k = 0; k < 4; k++) { q[k] = len > 0 ? q[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
@@ -387,7 +375,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b * 0x60);
         float tt[3];
         for (int k = 0; k < 3; k++) tt[k] = ta[k] + (tb[k] - ta[k]) * f;
-        quat_mat(q, R);
+        coop_rot_of_quat(q, R);
         for (int k = 0; k < 3; k++) rec[20 + k] = tt[k];
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
         if (scl) for (int k = 0; k < 3; k++) rec[4 + k] = scale_at(sca[b][k], scb[b][k], f);   // (the owner's scale; 1 where it sent none)
@@ -399,7 +387,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
         _Alignas(16) float m[12];
         memcpy(pA, pa + 2, 12), memcpy(qA, pa + 14, 16), memcpy(pB, pb + 2, 12), memcpy(qB, pb + 14, 16);
         for (int k = 0; k < 3; k++) pos[k] = pA[k] + (pB[k] - pA[k]) * f;
-        qblend(qA, qB, f, q), quat_mat(q, rot);
+        qblend(qA, qB, f, q), coop_rot_of_quat(q, rot);
         for (int r = 0; r < 3; r++) {
             for (int k = 0; k < 3; k++) m[r * 4 + k] = rot[r * 3 + k];
             m[r * 4 + 3] = pos[r];
@@ -420,7 +408,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
                 float tA[3], tB[3], qa2[4], qb2[4], qr[4], Rr[9], tr[3];
                 memcpy(tA, pa + 30, 12), memcpy(qa2, pa + 42, 16), memcpy(tB, pb + 30, 12), memcpy(qb2, pb + 42, 16);
                 for (int k = 0; k < 3; k++) tr[k] = tA[k] + (tB[k] - tA[k]) * f;
-                qblend(qa2, qb2, f, qr), quat_mat(qr, Rr);
+                qblend(qa2, qb2, f, qr), coop_rot_of_quat(qr, Rr);
                 for (int i = 0; i < 3; i++) {
                     for (int j = 0; j < 3; j++) R2[i * 3 + j] = ar[i * 3 + 0] * Rr[0 * 3 + j] + ar[i * 3 + 1] * Rr[1 * 3 + j] + ar[i * 3 + 2] * Rr[2 * 3 + j];
                     t2[i] = ap[i] + ar[i * 3 + 0] * tr[0] + ar[i * 3 + 1] * tr[1] + ar[i * 3 + 2] * tr[2];
@@ -1970,7 +1958,7 @@ static void look_read(uint64_t a, EnCell *m) {   // (owner, after its phase) its
         float f[24], q[4];
         if (!coop_rd(recs + (uint64_t)L->b[j] * 0x60, f, sizeof f)) return;
         float R[9] = {f[8], f[12], f[16], f[9], f[13], f[17], f[10], f[14], f[18]};
-        mat_quat(R, q);
+        coop_quat_of_rot(R, q);
         float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         if (!(len > 0.5f && len < 2.f)) return;
         for (int k = 0; k < 4; k++) q16v[j][k] = q16(q[k] / len, 32767.0f);
@@ -2026,7 +2014,7 @@ static int look_write(uint64_t a, EnCell *m) {
         float len = sqrtf(q[j][0] * q[j][0] + q[j][1] * q[j][1] + q[j][2] * q[j][2] + q[j][3] * q[j][3]), R[9], u[4];
         if (b[j] >= have || !(len > 0.5f && len < 2.f)) continue;   // (another game's numbers: checked)
         for (int k = 0; k < 4; k++) u[k] = q[j][k] / len;
-        quat_mat(u, R);
+        coop_rot_of_quat(u, R);
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b[j] * 0x60);
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
         uint64_t w0 = recs + (uint64_t)b[j] * 0x60;
@@ -2844,14 +2832,14 @@ int en_pose_bone_at(int cell, uint64_t actor, int bone, float rel[12]) {
         float tA[3], tB[3];
         memcpy(tA, pa + 30, 12), memcpy(qa, pa + 42, 16), memcpy(tB, pb + 30, 12), memcpy(qb, pb + 42, 16);
         for (int k = 0; k < 3; k++) P[k] = tA[k] + (tB[k] - tA[k]) * f;
-        qblend(qa, qb, f, q), quat_mat(q, W);
+        qblend(qa, qb, f, q), coop_rot_of_quat(q, W);
     }
     for (int i = n - 1; i >= 0; i--) {
         int b = chain[i];
         float ta[3], tb[3], t[3], R[9], M[9], L[9];
         uint32_t w = 0;
         bone_unpack(pa + POSE_ROOT + b * POSE_BONE, qa, ta), bone_unpack(pb + POSE_ROOT + b * POSE_BONE, qb, tb);
-        qblend(qa, qb, f, q), quat_mat(q, R);
+        qblend(qa, qb, f, q), coop_rot_of_quat(q, R);
         for (int k = 0; k < 3; k++) t[k] = ta[k] + (tb[k] - ta[k]) * f;
         memcpy(L, W, sizeof L);
         coop_rd(recs + (uint64_t)b * 0x60, &w, 4);

@@ -1,0 +1,34 @@
+// Co-op: rotation conversions every co-op file uses. A rotation is a 3x3 matrix in rows (r[0..2] the first row), as
+// the game keeps an actor's (COOP_ACTOR_ROT); a quaternion is x, y, z, w.
+#pragma once
+#include <math.h>
+
+static inline void coop_quat_of_rot(const float r[9], float q[4]) {
+    float t = r[0] + r[4] + r[8];
+    if (t > 0) { float s = sqrtf(t + 1) * 2; q[3] = s / 4, q[0] = (r[7] - r[5]) / s, q[1] = (r[2] - r[6]) / s, q[2] = (r[3] - r[1]) / s; }
+    else if (r[0] > r[4] && r[0] > r[8]) { float s = sqrtf(1 + r[0] - r[4] - r[8]) * 2; q[3] = (r[7] - r[5]) / s, q[0] = s / 4, q[1] = (r[1] + r[3]) / s, q[2] = (r[2] + r[6]) / s; }
+    else if (r[4] > r[8]) { float s = sqrtf(1 + r[4] - r[0] - r[8]) * 2; q[3] = (r[2] - r[6]) / s, q[0] = (r[1] + r[3]) / s, q[1] = s / 4, q[2] = (r[5] + r[7]) / s; }
+    else { float s = sqrtf(1 + r[8] - r[0] - r[4]) * 2; q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = s / 4; }
+}
+
+static inline void coop_rot_of_quat(const float q[4], float r[9]) {
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
+    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
+    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
+}
+
+// The turn from rotation rb to ra, as an axis times its angle (0 under 1e-4 rad).
+static inline void coop_rot_delta(const float *ra, const float *rb, float w[3]) {
+    float d[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) d[i * 3 + j] = ra[i * 3 + 0] * rb[j * 3 + 0] + ra[i * 3 + 1] * rb[j * 3 + 1] + ra[i * 3 + 2] * rb[j * 3 + 2];
+    float ca = (d[0] + d[4] + d[8] - 1) * 0.5f;
+    ca = ca > 1 ? 1 : ca < -1 ? -1 : ca;
+    float ang = acosf(ca), sa = sinf(ang);
+    w[0] = w[1] = w[2] = 0;
+    if (ang > 1e-4f && sa > 1e-4f) {
+        float f = ang / (2 * sa);
+        w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
+    }
+}

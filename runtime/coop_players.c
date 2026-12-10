@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_sess.h"
 #include "coop_chars.h"
@@ -1606,20 +1607,10 @@ static void spawn_slot(Cpu *c, Slot *s) {
 // where the owner will be when the move lands: their last report moved on by its age and one tick (the move is
 // applied in the puppet's next update) at their velocity, at most 0.25 s ahead.
 // Rotation matrix (rows, as actor +0x2c0 holds it) to a unit quaternion x y z w, and back.
-static void mat_quat(const float *r, float q[4]) {
-    float tr = r[0] + r[4] + r[8], s;
-    if (tr > 0) s = sqrtf(tr + 1) * 2, q[3] = s / 4, q[0] = (r[7] - r[5]) / s, q[1] = (r[2] - r[6]) / s, q[2] = (r[3] - r[1]) / s;
-    else if (r[0] > r[4] && r[0] > r[8]) s = sqrtf(1 + r[0] - r[4] - r[8]) * 2, q[3] = (r[7] - r[5]) / s, q[0] = s / 4, q[1] = (r[1] + r[3]) / s, q[2] = (r[2] + r[6]) / s;
-    else if (r[4] > r[8]) s = sqrtf(1 + r[4] - r[0] - r[8]) * 2, q[3] = (r[2] - r[6]) / s, q[0] = (r[1] + r[3]) / s, q[1] = s / 4, q[2] = (r[5] + r[7]) / s;
-    else s = sqrtf(1 + r[8] - r[0] - r[4]) * 2, q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = s / 4;
+static void mat_quat(const float *r, float q[4]) {   // (normalised)
+    coop_quat_of_rot(r, q);
     float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
     for (int k = 0; k < 4; k++) q[k] = l > 0 ? q[k] / l : k == 3;
-}
-static void quat_mat(const float q[4], float *r) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
 }
 // Puppet mode, smoothing (PUPPET_DELAY_MS): the puppet is
 // shown where its owner was that long ago, interpolated between the two reports around that moment (position
@@ -1729,7 +1720,7 @@ static int owner_smoothed(Slot *s, float m[12]) {
     plat_mutex_unlock(&lock);
     if (!ok) return 0;
     float r[9];
-    quat_mat(q, r);
+    coop_rot_of_quat(q, r);
     for (int i = 0; i < 3; i++) {
         for (int k = 0; k < 3; k++) m[i * 4 + k] = r[i * 3 + k];
         m[i * 4 + 3] = pos[i];
@@ -2306,7 +2297,6 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         }
 }
 static void mat_quat(const float *r, float q[4]);
-static void quat_mat(const float q[4], float *r);
 static int this_paused;   // (set by the tick; defined below)
 static int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
     arrow_tick++;
@@ -2595,7 +2585,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (s->mir[k].state == 1) s->mir[k].life = o->life, s->mir[k].att_life = o->att_life;
         if (o->flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK)) {   // in the owner's bow's or Link's frame: put on the proxy (place_copy)
             memcpy(s->mir[k].lpos, o->pos, 12);
-            quat_mat(o->q, s->mir[k].lrot);
+            coop_rot_of_quat(o->q, s->mir[k].lrot);
             float pp[3] = {0}, pr[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
             if (s->actor && ((o->flags & COOP_OBJ_ONLINK) || !bow_frame(s->actor, pr, pp)))
                 coop_rd(s->actor + COOP_ACTOR_POS, pp, 12), coop_rd(s->actor + COOP_ACTOR_ROT, pr, 36);
@@ -2603,7 +2593,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
             memcpy(s->mir[k].rot, pr, 36);
         } else {
             memcpy(s->mir[k].pos, o->pos, 12);
-            quat_mat(o->q, s->mir[k].rot);
+            coop_rot_of_quat(o->q, s->mir[k].rot);
         }
     }
     for (int k = 0; k < COOP_OBJS; k++) {
@@ -4068,7 +4058,7 @@ static void fix_receive(Cpu *c) {
                                                           o->flags & COOP_OBJ_ONDECK ? "deck body's" : "actor's", o->flags & COOP_OBJ_ONDECK ? "does not find" : "would not use");
                 continue;
             }
-            quat_mat(o->q, lr);
+            coop_rot_of_quat(o->q, lr);
             for (int a = 0; a < 3; a++) {
                 at[a] = p[a] + r[a * 3 + 0] * o->pos[0] + r[a * 3 + 1] * o->pos[1] + r[a * 3 + 2] * o->pos[2];
                 for (int k = 0; k < 3; k++) w[a * 3 + k] = r[a * 3 + 0] * lr[0 * 3 + k] + r[a * 3 + 1] * lr[1 * 3 + k] + r[a * 3 + 2] * lr[2 * 3 + k];
@@ -4369,19 +4359,6 @@ static uint64_t key_cached(uint32_t key, const char *name) {
     return 0;
 }
 // The rotation that takes rb to ra (ra * rb^T) as axis * angle, in w; 0 for none.
-static void rot_delta(const float *ra, const float *rb, float w[3]) {
-    float d[9];
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) d[i * 3 + j] = ra[i * 3 + 0] * rb[j * 3 + 0] + ra[i * 3 + 1] * rb[j * 3 + 1] + ra[i * 3 + 2] * rb[j * 3 + 2];
-    float ca = (d[0] + d[4] + d[8] - 1) * 0.5f;
-    ca = ca > 1 ? 1 : ca < -1 ? -1 : ca;
-    float ang = acosf(ca), sa = sinf(ang);
-    w[0] = w[1] = w[2] = 0;
-    if (ang > 1e-4f && sa > 1e-4f) {
-        float f = ang / (2 * sa);
-        w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
-    }
-}
 // A placed object another player moves goes where they have it: by speed, so what stands on it is carried smoothly
 // (teleported every tick, a Link standing on it jiggled heavily, the tester's autobuild test, 2026-11-05): the speed
 // from the last place sent to this one, plus a fifth of a second's worth of the gap to where it is; teleported
@@ -4397,7 +4374,7 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
         if (said++ < 20) rt_log("coop: far: a placed object (%llx) is %.0f m from every player: not moved", (unsigned long long)a, coop_far_nearest(p));
         return;
     }
-    quat_mat(q, r);
+    coop_rot_of_quat(q, r);
     int k = 0, free = -1;
     int64_t now = frame_step_world_us();
     // (an entry not used for 1 s is free again: kept for good, after 128 objects new ones took each other's places
@@ -4426,7 +4403,7 @@ static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
         }
     } else {
         float wf[3], wc[3];
-        rot_delta(r, last[k].rot, wf), rot_delta(r, ar, wc);
+        coop_rot_delta(r, last[k].rot, wf), coop_rot_delta(r, ar, wc);
         _Alignas(16) float v[4] = {(pos[0] - last[k].pos[0]) / dt - dx * 5, (pos[1] - last[k].pos[1]) / dt - dy * 5,
                                    (pos[2] - last[k].pos[2]) / dt - dz * 5, 0};
         _Alignas(16) float w[4] = {wf[0] / dt + wc[0] * 5, wf[1] / dt + wc[1] * 5, wf[2] / dt + wc[2] * 5, 0};
@@ -4600,19 +4577,6 @@ static struct { uint64_t a; uint32_t no; } cut_made[32];  // (the pieces made he
 static _Atomic uint32_t n_cut_told, n_cut_pieces_told, n_cut_trunks, n_cut_not, n_cut_lost, n_cut_applied, n_cut_near, n_cut_missing, n_cut_pieces_made, n_cut_pieces_failed;
 static int tree_whole(const char *nm) { return !strncmp(nm, "Obj_Tree", 8) && !strstr(nm, "_Stump") && !strstr(nm, "_Trunk"); }
 static int cut_piece_made(uint64_t a) { for (int i = 0; i < 32; i++) if (a && cut_made[i].a == a && cut_made[i].no == act_id(a)) return 1; return 0; }
-static void m33_to_q(const float m[9], float q[4]) {   // (rows: m[0..2] the first; read back by q_to_m33, the same layout)
-    float t = m[0] + m[4] + m[8];
-    if (t > 0) { float s = sqrtf(t + 1.0f) * 2; q[3] = 0.25f * s, q[0] = (m[7] - m[5]) / s, q[1] = (m[2] - m[6]) / s, q[2] = (m[3] - m[1]) / s; }
-    else if (m[0] > m[4] && m[0] > m[8]) { float s = sqrtf(1.0f + m[0] - m[4] - m[8]) * 2; q[3] = (m[7] - m[5]) / s, q[0] = 0.25f * s, q[1] = (m[1] + m[3]) / s, q[2] = (m[2] + m[6]) / s; }
-    else if (m[4] > m[8]) { float s = sqrtf(1.0f + m[4] - m[0] - m[8]) * 2; q[3] = (m[2] - m[6]) / s, q[0] = (m[1] + m[3]) / s, q[1] = 0.25f * s, q[2] = (m[5] + m[7]) / s; }
-    else { float s = sqrtf(1.0f + m[8] - m[0] - m[4]) * 2; q[3] = (m[3] - m[1]) / s, q[0] = (m[2] + m[6]) / s, q[1] = (m[5] + m[7]) / s, q[2] = 0.25f * s; }
-}
-static void q_to_m33(const float q[4], float m[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    m[0] = 1 - 2 * (y * y + z * z), m[1] = 2 * (x * y - z * w), m[2] = 2 * (x * z + y * w);
-    m[3] = 2 * (x * y + z * w), m[4] = 1 - 2 * (x * x + z * z), m[5] = 2 * (y * z - x * w);
-    m[6] = 2 * (x * z - y * w), m[7] = 2 * (y * z + x * w), m[8] = 1 - 2 * (x * x + y * y);
-}
 // An actor's Lumbered component: the entry of its component table with that class's vtable, 0 none; the entry's place is
 // the same for every actor, so it is looked for once.
 #define LUMBER_VT (MOD_MAIN_BASE + 0x3676238)
@@ -4911,7 +4875,7 @@ void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret) {
     memset(&f, 0, sizeof f);
     f.no = act_no(a), f.place = coop_rd_ptr(a + 0x370), f.hash = coop_actor_place_hash(a);
     f.a = a, f.key = key & ~COOP_OBJ_KEYED, f.low = ty == 3 || uncut, f.uncut = (uint8_t)uncut, f.pulled = !uncut && pf && pm == 0x63830000u;
-    memcpy(f.name, nm, sizeof nm), memcpy(f.pos, p, 12), m33_to_q(m, f.q);
+    memcpy(f.name, nm, sizeof nm), memcpy(f.pos, p, 12), coop_quat_of_rot(m, f.q);
     size_t tl = strlen(nm);
     for (uint32_t i = 0; list && i < n && i < 4; i++) {   // (each 0x28: the name, the create's handle, its actor's link)
         uint64_t ref = coop_rd_ptr(list + i * 0x28 + 0x18), x = ref ? coop_rd_ptr(ref + 0x40) : 0;
@@ -4935,7 +4899,7 @@ static void cut_make(Cpu *c, const CoopObj *o) {
     int k = -1;
     for (int i = 0; i < CUTMK_N && k < 0; i++) if (!cutmk[i].state) k = i;
     float m[9];
-    q_to_m33(o->q, m);
+    coop_rot_of_quat(o->q, m);
     if (k < 0 || !isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) { atomic_fetch_add(&n_cut_pieces_failed, 1); return; }
     memset(&cutmk[k], 0, sizeof cutmk[k]);
     if (!coop_request_create(c, o->name, o->pos, m, cutmk[k].handle)) { atomic_fetch_add(&n_cut_pieces_failed, 1); return; }
@@ -5454,7 +5418,7 @@ static void tree_tell(uint64_t me) {
             o[1].id = o[0].id, o[1].flags = COOP_OBJ_CUTPIECE;
             coop_actor_name(f[k].stump, o[1].name, sizeof o[1].name);
             if (!coop_rd(f[k].stump + COOP_ACTOR_POS, o[1].pos, 12)) memcpy(o[1].pos, f[k].pos, 12);
-            if (coop_rd(f[k].stump + COOP_ACTOR_ROT, m, 36)) m33_to_q(m, o[1].q);
+            if (coop_rd(f[k].stump + COOP_ACTOR_ROT, m, 36)) coop_quat_of_rot(m, o[1].q);
             else memcpy(o[1].q, f[k].q, 16);
             no = 2;
         }
@@ -8073,7 +8037,7 @@ static int ride_objects(RideObj *out, int max, const float near[3]) {
         if (key_is(k, key_found[k].actor) && key_found[k].last && prop_tick - key_found[k].last < 150 && !pickable(key_found[k].name)) {
             out[n].actor = key_found[k].actor, out[n].owner = key_found[k].from, out[n].id = COOP_OBJ_KEYED | key_found[k].key, out[n].native = 0;
             out[n].reach = 1.6f, out[n].top = 1.6f;
-            memcpy(out[n].pos, key_found[k].pos, 12), quat_mat(key_found[k].q, out[n].rot);
+            memcpy(out[n].pos, key_found[k].pos, 12), coop_rot_of_quat(key_found[k].q, out[n].rot);
             n++;
         }
     return n;
@@ -10231,7 +10195,7 @@ void coop_players_tick(Cpu *c) {
                 }
             }
         }
-        if (s->shield_placed) memcpy(s->shield_local, st.shield_pos, 12), quat_mat(st.shield_q, s->shield_rot);
+        if (s->shield_placed) memcpy(s->shield_local, st.shield_pos, 12), coop_rot_of_quat(st.shield_q, s->shield_rot);
         for (int k = 0; k < COOP_GEAR_SLOTS; k++) {
             memcpy(s->gear_want[k], st.gear[k], 32);
             s->gear_want[k][31] = 0;

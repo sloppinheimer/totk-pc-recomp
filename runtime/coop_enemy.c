@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_msg.h"
@@ -306,24 +307,11 @@ int32_t en_hp_of(uint64_t a) {
     if (h) coop_rd(h + 8, &hp, 4);
     return hp;
 }
-void en_quat_of_rot(const float r[9], float q[4]) {   // rows r[0..2], r[3..5], r[6..8]; q = x, y, z, w
-    float t = r[0] + r[4] + r[8];
-    if (t > 0) { float s = sqrtf(t + 1) * 2; q[3] = s / 4, q[0] = (r[7] - r[5]) / s, q[1] = (r[2] - r[6]) / s, q[2] = (r[3] - r[1]) / s; }
-    else if (r[0] > r[4] && r[0] > r[8]) { float s = sqrtf(1 + r[0] - r[4] - r[8]) * 2; q[3] = (r[7] - r[5]) / s, q[0] = s / 4, q[1] = (r[1] + r[3]) / s, q[2] = (r[2] + r[6]) / s; }
-    else if (r[4] > r[8]) { float s = sqrtf(1 + r[4] - r[0] - r[8]) * 2; q[3] = (r[2] - r[6]) / s, q[0] = (r[1] + r[3]) / s, q[1] = s / 4, q[2] = (r[5] + r[7]) / s; }
-    else { float s = sqrtf(1 + r[8] - r[0] - r[4]) * 2; q[3] = (r[3] - r[1]) / s, q[0] = (r[2] + r[6]) / s, q[1] = (r[5] + r[7]) / s, q[2] = s / 4; }
-}
-void en_rot_of_quat(const float q[4], float r[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
-}
 void en_pose_of(uint64_t a, float pose[7]) {
     float r[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     memset(pose, 0, 28), pose[6] = 1;
     coop_rd(a + COOP_ACTOR_POS, pose, 12);
-    if (coop_rd(a + COOP_ACTOR_ROT, r, 36)) en_quat_of_rot(r, pose + 3);
+    if (coop_rd(a + COOP_ACTOR_ROT, r, 36)) coop_quat_of_rot(r, pose + 3);
 }
 
 static uint64_t session_ns;   // when the session with a peer on this sync began (0: none)
@@ -2397,7 +2385,7 @@ static void remake_pass(uint64_t now) {
             e->remake_ns = now;
             continue;
         }
-        en_rot_of_quat(quat, r);
+        coop_rot_of_quat(quat, r);
         e->remake_ns = now;
         burst_n[i]++;
         if (coop_spawn_remake((uint32_t)e->id.a, e->name, pos, r, id))

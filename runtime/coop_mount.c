@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
@@ -313,12 +314,12 @@ uint64_t coop_mount_copy_rider_of(uint64_t a) {
 }
 static void to_frame(const float pose[7], const float p[3], float out[3]) {   // p in the frame of an actor at pose: R^T (p - pos)
     float r[9], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};
-    en_rot_of_quat(pose + 3, r);
+    coop_rot_of_quat(pose + 3, r);
     for (int i = 0; i < 3; i++) out[i] = r[0 * 3 + i] * d[0] + r[1 * 3 + i] * d[1] + r[2 * 3 + i] * d[2];
 }
 static void from_frame(const float pos[3], const float q[4], const float off[3], float out[3]) {
     float r[9];
-    en_rot_of_quat(q, r);
+    coop_rot_of_quat(q, r);
     for (int i = 0; i < 3; i++) out[i] = pos[i] + r[i * 3 + 0] * off[0] + r[i * 3 + 1] * off[1] + r[i * 3 + 2] * off[2];
 }
 
@@ -401,19 +402,6 @@ static void orthonorm(float m[12]) {   // (the rotation rows made orthonormal: a
     n = sqrtf(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]); if (n < 1e-6f) return; for (int k = 0; k < 3; k++) b[k] /= n;
     c[0] = a[1] * b[2] - a[2] * b[1], c[1] = a[2] * b[0] - a[0] * b[2], c[2] = a[0] * b[1] - a[1] * b[0];
 }
-static void mat_quat(const float R[9], float q[4]) {   // (rows)
-    float t = R[0] + R[4] + R[8];
-    if (t > 0) { float s = sqrtf(t + 1) * 2; q[3] = s / 4, q[0] = (R[7] - R[5]) / s, q[1] = (R[2] - R[6]) / s, q[2] = (R[3] - R[1]) / s; }
-    else if (R[0] > R[4] && R[0] > R[8]) { float s = sqrtf(1 + R[0] - R[4] - R[8]) * 2; q[3] = (R[7] - R[5]) / s, q[0] = s / 4, q[1] = (R[1] + R[3]) / s, q[2] = (R[2] + R[6]) / s; }
-    else if (R[4] > R[8]) { float s = sqrtf(1 + R[4] - R[0] - R[8]) * 2; q[3] = (R[2] - R[6]) / s, q[0] = (R[1] + R[3]) / s, q[1] = s / 4, q[2] = (R[5] + R[7]) / s; }
-    else { float s = sqrtf(1 + R[8] - R[0] - R[4]) * 2; q[3] = (R[3] - R[1]) / s, q[0] = (R[2] + R[6]) / s, q[1] = (R[5] + R[7]) / s, q[2] = s / 4; }
-}
-static void quat_mat3(const float q[4], float R[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    R[0] = 1 - 2 * (y * y + z * z), R[1] = 2 * (x * y - z * w), R[2] = 2 * (x * z + y * w);
-    R[3] = 2 * (x * y + z * w), R[4] = 1 - 2 * (x * x + z * z), R[5] = 2 * (y * z - x * w);
-    R[6] = 2 * (x * z - y * w), R[7] = 2 * (y * z + x * w), R[8] = 1 - 2 * (x * x + y * y);
-}
 // The owner: this game's rider actor's matrix in its seat bone's frame. 0: no seat bone (the place in the mount's
 // frame is stated instead).
 static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16_t *bone, float rel_t[3], int16_t rq[4]) {
@@ -428,7 +416,7 @@ static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16
     for (int r = 0; r < 3; r++)
         for (int k = 0; k < 3; k++) Rr[r * 3 + k] = F[0 * 4 + r] * R[0 * 3 + k] + F[1 * 4 + r] * R[1 * 3 + k] + F[2 * 4 + r] * R[2 * 3 + k];   // F^T R
     float q[4];
-    mat_quat(Rr, q);
+    coop_quat_of_rot(Rr, q);
     for (int k = 0; k < 4; k++) if (!isfinite(q[k])) return 0;   // (a bone matrix that did not normalise: no seat bone, the place in the mount's frame instead)
     for (int k = 0; k < 4; k++) { float v = q[k] > 1 ? 1 : q[k] < -1 ? -1 : q[k]; rq[k] = (int16_t)lrintf(v * 32767.f); }
     if (!rq[0] && !rq[1] && !rq[2] && !rq[3]) return 0;   // (never a unit quaternion's; coop_mount_take refuses it, so not stated)
@@ -1279,7 +1267,7 @@ int coop_mount_seat(int net_id, float out[12]) {
         if (n < 0.5f) return 0;
         n = 1.f / sqrtf(n);
         for (int k = 0; k < 4; k++) q[k] *= n;
-        quat_mat3(q, R);
+        coop_rot_of_quat(q, R);
         for (int r = 0; r < 3; r++) {
             for (int k = 0; k < 3; k++) out[r * 4 + k] = F[r * 4 + 0] * R[0 * 3 + k] + F[r * 4 + 1] * R[1 * 3 + k] + F[r * 4 + 2] * R[2 * 3 + k];
             out[r * 4 + 3] = F[r * 4 + 0] * mm->roff[0] + F[r * 4 + 1] * mm->roff[1] + F[r * 4 + 2] * mm->roff[2] + F[r * 4 + 3];

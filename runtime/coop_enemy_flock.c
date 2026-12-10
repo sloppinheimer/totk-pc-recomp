@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
@@ -152,7 +153,7 @@ static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int 
         if (!m || !coop_rd(m + 0x18, w, sizeof w) || !coop_rd(m + 0x6c, &al, 4) || !coop_rd(m + 0x70, &fl, 1)) { o->flags = 1; continue; }   // (none: stated off)
         if (M) coop_rd(M + 0x228, &sc, 4);
         for (int j = 0; j < 3; j++) r[j * 3] = w[j * 4], r[j * 3 + 1] = w[j * 4 + 1], r[j * 3 + 2] = w[j * 4 + 2];
-        en_quat_of_rot(r, q);
+        coop_quat_of_rot(r, q);
         for (int j = 0; j < 3; j++) o->p[j] = q16(w[j * 4 + 3] - f.root[j], 100.f);
         for (int j = 0; j < 4; j++) o->q[j] = q16(q[j], 32767.f);
         o->alpha = (uint8_t)(al <= 0 ? 0 : al >= 1 ? 255 : lrintf(al * 255.f));
@@ -298,7 +299,7 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         for (int j = 0; j < 4; j++) q[j] = qa[j] + ((dot < 0 ? -qb[j] : qb[j]) - qa[j]) * u, nq += q[j] * q[j];
         nq = nq > 1e-12f ? 1.f / sqrtf(nq) : 1.f;
         for (int j = 0; j < 4; j++) q[j] *= nq;
-        en_rot_of_quat(q, r);
+        coop_rot_of_quat(q, r);
         for (int j = 0; j < 3; j++) {
             float rel = (x->p[j] + (y->p[j] - x->p[j]) * u) / 100.f;
             w[j * 4] = r[j * 3], w[j * 4 + 1] = r[j * 3 + 1], w[j * 4 + 2] = r[j * 3 + 2], w[j * 4 + 3] = pose[j] + rel;

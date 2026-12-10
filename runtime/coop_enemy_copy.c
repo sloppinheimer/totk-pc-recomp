@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_net.h"
@@ -5676,7 +5677,7 @@ static int deck_now(uint64_t body, float pe[3], float re[9], float pn[3], float 
         for (int j = 0; j < 3; j++) pe[j] = 2 * dk[k].p[j] - dk[k].p0[j];
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) t[i * 3 + j] = R[i * 3 + 0] * R0[j * 3 + 0] + R[i * 3 + 1] * R0[j * 3 + 1] + R[i * 3 + 2] * R0[j * 3 + 2];   // R R0^T
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) u[i * 3 + j] = t[i * 3 + 0] * R[0 * 3 + j] + t[i * 3 + 1] * R[1 * 3 + j] + t[i * 3 + 2] * R[2 * 3 + j];   // (R R0^T) R
-        en_quat_of_rot(u, q), en_rot_of_quat(q, re);   // (made a rotation again)
+        coop_quat_of_rot(u, q), coop_rot_of_quat(q, re);   // (made a rotation again)
     }
     plat_mutex_unlock(&dk_lk);
     return 1;
@@ -5998,7 +5999,7 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     float d[3] = {ep[0] - bp[0], ep[1] - bp[1], ep[2] - bp[2]}, lr[9];
     for (int j = 0; j < 3; j++) s->sp[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) lr[i * 3 + j] = br[0 * 3 + i] * er[0 * 3 + j] + br[1 * 3 + i] * er[1 * 3 + j] + br[2 * 3 + i] * er[2 * 3 + j];
-    en_quat_of_rot(lr, s->sq);
+    coop_quat_of_rot(lr, s->sq);
     s->sup_id = e->sup_id, s->sup_k = e->sup_k, s->sup_on = 1;
 }
 // (the copy's game, pass 2) the copy's place on its own platform's body, 0 not
@@ -6029,7 +6030,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
         }
     }
     if (!why) {
-        en_rot_of_quat(lq, lr);
+        coop_rot_of_quat(lq, lr);
         for (int i = 0; i < 3; i++) {
             at[i] = bp[i] + br[i * 3 + 0] * lp[0] + br[i * 3 + 1] * lp[1] + br[i * 3 + 2] * lp[2];
             for (int j = 0; j < 3; j++) w[i * 3 + j] = br[i * 3 + 0] * lr[0 * 3 + j] + br[i * 3 + 1] * lr[1 * 3 + j] + br[i * 3 + 2] * lr[2 * 3 + j];
@@ -6043,7 +6044,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
                                     why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : why == 5 ? "its platform is stated on it" : "its platform's body is over 20 m from its place");
         return 0;
     }
-    memcpy(pos, at, 12), en_quat_of_rot(w, quat);
+    memcpy(pos, at, 12), coop_quat_of_rot(w, quat);
     e->cp_actor = A, e->cp_k = x->sup_k;   // (the record line: where the copy stands on it)
     if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put on body %d of its platform %016llx, at %.2f %.2f %.2f in its frame", e->name, (unsigned long long)e->id.a, (int)x->sup_k, (unsigned long long)x->sup_id.a, lp[0], lp[1], lp[2]);
     return 1;
@@ -6185,7 +6186,7 @@ static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4], int 
         float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
         m->ev_ease = 0;
         if (coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
-            en_quat_of_rot(r0, q0);
+            coop_quat_of_rot(r0, q0);
             for (int k = 0; k < 3; k++) m->ho_dp[k] = p0[k] - pos[k];
             qmul(q0, qi, m->ho_dq);   // (its last own turn = ho_dq times the stream's first)
             if (m->ho_dq[3] < 0) for (int k = 0; k < 4; k++) m->ho_dq[k] = -m->ho_dq[k];
@@ -6289,7 +6290,7 @@ static void new_copy_put(Cpu *c, uint64_t actor, EnCell *m) {   // (en_copy_prec
 }
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
-    en_rot_of_quat(quat, r);
+    coop_rot_of_quat(quat, r);
     _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)m12, 0, 0);
     // The call moves the body. The actor's own place follows its body only while its move control runs, which the

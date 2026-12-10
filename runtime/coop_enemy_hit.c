@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "coop_math.h"
 #include "cfg.h"
 
 #include "coop_enemy.h"
@@ -667,16 +668,10 @@ static void blow_take(const MBlow *b, int from) {   // (the net tick)
     plat_mutex_unlock(&blow_lk);
     if (k == 8) rt_log("coop: en: hit: player %d's blow %u on %s dropped: 8 wait already", from, b->serial, e->name);
 }
-static void rot_of_q(const float q[4], float r[9]) {
-    float x = q[0], y = q[1], z = q[2], w = q[3];
-    r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
-    r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
-    r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
-}
 // v from the frame of pose a to the frame of pose b: a place (with the translation) or a direction
 static void reframe(const float a[7], const float b[7], float v[3], int place) {
     float ra[9], rb[9], d[3], l[3];
-    rot_of_q(a + 3, ra), rot_of_q(b + 3, rb);
+    coop_rot_of_quat(a + 3, ra), coop_rot_of_quat(b + 3, rb);
     for (int k = 0; k < 3; k++) d[k] = v[k] - (place ? a[k] : 0);
     for (int k = 0; k < 3; k++) l[k] = ra[0 + k] * d[0] + ra[3 + k] * d[1] + ra[6 + k] * d[2];   // R_a^T d
     for (int k = 0; k < 3; k++) v[k] = rb[3 * k] * l[0] + rb[3 * k + 1] * l[1] + rb[3 * k + 2] * l[2] + (place ? b[k] : 0);
@@ -823,7 +818,7 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
         if (i < 0) wp_none_why(c, dc, &b, p, d, len);
         if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
         float r[9], o[3] = {p[0] - H[0], p[1] - H[1], p[2] - H[2]};
-        rot_of_q(b.pose + 3, r);
+        coop_rot_of_quat(b.pose + 3, r);
         plat_mutex_lock(&blow_lk);
         for (int j = 0; j < blow_qn; j++)
             if (blow_q[j].serial == b.serial) {
@@ -842,7 +837,7 @@ static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const fl
     for (int k = 0; k < 3; k++)   // (another game's numbers: a place a few metres from the hit centre, a unit direction)
         if (!isfinite(wo[k]) || fabsf(wo[k]) > 20.f || !isfinite(wd[k]) || fabsf(wd[k]) > 1.01f) { snprintf(say, (size_t)n, "; the copy's weak point %d with a bad offset: left", i); return; }
     if (!isfinite(wlen) || wlen > 1e4f) wlen = 1.0f;
-    en_pose_of(a, me7), rot_of_q(me7 + 3, r);
+    en_pose_of(a, me7), coop_rot_of_quat(me7 + 3, r);
     uint8_t mask = 0;
     coop_rd(L + 0x114a, &mask, 1);
     if (!wp_centres(c, L, i, C, H)) { snprintf(say, (size_t)n, "; the copy's weak point %d, not found here", i); return; }
