@@ -1,5 +1,5 @@
-// Co-op: rotation conversions every co-op file uses. A rotation is a 3x3 matrix in rows (r[0..2] the first row), as
-// the game keeps an actor's (COOP_ACTOR_ROT); a quaternion is x, y, z, w.
+// Co-op: small pure helpers every co-op file uses: rotations, hashes, a rate window. A rotation is a 3x3 matrix in rows
+// (r[0..2] the first row), as the game keeps an actor's (COOP_ACTOR_ROT); a quaternion is x, y, z, w.
 #pragma once
 #include <math.h>
 
@@ -52,3 +52,9 @@ static inline uint32_t coop_fnv_name(const char *s) {
     uint32_t h = coop_fnv1a_str(COOP_FNV_SEED, s);
     return h ? h : 1;
 }
+
+// At most a number a second of something from one sender: a window of a second from the first in it. A refused one
+// counts too, so a sender that keeps sending stays refused until it pauses for the rest of its second.
+typedef struct { uint64_t since; int n; } CoopRate;
+static inline void coop_rate_window(CoopRate *r, uint64_t now) { if (now - r->since > 1000000000ull) r->since = now, r->n = 0; }
+static inline int coop_rate_take(CoopRate *r, uint64_t now, int per_s) { coop_rate_window(r, now); return r->n++ < per_s; }

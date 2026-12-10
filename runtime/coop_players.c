@@ -1897,12 +1897,10 @@ static int fix_kind(const char *nm);    // ("Objects fixed to an enemy", below)
 // At most 32 copies asked for per player and second: another game could list 256 new objects again and again, and
 // each is a create request of this game's actor manager.
 static int create_budget(const Slot *s) {
-    static uint64_t since[COOP_MAX_PLAYERS];
-    static int n[COOP_MAX_PLAYERS];
+    static CoopRate rate[COOP_MAX_PLAYERS];
     int i = (int)(s - slots);
     uint64_t now = plat_now_ns();
-    if (now - since[i] > 1000000000ull) since[i] = now, n[i] = 0;
-    return n[i]++ < 32;
+    return coop_rate_take(&rate[i], now, 32);
 }
 // A world object from the network with a usable place and rotation: finite, within 100 km of the map's middle (a
 // local place within 100 m of its frame), a rotation of length near 1 (senders normalise it, mat_quat).
@@ -5716,12 +5714,10 @@ static void destroy_watch(uint64_t me) {
 // goes too, as the placed objects' notice sets one off (its life taken when it has one, else deleted). A copy's own
 // break reaches its owner so, and the owner's (that one or its own) reaches the copy: neither is held back.
 static void worn_apply(Cpu *c, const CoopObj *o, int from) {
-    static uint64_t since[COOP_MAX_PLAYERS + 1];
-    static int n[COOP_MAX_PLAYERS + 1];
+    static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns();
     if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
-    if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-    if (n[from]++ >= 30) return;
+    if (!coop_rate_take(&rate[from], now, 30)) return;
     uint64_t ha, enemy;
     memcpy(&ha, o->q, 8);
     int slot = (int)(o->id & 0xff) - 1, rt = (o->id & 0x100) != 0, here = 0;
@@ -6370,16 +6366,14 @@ static void fuse_off_tick(void) {   // (the players tick: told)
 }
 static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay);
 static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 8)
-    static uint64_t since[COOP_MAX_PLAYERS + 1];
-    static int n[COOP_MAX_PLAYERS + 1];
+    static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
     if (from < 1 || from > COOP_MAX_PLAYERS || !o->name[0] || deny_prefix(o->name)) return;
     if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
     int ball = !strcmp(o->name, CANNON_BALL);   // (it flies far: 80 m/s)
     if (!coop_players_near_sender(from, o->pos, ball ? 150.0f : 40.0f)) return;
     for (int i = 0; i < 16; i++) if (blown[i].key == key && now / 1000000 < blown[i].until_ms) return;   // (told twice: taken once)
-    if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-    if (n[from]++ >= 30) return;
+    if (!coop_rate_take(&rate[from], now, 30)) return;
     blown[blown_n % 16].key = key, blown[blown_n++ % 16].until_ms = now / 1000000 + 10000;
     Slot *s = slot_for(SRC_NET, from);
     uint64_t eq = s && s->state == LIVE && s->actor ? eq_of_actor(s->actor) : 0, d = 0;
@@ -6408,12 +6402,10 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
 static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: another player fused a placed or keyed object)
     atomic_fetch_add(&n_fuse_seen, 1);
     {   // at most 30 a second from each player, its own budget beside destroy_apply's (a flood of these starves no destroy)
-        static uint64_t since[COOP_MAX_PLAYERS + 1];
-        static int n[COOP_MAX_PLAYERS + 1];
+        static CoopRate rate[COOP_MAX_PLAYERS + 1];
         uint64_t now = plat_now_ns();
         if (from < 1 || from > COOP_MAX_PLAYERS) return;
-        if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-        if (n[from]++ >= 30) {
+        if (!coop_rate_take(&rate[from], now, 30)) {
             uint32_t c2 = atomic_fetch_add(&n_fuse_capped, 1) + 1;
             if (c2 <= 20 || c2 % 1000 == 0) rt_log("coop: fuse: player %d sent over 30 fused-object notices in a second: the rest dropped (%u so far)", from, c2);
             return;
@@ -6479,12 +6471,11 @@ static int own_gone(uint32_t key) {
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks), the made
         // objects' notices among them (the lead's review: a repeated notice made bombs over and over)
-        static uint64_t since[COOP_MAX_PLAYERS + 1];
-        static int n[COOP_MAX_PLAYERS + 1];
+        static CoopRate rate[COOP_MAX_PLAYERS + 1];
         uint64_t now = plat_now_ns();
         if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name) || o->flags & COOP_OBJ_FUSED) return;   // (no destroy is a fuse: kind 7's)
-        if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-        if (!(o->flags & COOP_OBJ_CUTPIECE) && n[from]++ >= 30) return;   // (a tree and its pieces count as one: the pieces are bound to its cut below)
+        coop_rate_window(&rate[from], now);
+        if (!(o->flags & COOP_OBJ_CUTPIECE) && rate[from].n++ >= 30) return;   // (a tree and its pieces count as one: the pieces are bound to its cut below)
     }
     if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
         uint64_t bkey = (uint64_t)(uint32_t)from << 32 | o->id, now_ms = plat_now_ns() / 1000000;
@@ -7448,13 +7439,11 @@ static void left_gone(Cpu *c, Slot *p, uint32_t n) {
 static void away_claimed(int from, uint32_t n, uint32_t m);   // ("A drop whose owner goes away", below)
 static void away_take(Cpu *c, Slot *s, uint32_t n);
 static void left_msg(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 9)
-    static uint64_t since[COOP_MAX_PLAYERS + 1];
-    static int cnt[COOP_MAX_PLAYERS + 1];
+    static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), w;
     uint32_t n;
     if (from < 1 || from > COOP_MAX_PLAYERS) return;
-    if (now - since[from] > 1000000000ull) since[from] = now, cnt[from] = 0;
-    if (cnt[from]++ >= 4 * (LEFT_N + DROP_GONE_N)) return;
+    if (!coop_rate_take(&rate[from], now, 4 * (LEFT_N + DROP_GONE_N))) return;
     memcpy(&n, &o->pos[0], 4), memcpy(&w, &o->q[0], 8);
     if (o->flags == LEFT_CLAIM && w == coop_left_world()) { if (o->id) away_claimed(from, n, o->id); return; }   // (of this game's own, unloaded here)
     Slot *s = slot_for(SRC_NET, from);

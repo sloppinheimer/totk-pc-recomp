@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "coop_math.h"
 
 typedef struct { int x; } Cpu;
 #define COOP_MAX_PLAYERS 4

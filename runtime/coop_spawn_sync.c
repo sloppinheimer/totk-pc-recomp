@@ -1646,16 +1646,14 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
                                                                                               // a matrix may carry scale)
     {   // At most 32 a second from a player, and within 500 m of where it last stood: one game asked this one for any
         // number of enemies anywhere (code review, 2026-11-17). Its own spawners make what it announces, near it.
-        static uint64_t since[COOP_MAX_PLAYERS + 1];
-        static int n[COOP_MAX_PLAYERS + 1];
+        static CoopRate rate[COOP_MAX_PLAYERS + 1];
         NetState st;
         uint64_t age, now = plat_now_ns();
         if (from < 1 || from > COOP_MAX_PLAYERS || !coop_net_remote(from, &st, &age)) return;
         float d2 = 0;
         for (int i = 0; i < 3; i++) d2 += (sp->pos[i] - st.pos[i]) * (sp->pos[i] - st.pos[i]);
         if (age < COOP_STATE_FRESH_NS && d2 > 500.0f * 500.0f) return;   // (a place over 2 s old may be from before a warp)
-        if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-        if (n[from]++ >= 32) return;   // (a camp loaded at once announces a few dozen)
+        if (!coop_rate_take(&rate[from], now, 32)) return;   // (a camp loaded at once announces a few dozen)
     }
     if (sp->pad & 1) atomic_store(&test_foe_key, sp->key);   // (the test enemy, kept from its far delete here too)
     if (asleep_keep(sp, from)) return;
