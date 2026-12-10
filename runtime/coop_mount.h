@@ -33,7 +33,6 @@ void coop_mount_take(En *e, int from);
 // an owned entry's MOUNT, with its STATE
 void coop_mount_owner(Cpu *c, En *e, int due);
 int coop_mount_has_rider(int i);
-int coop_mount_player_ridden(int i);
 int coop_mount_enemy_rider(int i);
 // another game's, stated ridden: not taken for a pause
 int coop_mount_ridden(const En *e);

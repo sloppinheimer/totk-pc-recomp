@@ -120,7 +120,6 @@ static void anim_play(Cpu *c, uint64_t q, int slot, int idx, float weight, float
     c->v[0] = v0, c->v[1] = v1;
 }
 // An animation player's first slots as {index, weight, frame}; the count read (at most max).
-#define ANIM_SLOTS COOP_ANIM_SLOTS
 typedef struct { uint16_t idx, pad; float w, f; uint64_t bind; } AnimSlot;   // bind: slot +0x08
 static int anim_read(uint64_t ap, AnimSlot *out, int max) {
     uint64_t arr = ap ? coop_rd_ptr(ap + 0x40) : 0;
@@ -304,10 +303,8 @@ void coop_anim_apply(Cpu *c, uint64_t standin, const CoopAnim *in, int64_t age_n
                 static int said7;
                 if (in[i].idx != last_idx[i] && said7 < 40) {
                     said7++;
-                    int sent_mask = 0;
                     rt_log("coop: stand-in: slot %d plays clip %u weight %.2f, its owner's mask at %#x %s", i, in[i].idx, in[i].weight / 65535.0f,
                            in[i].bind, b ? "bound" : "not found here");
-                    (void)sent_mask;
                 }
                 last_idx[i] = in[i].idx;
             }
@@ -409,7 +406,6 @@ void coop_anim_masks_apply(uint64_t standin, const CoopMask *in) {
 // (main+0x1c1caf4) bakes, for every node of the actor's animation sequence (ASB) with an event of type 17
 // ("WeaponBlur" in the event list at main+0x3713400), the blade's path over that event's frames into the table at
 // [comp+0xc0] (+8 entries of 0x28 bytes: +4 first frame, +8 last frame, +0x20 the clip's name; +0x28 count).
-#define SWORDBLUR_VT 0x367e028ull
 
 // ---- The stand-in's sword trail. Its SwordBlur update (main+0x275954, x0 the component) clears +0x2a, then looks
 // through the actor's animation graph G (anim_graph_of) for an event of kind 17 that is on: G +0x18 the number of

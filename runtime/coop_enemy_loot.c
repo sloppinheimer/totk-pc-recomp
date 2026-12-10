@@ -700,7 +700,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
             char dn[40];
             int own = 0;
             uint32_t oid = 0;
-            if (d > 0x10000 && coop_star_on() && !strcmp(coop_actor_name(d, dn, sizeof dn), "FldObj_ShootingStar") &&
+            if (d > 0x10000 && !strcmp(coop_actor_name(d, dn, sizeof dn), "FldObj_ShootingStar") &&
                 coop_obj_ident(d, &own, &oid) && own != coop_net_id()) {
                 static _Atomic uint32_t n_star_copy_drop;
                 uint32_t k = atomic_fetch_add(&n_star_copy_drop, 1);
@@ -810,7 +810,7 @@ int coop_enemy_loot_thrown_spent(uint64_t a) {   // (any thread) its break is as
     return 0;
 }
 static int thrown_taken_up(uint64_t a) {   // (a Link's by now: asked no second time)
-    return coop_contraption_follower(a) || coop_held_here(a) || coop_ctn_part(a) || coop_fuse_held_att(a) || coop_link_lift_holds(a);
+    return coop_contraption_follower(a) || coop_held_here(a) || coop_ctn_part(a) || coop_fuse_shown_att(a) || coop_link_lift_holds(a);
 }
 static void thrown_end(Cpu *c, int i, const char *why) {   // (phase 0 or the co-op tick)
     uint64_t a = atomic_load(&thrown[i].actor);

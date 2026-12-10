@@ -305,7 +305,7 @@ int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_
 
 // Which syncs this game runs, in its heartbeat's flags (S 13): two games that differ say so and neither syncs enemies.
 uint32_t coop_sess_caps(void) {
-    return COOP_CTR_HB_ENEMY | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) | (coop_sky_on() ? COOP_CTR_HB_SKY : 0) | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | (coop_star_on() ? COOP_CTR_HB_STAR : 0) |
+    return COOP_CTR_HB_ENEMY | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | COOP_CTR_HB_ROLL | COOP_CTR_HB_SKY | (coop_storm_on() ? COOP_CTR_HB_STORM : 0) | COOP_CTR_HB_STAR |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
 }
 

@@ -155,7 +155,6 @@ static int node_key(uint64_t cellp, char *out, size_t n) {
 // a whole push for a lower-id Link within 100 m and was off by default: the push's point can be 300 m off, and its 50 m
 // was the test of a locator point only, main+0x2d026d0.) On by default.
 #define ROLL_DY 150.0f   // (my margin, not a game value: a Link in the Depths or on a sky island rolls its own)
-int coop_enemy_roll_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_ROLL: coop_sess.c coop_sess_caps)
 static int roll_name(uint64_t np, char *nm, size_t n) {   // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
     nm[0] = 0;
     if (np < 0x10000 || n < 32 || !coop_rd(np, nm, 24)) return 0;
@@ -307,7 +306,6 @@ void coop_enemy_roll_create(Cpu *c) {
 // TOTK_COOP_TEST_TRAVEL reads), the timer and the wait of state 0 are set to 0, again every 3 s until the manager makes a block (at most 20 tries), so a test need not wait minutes for the fall mode's own timer. A forced try is held like
 // the game's own expiry, so a test that forces both games shows the hold too.
 #define SKY_SHARE_M 400.0f
-int coop_sky_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_SKY: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_sky_hold, n_sky_held_upd, n_sky_made, n_sky_noted, n_sky_forced, n_sky_starved, n_sky_sent_back;
 // The hold's guard, in held manager updates, not wall time (a menu or a load stops the updates, so it never counts toward
 // it; the lead's review of 557ecb0cc): 600 s at 60 updates a second, 2.5 times Rarely's 240 s, the longest fall mode with
@@ -478,7 +476,6 @@ void coop_sky_create(Cpu *c) {
 // never count; the lead's review): 900 s held with no other game's star come. Counted in held rolls before, the test's
 // forced tries opened it 9 s after the copy came (build/star-sync2).
 #define STAR_STARVE_US 900000000ll
-int coop_star_on(void) { return 1; }   // (its heartbeat's COOP_CTR_HB_STAR: coop_sess.c coop_sess_caps)
 static _Atomic uint32_t n_star_made, n_star_noted, n_star_held, n_star_forced;
 static _Atomic int64_t star_held_since = -1;   // (world us the hold began or the mirror last made another game's star here; -1 not held)
 void coop_star_copy_came(void) {   // (coop_players.c, at the mirror's copy of one)

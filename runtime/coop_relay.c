@@ -38,7 +38,6 @@ enum { HELLO = 1, WELCOME = 2, STATE = 3, LEAVE = 4, BYE = 5, WORLD = 6, HIT = 7
 
 static volatile int relay_gen;    // a new value stops the running relay thread
 static volatile int relay_port;   // nonzero while a relay runs here
-static volatile int relay_players;
 static char relay_code[COOP_CODE_LEN + 1];   // this session's code (set before the thread starts)
 static PlatMutex host_lock = PLAT_MUTEX_INIT;   // the router's forward opened by the relay thread, closed by Leave
 
@@ -98,7 +97,6 @@ static void relay_thread(void *arg) {
                 peers[i] = peers[--np];
             } else
                 i++;
-        relay_players = np;
         if (n < HEADER || memcmp(buf, "TKCO", 4) || buf[4] != COOP_NET_VERSION) continue;
         int kind = buf[5], at = -1;
         for (int i = 0; i < np; i++) if (same(&peers[i].addr, &from)) at = i;
@@ -169,7 +167,7 @@ static int coop_relay_start(int port) {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
-    relay_port = port, relay_players = 0;
+    relay_port = port;
     plat_thread_spawn(relay_thread, (void *)(intptr_t)++relay_gen, "coop-relay", 0);
     return 1;
 }
@@ -177,7 +175,6 @@ static int coop_relay_start(int port) {
 static void coop_relay_stop(void) {
     relay_gen++;
     relay_port = 0;
-    relay_players = 0;
 }
 
 int coop_relay_port(void) { return relay_port; }

@@ -2,7 +2,7 @@
 // (docs/coop/entity-sync.md "A fused device on the stand-in"). fuse_dev_show (coop_players.c) puts its owner's on state
 // on the stand-in's own device, for the kinds coop_fuse_dev_shown names; what the device then does is its behaviour
 // graphs' nodes, each run by the node tick main+0x1920 (x0 the node: its class is [node], its actor [[[node+8]+8]+0x1f8]).
-// While the device is fused to what a stand-in holds (coop_fuse_held_att, coop_players.c):
+// While the device is fused to what a stand-in holds (coop_fuse_shown_att, coop_players.c):
 // - a node of skip_node, which makes, shoots, strikes or pushes something, does not run;
 // - every other node of the device runs with its body writes refused (coop_ent_hooks.c, the six setters a device node
 //   moves its own body by);
@@ -115,7 +115,7 @@ static int held_before(uint64_t a);
 static void look_tick(Cpu *c, uint64_t actor, uint64_t node);
 void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a device's on/off node's calc, any thread)
     rec_tick(c, actor, node);
-    if (!actor || (!coop_fuse_held_att(actor) && !held_before(actor))) return;
+    if (!actor || (!coop_fuse_shown_att(actor) && !held_before(actor))) return;
     look_tick(c, actor, node);
     uint8_t on = 0;
     if (coop_rd(node + 0x9a, &on, 1) && (on & 1)) { int s = held_slot(actor); if (s >= 0) atomic_store_explicit(&held[s].on, coop_sess_frame_no(), memory_order_relaxed); }
@@ -354,7 +354,7 @@ int coop_fuse_emitter_hook(Cpu *c) {
     char nm[48];
     if (!actor || emitter_of(actor) != e || strcmp(coop_actor_name(actor, nm, sizeof nm), "SpObj_SnowMachine_A_01")) return 0;
     int i = held_slot(actor);
-    if (!coop_fuse_held_att(actor) && !held_before(actor) && (i < 0 || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) > 120)) return 0;
+    if (!coop_fuse_shown_att(actor) && !held_before(actor) && (i < 0 || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) > 120)) return 0;
     static _Atomic uint32_t n;
     uint32_t q = atomic_fetch_add(&n, 1) + 1;
     if (q <= 5 || !(q & (q - 1))) rt_log("coop: fdev: t %.3f a stand-in's frost emitter's look ahead is not run (%u so far)", plat_now_ns() / 1e9, q);
@@ -377,7 +377,7 @@ int coop_fuse_node_hook(Cpu *c) {
         for (unsigned k = 0; k < sizeof skip_material / sizeof *skip_material; k++) {
             if (v != skip_material[k]) continue;
             uint64_t ct = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8), a = ct ? coop_rd_ptr(ct + 0x1f8) : 0;
-            if (a && coop_fuse_held_att(a)) return 1;
+            if (a && coop_fuse_shown_att(a)) return 1;
         }
     }
     if (!atomic_load_explicit(&held_any, memory_order_relaxed)) return 0;
@@ -397,7 +397,7 @@ int coop_fuse_node_hook(Cpu *c) {
     int i = actor ? held_slot(actor) : -1;
     if (i < 0) return 0;
     uint32_t vt = (uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE);
-    int on = coop_fuse_held_att(actor) || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= HOLD_F;
+    int on = coop_fuse_shown_att(actor) || coop_sess_frame_no() - atomic_load_explicit(&held[i].frame, memory_order_relaxed) <= HOLD_F;
     if (!on) {   // (set off here on its owner's word, or on no stand-in's item any more: it is the game's again)
         if (vt == VT_FIRE_PILLAR && atomic_exchange(&held[i].atk, 0)) {
             uint64_t e = emitter_of(actor);

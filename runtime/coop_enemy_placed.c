@@ -167,7 +167,6 @@ static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
 // the +0x80 object's virtual +0x38 as (that object, 0) [read: its decompile whole], so no callee can keep the copy's
 // address. So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
 // more by the game's own ask on P right after, as the game makes it on every pass.
-static int ask_on_p(Cpu *c, const ArgRegs *a) { return args_back(c, a); }   // (the game's own ask on P, its own arguments back)
 int en_placed_ask_hook(Cpu *c) {
     static __thread int deep;
     static __thread _Alignas(16) uint8_t pc_[0x100];
@@ -176,9 +175,9 @@ int en_placed_ask_hook(Cpu *c) {
     uint64_t P = a.x[0], h = 0;
     if (deep || !map_hash(P, &h) || !want_has(h)) return 0;
     int ab = absent_here(c, P);
-    if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return ask_on_p(c, &a); }
-    if (!ab) { forced_drop(h); return ask_on_p(c, &a); }   // (present here: the game's own placement as before)
-    if (!coop_rd(P, pc_, sizeof pc_)) return ask_on_p(c, &a);
+    if (ab < 0) { atomic_fetch_add(&n_unknown, 1); return args_back(c, &a); }
+    if (!ab) { forced_drop(h); return args_back(c, &a); }   // (present here: the game's own placement as before)
+    if (!coop_rd(P, pc_, sizeof pc_)) return args_back(c, &a);
     uint32_t f14;
     memcpy(&f14, pc_ + 0x14, 4), f14 &= ~4u, memcpy(pc_ + 0x14, &f14, 4);   // (its Presence left out, on the copy)
     args_back(c, &a);
@@ -191,14 +190,14 @@ int en_placed_ask_hook(Cpu *c) {
         memcpy(&st, pc_ + 0x98, 4);
         if (st & 1) { static _Atomic int once; atomic_fetch_add(&n_refused, 1); if (!atomic_exchange(&once, 1)) say(c, P, h, "absent here by its flag and saved as gone here: not placed"); }
         else atomic_fetch_add(&n_cond, 1);   // (its time or weather conditions: left as they are)
-        return ask_on_p(c, &a);
+        return args_back(c, &a);
     }
     int was = forced_at(h) >= 0;
     if (!forced_add(h)) {   // (no room to mark it, so nothing would keep it or keep it from being owned: not placed)
         static _Atomic int once;
         atomic_fetch_add(&n_full, 1);
         if (!atomic_exchange(&once, 1)) say(c, P, h, "the marks are full: left to the game's own ask");
-        return ask_on_p(c, &a);
+        return args_back(c, &a);
     }
     present_now(c, P);
     uint32_t st = 0;

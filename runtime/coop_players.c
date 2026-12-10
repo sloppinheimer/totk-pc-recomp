@@ -1308,7 +1308,6 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
 // its owner (it falls, can't climb), so after it runs the owner's transform goes over all three; the model's dirty
 // bit makes main+0x24cc30 push it to the model units later in the same phase. The body itself is still moved by
 // snap() every tick. Returns 1 when it ran the step.
-static void owner_matrix(Slot *s, float m[12]);
 #define PUPPET_DELAY_MS 60   // how far behind its owner a stand-in is shown without frame stamps (coop_standin_pose.c: its pose too)
 // The highest body bone of an actor's body skeleton, above its root bone (bone 0); -1e9 unknown. The skeleton's
 // +0x20 matrices (0x40 a bone, translation in row 3) are world-space but from an origin of the game's own (the
@@ -1738,10 +1737,8 @@ static int owner_smoothed(Slot *s, float m[12]) {
     }
     return 1;
 }
-static void owner_matrix_raw(Slot *s, float m[12]);
 // Where the owner's Link is here.
-static void owner_matrix(Slot *s, float m[12]) { owner_matrix_raw(s, m); }
-static void owner_matrix_raw(Slot *s, float m[12]) {
+static void owner_matrix(Slot *s, float m[12]) {
     if (owner_smoothed(s, m)) return;
     float ahead = 0;
     if (s->last_ns) {
@@ -2628,7 +2625,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // build/star-sync3)
 #define STAR_SEND_M 1500.0f
         if (s->mir[k].state == 3 && !s->mir[k].blowing && copy_alive(s, k) && coop_far_from_players(s->mir[k].pos) &&
-            (strcmp(s->mir[k].name, "FldObj_ShootingStar") || !coop_star_on() || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
+            (strcmp(s->mir[k].name, "FldObj_ShootingStar") || coop_far_nearest(s->mir[k].pos) > STAR_SEND_M)) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", (int)(s - slots), s->mir[k].name,
                    s->mir[k].id, coop_far_nearest(s->mir[k].pos));
             copy_delete(c, s, k), set_driven(s->mir[k].actor);
@@ -3267,7 +3264,6 @@ static int gear_loose_long(uint64_t a, const char *nm, int first) {
 }
 
 // (what is sent: the fused ones go by their state, not by name)
-static int prop_skip_send(const char *nm) { return prop_skip_base(nm); }
 // A copy being made (requested, not claimed yet) near p: its actor shows up before copy_of knows it.
 static int copy_pending_near(const float *p) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -3718,7 +3714,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     {
         int late = gear_loose_long(a, nm, first);
         if (late) first = 1;
-        const char *why = prop_skip_send(nm) && !late && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) && !(coop_enemy_loot_ours(a, nm) && gear_loose(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+        const char *why = prop_skip_base(nm) && !late && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) && !(coop_enemy_loot_ours(a, nm) && gear_loose(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
                           : coop_ent_ice_made(a, nm) ? "ice on water: each game makes its own"
                           // (any strike's blast, this game's own too: the element sync makes every strike in each game,
                           // so a mirrored one is a second blast at the same place. In build/storm-sync1 game A's second
@@ -4133,7 +4129,7 @@ static uint64_t fix_board_of(uint32_t id) {
     return 0;
 }
 // A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
-int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_send(nm); }
+int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip_base(nm); }
 static void prop_bound_fn(uint64_t a, void *arg) {   // (an item this game's auto placement made, at rest: coop_enemy_loot_bound)
     char nm[48];
     float p[3];
@@ -4216,7 +4212,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
             // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
             // (the star's and the fragment's only while the stars' sync is on: off, a fragment is a drop as any, 100 m)
-            int starish = coop_star_on() && (!strcmp(props[e].name, "FldObj_ShootingStar") || !strcmp(props[e].name, "Item_Ore_J"));
+            int starish = (!strcmp(props[e].name, "FldObj_ShootingStar") || !strcmp(props[e].name, "Item_Ore_J"));
             float reach = !props[e].loot ? 20.0f : starish && props[e].name[0] == 'F' ? STAR_SEND_M
                           : starish || !strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? SKY_SEND_M : LOOT_SEND_M;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || fminf(near2_any(q, me_p), near2_net(q)) > reach * reach;
@@ -4240,14 +4236,14 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (att_state(props[e].actor) == 4) props[e].actor = 0;
             continue;
         }
-        if (!props[e].made && prop_skip_send(props[e].name)) { props[e].touched = 0; continue; }
+        if (!props[e].made && prop_skip_base(props[e].name)) { props[e].touched = 0; continue; }
         if (props[e].made && is_shot_effect(props[e].name)) {   // (one asleep or going away has ended: is_shot_effect)
             int32_t est = 0;
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
         }
         if (props[e].made) {
             if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) ||
-                (prop_skip_send(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)) && !gear_loose(props[e].actor, props[e].name))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
+                (prop_skip_base(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)) && !gear_loose(props[e].actor, props[e].name))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }
             if (props[e].drop && in_my_gear(props[e].actor)) drop_gone_put(props[e].id);   // (picked up into a hand: no delete says so)
             id = props[e].id;
@@ -4934,8 +4930,7 @@ void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret) {
     plat_mutex_lock(&felled_lk);
     int dup = 0;
     for (int i = 0; i < felled_n; i++) dup |= felled[i].a == a;
-    if (dup) ;
-    else if (felled_n >= FELLED_N) atomic_fetch_add(&n_cut_lost, 1);
+    if (!dup && felled_n >= FELLED_N) atomic_fetch_add(&n_cut_lost, 1);
     else felled[felled_n++] = f;
     plat_mutex_unlock(&felled_lk);
 }
@@ -6244,7 +6239,6 @@ int coop_fuse_shown_att(uint64_t a) { return coop_fuse_standin_dev(a) && !fuse_i
 // - its Shooter has nothing to shoot (coop_life.c, main+0x1bf8df4, which the beam's and the cannon's shots go through);
 // - a contact it made itself, or a shot of its own did, is taken out of whatever it struck (coop_contact.c). A blow whose
 //   attacker is the stand-in is left to the rules of the stand-in's blows.
-int coop_fuse_held_att(uint64_t a) { return coop_fuse_shown_att(a); }   // (any thread)
 int coop_fuse_held_shot(uint64_t a) {   // (any thread) a shot of it, by the projectile's link to its shooter (as coop_ctn_emitter_of_followed)
     for (int hop = 0; a && hop < 2; hop++) {
         uint64_t t = coop_rd_ptr(a + 0x228), sb = t ? coop_rd_ptr(t + 0x440) : 0;
@@ -6787,7 +6781,7 @@ static void key_adopt(int k) {
     float p[3];
     key_found[k].last = 0;
     if (!props_stays_moved(a, key_found[k].name) || !coop_actor_placed(a) || coop_enemy_holds(a) || fuse_busy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12) ||
-        (heard && near_sender(key_found[k].from, p, 20.0f)) || prop_skip_send(key_found[k].name)) return;
+        (heard && near_sender(key_found[k].from, p, 20.0f)) || prop_skip_base(key_found[k].name)) return;
     int e = -1;
     for (int i = 0; i < PROPS_N; i++) {
         if (prop_is(i, a)) { e = i; break; }
@@ -8314,7 +8308,6 @@ static void ride_carry(Cpu *c, uint64_t me) {
     last_us = now_us;
     static uint64_t riding;
     static float last_pos[3], last_rot[9];
-    static int said;
     RideObj objs[64];
     float p[3], r[9];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
@@ -8376,7 +8369,6 @@ static void ride_carry(Cpu *c, uint64_t me) {
         if (said_skipped) rt_log("coop: ride: %d more changes in that second", said_skipped);
         said_us = now_us, said_n = said_skipped = 0;
     }
-    (void)said;
     if (!on) {
         if (riding) { if (said_n < 6) said_n++, rt_log("coop: ride: off %llx", (unsigned long long)riding); else said_skipped++; }
         riding = 0, ride_owner_now = 0, ride_id_now = 0;

@@ -181,7 +181,7 @@ void coop_star_burst(int id) {   // (the enemy sync's burst: every record, the g
 void coop_star_dropped(uint64_t a, uint32_t n) {
     int me_id = coop_net_id();
     float p[3];
-    if (!coop_star_on() || me_id < 1 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
+    if (me_id < 1 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) return;
     static uint32_t count = 1u << 16;   // (apart from the waiting stars' counts below)
     plat_mutex_lock(&slk);
     Star *s = near_one(p, 60.0f, S_WAITS);
@@ -354,7 +354,7 @@ static void star_tick(Cpu *c) {
     static uint64_t make_ns, making_w;
     static uint32_t making_n, tick;
     int id = coop_net_id();
-    if (!coop_star_on() || !coop_net_on() || id < 1) return;
+    if (!coop_net_on() || id < 1) return;
     tick_id = id;
     uint64_t me_a = coop_player_actor(), now = plat_now_ns();
     float me[3];

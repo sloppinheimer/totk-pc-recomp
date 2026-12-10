@@ -94,9 +94,8 @@ void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const floa
 int coop_players_others_object(uint64_t a);
 int coop_players_blast_others(uint64_t src);
 void coop_players_hold_calc(Cpu *c, uint64_t actor);
-int coop_fuse_shown_att(uint64_t a);
 // (what a stand-in has fused: its owner's game has the same reaction)
-int coop_fuse_held_att(uint64_t a);
+int coop_fuse_shown_att(uint64_t a);
 int coop_fuse_held_shot(uint64_t a);
 void coop_players_drop_deleted(uint64_t a, uint32_t reason, int ours);
 void coop_left_make(const char *name, const float pos[3], uint64_t w, uint32_t n, int owner);

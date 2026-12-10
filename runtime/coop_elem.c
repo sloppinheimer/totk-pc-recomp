@@ -942,7 +942,7 @@ static void react_forward(Cpu *c) {
     uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
     uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, sc = o ? coop_rd_ptr(o + 0x10) : 0;
     uint64_t sa = sc ? coop_rd_ptr(sc + 0x18) : 0;
-    if (!sa || comp_of(sa) != sc || shown_only(sa) || coop_fuse_held_att(sa) || en_cell_state(sa) == EM_COPY) return;
+    if (!sa || comp_of(sa) != sc || shown_only(sa) || coop_fuse_shown_att(sa) || en_cell_state(sa) == EM_COPY) return;
     // Only a source the owner's world lacks: this game's Link, what it holds, an arrow, bomb or thrown thing made at
     // run time (no placement hash) that is no enemy and no thing the element sync states. A placed campfire or brazier
     // stands in both worlds and reacts into the owner's own enemy there, where that game decides whether it lights:
@@ -1071,7 +1071,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, comp = o ? coop_rd_ptr(o + 0x10) : 0;
         if (!comp) {
             uint64_t fa = free_actor(r);
-            if (!fa || !(coop_fuse_held_att(fa) || coop_fuse_held_shot(fa))) return 0;
+            if (!fa || !(coop_fuse_shown_att(fa) || coop_fuse_held_shot(fa))) return 0;
             atomic_fetch_add_explicit(&n_src_drop, 1, memory_order_relaxed);
             return 1;
         }
@@ -1080,7 +1080,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         if (atomic_load_explicit(&memo[k].comp, memory_order_relaxed) == comp && stamp >> 2 == (frame & 0x3fffffff)) shown = (int)(stamp & 3);
         else {
             uint64_t actor = coop_rd_ptr(comp + 0x18);
-            shown = !actor || comp_of(actor) != comp ? 0 : coop_fuse_held_att(actor) || coop_fuse_held_shot(actor) ? 2 : shown_only(actor) ? 1 : 0;
+            shown = !actor || comp_of(actor) != comp ? 0 : coop_fuse_shown_att(actor) || coop_fuse_held_shot(actor) ? 2 : shown_only(actor) ? 1 : 0;
             atomic_store_explicit(&memo[k].stamp, frame << 2 | (uint32_t)shown, memory_order_relaxed);
             atomic_store_explicit(&memo[k].comp, comp, memory_order_relaxed);
         }
@@ -1132,8 +1132,8 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
         uint64_t obj = c->x[3], actor = object_actor(obj), vt = coop_rd_ptr(coop_rd_ptr(obj + 0x60));
         int drop = 0, how = 3;
         uint64_t fa = actor ? 0 : free_actor(obj);
-        if (fa && (coop_fuse_held_att(fa) || coop_fuse_held_shot(fa))) drop = 1, how = 2, actor = fa;
-        else if (actor) drop = shown_only(actor) || coop_fuse_held_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY, how = 2;
+        if (fa && (coop_fuse_shown_att(fa) || coop_fuse_held_shot(fa))) drop = 1, how = 2, actor = fa;
+        else if (actor) drop = shown_only(actor) || coop_fuse_shown_att(actor) || coop_fuse_held_shot(actor) || en_cell_state(actor) == EM_COPY, how = 2;
         else {
             float at[3] = {0, 0, 0};
             int n = atomic_load_explicit(&copy_n, memory_order_relaxed);

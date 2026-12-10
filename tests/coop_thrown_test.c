@@ -13,7 +13,7 @@ static int held;
 int coop_held_here(uint64_t a) { (void)a; return held; }
 int coop_contraption_follower(uint64_t a) { (void)a; return 0; }
 int coop_ctn_part(uint64_t a) { (void)a; return 0; }
-int coop_fuse_held_att(uint64_t a) { (void)a; return 0; }
+int coop_fuse_shown_att(uint64_t a) { (void)a; return 0; }
 int coop_link_lift_holds(uint64_t a) { (void)a; return 0; }
 typedef struct { int x; } Cpu;
 static uint32_t fr = 1000;

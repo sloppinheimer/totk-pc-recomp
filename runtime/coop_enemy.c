@@ -55,11 +55,6 @@
 #include "coop_world.h"
 
 
-// Whether the spawn sync (coop_spawn_sync.c) announces an enemy of that name made at run time and makes the others'
-// one: a kind this sync takes, or a part actor of an enemy (a weak point, a dummy, a bullet), which is made beside its
-// body as before. A whole enemy of a kind this sync does not take is each game's own: made in the other game too it
-// stood there as a second, unsynced enemy (two baby Froxes, a play session, 2026-11-17).
-static int kind_of(const char *nm);
 // A weak point's actor name, whichever case its "p" has. A Talus's ore and Gohma's are WeakPoint
 // (Enemy_DungeonBoss_Goron_WeakPoint); a weak point is its boss's part, spawn-synced and keyed by its relation to its
 // boss (coop_enemy_rel.c), owned with it (en_part_of), not an enemy of its own. The lower-case form was taken for
@@ -68,6 +63,11 @@ static int kind_of(const char *nm);
 // WeakPointUser makes at its bones in each game [read: the RomFS index and its pack, docs/coop/boss-fights.md #4]. Kept
 // so either spelling is a part.
 int coop_weak_point_name(const char *nm) { return nm && (strstr(nm, "WeakPoint") || strstr(nm, "Weakpoint")); }
+// Whether the spawn sync (coop_spawn_sync.c) announces an enemy of that name made at run time and makes the others'
+// one: a kind this sync takes, or a part actor of an enemy (a weak point, a dummy, a bullet), which is made beside its
+// body as before. A whole enemy of a kind this sync does not take is each game's own: made in the other game too it
+// stood there as a second, unsynced enemy (two baby Froxes, a play session, 2026-11-17).
+static int kind_of(const char *nm);
 int coop_enemy_spawn_synced(const char *nm) {
     // (a horse or an animal made at run time: coop_mount.c; or a kind taken in by a
     // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
@@ -87,7 +87,6 @@ uint64_t en_now(void) { return plat_now_ns(); }
 
 // ---- Kinds -----------------------------------------------------------------------------------------------------------
 // The Bokoblin shape (S 0): one actor with a character controller and the graph units the switch turns away.
-static int kind_of(const char *nm);
 // A kind whose name is no Enemy_ one (kind_of's 100, the Gloom Hands): coop_world.c's enemy list and the spawn sync take
 // it too, whatever its name begins with.
 int coop_enemy_test_kind(const char *nm) { return nm && kind_of(nm) == 100; }
@@ -587,7 +586,7 @@ static void cell_unbind(En *e) {
     e->actor = 0, e->gen = 0, e->cell = -1;
 }
 static void en_delete_forget(int i);
-static void en_free(En *e) {
+void en_entry_free(En *e) {
     coop_mount_forget((int)(e - en_tab), e->cell);
     cell_unbind(e);
     en_delete_forget((int)(e - en_tab));   // (after the unbind, so no delete seen of its actor lands here after it; a note
@@ -595,7 +594,6 @@ static void en_free(En *e) {
     memset(e, 0, sizeof *e);
     e->cell = -1;
 }
-void en_entry_free(En *e) { en_free(e); }
 static En *en_alloc(Enid id) {
     for (int i = 0; i < EN_N; i++)
         if (!en_tab[i].used) {
@@ -620,7 +618,7 @@ static void moon_apply(uint32_t no, const char *why) {
     int tombs = n_tomb, rests = 0, ents = 0;
     life_no = no, moon_ns = en_now(), n_tomb = 0, n_part_t = 0;
     for (int i = 0; i < n_rest;) if (rest[i].id.b != EN_RT && rest[i].id.b < no) rest[i] = rest[--n_rest], rests++; else i++;
-    for (int i = 0; i < EN_N; i++) if (en_tab[i].used && en_tab[i].id.b != EN_RT && en_tab[i].id.b < no) en_free(&en_tab[i]), ents++;
+    for (int i = 0; i < EN_N; i++) if (en_tab[i].used && en_tab[i].id.b != EN_RT && en_tab[i].id.b < no) en_entry_free(&en_tab[i]), ents++;
     rt_log("coop: en: moon: %s: life number %u now; %d tombstones, %d resting records and %d entries of the life before dropped", why, no, tombs, rests, ents);
 }
 
@@ -935,7 +933,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     En *e = en_find(id), *eh = e ? NULL : en_by_hash(id.a);
     if (eh) {   // another life of that placement: the greater life number is the enemy
         if (id.b < eh->id.b) { n_dropped++; return 0; }
-        en_free(eh);
+        en_entry_free(eh);
     }
     EnRest *r = rest_find(id);
     uint32_t ce = e ? e->epoch : 0;
@@ -1470,7 +1468,7 @@ static void gone(En *e, const char *why) {
     row_send(0, ENM_GONE, e, 0);
     en_log_own(e, "let go: it rests", why);
     rest_add(e->id, e->epoch, e->hp, e->pose);
-    en_free(e);
+    en_entry_free(e);
 }
 
 // The hand-over. An enemy fights the player of the game that runs it: no other
@@ -2492,7 +2490,7 @@ static void peer_left(uint64_t inc) {
         if (e->cell >= 0) continue;   // (this game has its actor: phase 0 takes it over if it runs it)
         en_log_own(e, "rests", "its owner left and this game has no actor for it");
         rest_add(e->id, e->epoch, e->hp, e->pose);
-        en_free(e);
+        en_entry_free(e);
     }
     (void)now;
 }
@@ -2546,7 +2544,7 @@ static void take_msg(const CoopCtrMsg *m) {
             else {
                 en_log_own(e, "rests", "its owner let it go");
                 rest_add(e->id, e->epoch, e->hp, e->pose);
-                en_free(e);
+                en_entry_free(e);
             }
         }
         break;
@@ -2635,7 +2633,7 @@ static void take_msg(const CoopCtrMsg *m) {
             if (en_tab[i].used && en_tab[i].owner == m->from && en_tab[i].stale) {
                 en_log_own(&en_tab[i], "rests", "its owner's full statement did not name it");
                 rest_add(en_tab[i].id, en_tab[i].epoch, en_tab[i].hp, en_tab[i].pose);
-                en_free(&en_tab[i]), stale++;
+                en_entry_free(&en_tab[i]), stale++;
             }
         peer[from].sync_end = 1, peer[from].index_bad = 0;
         rt_log("coop: en: player %d stated everything: %u enemies it runs (%d of this game's entries for it were stale)", from, s->count, stale);

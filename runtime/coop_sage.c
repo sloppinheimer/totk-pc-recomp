@@ -565,8 +565,6 @@ static int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept 
     return 1;
 }
 static void sfx_stop(Cpu *c, int j) {
-    uint32_t g = 0;
-    (void)g;
     if (sfx_held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)sfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
     sfx_held[j].actor = 0, sfx_held[j].ev = 0;
 }

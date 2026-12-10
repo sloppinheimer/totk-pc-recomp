@@ -329,7 +329,7 @@ guard.**
 - The roll's and the chooser's hooks (main+0x62a574, main+0x21c29c8) are registered at build time, as every optional hook
   is (COOP_HOOKED_EN in runtime/coop_hooks.h; FN_ENTER tests the address when the lifted C is compiled). Their cost when
   off is the dispatch and the hook's first test, a cached flag: the roll hook's test setting read once
-  (star_test_ms), the chooser's coop_star_on(), the same as the other optional hooks.
+  (star_test_ms); the chooser's hook has no off switch.
 - The census is given a game's own star and fragment only while it is on (coop_census_on(), as coop_ent_id.c's hook),
   and with the far reach only through that take (coop_census_created_far): an ordinary Item_Ore_J lying 150 to 1500 m
   off is no longer noted, so it cannot stand unpaired in the star judge. Left: any Item_Ore_J this game's mirror takes

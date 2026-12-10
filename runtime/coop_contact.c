@@ -165,7 +165,7 @@ static int fused_out(uint64_t l, uint64_t a, uint64_t of) {
     for (int k = 0; k < cnt; k++) {
         uint64_t e = base + (uint64_t)k * CONTACT_SZ, w = contact_link(e + 0x60), by = contact_attacker(e, w);
         int lk = by ? ct_is_link(by) : 0;
-        int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_shot_going(w) || coop_fuse_held_att(w))) || (by && lk != 2 && (coop_fuse_held_att(by) || coop_fuse_held_shot(by))));
+        int drop = lk != 1 && ((w && (coop_fuse_held_shot(w) || coop_fuse_shot_going(w) || coop_fuse_shown_att(w))) || (by && lk != 2 && (coop_fuse_shown_att(by) || coop_fuse_held_shot(by))));
         if (drop) {
             static _Atomic uint32_t n[2];
             uint32_t q = atomic_fetch_add(&n[!!of], 1) + 1;
@@ -706,14 +706,12 @@ static void blasts_filter(uint64_t dc) {
     int mine = a && ct_is_link(a) == 1 && coop_follow_shields();
     if (!copy && !mine) return;
     uint64_t head = o + 0x110, node = first - (uint64_t)off;
-    int dropped = 0;
     for (int k = 0; k < 32 && first && first != head; k++) {
         uint8_t b = 0;
         if (!coop_rd(node, &b, 1)) break;
         if (!(b & 4)) {
             b |= 4;
             memcpy((void *)(uintptr_t)node, &b, 1);
-            dropped++;
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 40) {
                 uint64_t src = blast_source(node);
@@ -726,7 +724,6 @@ static void blasts_filter(uint64_t dc) {
         first = coop_rd_ptr(node + (uint64_t)off + 8);
         node = first - (uint64_t)off;
     }
-    (void)dropped;
 }
 // What the filter left, for the record of a stand-in's fused material striking something (coop_ent_fuse.c; a fused device's
 // line of the log, tools/coop/fuse_dev_check.py). Nothing on a stand-in: its contacts are all taken out.

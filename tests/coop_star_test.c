@@ -74,7 +74,6 @@ int coop_obj_ident(uint64_t a, int *o, uint32_t *id) { (void)a, (void)o, (void)i
 uint64_t coop_player_actor(void) { return (uint64_t)(uintptr_t)link_mem; }
 int coop_request_create(Cpu *c, const char *nm, const float p[3], const float r[9], uint8_t *h) { (void)c, (void)nm, (void)p, (void)r, (void)h; n_create++; actor(5, FRAG_NAME, 500 + n_create, p[0]); return 1; }
 int coop_sess_loading(void) { return 0; }
-int coop_star_on(void) { return 1; }
 void en_send(int id, int type, const void *d, int len) { (void)id, (void)type, (void)d, (void)len; }
 void en_send_all(int type, const void *d, int len) { (void)type, (void)d, (void)len; }
 #ifndef OLD

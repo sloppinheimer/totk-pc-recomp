@@ -58,7 +58,7 @@ int64_t frame_step_world_us(void);
 
 typedef struct {
     char magic[4];       // "CTR1"
-    uint8_t type, flags;   // flags: COOP_CTR_RELIABLE, COOP_CTR_SPEC, COOP_CTR_BULK
+    uint8_t type, flags;   // flags: COOP_CTR_RELIABLE, COOP_CTR_BULK
     uint16_t gen;          // the link's stream generation ("Streams started again", below); 0 from an older build
     uint64_t inc;        // the sender's incarnation
     uint16_t seq, ack;   // a reliable message's number in its stream; (ACK messages carry theirs in the payload)

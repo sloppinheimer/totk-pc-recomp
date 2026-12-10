@@ -44,18 +44,12 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m);
 void en_fx_phase0(Cpu *c);
 void en_fx_owned(uint64_t actor, EnCell *m);
 void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m);
-// the one roll (another game holds its members for this one only when this is set)
-int coop_enemy_roll_on(void);
 int en_roll_confirm(Cpu *c);
 void coop_enemy_roll_create(Cpu *c);
-// the sky drops (another game holds its own for this one only when this is set)
-int coop_sky_on(void);
 void coop_sky_copy_came(void);
 int coop_sky_mgr_hook(Cpu *c);
 void coop_sky_create(Cpu *c);
 // the stars' sync: these reaches only while it is on
-// the shooting stars (the same)
-int coop_star_on(void);
 void coop_star_copy_came(void);
 int coop_star_roll_hook(Cpu *c);
 int coop_star_choose_hook(Cpu *c);

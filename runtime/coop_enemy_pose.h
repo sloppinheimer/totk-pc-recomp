@@ -27,7 +27,6 @@ int64_t en_pose_T_of(int cell);
 int en_track_hook(Cpu *c, uint64_t off);
 int en_pose_weapon_hook(Cpu *c, uint64_t addr);
 void en_pose_phase0(void);
-int en_kack_on(void);
 int en_kack_say(int ei, uint32_t epoch, char *out, int max);
 int en_bone_req_read(uint64_t actor, float out[16]);
 void en_look_cell_reset(int cell);

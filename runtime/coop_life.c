@@ -264,7 +264,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
         uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
         if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
-        if (coop_fuse_held_att(a)) {
+        if (coop_fuse_shown_att(a)) {
             static _Atomic uint32_t n;
             uint32_t k = atomic_fetch_add(&n, 1) + 1;
             char nm[48];
@@ -638,7 +638,7 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         if (tl_act_actor && en_act_refuse(c, off)) return 1;
         if (!in_follow_cannon) {   // (the Shooter of what a stand-in has fused: coop_players.c, as the deaths above)
             uint64_t a = coop_rd_ptr(c->x[0] + 0x18);
-            if (!a || !coop_fuse_held_att(a) || coop_fuse_may_shoot(a)) return 0;
+            if (!a || !coop_fuse_shown_att(a) || coop_fuse_may_shoot(a)) return 0;
             static _Atomic int said;
             char nm[48];
             if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: fuse: a stand-in's fused %s would shoot here: nothing to shoot", coop_actor_name(a, nm, sizeof nm));

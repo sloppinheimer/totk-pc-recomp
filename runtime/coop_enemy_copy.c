@@ -8478,8 +8478,8 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
         // sent a frame or two before, which the link's jitter often brings after it; keys go on, as in its first
         // ST_KEY_FIRST_NS, until one does, ST_KEY_ANSWER_NS at most. Over 100 ms the Lynel's copies refused states only
         // in the 0.7 s after a change of owner, build/kack-lynel)
-        if (r < 0 && en_kack_on() && now - st_tx[ix].epoch_ns < ST_KEY_ANSWER_NS) key = first = 1, atomic_fetch_add(&st_n_waited, 1);
-        else if (r < 0 && en_kack_on()) {   // (told against its newest for want of an answer: said once a second an enemy)
+        if (r < 0 && now - st_tx[ix].epoch_ns < ST_KEY_ANSWER_NS) key = first = 1, atomic_fetch_add(&st_n_waited, 1);
+        else if (r < 0) {   // (told against its newest for want of an answer: said once a second an enemy)
             static uint64_t said_ns[EN_N];
             static uint32_t n_since[EN_N];
             n_since[ix]++;

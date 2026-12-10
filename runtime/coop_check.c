@@ -295,7 +295,7 @@ void coop_check_wild(uint64_t actor, uint32_t gen) {
 // owner's at the copy's lag, as the plan's gait test asks; the once-a-second "gq" is each game's own moment, and a
 // StickX that turns fast read unequal there in 9 % of a wolf fight's seconds (build/survey-animals, 2026-11-23).
 static void fq_put(const char *line, int n);
-static _Atomic uint64_t rec_me;
+static _Atomic uint64_t rec_me;   // the Player actor the last tick saw (0: out of the world)
 static void gait_frame(Cpu *c) {
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!me) return;
@@ -341,7 +341,6 @@ void coop_check_gait0(Cpu *c) {
 // Links (its SensorHit component [comps+0x428], its effect and sound users [[comps+0x68]+0x70] and +0x78), so they
 // cost a short scan, and nothing at all before the record is on. The table holds the first USERS_N of those within
 // 120 m of a Link, in the map's order; one left out is counted ("over" in the second's line) and fails the check.
-static _Atomic int ev_on;   // (declared above too, for coop_check_gait0)
 #define USERS_N 256
 static struct { _Atomic uint64_t actor, eu, su; } users[2][USERS_N];
 static _Atomic int users_cur, users_n[2];
@@ -744,7 +743,6 @@ static char fq[512 * 1024];
 static _Atomic int fq_lock;
 static int fq_n;
 static _Atomic uint32_t fq_lost;
-static _Atomic uint64_t rec_me;   // the Player actor the last tick saw (0: out of the world)
 
 static void fq_put(const char *line, int n) {
     while (atomic_exchange_explicit(&fq_lock, 1, memory_order_acquire)) {}
