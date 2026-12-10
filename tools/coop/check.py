@@ -6984,7 +6984,7 @@ def tour_steps(lines):
             nxt = None if s['of0'] else next((t for t in ons if t > s['t0']), None)
             s['t1'] = min(nxt if nxt is not None else s['t0'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
         # (and at the first change of owner after its start: from there this game's keys are a copy's. A tour before
-        # coop_enemy_act.c beh_window_cut left a window open across a hand-over until this game ran the enemy again:
+        # coop_enemy_act_test.c beh_window_cut left a window open across a hand-over until this game ran the enemy again:
         # survey's beh-e1c-shield-only B step 16 ran to 105220 from 105180.2, B the copy from 105181.6)
         cut = next((t for t in lost.get(s['id'] or '', []) if s['t0'] < t < s['t1']), None)
         if cut is not None:

@@ -2,7 +2,8 @@
 // who sends and reads it. Its own header, so the files that only send or read one need not include the enemy sync's.
 #pragma once
 
-// Message types (60 to 89, through coop_msg.c), the horse and animal sync's (coop_mount.c) among them. Free: 81, 85.
+// Message types from 60 up, through coop_msg.c, the horse and animal sync's (coop_mount.c) among them. A number used
+// twice is a compile error (ENM_ALL, below).
 // ENM_LIFT (73): a lifter of the sender's game would lift this game's enemy; it is offered to the sender (own_pass).
 #define ENM_LIFT 73
 // ENM_BLOW (81): a blow of the sender's player on its copy of this game's enemy, whole (coop_enemy_hit.c, "Blows whole").

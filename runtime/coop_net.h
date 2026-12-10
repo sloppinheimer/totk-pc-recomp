@@ -44,9 +44,7 @@ int coop_net_remote(int id, NetState *out, uint64_t *age_ns);  // player id's la
 #define COOP_POSE_MAX 4000
 void coop_net_pose_send(const void *data, int len, int key);   // key: it goes as a key pose (a keep-alive)
 int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest from player id; its length (0 none)
-// The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
-typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratch)
-// World objects (OBJS packets, coop_players.c): a u16 count, u16 0, then that many CoopObj. Queued both ways.
+// World objects (OBJS packets, coop_players.c): a u16 count, a u16 kind (COOP_OBJS_*), then that many CoopObj. Queued both ways.
 void coop_net_objs_send(const void *data, int len);
 int coop_net_objs_take(void *out, int max, int *from);             // the oldest received; its length, 0 when none
 #define COOP_HIT_MAX 1024   // a hit on a Link carries the hit as delivered and its damage record's changed words
@@ -77,8 +75,6 @@ int coop_net_players(int *ids, char (*names)[COOP_NAME_SIZE], int max);   // the
 
 #define COOP_PORT 41900
 
-// The router (coop_upnp.c): Host asks it to forward UDP COOP_PORT here (UPnP), Leave takes that back.
-enum { COOP_UPNP_NONE, COOP_UPNP_WORKING, COOP_UPNP_OPEN, COOP_UPNP_OPEN_NOIP, COOP_UPNP_SHARED, COOP_UPNP_FAILED };
 
 // ---- declared here by their owner, coop_net.c
 // bytes and datagrams sent and received since the line before, by kind

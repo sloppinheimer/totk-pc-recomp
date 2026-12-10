@@ -8,57 +8,30 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "coop_math.h"
 #include "cfg.h"
-#include "coop_chars.h"
-#include "coop_ctr.h"
-#include "coop_game.h"
-#include "coop_net.h"
 #include "host.h"
 #include "input.h"
 #include "layout.h"
 #include "patches.h"
 #include "platform/platform.h"
-#include "coop_autobuild.h"
-#include "coop_check.h"
-#include "coop_contact.h"
-#include "coop_ctn.h"
-#include "coop_elem.h"
-#include "coop_enemy.h"
 #include "coop_enemy_act.h"
 #include "coop_enemy_act_test.h"
-#include "coop_enemy_copy.h"
-#include "coop_enemy_fx.h"
-#include "coop_enemy_hooks.h"
-#include "coop_enemy_loot.h"
-#include "coop_enemy_physfx.h"
-#include "coop_enemy_pose.h"
-#include "coop_enemy_swarm.h"
-#include "coop_ent.h"
-#include "coop_ent_hooks.h"
 #include "coop_ent_id.h"
-#include "coop_gamedata.h"
-#include "coop_ground.h"
-#include "coop_life.h"
-#include "coop_loadwatch.h"
-#include "coop_markers.h"
 #include "coop_players.h"
-#include "coop_sage.h"
-#include "coop_sess.h"
-#include "coop_spawn.h"
-#include "coop_spawn_sync.h"
-#include "coop_standin_anim.h"
-#include "coop_standin_pose.h"
-#include "coop_trace.h"
-#include "coop_watch_win.h"
-#include "coop_world.h"
 #include "coop_test_spawn.h"
+#include "coop_math.h"
+#include "coop_chars.h"
+#include "coop_game.h"
+#include "coop_net.h"
+#include "coop_enemy.h"
+#include "coop_enemy_loot.h"
+#include "coop_ent.h"
+#include "coop_world.h"
 
-#define SCENE_SLOT 0x3add238      // [main+] -> +0x1e8 scene (runtime/frame_rate.c player_pos)
-#define CLAIM_ACTOR 0x1877160     // (handle, link out, 1, 0): what the AI node calls once the handle reads 3
-#define ACTOR_NAME 0x218
-#define ACTOR_POS 0x2b4
-#define ACTOR_ROT 0x2c0
+// The test spawns' places, where spawn made each (a NoGravity cannonball stays there): the move tour reads them.
+float coop_test_spawn_pt[8][3];
+_Atomic int coop_test_spawn_n;
+
 static const char *names[2] = {"Item_Fruit_A", "Npc_Kokiri007"};   // [1]: TOTK_COOP_TEST_SPAWN can change it
 // The handle the manager fills when the actor exists; it keeps the address, so it outlives the call.
 static _Alignas(16) uint8_t handles[2][0x40];
@@ -73,7 +46,7 @@ static int last_status[2] = {-1, -1};
 // Logs the resident actor list (scene component 13): per entry its name (+0x20), id (+0x10), the reference object (+8:
 // +0x40 actor, +0x48 id) and that actor's state (+0x24: under 2 not ready, 7..11 going away) and name.
 static void dump_resident(const char *tag) {
-    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
+    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
     int32_t count = 0;
     if (!scene || !coop_rd(scene + 0x50, &count, 4) || count < 14) return;
     uint64_t comps = coop_rd_ptr(scene + 0x58), resident = comps ? coop_rd_ptr(comps + 13 * 8) : 0;
@@ -87,7 +60,7 @@ static void dump_resident(const char *tag) {
         if (nm) coop_rd(nm, name, sizeof name - 1);
         coop_rd(e + 0x10, &id, 4);
         if (ref) { actor = coop_rd_ptr(ref + 0x40); coop_rd(ref + 0x48, &ref_id, 4); }
-        if (actor) { coop_rd(actor + 0x24, &state, 4); if ((an = coop_rd_ptr(actor + ACTOR_NAME))) coop_rd(an, aname, sizeof aname - 1); }
+        if (actor) { coop_rd(actor + 0x24, &state, 4); if ((an = coop_rd_ptr(actor + COOP_ACTOR_NAME))) coop_rd(an, aname, sizeof aname - 1); }
         rt_log("coop:   [%d] %s id %d ref %llx (id %d) actor %llx state %d '%s'", i, name, id, (unsigned long long)ref,
                ref_id, (unsigned long long)actor, state, aname);
     }
@@ -111,13 +84,13 @@ static void foe_log(void) {
     uint64_t me = coop_player_actor(), acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS], n = coop_player_places(ps, rs, ids, acts, COOP_MAX_PLAYERS);
     const float *sp = ps[0];   // the owner's reported place (the stand-in's actor position stays where it was made)
-    if (!coop_rd(foe + ACTOR_POS, fp, 12)) { rt_log("coop: test: foe gone"); foe = 0; return; }
+    if (!coop_rd(foe + COOP_ACTOR_POS, fp, 12)) { rt_log("coop: test: foe gone"); foe = 0; return; }
     float dme = -1, dst = -1;
-    if (me && coop_rd(me + ACTOR_POS, mp, 12)) dme = sqrtf((fp[0] - mp[0]) * (fp[0] - mp[0]) + (fp[1] - mp[1]) * (fp[1] - mp[1]) + (fp[2] - mp[2]) * (fp[2] - mp[2]));
+    if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12)) dme = sqrtf((fp[0] - mp[0]) * (fp[0] - mp[0]) + (fp[1] - mp[1]) * (fp[1] - mp[1]) + (fp[2] - mp[2]) * (fp[2] - mp[2]));
     if (n > 0) dst = sqrtf((fp[0] - sp[0]) * (fp[0] - sp[0]) + (fp[1] - sp[1]) * (fp[1] - sp[1]) + (fp[2] - sp[2]) * (fp[2] - sp[2]));
     char nm[48];
     float ap[3] = {0};   // the stand-in's own actor position: not its owner's place in the first test (enemies may sense it there)
-    if (n > 0 && acts[0]) coop_rd(acts[0] + ACTOR_POS, ap, 12);
+    if (n > 0 && acts[0]) coop_rd(acts[0] + COOP_ACTOR_POS, ap, 12);
     rt_log("coop: test: foe %s at %.1f %.1f %.1f (world %.0f s): awareness %x %x %x %x %x %x; %.1f m from this Link, "
            "%.1f m from player %d's stand-in (its actor position %.1f %.1f %.1f); brain verb %u, home %.1f %.1f %.1f",
            coop_actor_name(foe, nm, sizeof nm), fp[0], fp[1], fp[2], us / 1e6, w[0], w[1], w[2], w[3], w[4], w[5], dme, dst, n > 0 ? ids[0] : 0,
@@ -127,7 +100,7 @@ static void spawn(Cpu *c, int k) {
     if (k == 2) dump_resident("before the Player request");
     uint64_t actor = coop_player_actor();
     float pos[3], rot[9];
-    if (!actor || !coop_rd(actor + ACTOR_POS, pos, sizeof pos) || !coop_rd(actor + ACTOR_ROT, rot, sizeof rot) ||
+    if (!actor || !coop_rd(actor + COOP_ACTOR_POS, pos, sizeof pos) || !coop_rd(actor + COOP_ACTOR_ROT, rot, sizeof rot) ||
         (pos[0] == 0 && pos[1] == 0 && pos[2] == 0)) {
         rt_log("coop: spawn %s: no player in the world yet", names[k]);
         return;
@@ -156,7 +129,7 @@ static void spawn(Cpu *c, int k) {
                 return;
             }
             const float *sp = ps[0], *sr = rs[0];   // the owner's place: the stand-in's actor position is not it
-            if (acts[0]) coop_rd(acts[0] + ACTOR_POS, ap, 12);
+            if (acts[0]) coop_rd(acts[0] + COOP_ACTOR_POS, ap, 12);
             rt_log("coop: spawn: the stand-in's actor position reads %.1f %.1f %.1f", ap[0], ap[1], ap[2]);
             memcpy(rot, sr, sizeof rot);
             at[0] = sp[0] + 3 * sr[2], at[1] = sp[1] + 0.5f, at[2] = sp[2] + 3 * sr[8];
@@ -322,12 +295,12 @@ void coop_test_spawn_tick(Cpu *c) {
         }
         if (st == 3) {
             memset(links[k], 0, sizeof links[k]);
-            uint64_t got = coop_guest_call(c, MOD_MAIN_BASE + CLAIM_ACTOR, (uint64_t)(uintptr_t)handles[k],
+            uint64_t got = coop_guest_call(c, MOD_MAIN_BASE + COOP_CLAIM_ACTOR, (uint64_t)(uintptr_t)handles[k],
                                       (uint64_t)(uintptr_t)links[k], 1, 0);
             uint64_t l[2], name = 0;
             memcpy(l, links[k], sizeof l);
             char text[32] = "";
-            if (l[0] && (name = coop_rd_ptr(l[0] + ACTOR_NAME))) coop_rd(name, text, sizeof text - 1);
+            if (l[0] && (name = coop_rd_ptr(l[0] + COOP_ACTOR_NAME))) coop_rd(name, text, sizeof text - 1);
             rt_log("coop: %s claimed: %s; link %016llx %016llx (name at link[0] '%s')", names[k],
                    got & 1 ? "ok" : "failed", (unsigned long long)l[0], (unsigned long long)l[1], text);
             if (k == 1 && (got & 1) && l[1]) foe = coop_rd_ptr(l[1] + 0x40);

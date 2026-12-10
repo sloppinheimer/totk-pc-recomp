@@ -51,8 +51,6 @@ void en_form_give(Cpu *c, uint64_t actor, const char *want);
 // its action queues (the old actor's requests) let go of
 void en_act_forget(int cell);
 void en_act_leave(Cpu *c, uint64_t actor, EnCell *m);
-extern float coop_test_spawn_pt[8][3];
-extern _Atomic int coop_test_spawn_n;
 int en_appear_hook(Cpu *c);
 
 #ifdef __cplusplus

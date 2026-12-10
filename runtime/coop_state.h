@@ -14,7 +14,6 @@ extern "C" {
 // weapon made with the cut name had nothing on it.
 #define COOP_FUSE_NAME 48
 
-// One player's state, sent about 30 times a second. Positions and directions are world space.
 // A world object the player shot, made or moved (coop_players.c, "world objects"). Its own (arrows, fused materials,
 // dropped and made objects): shown in the other games as a copy, by the owner's number. One every game has (a
 // placed rock it moves): COOP_OBJ_KEYED | its key, and the other games move their own to match.
@@ -64,6 +63,7 @@ typedef struct { uint16_t idx, weight; float frame, rate; uint16_t bind, pad; } 
 // its word flags ([+0x28], nw), at most 16 each (coop_standin_anim.c, coop_anim_pack).
 #define COOP_ANIM_MASKS 4
 typedef struct { uint16_t off, c1c; uint8_t nb, nw, pad[2]; uint8_t b[16]; uint32_t w[16]; } CoopMask;
+// One player's state, sent about 30 times a second. Positions and directions are world space.
 typedef struct NetState {
     uint32_t seq, flags;              // (bit 25: this game follows its leader, follow mode, F9 off)
                                       // flags bits 8..10: weapon, bow, shield in hand (puppet mode draws them);

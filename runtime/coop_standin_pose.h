@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include "coop_net.h"
 
+// The Link pose on the wire (coop_standin_pose.c, "The Link's pose on the wire"; net version 52), in the net thread
+typedef struct LinkPoseWire LinkPoseWire;   // (the net thread's keys and scratch)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

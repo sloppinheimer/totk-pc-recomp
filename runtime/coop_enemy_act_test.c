@@ -835,9 +835,6 @@ static int test_eat_on(void) {
 }
 static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits, eat_frame;   // (eat_frame: the last frame the eat node ran)
 static __thread int eat_deep;
-// (the test spawns' places, coop_test_spawn.c spawn: a NoGravity cannonball stays where it is made)
-float coop_test_spawn_pt[8][3];
-_Atomic int coop_test_spawn_n;
 // (coop_test_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemy,<prefix>,<d>[,<command>]) a place d m ahead of the front of the nearest
 // enemy of that name that this game runs, within 60 m of this Link, along its facing, at its front bone's height plus
 // 0.4 m; with a command, only while that enemy's slot-0 command holds it (the Molduga's rush: Tackle). 0: none now.

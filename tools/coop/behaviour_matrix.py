@@ -628,7 +628,7 @@ def main():
     # (nor the toured enemy's own parts: a Talus's four arm actors, Enemy_Golem_{Upper,Lower}_Arm_{L,R}, stand at its
     # body and are thrown at the Link, and they disturbed every window of build/beh-t2b-arm-bomb-far, its throws left
     # "not judged". A part is a name of the toured enemy's family, Enemy_<Family>_..., with the parts' marks the sync's
-    # spawn sync uses for part actors (coop_enemy.c talus_body, coop_enemy_spawn_synced))
+    # spawn sync uses for part actors (coop_enemy.h en_talus_body, coop_enemy_spawn_synced))
     fams = {'_'.join(a['name'].split('_')[:2]) + '_' for _, _, a in owners if a.get('name', '').startswith('Enemy_')}
     PART = ('_Arm_', 'WeakPoint', 'Weakpoint', 'Dummy', 'Bullet')
 

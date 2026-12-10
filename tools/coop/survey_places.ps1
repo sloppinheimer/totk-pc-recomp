@@ -388,7 +388,7 @@ $specials += @(
       note = 'the bee-spawn case with the flock carry on: the copy shows its owner swarm members'}
     # (the bosses whose every placement waits on a quest flag or an event, made by a test spawn instead (the brief: "bosses
     # by spawn if no placement can be reached"). A spawned actor has no placement, so none of its placements' Dynamic
-    # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
+    # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_test_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
     # without its event is what the run shows [guess])
     @{s = 'phantomganon-spawn'; of = 'Giant_Bone_Night'; names = 'Enemy_PhantomGanon'; counted = 'Enemy_PhantomGanon';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_PhantomGanon@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';

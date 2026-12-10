@@ -174,7 +174,6 @@ extern Grp grps[GRP_N]; extern PlatMutex grp_lock;
 extern EntPeer ent_peers[ENT_PEERS];
 int64_t ent_ms(void);                      // wall clock, ms
 Ent *ent_by_id(Eid id);
-int ent_saved_hold(uint64_t actor, uint32_t gen), ent_saved_waits(void), ent_saved_told(void); // coop_ent_saved.c
 int ent_is_loose(uint64_t a, char nm[48], float p[3]);   // a Zonai device that is no entity, its name and place
 Ent *ent_by_actor(uint64_t actor);         // checked against gen
 Ent *ent_new(Eid id);                      // NULL: the table is full (counted, logged)
