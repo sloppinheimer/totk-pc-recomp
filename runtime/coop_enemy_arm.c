@@ -146,7 +146,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
     // by its owner from one never armed.
     if (m && lr == 0x1d2e170 && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->act_run) {
         if (!en_act_replaces(actor)) {
-            int c4 = (int)(m - en_map) & 4095;
+            int c4 = en_cell(m);
             uint32_t fr = coop_sess_frame_no(), gen = atomic_load_explicit(&m->gen, memory_order_relaxed), k = atomic_fetch_add(&n_part_own, 1) + 1;
             plat_mutex_lock(&part_lk);
             if (part_run[c4].actor != actor || part_run[c4].gen != gen) {   // (another actor on the cell: its flight judged, its stamps not this one's)
@@ -210,7 +210,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
             rt_log("coop: en: arm: %llx (run here) at its node's arm call: armed now %02x, last frame %02x, flags %02x, layer %02x, +0x24 %02x %02x, tg-off %02x%02x; it is at %.2f %.2f %.2f, this Link at %.2f %.2f %.2f; request %s", (unsigned long long)actor, b[0], b[1], b[2], b[3], b[4], b[5], b[7], b[6], p[0], p[1], p[2], lp[0], lp[1], lp[2], hex);
         }
     }
-    arms_note((int)(m - en_map) & 4095, req);   // (stated latest-only at phase 0: "The node arms streamed")
+    arms_note(en_cell(m), req);   // (stated latest-only at phase 0: "The node arms streamed")
     atomic_fetch_add(&n_told, 1);
     return 0;
 }
@@ -355,7 +355,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
         }
     }
     if (!queue) return;
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     uint32_t frame = coop_sess_frame_no();
     {   // its owner's stated runs that hold its T this frame (en_arm_stream_copy, at this frame's phase 0)
         int c4 = (cell - 1) & 4095;
@@ -491,7 +491,7 @@ static void sw_force_end(Cpu *c, uint64_t actor, uint64_t comp, int cell, int k,
 // (the enemy's cell, whenever its pre-calc runs, any role) a set its copy started and left open is ended: at once when it
 // is no longer a copy here, after SW_HOLD_NS while it is
 void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (sw_open[cell].actor != actor || sw_open[cell].gen != agen) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor, sw_open[cell].gen = agen; return; }
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), now = plat_now_ns();
@@ -517,7 +517,7 @@ void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
 }
 // The copy's pre-calc: its owner's requests, each made once, in the order they came
 void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1, c4 = (int)(m - en_map) & 4095;
+    int cell = en_cell(m) + 1, c4 = en_cell(m);
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0);
     for (;;) {   // (oldest first)
         int best = -1;

@@ -1811,7 +1811,7 @@ static uint8_t shark_state(uint64_t shark) {
 }
 static uint8_t shark_stated(uint64_t shark, EnCell *m, uint32_t epoch) {   // (the owner's, as it states)
     static struct { uint64_t actor; uint32_t epoch; uint8_t off; } seen[4096];
-    int k = (int)(m - en_map) & 4095;
+    int k = en_cell(m);
     uint8_t v = shark_state(shark);
     if (seen[k].actor != shark || seen[k].epoch != epoch) seen[k].actor = shark, seen[k].epoch = epoch, seen[k].off = 0;
     seen[k].off |= ~v & 3;
@@ -2530,7 +2530,7 @@ static _Atomic uint32_t n_part_grace;
 static _Atomic uint32_t part_asleep_at[4096];
 static _Atomic uint64_t part_asleep_actor[4096];
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t fr = coop_sess_frame_no();
     if ((m->show_slp & 0x81) != 0x81) return;
     uint64_t pa = 0;
@@ -2601,7 +2601,7 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
             uint64_t ref = coop_rd_ptr(arr + (uint64_t)j * 0xf8 + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
             EnCell *pm = p > 0x10000 ? en_cell_of(p) : NULL;
             if (!pm || atomic_load_explicit(&pm->state, memory_order_relaxed) != EM_COPY) continue;
-            int k = (int)(pm - en_map) & 4095;
+            int k = en_cell(pm);
             int32_t st = 0;
             int asleep = coop_rd(p + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
             if (asleep) {   // (read asleep this frame: part_sleep_follow's stamp)
@@ -2695,7 +2695,7 @@ static int keys_nowrite(void) {
     return v;
 }
 static void kc_flush(EnCell *m, uint64_t actor) {   // (once a second, a copy's counts said)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint64_t sec = plat_now_ns() / 1000000000ull;
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (kc[cell].actor != actor || kc[cell].gen != agen) { memset(&kc[cell], 0, sizeof kc[cell]); kc[cell].actor = actor, kc[cell].gen = agen, kc[cell].sec = sec; return; }
@@ -2714,7 +2714,7 @@ static void kc_flush(EnCell *m, uint64_t actor) {   // (once a second, a copy's 
     }
 }
 static void kc_note(EnCell *m, int k, const char *name, float own, float st, int wrote) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     if (k < 0 || k >= KC_N) return;
     float tol = 1e-3f * (fabsf(st) > 1.f ? fabsf(st) : 1.f);
     int diff = !(fabsf(own - st) <= tol);
@@ -7040,7 +7040,7 @@ static int pick_hook(Cpu *c) {
     uint8_t nchild = 0;   // (the node's child count, [[node+0x18]+0x1c] as the pick reads it [read: f_7001068608])
     uint64_t body = coop_rd_ptr(c->x[0] + 0x18);
     if (slot < 0 || !coop_rd(c->x[0] + 0xa, &node, 2) || !body || !coop_rd(body + 0x1c, &nchild, 1) || !nchild) return 0;
-    int st = atomic_load_explicit(&m->state, memory_order_relaxed), cell = (int)(m - en_map) & 4095;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed), cell = en_cell(m);
     if (st == EM_OWNED) {   // (its own draw, kept to state)
         deep = 1, c->pc = MOD_MAIN_BASE + FN_PICK;
         rt_dispatch(c);
@@ -7202,7 +7202,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // first second as this game's: the band carries across a change of owner. A game that took an enemy over at
             // 43 m from the other player's stand-in held nothing, its camera did not see it, and it stood 11 s, its copy
             // in the other game too (survey-builder's build/gate3/Horablin, 2026-11-22))
-            int cix = (int)(m - en_map) & 4095;
+            int cix = en_cell(m);
             uint32_t frn = coop_sess_frame_no();
             if (!lod_was_own[cix]) lod_own_from[cix] = frn;
             lod_was_own[cix] = 1;
@@ -7353,7 +7353,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         // the take it was said for is kept by cell, so the cap counts take-overs, not passes)
         static _Atomic int said_cc;
         static uint64_t cc_said_take[4096];
-        int cc_cell = (int)(m - en_map) & 4095;
+        int cc_cell = en_cell(m);
         int cc_say = st == EM_OWNED && m->take_slots && m->take_ns && en_now() - m->take_ns < 2000000000ull && cc_said_take[cc_cell] != m->take_ns;
         if (cc_say) cc_said_take[cc_cell] = m->take_ns, cc_say = atomic_fetch_add(&said_cc, 1) < 60;
         if (cc_say) {
@@ -7369,7 +7369,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
-        en_arm_cell_reset((int)(m - en_map));   // (its open flight as a copy part judged: coop_enemy_arm.c)
+        en_arm_cell_reset(en_cell(m));   // (its open flight as a copy part judged: coop_enemy_arm.c)
         // A take-over starts from its old owner's last stated clips and clocks, put on its slots before its first own calc
         // as a copy's are each frame (slots_apply), whatever this game's copy last showed. A copy far from this game's
         // Link gets no calc (the fort Talus run, build/talus-on6: A's copy had 0 calc entries a second at 270 m and held
@@ -7470,7 +7470,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             char oan[40] = "";
             int oin = -2;
             {   // (asked at every take-over, which lets the old owner's word go, so a later take never judges by it)
-                int o = en_fx_owner_act_interrupt(actor, (int)(m - en_map), oan, sizeof oan);
+                int o = en_fx_owner_act_interrupt(actor, en_cell(m), oan, sizeof oan);
                 if (bsa && st6a8 != 0) oin = o;
                 else oan[0] = 0;
             }
@@ -7492,7 +7492,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (restarted) resume_arm(c, actor, m, bsa);
-            if (restarted) { en_seq_take_arm((int)(m - en_map) & 4095); }   // (its Sequentials resume their old owner's steps: coop_enemy_seq.c)
+            if (restarted) { en_seq_take_arm(en_cell(m)); }   // (its Sequentials resume their old owner's steps: coop_enemy_seq.c)
             { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
@@ -7605,7 +7605,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
         tex_step(c, actor, m, 1);   // (the ground's texture on a Talus)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); boss_gear_write(c, actor, m, an); { en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); holder_kid_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); boss_gear_write(c, actor, m, an); { en_flock_write(c, actor, en_cell(m)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         en_hsm_copy(actor, m);   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)

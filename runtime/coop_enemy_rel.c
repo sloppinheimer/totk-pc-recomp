@@ -795,7 +795,7 @@ int en_holdkid_hook(Cpu *c, int del) {
     uint64_t pp = coop_rd_ptr(node + (del ? 0x30 : 0x20)), kp = pp > 0x10000 ? coop_rd_ptr(pp & ~3ull) : 0;
     char key[32] = "";
     if (!kp || !hk_rd_str(kp, key, sizeof key)) return 0;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     MHoldKid q[1];
     int nq = 0;
     plat_mutex_lock(&hk_lk);
@@ -836,7 +836,7 @@ static int hk_due(uint32_t *last, uint32_t f) {
 // The owner's pre-calc (coop_enemy_fx.c en_fx_owned): its noted keys' children looked at every 5 running frames.
 void en_holdkid_owned(uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_run_no();
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     if (!hk_due(&hk_look_own[cell], f)) return;
     hk_counts();
     int16_t ei = atomic_load(&m->en);
@@ -928,7 +928,7 @@ int en_holdkid_msg(const CoopCtrMsg *m) {
 // on its own holder, every 5 frames.
 void en_holdkid_copy(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_run_no();
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !hk_due(&hk_look_copy[cell], f)) return;
     hk_counts();
     int16_t ei = atomic_load(&m->en);

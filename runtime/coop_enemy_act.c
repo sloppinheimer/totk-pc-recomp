@@ -336,7 +336,7 @@ void en_act_owner(Cpu *c) {
                 static _Atomic uint64_t said_ns;
                 uint64_t h = 1469598103934665603ull ^ key;
                 for (int b = 0; b < ACT_REQ; b++) h = (h ^ a.req[b]) * 1099511628211ull;
-                int cell = (int)(m - en_map);
+                int cell = en_cell(m);
                 if (cell >= 0 && cell < EN_MAP_N) {
                     if (last_h[cell] == h) atomic_fetch_add_explicit(&n_same, 1, memory_order_relaxed);
                     last_h[cell] = h;
@@ -659,7 +659,7 @@ static _Atomic uint32_t n_land, n_vel;
 void en_act_job_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (jp[cell].actor != actor || jp[cell].gen != agen) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].gen = agen, jp[cell].want = 0xff;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
@@ -827,7 +827,7 @@ static uint64_t act_call(Cpu *c, uint64_t actor, uint64_t bsa, int k, int stop, 
 // The copy's pre-calc: its owner's requests asked of its own slots. 1 while the copy's Main slot runs an action (the
 // caller then leaves the arm replay and the held effects to the action's own nodes).
 int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1, ks[ACT_SLOTS], any = 0;
+    int cell = en_cell(m) + 1, ks[ACT_SLOTS], any = 0;
     for (int s = 0; s < ACT_SLOTS; s++) ks[s] = -1;
     for (int i = 0; i < ACTQ; i++)
         if (atomic_load_explicit(&actq[i].cell, memory_order_relaxed) == cell && actq[i].slot < ACT_SLOTS && ks[actq[i].slot] < 0) ks[actq[i].slot] = i, any = 1;
@@ -915,7 +915,7 @@ void en_act_forget(int cell) {
 // hold the old owner's request. The other told marks are cleared, so the next request of each slot is told as an
 // enter. From en_copy_precalc, on the actor's thread.
 void en_act_leave(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     en_act_forget(cell);
     m->act_told = 0;
     uint64_t bsa = en_bsa(actor);

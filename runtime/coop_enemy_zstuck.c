@@ -172,7 +172,7 @@ static void zs_note_drop(uint64_t item, const char *by, const float at[3]) {
 }
 // The owner's pre-calc (coop_enemy_fx.c en_fx_owned): its node's slots read, every 5 running frames.
 void en_zstuck_owned(uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !zs_kind(ei)) return;
     uint32_t f = coop_sess_run_no();
@@ -679,7 +679,7 @@ static void zs_death_drop(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t D = coop_rd_ptr(en_comps(actor) + 0x1c8);
     uint32_t dw = 0, f = coop_sess_run_no();
     if (!D || !coop_rd(D + 0x20, &dw, 4) || !(dw & 1) || ((dw >> 4) & 0x1f) != 16 || ((dw >> 1) & 7) < 4) return;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint64_t node = zs_node_of(actor, cell);
     uint32_t gen = zs_gen(actor);
     int n_for = 0, n_att = 0, n_item = 0, n_link = 0, n_drop = 0, n_done = 0;   // (what it found, said once per dying copy below)
@@ -737,7 +737,7 @@ void en_zstuck_end_hold(Cpu *c, uint64_t actor, EnCell *m) {   // (coop_enemy_hi
 // are every frame's
 void en_zstuck_copy(Cpu *c, uint64_t actor, EnCell *m) {
     if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t ei = atomic_load(&m->en);
     if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !zs_kind(ei)) return;
     uint32_t f = coop_sess_run_no();
@@ -925,7 +925,7 @@ void en_zstuck_tick(Cpu *c, uint64_t node) {
     uint64_t actor = node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     plat_mutex_lock(&zs_lk);
     if (atomic_load(&zn[cell].node) != node || atomic_load(&zn[cell].actor) != actor) atomic_store(&zn[cell].actor, actor), atomic_store(&zn[cell].node, node), zn_seen[cell] = 0;
     uint32_t seen = ++zn_seen[cell];

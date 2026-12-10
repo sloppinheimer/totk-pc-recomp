@@ -200,7 +200,7 @@ static int unit_cols(float m[9]) {
 }
 static void pieces_by_finals(uint64_t a, uint64_t sk, uint16_t n, float (*rec)[24]) {
     EnCell *m = en_cell_of(a);
-    int cl = m ? (int)(m - en_map) & 4095 : 0;
+    int cl = m ? en_cell(m) : 0;
     if (!m || atomic_load_explicit(&fell_apart[cl].actor, memory_order_acquire) != a || atomic_load_explicit(&fell_apart[cl].gen, memory_order_relaxed) != atomic_load_explicit(&m->gen, memory_order_relaxed)) return;
     static __thread float fin[PUP_BONES][16], W[PUP_BONES][9], Wp[PUP_BONES][3];
     uint64_t fins = coop_rd_ptr(sk + 0x20), res = coop_rd_ptr(sk), bones = res ? coop_rd_ptr(res + 0x10) : 0;
@@ -1374,7 +1374,7 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
     // (called after the actor's model phase: the bodies have just been read back into the records)
     uint64_t tm0 = plat_now_ns();
     plat_mutex_lock(&pose_lk);
-    PoseSlot *s = slot_of((int)(m - en_map), 1);
+    PoseSlot *s = slot_of(en_cell(m), 1);
     if (!s) atomic_fetch_add(&n_tx_noslot, 1);
     if (s) {
         int len = coop_enemy_bones_pack(actor, s->out, sizeof s->out);
@@ -1405,7 +1405,7 @@ static void en_pose_precalc(uint64_t actor, EnCell *m) {
                     if (r < 0) {   // (said once a second a cell: the answers it had, to place the copies' refusals)
                         static uint64_t said_ns[4096];
                         static uint32_t n_since[4096];
-                        int c = (int)(m - en_map) & 4095;
+                        int c = en_cell(m);
                         uint64_t t = plat_now_ns();
                         n_since[c]++;
                         if (t - said_ns[c] > 1000000000ull) {
@@ -1939,7 +1939,7 @@ static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton'
     return n;
 }
 static void look_read(uint64_t a, EnCell *m) {   // (owner, after its phase) its look bones' rotations kept to state
-    int cell = (int)(m - en_map);
+    int cell = en_cell(m);
     LookBones *L = &lk_bones[cell & 4095];
     uint32_t fr = coop_sess_frame_no();
     if (L->actor != a) memset(L, 0, sizeof *L), L->actor = a;
@@ -2000,7 +2000,7 @@ void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f) 
 // (the copy, after its phase) its owner's looks written over its own; 1 done
 // (the owner's look rotations written into the copy's records, no push; 0 nothing written)
 static int look_write(uint64_t a, EnCell *m) {
-    int cell = (int)(m - en_map), n = 0;
+    int cell = en_cell(m), n = 0;
     uint8_t b[EN_LK_N];
     float q[EN_LK_N][4];
     plat_mutex_lock(&lk_lk);
@@ -2044,7 +2044,7 @@ void coop_enemy_look_counts(int cell, uint32_t out[3]) {
 
 static int pose_fresh(EnCell *m, uint64_t now) {   // a pose of its owner's taken under 0.3 s ago
     plat_mutex_lock(&pose_lk);
-    PoseSlot *s = pose_init ? slot_of((int)(m - en_map), 0) : NULL;
+    PoseSlot *s = pose_init ? slot_of(en_cell(m), 0) : NULL;
     int ok = s && s->in_n && now - s->in_last < 300000000ull;
     plat_mutex_unlock(&pose_lk);
     return ok;
@@ -2183,7 +2183,7 @@ int en_pose_push(Cpu *c) {
     pre.done = 1, trk.model = pre.model, trk.n = 0;
     {
         static _Atomic uint8_t said[4096];
-        int cell = (int)(pre.m - en_map) & 4095;
+        int cell = en_cell(pre.m);
         if (atomic_load(&said[cell]) < 2 && atomic_fetch_add(&said[cell], 1) < 2) {
             skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
             // (R70's open guess: whether the put bits 0 and 1 of Ctl+0x188 are clear by the phase, the calc's warp having
@@ -2361,7 +2361,7 @@ static void trk_judge(EnCell *m) {
         float d = sqrtf((t[0] - trk.tg[k].t[0]) * (t[0] - trk.tg[k].t[0]) + (t[1] - trk.tg[k].t[1]) * (t[1] - trk.tg[k].t[1]) + (t[2] - trk.tg[k].t[2]) * (t[2] - trk.tg[k].t[2]));
         if (d > gap) gap = d;
     }
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     trk_diag[cell].frame = coop_sess_frame_no(), trk_diag[cell].n = (uint16_t)trk.n, trk_diag[cell].gap = gap;
 }
 // (R69 5's suspects, as one line per skeleton: what of the records the stream does not carry, in the game that runs it
@@ -2423,7 +2423,7 @@ static int rebuild_on(void) {
 static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     if (!rebuild_on() || !m) return;
     static uint32_t last[3][4096];
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t fr = coop_sess_frame_no();
     // (every frame for the owner's own while its ragdoll is full: the every-30 sample saw one parity of frames only, and a
     // Stal copy is drawn off its owner on one frame in two in a ragdoll; PLAN.md "Stal heads and a Stal body's collapse")
@@ -2630,7 +2630,7 @@ static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4
 static struct { uint64_t actor; uint32_t gen; int8_t kind; } bb_cell[4096];   // (kind: 1 a Talus, 2 a fort Talus, -1 neither)
 static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     if (m->show_rag) return;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t agen = atomic_load_explicit(&m->gen, memory_order_relaxed);   // (by generation too: an actor made at a freed one's address takes its cell)
     if (bb_cell[cell].actor != actor || bb_cell[cell].gen != agen) {
         char kn[48];
@@ -2717,7 +2717,7 @@ static void dynb_own(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t n = 0;
     if (!rg || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) return;
-    int cl = (int)(m - en_map) & 4095;
+    int cl = en_cell(m);
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
     if (atomic_load_explicit(&fell_apart[cl].actor, memory_order_relaxed) == actor && atomic_load_explicit(&fell_apart[cl].gen, memory_order_relaxed) == gen) return;
     atomic_store_explicit(&fell_apart[cl].gen, gen, memory_order_relaxed), atomic_store_explicit(&fell_apart[cl].actor, actor, memory_order_release);   // (read in its model phase of a later frame, by another worker)
@@ -2950,7 +2950,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     int strm = pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         model_follow(actor, m, enemy_model(actor));
-        int cell = (int)(m - en_map), fresh = 0;
+        int cell = en_cell(m), fresh = 0;
         int brec = m->show_brn >= 0;
         {
             plat_mutex_lock(&lk_lk);
@@ -2982,7 +2982,7 @@ static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     int have = 0;
     uint32_t seq = 0;
     plat_mutex_lock(&pose_lk);
-    PoseSlot *s = pose_init ? slot_of((int)(m - en_map), 0) : NULL;
+    PoseSlot *s = pose_init ? slot_of(en_cell(m), 0) : NULL;
     if (s && s->in_n && now - s->in_last < 300000000ull && !strm) {
         // (a ragdoll's: its two newest, shown one interval late, so it is always between two, as since the ragdoll put
         // was measured at 2.3 cm [enemy-sync.md "Ragdoll"])

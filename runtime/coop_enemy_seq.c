@@ -318,7 +318,7 @@ int en_seq_hook(Cpu *c) {
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint8_t slot = 0xff;
     uint16_t idx = 0;
     coop_rd(node + 0x1e, &slot, 1), coop_rd(node + 0x1c, &idx, 2);

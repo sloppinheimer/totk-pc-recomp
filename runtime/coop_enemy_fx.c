@@ -575,11 +575,11 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: noted
             char k0[48];
-            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add((int)(m - en_map) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
+            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add((int)(m - en_map) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
+        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add(en_cell(m) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
         uint64_t kc = coop_rd_ptr(node + 0x30) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x40), sc = coop_rd_ptr(node + 0x48);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -609,11 +609,11 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: noted, as above
             char k0[48];
-            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add((int)(m - en_map) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
+            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add((int)(m - en_map) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
+        if (m->take_ns && en_now() - m->take_ns < 1000000000ull) { char k1[48]; if (node_key(coop_rd_ptr(node + 0x30), k1, sizeof k1)) own_add(en_cell(m) + 1, k1, 0); }   // (just taken over: its own start of a key, en_fx_owned_late)
         uint64_t kc = coop_rd_ptr(node + 0x30) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x40), sc = coop_rd_ptr(node + 0x48);
         uint64_t pc = coop_rd_ptr(node + 0x20), mc = coop_rd_ptr(node + 0x28);
         MFxAt f;
@@ -650,14 +650,14 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: its start is noted, its stop is its own
             char k0[48];
             if (off == 0x24901b0 && node_key(coop_rd_ptr(node + 0x40), k0, sizeof k0)) {
-                own_add((int)(m - en_map) + 1, k0, 1), atomic_fetch_add(&n_fx_own, 1);
+                own_add(en_cell(m) + 1, k0, 1), atomic_fetch_add(&n_fx_own, 1);
                 rt_log("coop: en: fx: the copy %llx's own node starts the held '%s': the stated one is not made again", (unsigned long long)actor, k0);
             }
             return 0;
         }
-        if (m && off == 0x24902e0) own_held_leave((int)(m - en_map), node);   // (its own leave: no longer held, whoever runs it)
+        if (m && off == 0x24902e0) own_held_leave(en_cell(m), node);   // (its own leave: no longer held, whoever runs it)
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
-        if (off == 0x24901b0) own_held_enter((int)(m - en_map), actor, node);   // (this game's own node holds it now)
+        if (off == 0x24901b0) own_held_enter(en_cell(m), actor, node);   // (this game's own node holds it now)
         uint64_t kc = coop_rd_ptr(node + 0x40) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x50), sc = coop_rd_ptr(node + 0x58);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -1074,7 +1074,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
     if (!coop_debug()) return;
     static uint32_t said_at[4096];
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t f = coop_sess_frame_no();
     {   // (the per-frame count the foot line reports: build/survey-fx3 read a copy's effect user holding no action in any sampled line)
         uint64_t xq = coop_rd_ptr(en_comps(actor) + 0x68);
@@ -1758,7 +1758,7 @@ static int act_say(int kind, uint64_t actor) {
     return say;
 }
 static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: a new action at once, else once a second)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t fr = coop_sess_frame_no();
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
@@ -1973,7 +1973,7 @@ static void mat_track(uint64_t actor, int cell, uint32_t gen) {
 // For coop_check.c (reads only): each entry's id, frame, and its game's rate and loop (0: not known).
 int en_read_mat(uint64_t actor, const EnCell *m, uint32_t id[MATPH_N], float fr[MATPH_N], float rate[MATPH_N], float loop[MATPH_N]) {
     uint64_t arr = 0, fa;
-    int n = mat_entries(actor, &arr), cell = m ? (int)(m - en_map) & 4095 : -1;
+    int n = mat_entries(actor, &arr), cell = m ? en_cell(m) : -1;
     int known = cell >= 0 && mat_trk[cell].actor == actor;
     for (int k = 0; k < n; k++) {
         id[k] = 0, fr[k] = 0, rate[k] = 0, loop[k] = 0;
@@ -1983,7 +1983,7 @@ int en_read_mat(uint64_t actor, const EnCell *m, uint32_t id[MATPH_N], float fr[
     return n;
 }
 static void matph_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     mat_track(actor, cell, en_tab[i].gen);
@@ -2136,7 +2136,7 @@ static int xlreq_say(int kind, uint64_t actor) {   // (the first three of each k
     return say;
 }
 static void xlreq_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     int first = 0, n = 0;
@@ -2314,7 +2314,7 @@ static void rag_line(const char *what, const char *name, uint64_t actor, const c
                atomic_load(&n_rag_full), atomic_load(&n_rag_endput), atomic_load(&n_rag_norec), atomic_load(&n_rag_noname), k);
 }
 static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
@@ -2460,7 +2460,7 @@ int en_liftxl_hook(Cpu *c, int name) {
             if (coop_rd_ptr(tb + 0x58 + 8ull * (uint32_t)i) == c->x[1]) { atomic_fetch_add_explicit(&n_lx_own_st[i], 1, memory_order_relaxed); break; }
         return 0;
     }
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
     uint64_t slot = name ? c->x[3] : c->x[2];
     int want = (m->show_lift & 0x80) ? (m->show_lift & 0x7f) : 0;
@@ -2525,7 +2525,7 @@ void en_speed_give(uint64_t x, uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
     static struct { uint64_t actor; uint32_t gen, frame; float v[3]; uint8_t kind, moving; } sg[4096];
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), f = coop_sess_frame_no();
     if (sg[cell].actor != actor || sg[cell].gen != gen) {
         char nm[48] = "";
@@ -2618,7 +2618,7 @@ int en_actpart_hook(Cpu *c) {
         // frame. The cell keeps the actor it last probed, as coop_enemy.c near_link_note does, since a cell is a hash
         // slot that later actors of other names take; a lost write between threads costs one more probe)
         static uint64_t said_xlc[EN_MAP_N][2];
-        int ci = m ? (int)(m - en_map) : -1;
+        int ci = m ? en_cell(m) : -1;
         int r = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
         if (ci >= 0 && ci < EN_MAP_N && said_xlc[ci][r] != actor) said_xlc[ci][r] = actor, xlc_say(c->x[0], actor, m);
     }
@@ -2715,7 +2715,7 @@ static _Atomic uint64_t asb_ida[4096];           // (the enemy they were told fo
 static _Atomic uint32_t asb_idb[4096];
 static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other;
 static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
@@ -2782,7 +2782,7 @@ static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     return 1;
 }
 static void asb_take(EnCell *m, uint8_t n[4]) {   // (the copy's pre-calc: the step backs told for the enemy now on this cell)
-    int c = (int)(m - en_map) & 4095, any = 0;
+    int c = en_cell(m), any = 0;
     for (int k = 0; k < 4; k++) any |= (n[k] = atomic_exchange(&asb_in[c][k], 0)) != 0;
     if (!any) return;
     int16_t ei = atomic_load(&m->en);
@@ -2858,7 +2858,7 @@ int en_asbridge_hook(Cpu *c) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     atomic_fetch_add_explicit(&n_asbr_copies, 1, memory_order_relaxed);   // (called on a copy at all: before the tests below)
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     uint64_t xl = coop_rd_ptr(comp + 0x80);
     uint8_t z = 0;
     if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 2)) { atomic_fetch_add_explicit(&n_asbr_busy, 1, memory_order_relaxed); return 0; }   // (copy_as_make gives them now: left to run as before, counted)
@@ -2934,7 +2934,7 @@ static void fx_make_once(Cpu *c, uint64_t actor, int k, char *key, uint64_t eu, 
 void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m) {
     if ((int32_t)(atomic_load_explicit(&fx_late_until, memory_order_relaxed) - coop_sess_frame_no()) <= 0) return;
     static __thread _Alignas(16) char key[48];
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     uint32_t frame = coop_sess_frame_no();
     for (int k = 0; k < FXQ; k++) {
         if (atomic_load_explicit(&fxq[k].cell, memory_order_relaxed) != cell || !fxq[k].late) continue;
@@ -2951,7 +2951,7 @@ void en_fx_owned_late(Cpu *c, uint64_t actor, EnCell *m) {
 }
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     uint32_t frame = coop_sess_frame_no();
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_holdkid_copy(c, actor, m); memcpy(c->v, v, sizeof v); }   // coop_enemy_rel.c: its owner's holder children (the calc's v0 and v1 put back)
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); en_zstuck_copy(c, actor, m); en_zstuck_sweep(c); memcpy(c->v, v, sizeof v); }   // coop_enemy_zstuck.c: its owner's stuck items (a Gibdo), and those of Gibdos gone here

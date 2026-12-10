@@ -364,7 +364,7 @@ static EnCell *map_touch(uint64_t actor) {
     if (m) {
         if (atomic_load_explicit(&m->gen, memory_order_relaxed) == gen) return m;
         // another actor in a gone one's memory: the cell starts again, and phase 0 lets the old binding go
-        en_act_forget((int)(m - en_map) + 1);
+        en_act_forget(en_cell(m) + 1);
         atomic_store(&m->pick_actor, 0), atomic_store(&m->pick_arg, 0);   // (a pick-up asked of the old actor's copy: not the new actor's)
         atomic_store(&m->en, -1);
         atomic_store(&m->state, EM_FREE);
@@ -422,7 +422,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->own_drop = 0, m->own_drop_id = 0, m->own_drop_frame = 0, m->own_ask_frame = 0;   // ("A dropped weapon, once": not another actor's drop)
         atomic_store(&m->eq_pick_frame, 0), atomic_store(&m->eq_watch, 0), atomic_store(&m->eq_pend, 0), atomic_store(&m->eq_drives, 0), m->eq_said = 0;
         m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
-        en_act_forget((int)(m - en_map) + 1);   // (none of an earlier actor's requests)
+        en_act_forget(en_cell(m) + 1);   // (none of an earlier actor's requests)
         m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, m->own_have = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->own_live_ns, en_now());   // (a new actor is not still: an_still counts from its first entries)
@@ -446,12 +446,12 @@ static EnCell *map_touch(uint64_t actor) {
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
-        en_seq_cell_reset((int)(m - en_map));   // (nor its Sequential steps: coop_enemy_seq.c)
+        en_seq_cell_reset(en_cell(m));   // (nor its Sequential steps: coop_enemy_seq.c)
         m->eq_seen = 0, m->eq_start_frame = 0;
         m->act_run = 0;   // (nor an earlier copy's running of its owner's action, read by coop_enemy_arm.c en_arm_hook)
-        en_arm_cell_reset((int)(m - en_map));   // (nor its parts' flight counts: coop_enemy_arm.c)
-        en_arms_cell_reset((int)(m - en_map));   // (nor the arms it stated or was to make: coop_enemy_arm.c)
-        en_look_cell_reset((int)(m - en_map));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
+        en_arm_cell_reset(en_cell(m));   // (nor its parts' flight counts: coop_enemy_arm.c)
+        en_arms_cell_reset(en_cell(m));   // (nor the arms it stated or was to make: coop_enemy_arm.c)
+        en_look_cell_reset(en_cell(m));   // (nor its look bones: coop_enemy_pose.c; kept by the address alone, another kind at a freed one's address would state bones of the old skeleton, PLAN.md D83)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;
@@ -1089,7 +1089,7 @@ static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
 static void near_link_note(EnCell *m, uint64_t actor, int st) {
     static uint64_t said_actor[EN_MAP_N];
     static _Atomic uint32_t n_near;
-    int ci = (int)(m - en_map);
+    int ci = en_cell(m);
     if (ci < 0 || ci >= EN_MAP_N || said_actor[ci] == actor) return;
     said_actor[ci] = actor;
     float p[3], q[3];

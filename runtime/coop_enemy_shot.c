@@ -753,7 +753,7 @@ static _Atomic uint32_t n_fruit_arrow;   // (fused-fruit shots replayed on the c
 static PlatMutex fn_lk = PLAT_MUTEX_INIT;
 static struct { uint32_t key; int32_t idx; char name[32]; } fn_tab[4096][2];   // (per cell: the fruit noted at a record's prepare)
 static void fruit_note(EnCell *m, uint32_t key, int32_t idx, const char *name) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     plat_mutex_lock(&fn_lk);
     int k = fn_tab[cell][0].key == key && fn_tab[cell][0].idx == idx ? 0 : fn_tab[cell][1].key == key && fn_tab[cell][1].idx == idx ? 1 : -1;
     if (k < 0) fn_tab[cell][1] = fn_tab[cell][0], k = 0;
@@ -762,7 +762,7 @@ static void fruit_note(EnCell *m, uint32_t key, int32_t idx, const char *name) {
     plat_mutex_unlock(&fn_lk);
 }
 static void fruit_noted(EnCell *m, uint32_t key, int32_t idx, char *out, int n) {
-    int cell = (int)(m - en_map) & 4095;
+    int cell = en_cell(m);
     snprintf(out, (size_t)n, "-");
     plat_mutex_lock(&fn_lk);
     for (int k = 0; k < 2; k++) if (fn_tab[cell][k].key == key && fn_tab[cell][k].idx == idx && fn_tab[cell][k].name[0]) { snprintf(out, (size_t)n, "%s", fn_tab[cell][k].name); fn_tab[cell][k].key = 0; break; }
@@ -966,7 +966,7 @@ int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
         uint8_t pv = 0; uint32_t pk = 0; int32_t pi = 0;
         if (sub_parent(actor, shooter, &pv, &pk, &pi)) {
             uint32_t k = atomic_fetch_add(&n_sub_refused, 1);
-            rain_refused(c, shooter, (int)(m - en_map), off == FN_PREPARE);   // ("A copy's beam rains nothing of its own")
+            rain_refused(c, shooter, en_cell(m), off == FN_PREPARE);   // ("A copy's beam rains nothing of its own")
             char an[48], sn[48];
             if (k < 8) rt_log("coop: en: shot: the copy %s %llx's projectile %s (record %08x/%d, shooter %u) %s on its own Shooter: refused (its owner's comes by the shot replay)",
                               coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, coop_actor_name(shooter, sn, sizeof sn), pk, (int)pi, pv, off == FN_SHOOT ? "shoots" : "prepares");
@@ -1093,7 +1093,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     h->sub = sub, h->pkey = pkey, h->pidx = pidx;
     if (sub) atomic_fetch_add(&n_sub_stated, 1);
     if (h->kind == 1 && !sub) {   // (prep_hist: counted in each frame for a second from now)
-        int ci = (int)(m - en_map), at = -1;
+        int ci = en_cell(m), at = -1;
         for (int k = 0; k < 16 && at < 0; k++) if (own_shooting[k].cell == ci + 1) at = k;
         for (int k = 0; k < 16 && at < 0; k++) if (!own_shooting[k].cell || coop_sess_frame_no() - own_shooting[k].frame > 60) at = k;
         if (at >= 0) own_shooting[at].cell = ci + 1, own_shooting[at].frame = coop_sess_frame_no();
@@ -1925,7 +1925,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
 
 // ---- The copy's own thread: the stated call on its own record ---------------------------------------------------------------
 void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map);
+    int cell = en_cell(m);
     tl_replay = 1;   // (its calls are its owner's, replayed: en_shot_copy_hook lets them through)
     // In its owner's order: the due shots of this copy by their number, lowest first, each once a frame (one still being
     // tried stays due and is passed over until the next). Before, all its prepares went before all its shoots, each by
@@ -2233,7 +2233,7 @@ static int shs_copy_own(Cpu *c, uint64_t off, EnCell *m, uint64_t shooter) {
         }
     }
     {   // (held: made after all if nothing of its owner's follows in 2 s)
-        int cell = (int)(m - en_map);
+        int cell = en_cell(m);
         if (!shs_own_held[cell].s) shs_own_held[cell].s = c->x[0], shs_own_held[cell].frame = coop_sess_frame_no();
     }
     c->x[0] = 0;
@@ -2312,7 +2312,7 @@ int en_shs_msg(const CoopCtrMsg *m) {
 // en_shot_precalc just before that shot). Answers how many of those before before_q are still held: that shot is made
 // anyway (an arrow's first prepare is tried for up to 150 frames, and the shots after it are not held so long), counted.
 static int shs_make(Cpu *c, uint64_t actor, EnCell *m, uint16_t before_q, int before) {
-    int cell = (int)(m - en_map) + 1, ei = atomic_load(&m->en), held = 0;
+    int cell = en_cell(m) + 1, ei = atomic_load(&m->en), held = 0;
     for (int k = 0; k < SHSQ; k++) {
         if (atomic_load_explicit(&shsq[k].cell, memory_order_acquire) != cell) continue;
         uint16_t taken = 0;
@@ -2353,7 +2353,7 @@ void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     shs_make(c, actor, m, 0, 0);
     charge_precalc(c, actor, m);   // ("An arrow's charge": after the frame's shots, which en_shot_precalc made)
     {   // (its owner's stated slot counts: "A copy's pool in step". Its own Shooter's; an equipment's is grown at its replays)
-        int cl = (int)(m - en_map);
+        int cl = en_cell(m);
         int16_t ei = atomic_load(&m->en);
         uint64_t s = 0;
         if (ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, cnt_in[cl].id)) goto cnt_done;   // (statements of another enemy that had the cell)
@@ -2365,7 +2365,7 @@ void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
 cnt_done:
     {   // A copy's own sleep-all refused 2 s ago, with no owner's sleep or shot of this enemy since: made now
-        int cell = (int)(m - en_map);
+        int cell = en_cell(m);
         uint64_t s = shs_own_held[cell].s;
         uint32_t age = coop_sess_frame_no() - shs_own_held[cell].frame;
         if (s && age >= 120) {
@@ -2541,7 +2541,7 @@ static int charge_fruit_ready(uint64_t actor, Enid id) {
 }
 // (the copy's own thread, before its calc)
 static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1, k = -1;
+    int cell = en_cell(m) + 1, k = -1;
     for (int j = 0; j < CH_N && k < 0; j++) if (atomic_load_explicit(&chq[j].cell, memory_order_acquire) == cell) k = j;
     if (k < 0 || coop_runs_for_ms() < 0) return;   // (while the world stands its projectiles do not run either)
     uint32_t fr = coop_sess_frame_no();
@@ -2897,7 +2897,7 @@ static void aim_beam_write(Cpu *c, uint64_t s, uint32_t key, int32_t idx, const 
     atomic_fetch_add(&aim_beam_n[0], 1);
 }
 void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     uint32_t fr = coop_sess_frame_no();
     rain_precalc(c, cell - 1);   // ("A copy's beam rains nothing of its own")
     for (int k = 0; k < AIMQ; k++) {
@@ -2970,7 +2970,7 @@ int en_shot_held_n(uint64_t actor) {
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
     charge_drop(c, actor, why);   // ("An arrow's charge")
     if (!actor) return 0;
-    { EnCell *rm = en_cell_of(actor); if (rm) rain_owned(0, (int)(rm - en_map)); }   // ("A copy's beam rains nothing of its own": its limit given back)
+    { EnCell *rm = en_cell_of(actor); if (rm) rain_owned(0, en_cell(rm)); }   // ("A copy's beam rains nothing of its own": its limit given back)
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0, ended = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
@@ -3223,7 +3223,7 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const ch
 }
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    int cell = (int)(m - en_map) + 1;
+    int cell = en_cell(m) + 1;
     {   // (the refill of a regenerate made earlier, before this frame's calls: a new regenerate below starts its own)
         int16_t ei = atomic_load(&m->en);
         fx_refill_tick(c, actor, m, cell - 1, ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
