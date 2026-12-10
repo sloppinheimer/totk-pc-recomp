@@ -1750,7 +1750,7 @@ static void body_matrix(Slot *s, float m[12]) {
     owner_matrix(s, m);
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) return;   // (held by a Gloom hand here)
     if (coop_swarm_holds_standin(s->actor)) {   // (its seat not read this frame: its body keeps its own matrix, the lead's review)
-        uint64_t ctn_main_body(uint64_t a), b = ctn_main_body(s->actor);
+        uint64_t coop_main_body(uint64_t a), b = coop_main_body(s->actor);
         float bm[12];
         if (b && coop_rd(b + 0x98, bm, sizeof bm)) { memcpy(m, bm, sizeof bm); return; }
     }
@@ -1765,11 +1765,11 @@ static void body_matrix(Slot *s, float m[12]) {
 // had before is logged with what it is given, the largest difference of each second. That a body with this velocity
 // makes its owner's way through the step is the expectation, not yet seen.
 static void snap_velocity(Cpu *c, Slot *s) {
-    uint64_t body = ctn_main_body(s->actor), rb = 0;
+    uint64_t body = coop_main_body(s->actor), rb = 0;
     if (!body) return;
     _Alignas(16) float V[4] = {s->vel[0], s->vel[1], s->vel[2], 0};
     float rv[3], was[3] = {0};
-    int riding = s->ride_owner && s->ride_owner != COOP_RIDE_MOUNT && s->ride_actor && coop_ent_is(s->ride_actor) && (rb = ctn_main_body(s->ride_actor)) != 0;
+    int riding = s->ride_owner && s->ride_owner != COOP_RIDE_MOUNT && s->ride_actor && coop_ent_is(s->ride_actor) && (rb = coop_main_body(s->ride_actor)) != 0;
     if (riding && coop_rd(rb + 0xf8, rv, sizeof rv)) V[0] = rv[0], V[1] = rv[1], V[2] = rv[2];
     {   // (seated on this game's copy of its mount, coop_mount_seat: placed on the seat bone each frame, no velocity of
         // its own; its owner's spiked to 16 m/s through a Lynel's rodeo and moved it 0.26 m between placements)
@@ -1795,7 +1795,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
 // brings it to its seat in about a tenth of a second (capped at 30 m/s), not teleported there, so the solver can move
 // it as it moves a seated Link's and the hand's bodies are not pushed off by an immovable one (research R74 round 21).
 static void held_follow(Cpu *c, Slot *s) {
-    uint64_t body = ctn_main_body(s->actor);
+    uint64_t body = coop_main_body(s->actor);
     float m[12], bm[12];
     if (!body || !coop_rd(body + 0x98, bm, sizeof bm)) return;
     body_matrix(s, m);
@@ -3041,7 +3041,6 @@ static int prop_alive(int e) { return actor_is(props[e].actor, props[e].name) &&
 static struct { uint64_t actor; uint32_t gen; int until; } driven[64];   // actors this game forces to another's report
 static int prop_tick;             // (the co-op tick's own count: two a frame)
 static int made_quiet_until;      // (report_props: until when a new object here is the world's)
-static uint64_t main_body(uint64_t a);
 static int props_stays_moved(uint64_t a, const char *nm);   // ("Two games and one placed thing")
 static int cut_piece_made(uint64_t a);   // ("A tree's cut", below)
 static int blast_theirs(uint64_t a, const char *nm, const float p[3]);   // ("A blast made here", below)
@@ -6679,7 +6678,7 @@ static void lowfell_tick(Cpu *c) {
 #define ADOPT_NEXT 60
 #define ADOPT_GIVE (10 * KEY_S)
 static int props_stays_moved(uint64_t a, const char *nm) {
-    return coop_enemy_body_type(main_body(a)) == 2 && !put_item(nm) && !tree_whole(nm);
+    return coop_enemy_body_type(coop_main_body(a)) == 2 && !put_item(nm) && !tree_whole(nm);
 }
 static void undrive(uint64_t a) {
     for (int i = 0; i < 64; i++) if (driven[i].actor == a) driven[i].until = prop_tick - 1;
@@ -8059,7 +8058,7 @@ static int ride_place(const Slot *s, float out[3]) {
     // in the stone. So the part's velocity (its main body's, +0xf8) for one frame is added.
     {
         float v[3];
-        uint64_t body = coop_ent_is(a) ? ctn_main_body(a) : 0;
+        uint64_t body = coop_ent_is(a) ? coop_main_body(a) : 0;
         if (body && coop_rd(body + 0xf8, v, sizeof v) && v[0] == v[0] && v[1] == v[1] && v[2] == v[2] && fabsf(v[0]) < 200 && fabsf(v[1]) < 200 && fabsf(v[2]) < 200)
             for (int i = 0; i < 3; i++) out[i] += v[i] * ride_frame_s;
     }
@@ -10440,12 +10439,8 @@ int coop_obj_made_here(uint64_t actor) {
 // root by speed, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"),
 // and the whole build put at its owner's places at once when it is too far off for speed to close.
 void coop_props_carry_hold(uint64_t a) { set_driven(a); }   // (held at another game's word: not moved here)
-static uint64_t main_body(uint64_t a) {
-    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
-    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
-}
 int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]) {   // 0: it has no body
-    uint64_t body = main_body(a);
+    uint64_t body = coop_main_body(a);
     if (!body) return 0;
     _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
     set_driven(a);
@@ -10466,7 +10461,7 @@ uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const fl
         m[row * 4 + 3] = pos[row];
     }
     set_driven(a);
-    uint64_t body = main_body(a);
+    uint64_t body = coop_main_body(a);
     if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 1, 0);
     memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12), memcpy((void *)(uintptr_t)(a + COOP_ACTOR_ROT), rot, 36);

@@ -55,10 +55,6 @@ static int alive(uint64_t a, uint32_t gen) {   // the same actor, still in the w
     uint32_t g = 0;
     return a > 1 && coop_actor_live(a) && coop_rd(a + 0x10, &g, 4) && g == gen;
 }
-static uint64_t main_body(uint64_t a) {
-    uint64_t c = comps(a), phys = c ? coop_rd_ptr(c + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
-    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
-}
 static int body_type(uint64_t body) {   // (as coop_enemy_copy.c body_type: 0 static, 1 keyframed, 2 dynamic)
     uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
     uint32_t rq = 0, rt = 0;
@@ -135,7 +131,7 @@ void coop_disguise_tick(Cpu *c) {
             rt_log("coop: story: the disguised %s %llx hidden here is gone (deleted, or another actor at its address): let go with nothing written (%u gone so far; %u contact pairs of hidden NPCs refused)", hid[i].name, (unsigned long long)a, n_gone, coop_life_veto_ghost_count());
             continue;
         }
-        uint64_t b = main_body(a);
+        uint64_t b = coop_main_body(a);
         if (b) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, b, 0, 0, 0);
         if (talk_is_on(a)) {
             talk_off(a);
@@ -159,7 +155,7 @@ void coop_disguise_tick(Cpu *c) {
         for (int i = 0; i < HID_N && at < 0; i++) if (!atomic_load(&hid[i].actor)) at = i;
         uint32_t gen = 0;
         if (at < 0 || !coop_rd(a + 0x10, &gen, 4)) continue;
-        uint64_t g = coop_rd_ptr(comps(a) + 0x280), b = main_body(a);
+        uint64_t g = coop_rd_ptr(comps(a) + 0x280), b = coop_main_body(a);
         hid[at].gen = gen;
         hid[at].hm = 0;
         if (g) coop_rd(g + 0x9d, &hid[at].hm, 1);
@@ -188,7 +184,7 @@ void coop_disguise_tick(Cpu *c) {
         for (int j = 0; j < nw && !keep; j++) keep = d2(p, who[j]) < AWAY_M * AWAY_M;
         if (keep) continue;
         drop(i);
-        uint64_t b = main_body(a);
+        uint64_t b = coop_main_body(a);
         if (b) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, b, hid[i].body_type, 0, 0);
         if (hid[i].att) talk_on(c, a);
         set_drawn(a, hid[i].hm);

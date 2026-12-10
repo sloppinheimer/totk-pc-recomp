@@ -1274,10 +1274,6 @@ static _Atomic int rec_said[2];
 // which a copy does not run; not read]. The copy's projectile still held at its record's bone (R+0x50 set) has its
 // main body's velocity cleared just before the replayed SHOOT, and both games log that body's velocity there (the first
 // 16 each), which says whether it was the hold.
-static uint64_t proj_body(uint64_t p) {   // (a projectile's main body, as main+0x98b050 reads it: [[[p+0x228]+0x50]+0x20]+0x150)
-    uint64_t ph = p ? coop_rd_ptr(p + 0x228) : 0, b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0;
-    return b1 ? coop_rd_ptr(b1 + 0x150) : 0;
-}
 static int body_vel(uint64_t body, float v[3]) {   // (its velocity as SetLinearVelocity reads it: the flight lines' note)
     uint64_t mo = coop_rd_ptr(body + 0x60);
     uint32_t mf = 0;
@@ -1287,7 +1283,7 @@ static int body_vel(uint64_t body, float v[3]) {   // (its velocity as SetLinear
 static _Atomic uint32_t n_held_still, n_held_moving;
 static void held_vel_say(int copy, uint64_t r, int cleared) {
     static _Atomic int said[2];
-    uint64_t p = rec_proj(r), b = proj_body(p), bone = r ? coop_rd_ptr(r + 0x50) : 0;
+    uint64_t p = rec_proj(r), b = coop_main_body(p), bone = r ? coop_rd_ptr(r + 0x50) : 0;
     float v[3] = {0};
     if (!b || !body_vel(b, v)) return;
     float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -1297,7 +1293,7 @@ static void held_vel_say(int copy, uint64_t r, int cleared) {
                copy ? "the copy's" : "this game's", v[0], v[1], v[2], s, bone != 0, cleared ? "; cleared" : "", atomic_load(&n_held_moving), atomic_load(&n_held_still));
 }
 static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replayed SHOOT)
-    uint64_t p = rec_proj(r), b = proj_body(p);
+    uint64_t p = rec_proj(r), b = coop_main_body(p);
     int32_t ps = 0;
     int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && b;
     held_vel_say(1, r, held);
@@ -1315,14 +1311,14 @@ static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replay
 #define START_MAX_M 3.0f
 static _Atomic uint32_t n_start_given, n_start_far;
 static void shot_start(uint64_t r, float out[3]) {   // (the owner, at its shoot's entry) 0 0 0: not a held one
-    uint64_t p = r && coop_rd_ptr(r + 0x50) ? rec_proj(r) : 0, b = proj_body(p);
+    uint64_t p = r && coop_rd_ptr(r + 0x50) ? rec_proj(r) : 0, b = coop_main_body(p);
     float m[12];
     memset(out, 0, 12);
     if (!b || !coop_rd(b + 0x98, m, sizeof m) || !isfinite(m[3]) || !isfinite(m[7]) || !isfinite(m[11])) return;
     out[0] = m[3], out[1] = m[7], out[2] = m[11];
 }
 static void start_give(Cpu *c, uint64_t r, const float at[3]) {   // (the copy, after its replayed shoot)
-    uint64_t p = rec_proj(r), b = proj_body(p);
+    uint64_t p = rec_proj(r), b = coop_main_body(p);
     _Alignas(16) float m[12];
     if (!(at[0] || at[1] || at[2]) || !isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2]) || !b || !coop_rd(b + 0x98, m, sizeof m)) return;
     float dx = at[0] - m[3], dy = at[1] - m[7], dz = at[2] - m[11], d = sqrtf(dx * dx + dy * dy + dz * dz);
@@ -1375,7 +1371,7 @@ static void jw_phase0(void) {
             if (coop_rd(p + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 5 && coop_rd(p + COOP_ACTOR_POS, q, 12) && sc && coop_rd(sc + 0x100, aim, 12))
             {
                 float vel[3] = {NAN, NAN, NAN};
-                uint64_t b = proj_body(p);
+                uint64_t b = coop_main_body(p);
                 if (b && !body_vel(b, vel)) vel[0] = vel[1] = vel[2] = NAN;
                 coop_check_shot(jw[i].enemy, jw[i].key, jw[i].idx, jw[i].copy, jw[i].no, (int)d, q, aim, vel);
             }

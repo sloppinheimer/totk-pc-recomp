@@ -364,6 +364,10 @@ int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
     return -1;
 }
 
+uint64_t coop_main_body(uint64_t a) {
+    uint64_t k = a ? coop_rd_ptr(a + 0x228) : 0, phys = k ? coop_rd_ptr(k + 0x50) : 0, ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+}
 int coop_body_pose(uint64_t body, float p[3], float r[9]) {
     float m[12];
     if (!body || !coop_rd(body + 0x98, m, sizeof m)) return 0;

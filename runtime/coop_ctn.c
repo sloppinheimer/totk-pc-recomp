@@ -107,9 +107,6 @@ uint64_t ctn_part_group(uint64_t a) {   // a part's contraption group (SPR +0x28
     uint64_t spr = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
     return spr ? coop_rd_ptr(spr + 0x28) : 0;
 }
-uint64_t ctn_main_body(uint64_t a) {
-    return a ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) + 0x150) : 0;
-}
 static uint64_t part_switch(uint64_t a) {   // component 166 when the device takes the switch (+0x60)
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c166 = t ? coop_rd_ptr(t + 0x530) : 0;
     uint8_t b60 = 0;
@@ -335,7 +332,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     if (now < fs->hold_until && cls == CLS_IDLE) {   // (not once its owner has taken it up: the copy goes with the hand)
         _Alignas(16) static const float zero[4] = {0, 0, 0, 0};
         for (int j = 0; j < np; j++) {
-            uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : ctn_main_body(parts[j]);
+            uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : coop_main_body(parts[j]);
             if (!b) continue;
             sync_writing = 1;
             coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
@@ -379,7 +376,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         exp_rot(wt, dr), rot_of(hm[2], r_now), mat_mul3(dr, r_now, r_star);
     }
     // where the copy is: its root body
-    uint64_t rb = ctn_main_body(parts[0]);
+    uint64_t rb = coop_main_body(parts[0]);
     float root[12];
     if (!rb || !coop_rd(rb + 0x98, root, sizeof root)) return 0;
     float e_p[3] = {p_star[0] - root[3], p_star[1] - root[7], p_star[2] - root[11]}, rf[9], rft[9], re[9], e_r[3];
@@ -398,7 +395,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         float sum[3] = {0};
         int n = 0;
         for (int j = 0; j < np; j++) {
-            uint64_t b = ctn_main_body(parts[j]);
+            uint64_t b = coop_main_body(parts[j]);
             float vb[3];
             if (b && coop_rd(b + 0xf8, vb, sizeof vb)) for (int i = 0; i < 3; i++) sum[i] += vb[i] - fs->v_written[j][i], n += i == 0;
         }
@@ -513,7 +510,7 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
     float dz = (parity ^= 1) ? 2e-4f : -2e-4f;
     W[0] += dz, W[1] += dz, W[2] += dz;
     for (int j = 0; j < np; j++) {
-        uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : ctn_main_body(parts[j]);
+        uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : coop_main_body(parts[j]);
         float m[12];
         if (!b || !coop_rd(b + 0x98, m, sizeof m)) continue;
         float d[3] = {m[3] - root[3], m[7] - root[7], m[11] - root[11]};
@@ -1042,7 +1039,7 @@ static void rider_weight(Cpu *c) {
             for (int r = 0; reg[q].used && runs(&reg[q]) && !reg[q].asked && r < reg[q].n && !here; r++)
                 here = reg[q].parts[r] == ridden[i];
         plat_mutex_unlock(&grp_lock);
-        uint64_t body = here && coop_actor_live(ridden[i]) ? ctn_main_body(ridden[i]) : 0;
+        uint64_t body = here && coop_actor_live(ridden[i]) ? coop_main_body(ridden[i]) : 0;
         float m = 0;
         if (!body || !coop_rd(body + 0x130, &m, 4) || !(m > 0) || m > 1e6f) continue;
         // (a standing Link presses with its own weight, 10 kg, whatever the part weighs: the reduced mass is a contact
@@ -1278,7 +1275,7 @@ void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int 
 // from 0x03f7ffff there to 0 as it leaves its build, a second before its death, in the game that runs it and in a
 // copy alike; what the bits are one by one is not read. A part whose record cannot be read counts as solid.
 int ctn_part_solid(uint64_t a) {
-    uint64_t body = ctn_main_body(a), h = body ? coop_rd_ptr(body + 0x140) : 0, w = 0;
+    uint64_t body = coop_main_body(a), h = body ? coop_rd_ptr(body + 0x140) : 0, w = 0;
     if (!h || !coop_rd(h + 8, &w, 8)) return 1;
     return (w >> 32) != 0;
 }

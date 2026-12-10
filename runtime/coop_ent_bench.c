@@ -375,7 +375,7 @@ void coop_ent_bench_tick(Cpu *c, uint64_t me) {
     static double said;
     static float carry_max;
     double t = now - ready_at - 8;
-    uint64_t body = coop_actor_live(fan[0]) ? ctn_main_body(fan[0]) : 0;
+    uint64_t body = coop_actor_live(fan[0]) ? coop_main_body(fan[0]) : 0;
     float m[12];
     if (done || t < 0) return;
     if (!body || !coop_rd(body + 0x98, m, sizeof m)) { rt_log("coop: bench: %.1f s: fan 0 is gone: the scenario did not land", now), done = 1; return; }

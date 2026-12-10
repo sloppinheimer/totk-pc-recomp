@@ -172,7 +172,7 @@ void coop_ent_log_tick(Cpu *c, uint64_t me) {
         coop_rd(e.main_body + 0xf8, v, sizeof v);
         float p[3] = {m[3], m[7], m[11]};
         {   // its physics: a line when the body, its world, a filter record, its group or its flag word changes
-            uint64_t body = ctn_main_body(e.actor), fl = 0, world_p = 0, hold[2] = {0, 0}, rec[2][2] = {{0, 0}, {0, 0}}, grp = ctn_part_group(e.actor);
+            uint64_t body = coop_main_body(e.actor), fl = 0, world_p = 0, hold[2] = {0, 0}, rec[2][2] = {{0, 0}, {0, 0}}, grp = ctn_part_group(e.actor);
             int gc = ctn_group_count(e.actor);
             if (body) {
                 coop_rd(body + 0x68, &fl, 8), world_p = coop_rd_ptr(body + 0x70);

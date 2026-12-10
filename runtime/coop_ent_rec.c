@@ -45,7 +45,7 @@ static float m34_angle_deg(const float a[12], const float b[12]) {   // the angl
     return acosf(cs) * 57.29578f;
 }
 static int body_mat(Cpu *c, Ent *e, uint8_t key, uint64_t *body, float m[12]) {
-    uint64_t b = key ? ctn_body_by_key(c, e->actor, key) : e->main_body ? e->main_body : ctn_main_body(e->actor);
+    uint64_t b = key ? ctn_body_by_key(c, e->actor, key) : e->main_body ? e->main_body : coop_main_body(e->actor);
     if (body) *body = b;
     return b && coop_rd(b + 0x98, m, 48);
 }

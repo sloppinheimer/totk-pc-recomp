@@ -246,7 +246,7 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         // velocity, the hand's and the rider's main bodies (place, velocity) and their distance, kernel+0x80, and the
         // rider's Rider+0x12c)
         uint64_t K = swarm ? coop_rd_ptr(en_comps(swarm) + 0x340) : 0, kb = K ? coop_rd_ptr(K + 0xa8) : 0;
-        uint64_t hb = ctn_main_body(hand), rb = rider ? ctn_main_body(rider) : 0, rr = rider ? rider_of(rider) : 0;
+        uint64_t hb = coop_main_body(hand), rb = rider ? coop_main_body(rider) : 0, rr = rider ? rider_of(rider) : 0;
         float km[12] = {NAN}, kv[3] = {NAN, NAN, NAN}, hm[12] = {NAN}, hv[3] = {NAN, NAN, NAN}, rm[12] = {NAN}, r12c = NAN;
         int32_t k80 = -1;
         km[3] = km[7] = km[11] = hm[3] = hm[7] = hm[11] = rm[3] = rm[7] = rm[11] = NAN;

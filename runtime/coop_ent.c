@@ -300,7 +300,7 @@ static void world_caches(void) {
             bonds_dirty = 1;
             continue;
         }
-        if (!e->main_body || ((pass + (uint32_t)i) & 31) == 0) e->main_body = ctn_main_body(e->actor);
+        if (!e->main_body || ((pass + (uint32_t)i) & 31) == 0) e->main_body = coop_main_body(e->actor);
         float m[12];
         if (e->main_body && coop_rd(e->main_body + 0x98, m, sizeof m)) {
             float d = fabsf(m[3] - e->m[3]) + fabsf(m[7] - e->m[7]) + fabsf(m[11] - e->m[11]);

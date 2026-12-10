@@ -5502,10 +5502,6 @@ static void four_writes(uint64_t actor, EnCell *m) {
     w &= (uint16_t)~1u;
     memcpy((void *)(uintptr_t)(inst + 0xd8), &w, 2);
 }
-static uint64_t main_body(uint64_t actor) {
-    uint64_t phys = coop_rd_ptr(en_comps(actor) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
-    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
-}
 // A static body at a take-over (the tester's play of 2026-11-30: four Pebblits never woke, the Link 1.1 m from one; they
 // woke on 2026-11-20) [read in Ghidra, and the four controllers read live: state 1, the state before it 0, no contact,
 // body static]. A sleeping Pebblit's graphs (GolemLittle.action.Sleep, .brain.sleep) make its main body static while its
@@ -5813,7 +5809,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         EnCell *m = en_cell_of(a);
         if (m && m->tw_left && now - m->tw_t0_ns < TW_LOG_NS) {
             float lv[3] = {0}, ev[3] = {0};
-            uint64_t lb = main_body(A), eb = main_body(a);
+            uint64_t lb = coop_main_body(A), eb = coop_main_body(a);
             if (lb) coop_rd(lb + 0xf8, lv, 12);
             if (eb) coop_rd(eb + 0xf8, ev, 12);
             // (and its place in the frame of the body it stands on: carried, it stays put there; thrown, it leaves)
@@ -7426,7 +7422,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         m->tk_probe--;
         float ap[3] = {0, 0, 0}, bp[3] = {0, 0, 0}, br[9], cv[3] = {0, 0, 0};
         uint8_t ci = 0;
-        uint64_t body = main_body(actor);
+        uint64_t body = coop_main_body(actor);
         coop_rd(actor + COOP_ACTOR_POS, ap, 12);
         int hb = body && coop_body_pose(body, bp, br);
         en_act_cct_read(actor, &ci, cv);
@@ -7588,7 +7584,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
     int32_t ast = 0;
     if (!coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) return;
-    uint64_t x[31], sp = c->sp, pc = c->pc, body = main_body(actor);
+    uint64_t x[31], sp = c->sp, pc = c->pc, body = coop_main_body(actor);
     memcpy(x, c->x, sizeof x);
     if (!off) {   // it thinks again (S 4.8): the interrupt graph gets back what the writes took, the body moves again
         // (a take-over's controller and contact holder before the take's own writes, and again after them below: the
@@ -8879,7 +8875,7 @@ void en_copy_phase0(Cpu *c) {
                     {   // (and its rotate type, bits 2 and 3 with 0x40: the cling of a Free controller, coop_enemy_act.c cct_write)
                         int rt = ci ? en_act_cct_rot(e->actor) : -1;
                         if (rt >= 0) ci |= (uint8_t)(0x40 | rt << 2);
-                        uint64_t mb = ci ? main_body(e->actor) : 0;
+                        uint64_t mb = ci ? coop_main_body(e->actor) : 0;
                         if (mb && body_type(mb) == 0) ci |= 0x10;   // (made static by its own graph, a Pebblit asleep: "A static body at a take-over")
                         if ((ci & 3) == 2 && rt > 0 && ci != s->cct) {   // (an owner's cling as its own game holds it, for the take-over's line in cct_place)
                             uint64_t k = cct_k(e->actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
@@ -9059,7 +9055,7 @@ void en_copy_phase0(Cpu *c) {
                 // The owner's animation once a second, as the copy's line below gives it (the tester's Lynel play on
                 // 0c71f55f: an owner after a take-over stood with its clip clock running on, which no line of an owner
                 // showed). check.py reads "AS_update runs 0" of an enemy near a Link as a FAIL, in either role.
-                uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = main_body(a);
+                uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = coop_main_body(a);
                 uint64_t gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
                 uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0), ours = atomic_exchange(&m->clip_ours, 0), red = atomic_exchange(&m->clip_red, 0), maskc = atomic_exchange(&m->clip_maskc, 0);
                 atomic_store(&m->clip_polls, 0), atomic_store(&m->clip_seen_c, 0);

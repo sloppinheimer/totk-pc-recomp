@@ -55,7 +55,6 @@ int ctn_follow_rests(const struct FollowState *fs);
 void ctn_follow_peek(const struct FollowState *fs, int *rest, int *no_rest, int *placed);
 int ctn_part_solid(uint64_t a);
 int ctn_alive_as(uint64_t a, uint32_t gen);
-uint64_t ctn_main_body(uint64_t a);
 uint64_t ctn_spr(uint64_t a);
 uint64_t ctn_part_group(uint64_t a);
 int ctn_part_green(uint64_t a);
