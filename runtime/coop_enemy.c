@@ -859,6 +859,12 @@ static void row_send(int id, int type, const En *e, int all) {
     int len = (int)(offsetof(MRows, r) + sizeof m.r[0]);
     if (id) en_send(id, type, &m, len); else en_send_all(type, &m, len);
 }
+// An offer of e to one player (it takes the enemy over if its game answers TAKE): stated with the offer's time, any
+// earlier hit by another player forgotten (it was the reason for an earlier offer).
+static void offer_to(En *e, int to, uint64_t now) {
+    e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+    row_send(to, ENM_OFFER, e, 0);
+}
 static void unsynced_set(uint64_t hash, int why, int tell) {
     En *e = en_by_hash(hash);
     if (e && e->life == EN_UNSYNCED) return;
@@ -1567,8 +1573,7 @@ static void handover(En *e, uint64_t now) {
             if (held >= hfr) {
                 int to = hand_ids[0];
                 hdone++;
-                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
-                row_send(to, ENM_OFFER, e, 0);
+                offer_to(e, to, now);
                 rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HOLD, a hand here holding for %d frames)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
                 return;
             }
@@ -1590,8 +1595,7 @@ static void handover(En *e, uint64_t now) {
             int held = e->actor ? en_shot_held_n(e->actor) : 0;
             if (held > 0) {
                 int to = hand_ids[0];
-                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
-                row_send(to, ENM_OFFER, e, 0);
+                offer_to(e, to, now);
                 rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HELD, %d held shots)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
                 return;
             }
@@ -1602,8 +1606,7 @@ static void handover(En *e, uint64_t now) {
             int ns = en_read_anim(e->actor, cmd, clk);
             if (ns && !strcmp(cmd[0], tname) && clk[0] >= tclk) {
                 int to = hand_ids[0];
-                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
-                row_send(to, ENM_OFFER, e, 0);
+                offer_to(e, to, now);
                 rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_IN, %s at %.1f)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, cmd[0], clk[0]);
                 return;
             }
@@ -1755,8 +1758,7 @@ static void handover(En *e, uint64_t now) {
     // Nor a Gloom Hands swarm while one of its hands is in a hold: a hold torn across games
     // would leave its stand-in seated on a hand no game holds it with (coop_enemy_swarm.c).
     if (!strncmp(e->name, "MiasmaSwarm", 11) && coop_swarm_holding()) return;
-    e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
-    row_send(to, ENM_OFFER, e, 0);
+    offer_to(e, to, now);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d%s)",
            e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, struck ? "by its blow" : "by distance", fight ? "this game's player in its fight" : "this game's player out of its fight",
@@ -1821,8 +1823,7 @@ static int an_offer(En *e, int to, uint64_t now, const char *why, float dm, floa
     for (int k = 0; k < 3; k++)
         if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC) recent++;
     if (recent >= HAND_BUDGET) return 0;
-    e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
-    row_send(to, ENM_OFFER, e, 0);
+    offer_to(e, to, now);
     e->hand_ns[e->hand_w++ % 3] = now;
     uint32_t n = atomic_fetch_add(&n_an_offered, 1) + 1;
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; an animal %s; %u so offered)",
@@ -2568,8 +2569,7 @@ static void take_msg(const CoopCtrMsg *m) {
             break;
         }
         if (e->offered && e->offer_to == peer[from].inc) break;
-        e->offered = 1, e->offer_all = 0, e->offer_to = peer[from].inc, e->offer_ns = now, e->hit_by_ns = 0;
-        row_send(from, ENM_OFFER, e, 0);
+        offer_to(e, from, now);
         rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d, whose lifter would lift it (Liftable state %d)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, from, ls);
         break;
     }
