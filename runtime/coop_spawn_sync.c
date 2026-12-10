@@ -1573,7 +1573,7 @@ static void asleep_tick(Cpu *c, uint64_t now) {   // twice a second, at most 8 m
 static int gone_sender_ok(uint32_t key, int from) {
     if (coop_spawn_made_here(key)) return 0;
     for (int k = 0; k < 64; k++)
-        if (atomic_load_explicit(&made_held[k].used, memory_order_acquire) && made_held[k].key == key && made_held[k].from != from) return 0;
+        if (atomic_load_explicit(&made_held[k].actor, memory_order_acquire) && made_held[k].key == key && made_held[k].from != from) return 0;
     for (int k = 0; k < 32; k++)
         if (made[k].state && made[k].key == key && made[k].from != from) return 0;
     return 1;
@@ -1609,6 +1609,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
                 if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) break;   // (not ready: made[] below)
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
                 entry_drop(&keyed[i].actor, &keyed[i].used, a);
+                for (int k = 0; k < 64; k++) made_held_drop(k, a);   // (its entry would refuse a later GONE of the key from another player)
                 rt_log("coop: spawn sync: %08x gone in player %d game: deleted here", sp->key, from);
                 return;
             }

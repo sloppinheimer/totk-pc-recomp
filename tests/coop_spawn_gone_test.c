@@ -15,6 +15,8 @@ int main(void) {
     want(!gone_sender_ok(0x1234, 2), "an enemy this game made and announced: refused, whoever says it went");
     spawned_mine[3].key = 0;
     made_held[5].key = 0x77, made_held[5].from = 2, atomic_store(&made_held[5].used, 1);
+    want(gone_sender_ok(0x77, 3), "an entry taken and not yet published (no actor): not counted");
+    atomic_store(&made_held[5].actor, 0x1000);
     want(gone_sender_ok(0x77, 2), "a copy made here for player 2: player 2's GONE taken");
     want(!gone_sender_ok(0x77, 3), "... player 3's refused");
     made[1].state = 1, made[1].key = 0x88, made[1].from = 4;
