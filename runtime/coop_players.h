@@ -136,6 +136,9 @@ uint64_t coop_players_standin_live(int i);
 int coop_players_standin_of(int net_id);
 int coop_players_standin_index(uint64_t actor);
 
+void coop_players_made_object(uint64_t actor, const char *name, const float pos[3]);
+int coop_players_dkilled_has(uint64_t actor);
+
 #ifdef __cplusplus
 }
 #endif
