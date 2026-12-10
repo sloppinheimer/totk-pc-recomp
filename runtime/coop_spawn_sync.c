@@ -303,13 +303,13 @@ static void made_link_say(int k, const char *when) {
            !ra ? "0" : ra == a ? "the copy" : "another actor", ard ? "" : "(unread)", st, ag,
            made[k].gone ? " (its GONE came while it was made)" : "");
 }
-static struct { _Atomic uint32_t key, used; uint64_t actor; uint32_t id; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // (id: actor_id then)
+static struct { _Atomic uint32_t key, used; uint64_t actor; uint32_t id; uint8_t dead; } spawned_mine[64];   // (id: actor_id then)
 // Whether this game made the enemy of that key at run time and sent it (spawned_mine): coop_animal.c, an area-made
 // animal another game made is not its sequence's here; coop_enemy.c, the maker claims it, not this game. A read of keys only: a torn read at worst answers a frame late.
 int coop_spawn_made_here(uint32_t key) {
     for (int k = 0; k < 64; k++) if (key && spawned_mine[k].key == key) return 1;
     return 0;
-}   // enemies this game made at run time and sent; dead: seen at life 0; made_ns, test_gone: TOTK_COOP_TEST_SPAWN_DELETE
+}   // enemies this game made at run time and sent; dead: seen at life 0
 static void sp_send(const SpawnPacket *sp);   // (SPAWN and SPAWN_GONE kept until answered: below, "acknowledged")
 static void sp_resend(void);
 static void sp_acked(const SpawnPacket *a, int from);
@@ -722,7 +722,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (entry_take(&spawned_mine[k].used)) f = k;
     if (f >= 0) {   // (full: its going away is not told; the key last: spawn_tick reads an entry that has one)
-        spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].dead = spawned_mine[f].test_gone = 0;
+        spawned_mine[f].actor = a, spawned_mine[f].id = actor_id(a), spawned_mine[f].dead = 0;
         atomic_store(&spawned_mine[f].key, sp.key);
     }
     sp_send(&sp);   // (kept until answered: sp_out)
@@ -780,45 +780,6 @@ static void spawn_scan(void) {
 }
 static void remake_tick(Cpu *c);   // (below: the enemy sync's re-makes made)
 static void asleep_tick(Cpu *c, uint64_t now);   // (below: an animal its maker has asleep)
-// Test (TOTK_COOP_TEST_FOE_DROP=<s>, PLAN.md step 3 part 5): this game deletes its own actor of the test enemy once, s
-// seconds after it first holds one as a copy (not its own making, another game running it), as step 1's session run lost it to its AI's far delete
-// (which the test keep now refuses in every game). The enemy sync then sees this game's actor gone while another game
-// runs it, and its re-make (coop_enemy.c remake_pass) should make it here again.
-static void foe_drop_test(Cpu *c, uint64_t now) {
-    static int on = -1, done;
-    static uint64_t seen_ns;
-    static float after_s;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_FOE_DROP"); on = e && *e; after_s = on ? (float)atof(e) : 0; }
-    uint32_t k = atomic_load_explicit(&test_foe_key, memory_order_relaxed);
-    if (!on || done || !k) return;
-    for (int i = 0; i < 64; i++) if (spawned_mine[i].key == k) { done = 1; return; }   // (the maker: not this test)
-    uint64_t a = 0;
-    for (int i = 0; i < KEYED_N && !a; i++)
-        if (atomic_load_explicit(&keyed[i].key, memory_order_relaxed) == k) a = atomic_load_explicit(&keyed[i].actor, memory_order_acquire);
-    if (!a || coop_world_spawn_key(a) != k || coop_enemy_role(a) != 2) return;   // (only while it is a copy here)
-    if (!seen_ns) { seen_ns = now; return; }
-    if ((double)(now - seen_ns) / 1e9 < after_s) return;
-    done = 1;
-    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
-    rt_log("coop: spawn sync: test: this game's actor %llx of the test enemy %08x is deleted (the request answered %llu)", (unsigned long long)a, k, (unsigned long long)(r & 1));
-}
-// Test (TOTK_COOP_TEST_SPAWN_DELETE=<s>): this game deletes each enemy it made at run time and sent, s seconds after it
-// made it, without its dying, so its SPAWN_GONE follows its SPAWN at once. With TOTK_COOP_TEST_SPAWNDROP=1 every first
-// send is left out, so the SPAWN's resends are still due when the GONE goes: the case where a late SPAWN remade an enemy
-// already gone (sp_send keeps one of the two a key; the lead's review of 3449c799).
-static void spawn_delete_test(Cpu *c) {
-    static double after_s = -1;
-    uint64_t now = plat_now_ns();   // (not the tick's first stamp: an enemy made later in the tick read as made in the future)
-    if (after_s < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SPAWN_DELETE"); after_s = e && *e ? atof(e) : 0; }
-    if (after_s <= 0) return;
-    for (int k = 0; k < 64; k++) {
-        if (!spawned_mine[k].key || spawned_mine[k].test_gone || now < spawned_mine[k].made_ns || (double)(now - spawned_mine[k].made_ns) / 1e9 < after_s) continue;
-        spawned_mine[k].test_gone = 1;
-        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, spawned_mine[k].actor, 0, 0, 0);
-        rt_log("coop: spawn sync: test: %08x deleted here %.2f s after it was made (the request answered %llu)", spawned_mine[k].key,
-               (double)(now - spawned_mine[k].made_ns) / 1e9, (unsigned long long)(r & 1));
-    }
-}
 // A slot whose player left, by the net layer's own word, not by a frame's player count (coop_world_role, whose one frame
 // at 0 for a seat freed by a load or a stale state had cleared every slot: the lead's review of 2a13d5e19): this game's
 // session changed since the make (coop_net_session: a join, another id, the session's end), or its player is not here and
@@ -923,8 +884,6 @@ void spawn_tick(Cpu *c) {
     summon_late_tick();
     remake_tick(c);
     asleep_tick(c, now);
-    foe_drop_test(c, now);
-    spawn_delete_test(c);
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)
@@ -1110,13 +1069,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 static struct { SpawnPacket p; uint64_t sent_ns; uint32_t acked; uint8_t tries, used; } sp_out[SP_OUT_N];
 static _Atomic uint32_t sp_n_sent, sp_n_resent, sp_n_acked, sp_n_given_up;
 static void sp_send(const SpawnPacket *sp) {
-    {   // (test: TOTK_COOP_TEST_SPAWNDROP=<n>: every n-th packet's first send left out, as a lost one: the resend must carry it)
-        static int drop = -1;
-        static uint32_t k;
-        if (drop < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SPAWNDROP"); drop = e ? atoi(e) : 0; }
-        if (!(drop >= 1 && ++k % (uint32_t)drop == 0)) coop_net_hit_send(sp, sizeof *sp);
-        else rt_log("coop: spawn sync: test: %08x's first send left out", sp->key);
-    }
+    coop_net_hit_send(sp, sizeof *sp);
     atomic_fetch_add(&sp_n_sent, 1);
     // (a SPAWN and a GONE of one key are never both kept: the newer replaces the older's resends. Kept side by side, a
     // SPAWN resent after its enemy's GONE made a copy of an enemy already gone, and a GONE resent after the key was made
@@ -1259,23 +1212,9 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
         return;
     }
 }
-// Test (TOTK_COOP_TEST_STALE_COPY=<n>): the first n insects made here for another game's SPAWN are made 60 m east of
-// its place, as a copy its owner's spawner moved on is left (remake_stale above): the owner's insect stays where the
-// Links are, and the enemy sync's re-make should delete this copy and make it again at its owner's place
-// ("its copy here stood ... deleted, made again there"). A re-make is made where it is asked.
-static void stale_test(const char *name, int remake, const float pos[3], float out[3]) {
-    memcpy(out, pos, 12);
-    static int n = -1;
-    static _Atomic int done;
-    if (n < 0) { const char *v = cfg_get("TOTK_COOP_TEST_STALE_COPY"); n = v && *v ? atoi(v) : 0; }
-    if (remake || n <= 0 || strncmp(name, "Animal_Insect_", 14) || atomic_load(&done) >= n) return;
-    int k = atomic_fetch_add(&done, 1) + 1;
-    out[0] += 60.f;
-    rt_log("coop: spawn sync: test: %s made 60 m east of its SPAWN's place, as a stale copy (%d of %d)", name, k, n);
-}
 static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_in[3], const float rot[9], int from, const char *why, int remake) {
     float pos[3];
-    stale_test(name, remake, pos_in, pos);
+    memcpy(pos, pos_in, sizeof pos);
     if (remake) remake_stale(c, key, name, pos);   // (an animal's copy left where its SPAWN put it: below)
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing

@@ -62,7 +62,7 @@ REFUSE), or by a claim when the owner is gone, loading, paused and silent, or of
 | `runtime/coop_life.c` | Lifetime hooks used here: G4 (no local death for a copy's part), I16 (stand-ins never collide with parts), the bond maker's capture, the delete hook. |
 | `runtime/coop_ent_log.c` | The session record and the tester's mark key. |
 | `runtime/coop_ent_bench.c` | The per-second audit's entity part, and the test bench (`TOTK_COOP_BENCH`). |
-| `runtime/coop_autobuild.c` | Autobuild research tests (`TOTK_COOP_TEST_ABLOG`); not part of the sync. |
+| `runtime/coop_autobuild.c` | Autobuild research tests (`TOTK_COOP_TEST_AB*`); not part of the sync. |
 
 ## Threads
 
@@ -685,7 +685,7 @@ Read 2026-11-25, without new runs.
 | `TOTK_COOP_RECORD` | unset | when set, decides the session record alone |
 | `TOTK_COOP_FOLLOW_TRACE` | off (`1` on) | one `coop: ftrace:` line per written copy per frame (the reports read it) |
 | `TOTK_COOP_BENCH` | unset | test bench scenes (`coop_ent_bench.c`, `play_two.ps1 -Bench`) |
-| `TOTK_COOP_TEST_ABLOG` and the `TOTK_COOP_TEST_AB*` tests | off | Autobuild research (`coop_autobuild.c`) |
+| The `TOTK_COOP_TEST_AB*` tests | off | Autobuild research (`coop_autobuild.c`) |
 
 ## Leftovers in the code
 

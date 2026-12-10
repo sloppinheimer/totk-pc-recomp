@@ -48,7 +48,6 @@ void coop_mount_phase0(Cpu *c);
 void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell);
 // 1: it sits on a horse here, its pose is not written
 int coop_mount_precalc_ride(Cpu *c, uint64_t actor, EnCell *cell);
-int coop_mount_held_place_on(void);
 // the actor of this game's copy of the mount its owner states that player on
 // this game's copy of the mount that player's game states it on, 0 none
 uint64_t coop_mount_rides(int net_id);

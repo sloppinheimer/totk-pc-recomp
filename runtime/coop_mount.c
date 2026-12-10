@@ -1193,13 +1193,6 @@ int coop_mount_place(int net_id, float out[3]) {
 // the hand from its swarm's height to 4.05, 4.69, 5.16 m under it, both ground diffs 0; this game's Link held by a hand
 // rose 1.3 m onto it, the hand at its swarm's height). The stand-in is put there by coop_players.c instead. 0: it rides
 // nothing here, or no seat bone is bound.
-// (test: TOTK_COOP_TEST_HELD_PLACE=0 leaves a held stand-in to the game's own seat placement, research R74 round 19: the
-// mod's placement off while it sits on a hand, to tell whether the two placements together make its hand slide)
-int coop_mount_held_place_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_HELD_PLACE"); on = !(e && *e == '0'); if (!on) rt_log("coop: test: TOTK_COOP_TEST_HELD_PLACE=0: a held stand-in is left to the game's seat"); }
-    return on;
-}
 int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
     uint64_t mount = 0;
     uint16_t u = 0xffff, b = 0xffff;

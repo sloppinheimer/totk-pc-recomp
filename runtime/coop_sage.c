@@ -658,10 +658,8 @@ static int test_sage_mask(void) {
 // 0x4ad84dbc) [read]. The pouch's Summon does not set that member; the one setter found is main+0x1f986dc(follower
 // manager, e), which the event node ExecuteWaitForDynamicSagePresence calls, e mapped to the slot by the table at
 // main+0x2d137fc ({2, 2, 1, 3, 0, 4}) [read]. So the test also calls it after the summon: test scaffolding, not what
-// the pouch does. TOTK_COOP_TEST_SAGE_SAVE=1 then asks the game's autosave as the node OneShotAutoSaveMgrRequestAutoSave
-// does (scene component 10, cast with the type main+0xc1e348 returns; main+0x1f8ed24(manager, 4), whose gate
-// main+0x513ab8 is not read), 16 s after the summon: the first summon of a Sage shows a message ("...'s vow has granted you the
-// power to summon his avatar") that waits for A, with the vow's spirit beside the Link (run sage-setup's pictures), so a later pair can load a save whose Sage is out. TOTK_COOP_TEST_SAGE_LOG=1 (or a
+// the pouch does. The first summon of a Sage shows a message ("...'s vow has granted you the power to summon his
+// avatar") that waits for A, with the vow's spirit beside the Link (run sage-setup's pictures). TOTK_COOP_TEST_SAGE_LOG=1 (or a
 // summon) logs each slot's state at the Link's first tick, at the summon and TEST_SAGE_AFTER_S later (sage_diag).
 static uint64_t sage_gmd(void) { return coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dff0)); }
 static uint64_t scene_comp(Cpu *c, int idx, uint64_t type_fn) {   // (a scene component cast by its vtable's first function)
@@ -698,8 +696,8 @@ static void sage_diag(Cpu *c, const char *when) {
 }
 static void test_sage_tick(Cpu *c, uint64_t me) {
     int mask = test_sage_mask();
-    static int logs = -1, save = -1;
-    if (logs < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SAGE_LOG"); logs = (e && *e == '1') || mask; e = cfg_get("TOTK_COOP_TEST_SAGE_SAVE"); save = e && *e == '1'; }
+    static int logs = -1;
+    if (logs < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SAGE_LOG"); logs = (e && *e == '1') || mask; }
     static uint64_t seen_ns;
     static int step;
     if (!logs || step >= 5 || !me) return;
@@ -728,14 +726,9 @@ static void test_sage_tick(Cpu *c, uint64_t me) {
         sage_diag(c, mask ? "8 s after the summon" : "16 s in");
         return;
     }
-    if (step == 3) {   // (the autosave after the first summon's message, which waits for A: the script presses it)
+    if (step == 3) {
         step = 4;
         sage_diag(c, mask ? "16 s after the summon" : "24 s in");
-        if (save && mask) {
-            uint64_t am = scene_comp(c, 10, 0xc1e348);
-            if (am) coop_guest_call(c, MOD_MAIN_BASE + 0x1f8ed24, am, 4, 0, 0);
-            rt_log("coop: sage: test: the autosave asked (autosave manager %llx)", (unsigned long long)am);
-        }
         return;
     }
     step = 5;

@@ -522,7 +522,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0xc6a9f0) { return coop_gamedata_event_bool(c, addr); }
-    // Autobuild research (coop_autobuild.c, TOTK_COOP_TEST_ABLOG): the autobuild device class's constructor
+    // Autobuild research (coop_autobuild.c, its tests): the autobuild device class's constructor
     // main+0x6898dc, createScotch main+0x1c0b94c, the glue step main+0x1c0ba8c and its end main+0x1d61a6c, and the
     // component call that gives a device its contraption's group, main+0x1d93978.
     if (addr == MOD_MAIN_BASE + 0x6898dc || addr == MOD_MAIN_BASE + 0x1c0b94c || addr == MOD_MAIN_BASE + 0x1d61a6c || addr == MOD_MAIN_BASE + 0x1c0ba8c ||

@@ -63,7 +63,7 @@ static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 // TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
 // its verb and slot stepped through the list, one each period from <from>, once round, each held at +0x28 and +0x4c
-// (",both"). This Link's life is kept at its value at the first ask (TOTK_COOP_TEST_KEEP_LIFE=0 leaves it), so an attack
+// (",both"). This Link's life is kept at its value at the first ask, so an attack
 // does not end the tour. Each step's verb is logged when its first rewrite takes, and the count of the steps that took.
 #define MOVES_N 96
 // An entry: an action verb on a slot, or (mv_seq) an action sequence: record mv_slot of brain verb mv_verb's scheduler
@@ -502,11 +502,10 @@ static int moves_answer(uint64_t actor, int k) {
 }
 // This Link's life kept at its value at the tour's first step (the life component's own setter, coop_world.c).
 static void moves_keep_life(void) {
-    static int on = -1, keep = -1;
+    static int keep = -1;
     static int64_t last_us;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_KEEP_LIFE"); on = !(v && *v == '0'); }
     int64_t now = frame_step_world_us();
-    if (!on || now - last_us < 250000) return;
+    if (now - last_us < 250000) return;
     last_us = now;
     uint64_t me = coop_player_actor();
     int hp = me ? coop_life_of(me) : -1;
@@ -789,16 +788,13 @@ void en_test_verb_req(Cpu *c) {
     // started (+0x4c, +0x7c bit 0, as moves_answer reads it): the force on every request re-entered the action each
     // frame, and its enter's own effects with it: the Yiga rider put its bow away and drew it 240 times in its 2 s hold
     // in survey-builder's build/moves-b13-Assassin_Rider, which the census then read as the enemy's. Without the force
-    // the request still names the verb, so the game's own choice does not take the slot. TOTK_COOP_TEST_MOVES_REFORCE=1:
-    // the force on every request of the hold, as before.)
+    // the request still names the verb, so the game's own choice does not take the slot.)
     int force = first || reforce;
     if (!first && !reforce && tvb) {
-        static int every = -1;
-        if (every < 0) { const char *e = cfg_get("TOTK_COOP_TEST_MOVES_REFORCE"); every = e && *e == '1'; }
         uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * tvs) : 0;
         uint32_t hv = 0, hf = 0;
         int holds = sl && coop_rd(sl + 0x4c, &hv, 4) && coop_rd(sl + 0x7c, &hf, 4) && hv == tvv && (hf & 1);
-        force = every || !holds;
+        force = !holds;
         atomic_fetch_add(holds ? &tv_kept : &tv_reasked, 1);
     }
     if (force) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);

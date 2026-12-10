@@ -1384,7 +1384,6 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     }
     float m[12], pos[3] = {0}, rot[9];
     owner_matrix(s, m);
-    if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) { in = 0; return 1; }   // (test: left to the game's seat; the native step has run above, so 1)
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) {   // (seated on a Gloom hand here: where the game's seat puts a rider)
         static int said_h;
         if (!said_h++) rt_log("coop: stand-in: slot %d is held by a Gloom hand here: put on the hand's seat bone", (int)(s - slots));
@@ -1788,7 +1787,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
         said_us = now, worst = 0;
     }
 }
-// A held stand-in whose body is dynamic (coop_enemy_swarm.c coop_swarm_held_dynamic): its body given the velocity that
+// A held stand-in (coop_enemy_swarm.c coop_swarm_holds_standin), whose body is dynamic: its body given the velocity that
 // brings it to its seat in about a tenth of a second (capped at 30 m/s), not teleported there, so the solver can move
 // it as it moves a seated Link's and the hand's bodies are not pushed off by an immovable one (research R74 round 21).
 static void held_follow(Cpu *c, Slot *s) {
@@ -2603,23 +2602,6 @@ static void arrow_copies(Cpu *c, Slot *s) {
         }
         if (s->mir[k].state == 1 && coop_far_from_players(s->mir[k].pos)) continue;
         if (s->mir[k].state == 1 && ((s->mir[k].flags & COOP_OBJ_AWAY) || copy_wait(s, k))) continue;
-        // Test (TOTK_COOP_TEST_NO_COPY=<name>): no copy of another player's object of that name is made here, so its
-        // death finds none and the blast is made at its place (destroy_apply's "no copy of it here"): the test of the
-        // spawn-at-place blast, as when the copy was out of this game's range.
-        if (s->mir[k].state == 1) {
-            static int parsed;
-            static char nc[48];
-            if (!parsed) {
-                parsed = 1;
-                const char *v = cfg_get("TOTK_COOP_TEST_NO_COPY");
-                if (v) snprintf(nc, sizeof nc, "%s", v);
-            }
-            if (nc[0] && !strcmp(nc, s->mir[k].name)) {
-                static int said;
-                if (said++ < 5) rt_log("coop: test: no copy: %s (%u) of player %d not made here (TOTK_COOP_TEST_NO_COPY)", s->mir[k].name, s->mir[k].id, s->net_id);
-                continue;
-            }
-        }
         if (s->mir[k].state == 1 && adopt_for(s, k)) continue;   // ("A dropped weapon, once")
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
@@ -3108,26 +3090,12 @@ static const char *const deny_pre[] = {"Player", "Armor_", "Accessory_", "Player
 // awake (state 4), as a beam's does (is_beam). They are pooled and sleep (state 6) when done instead of going away, and
 // report_props kept sending a made entry while its actor was in state 2..6: the dome above was sent 63 s after it
 // ended. deny_pre keeps them from being taken at all; this ends one taken by any other way.
-// Test (TOTK_COOP_TEST_DOME_SENT=1, in every game): ElectricWaterBall, the shock dome, is sent and copied as it was
-// before PLAN step 4a item 3: not denied by name, and kept sent while its actor is in state 2..6. Only the dome; the
-// other names were never seen copied. For the audit's run with item 3 broken (tools/coop/step4a_run.ps1 -Broken),
-// whose "long-lived-effect" must then report the dome. It is also taken as made within 20 m of its Link, not 6 (prop_fn),
-// so the run's arrows can strike far enough off not to shock their own Link.
-static int dome_sent_test(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DOME_SENT"); on = v && *v == '1'; }
-    return on;
-}
 static int shot_effect_name(const char *nm) {
     return !strcmp(nm, "ElectricWaterBall") || !strncmp(nm, "Expand", 6) || !strcmp(nm, "IceWall_Piece") || !strcmp(nm, "SmokeBomb_Smoke");
-}
-static int is_shot_effect(const char *nm) {
-    return shot_effect_name(nm) && !(dome_sent_test() && !strcmp(nm, "ElectricWaterBall"));
 }
 
 static int deny_prefix(const char *nm) {   // (the prefixes alone: what a fused material is checked against)
     if (is_beam(nm)) return 0;   // (PlayerBeam: a Master Sword's beam, sent on purpose though it starts with "Player")
-    if (dome_sent_test() && !strcmp(nm, "ElectricWaterBall")) return 0;
     for (size_t i = 0; i < sizeof deny_pre / sizeof *deny_pre; i++) if (!strncmp(nm, deny_pre[i], strlen(deny_pre[i]))) return 1;
     return 0;
 }
@@ -3613,9 +3581,8 @@ static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
     seen[k].a = a, seen[k].awake_tick = prop_tick;
     if (!woke || said++ >= 40) return;
     float d = sqrtf((p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]));
-    rt_log("coop: effect: this game's %s %llx woke %.1f m from this Link: %s", nm, (unsigned long long)a, d,
-           is_shot_effect(nm) ? "not sent (each game makes its own or none)"
-           : d < 20 ? "sent as a made object (TOTK_COOP_TEST_DOME_SENT)" : "not sent: over 20 m from this Link (TOTK_COOP_TEST_DOME_SENT)");
+    rt_log("coop: effect: this game's %s %llx woke %.1f m from this Link: not sent (each game makes its own or none)", nm,
+           (unsigned long long)a, d);
 }
 // Whether this Link's own hands hold actor a: a material held from the inventory ("Hold") or let go from it. The hands
 // never hold the material: the lift at once (main+0x1ba75d0) is given the resident CarryBox (or ThrowBox), so this
@@ -3767,9 +3734,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         props[e].actor = a, props[e].gen = coop_actor_id(a), props[e].key = key, props[e].moved = -1000, memcpy(props[e].last, p, 12);
         snprintf(props[e].name, sizeof props[e].name, "%s", nm);
         if (loot && ps->n_cand < 32) ps->cand_loot[ps->n_cand] = 1, ps->cand[ps->n_cand++] = e;
-        // (the broken run's dome, dome_sent_test, within 20 m: its arrow shot a few metres off shocked its own Link, which
-        // a fairy then revived, in the second step 4a run)
-        else if (first && (d2 < 36 || (d2 < 400 && dome_sent_test() && !strcmp(nm, "ElectricWaterBall")))) {
+        else if (first && d2 < 36) {
             ps->n_first_near++;
             // Nearer this Link than any stand-in: two Links on one spot each claimed nothing before that rule. A Zonai
             // device with no map placement that is no copy here can only have been made by this game (a capsule, the
@@ -4169,7 +4134,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             int32_t st = 0;
             char nm[48];
             float q[3];
-            if (is_beam(props[e].name) || is_shot_effect(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
+            if (is_beam(props[e].name) || shot_effect_name(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
                 props[e].actor = 0;
                 continue;
             }
@@ -4203,7 +4168,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             continue;
         }
         if (!props[e].made && prop_skip_base(props[e].name)) { props[e].touched = 0; continue; }
-        if (props[e].made && is_shot_effect(props[e].name)) {   // (one asleep or going away has ended: is_shot_effect)
+        if (props[e].made && shot_effect_name(props[e].name)) {   // (one asleep or going away has ended)
             int32_t est = 0;
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
         }
@@ -7688,7 +7653,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (left_in_use(a) || copy_fuse_busy(s, k) || !me || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
     // (by this game's own rule, not the sender's mark: what may be another game's to run)
     int thrown = !(s->mir[k].flags & COOP_OBJ_DROP);
-    if (strstr(nm, "Arrow") || is_beam(nm) || is_shot_effect(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !put_item(nm))) return;
+    if (strstr(nm, "Arrow") || is_beam(nm) || shot_effect_name(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !put_item(nm))) return;
     for (int j = 0; j < 3; j++) d2 += (p[j] - q[j]) * (p[j] - q[j]);
     if (d2 > AWAY_M * AWAY_M * 1.44f) return;
     for (int w = 0; w < 32; w++) {   // (this game unloaded it itself a moment ago: only if its Link is near it again)
@@ -10273,7 +10238,7 @@ void coop_players_tick(Cpu *c) {
             // the physics does not push it about.
             if (s->state == LIVE && s->actor) {
                 uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(s->actor) + 0x50) + 0x20) + 0x150);
-                if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : 0), 0, 0);
+                if (body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_holds_standin(s->actor) ? 2 : 0), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
@@ -10363,9 +10328,7 @@ void coop_players_tick(Cpu *c) {
                 if (coop_debug() && s->have_body && said_body++ % 300 == 0)
                     rt_log("coop: puppet: slot %d body %.2f %.2f %.2f, owner %.2f %.2f %.2f, rotation off %.3f", i, bp[0], bp[1], bp[2],
                            om[3], om[7], om[11], rd);
-                if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) s->since_snap++;   // (test: left to the game's seat)
-                else if (coop_swarm_held_dynamic(s->actor)) held_follow(c, s), s->since_snap++;   // (dynamic: moved to its seat by its velocity)
-                else if (coop_swarm_holds_standin(s->actor)) snap(c, s), s->since_snap = 0;   // (on the hand's seat every tick: body_matrix)
+                if (coop_swarm_holds_standin(s->actor)) held_follow(c, s), s->since_snap++;   // (held: moved to its seat by its velocity)
                 else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > 0 || rd > 0.02f) snap(c, s), s->since_snap = 0;
                 else s->since_snap++;
                 static int said_snap;

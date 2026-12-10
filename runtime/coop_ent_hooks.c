@@ -191,7 +191,7 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
         return wrap_call(c, addr, &in_copy_node, 1);
     }
     if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_contraption_made(node_actor(c->x[0])) && coop_ab_log_on()) {
-        inner = 1;   // (TOTK_COOP_TEST_ABLOG: a copy's device whose activator is this player: its charges logged)
+        inner = 1;   // (the autobuild tests, coop_ab_log_on: a copy's device whose activator is this player: its charges logged)
         return wrap_call(c, addr, &in_paid_node, 1);
     }
     if ((off == GAUGE_CONSUME || off == GAUGE_CONSUME_RATE) && in_paid_node) {

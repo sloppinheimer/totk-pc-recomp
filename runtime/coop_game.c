@@ -182,7 +182,7 @@ int coop_request_create(Cpu *c, const char *name, const float pos[3], const floa
 // An autobuild's devices: requestCreateActor (main+0x599670) copies its create argument's +0x80 into the create
 // information's +0x78, and the device class's constructor (main+0x6898dc) labels an actor made with the autobuild's
 // type object there (main+0x3a4e008, the object whose vtable main+0x361d910 answers its own type check) as an
-// autobuild device. Logged on the devices of a scripted autobuild (TOTK_COOP_TEST_ABLOG, coop_autobuild.c).
+// autobuild device. Logged on the devices of a scripted autobuild (coop_autobuild.c coop_ab_log_on).
 #define AUTOBUILD_TYPE 0x3a4e008
 int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle) {
     return request_create(c, name, pos, rot, handle, MOD_MAIN_BASE + AUTOBUILD_TYPE, 0, 0);

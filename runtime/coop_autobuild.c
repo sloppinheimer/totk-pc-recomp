@@ -1,4 +1,4 @@
-// Co-op: autobuild research (TOTK_COOP_TEST_ABLOG=1; docs/coop/facts/zonai.md, section 7). TotK 1.4.3 main offsets.
+// Co-op: autobuild research (on with its tests below, coop_ab_log_on; docs/coop/facts/zonai.md, section 7). TotK 1.4.3 main offsets.
 // The sync this led to is coop_ent.c; the contraption copies' gates are coop_ent_hooks.c coop_phase0_hook.
 //
 // main+0x6898dc is the constructor of the actor class an autobuild device is made as (x0 the actor, x1 its create
@@ -9,7 +9,7 @@
 // device its contraption's group (main+0x1d93978: the SpecialPowerReceiverComponent's +0x28, the object all devices of
 // one contraption share); every 2 s each tracked device's state, glue entries, group and on state; 12 s after the
 // first one a search of the devices' memory for each other (bond_scan).
-// The tests below need TOTK_COOP_TEST_ABLOG too (it tracks the devices they work on, and their tick runs only with it):
+// The tests below switch the research log on (it tracks the devices they work on, and their tick runs only with it):
 // TOTK_COOP_TEST_ABHIT=<s> (and TOTK_COOP_TEST_ABHIT_B=<s>): the Link put by the build's fans in each game (hit_test);
 // TOTK_COOP_TEST_ABLOOSE=1: a loose fan beside it; TOTK_COOP_TEST_ABSTICK=<s>,<player>: the Link put behind the
 // steering stick (stick_test); TOTK_COOP_TEST_ABPLACE=<s>: game A's Link put on flat ground.
@@ -36,12 +36,8 @@
 
 int coop_ab_log_on(void) {   // (coop_ent_hooks.c coop_phase0_hook reads it too)
     static int on = -1;
-    // (the tests that need it switch it on too: their scripts name only TOTK_COOP_TEST_ABHIT, _ABSTICK or _ABPLACE,
-    // and with those alone the tests did nothing)
-    if (on < 0) {
-        const char *e = cfg_get("TOTK_COOP_TEST_ABLOG");
-        on = (e && *e && *e != '0') || cfg_get("TOTK_COOP_TEST_ABHIT") || cfg_get("TOTK_COOP_TEST_ABSTICK") || cfg_get("TOTK_COOP_TEST_ABPLACE");
-    }
+    // (on with any of the autobuild tests: TOTK_COOP_TEST_ABHIT, _ABSTICK or _ABPLACE)
+    if (on < 0) on = cfg_get("TOTK_COOP_TEST_ABHIT") || cfg_get("TOTK_COOP_TEST_ABSTICK") || cfg_get("TOTK_COOP_TEST_ABPLACE");
     return on;
 }
 
@@ -231,7 +227,7 @@ static int live_device(int i, char *nm, size_t n) {
     coop_actor_name(a, nm, n);
     return a && coop_actor_live(a);
 }
-// TOTK_COOP_TEST_ABHIT=<s> (with TOTK_COOP_TEST_ABLOG and tools/coop/autobuild_3rd.txt, whose sword swings come 2 s
+// TOTK_COOP_TEST_ABHIT=<s> (with tools/coop/autobuild_3rd.txt, whose sword swings come 2 s
 // and 4 s after it): at that world time game A's Link (the first joined) is put 1 m outside the build's first fan,
 // facing it, so the second swing hits it; from then for 25 s, every 0.5 s, each live device's on state in both games.
 // With TOTK_COOP_TEST_ABHIT_B=<s> and tools/coop/autobuild_b_3rd.txt game B's Link is put so by its copy of a fan.
