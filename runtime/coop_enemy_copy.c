@@ -8496,7 +8496,6 @@ void en_copy_phase0(Cpu *c) {
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
-                s->chg = 0;   // (not used)
                 cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
                 s->kst = en_swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: en_swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)

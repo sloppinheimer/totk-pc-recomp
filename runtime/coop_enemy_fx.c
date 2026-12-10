@@ -2696,7 +2696,7 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
 // ---- An owner's AS slot frame stepping back (ENM_ASBACK; the re-tour's Hinox, build/moves-r1 in survey's worktree) ----
 // The users' trigger pass main+0x390670 fires an action's one-shots again when the record's frame (+0x24) is below the
 // one it last saw (+0x28) [read]. A copy's step back under the same name was let through when its owner's slot clock
-// fell under the same command (slots_apply's again, which set as_back), a guess at the owner's own step back. A Hinox's
+// fell under the same command (slots_apply's again), a guess at the owner's own step back. A Hinox's
 // Move_Normal cross-fades its walk and run controllers under one command: its owner's clock fell, its owner's XLink
 // frame did not, and the copy's game made Vo_Run1, Vo_PreSmall and Yodare 9 to 29 times more than the owner's, every one
 // from the trigger pass (the emits' caller 0x3916e0), none from a naming [seen].

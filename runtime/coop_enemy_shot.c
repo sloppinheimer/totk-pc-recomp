@@ -2748,9 +2748,9 @@ int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out)
 // hook changes the header every generated function folds its test from. The census finds the node in the Gleeok's, the
 // Gerudo boss's and the Electric Like Like's graphs (research R19). Only the enemy's own Shooter (not one its equipment
 // holds).
-typedef struct { Enid id; uint32_t key; int32_t idx; float p[3]; uint8_t via, pad[3]; } MAim;
+typedef struct { Enid id; uint32_t key; int32_t idx; float p[3]; uint8_t pad[4]; } MAim;
 #define AIMQ 24
-static struct { _Atomic int cell; uint32_t key, frame; int32_t idx; uint8_t via; float p[3]; } aimq[AIMQ];   // cell + 1; 0 free, -1 being written
+static struct { _Atomic int cell; uint32_t key, frame; int32_t idx; float p[3]; } aimq[AIMQ];   // cell + 1; 0 free, -1 being written
 static struct { uint64_t s; uint32_t key, frame; int32_t idx; float p[3]; } aim_told[32];
 // (phase 0, under the enemy lock: en_shot_phase0, from coop_enemy.c coop_enemy_phase0)
 static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);
@@ -2821,7 +2821,7 @@ int en_aim_msg(const CoopCtrMsg *m) {
             if ((c == 0 || (c > 0 && fr - aimq[k].frame > 30)) && atomic_compare_exchange_strong(&aimq[k].cell, &c, -1)) at = k;
         }
         if (at < 0) return 1;
-        aimq[at].key = q->key, aimq[at].idx = q->idx, aimq[at].via = q->via, aimq[at].frame = fr, memcpy(aimq[at].p, q->p, 12);
+        aimq[at].key = q->key, aimq[at].idx = q->idx, aimq[at].frame = fr, memcpy(aimq[at].p, q->p, 12);
         atomic_store(&aimq[at].cell, want);
         break;
     }
@@ -2902,7 +2902,7 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     for (int k = 0; k < AIMQ; k++) {
         if (atomic_load_explicit(&aimq[k].cell, memory_order_acquire) != cell) continue;
         if (fr - aimq[k].frame > 30) { int c0 = cell; atomic_compare_exchange_strong(&aimq[k].cell, &c0, 0); continue; }   // (its owner stopped moving it)
-        uint64_t of = via_actor(actor, aimq[k].via), s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0;
+        uint64_t of = via_actor(actor, 0), s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0;
         if (!s) continue;
         static __thread uint32_t key;
         static __thread _Alignas(16) float p[4];
