@@ -284,7 +284,7 @@ code that I found [estimate].
   - the plug id is u32 `[node+0x20]`, looked up by main+0x5806a8 in the logic component `[actor+0x228]+0xd0`;
   - the result goes to `[node+0x38] & ~3`.
   - The id is a hash of the plug name. **[estimate]** It is murmur3_32, as our blackboard keys are (coop_ctn.c,
-    coop_enemy_copy.c en_bb_hash). The code logs the ids it sees on Korok actors once, so a run confirms it.
+    coop_game.c coop_murmur3). The code logs the ids it sees on Korok actors once, so a run confirms it.
 - **The plan:**
   - **Send:** when a hidden Korok here goes from not found to found, send "Korok <placement hash> found by player N".
     Found means its `IsChecked` blackboard bool turns true (the brain sets it once IsAppearKorok is set by the event).

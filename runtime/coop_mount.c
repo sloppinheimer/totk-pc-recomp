@@ -240,11 +240,6 @@ static MCell mc[EN_MAP_N];
 #define TN_N 64
 static struct { uint32_t h; char s[40]; } tnames[TN_N];
 static _Atomic int tn_n;
-static uint32_t fnv(const char *s) {
-    uint32_t h = COOP_FNV_SEED;
-    h = coop_fnv1a_str(h, s);
-    return h;
-}
 static const char *tname_of(uint32_t h) {
     int n = atomic_load(&tn_n);
     for (int i = 0; i < n && i < TN_N; i++) if (tnames[i].h == h) return tnames[i].s;
@@ -283,7 +278,7 @@ static void tnames_seed(void) {
         "GameRomHorseSaddle_07", "GameRomHorseSaddle_07_ExternalCoupler", "GameRomHorseSaddle_07_WithWagon", "Horse_Link_Mane",
         "Horse_Link_Mane_00L", "Horse_Link_Mane_01", "Horse_Link_Mane_01L", "Horse_Link_Mane_02", "Horse_Link_Mane_03", "Horse_Link_Mane_04",
         "Horse_Link_Mane_05", "Horse_Link_Mane_06", "Horse_Link_Mane_07", "Horse_Link_Mane_08", "Horse_Link_Mane_09"};
-    for (size_t i = 0; i < sizeof t / sizeof *t; i++) tname_add(fnv(t[i]), t[i]);
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) tname_add(coop_fnv1a_str(COOP_FNV_SEED, t[i]), t[i]);
 }
 
 // ---- Reads of the game --------------------------------------------------------------------------------------------------
@@ -601,7 +596,7 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
         char nm[40] = "";
         coop_actor_name(held, nm, sizeof nm);
         if (!nm[0]) continue;
-        t[s] = fnv(nm), tname_add(t[s], nm);
+        t[s] = coop_fnv1a_str(COOP_FNV_SEED, nm), tname_add(t[s], nm);
     }
 }
 // A Lynel this game's Link sits on is kept in its ridden state (the endless ride of 2026-11-29: the Link seated, the

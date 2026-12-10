@@ -364,3 +364,23 @@ uint64_t coop_actor_hash(uint64_t a) {
     if (!p || !coop_rd(p + 0x88, &h, 8) || h == ~0ull) return 0;
     return h;
 }
+
+uint32_t coop_murmur3(const char *s) {
+    const uint8_t *p = (const uint8_t *)s;
+    size_t len = strlen(s), n = len / 4;
+    uint32_t h = 0, k;
+    for (size_t i = 0; i < n; i++) {
+        memcpy(&k, p + 4 * i, 4);
+        k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u;
+        h ^= k, h = h << 13 | h >> 19, h = h * 5 + 0xe6546b64u;
+    }
+    k = 0;
+    switch (len & 3) {
+    case 3: k ^= (uint32_t)p[4 * n + 2] << 16; // fall through
+    case 2: k ^= (uint32_t)p[4 * n + 1] << 8;  // fall through
+    case 1: k ^= p[4 * n], k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u, h ^= k;
+    }
+    h ^= (uint32_t)len;
+    h ^= h >> 16, h *= 0x85ebca6bu, h ^= h >> 13, h *= 0xc2b2ae35u, h ^= h >> 16;
+    return h;
+}

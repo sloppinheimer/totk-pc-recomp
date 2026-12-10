@@ -1154,25 +1154,9 @@ void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N],
 // (ExecuteBlackboardSetBool, main+0x740b68, its actor case: a locked bool is left, the counter goes up by one).
 static const char *const mem_keys[] = {"IsMagicWeather", "IsShootMagicObj"};
 #define MEM_N ((int)(sizeof mem_keys / sizeof *mem_keys))
-static uint32_t murmur3(const char *s) {
-    uint32_t h = 0, k, n = (uint32_t)strlen(s), i = 0;
-    for (; i + 4 <= n; i += 4) {
-        memcpy(&k, s + i, 4);
-        k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u;
-        h ^= k, h = h << 13 | h >> 19, h = h * 5 + 0xe6546b64u;
-    }
-    k = 0;
-    switch (n & 3) {
-    case 3: k ^= (uint32_t)(uint8_t)s[i + 2] << 16;   // fallthrough
-    case 2: k ^= (uint32_t)(uint8_t)s[i + 1] << 8;    // fallthrough
-    case 1: k ^= (uint8_t)s[i], k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u, h ^= k;
-    }
-    h ^= n, h ^= h >> 16, h *= 0x85ebca6bu, h ^= h >> 13, h *= 0xc2b2ae35u, h ^= h >> 16;
-    return h;
-}
 static int mem_index(uint64_t bb, int key) {
     static uint32_t hash[MEM_N];
-    if (!hash[key]) hash[key] = murmur3(mem_keys[key]);
+    if (!hash[key]) hash[key] = coop_murmur3(mem_keys[key]);
     uint64_t tab = bb ? coop_rd_ptr(bb + 0x198 + 0x30) : 0;
     int32_t size = 0, count = 0;
     if (!tab || !coop_rd(bb + 0x198 + 0x3c, &size, 4) || !coop_rd(bb + 0x198, &count, 4) || size <= 0 || size > 4096) return -1;
@@ -2919,7 +2903,6 @@ static const BbKind *bb_kind(const char *n) {
 }
 static uint32_t bb_sec(int t) { return t == BBT_F32 ? 0x120 : t == BBT_BOOL ? 0x198 : t == BBT_S32 ? 0xa8 : 0x210; }
 static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
-uint32_t en_bb_hash(const char *name) { return murmur3(name); }
 uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
@@ -3090,7 +3073,7 @@ static const BkKey bk_keys[] = {
 #define BK_N ((int)(sizeof bk_keys / sizeof *bk_keys))
 static uint32_t bk_hash(int i) {
     static uint32_t h[BK_N];
-    if (!h[i]) h[i] = murmur3(bk_keys[i].key);
+    if (!h[i]) h[i] = coop_murmur3(bk_keys[i].key);
     return h[i];
 }
 // (the key's cell: its section's values, locks and counts, and its index) 0: none
@@ -3597,7 +3580,7 @@ int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]) {
 static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t *lock, uint64_t *count, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
     static const char *const keys[2][2] = {{"TerrainMaterial", "TerrainTextureIndex"}, {"Enemy_Golem_TerrainMaterial", "Enemy_Golem_TerrainTextureIndex"}};
     uint64_t bb = mem_bb(actor), sec = bb_sec(BBT_S32);
-    int ix = bb ? coop_bb_index(bb, (uint32_t)sec, murmur3(keys[kind == 2][which])) : -1;
+    int ix = bb ? coop_bb_index(bb, (uint32_t)sec, coop_murmur3(keys[kind == 2][which])) : -1;
     uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, lk = ix >= 0 ? coop_rd_ptr(bb + sec + 0x48) : 0, cn = ix >= 0 ? coop_rd_ptr(bb + sec + 0x58) : 0;
     *cell = vals ? vals + 4ull * (uint64_t)ix : 0, *lock = lk ? lk + (uint64_t)ix : 0, *count = cn ? cn + (uint64_t)ix : 0;
     return *cell && coop_rd(*cell, v, 4);

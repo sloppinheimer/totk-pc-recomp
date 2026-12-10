@@ -56,7 +56,7 @@ static int nkeys(void) { return coop_mode_keys_n < MODE_KEYS ? coop_mode_keys_n 
 static uint32_t key_hash(int i) {
     static _Atomic uint32_t h[MODE_KEYS];
     uint32_t v = atomic_load_explicit(&h[i], memory_order_relaxed);
-    if (!v) v = en_bb_hash(coop_mode_keys[i].name), atomic_store_explicit(&h[i], v, memory_order_relaxed);
+    if (!v) v = coop_murmur3(coop_mode_keys[i].name), atomic_store_explicit(&h[i], v, memory_order_relaxed);
     return v;
 }
 static uint32_t table_hash(void) {

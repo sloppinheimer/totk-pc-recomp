@@ -30,7 +30,7 @@ static uint32_t session = 5, saves = 1;
 static int loading, loaded = 1, tells, sets, loud;
 #define P(x) ((uint64_t)(uintptr_t)(x))
 static void put8(uint8_t *m, int off, uint64_t v) { memcpy(m + off, &v, 8); }
-uint32_t en_bb_hash(const char *s) { uint32_t h = 5381; while (*s) h = h * 33 + (uint8_t)*s++; return h << 4; }
+uint32_t coop_murmur3(const char *s) { uint32_t h = 5381; while (*s) h = h * 33 + (uint8_t)*s++; return h << 4; }
 static uint32_t rock_id_now(void);
 static uint64_t fr_addr(void);
 uint64_t coop_actor_hash(uint64_t a) { return a == fr_addr() ? 0x9999ull : a == P(act) ? 0x1234567890abcdefull : 0x7000ull + rock_id_now(); }
@@ -109,11 +109,11 @@ static void friend_build(void) {
     put8(pa_rec, 0x18, P(pa_info)), put8(ke_rec, 0x18, P(ke_info)), put8(pa_rec, 0x88, PASS_HASH), put8(ke_rec, 0x20, P(ke) | 1);
     memcpy(fr_rec + 0xf0, &i0, 4), put8(fr, 0x370, P(fr_rec)), memcpy(fr + COOP_ACTOR_STATE, &st, 4), memcpy(fr + 0x10, &id, 4), memcpy(ke + COOP_ACTOR_STATE, &st, 4);
     put8(fr, 0x228, P(fr_comps)), put8(fr_comps, 0, P(fr_c0)), put8(fr_c0, 0x10, P(fr_bb));
-    fr_tab[en_bb_hash("IsInClearDist") % 4].hash = en_bb_hash("IsInClearDist"), fr_tab[en_bb_hash("IsInClearDist") % 4].index = 0;
+    fr_tab[coop_murmur3("IsInClearDist") % 4].hash = coop_murmur3("IsInClearDist"), fr_tab[coop_murmur3("IsInClearDist") % 4].index = 0;
     int32_t four = 4;
     put8(fr_bb, BB_BOOLS + 8, P(fr_vals)), put8(fr_bb, BB_BOOLS + 0x30, P(fr_tab)), memcpy(fr_bb + BB_BOOLS + 0x3c, &four, 4), memcpy(fr_bb + BB_BOOLS, &one, 4);
     put8(ke, 0x228, P(ke_comps)), put8(ke_comps, 0xd0, P(ke_L)), put8(ke_L, 0x20, 1), put8(ke_L, 0x28, P(ke_d)), put8(ke_d, 8, P(ke_d8)), put8(ke_d8, 0x20, P(&ke_nd));
-    ke_nd.id = en_bb_hash("IsClear") ^ 7, ke_nd.type = 7, ke_nd.val = P(&ke_val) | 2;
+    ke_nd.id = coop_murmur3("IsClear") ^ 7, ke_nd.type = 7, ke_nd.val = P(&ke_val) | 2;
 }
 static int bad;
 static void want_ok(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }
@@ -124,12 +124,12 @@ static void build(void) {
     put8(act, 0x228, P(comps)), put8(comps, 0xd0, P(L_mem)), put8(comps, 0, P(c0)), put8(comps, 0x88, P(member));
     put8(L_mem, 0x20, P(L_mem)), put8(L_mem, 0x28, P(d_mem)), put8(d_mem, 8, P(d8_mem)), put8(d8_mem, 0x20, P(&nd[0]));
     // (a chain: the search goes right for a greater id, so the ids ascend)
-    struct { uint32_t id; uint64_t *v; uint8_t type; } n[3] = {{en_bb_hash("Appear") ^ 7, &v_appear, 7}, {en_bb_hash("Hide") ^ 7, &v_hide, 7}, {en_bb_hash("Found"), &v_found, 0}};
+    struct { uint32_t id; uint64_t *v; uint8_t type; } n[3] = {{coop_murmur3("Appear") ^ 7, &v_appear, 7}, {coop_murmur3("Hide") ^ 7, &v_hide, 7}, {coop_murmur3("Found"), &v_found, 0}};
     for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) if (n[j].id < n[i].id) { typeof(n[0]) t = n[i]; n[i] = n[j], n[j] = t; }
     for (int i = 0; i < 3; i++) nd[i].id = n[i].id, nd[i].val = P(n[i].v), nd[i].type = n[i].type, nd[i].right = i < 2 ? P(&nd[i + 1]) : 0;
     put8(c0, 0x10, P(bb)), put8(bb, 0x198 + 0x30, P(tab)), put8(bb, 0x198 + 8, P(vals));
     memcpy(bb + 0x198 + 0x3c, &size, 4), memcpy(bb + 0x198, &count, 4);
-    uint32_t h = en_bb_hash("IsChecked");
+    uint32_t h = coop_murmur3("IsChecked");
     tab[h % 4].hash = h, tab[h % 4].index = 1;
 }
 static void run(double s) { for (int i = 0; i < (int)(s * 60); i++) { static Cpu cpu; t_ns += 16666667ull; en_korok_phase0(&cpu); } }

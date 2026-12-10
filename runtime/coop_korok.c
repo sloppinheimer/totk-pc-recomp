@@ -170,7 +170,7 @@ static uint64_t actor_bb(uint64_t a) {
 }
 static int is_checked(uint64_t a) {   // 1 set, 0 not, -1 not readable, PLUG_NONE no such bool (values at +0x198 +8: coop_chest.c is_opened)
     uint64_t bb = actor_bb(a);
-    int ix = checked_index(bb, en_bb_hash("IsChecked"));
+    int ix = checked_index(bb, coop_murmur3("IsChecked"));
     if (ix == PLUG_NONE) return PLUG_NONE;
     uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
     uint8_t b = 0;
@@ -415,7 +415,7 @@ static int nctold;
 static _Atomic uint32_t n_carry_start, n_carry_clear, n_carry_sent, n_carry_heard, n_carry_both, n_carry_not, n_carry_set;
 static int bb_bool(uint64_t a, const char *key) {   // an actor's blackboard bool by name: 1, 0, -1 none or not readable
     uint64_t bb = actor_bb(a);
-    int ix = checked_index(bb, en_bb_hash(key));
+    int ix = checked_index(bb, coop_murmur3(key));
     uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
     uint8_t b = 0;
     if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
@@ -443,7 +443,7 @@ static int keeper_clear(uint64_t P) {   // the pair's keeper's IsClear, from the
     uint64_t K = link_to(P, "KorokCarryProgressKeeper"), a = K ? coop_rd_ptr(K + 0x20) & ~3ull : 0;
     int32_t st = 0;
     if (a < 0x10000 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6) return -1;
-    int v = plug_out(a, en_bb_hash(KEEPER_IS_CLEAR));
+    int v = plug_out(a, coop_murmur3(KEEPER_IS_CLEAR));
     return v < 0 ? -1 : v;
 }
 static void carry_phase(Cpu *c, uint64_t now_ns) {
@@ -495,7 +495,7 @@ static void carry_phase(Cpu *c, uint64_t now_ns) {
         if (ctold[k].done || !ctold[k].heard_ns) continue;
         for (int i = 0; i < nkd; i++) {
             uint64_t bb = actor_bb(kd[i].actor);
-            int ix = checked_index(bb, en_bb_hash("IsInClearDist"));
+            int ix = checked_index(bb, coop_murmur3("IsInClearDist"));
             if (kd[i].hash != ctold[k].hash || ix < 0 || bb_bool(kd[i].actor, "IsInClearDist") != 0) continue;
             static _Alignas(16) uint8_t one;
             one = 1;
@@ -573,7 +573,7 @@ static int want_look(Cpu *c, Want *w, int i, uint64_t now_ns) {
     if (kr[i].st != 4 || kr[i].hide != 1 || kr[i].appear != 0 || korok_event_plays()) return 0;
     if (kr[i].found != 1) {
         uint64_t bb = actor_bb(a);
-        int ix = checked_index(bb, en_bb_hash("IsChecked"));
+        int ix = checked_index(bb, coop_murmur3("IsChecked"));
         static uint8_t one = 1;
         if (ix < 0) return 0;
         coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
@@ -630,7 +630,7 @@ static void carry_look_fn(uint64_t a, const char *nm, uint32_t key, int st, void
     if (strncmp(nm, "KorokCarry", 10) || cl_look.n >= 24 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || (!keeper && far3(p, cl_look.at) > 60.0f)) return;
     if (keeper) {
         cl_look.n++;
-        rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)coop_actor_hash(a), p[0], p[1], p[2], plug_out(a, en_bb_hash(KEEPER_IS_CLEAR)));
+        rt_log("coop: test: carry: look %.1f s: %s %016llx at %.1f %.1f %.1f: its IsClear %d", frame_step_world_us() / 1e6, nm, (unsigned long long)coop_actor_hash(a), p[0], p[1], p[2], plug_out(a, coop_murmur3(KEEPER_IS_CLEAR)));
         return;
     }
     cl_look.n++;
@@ -679,7 +679,7 @@ static void carry_test(Cpu *c) {
         int here = 0;
         for (int i = 0; i < nkd; i++) here |= kd[i].actor == a && coop_actor_hash(a) == hash;
         uint64_t bb = here ? actor_bb(a) : 0;
-        int ix = bb ? checked_index(bb, en_bb_hash("IsInClearDist")) : -1;
+        int ix = bb ? checked_index(bb, coop_murmur3("IsInClearDist")) : -1;
         if (now > s + 45 || !here) { state = 2; return; }
         static _Alignas(16) uint8_t one;
         one = 1;
@@ -759,12 +759,12 @@ void en_korok_phase0(Cpu *c) {
     rocks_tick();
     carry_phase(c, now_ns);
     static uint32_t id_found, id_appear;
-    if (!id_appear) id_found = en_bb_hash("Found"), id_appear = en_bb_hash("Appear");
+    if (!id_appear) id_found = coop_murmur3("Found"), id_appear = coop_murmur3("Appear");
     static int said_plugs;
     char nm[48];
     for (int i = 0; i < nkr; i++) {
         uint64_t a = kr[i].actor, h = kr[i].hash;
-        int ap = plug_out(a, id_appear), hd = plug_out(a, en_bb_hash("Hide")), fo = plug_bool(a, id_found), ck = is_checked(a);
+        int ap = plug_out(a, id_appear), hd = plug_out(a, coop_murmur3("Hide")), fo = plug_bool(a, id_found), ck = is_checked(a);
         int32_t st = -1, rq = -1;
         uint64_t tc = coop_rd_ptr(a + 0x228), E = tc ? coop_rd_ptr(tc + EVMEMBER) : 0;
         coop_rd(a + COOP_ACTOR_STATE, &st, 4);
@@ -774,7 +774,7 @@ void en_korok_phase0(Cpu *c) {
         if (!said_plugs && ap >= 0) {
             said_plugs = 1;
             rt_log("coop: korok: plugs: Found reads %d, Run %d, EmmitEffect %d; the outputs Appear %d, Hide %d; IsChecked %d; state %d, its event's request %d, on %s %016llx (-1: not readable, -3: no such plug)",
-                   fo, plug_bool(a, en_bb_hash("Run")), plug_bool(a, en_bb_hash("EmmitEffect")), ap, hd, ck, st, rq, coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
+                   fo, plug_bool(a, coop_murmur3("Run")), plug_bool(a, coop_murmur3("EmmitEffect")), ap, hd, ck, st, rq, coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
         }
         int was = -2, wasc = -2, wasf = -2;
         uint64_t wasz = 0;

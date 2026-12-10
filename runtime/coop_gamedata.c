@@ -68,26 +68,6 @@ static inline uint32_t g32(uint64_t a) { uint32_t v; memcpy(&v, (const void *)(u
 static inline uint64_t g64(uint64_t a) { uint64_t v; memcpy(&v, (const void *)(uintptr_t)a, 8); return v; }
 static inline void p32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
 
-// MurmurHash3 x86 32-bit, seed 0: the game's hash of game data names (and of an Enum's value names).
-static uint32_t mm3(const char *s) {
-    const uint8_t *p = (const uint8_t *)s;
-    size_t len = strlen(s), n = len / 4;
-    uint32_t h = 0, k;
-    for (size_t i = 0; i < n; i++) {
-        memcpy(&k, p + 4 * i, 4);
-        k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u;
-        h ^= k, h = h << 13 | h >> 19, h = h * 5 + 0xe6546b64u;
-    }
-    k = 0;
-    switch (len & 3) {
-    case 3: k ^= (uint32_t)p[4 * n + 2] << 16; // fall through
-    case 2: k ^= (uint32_t)p[4 * n + 1] << 8;  // fall through
-    case 1: k ^= p[4 * n], k *= 0xcc9e2d51u, k = k << 15 | k >> 17, k *= 0x1b873593u, h ^= k;
-    }
-    h ^= (uint32_t)len;
-    h ^= h >> 16, h *= 0x85ebca6bu, h ^= h >> 13, h *= 0xc2b2ae35u, h ^= h >> 16;
-    return h;
-}
 
 // ---- the tables
 // An entry's index in value type vt's table from its name hash, -1 when it has none.
@@ -186,7 +166,7 @@ static int boss_find(uint32_t h) {
         static PlatMutex once = PLAT_MUTEX_INIT;
         plat_mutex_lock(&once);
         if (!atomic_load_explicit(&boss_hash_ready, memory_order_relaxed)) {
-            for (int i = 0; i < BOSS_N; i++) boss_hash[i] = mm3(boss_names[i]);
+            for (int i = 0; i < BOSS_N; i++) boss_hash[i] = coop_murmur3(boss_names[i]);
             atomic_store_explicit(&boss_hash_ready, 1, memory_order_release);
         }
         plat_mutex_unlock(&once);
