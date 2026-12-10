@@ -48,6 +48,7 @@
 #include "coop_math.h"
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_enemy_swarm.h"
 #include "coop_game.h"
 #include "coop_net.h"
 #include "coop_sess.h"
@@ -1526,42 +1527,6 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     fo += riders_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
     if (fo < (int)sizeof fl) fq_put(fl, fo);
-}
-
-// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md, rounds 1 to 3; PLAN.md "The Gloom
-// Hands"): for each live MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced),
-// its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel
-// [comps+0x340], set by main+0x1bb9974), its BSA form key (a name, at [BSA+0x2628], BSA [comps+0x158]), its kernel's
-// state (+0x250: 6 keeps the hands asleep, its leave wakes them, main+0x1bb4d70), and its hands as its own ActorHolder
-// holds them under "MiasmaTentacle" ([comps+0xc8]; asleep ones too, which the live-actor list leaves out): how many,
-// how many asleep (bit 0 of the hand's sleep mask, actor+0x28: main+0x55251c sets it, main+0x9d5414 clears it), and how
-// many of them the kernel's slots name (u32 count at kernel+0x748, the slots behind the pointer at kernel+0x750, 0x58
-// each, +0x18 the hand; filled at the kernel's start, main+0x1bbc8a4). Stage 1's second question: does a copy's game
-// have its hands asleep, or none at all.
-static uint64_t sw_link_actor(uint64_t link) {   // (an actor link's actor, live: coop_enemy_rel.c link_actor)
-    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
-    uint32_t id = ~0u, rid = 0;
-    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
-    return coop_rd_ptr(ref + 0x40);
-}
-int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
-    uint64_t H = comps ? coop_rd_ptr(comps + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
-    int sp = 0, visited = 0, n = 0;
-    if (root) stack[sp++] = root;
-    while (sp && visited++ < 64) {
-        uint64_t nd = stack[--sp], l = coop_rd_ptr(nd), r = coop_rd_ptr(nd + 8);
-        if (l && sp < 64) stack[sp++] = l;
-        if (r && sp < 64) stack[sp++] = r;
-        uint64_t kp = coop_rd_ptr(nd + 0x18), arr = coop_rd_ptr(nd + 0x30);
-        uint32_t cnt = 0;
-        char kn[32] = "";
-        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, "MiasmaTentacle") || !arr || !coop_rd(nd + 0x28, &cnt, 4) || cnt > 16) continue;
-        for (uint32_t i = 0; i < cnt && n < max; i++) {
-            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? sw_link_actor(e + 0x28) : 0;
-            if (c) out[n++] = c;
-        }
-    }
-    return n;
 }
 // (this game's Link on a hand, every frame: its Rider component R = [comps+0x410], R+0x38 1 while seated, R+0x20 the
 // ridden actor's link, a MiasmaTentacle for a hand; and its gloom, the life component's break life u32 [[L+0x1848]+8],

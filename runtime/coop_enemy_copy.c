@@ -153,9 +153,8 @@ static void attn_copy(Cpu *c, uint64_t actor, En *e) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: attention: the copy of %s %016llx is given its owner's client reasons, %d changes now (Sneakstrike awake %02x asleep %02x)", e->name, (unsigned long long)e->id.a, calls, e->attn[0x2c], e->attn[0x2d]);
 }
-static int swarm_msg(const CoopCtrMsg *m);   // (below: a Gloom Hands swarm's hand died)
 int en_copy_msg(const CoopCtrMsg *m, int from) {
-    if (swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
+    if (en_swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
     if (en_hitfx_msg(m, from)) return 1;   // coop_enemy_hitfx.c: a blow's hit reaction
     if (en_fx_msg(m)) return 1;   // coop_enemy_fx.c
     if (en_sweep_msg(m)) return 1;   // coop_enemy_arm.c: a sweep-out request
@@ -483,247 +482,6 @@ static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
     return bits;
 }
 int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
-// ---- The Gloom Hands' swarm wakes its hands in the copy's game too (research enemy/gaps/R74-gloom-hands.md, round 3) ----
-// A MiasmaSwarm keeps its hands asleep in its kernel's state 6 and wakes them as it leaves it: the kernel ([comps+0x340],
-// its own component) runs a table of 12 states, and main+0x1bba104(kernel+0x250, n) runs the old state's leave, the new
-// state's enter, then stores n; state 6's enter sets each held hand's sleep bit (main+0x55251c), its leave
-// (main+0x1bb4d70) clears it (main+0x9d5414) [read]. The swarm's AI asks those changes, and a copy runs no AI, so in the
-// stage 1 run (build/run-gloom1) the copy's game never had a hand awake [seen: no live hand there]. So the game that runs
-// the swarm states its kernel's state (EnState kst, + 1), and the copy's game makes each change of it through
-// main+0x1bba104 on its own kernel, so each state's leave and enter run there as in the owner's, its own hands sleeping
-// and waking with them. Not into or out of states 7 and 8, the stuck timer's give-up endings (main+0x1bbb964), whose
-// modules are the AI's (they drop and delete) [read: R74 round 2 4; what each other state does is not read]. In stage
-// 1's run the copy's kernel stood at state 0 while its owner's went 6, 2: a rule keyed on state 6 alone would not have
-// woken anything there [seen]. Its hands are its own actors with their own AI
-// (each game's hands grab and let go its own Link).
-// Test (TOTK_COOP_TEST_GLOOM_KILL=<s>; survey_places.ps1's special "gloom-spring"): that long after the game that runs a
-// swarm first states it, each of its hands has its life set to 0, so its swarm springs out (all hands gone) and the copy's
-// follow of state 5 is seen. The life: the hand's life component [comps+0x2f8], its value at [L+0x1830]+8 [guess: R74
-// round 5 names it as the Player's; that a hand dies of it natively is not read].
-static void swarm_kill_test(uint64_t actor) {
-    static int at = -2;
-    static uint64_t first_ns;
-    static int done;
-    if (at == -2) { const char *v = cfg_get("TOTK_COOP_TEST_GLOOM_KILL"); at = v ? atoi(v) : -1; }
-    if (at < 0 || done) return;
-    uint64_t now = plat_now_ns();
-    if (!first_ns) first_ns = now;
-    if (now - first_ns < (uint64_t)at * 1000000000ull) return;
-    uint64_t hands[16];
-    int n = coop_swarm_hands(en_comps(actor), hands, 16), k = 0;
-    for (int i = 0; i < n; i++) {
-        uint64_t L = coop_rd_ptr(en_comps(hands[i]) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
-        uint32_t life = 0;
-        if (v && coop_rd(v + 8, &life, 4)) ST32(v + 8, 0), k++;
-    }
-    done = 1;
-    rt_log("coop: swarm: test: the swarm %llx's %d hands given life 0 (%d of %d had a life value)", (unsigned long long)actor, n, k, n);
-}
-// ---- A swarm's hands die in every game (PLAN.md "The Gloom Hands", stage 3; ENM_SWARM) ---------------------------------
-// Each game has the swarm's hands as its own actors (its holder's "MiasmaTentacle" entries, in the holder's order, the same
-// in every game [guess: the same placement's data]), and each game's Link strikes its own. So a hand's death is told: the
-// game that runs the swarm, when one of its hands dies, tells every game (kind 1), which gives its own hand of that index
-// life 0; a copy's game, when one of its hands dies where its owner's was not told dead, tells the owner (kind 2), which
-// kills its own and then tells every game. A kind 1 is taken only from the swarm's owner, a kind 2 only by the owner, the
-// index below 16. Dead: the hand's life value 0, its life component [comps+0x2f8], value [L+0x1830]+8 [guess, R74 round
-// 5], counted only once it was seen above 0. A hand that lives again (its swarm re-makes it; not read) is seen alive and
-// may die again.
-typedef struct { Enid id; uint32_t epoch; uint8_t kind, idx, pad[2]; } MSwarm;
-static int sw_hand_life(uint64_t hand, uint32_t *life) {
-    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
-    return v && coop_rd(v + 8, life, 4);
-}
-static void sw_hand_kill(uint64_t hand) {
-    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
-    uint32_t life = 0;
-    if (v && coop_rd(v + 8, &life, 4) && life) ST32(v + 8, 0);
-}
-static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
-    uint64_t me = coop_ctr_me();
-    for (int i = 0; i < EN_N; i++) {
-        En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
-        uint64_t hands[16];
-        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
-        for (int k = 0; k < n; k++) {
-            uint32_t life = 0;
-            if (en_cell_of(hands[k]) || !sw_hand_life(hands[k], &life)) continue;   // (a hand the enemy sync holds: its death is the sync's, gate A)
-            uint16_t bit = (uint16_t)(1u << k);
-            if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit, e->sw_ack &= (uint16_t)~bit; continue; }
-            if (!(e->sw_seen & bit)) continue;
-            // (a copy's game sends its kind 2 again once a second until its owner's kind 1 for that hand comes: one sent
-            // as the owner changed went to the game that no longer runs it)
-            uint32_t fr = coop_sess_frame_no();
-            if ((e->sw_dead & bit) && e->owner != me && (e->sw_told & bit) && !(e->sw_ack & bit) && fr - e->sw_resend >= 60) {
-                MSwarm m = {e->id, e->epoch, 2, (uint8_t)k, {0}};
-                en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
-            }
-            if (e->sw_dead & bit) continue;
-            e->sw_dead |= bit;
-            if (e->sw_told & bit) continue;   // (its death came by word: not told back)
-            MSwarm m = {e->id, e->epoch, (uint8_t)(e->owner == me ? 1 : 2), (uint8_t)k, {0}};
-            if (e->owner == me) en_send_all(ENM_SWARM, &m, sizeof m);
-            else en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
-            e->sw_told |= bit;
-            float hp[3] = {0}, sp[3] = {0};
-            coop_rd(hands[k] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
-            static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) died here: told %s", e->name, (unsigned long long)e->id.a, k, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], e->owner == me ? "every game" : "its owner");
-        }
-    }
-}
-static int swarm_msg(const CoopCtrMsg *m) {
-    if (m->type != ENM_SWARM) return 0;
-    const MSwarm *q = (const MSwarm *)m->d;
-    if (m->len != (int)sizeof *q || q->idx >= 16 || (q->kind != 1 && q->kind != 2)) return 1;
-    uint64_t me = coop_ctr_me();
-    for (int i = 0; i < EN_N; i++) {
-        En *e = &en_tab[i];
-        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
-        if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
-        uint64_t hands[16];
-        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
-        if (q->idx >= n) return 1;
-        if (en_cell_of(hands[q->idx])) return 1;   // (a hand the enemy sync holds: its death is the sync's; a life written on a copy is taken for a blow)
-        uint16_t bit = (uint16_t)(1u << q->idx);
-        e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
-        if (q->kind == 1) e->sw_ack |= bit;   // (its owner's word: a copy's kind 2 for it is not sent again)
-        if (q->kind == 2) {
-            if (e->sw_dead & bit) { MSwarm r = {e->id, e->epoch, 1, q->idx, {0}}; en_send_all(ENM_SWARM, &r, sizeof r); return 1; }   // (already dead here: its word again)
-            e->sw_told &= (uint16_t)~bit;   // (the owner tells every game of its own hand's death in phase 0)
-        }
-        float hp[3] = {0}, sp[3] = {0};
-        coop_rd(hands[q->idx] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
-        sw_hand_kill(hands[q->idx]);
-        static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) given life 0: %s", e->name, (unsigned long long)e->id.a, q->idx, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], q->kind == 1 ? "its owner's died" : "it died in a copy's game");
-        return 1;
-    }
-    return 1;
-}
-static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
-    if (strncmp(name, "MiasmaSwarm", 11)) return 0;
-    swarm_kill_test(actor);
-    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
-    int32_t st = -1;
-    return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
-}
-// The body and form with the state (stage 2; research R74 round 5, read): the owner's AI swaps its body where it changes
-// state, and a copy runs no AI, so the copy takes them from the state it follows. At the spring-out (state 5) the owner
-// sets BodyType 0, "Ganondorf", and resets its BSA form; back to the swarm (state 6) BodyType 1, "Swarm", and the form
-// "Swarm" [read: the graphs; that only these two states carry the swaps is not read]. The body: main+0x1bb9974(kernel,
-// BodyType), the controller's matter body, kernel+0x134, a no-op when it matches. The form: main+0x88d524(BSA+0x1a88,
-// &key, reset), which keeps the key's pointer (so a static one), then for a change clears BSA+0x24 bit 0x4000, for a
-// reset calls main+0x88d794(BSA) and sets it (ChangeForm main+0xd1417c, ResetForm main+0x2502b40) [read]. The model's
-// visibility, ForceNoHit and perception, other nodes of that step, are not made here.
-static const char *const sw_key_swarm = "Swarm", *const sw_key_default = "cReservedDefaultFormChangeKey";
-static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
-    // (the Phantom Ganon body from the owner's state 5 to its state 6; the form the body's: "Swarm" with the swarm body,
-    // the reset one with the Ganon body. Each made only when it differs, and tried again at most once in 30 frames: a
-    // call that did not take is not made every frame. The form is keyed on the form itself, not only on a body swap: a
-    // copy that starts in state 6 with the swarm body kept its default form in the stage 1 run)
-    if (st == 5) m->sw_ganon = 1;
-    else if (st == 6) m->sw_ganon = 0;
-    uint32_t fr = coop_sess_frame_no();
-    if (fr - m->sw_try < 30) return;
-    int want_body = m->sw_ganon ? 0 : 1;
-    int32_t body = -1;
-    uint64_t bsa = en_bsa(actor), fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
-    char form[16] = "";
-    if (fp) coop_rd(fp, form, sizeof form - 1);
-    int form_ok = want_body ? !strcmp(form, "Swarm") : strcmp(form, "Swarm") != 0;
-    if (!coop_rd(k + 0x134, &body, 4) || (body == want_body && (form_ok || !bsa))) return;
-    m->sw_try = fr;
-    if (body != want_body) coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
-    if (bsa && !form_ok) {
-        if (want_body == 1) {   // (ChangeForm, main+0xd1417c)
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
-            ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
-        } else if (!(LD32(bsa + 0x24) & 0x4000u)) {   // (ResetForm, main+0x2502b40: only while its bit is clear, as there)
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + 0x88d794, bsa, 0, 0, 0);
-            ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
-        }
-    }
-    int32_t now = -1;
-    char form2[16] = "";
-    coop_rd(k + 0x134, &now, 4);
-    fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
-    if (fp) coop_rd(fp, form2, sizeof form2 - 1);
-    if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
-}
-// ---- A copy hand's link to its swarm (PLAN.md "The Gloom Hands", gate D; research R74 rounds 2, 3, 6) ----------------
-// A hand's actions read its TentacleInfo, an actor-blackboard pointer (key 0x231c4a98) to its swarm kernel's slot that
-// names it, which its brain's OneShotMiasmaTentacleInitialize sets (main+0x25447d4) and a copy, whose brain never runs,
-// never has; one of its actions run by the act layer without it read through a null at node+0x50 and crashed both games
-// (main+0x2375b00, build/gate-a). So before a copy hand's action is run, its TentacleInfo is set as the node sets it: the
-// slot of its own game's swarm kernel whose +0x18 is the hand (count kernel+0x748, the slots behind [kernel+0x750], 0x58
-// each), stored by the blackboard's own setter main+0x2371a44(blackboard, index, &value). The blackboard is
-// main+0x9f7a78(hand); the key's index is found as main+0x26b4908 finds it: open addressing over the {hash, index}
-// table at [bb+0x2b8], count at bb+0x2c4, from hash % count; the value's array is [bb+0x290], the index under bb+0x288.
-// [guess: that the Initialize node's other two steps, the hand's link to its swarm and its controller unit's mode 2, are
-// not needed for its actions; the act layer's run says]
-static int sw_tinfo_index(uint64_t bb) {
-    uint64_t tab = coop_rd_ptr(bb + 0x2b8);
-    uint32_t cnt = 0;
-    if (!tab || !coop_rd(bb + 0x2c4, &cnt, 4) || !cnt || cnt > 4096) return -1;
-    uint32_t start = 0x231c4a98u % cnt, k = start;
-    do {
-        uint32_t h = 0, ix = 0;
-        if (!coop_rd(tab + (uint64_t)k * 8, &h, 4) || !h) return -1;
-        if (h == 0x231c4a98u) { coop_rd(tab + (uint64_t)k * 8 + 4, &ix, 4); return (int32_t)ix; }
-        k = k + 1 < cnt ? k + 1 : 0;
-    } while (k != start);
-    return -1;
-}
-static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacle in the sync, copy or owned, before its calc)
-    uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
-    int ix = bb > 0x10000 ? sw_tinfo_index(bb) : -1;
-    int32_t n = 0;
-    uint64_t vals = bb > 0x10000 ? coop_rd_ptr(bb + 0x290) : 0;
-    static _Atomic int said_why;
-    if (ix < 0 || !vals || !coop_rd(bb + 0x288, &n, 4) || ix >= n) {   // (no such key: said, a few times)
-        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo key on its blackboard (blackboard %llx, index %d, values %llx, count %d)", (unsigned long long)hand, (unsigned long long)bb, ix, (unsigned long long)vals, n);
-        return;
-    }
-    if (coop_rd_ptr(vals + (uint64_t)ix * 8)) return;   // (set already)
-    uint64_t slot = 0;
-    for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
-        En *e = &en_tab[i];
-        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
-        uint64_t k = coop_rd_ptr(en_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
-        uint32_t ns = 0;
-        if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;
-        for (uint32_t s = 0; s < ns && !slot; s++) if (coop_rd_ptr(arr + (uint64_t)s * 0x58 + 0x18) == hand) slot = arr + (uint64_t)s * 0x58;
-    }
-    if (!slot) {
-        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo, and no swarm kernel slot here names it", (unsigned long long)hand);
-        return;
-    }
-    static _Alignas(16) uint64_t val;
-    val = slot;
-    coop_guest_call(c, MOD_MAIN_BASE + 0x2371a44, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&val, 0);
-    int ok = coop_rd_ptr(vals + (uint64_t)ix * 8) == slot;
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: the hand %llx's TentacleInfo (%s) set to its swarm's slot %llx: %s", (unsigned long long)hand,
-                                                atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? "a copy" : "run here", (unsigned long long)slot, ok ? "taken" : "refused");
-}
-static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
-    if (!m->show_kst) return;
-    int want = m->show_kst - 1;
-    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
-    int32_t st = -1;
-    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == 7 || st == 8 || want == 7 || want == 8) return;
-    uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];
-    memcpy(x, c->x, sizeof x);
-    swarm_body(c, actor, m, k, want);
-    if (st == want) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr; return; }
-    coop_guest_call(c, MOD_MAIN_BASE + 0x1bba104, k + 0x250, (uint64_t)want, 0, 0);
-    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr;
-    int32_t now = -1;
-    coop_rd(k + 0x250, &now, 4);
-    if (m->kst_said < 20) m->kst_said++, rt_log("coop: swarm: the copy %llx's kernel from state %d to its owner's %d (now %d): its hands %s", (unsigned long long)actor, st, want, now, want == 6 ? "put to sleep" : st == 6 ? "woken" : "as they were");
-}
 // ---- An element enemy's touch (research enemy/gaps/R68-element-touch-gate.md) ---------------------------------------
 // A fire, ice or electric enemy's touch on a Link (contact type 10, 11 or 12, power 0) is an attack its own Condition
 // component arms. Its update main+0x269400, called from the model phase main+0x245030, walks the Condition slots
@@ -7407,9 +7165,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
         // without it too, its own Initialize not run again: build/gate-a's third run, the owner's game)
         if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) {
-            hand_tinfo(c, actor, m), coop_swarm_hand_tick(c, actor, m);   // (and a hold of a stand-in let go once it ends)
+            en_swarm_hand_tinfo(c, actor, m), coop_swarm_hand_tick(c, actor, m);   // (and a hold of a stand-in let go once it ends)
         }
-        else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+        else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) en_swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     }
     en_sweep_guard(c, actor, m);   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
@@ -8699,7 +8457,7 @@ void en_copy_phase0(Cpu *c) {
     en_korok_phase0(c);
     coop_switch_phase0(c);   // (a shrine's hit switches: coop_switch.c)   // (a hidden Korok found here told, and one found in another game set found here: coop_korok.c)   // (the enemies' physics and contact effects told, and the other games' made on the copies: coop_enemy_physfx.c)
     coop_mount_phase0(c);
-    swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
+    en_swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
     uint64_t me = coop_ctr_me(), now = en_now(), stamp = coop_sess_frame_ns();
     uint32_t frame = coop_sess_frame_no();
     if (!(frame % 15)) held_rebuild();
@@ -8769,7 +8527,7 @@ void en_copy_phase0(Cpu *c) {
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
                 s->chg = 0;   // (not used)
                 cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
-                s->kst = swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: swarm_follow)
+                s->kst = en_swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: en_swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 en_sweep_state(e->actor, e->name, s);   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)

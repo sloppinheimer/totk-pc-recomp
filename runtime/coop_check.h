@@ -37,7 +37,6 @@ int coop_census_on(void);
 void coop_census_strike(const float p[3], int own, int storm);
 void coop_census_placed(const char *name, uint64_t hash, const float p[3], const char *why, const char *state, int answer, uint32_t rec, uint64_t occ, float after);
 void coop_census_maker(uint64_t actor, int tag);
-int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);
 // TOTK_COOP_TEST_NUDGE: a copy put where it is not
 void coop_check_nudge(uint64_t actor, uint64_t key, float pos[3]);
 

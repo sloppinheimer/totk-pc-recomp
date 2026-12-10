@@ -26,6 +26,14 @@ int coop_swarm_word_held(const char *name);
 int coop_swarm_held_frames(void);
 int coop_swarm_holding(void);
 
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);
+// The Gloom Hands in the enemy sync (from coop_enemy_copy.c's reader, phases and copies)
+int en_swarm_msg(const CoopCtrMsg *m);
+void en_swarm_follow(Cpu *c, uint64_t actor, EnCell *m);
+void en_swarm_hands_phase0(void);
+int8_t en_swarm_state_of(uint64_t actor, const char *name);
+void en_swarm_hand_tinfo(Cpu *c, uint64_t hand, EnCell *m);
+
 #ifdef __cplusplus
 }
 #endif
