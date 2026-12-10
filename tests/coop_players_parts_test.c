@@ -24,9 +24,12 @@ typedef struct { int x; } Cpu;
 #define LEFT_N 8
 #define DROP_GONE_N 8
 typedef struct { uint32_t id; char name[47]; uint8_t flags; float pos[3], q[4]; char att[48]; int32_t life, att_life, ex; } CoopObj;
-typedef struct { int state, source, net_id; uint64_t world; } Slot;
+typedef struct { int state, source, net_id; } Slot;
 enum { LEFT_HELLO = 1, LEFT_CLAIM, LEFT_GONE, LEFT_AWAY };
 static Slot slots[COOP_MAX_PLAYERS];
+typedef struct { uint64_t world; } ObjPeer;   // (as coop_players.c: its game's world, by slot)
+static ObjPeer obj_peer[COOP_MAX_PLAYERS];
+#define PEER(sp) (&obj_peer[(sp) - slots])
 static struct { int st; uint64_t w; uint32_t n; } left_[LEFT_N];
 static uint64_t t_ns = 5000000000ull;
 static int gone_calls;
@@ -86,16 +89,16 @@ static void tell(int from, int what, uint64_t w, uint32_t n) {
     left_msg(&c, &o, from);
 }
 int main(void) {
-    slots[0] = (Slot){1, SRC_NET, 2, 0}, slots[1] = (Slot){1, SRC_NET, 3, 0};
+    slots[0] = (Slot){1, SRC_NET, 2}, slots[1] = (Slot){1, SRC_NET, 3};
     tell(2, LEFT_HELLO, 22, 0), tell(3, LEFT_HELLO, 33, 0);
-    want(slots[0].world == 22 && slots[1].world == 33, "each states their own world");
+    want(obj_peer[0].world == 22 && obj_peer[1].world == 33, "each states their own world");
     slots[0].state = FREE, slots[0].net_id = 0, left_[0].st = 2, left_[0].w = 22, left_[0].n = 7;   // (player 2 left: a drop of theirs is kept)
     tell(3, LEFT_HELLO, 22, 0);
     tell(3, LEFT_GONE, 22, 7);
-    want(slots[1].world == 33 && gone_calls == 0, "a player here cannot state a gone player's, nor end what is kept of theirs");
-    slots[0] = (Slot){1, SRC_NET, 2, 0};
+    want(obj_peer[1].world == 33 && gone_calls == 0, "a player here cannot state a gone player's, nor end what is kept of theirs");
+    slots[0] = (Slot){1, SRC_NET, 2}, obj_peer[0].world = 0;
     tell(2, LEFT_HELLO, 22, 0), tell(2, LEFT_GONE, 22, 7);
-    want(slots[0].world == 22 && gone_calls == 1, "the one who comes back states theirs, and it counts");
+    want(obj_peer[0].world == 22 && gone_calls == 1, "the one who comes back states theirs, and it counts");
 #ifndef NO_gone_children
     static uint8_t actor[0x400], comps[0x400], comp[0x40], list[0x60], hold[0x60], ch[0x400], chcomps[0x400], dc[0x40];
 #define P(x) ((uint64_t)(uintptr_t)(x))
