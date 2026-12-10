@@ -72,11 +72,7 @@ static int alive(uint64_t a) {
     int32_t st = 0;
     return a && coop_rd(a + 0x24, &st, 4) && st >= 2 && st <= 6;
 }
-static uint32_t gen_of(uint64_t a) {   // the actor's id (actor +0x10, what an ActorLink's +0x10 is compared with)
-    uint32_t g = 0;
-    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
-}
-static int alive_as(uint64_t a, uint32_t gen) { return alive(a) && gen_of(a) == gen; }
+static int alive_as(uint64_t a, uint32_t gen) { return alive(a) && coop_actor_id(a) == gen; }
 // A part of a version being replaced or retired. 1: gone, going, or the request was accepted; 0: the game refused it
 // now (a delete lock is held), to be asked again. The request main+0x63baa8 reads the actor's lock object
 // ([actor +0x1a8]) first, and the game drops that object once the actor has passed state 7: asked on such an actor it
@@ -134,25 +130,13 @@ static uint64_t actor_bb(uint64_t a) {
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0;
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
-static int bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
-    uint64_t tab = bb ? coop_rd_ptr(bb + sec + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + sec + 0x3c, &size, 4) || !coop_rd(bb + sec, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = hash % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
-        if (e.hash == hash) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return -1;
-}
 // The device's on state: the blackboard bool SpecialParts_IsOn (0xbcd1015f), which the on/off node writes at every
 // change of its latch and which the game's own group code reads. The word this used to read ([comp 11] +0x348 bit
 // 0x2000) is not the latch and its writer is unknown (research notes sync-v3/m2/p5/setoff-not-taking, section 5); it
 // is the fallback for an actor with no such bool.
 static int part_on(uint64_t a) {
     uint64_t bb = actor_bb(a);
-    int i = bb_index(bb, BB_BOOLS, 0xbcd1015fu);
+    int i = coop_bb_index(bb, BB_BOOLS, 0xbcd1015fu);
     uint8_t b = 0;
     if (i >= 0) return coop_rd(coop_rd_ptr(bb + BB_BOOLS + 8) + (uint64_t)i, &b, 1) && b;
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c11 = t ? coop_rd_ptr(t + 8 * 11) : 0;
@@ -170,14 +154,14 @@ static int part_on(uint64_t a) {
 #define BB_STICK_SX 0x4b809ce9u
 #define BB_STICK_SY 0x9479c43du
 static int bb_f32(uint64_t bb, uint32_t hash, float *out) {
-    int i = bb_index(bb, BB_FLOATS, hash);
+    int i = coop_bb_index(bb, BB_FLOATS, hash);
     return i >= 0 && coop_rd(coop_rd_ptr(bb + BB_FLOATS + 8) + 4 * (uint64_t)i, out, 4);
 }
 // (with a Cpu: through the game's own float write main+0xc3e260(bb, index, &value), which also minds the lock byte and
 // bumps the float's change counter; without: the bare store. Research notes sync-v3/m2/p7/stick-graph, answer 2.)
 static void bb_set_f32(Cpu *c, uint64_t bb, uint32_t hash, float v) {
     static _Alignas(16) float arg;
-    int i = bb_index(bb, BB_FLOATS, hash);
+    int i = coop_bb_index(bb, BB_FLOATS, hash);
     uint64_t arr = i >= 0 ? coop_rd_ptr(bb + BB_FLOATS + 8) : 0;
     if (!arr || v != v) return;
     if (c) arg = v, coop_guest_call(c, MOD_MAIN_BASE + 0xc3e260, bb, (uint64_t)i, (uint64_t)(uintptr_t)&arg, 0);
@@ -707,7 +691,7 @@ static uint64_t fuse_node(uint64_t actor) {
 #define BB_SWITCH_EVENT 0xc9efe622u
 static uint64_t event_entry(uint64_t actor) {
     uint64_t bb = actor_bb(actor);
-    int i = bb_index(bb, BB_ENTRIES, BB_SWITCH_EVENT);
+    int i = coop_bb_index(bb, BB_ENTRIES, BB_SWITCH_EVENT);
     return i >= 0 ? coop_rd_ptr(coop_rd_ptr(bb + BB_ENTRIES + 8) + 8 * (uint64_t)i) : 0;
 }
 static PlatMutex ev_lock = PLAT_MUTEX_INIT;
@@ -818,7 +802,7 @@ static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) 
     for (int i = 0; i < setq_n; i++)
         if (setq[i].parts[0] == parts[0]) {
             memcpy(setq[i].parts, parts, sizeof setq[i].parts), setq[i].n = np, setq[i].on = on;
-            for (int r = 0; r < ENT_MEMBERS; r++) setq[i].gen[r] = gen_of(parts[r]);
+            for (int r = 0; r < ENT_MEMBERS; r++) setq[i].gen[r] = coop_actor_id(parts[r]);
             return;
         }
     if (setq_n == SETQ) {
@@ -827,7 +811,7 @@ static void dev_set_later(const uint64_t *parts, int np, uint32_t on, char why) 
         return;
     }
     memcpy(setq[setq_n].parts, parts, sizeof setq[setq_n].parts), setq[setq_n].n = np, setq[setq_n].on = on, setq[setq_n].why = why;
-    for (int r = 0; r < ENT_MEMBERS; r++) setq[setq_n].gen[r] = gen_of(parts[r]);
+    for (int r = 0; r < ENT_MEMBERS; r++) setq[setq_n].gen[r] = coop_actor_id(parts[r]);
     setq_n++;
 }
 static void dev_flush(Cpu *c) {   // from actor phase 0
@@ -1312,7 +1296,6 @@ int ctn_part_solid(uint64_t a) {
     if (!h || !coop_rd(h + 8, &w, 8)) return 1;
     return (w >> 32) != 0;
 }
-uint32_t ctn_gen_of(uint64_t a) { return gen_of(a); }
 int ctn_alive_as(uint64_t a, uint32_t gen) { return alive_as(a, gen); }
 uint64_t ctn_main_body(uint64_t a) { return main_body_of(a); }
 uint64_t ctn_spr(uint64_t a) { return a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0; }
@@ -1669,7 +1652,7 @@ void ctn_make_pass(Cpu *c) {
         for (int i = 0; list && i < ne && i < ENT_MEMBERS; i++) {
             uint64_t ent = coop_rd_ptr(list + 8 * (uint64_t)i), ref = 0;
             mk.parts[i] = coop_claim(c, (uint8_t *)(uintptr_t)(ent + 0x60), tmp[i], &ref);
-            mk.gens[i] = gen_of(mk.parts[i]);
+            mk.gens[i] = coop_actor_id(mk.parts[i]);
             atomic_store(&mk_pub[i], mk.parts[i]);
             Ent *e = ent_by_id(mk.member[i]);
             if (e && mk.parts[i] && e->owner == mk.from && !e->actor) ent_bind(e, mk.parts[i]), e->flags |= ENT_COPY;

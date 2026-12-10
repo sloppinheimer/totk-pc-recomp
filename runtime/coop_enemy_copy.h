@@ -57,7 +57,6 @@ int coop_gohma_leg(uint64_t actor, uint64_t body);
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);
 uint32_t en_bb_hash(const char *name);
 // its index in a section, or -1
-int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);
 uint64_t en_bb_of(uint64_t actor);
 int coop_enemy_bb_peek(uint64_t actor, float out[9]);
 // (the ground's texture a Talus's model shows; since 2026-11-30)

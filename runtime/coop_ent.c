@@ -119,7 +119,7 @@ Ent *ent_by_actor(uint64_t actor) {
     for (unsigned p = 0; actor && p < HASH_N; p++) {
         int v = by_actor[(h + p) % HASH_N];
         if (!v) return NULL;
-        if (v > 0 && ents[v - 1].used && ents[v - 1].actor == actor && ctn_gen_of(actor) == ents[v - 1].gen) return &ents[v - 1];
+        if (v > 0 && ents[v - 1].used && ents[v - 1].actor == actor && coop_actor_id(actor) == ents[v - 1].gen) return &ents[v - 1];
     }
     return NULL;
 }
@@ -145,7 +145,7 @@ void ent_unbind(Ent *e) {
 void ent_bind(Ent *e, uint64_t actor) {
     if (e->actor == actor) return;
     ent_unbind(e);
-    e->actor = actor, e->gen = ctn_gen_of(actor), e->main_body = 0;
+    e->actor = actor, e->gen = coop_actor_id(actor), e->main_body = 0;
     ent_mirror_forget(actor);   // (a copy just made, a part of the maker's, a minted device: none of the mirror's objects)
     if (!e->name[0]) coop_actor_name(actor, e->name, sizeof e->name);
     if (!e->radius) e->radius = ctn_delete_radius(actor);

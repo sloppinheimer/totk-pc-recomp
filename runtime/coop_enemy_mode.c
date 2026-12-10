@@ -19,7 +19,7 @@
 //
 // The blackboard ([[[actor+0x228]+0]+0x10]): the bools' section at +0x198, the s32s' at +0xa8; each holds its count
 // (+0), values (+8), a hash table {u32 hash, s32 index} at +0x30 of the size at +0x3c, locks (+0x48) and change
-// counters (+0x58), a byte per key [read: coop_enemy_copy.c bb_idx and bk_cell, from the game's setter].
+// counters (+0x58), a byte per key [read: coop_game.c coop_bb_index and coop_enemy_copy.c bk_cell, from the game's setter].
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -84,7 +84,7 @@ static int mode_read(uint64_t actor, const En *e, MMode *m) {
     for (int i = 0; i < m->nkeys; i++) {
         int s32 = coop_mode_keys[i].type == 2;
         if (!vals[s32] || (s32 && m->nints >= MODE_INTS)) continue;
-        int ix = en_bb_idx(bb, s32 ? SEC_S32 : SEC_BOOL, key_hash(i));
+        int ix = coop_bb_index(bb, s32 ? SEC_S32 : SEC_BOOL, key_hash(i));
         if (ix < 0) continue;
         if (s32) {
             int32_t v = 0;
@@ -183,7 +183,7 @@ void en_mode_write(uint64_t actor, int ei, const char *why) {
         int32_t want = s32 ? (ii < m.nints ? m.ints[ii] : 0) : bit(m.bools, i);
         if (s32) ii++;
         uint32_t sec = s32 ? SEC_S32 : SEC_BOOL;
-        int ix = en_bb_idx(bb, sec, key_hash(i));
+        int ix = coop_bb_index(bb, sec, key_hash(i));
         uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, locks = vals ? coop_rd_ptr(bb + sec + 0x48) : 0, counts = vals ? coop_rd_ptr(bb + sec + 0x58) : 0;
         if (!vals) { missing++; continue; }
         int32_t is = 0;

@@ -52,7 +52,7 @@ uint64_t coop_enemy_hand_holder(uint64_t a) { (void)a; return 0; }
 int coop_obj_ident(uint64_t a, int *owner, uint32_t *id) { (void)a; *id = 5, *owner = taken_by; return taken_by != 0; }
 void coop_deleted_here(uint64_t a) { (void)a; }
 static int coop_players_gone_delete(Cpu *c, uint64_t a, const char *why) { (void)c, (void)why; del_n++, del_a = a; return 1; }
-static uint32_t act_no(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
+static uint32_t coop_actor_id(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 #define COOP_OBJ_KEYED 0x80000000u
 #define COOP_OBJ_CUT 64
 #define COOP_OBJ_FUSED 32

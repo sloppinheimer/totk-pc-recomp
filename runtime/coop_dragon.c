@@ -196,17 +196,16 @@ static float link_dist(uint64_t a) {
 // The record of a dragon's body slots (TOTK_COOP_DEBUG=1, when their count changes): the count, the empty slots, and
 // each slot's distance from slot 0 in tenths of a metre, so two games' lines show whether their slots are the same
 // bodies (a different order shows as different distances; the spine's bend moves them a little).
-static int body_pose_rd(uint64_t body, float p[3], float r[9]);
 static void body_list_say(int i) {
     char line[900];
     int at = snprintf(line, sizeof line, "coop: dragon: %s bodies: %d slots; empty:", dr_name[i], dr[i].nb);
     for (int k = 0; k < dr[i].nb && at < (int)sizeof line - 8; k++) if (!dr[i].body[k]) at += snprintf(line + at, sizeof line - (size_t)at, " %d", k);
     at += snprintf(line + at, sizeof line - (size_t)at, "; from slot 0 (dm):");
     float p0[3], r0[9], p[3], r[9];
-    int have0 = body_pose_rd(dr[i].body[0], p0, r0);
+    int have0 = coop_body_pose(dr[i].body[0], p0, r0);
     for (int k = 0; k < dr[i].nb && at < (int)sizeof line - 8; k++) {
         float d = -1;
-        if (have0 && body_pose_rd(dr[i].body[k], p, r)) d = sqrtf((p[0] - p0[0]) * (p[0] - p0[0]) + (p[1] - p0[1]) * (p[1] - p0[1]) + (p[2] - p0[2]) * (p[2] - p0[2]));
+        if (have0 && coop_body_pose(dr[i].body[k], p, r)) d = sqrtf((p[0] - p0[0]) * (p[0] - p0[0]) + (p[1] - p0[1]) * (p[1] - p0[1]) + (p[2] - p0[2]) * (p[2] - p0[2]));
         at += snprintf(line + at, sizeof line - (size_t)at, " %d", d < 0 ? -1 : (int)(d * 10.f + 0.5f));
     }
     rt_log("%s", line);
@@ -570,13 +569,6 @@ void coop_dragon_precalc(Cpu *c) {
 // body's frame (coop_players.c ride_carry). Another game puts its stand-in on body k of its own dragon (ride_place), so
 // it rides where it stands on the owner's dragon though both are 80 ms apart in their states. The dragon's own body
 // carries the Link in its own game: nothing is forced there.
-static int body_pose_rd(uint64_t body, float p[3], float r[9]) {   // its last transform (+0x98, 3x4 rows)
-    float m[12];
-    if (!body || !coop_rd(body + 0x98, m, sizeof m)) return 0;
-    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return 0;
-    for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
-    return 1;
-}
 static _Atomic uint32_t n_ride_sent, n_ride_put, n_ride_miss, n_ride_nobody;
 // This Link on a dragon's body: its ride id, and the body's place and turn. 0: not on one.
 int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
@@ -584,7 +576,7 @@ int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
     int i = a && b ? coop_dragon_index(a) : -1;
     if (i < 0) return 0;
     for (int k = 0; k < dr[i].nb && k < DR_SLOTS; k++)
-        if (dr[i].body[k] == b && body_pose_rd(b, p, r)) { *id = (uint32_t)(i + 1) << 8 | (uint32_t)k; atomic_fetch_add(&n_ride_sent, 1); return 1; }
+        if (dr[i].body[k] == b && coop_body_pose(b, p, r)) { *id = (uint32_t)(i + 1) << 8 | (uint32_t)k; atomic_fetch_add(&n_ride_sent, 1); return 1; }
     atomic_fetch_add(&n_ride_nobody, 1);   // (on the dragon, by a body not in the list: not stated)
     return 0;
 }
@@ -593,7 +585,7 @@ int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
 // no such dragon or body here.
 int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]) {
     int i = (int)(id >> 8) - 1, k = (int)(id & 0xff);
-    if (i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !dr[i].body[k] || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
+    if (i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !dr[i].body[k] || !coop_body_pose(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
     uint32_t fr = coop_sess_frame_no();
     if (dr[i].pose_frame[k] != fr) {
         int fresh = dr[i].pose_frame[k] + 1 == fr;

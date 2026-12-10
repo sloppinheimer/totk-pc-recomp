@@ -190,17 +190,6 @@ static int phx_other_actor(uint64_t actor, uint32_t gen, const char *aname) {
     coop_actor_name(actor, nm, sizeof nm);
     return nm[0] && strcmp(nm, aname) != 0;
 }
-static int phx_alive(const uint8_t h[8]) {
-    int8_t pool = (int8_t)h[0];
-    int16_t ix;
-    int32_t gen;
-    memcpy(&ix, h + 2, 2), memcpy(&gen, h + 4, 4);
-    if (ix < 0 || pool < 0 || pool > 15) return 0;
-    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), strides = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390);
-    uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
-    int32_t g = 0;
-    return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
-}
 // A live event the game has asked to stop: the stops main+0xab5b6c (the foot component's, its trails' own when the
 // speed falls) and main+0x6e34e8 (the pair's) set bit 0x10 of the event's +8, then have each of its playing assets fade
 // out with the fade given (-1: each asset's own) [read]; the event is freed by its system's calc once they have, about
@@ -208,7 +197,7 @@ static int phx_alive(const uint8_t h[8]) {
 // fade at the same time: told at the free, the copy began its fade about 0.54 s after its owner's ended (beh-live-one-hand,
 // -two-hand and -bow, moblin-builder 2026-11-26; the copy's own fade is the same stop's, main+0x6e34e8 with -1).
 static int phx_over(const uint8_t h[8]) {   // (1: gone, or asked to stop)
-    if (!phx_alive(h)) return 1;
+    if (!coop_fx_alive(h)) return 1;
     int8_t pool = (int8_t)h[0];
     int16_t ix;
     memcpy(&ix, h + 2, 2);
@@ -448,7 +437,7 @@ int coop_physfx_emit(Cpu *c) {
         phx_inside = 0;
         uint8_t h[8] = {0};
         uint32_t ev = atomic_fetch_add_explicit(&phx_ev, 1, memory_order_relaxed) + 1;
-        int live = hp > 0x10000 && coop_rd(hp, h, 8) && phx_alive(h);
+        int live = hp > 0x10000 && coop_rd(hp, h, 8) && coop_fx_alive(h);
         plat_mutex_lock(&phx_lk);
         int queued = put(phx_out, &phx_out_n, PHX_OUT, &n_drop_out, id, ev, (uint8_t)kind, 1, key);
         if (queued) phx_out_ns[phx_out_n - 1] = plat_now_ns(), phx_out[phx_out_n - 1].pad[0] = PHX_CHEM(from) ? PHX_F_CHEM : 0;
@@ -526,7 +515,7 @@ static void stop(Cpu *c, int j) {
     if (held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
     held[j].ev = 0, held[j].actor = 0;
 }
-static int held_alive(int j) { return phx_alive(held[j].h + (held[j].kind == 1 ? 0 : 8)); }
+static int held_alive(int j) { return coop_fx_alive(held[j].h + (held[j].kind == 1 ? 0 : 8)); }
 // A place for a new one: a free place, else one whose event ended by itself, else the oldest short one, else the oldest.
 static int held_place(Cpu *c) {
     static int next;
@@ -566,7 +555,7 @@ static void phx_handover(Cpu *c) {
         }
         for (int j = 0; j < PHX_LIVE; j++) {   // (let go: this game's own still running stopped)
             plat_mutex_lock(&phx_lk);
-            int hit = phx_live[j].used && enid_eq(phx_live[j].id, id) && phx_alive(phx_live[j].h);
+            int hit = phx_live[j].used && enid_eq(phx_live[j].id, id) && coop_fx_alive(phx_live[j].h);
             uint8_t kind = phx_live[j].kind;
             if (hit) {
                 memset(pair, 0, sizeof pair);
@@ -626,7 +615,7 @@ void en_physfx_phase0(Cpu *c) {
     int w = 0;
     for (int q = 0; q < phx_out_n; q++) {   // (then the makes, in order; a one-shot that waited too long dropped, and its end with it; a live one, a loop, kept)
         int stale = t0 - phx_out_ns[q] > PHX_OUT_WAIT_NS;
-        for (int j = 0; j < PHX_LIVE && stale; j++) if (phx_live[j].used && !phx_live[j].told && phx_live[j].ev == phx_out[q].ev) stale = !phx_alive(phx_live[j].h);
+        for (int j = 0; j < PHX_LIVE && stale; j++) if (phx_live[j].used && !phx_live[j].told && phx_live[j].ev == phx_out[q].ev) stale = !coop_fx_alive(phx_live[j].h);
         if (!stale && n < budget) {
             out[n++] = phx_out[q];
             for (int j = 0; j < PHX_LIVE; j++) if (phx_live[j].used && !phx_live[j].told && phx_live[j].ev == phx_out[q].ev) { phx_live[j].told = 1; break; }

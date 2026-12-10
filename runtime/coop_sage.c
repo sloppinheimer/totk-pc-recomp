@@ -479,17 +479,6 @@ static int sfx_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
     *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     return xl != 0;
 }
-static int sfx_alive(const uint8_t h[8]) {
-    int8_t pool = (int8_t)h[0];
-    int16_t ix;
-    int32_t gen;
-    memcpy(&ix, h + 2, 2), memcpy(&gen, h + 4, 4);
-    if (ix < 0 || pool < 0 || pool > 15) return 0;
-    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), strides = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390);
-    uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
-    int32_t g = 0;
-    return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
-}
 static void sfx_refresh_any(void) {
     int any = 0;
     for (int k = 0; k < SAGE_N; k++) any |= atomic_load(&sfx_eu[k]) || atomic_load(&sfx_su[k]);
@@ -541,7 +530,7 @@ int coop_sage_emit(Cpu *c) {
     sfx_inside = 0;
     uint8_t h[8] = {0};
     uint32_t ev = atomic_fetch_add_explicit(&sfx_ev, 1, memory_order_relaxed) + 1;
-    int live = hp > 0x10000 && coop_rd(hp, h, 8) && sfx_alive(h);
+    int live = hp > 0x10000 && coop_rd(hp, h, 8) && coop_fx_alive(h);
     plat_mutex_lock(&sfx_lk);
     if (sfx_out_n < SFX_OUT) {
         MSageFx *m = &sfx_out[sfx_out_n++];
@@ -577,7 +566,7 @@ static void sfx_tick(Cpu *c) {
     int n = 0;
     plat_mutex_lock(&sfx_lk);
     memcpy(out, sfx_out, sizeof *out * (size_t)sfx_out_n), n = sfx_out_n, sfx_out_n = 0;   // (the makes first: an end never before its make)
-    for (int j = 0; j < SFX_LIVE; j++) if (sfx_live[j].used && !sfx_alive(sfx_live[j].h)) {
+    for (int j = 0; j < SFX_LIVE; j++) if (sfx_live[j].used && !coop_fx_alive(sfx_live[j].h)) {
         MSageFx *m = &out[n++];
         memset(m, 0, sizeof *m);
         m->kind = 2, m->idx = sfx_live[j].idx, m->fx = sfx_live[j].fx, m->mode = 2, m->ev = sfx_live[j].ev;
@@ -590,7 +579,7 @@ static void sfx_tick(Cpu *c) {
     uint64_t now = plat_now_ns();
     for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor) {   // (its copy gone or another, or held too long: stopped)
         uint64_t a = atomic_load(&sc[sfx_held[j].from][sfx_held[j].idx].actor);
-        if (!sfx_alive(sfx_held[j].h) && !sfx_alive(sfx_held[j].h + 8)) sfx_held[j].actor = 0, sfx_held[j].ev = 0;   // (ended by itself)
+        if (!coop_fx_alive(sfx_held[j].h) && !coop_fx_alive(sfx_held[j].h + 8)) sfx_held[j].actor = 0, sfx_held[j].ev = 0;   // (ended by itself)
         else if (a != sfx_held[j].actor) sfx_stop(c, j);   // (its copy gone or another: stopped by its handles, which the stop checks first)
         else if (now - sfx_held[j].ns > SFX_HELD_MAX_NS) sfx_stop(c, j), atomic_fetch_add(&n_sfx_aged, 1);
     }

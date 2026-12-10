@@ -95,26 +95,25 @@ static _Atomic uint32_t n_wait, n_ended, n_tower, n_due, n_made, n_lies, n_gone,
 
 
 void coop_star_object(uint64_t o) { atomic_store_explicit(&star_obj, o, memory_order_relaxed); }   // (the roll's hook)
-static uint32_t id_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 static float d2_of(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 static float xz2(const float a[3], const float b[3]) { float x = a[0] - b[0], z = a[2] - b[2]; return x * x + z * z; }
 static int alive(uint64_t a, uint32_t gen, const char *nm) {
     int32_t st = 0;
     char n[48];
-    return a && id_of(a) == gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n, sizeof n), nm);
+    return a && coop_actor_id(a) == gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n, sizeof n), nm);
 }
 // This game's own fragments, for the delete request's hook (any thread): reason 0, not this code's, is a pick-up's or a
 // break's. A fragment this game took over, or made and not numbered yet, is in no list of drops (coop_drop_taken).
 static struct { _Atomic uint64_t a; _Atomic uint32_t id; _Atomic uint8_t went; } own_at[STAR_N];
 static void own_put(Star *s, uint64_t a) {
     int i = (int)(s - star);
-    s->actor = a, s->gen = id_of(a);
+    s->actor = a, s->gen = coop_actor_id(a);
     atomic_store(&own_at[i].went, 0), atomic_store(&own_at[i].id, s->gen), atomic_store(&own_at[i].a, a);
 }
 static int own_went(const Star *s) { return atomic_load(&own_at[s - star].went); }
 void coop_star_deleted(uint64_t a, uint32_t reason, int ours) {   // (coop_players.c coop_players_drop_deleted)
     for (int i = 0; a && i < STAR_N; i++) {
-        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) != a || atomic_load(&own_at[i].id) != id_of(a)) continue;
+        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) != a || atomic_load(&own_at[i].id) != coop_actor_id(a)) continue;
         // (said with its reason, and its death's kind below: the record of a play has no other word on whether one that is gone
         // with a Link at it was picked up or lost)
         rt_log("coop: star: this game's own fragment %llx: its delete is asked, reason %u, %s", (unsigned long long)a, reason, ours ? "by the co-op code" : "by the game");
@@ -123,7 +122,7 @@ void coop_star_deleted(uint64_t a, uint32_t reason, int ours) {   // (coop_playe
 }
 void coop_star_death(uint64_t a, uint32_t kind) {   // (coop_players.c coop_players_death_seen, any thread)
     for (int i = 0; a && i < STAR_N; i++)
-        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) == a && atomic_load(&own_at[i].id) == id_of(a))
+        if (atomic_load_explicit(&own_at[i].a, memory_order_relaxed) == a && atomic_load(&own_at[i].id) == coop_actor_id(a))
             rt_log("coop: star: this game's own fragment %llx: its death is asked, kind %u (7 picked up)", (unsigned long long)a, kind);
 }
 static Star *find(uint64_t w, uint32_t n) {
@@ -274,11 +273,11 @@ static void own_star(Cpu *c, const float me[3], const Others *o) {
     if (st == 7 && a && coop_rd(a + COOP_ACTOR_POS, p, 12) && isfinite(p[0])) {
         if (!s) {
             if (!(s = fresh(coop_left_world(), count++))) return;
-            s->actor = a, s->gen = id_of(a);
+            s->actor = a, s->gen = coop_actor_id(a);
             memcpy(s->m.pos, p, 12);
             tell(s, S_WAITS, tick_id, "landed, the tower stands");
         }
-        s->actor = a, s->gen = id_of(a), s->gone_ns = 0;
+        s->actor = a, s->gen = coop_actor_id(a), s->gone_ns = 0;
         if (xz2(me, p) <= REACH_M * REACH_M) return;   // (the game's own end is this Link's)
         for (int k = 0; k < o->n; k++) {
             if (xz2(o->pos[k], p) > REACH_M * REACH_M || fabsf(o->pos[k][1] - p[1]) > 50.0f) continue;
@@ -318,9 +317,9 @@ static void show_tower(Cpu *c, Star *s) {   // (another game's waiting star: the
     static const char key[] = "BrightTower";
     static struct { const char *p; uint8_t handles[0x20]; } arg;
     uint64_t a = coop_mirror_named(STAR_NAME, s->m.pos, 10.0f);
-    if (!a || (s->tower == a && s->tower_gen == id_of(a))) return;
+    if (!a || (s->tower == a && s->tower_gen == coop_actor_id(a))) return;
     uint64_t comps = coop_rd_ptr(a + 0x228), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
-    s->tower = a, s->tower_gen = id_of(a);
+    s->tower = a, s->tower_gen = coop_actor_id(a);
     if (!xl) return;
     memset(arg.handles, 0xff, sizeof arg.handles);
     arg.p = key;

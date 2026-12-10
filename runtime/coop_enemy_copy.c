@@ -1154,7 +1154,7 @@ void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N],
 // The bools below travel in STATE as bits (0x80: stated at all; bit k: key k is true; a key the actor's blackboard does
 // not have reads false) and a copy's own blackboard is given them, so a game that takes the enemy over finds them.
 // The blackboard ([[[actor+0x228]+0]+0x10]): its bools' section at +0x198 (count +0, values +8, a table of {u32 hash,
-// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name: coop_ctn.c bb_index), a lock byte per
+// s32 index} at +0x30 of the size at +0x3c; keys are murmur3_32 of the name: coop_game.c coop_bb_index), a lock byte per
 // bool at [+0x1e0] and a change counter per bool at [+0x1f0], as the game's own setter writes them
 // (ExecuteBlackboardSetBool, main+0x740b68, its actor case: a locked bool is left, the counter goes up by one).
 static const char *const mem_keys[] = {"IsMagicWeather", "IsShootMagicObj"};
@@ -2924,21 +2924,7 @@ static const BbKind *bb_kind(const char *n) {
 }
 static uint32_t bb_sec(int t) { return t == BBT_F32 ? 0x120 : t == BBT_BOOL ? 0x198 : t == BBT_S32 ? 0xa8 : 0x210; }
 static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
-static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
-    uint64_t tab = bb ? coop_rd_ptr(bb + sec + 0x30) : 0;
-    int32_t size = 0, count = 0;
-    if (!tab || !coop_rd(bb + sec + 0x3c, &size, 4) || !coop_rd(bb + sec, &count, 4) || size <= 0 || size > 4096) return -1;
-    uint32_t at = hash % (uint32_t)size;
-    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
-        struct { uint32_t hash; int32_t index; } e;
-        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
-        if (e.hash == hash) return e.index >= 0 && e.index < count ? e.index : -1;
-    }
-    return -1;
-}
-// (for coop_enemy_mode.c: the same blackboard reads)
 uint32_t en_bb_hash(const char *name) { return murmur3(name); }
-int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) { return bb_idx(bb, sec, hash); }
 uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
@@ -3115,7 +3101,7 @@ static uint32_t bk_hash(int i) {
 // (the key's cell: its section's values, locks and counts, and its index) 0: none
 static int bk_cell(uint64_t bb, int i, uint64_t *vals, uint64_t *locks, uint64_t *counts, int *ix) {
     uint32_t sec = bb_sec(bk_keys[i].type);
-    *ix = bb ? bb_idx(bb, sec, bk_hash(i)) : -1;
+    *ix = bb ? coop_bb_index(bb, sec, bk_hash(i)) : -1;
     *vals = *ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
     if (!*vals) return 0;
     *locks = coop_rd_ptr(bb + sec + 0x48), *counts = coop_rd_ptr(bb + sec + 0x58);
@@ -3196,7 +3182,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     for (int i = 0; i < k->nkeys; i++) {
         const BbKey *key = &k->keys[i];
         uint32_t sec = bb_sec(key->type);
-        int ix = bb_idx(bb, sec, key->hash);
+        int ix = coop_bb_index(bb, sec, key->hash);
         uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
         out[i][0] = out[i][1] = out[i][2] = 0;
         if (!vals) continue;
@@ -3235,7 +3221,7 @@ int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
     for (int i = 0; i < k->nkeys && n < 9; i++) {
         const BbKey *key = &k->keys[i];
         uint32_t sec = bb_sec(key->type);
-        int ix = bb_idx(bb, sec, key->hash);
+        int ix = coop_bb_index(bb, sec, key->hash);
         uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
         uint8_t raw[12] = {0};
         float v[3] = {0, 0, 0};
@@ -3281,7 +3267,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             float cur = -999;
-            int ix = bb ? bb_idx(bb, 0x120, k->keys[0].hash) : -1;
+            int ix = bb ? coop_bb_index(bb, 0x120, k->keys[0].hash) : -1;
             uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + 0x120 + 8) : 0;
             if (vals) coop_rd(vals + 4ull * (uint64_t)ix, &cur, 4);
             static _Atomic int said;
@@ -3295,7 +3281,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         if (!(want >> i & 1)) continue;
         const BbKey *key = &k->keys[i];
         uint32_t sec = bb_sec(key->type);
-        int ix = bb_idx(bb, sec, key->hash);
+        int ix = coop_bb_index(bb, sec, key->hash);
         uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
         if (!vals) continue;
         static __thread _Alignas(16) float arg[4];
@@ -3616,7 +3602,7 @@ int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]) {
 static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t *lock, uint64_t *count, int32_t *v) {   // its blackboard's number (which 0) or kind (1)
     static const char *const keys[2][2] = {{"TerrainMaterial", "TerrainTextureIndex"}, {"Enemy_Golem_TerrainMaterial", "Enemy_Golem_TerrainTextureIndex"}};
     uint64_t bb = mem_bb(actor), sec = bb_sec(BBT_S32);
-    int ix = bb ? bb_idx(bb, (uint32_t)sec, murmur3(keys[kind == 2][which])) : -1;
+    int ix = bb ? coop_bb_index(bb, (uint32_t)sec, murmur3(keys[kind == 2][which])) : -1;
     uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, lk = ix >= 0 ? coop_rd_ptr(bb + sec + 0x48) : 0, cn = ix >= 0 ? coop_rd_ptr(bb + sec + 0x58) : 0;
     *cell = vals ? vals + 4ull * (uint64_t)ix : 0, *lock = lk ? lk + (uint64_t)ix : 0, *count = cn ? cn + (uint64_t)ix : 0;
     return *cell && coop_rd(*cell, v, 4);
@@ -5622,13 +5608,6 @@ static int bodies_cached(Cpu *c, uint64_t a, uint64_t *out, int max) {   // (an 
     plat_mutex_unlock(&bc_lk);
     return n;
 }
-static int body_pose(uint64_t body, float p[3], float r[9]) {   // a body's last transform (+0x98, 3x4 rows)
-    float m[12];
-    if (!body || !coop_rd(body + 0x98, m, sizeof m)) return 0;
-    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return 0;
-    for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
-    return 1;
-}
 // A platform's deck as it is drawn this frame, for the game that puts a rider on it or holds a board to it (research
 // enemy/gaps/R57-deck-pose-frame-order.md 3). Read in phase 0, a deck's pose is the target its last slot 50 set, the
 // bone pose of the frame before, in either order of the physics step against our phase 0 and the slot-50 pass, when it
@@ -5645,8 +5624,8 @@ static int body_next(uint64_t body, float p[3], float r[9]) {
     uint64_t req = coop_rd_ptr(body + 0x60);
     uint32_t fl = 0;
     float m[12];
-    if (!req || !coop_rd(req + 0xd4, &fl, 4) || !(fl >> 6 & 1) || !coop_rd(req + 8, m, sizeof m)) return body_pose(body, p, r);
-    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return body_pose(body, p, r);
+    if (!req || !coop_rd(req + 0xd4, &fl, 4) || !(fl >> 6 & 1) || !coop_rd(req + 8, m, sizeof m)) return coop_body_pose(body, p, r);
+    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return coop_body_pose(body, p, r);
     for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
     return 1;
 }
@@ -5864,7 +5843,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
             if (eb) coop_rd(eb + 0xf8, ev, 12);
             // (and its place in the frame of the body it stands on: carried, it stays put there; thrown, it leaves)
             float lp[3] = {0}, bp[3], br[9], q[3] = {0};
-            int inb = body && coop_rd(A + COOP_ACTOR_POS, lp, 12) && body_pose(body, bp, br);
+            int inb = body && coop_rd(A + COOP_ACTOR_POS, lp, 12) && coop_body_pose(body, bp, br);
             if (inb) {
                 float d[3] = {lp[0] - bp[0], lp[1] - bp[1], lp[2] - bp[2]};
                 for (int j = 0; j < 3; j++) q[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
@@ -5904,7 +5883,7 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
     uint64_t b[64];
     int n = plat ? bodies_cached(c, plat, b, 64) : 0;
     float bp[3], br[9], ep[3], lp[3];
-    if (k < 0 || k >= n || !body_pose(b[k], bp, br) || !coop_rd(e->actor + COOP_ACTOR_POS, ep, 12)) return;
+    if (k < 0 || k >= n || !coop_body_pose(b[k], bp, br) || !coop_rd(e->actor + COOP_ACTOR_POS, ep, 12)) return;
     float d[3] = {ep[0] - bp[0], ep[1] - bp[1], ep[2] - bp[2]};
     for (int j = 0; j < 3; j++) lp[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
     // (the copy: where its last put left it on the deck it was drawn on, taken in rider_copy before this frame's put;
@@ -5995,7 +5974,7 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     uint64_t b[64];
     int n = bodies_cached(c, e->sup_actor, b, 64);
     float bp[3], br[9], ep[3], er[9];
-    if (e->sup_k >= n || !body_pose(b[e->sup_k], bp, br) || !coop_rd(e->actor + COOP_ACTOR_POS, ep, 12) || !coop_rd(e->actor + COOP_ACTOR_ROT, er, 36)) return;
+    if (e->sup_k >= n || !coop_body_pose(b[e->sup_k], bp, br) || !coop_rd(e->actor + COOP_ACTOR_POS, ep, 12) || !coop_rd(e->actor + COOP_ACTOR_ROT, er, 36)) return;
     float d[3] = {ep[0] - bp[0], ep[1] - bp[1], ep[2] - bp[2]}, lr[9];
     for (int j = 0; j < 3; j++) s->sp[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) lr[i * 3 + j] = br[0 * 3 + i] * er[0 * 3 + j] + br[1 * 3 + i] * er[1 * 3 + j] + br[2 * 3 + i] * er[2 * 3 + j];
@@ -6061,7 +6040,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
 int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]) {
     (void)near;
     uint64_t b[64];
-    int n = bodies_cached(NULL, talus, b, 64), ok = n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && body_pose(b[FORT_DECK], p, r);
+    int n = bodies_cached(NULL, talus, b, 64), ok = n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && coop_body_pose(b[FORT_DECK], p, r);
     static _Atomic int said;
     if (n && atomic_fetch_add(&said, 1) < 4)
         rt_log("coop: en: rider: the deck of %llx is its body %d of %d: %s", (unsigned long long)talus, FORT_DECK, n,
@@ -7479,7 +7458,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         uint8_t ci = 0;
         uint64_t body = main_body(actor);
         coop_rd(actor + COOP_ACTOR_POS, ap, 12);
-        int hb = body && body_pose(body, bp, br);
+        int hb = body && coop_body_pose(body, bp, br);
         en_act_cct_read(actor, &ci, cv);
         static _Atomic int said_tk;
         if (atomic_fetch_add(&said_tk, 1) < 240)

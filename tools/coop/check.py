@@ -2766,7 +2766,7 @@ DEATH_VANISH_S = 0.5     # the copy's last frame this near its owner's
 
 
 def rot_of_quat(q):
-    """the rows of the rotation of a record's quaternion (x, y, z, w), as runtime/coop_enemy.c en_rot_of_quat makes them"""
+    """the rows of the rotation of a record's quaternion (x, y, z, w), as runtime/coop_math.h coop_rot_of_quat makes them"""
     x, y, z, w = q
     return ((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
             (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),

@@ -139,7 +139,7 @@ static int coop_ent_created_hook(Cpu *c, uint64_t addr) {
         uint32_t info = atomic_load(&pend[i].info);
         atomic_store(&pend[i].r, 0);
         Ev ev = {0};
-        ev.kind = EV_CREATED, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.decision = (uint8_t)(info & 0xff), ev.batch = (uint8_t)(info >> 8);
+        ev.kind = EV_CREATED, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.decision = (uint8_t)(info & 0xff), ev.batch = (uint8_t)(info >> 8);
         if (ev.decision) ent_post(&ev);
         break;
     }
@@ -148,7 +148,7 @@ static int coop_ent_created_hook(Cpu *c, uint64_t addr) {
 // The test bench (coop_ent_bench.c): a device it made and claimed gets an identity as one this player put out.
 void coop_ent_test_mint(uint64_t actor) {
     Ev ev = {0};
-    ev.kind = EV_CREATED, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.decision = DEC_MINT;
+    ev.kind = EV_CREATED, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.decision = DEC_MINT;
     ent_post(&ev);
 }
 // main+0xa1bc30, the synchronous create (placement record in x3): none of its callers read makes a device; a device
@@ -171,7 +171,7 @@ int coop_ent_delete_hook(Cpu *c, uint64_t addr) {
     uint64_t actor = c->x[0];
     if (!ent_set_has(ENT_SET_ENT, actor)) return 0;
     Ev ev = {0};
-    ev.kind = EV_DELETE, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.reason = (uint32_t)c->x[1], ev.lr = c->x[30] - MOD_MAIN_BASE;
+    ev.kind = EV_DELETE, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.reason = (uint32_t)c->x[1], ev.lr = c->x[30] - MOD_MAIN_BASE;
     ev.flag = (uint8_t)((coop_ent_ours_delete() ? 1 : 0) | (ent_loading() ? 2 : 0));
     inner = 1;
     c->pc = addr;
@@ -182,7 +182,7 @@ int coop_ent_delete_hook(Cpu *c, uint64_t addr) {
 void coop_ent_death_seen(uint64_t actor, uint32_t kind) {   // an accepted death request (coop_life.c, after G4)
     if (!ent_set_has(ENT_SET_OWNED, actor)) return;
     Ev ev = {0};
-    ev.kind = EV_DEATH, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.reason = kind;
+    ev.kind = EV_DEATH, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.reason = kind;
     ent_post(&ev);
 }
 void coop_ent_glue_made(uint64_t ba, uint64_t bb, uint64_t edge) {   // the bond maker's wrap, a non-zero edge (coop_life.c)
@@ -207,12 +207,12 @@ void coop_ent_grab_seen(uint64_t spr, uint64_t holder) {   // main+0x1c0b83c: an
 }
 void coop_ent_toggle_seen(uint64_t actor, int want) {   // a hit here on a device another game owns: the state wanted
     Ev ev = {0};
-    ev.kind = EV_TOGGLE, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.flag = (uint8_t)want;
+    ev.kind = EV_TOGGLE, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.flag = (uint8_t)want;
     ent_post(&ev);
 }
 void coop_ent_switch_seen(uint64_t actor, uint8_t bits) {   // a switch event put on such a device (a jump attack)
     Ev ev = {0};
-    ev.kind = EV_SWITCH, ev.actor = actor, ev.gen = ctn_gen_of(actor), ev.flag = bits;
+    ev.kind = EV_SWITCH, ev.actor = actor, ev.gen = coop_actor_id(actor), ev.flag = bits;
     ent_post(&ev);
 }
 // The seat claim main+0x502e60(rider component, stick handle, mode, seat): refused for this Link on a stick of an
@@ -248,7 +248,7 @@ static struct {
 } enter[ENTER_N];   // kind 1: an end of a glue; 2: a device another creator made (ASK_MIRROR)
 static void enter_ask(uint64_t actor, uint8_t kind) {
     int f = -1;
-    uint32_t gen = ctn_gen_of(actor);
+    uint32_t gen = coop_actor_id(actor);
     for (int i = 0; i < ENTER_N; i++) {
         if (enter[i].actor == actor) {
             if (enter[i].gen == gen) return;

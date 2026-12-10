@@ -94,20 +94,16 @@ static struct { _Atomic uint64_t actor; _Atomic uint32_t gen, frame, on; _Atomic
 static _Atomic int held_any;
 static _Atomic uint32_t held_last;   // the frame any of them was last seen
 static PlatMutex held_lk = PLAT_MUTEX_INIT;
-static uint32_t id_of(uint64_t a) {
-    uint32_t g = 0;
-    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
-}
 static int held_slot(uint64_t a) {
     for (int i = 0; i < HELD_N; i++)
-        if (atomic_load_explicit(&held[i].actor, memory_order_relaxed) == a) return atomic_load_explicit(&held[i].gen, memory_order_relaxed) == id_of(a) ? i : -1;
+        if (atomic_load_explicit(&held[i].actor, memory_order_relaxed) == a) return atomic_load_explicit(&held[i].gen, memory_order_relaxed) == coop_actor_id(a) ? i : -1;
     return -1;
 }
 static uint64_t emitter_of(uint64_t actor);
 static int emitter_atk(uint64_t e, int on);
 static void held_free(int i) {   // (held_lk held) a row given up: its emitter, if it is there still, has its attack sensors again
     uint64_t a = atomic_load(&held[i].actor);
-    if (a && atomic_exchange(&held[i].atk, 0) && id_of(a) && id_of(a) == atomic_load(&held[i].gen)) { uint64_t e = emitter_of(a); if (e) emitter_atk(e, 1); }
+    if (a && atomic_exchange(&held[i].atk, 0) && coop_actor_id(a) && coop_actor_id(a) == atomic_load(&held[i].gen)) { uint64_t e = emitter_of(a); if (e) emitter_atk(e, 1); }
     atomic_store(&held[i].actor, 0);
 }
 static void rec_tick(Cpu *c, uint64_t actor, uint64_t node);
@@ -129,7 +125,7 @@ void coop_fuse_onoff_seen(Cpu *c, uint64_t node, uint64_t actor) {   // (a devic
     for (int k = 0; k < HELD_N && i < 0; k++) if (now - atomic_load(&held[k].frame) > 600) i = k;
     if (i >= 0) {
         held_free(i);
-        atomic_store(&held[i].gen, id_of(actor)), atomic_store(&held[i].frame, now), atomic_store(&held[i].atk, 0);
+        atomic_store(&held[i].gen, coop_actor_id(actor)), atomic_store(&held[i].frame, now), atomic_store(&held[i].atk, 0);
         atomic_store(&held[i].actor, actor);
         atomic_store(&held_any, 1);
     }
@@ -185,8 +181,8 @@ static void look_tick(Cpu *c, uint64_t actor, uint64_t node) {
     uint32_t now = coop_sess_frame_no();
     int i = -1;
     plat_mutex_lock(&look_lk);
-    for (int k = 0; k < 16; k++) if (look[k].actor == actor && look[k].gen == id_of(actor)) i = k;
-    for (int k = 0; k < 16 && i < 0; k++) if (!look[k].actor) i = k, look[k].actor = actor, look[k].gen = id_of(actor), look[k].kind = kind, look[k].asked = now - 60, pair_empty(look[k].pair), atomic_fetch_add(&look_n, 1);
+    for (int k = 0; k < 16; k++) if (look[k].actor == actor && look[k].gen == coop_actor_id(actor)) i = k;
+    for (int k = 0; k < 16 && i < 0; k++) if (!look[k].actor) i = k, look[k].actor = actor, look[k].gen = coop_actor_id(actor), look[k].kind = kind, look[k].asked = now - 60, pair_empty(look[k].pair), atomic_fetch_add(&look_n, 1);
     if (i >= 0) {
         look[i].frame = now;
         __uint128_t v[8];   // (the calc's own floats, which a guest call does not keep)
@@ -493,7 +489,7 @@ static void rec_tick(Cpu *c, uint64_t actor, uint64_t node) {
         else if (frame - atomic_load(&rec[s].frame) > age) worst = s, age = frame - atomic_load(&rec[s].frame);
     }
     if (k == 32) k = worst;
-    int now = (on & 1) + 1, same = atomic_load(&rec[k].actor) == actor && atomic_load(&rec[k].gen) == id_of(actor);
+    int now = (on & 1) + 1, same = atomic_load(&rec[k].actor) == actor && atomic_load(&rec[k].gen) == coop_actor_id(actor);
     if (same) atomic_store(&rec[k].frame, frame);
     char sn[48];
     int spring = !strcmp(coop_actor_name(actor, sn, sizeof sn), "SpObj_SpringPiston_A_01");
@@ -503,7 +499,7 @@ static void rec_tick(Cpu *c, uint64_t actor, uint64_t node) {
     if (!id) return;
     if (spring) rec_spring(c, actor, id, link == coop_world_me);
     if (same && atomic_load(&rec[k].said) == now) return;
-    atomic_store(&rec[k].actor, actor), atomic_store(&rec[k].gen, id_of(actor)), atomic_store(&rec[k].frame, frame), atomic_store(&rec[k].said, now);
+    atomic_store(&rec[k].actor, actor), atomic_store(&rec[k].gen, coop_actor_id(actor)), atomic_store(&rec[k].frame, frame), atomic_store(&rec[k].said, now);
     char dn[48], in[48];
     rt_log("coop: fdev: t %.3f player %d %s %s on %s: %s", plat_now_ns() / 1e9, id, link == coop_world_me ? "own" : "standin", coop_actor_name(actor, dn, sizeof dn),
            coop_actor_name(item, in, sizeof in), on & 1 ? "on" : "off");

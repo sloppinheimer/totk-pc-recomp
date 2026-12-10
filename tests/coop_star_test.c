@@ -32,6 +32,7 @@ static int loud;
 void rt_log(const char *fmt, ...) { va_list a; va_start(a, fmt); if (loud) vprintf(fmt, a), puts(""); va_end(a); }
 int coop_rd(uint64_t a, void *out, size_t n) { if (a < 0x10000) return 0; memcpy(out, (void *)(uintptr_t)a, n); return 1; }
 uint64_t coop_rd_ptr(uint64_t a) { uint64_t v = 0; coop_rd(a, &v, 8); return v; }
+uint32_t coop_actor_id(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
 const char *coop_actor_name(uint64_t a, char *b, size_t n) {
     b[0] = 0;
     for (int i = 0; i < 8; i++) if (a == A(i)) snprintf(b, n, "%s", act_name[i]);

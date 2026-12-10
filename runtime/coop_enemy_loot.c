@@ -87,8 +87,7 @@ static uint32_t pend_serial;
 // The drops made lately (coop_enemy_loot_made frees their notes), for coop_enemy_loot_yield. Under pend_lock.
 static struct { uint64_t actor; uint32_t id, frame, serial; uint8_t yield; float at[3]; char name[48], by[48]; } recent[32];
 static unsigned recent_n;
-static uint32_t id_of(uint64_t a) { uint32_t g = 0; return a && coop_rd(a + 0x10, &g, 4) ? g : 0; }
-static int is_still(uint64_t a, uint32_t id) { return id && id_of(a) == id; }   // still the actor that had that id, not another in its memory
+static int is_still(uint64_t a, uint32_t id) { return id && coop_actor_id(a) == id; }   // still the actor that had that id, not another in its memory
 static int pend_room(uint32_t frame);   // (below)
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
 static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_release); }
@@ -127,7 +126,7 @@ static void made_put(uint64_t a) {   // (its own entry again, a free one, or the
     for (int i = 0; i < MADE_N && k < 0; i++) if (!atomic_load(&made_ring[i].actor)) k = i;
     if (k < 0) k = (int)(made_n++ % MADE_N);
     atomic_store(&made_ring[k].actor, 0);
-    atomic_store(&made_ring[k].id, id_of(a)), coop_actor_name(a, made_ring[k].name, sizeof made_ring[k].name);
+    atomic_store(&made_ring[k].id, coop_actor_id(a)), coop_actor_name(a, made_ring[k].name, sizeof made_ring[k].name);
     atomic_store_explicit(&made_ring[k].actor, a, memory_order_release);
     punlock();
 }
@@ -175,7 +174,7 @@ void coop_enemy_loot_create(Cpu *c) {
         Pend *e = &pend[i];
         memset(e, 0, sizeof *e);
         memcpy(e->name, nm, sizeof nm), memcpy(e->by, by, sizeof by);
-        e->dropper = d, e->dropper_id = id_of(d), e->frame = e->alive = frame, e->serial = ++pend_serial, e->has_at = (uint8_t)has_at;
+        e->dropper = d, e->dropper_id = coop_actor_id(d), e->frame = e->alive = frame, e->serial = ++pend_serial, e->has_at = (uint8_t)has_at;
         memcpy(e->at, at, 12), memcpy(e->last, at, 12);
         e->state = 2;
         atomic_fetch_add(&n_pend, 1);
@@ -207,7 +206,7 @@ void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[
         Pend *e = &pend[i];
         memset(e, 0, sizeof *e);
         snprintf(e->name, sizeof e->name, "%s", nm), memcpy(e->by, by, sizeof by);
-        e->dropper = dropper, e->dropper_id = id_of(dropper), e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1;
+        e->dropper = dropper, e->dropper_id = coop_actor_id(dropper), e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1;
         memcpy(e->at, at, 12), memcpy(e->last, at, 12);
         e->state = 2;
         atomic_fetch_add(&n_pend, 1);
@@ -505,7 +504,7 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
         drop = !e->autop, star = !strcmp(e->name, "Item_Ore_J") && !strcmp(e->by, "FldObj_ShootingStar");
         ev_push(2, e, id, NULL);
         unsigned rk = recent_n++ % 32;
-        recent[rk].actor = a, recent[rk].id = id_of(a), recent[rk].frame = e->frame, recent[rk].serial = e->serial, recent[rk].yield = e->yield;
+        recent[rk].actor = a, recent[rk].id = coop_actor_id(a), recent[rk].frame = e->frame, recent[rk].serial = e->serial, recent[rk].yield = e->yield;
         memcpy(recent[rk].at, e->at, 12), memcpy(recent[rk].name, e->name, sizeof e->name), memcpy(recent[rk].by, e->by, sizeof e->by);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) is this game's object %u, %.1f s after its ask", e->serial, e->name, e->by, id, (coop_sess_frame_no() - e->frame) / 60.0);
@@ -571,7 +570,7 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
         let_go[i].thrown = (uint8_t)(thrown != 0), let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
         snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", by);
         let_go[i].serial = sn = ++pend_serial;
-        atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].id, id_of(w)), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
+        atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].id, coop_actor_id(w)), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
         ev_put(1, 1, wn, by, sn, at, 0, NULL);
     }
     punlock();
@@ -763,7 +762,7 @@ void en_loot_thrown(uint64_t actor) {
         thrown[i].frame = coop_sess_frame_no(), thrown[i].still = 0, memset(thrown[i].last, 0, 12), thrown[i].kind = thrown[i].del = 0;
         atomic_store(&thrown[i].asked, 0), atomic_store(&thrown[i].done, 0);
         coop_actor_name(actor, thrown[i].name, sizeof thrown[i].name);
-        atomic_store(&thrown[i].id, id_of(actor)), atomic_store(&thrown[i].actor, actor);
+        atomic_store(&thrown[i].id, coop_actor_id(actor)), atomic_store(&thrown[i].actor, actor);
     }
     punlock();
 }
@@ -954,7 +953,7 @@ int coop_enemy_loot_take(uint64_t a, const char *nm) {
     for (int i = 0; i < PEND_N && !got; i++) {
         Pend *e = &pend[i];
         if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
-        e->state = 3, e->taken = a, e->taken_id = id_of(a), got = 2;
+        e->state = 3, e->taken = a, e->taken_id = coop_actor_id(a), got = 2;
     }
     punlock();
     return got != 0;

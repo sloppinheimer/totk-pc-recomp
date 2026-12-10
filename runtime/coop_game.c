@@ -1,5 +1,6 @@
 // Co-op: game structures and calls (coop_game.h). Found and tested with coop_spawn.c; docs/coop/facts/engine.md.
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,10 @@ void coop_rd_fail_report(void) {
     if (lost != said_lost) rt_log("coop: reads: %u failed at sites past the table", lost), said_lost = lost;
 }
 
+uint32_t coop_actor_id(uint64_t a) {
+    uint32_t g = 0;
+    return a && coop_rd(a + 0x10, &g, 4) ? g : 0;
+}
 const char *coop_actor_name(uint64_t actor, char *buf, size_t n) {
     uint64_t nm = actor ? coop_rd_ptr(actor + COOP_ACTOR_NAME) : 0;
     buf[0] = 0;
@@ -319,4 +324,37 @@ int coop_create_refused(const char *name) {
     if (!name || !name[0]) return 1;
     for (size_t i = 0; i < sizeof pre / sizeof *pre; i++) if (!strncmp(name, pre[i], strlen(pre[i]))) return 1;
     return 0;
+}
+
+int coop_fx_alive(const uint8_t h[8]) {
+    int8_t pool = (int8_t)h[0];
+    int16_t ix;
+    int32_t gen;
+    memcpy(&ix, h + 2, 2), memcpy(&gen, h + 4, 4);
+    if (ix < 0 || pool < 0 || pool > 15) return 0;
+    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), strides = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390);
+    uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
+    int32_t g = 0;
+    return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
+}
+
+int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash) {
+    uint64_t tab = bb ? coop_rd_ptr(bb + sec + 0x30) : 0;
+    int32_t size = 0, count = 0;
+    if (!tab || !coop_rd(bb + sec + 0x3c, &size, 4) || !coop_rd(bb + sec, &count, 4) || size <= 0 || size > 4096) return -1;
+    uint32_t at = hash % (uint32_t)size;
+    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
+        struct { uint32_t hash; int32_t index; } e;
+        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
+        if (e.hash == hash) return e.index >= 0 && e.index < count ? e.index : -1;
+    }
+    return -1;
+}
+
+int coop_body_pose(uint64_t body, float p[3], float r[9]) {
+    float m[12];
+    if (!body || !coop_rd(body + 0x98, m, sizeof m)) return 0;
+    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return 0;
+    for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
+    return 1;
 }

@@ -33,6 +33,16 @@ int coop_rd(uint64_t a, void *out, size_t n);
 uint64_t coop_rd_ptr(uint64_t a);
 void coop_rd_fail_report(void);   // logs failed reads per calling site every 5 s (call once per tick)
 const char *coop_actor_name(uint64_t actor, char *buf, size_t n);
+// An actor's own id (+0x10, engine.md 1.1), what an ActorLink's +0x10 is compared with; 0: no actor. The game uses a
+// gone actor's memory again, also for one of the same name, so a kept pointer is still that actor only while this matches.
+uint32_t coop_actor_id(uint64_t actor);
+// An effect handle (pool, -, index, generation) still names its live effect: the pools' bases and strides at
+// main+0x395f388 / +0x395f390, the entry's generation at +0x20.
+int coop_fx_alive(const uint8_t h[8]);
+// A blackboard key's index in section sec (open-addressed hash table at bb+sec+0x30, size at +0x3c, count at +0); -1 none.
+int coop_bb_index(uint64_t bb, uint32_t sec, uint32_t hash);
+// A physics body's last transform (+0x98, 3x4 rows): its place and rotation rows. 0: none, or not finite.
+int coop_body_pose(uint64_t body, float p[3], float r[9]);
 int coop_create_refused(const char *name);   // a name never made on another game's word (coop_game.c)
 uint64_t coop_resident_named(const char *name, uint64_t *ref_out);   // actor (and its reference object) or 0
 int coop_is_resident(uint64_t actor);
