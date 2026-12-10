@@ -626,13 +626,12 @@ void coop_check_reaction(uint64_t actor, const char *key) {
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
 // away; mode 0 is a drop), of an actor of the listed kinds: by its AI (OneShotEquipmentUserRequestChangeState, the
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay
-// (coop_enemy_copy.c, coop_check_by_sync set). Recorded as an event, "d" or "p" with the slot as its key and who made
+// (coop_enemy_copy.c, en_equip_by_sync set). Recorded as an event, "d" or "p" with the slot as its key and who made
 // it ("src": act, sync, or empty), since the slot's state byte the call writes holds only for a moment and the
 // second's line seldom sees it (PLAN.md step 5 item 8). "from" is where the call returns to (main+ offset, 0 outside
 // main): main+0x25260ac is OneShotEquipmentUserRequestChangeState's call (the lifted node), the AI's own draw or
 // put-away; other code calls it too, as a part of something else (PLAN.md step 6.1's cliff run: a lookout's drop of its
 // horn in its owner's game came with a put-away of that slot, which its copy, whose drop is the sync's, never makes).
-__thread int coop_check_by_sync;
 void coop_check_equip(Cpu *c) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || (c->x[2] & 0xffffffffu) - 1 > 1) return;
     uint64_t a = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
@@ -645,7 +644,7 @@ void coop_check_equip(Cpu *c) {
     e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
     memcpy(e->a, id, sizeof id);
     snprintf(e->key, sizeof e->key, "%u", (unsigned)(c->x[1] & 0xffffffffu));
-    snprintf(e->b, sizeof e->b, "%s", tl_act_actor == a ? "act" : coop_check_by_sync ? "sync" : "");
+    snprintf(e->b, sizeof e->b, "%s", tl_act_actor == a ? "act" : en_equip_by_sync ? "sync" : "");
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // A blow between an enemy and a Link, from the contacts a body's hit update (main+0x300a30) is about to build hits from,

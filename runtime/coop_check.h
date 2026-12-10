@@ -25,8 +25,6 @@ extern __thread int coop_check_emit_redo;
 int coop_check_emit_made(Cpu *c);
 void coop_check_emit_end(Cpu *c);
 void coop_check_reaction(uint64_t actor, const char *key);
-// the record marks this call the sync's
-extern __thread int coop_check_by_sync;
 void coop_check_equip(Cpu *c);
 // the mismatch checker's record, before any is taken out
 void coop_check_hits(uint64_t dc);

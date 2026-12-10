@@ -122,6 +122,8 @@ int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);
 // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
 uint64_t coop_enemy_hand_holder(uint64_t actor);
 
+extern __thread int en_equip_by_sync;   // the enemy sync replays a draw or put-away now
+
 #ifdef __cplusplus
 }
 #endif

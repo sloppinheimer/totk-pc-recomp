@@ -4686,6 +4686,9 @@ static void dp_turn(_Atomic uint16_t *w, uint32_t slot, uint32_t mode) {
     do nv = (uint16_t)(((v ^ (1u << 2 * slot)) & ~(2u << 2 * slot)) | (mode == 1 ? 2u << 2 * slot : 0));
     while (!atomic_compare_exchange_weak_explicit(w, &v, nv, memory_order_relaxed, memory_order_relaxed));   // (another slot's call on another thread is kept)
 }
+// (set around the enemy sync's own replay of a draw or put-away: the equipment hook below and coop_check.c tell it
+// from the AI's)
+__thread int en_equip_by_sync;
 void en_dp_owner(Cpu *c) {
     uint32_t slot = (uint32_t)c->x[1], mode = (uint32_t)c->x[2];
     if ((mode != 1 && mode != 2) || slot >= EN_EQ_N) return;
@@ -4694,7 +4697,7 @@ void en_dp_owner(Cpu *c) {
     if (!m) return;
     dp_turn(&m->dp_here, slot, mode);
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
-    if (coop_check_by_sync) { if (st == EM_COPY) dp_turn(&m->dp_word, slot, mode); return; }
+    if (en_equip_by_sync) { if (st == EM_COPY) dp_turn(&m->dp_word, slot, mode); return; }
     if (c->x[30] - MOD_MAIN_BASE != 0x25260ac || (st != EM_OWNED && st != EM_HELD)) return;
     dp_turn(&m->dp_word, slot, mode);
 }
@@ -7793,9 +7796,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint16_t here = atomic_load_explicit(&m->dp_here, memory_order_relaxed);
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!((w >> (2 * k + 1)) & 1) || ((here >> (2 * k + 1)) & 1) || !equip_held(eu, k)) continue;
-                    coop_check_by_sync = 1;
+                    en_equip_by_sync = 1;
                     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, 1, 0);
-                    coop_check_by_sync = 0;
+                    en_equip_by_sync = 0;
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx draws what its slot %d holds: its owner's first stated word %04x has it drawn, this game's last call no draw (its word %04x; answered %llu)", (unsigned long long)actor, k, w, here, (unsigned long long)(r & 1));
                 }
             }
@@ -7806,9 +7809,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!(((w ^ was) >> 2 * k) & 3)) continue;
                     int mode = (w >> (2 * k + 1)) & 1 ? 1 : 2;
-                    coop_check_by_sync = 1;
+                    en_equip_by_sync = 1;
                     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, (uint64_t)mode, 0);
-                    coop_check_by_sync = 0;
+                    en_equip_by_sync = 0;
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx %s what its slot %d holds, as its owner's (its word %04x; answered %llu)", (unsigned long long)actor, mode == 1 ? "draws" : "puts away", k, w, (unsigned long long)(r & 1));
                 }
             }
