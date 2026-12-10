@@ -474,7 +474,7 @@ static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) { 
 }
 static int reserve_child_name(const char *nm) {
     if (en_talus_arm(nm)) return 1;
-    if (strstr(nm, "_Bone_") && strstr(nm, "_Head")) return 1;
+    if (en_stal_head(nm)) return 1;
     // (a Talus's weak point, its WeakPointUser's actor, and an Evermean's Real, its Dummy's holder child: coop_enemy_rel.c
     // walk_weakpoints, walk_dummies. A Real whose Dummy has neither a placement nor a spawn key is never sent: each game's
     // own Dummy makes its own.)

@@ -1354,7 +1354,7 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     char body[64] = "";
     float near = 0;
     if (en_talus_arm(n) || en_talus_ore(n)) near = 40;
-    else if (strstr(n, "_Bone_") && strstr(n, "_Head")) {
+    else if (en_stal_head(n)) {
         const char *h = strstr(n, "_Head");
         snprintf(body, sizeof body, "%.*s%s", (int)(h - n), n, h + 5);
         near = 25;

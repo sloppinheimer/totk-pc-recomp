@@ -1330,7 +1330,7 @@ static const char *const *mat_kind(const char *n) {
     if (en_talus_body(n)) return mat_talus;
     if (!strcmp(n, "Enemy_Giant_Bone") || !strcmp(n, "Enemy_Giant_Bone_AllDay")) return mat_stalnox;
     if (!strncmp(n, "Enemy_Giant_Bone", 16)) return NULL;   // (its eye, Rib, Chin, Arm_L)
-    if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
+    if (strstr(n, "_Bone_") && !en_stal_head(n)) return mat_stal;
     return NULL;
 }
 static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {   // this actor's material indices, once (1: any found)

@@ -344,6 +344,8 @@ void en_entry_free(En *e);
 static inline int en_talus_arm(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "_Arm_"); }
 static inline int en_talus_ore(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strstr(n, "WeakPoint"); }
 static inline int en_pebblit(const char *n) { return !strncmp(n, "Enemy_Golem_Little", 18); }
+// A Stal enemy's head (Enemy_*_Bone_*_Head*), a part its body throws or loses; the body is a _Bone_ name without it.
+static inline int en_stal_head(const char *n) { return strstr(n, "_Bone_") && strstr(n, "_Head"); }
 static inline int en_talus_body(const char *n) {
     return !strncmp(n, "Enemy_Golem", 11) && !en_pebblit(n) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint");
 }
