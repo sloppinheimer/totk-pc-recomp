@@ -7,7 +7,7 @@
    reliable message once the enemy sync was on by default.
 2. Every hooked address in runtime/coop_hooks.h is main+offset written as 0x70 and eight hex digits, and none is listed
    twice (an extra digit never matches; three hooks were dead that way), and some co-op code names it.
-3. Each TOTK_COOP_TEST_* setting the runtime reads is set by a script in tools/coop (rule 6): listed, not failed.
+3. Each TOTK_COOP_TEST_* setting the runtime reads is set by a script in tools/coop (rule 6), apart from a known list.
 4. No co-op function calls rt_call without keeping the caller's registers: rt_call sets x0..x(n-1), leaves its answer in
    x0 and restores only x30 and pc, so a hook that called it and then let the original run gave the original its
    arguments overwritten (the lead's review, 2026-11-25). Each rt_call( in runtime/coop_*.c is in a function that copies
@@ -26,7 +26,7 @@
    fix is on, with no setting (the tester, 2026-11-30). A name there that nothing reads any more fails too.
 10. Every row of PLAN.md "Known gaps" has an owner and a next step in tests/coop_owners.txt, and nothing open stands elsewhere
    in PLAN.md: a gap with nobody on it is forgotten (the tester, 2026-11-30).
-Exit 1 when check 1, 2 or 4 to 10 fails.
+Exit 1 when any check fails.
 """
 import re
 import sys
@@ -90,7 +90,20 @@ for s in src.values():
     read |= set(re.findall(r'cfg_get\("(TOTK_COOP_TEST_[A-Z0-9_]+)"\)', s))
 scripts = ''.join(p.read_text(encoding='utf-8', errors='replace') for p in (root / 'tools' / 'coop').iterdir() if p.is_file())
 unset = sorted(n for n in read if n not in scripts)
-print(f'test settings read: {len(read)}; set by no script in tools/coop: {", ".join(unset) if unset else "none"}')
+# The settings no script set when this check began to fail on them (2026-12-10): each is either given a script or
+# removed with its code, which is the user's call; a new one fails.
+UNSCRIPTED = {'TOTK_COOP_TEST_ABLOG', 'TOTK_COOP_TEST_DOME_SENT', 'TOTK_COOP_TEST_FOE_DROP', 'TOTK_COOP_TEST_HELD_DYN',
+              'TOTK_COOP_TEST_HELD_PLACE', 'TOTK_COOP_TEST_KEEP_LIFE', 'TOTK_COOP_TEST_MASH', 'TOTK_COOP_TEST_MOVES_REFORCE',
+              'TOTK_COOP_TEST_NO_COPY', 'TOTK_COOP_TEST_SAGE_SAVE', 'TOTK_COOP_TEST_SPAWNDROP', 'TOTK_COOP_TEST_SPAWN_DELETE',
+              'TOTK_COOP_TEST_STALE_COPY'}
+for name in unset:
+    if name not in UNSCRIPTED:
+        print(f'FAIL {name} is read by the runtime and set by no script in tools/coop (rule 6)')
+        fail = 1
+for name in sorted(UNSCRIPTED - set(unset)):
+    print(f'FAIL {name} is in UNSCRIPTED but a script sets it now, or nothing reads it: take it off the list')
+    fail = 1
+print(f'test settings read: {len(read)}; set by no script in tools/coop: {len(unset)}, all on the known list')
 
 # ---- 4. Every message type a co-op file sends has a reader ------------------------------------------------------------
 # A reliable type goes to the reader coop_msg.c reader_of routes it to (the enemy sync's for the types in ENM_ALL,
