@@ -730,7 +730,7 @@ static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 
     return held;
 }
 // What an enemy wears, gone by a blow (an Octorok's grass or rock, a Bokoblin's or Lizalfos's horn, a Hinox's greave):
-// the placed objects' destroy notice (coop_players.c destroy_watch) keyed it by each game's own world key, which is not
+// the placed objects' destroy notice (coop_objects.c destroy_watch) keyed it by each game's own world key, which is not
 // the same in two games for an object its enemy made: in build/survey-octa3 B's Link broke the grass on B's copy of an
 // Octorok ("OctObj_Grass_05 (key 0264155b) was destroyed here"), A answered "not here", and A's own broke under
 // 65360ff5, which B had not either; A's enemy wore it 2 s after B's had none. It is told by its enemy's identity (the
@@ -4232,7 +4232,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
 
 // ---- What enemies hold ---------------------------------------------------------------------------------------------------
 // Every actor an enemy of a listed kind holds here, and what is fused to it (a held weapon's attachment: the link at
-// +0xb0 of the weapon's component [[w+0x228]+0x208]), as a set the object mirror asks (coop_players.c prop_fn): such an
+// +0xb0 of the weapon's component [[w+0x228]+0x208]), as a set the object mirror asks (coop_objects.c prop_fn): such an
 // actor belongs to its enemy and is no loose object. A Fire Wizzrobe's rod carries a ruby (Item_Ore_B) fused to it; the
 // mirror sent the ruby as an object of its own, and the other game showed a second gem floating beside the copy's rod
 // that did not vanish when the Wizzrobe did (a play session, 2026-11-16). Rebuilt by phase 0 four times a second.
@@ -4382,7 +4382,7 @@ int coop_enemy_holds(uint64_t actor) {
     return 0;
 }
 // Whether an enemy of a listed kind that this game has had for under 3 s stands within m of p: what is made beside it
-// then is most likely its equipment on the way into its hand (the object mirror waits for it; coop_players.c prop_fn).
+// then is most likely its equipment on the way into its hand (the object mirror waits for it; coop_objects.c prop_fn).
 // The young enemies' places are gathered once a frame (per thread), not walked for each object asked: coop_players.c
 // prop_fn asks for every object it scans, and the walk of every cell was the co-op code's top function in the camp's
 // profile (build/perf-camp6, about 0.1 ms a frame).
@@ -5736,7 +5736,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put on body %d of its platform %016llx, at %.2f %.2f %.2f in its frame", e->name, (unsigned long long)e->id.a, (int)x->sup_k, (unsigned long long)x->sup_id.a, lp[0], lp[1], lp[2]);
     return 1;
 }
-// (the boards of a fort Talus, coop_players.c fix_report and fix_receive) the frame they are fixed in: the Talus's
+// (the boards of a fort Talus, coop_objects.c fix_report and fix_receive) the frame they are fixed in: the Talus's
 // RigidBody_Fort, to which both boards' Fixed constraints bind them (research R48 0.1). Its controller entity
 // Golem_Fort_Body lists ten tracked units with Fort last (R48 0.1, read in the data), and the body list here
 // (coop_life.c coop_life_bodies, 26 bodies for a fort Talus, built from the same data in both games) has it as body 10
@@ -8359,7 +8359,7 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
 // Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
 // (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
 // AI hides again in a new one while the other game shows its copy: the case of a copy given its owner's slot-7 thing by
-// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_players.c destroy_watch).
+// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_objects.c destroy_watch).
 static void grass_drop_test(Cpu *c) {
     static int at = -2, done;
     static uint64_t first_ns, who;
@@ -9282,7 +9282,7 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
 // A weapon an enemy lets go of is one actor in the owner's game, from hand to ground to the next hand. The copy's game
 // deleted the copy's at the owner's let-go and made one by name in the next copy's hand, and showed nothing on the
 // ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
-// the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
+// the owner's object of it when that comes (coop_objects.c coop_obj_adoptable) instead of making a second, and when the
 // owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
 // up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. It was off from
 // 2026-11-24 (the tester's rule): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in

@@ -273,7 +273,7 @@ static void wpb_watch(En *e, uint32_t frame) {
         if (nt <= 40 || !(nt % 50)) rt_log("coop: en: weak point: %s's %s (entry %d) broke here: the others are told (%u so far)", e->name, gone_o[g].name, gone_idx[g], nt);
     }
 }
-int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_players.c destroy_watch: the breaks to tell, taken)
+int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_objects.c destroy_watch: the breaks to tell, taken)
     plat_mutex_lock(&wpb_lk);
     int n = wpb_out_n < max ? wpb_out_n : max;
     memcpy(out, wpb_out, sizeof(CoopObj) * (size_t)n);
@@ -281,7 +281,7 @@ int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_players.c destroy_wat
     plat_mutex_unlock(&wpb_lk);
     return n;
 }
-void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs_receive, kind 6: another game's break)
+void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_objects.c objs_receive, kind 6: another game's break)
     Enid id = {0};
     int idx = -1;
     memcpy(&id.a, &o->q[0], 8), memcpy(&id.b, &o->q[2], 4), memcpy(&idx, &o->q[3], 4);

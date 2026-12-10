@@ -163,7 +163,7 @@ thing that one game's quest makes and the other game's story never makes, and a 
   (`coop_ent.c`), so with that sync off the NPC is not drawn and not talked to but can still be touched **[read]**.
 - **A thing (no enemy) a quest makes** (an NPC's cart, a cutscene's prop): the object mirror sends a thing as this
   Link's made object only when it first appears within 6 m of this Link and nearer it than any stand-in, or when this
-  Link holds it **[read: coop_players.c prop_fn]**. A quest thing made beside the player was so taken for the player's,
+  Link holds it **[read: coop_objects.c prop_fn]**. A quest thing made beside the player was so taken for the player's,
   and made in the other game, whose story never made it. Now one first seen while this game plays an event is its
   story's: left to its own game until a player holds it (Ultrahand, Recall, the hands), when it becomes that player's
   made object as any held thing does (counted and named) **[built]**. The rule's "an

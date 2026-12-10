@@ -3036,7 +3036,7 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
 }
 // Whether an actor is held: in a slot of the equipment user of this game's Link or of a stand-in, or by an enemy
 // (coop_enemy_holder). A weapon held is never "the lying one" a pick message names. In the fifth step 4a run the message
-// named a weapon by its key (its name and where it was first seen, half a metre: coop_players.c coop_obj_find), and in B
+// named a weapon by its key (its name and where it was first seen, half a metre: coop_objects.c coop_obj_find), and in B
 // that key found B's own Link's Weapon_Sword_168: B's gear went to none right after the delete, and A's stand-in of
 // it was emptied. [guess: both Links carry that sword from the camp save's one starting spot, so its key is the same]
 static int held_by_anyone(uint64_t a) {

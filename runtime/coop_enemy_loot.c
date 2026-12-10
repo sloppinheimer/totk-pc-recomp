@@ -2,7 +2,7 @@
 //
 // A copy rolls and makes no drops (both the reserve and the release of its death sit under the death component's
 // "no drops" bit, which a copy has), so loot is made in the owner's game alone, by main+0x1c78060: one create request
-// (main+0x599670) per item with the dying enemy as creator. The object mirror (coop_players.c prop_fn) sent a new loose
+// (main+0x599670) per item with the dying enemy as creator. The object mirror (coop_objects.c prop_fn) sent a new loose
 // object only when it first saw it within 6 m of this Link and nearer it than any stand-in, and never a Weapon_ within
 // 3 m of an enemy: loot of a kill far from the owner's Link, or by the other player's blow, and every weapon an enemy
 // let fall, stayed in the owner's game alone. Here the owner's game notes each item as it is asked for, and each weapon
@@ -16,7 +16,7 @@
 // mirror's scan sees an actor only once it runs its calc, so a Hinox's loot came to the mirror about 7 s after its ask,
 // and a note kept 300 frames had gone by then. A note now waits while its dropper is there and 10 s after it has gone
 // (at most 4 min), for an object of its name within 20 m of where the dropper was. Read with it, in the mirror
-// (coop_players.c prop_fn): a note was used up by any object of its name the scan saw, also one already made (a kill's
+// (coop_objects.c prop_fn): a note was used up by any object of its name the scan saw, also one already made (a kill's
 // first Item_Enemy_07 could take its sibling's note on the next scan), and a taken object was still held to the
 // new-objects gate of a load or warp and then never asked again; and the place a note was held to was any dying
 // enemy's at the ask, which the dropper is not yet. So an object made for a note is not asked again (made_ring), a note
@@ -306,7 +306,7 @@ void coop_enemy_loot_bind(uint64_t a, const char *nm) {
     uint32_t k = atomic_fetch_add(&n_auto_bound, 1);
     if (k < 40 || !((k + 1) % 100)) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game marked created (%u bound so far)", got, nm, (unsigned long long)a, k + 1);
 }
-// The bound auto notes' actors not taken yet, for the object mirror's scan (coop_players.c report_props): fn is called
+// The bound auto notes' actors not taken yet, for the object mirror's scan (coop_objects.c report_props): fn is called
 // for each that ran no calc in the last second (the scan of the live list has it otherwise), outside the lock.
 void coop_enemy_loot_bound(void (*fn)(uint64_t a, void *arg), void *arg) {
     if (!atomic_load(&n_auto)) return;
@@ -333,7 +333,7 @@ static int pend_room(uint32_t frame) {   // (under pend_lock) a free entry, else
     if (i == PEND_N && old < PEND_N) ev_push(3, &pend[old], 0, "no object of its name was found, and the table of noted drops was full"), pend_free(&pend[old]), i = old;
     return i;
 }
-// Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_players.c destroy_apply;
+// Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_objects.c destroy_apply;
 // the sender's number is the lower one): when it broke here by itself too within the last 5 s, both games dropped. This
 // game's drops of it go: those made, those taken, and those still to come once they are there (yield_tick). Things that
 // fell or were pushed lie apart in the two games: 6 m. What is never sent (an arrow bundle) is each game's own and stays.
@@ -437,7 +437,7 @@ static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
     }
     return 0;
 }
-// The object mirror (coop_players.c prop_fn) did not take an object of a noted name, for why (a reason it states).
+// The object mirror (coop_objects.c prop_fn) did not take an object of a noted name, for why (a reason it states).
 void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     float p[3];
     if (atomic_load(&n_letgo)) {
@@ -513,7 +513,7 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
     if (star) { coop_star_dropped(a, id); }
     return drop;
 }
-// The object mirror (coop_players.c report_props) found a drop it made under number id held by an enemy once more (a
+// The object mirror (coop_objects.c report_props) found a drop it made under number id held by an enemy once more (a
 // let-go weapon picked up again, or a dying enemy's slot still listing it): told to the record once, as kind 4, so
 // sync_audit does not take the drop it does not send while held for one missing.
 void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *holder) {
@@ -547,7 +547,7 @@ void coop_enemy_loot_audit(FILE *f) {
 }
 
 // A weapon an enemy this game runs let go of (or threw), noted: the object mirror takes it as this game's object wherever
-// it lies (coop_players.c prop_fn, coop_enemy_loot_take). From the drop request's hook below, and from a Gibdo's stuck
+// it lies (coop_objects.c prop_fn, coop_enemy_loot_take). From the drop request's hook below, and from a Gibdo's stuck
 // weapon its update let go of (coop_enemy_zstuck.c zs_note_drop). by: its enemy's name; at: where it was let go of.
 // The noted drop's serial, 0 when it was noted already or the table is full.
 int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thrown) {
@@ -592,7 +592,7 @@ int coop_enemy_loot_letgo(uint64_t w, const char *by, const float at[3], int thr
 // A drop refused here is another game's to send; should that player leave before it has, the thing would be in no game.
 // So what was refused is kept: the items' names and counts, where, and whose it was (who set the thing off, or the player
 // whose game runs the enemy; not known, anyone's). Within 10 s: listed there of late, it came, and stays by the
-// leave's own rule (coop_players.c "What a leaving player's enemies dropped"). That player gone first: made here
+// leave's own rule (coop_objects.c "What a leaving player's enemies dropped"). That player gone first: made here
 // (coop_left_make), named alike in every game that refused it when the thing set off names it. Refused by a game whose
 // word was never to come (it had left already): not refused at all.
 #define REF_N 16
@@ -767,7 +767,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // What a copy throws flies in each game by that game's own physics, so a Hinox's trunk broke 0.09 s after the throw on one screen,
 // as if in the hand, and 0.8 s after it on its owner's (sessions/20261130-012910, game 1's log 5904 and 5909, game 2's 5646 and
 // 5706). So a break of it here (a death of kind 1, 8 or 16) waits for its owner's: for HOLD_F frames it is refused, and it is
-// done when the owner's word comes (a destroyed thing of its name, coop_players.c destroy_apply; a made one that broke,
+// done when the owner's word comes (a destroyed thing of its name, coop_objects.c destroy_apply; a made one that broke,
 // made_died_apply) or when none has by then (its Link was too far off to tell it). Explosives go by their own rules: not held.
 // A trunk's break is such a death [read]: its graph (AI/LumberedTreeTrunk.root), let go of by a hand, asks kind 16 at its body's
 // first contact (OneShotDeathRequestDeath, main+0x251722c -> main+0x1b4b738), as the life update does for one with no life left

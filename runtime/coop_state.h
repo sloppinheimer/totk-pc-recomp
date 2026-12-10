@@ -14,7 +14,7 @@ extern "C" {
 // weapon made with the cut name had nothing on it.
 #define COOP_FUSE_NAME 48
 
-// A world object the player shot, made or moved (coop_players.c, "world objects"). Its own (arrows, fused materials,
+// A world object the player shot, made or moved (coop_objects.c, "world objects"). Its own (arrows, fused materials,
 // dropped and made objects): shown in the other games as a copy, by the owner's number. One every game has (a
 // placed rock it moves): COOP_OBJ_KEYED | its key, and the other games move their own to match.
 // Sent in OBJS packets of their own (coop_net_objs_send): one when it changes, again once a second, and once with an
@@ -30,7 +30,7 @@ typedef struct {
     float pos[3], q[4];               // world position, rotation as a quaternion x y z w
     char att[COOP_FUSE_NAME];         // a weapon or shield: the actor name of what is fused to it ("" nothing)
     int32_t life, att_life;           // a weapon or shield: its life, and with att the material's, as the owner's have them (0 not known)
-    int32_t ex;                       // ... its modifier: its type << 24 | its value (0 none; coop_players.c weapon_ex)
+    int32_t ex;                       // ... its modifier: its type << 24 | its value (0 none; coop_objects.c weapon_ex)
 } CoopObj;
 #define COOP_OBJ_AUTOBUILT 1
 #define COOP_OBJ_LOCAL 2
@@ -41,13 +41,13 @@ typedef struct {
 #define COOP_OBJ_ONENEMY 16 // an object fixed to an enemy (a fort Talus's board): pos and q in that enemy's frame, the id
                             // COOP_OBJ_KEYED | the enemy's identity folded, shifted by 1 | the object's side (coop_players.c)
 #define COOP_OBJ_DROP 64     // in a listing (kind 0): what an enemy, a broken thing or a dragon of its owner's game left. It stays
-                             // when its owner's player leaves (coop_players.c "What a leaving player's enemies dropped"), or
+                             // when its owner's player leaves (coop_objects.c "What a leaving player's enemies dropped"), or
                              // travels away ("A drop whose owner goes away")
 #define COOP_OBJ_STAYS 32    // in a listing, without ONENEMY: an item or weapon its owner's player put there. It stays when its owner's
                              // game unloads it ("A drop whose owner goes away"), and goes when its owner's player leaves
 #define COOP_OBJ_AWAY 128    // in a listing: its owner's game has unloaded it (a travel, out of range). Kept, never made anew, until
                              // the player its owner names has it, at most some seconds
-#define COOP_OBJ_CUT 64      // a destroy notice (kind 3): a tree cut there, its pieces in the entries after it (coop_players.c "A tree's cut")
+#define COOP_OBJ_CUT 64      // a destroy notice (kind 3): a tree cut there, its pieces in the entries after it (coop_objects.c "A tree's cut")
 #define COOP_OBJ_CUTPIECE 128 // a destroy notice (kind 3): a piece that tree's cut made there (its stump, its trunk), the tree's id; made here by name
 #define COOP_OBJ_ONDECK 32  // with ONENEMY: pos and q in the frame of that enemy's deck body (a fort Talus's RigidBody_Fort), not its actor's
 // One slot of a Link's animation player (TotK Online sends seven to its stand-in; read for behaviour only; sixteen
@@ -159,7 +159,7 @@ _Static_assert(sizeof(NetState) >= offsetof(NetState, mask) + sizeof(CoopMask) *
 #define COOP_GEAR_SLOTS 6
 
 
-// An OBJS packet: u16 count, u16 kind, then count CoopObj. The kinds (coop_players.c objs_receive takes each):
+// An OBJS packet: u16 count, u16 kind, then count CoopObj. The kinds (coop_objects.c objs_receive takes each):
 enum { COOP_OBJS_LIST = 0, COOP_OBJS_TAKEN = 1, COOP_OBJS_HANDOVER = 2, COOP_OBJS_DESTROY = 3, COOP_OBJS_CHEST = 4,
        COOP_OBJS_WORN = 5, COOP_OBJS_WEAKPOINT = 6, COOP_OBJS_FUSE = 7, COOP_OBJS_FUSE_OFF = 8, COOP_OBJS_LEFT = 9 };
 #define COOP_OBJS_PACKET_MAX (4 + COOP_OBJS_PER_PACKET * (int)sizeof(CoopObj))

@@ -259,7 +259,7 @@ Before each calc, `en_copy_precalc`:
   owner's, except for the action layer's default names (PLAN.md step 5 item 6): the draw and put-away write it (the
   replay's since the seventh survey, their own Drawn and Sheathed actions' before), and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
   owner's hidden: not written"). A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's
-  own delete (`coop_players.c coop_deleted_here`), never told to the others as destroyed: told, the owner's game
+  own delete (`coop_objects.c coop_deleted_here`), never told to the others as destroyed: told, the owner's game
   destroyed its own dropped loot of that key. So are a thing a copy threw, once it rests (`coop_enemy_loot.c
   en_loot_phase0`), and this game's object another game's enemy picked up (`coop_enemy_fx.c`).
 - **Throws.** When the owner's enemy throws (EQUIP, thrown), the copy makes the same throw with the owner's request
@@ -394,7 +394,7 @@ drops' memory were sent as drops and made twice in the other game (the tester's 
 and "noted drop <n> ... given up ...: <why>". Each note, made or given up, goes to the audit record ("loot"), which
 `tools/coop/sync_audit.py` judges as `loot-missing`. A weapon made already that an enemy picks up and lets go of again has
 its new note done at once, under the number its object has (2026-11-30). A drop of a name a Link has in hand is sent as any
-other (coop_players.c gear_loose). What both games broke by themselves: [drops-and-handover-effects.md](drops-and-handover-effects.md).
+other (coop_objects.c gear_loose). What both games broke by themselves: [drops-and-handover-effects.md](drops-and-handover-effects.md).
 
 When the owner's actor is gone, **DEATH_END** frees the entry everywhere (`en_dead`). A copy still dying ends by
 itself; one whose death has not passed its third phase is first marked (`EnCell.death_sig_frame`, 2 s), and once it
@@ -693,12 +693,12 @@ For finding a fault (tests):
 **Built in, with no setting** (2026-11-30):
 - What an enemy drives is its enemy's: the build its Rider's ridable belongs to (the ridable and every part glued to it) is put in the enemy-held set in both games, so the object sync neither sends it nor takes reports for it (nor for anything else an enemy holds), and the enemy's owner states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY, 102), toward which the other game moves its own build's root (the ridable) by speed each tick, its glue carrying the rest (from 0.2 m low until within 0.02 m every part of it by the root's one rigid motion: a build that hangs in the air drags a root moved alone), and puts the whole build at once when the root is over 0.5 m or 0.35 rad off (`coop_enemy_carry.c` coop_enemy_carry_tick). A part destroyed in the game that runs the enemy is told in the message's gone list (its key, for 3 s, when its life was 0 or the enemy was within 60 m of that game's Link) and the copy's game destroys its own part of that key; a destroy notice for a held part is applied only by the game that runs its holder, whose gone list then tells the rest (`coop_enemy_carry.c` "A part destroyed"). An enemy that rides nothing has what its Lifter holds ([comps+0x308], not an enemy) taken the same way, and at the let-go its owner states an empty build so the copy's game lets go at once. First run shook (history/plan-steps.md "The first carry run"); the root-only drive hung 2.4 m low in the play of 2026-11-27 (D35); PLAN.md "What an enemy carries or drives" has its pass.
 - A copy's build that nothing holds up in its game (the Yiga rider's vehicle, which its owner's rider holds in the air by its own AI): the root is driven by speed between two puts at once too, its pull at most 15 m/s, and a put gives each part its owner's speed, so the build no longer falls between puts and through the rider's copy (`coop_enemy_carry.c` coop_enemy_carry_tick; move-tour-findings.md Assassin_Rider).
-- What an enemy wears (an Octorok's grass, a horn, a greave, a held weapon), gone by a blow in one game, goes in the other by its enemy's identity and slot (coop_players.c destroy_watch, worn_apply; PLAN.md "What an enemy wears, gone by a blow").
+- What an enemy wears (an Octorok's grass, a horn, a greave, a held weapon), gone by a blow in one game, goes in the other by its enemy's identity and slot (coop_objects.c destroy_watch, worn_apply; PLAN.md "What an enemy wears, gone by a blow").
 - A fort Talus's boards stated and held in its deck body's frame, not its actor's.
-- A board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release).
+- A board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_objects.c fix_held_release).
 - A hidden Korok found in one game is told to the others by its placement hash (ENM_KOROK, 113, reliable) when its blackboard IsChecked or its logic plug Appear turns true (`coop_korok.c`; docs/coop/puzzles-and-shrines.md "G").
 - The other game, when its player was there (200 m), writes IsChecked on its own Korok of that placement, so its own discovery event gives that player the seed and the save flag (puzzles-and-shrines.md "Koroks, only if there").
-- Destroy_watch notes Korok balloons and targets (`FldObj_KorokTarget*`) within 120 m of this Link, not 20, so one shot from afar is told as broken (`coop_players.c dwatch_fn`; "E"); the other game takes it with the sender within 130 m, and by the nearest of its name within 8 m when its key is not found there (a pinwheel's or rail's).
+- Destroy_watch notes Korok balloons and targets (`FldObj_KorokTarget*`) within 120 m of this Link, not 20, so one shot from afar is told as broken (`coop_objects.c dwatch_fn`; "E"); the other game takes it with the sender within 130 m, and by the nearest of its name within 8 m when its key is not found there (a pinwheel's or rail's).
 - A swaying ground's six phases (GroundControlActor_WaveLoop) taken from the host, as a turning ground's angle is (`coop_ground.c`, "Swaying ground"; docs/coop/puzzles-and-shrines.md "Shrine machinery on a clock").
 - A shrine's hit switch (SwitchHit, SwitchHitOnce, DgnObj_SwitchHitGravity) turned by its own AI is told by placement hash, and a game whose Link is in the sender's shrine map (its own view of the sender) sets the same AI bool "Active" through the blackboard's setter (`coop_switch.c`; puzzles-and-shrines.md "H, hit switches").
 

@@ -30,7 +30,7 @@ A joiner misses what is sent once and not kept. Each sync, read:
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
 - **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
-  (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
+  (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_objects.c prop_fn`, its touched entries
   kept). Once the mover's game has unloaded it, loads or has left, the game that still has it states it where it stands, so
   the mover's own, made again as it loads at its place in the map [inferred: main+0x5993d0's callers all take the
   placement], goes where it was left ("Two games and one placed thing"; loose bodies alone, no pick-ups: PLAN.md F10).
@@ -491,7 +491,7 @@ would fuse the weapon again at its next equip; a wrong entry cleared loses a pla
 The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
 take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
 
-- **A tree cut, pulled up or felled, anywhere loaded** (coop_players.c "A tree's cut", "A tree felled anywhere"):
+- **A tree cut, pulled up or felled, anywhere loaded** (coop_objects.c "A tree's cut", "A tree felled anywhere"):
   - **Where it is seen.** A cut ends in the delete request with reason 0 (facts/engine.md 4.5). `coop_players_tree_delete` (called by
     coop_life.c at the delete request, before it runs) reads the tree's Lumbered component there. Its state tells a cut
     (3 and up; 2 and up for a low tree) from an area going away (1, not told). Its links name its stump and its trunk.

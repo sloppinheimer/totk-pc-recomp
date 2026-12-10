@@ -250,7 +250,7 @@ void coop_chest_own(uint64_t a, uint32_t id) {
 }
 
 // A chest's record goes to another owner and number: its owner left and this game took it over, or it is a copy of
-// another's again (coop_players.c "What a leaving player's enemies dropped"). What it holds and whether it is opened stay:
+// another's again (coop_objects.c "What a leaving player's enemies dropped"). What it holds and whether it is opened stay:
 // its content is the one this game's chest decided as its AI started, from the same table (the owner's own roll is in
 // its graph and is not read; the same thing where a Drop__DropActor names it). owner 0: this game's, in no session now.
 void coop_chest_move(int owner, uint32_t id, int to_owner, uint32_t to_id) {
@@ -319,7 +319,7 @@ void coop_chest_copy_made(int owner, uint32_t id, uint64_t a) {
            owner, e->name, id, t, e->table, d, e->drop, e->opened);
 }
 
-// A record or a claim from player from (coop_players.c objs_receive, kind 4)
+// A record or a claim from player from (coop_objects.c objs_receive, kind 4)
 void coop_chest_receive(Cpu *c, const CoopObj *o, int from) {
     int me = coop_net_id();
     uint32_t owner = 0;

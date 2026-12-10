@@ -535,7 +535,7 @@ void own_req(Ent *e, uint8_t kind, uint32_t value) {
     a->used = 1, a->id = req_next++, a->e = e->id, a->kind = kind, a->value = value, a->opened = ent_ms(), a->sent = 0;
     if (!req_next) req_next = 1;
 }
-// REQ_FUSED (coop_players.c "A fused object"): another player's Link has fused its copy of an entity this game owns. It is
+// REQ_FUSED (coop_objects.c "A fused object"): another player's Link has fused its copy of an entity this game owns. It is
 // its attachment now, so it goes here: stated dead by a plain delete, its actor deleted, whatever it was glued to left to
 // the island rules (its edges go with it, and the rest is stated again). Refused when this game's Link has fused its own
 // meanwhile (both keep one). A delete the game refuses (a lock held) is asked again for 5 s.

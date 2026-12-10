@@ -366,7 +366,7 @@ int coop_elem_shown_strike(uint64_t actor) {   // the blast actor of a strike th
         if (frame - strike_shown[i].frame <= 150 && fabsf(p[0] - strike_shown[i].pos[0]) < 3 && fabsf(p[2] - strike_shown[i].pos[2]) < 3) return 1;
     return 0;
 }
-// (coop_players.c prop_fn) the blast of another game's strike shown here: its own game's strike, not an object of this
+// (coop_objects.c prop_fn) the blast of another game's strike shown here: its own game's strike, not an object of this
 // game's to send. The object mirror sent it as made here, and its game made a copy beside its own strike: two blasts
 // at one place in game B, at its strikes 2 at 31322.1 and 31332.6, in survey-builder's build/moves-b7-LikeLike_S
 // ("a copy of object 2 (LightningStrike) is here" in B, "I made LightningStrike" in A)
@@ -786,7 +786,7 @@ static int comp_hook(Cpu *c) {
     // owner does (the flame put on it); only what it holds is kept out of this world's reactions, and shows what its
     // owner's item does by its owner's statement instead (links_phase0).
     // (and what is fused to it: lit or set off by this world's fire, a stand-in's fused bomb went off in this game alone. Not
-    // one set off here on its owner's word, coop_players.c "A fused material going off")
+    // one set off here on its owner's word, coop_objects.c "A fused material going off")
     int held = !in && es == EM_FREE && (coop_standin_item(actor) || coop_fuse_shown_att(actor));
     {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
         // with what the enemy sync says of it as a projectile

@@ -385,7 +385,7 @@ static void dup_one(int cell, uint64_t a, void *arg) {
 }
 static void dup_count(void) { coop_world_n_enemies = 0, each_live(dup_one, NULL); }
 // Whether a live enemy of this game (synced or not) stands within m of p: a weapon there is in its hand (or was), not
-// a thing lying in the world (coop_players.c, prop_fn). Night's Stalkoblins are made in each game on its own and not
+// a thing lying in the world (coop_objects.c, prop_fn). Night's Stalkoblins are made in each game on its own and not
 // synced; one's sword was sent as a moved object and its copy hung in the air in the other game (a play session,
 // 2026-11-07).
 int coop_enemy_within(const float p[3], float m) {

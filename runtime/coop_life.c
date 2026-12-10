@@ -126,7 +126,7 @@ static void foe_end_log(Cpu *c, uint64_t off) {
 
 // How this Link's arrow's fused material ends here (a death or a delete, its kind or reason x1, x2, and the caller
 // chain): what a copy of it in another game must be given to go off as it did. Farosh's horn has no life, so the copy's
-// set-off by life does nothing (coop_players.c arrow_copies). The first 40.
+// set-off by life does nothing (coop_objects.c arrow_copies). The first 40.
 static void fuse_end_log(Cpu *c, uint64_t off) {
     static _Atomic int said;
     uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
@@ -164,7 +164,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     }
     if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == COOP_DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
-    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_players.c "A tree's cut")
+    if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_objects.c "A tree's cut")
     if (off == DELETE_REQUEST) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
     if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { en_creator_deleted(c->x[0]); }
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }

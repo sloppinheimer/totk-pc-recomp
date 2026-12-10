@@ -190,7 +190,7 @@ code that I found [estimate].
   - I found no run that entered a shrine with a second game watching. A dry run of it is the first proof.
 
 ### Read 2: Korok balloons and targets through the destroy notice [read]
-- `coop_players.c destroy_watch` notes every keyed actor (not an entity, not a copy, not a name prop_skip leaves out)
+- `coop_objects.c destroy_watch` notes every keyed actor (not an entity, not a copy, not a name prop_skip leaves out)
   **within 20 m of this game's own Link** (dwatch_fn's test on the squared distance, > 400). Every 10 ticks it tells, by
   world key, any noted actor that went to state 7 to 11.
 - **So a balloon or target this Link breaks from more than 20 m away is never told.** The Korok archery kinds
@@ -210,7 +210,7 @@ code that I found [estimate].
   `HoldActorObserverBySensorHitInfo` with ActorName DgnObj_AncientBall_03 and ActorNum 1, held 45 frames into
   `ActorLogicSwitchAS`. So the other game's switch fires from its own ball standing in its area.
 - **Read, 2026-12-01: it fires.** The mirror moves the other game's own body by its velocity while it is under 0.5 m off, and sets the
-  body itself when it is farther (coop_players.c force_to), so the sensor has the body. The look for it goes over every actor, at
+  body itself when it is farther (coop_objects.c force_to), so the sensor has the body. The look for it goes over every actor, at
   rest too (coop_world.c coop_actors_recent); "not updated here" is of 2026-11-05 and no longer so. A game that has none of that key
   shows a copy, and the observer asks the actor's name alone (ActorName, ActorNum 1), so a copy of the ball counts as the ball.
 - **Mended there:** a key once missing stayed missing, so the copy stayed beside the game's own thing once that loaded.
@@ -307,7 +307,7 @@ code that I found [estimate].
 - A Korok balloon or target is a placed actor of its own: `FldObj_KorokTarget_A_01` (151 placed; 38 of them on
   pinwheels, FldObj_KorokPinwheel_A_01 being only the holder). It has a life, cloth chemistry and a death component
   (DeathParam HiddenKorokObject), so it dies to state 7 to 11 like any destroyed object.
-- **The plan (built):** destroy_watch (coop_players.c dwatch_fn) notes keyed
+- **The plan (built):** destroy_watch (coop_objects.c dwatch_fn) notes keyed
   actors named FldObj_KorokTarget* within 120 m of this Link, not 20, so a balloon shot from afar is told. Counted.
 
 ### H, hit switches [read; whether it is needed is an estimate]
@@ -374,7 +374,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     not loaded here yet; ... dropped`.
   - Not done: a Korok found while the other game is away. The told list lives for the session only, and the save's
     IsAppearKorok key is still unread (above).
-- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m.
+- **E** (`coop_objects.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m.
   Each told break logs `coop: korok target: ... told`.
   - **The key, read:** coop_world.c coop_actors_all keys an object by its name and the place this game first saw it
     run (else where it is now), to half a metre. A target on a pinwheel or rail has moved before each game first sees

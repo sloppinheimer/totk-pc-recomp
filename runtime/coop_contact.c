@@ -378,7 +378,7 @@ static void contacts_filter(uint64_t dc) {
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
-                // loaded, coop_players.c "A placed object this game's enemy breaks")
+                // loaded, coop_objects.c "A placed object this game's enemy breaks")
                 if (!copys && ((by && coop_enemy_role(by) == 1) || (h && coop_enemy_role(h) == 1))) { coop_players_struck_by_mine(a); }
                 if (copys) {
                     uint32_t n = atomic_fetch_add(&n_out, 1) + 1;
@@ -535,7 +535,7 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // passes [dc+0x1900] to main+0x1cd16c4]. That function walks the list (first [O+0x118], head O+0x110, link offset
 // [O+0x124]: node = link - offset, next [node + offset + 8]) and skips a node whose first byte has bit 2 set (its test
 // main+0x190415c) [read]. Every explosive goes off in every game, the copy of another player's set off where its
-// owner's went off (coop_players.c arrow_copies, destroy_apply), and strikes an owner's enemy and a copy alike: in the
+// owner's went off (coop_objects.c arrow_copies, destroy_apply), and strikes an owner's enemy and a copy alike: in the
 // tester's King Gleeok fight (2026-11-22, B's lines 277160 on) B's copy of player 1's BombFruit arrow took 40 life from
 // B's copy of the Gleeok, which B sent as its own player's, and A, the owner, took it on top of its own bomb's. The
 // owner's game has the same blast, so on a copy each node is marked skipped here, before the game applies it, the way

@@ -201,7 +201,7 @@ world second 20, 120 s each):**
    - **build/storm-sync1 now FAILs**: "game B made two blasts at [-456.0, 133.7, 598.2] within 0.09 s (one by the
      mirror)". Game A's object mirror sent A's own second strike's blast ("I made LightningStrike"), and B made a copy
      beside the strike it showed. That makes three blasts for two strikes, which the hook's "ls" lines don't see.
-   - **Fixed**: coop_players.c prop_fn never sends a LightningStrike actor now, a game's own or a shown one, since the
+   - **Fixed**: coop_objects.c prop_fn never sends a LightningStrike actor now, a game's own or a shown one, since the
      element sync makes every strike in each game.
    - **build/storm-ctl1 still FAILs**, on both storms rolling. It also has two blasts 0.9 m and 1.9 s apart in each game
      ([-440.8, 132.7, 613.5]): A's strike 3 and B's own strike 3. That is the echo of the 2026-11-22 play again, a game's

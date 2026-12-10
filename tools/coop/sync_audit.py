@@ -20,7 +20,7 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   ghost       the owner sends an effect or an arrow whose own actor there is asleep (state 6) or ran no calc in the
               last second, in more than 2 snapshots in a row, while the other game shows a live copy of it: a copy
               outliving its owner's actor (the first camp play's shock dome was sent 63 s after it ended). Only
-              things that never rest: a loose object at rest runs no calc and is sent on purpose (coop_players.c
+              things that never rest: a loose object at rest runs no calc and is sent on purpose (coop_objects.c
               report_props; the first play sent dropped loot that way for two minutes). Needs the sent entries' "st"
               and "live" (2026-11-18 on); an older record is not judged for it, and says so
   long-lived-effect

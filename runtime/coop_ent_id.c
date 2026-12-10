@@ -74,7 +74,7 @@ static void pend_set(uint64_t r, uint32_t info) {
 // Its name is the data's: taken from the manager's own create, below.
 static char ice_nm[64];
 static _Atomic int ice_have, ice_unsent;
-int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's scan asks it of what it would send: coop_players.c prop_fn)
+int coop_ent_ice_made(uint64_t a, const char *nm) {   // (the object mirror's scan asks it of what it would send: coop_objects.c prop_fn)
     if (!atomic_load_explicit(&ice_unsent, memory_order_relaxed)) atomic_store(&ice_unsent, 1);
     return atomic_load_explicit(&ice_have, memory_order_acquire) == 2 && !strcmp(nm, ice_nm) && !coop_actor_placed(a);
 }
@@ -506,7 +506,7 @@ void ent_ring_events(Cpu *c) {
         own_owe_ent(e, -1);
         ent_mark_due(e);
     }
-    // An entity that this Link has fused (coop_players.c "A fused object"): its actor is the attachment of this Link's weapon
+    // An entity that this Link has fused (coop_objects.c "A fused object"): its actor is the attachment of this Link's weapon
     // or shield now, not a thing in the world. One of this game's is stated as gone by a plain delete, and let go of without
     // one here. Kept, the other games went on showing it, at the weapon's place. One another game owns: that game is asked
     // (REQ_FUSED) to let its own go; here it is let go of at once, and for 12 s no statement of its owner brings a copy of

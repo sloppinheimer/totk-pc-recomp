@@ -113,7 +113,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
        main+0x1c6ab44]. So a session-only hide holds. That read is done here first, once in ten frames while out of
        range: DM+0x9a is set to the Bools (main+0x1c6bb74) less the taken points and DM+0x99 to 1, so the module makes
        only the rest.
-     - The bound items are not sent as objects: each game has its own twelve (coop_players.c prop_skip,
+     - The bound items are not sent as objects: each game has its own twelve (coop_objects.c prop_skip,
        coop_dragon.c coop_dragon_bind_name).
    - MDragon grows from 48 to 56 bytes (the lead's yes; the net version goes up at the merge).
    - Counted: "dragon: items: parts: made here, announced, refused, holds taken, within a second of another's; back
@@ -122,7 +122,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
      - Covered since (2026-12-01): a reload or the dragon made anew in the session: the hold is put on the new actor's timer
        for what is left of it. A taken back item is there again once the taker's save has it again: its reset type 0x150 has
        not the Blood Moon's bit (facts/engine.md, "What is saved where"), so the moon brings none back.
-     - A copy arrow strikes nothing, so it drops no part [read: coop_players.c arrow_trail, its body 300 m under it and its
+     - A copy arrow strikes nothing, so it drops no part [read: coop_objects.c arrow_trail, its body 300 m under it and its
        calc frozen]. A back item can't be knocked loose: no node of its graph unbinds it (Item_Enemy_DragonRock.root), and
        it ignores the special powers while the dragon's (IsDragonGenerate) [read]; fused where it is, it is taken as by hand
        [inferred].

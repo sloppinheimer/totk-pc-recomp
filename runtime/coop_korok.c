@@ -399,7 +399,7 @@ static void scan(void) {   // (every hidden Korok actor live here, its own state
 // - The flow then sends 0x52790001 to the pair's KorokCarryProgressKeeper, which writes the save and sets its logic's output IsClear
 //   (main+0x2351914, main+0x23519c0), and to the passenger, if it is there; nothing waits for it. Then it gives the seed. The actors
 //   are found by the links of the placement record of the one talked to (main+0x253f4b0: the record's +0xf0).
-// - Another game's passenger shown here has no placement and no calc after its first ticks (coop_players.c copy_place), so it never
+// - Another game's passenger shown here has no placement and no calc after its first ticks (coop_objects.c copy_place), so it never
 //   tells this game's friend that it stands there. A player who waits at the friend, their own passenger unloaded, could talk to it
 //   and get nothing.
 // So a clear heard from another game whose player this one was with sets IsInClearDist on this game's own friend of that pair (by the

@@ -409,7 +409,7 @@ P = [actor+0x370], copied from the creation job built by main+0x59c870 [read] en
   children are what an ActorHolderParam holds (228 actor packs: a bee hive's bees, a signboard's supports, a wagon's wheels, a disguised
   Yiga's Identity, the enemies' heads, arms and items), made at run time by the holder, so none is a placement of its own but a wild
   thing held (IsWildActor: a Like Like's, a Mogurudo's, the enemies') [read: the packs]. So before a delete on another game's word the child's controller gets bit 1 of +0x2c,
-  with which main+0x1b4f348 returns at once (coop_players.c gone_children) [written, not seen]. A thing set off by its life
+  with which main+0x1b4f348 returns at once (coop_objects.c gone_children) [written, not seen]. A thing set off by its life
   (placed_set_off) dies its own death in this game and is recorded as any death of its own is.
 
 ## 5. Death requests

@@ -243,7 +243,7 @@ static void body_list_say(int i) {
 //    range (DM+0x99 0) [read: main+0x1c6ab44, not each frame], so that read is done here first, once in ten frames
 //    while out of range or entering: DM+0x9a set to the Bools (main+0x1c6bb74) less the taken points and DM+0x99 to
 //    1, and the module makes only the rest. Out of range the module clears DM+0x99 again and lets its items go.
-//    The bound items are no objects of the mirror's (coop_dragon_bind_name, coop_players.c prop_skip): each game has
+//    The bound items are no objects of the mirror's (coop_dragon_bind_name, coop_objects.c prop_skip): each game has
 //    its own twelve.
 #define DM_MOD 0x48
 #define DM_TIMER 0x28

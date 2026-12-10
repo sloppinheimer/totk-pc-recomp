@@ -154,7 +154,7 @@ static void zs_send(const MZStuck *q, int n) {
     plat_mutex_unlock(&en_lock);
 }
 // A weapon the owner's Gibdo let go of, noted as a let-go weapon (coop_enemy_loot.c): the object mirror takes it as this
-// game's object wherever it lies, past its rule for a Weapon_ within 3 m of an enemy (coop_players.c prop_fn), which kept
+// game's object wherever it lies, past its rule for a Weapon_ within 3 m of an enemy (coop_objects.c prop_fn), which kept
 // such a drop in this game alone while the dying Gibdo, or another beside it, stood there.
 static void zs_note_drop(uint64_t item, const char *by, const float at[3]) {
     coop_enemy_loot_letgo(item, by, at, 0);
@@ -547,7 +547,7 @@ static int zs_release(Cpu *c, uint64_t item, uint64_t ref, uint32_t rid, uint64_
 }
 // A let-go on the copy: its own item let go of as its owner's was, where its owner's lies. An arrow then lies in each
 // game (arrows are never sent by the object mirror: prop_skip); a weapon is offered to the mirror as the copy of its
-// owner's dropped object of that name ("A dropped weapon, once", coop_players.c coop_obj_adoptable), so the one the
+// owner's dropped object of that name ("A dropped weapon, once", coop_objects.c coop_obj_adoptable), so the one the
 // mirror sends for it is this item, not a second made by name.
 static void zs_let_go(Cpu *c, uint64_t gibdo, ZIn *w, uint64_t item, uint64_t ref, uint32_t rid, uint64_t ilink, const char *how) {
     int weapon = w->rec[0xc] != 0;

@@ -351,7 +351,7 @@ contraption-game-facts 35 (seat-rider); contraption-sync-v3 45.1; research: zona
   against group bases `[main+0x395f388]`, sizes `[main+0x395f390]` and a serial at +0x20.
 - Copied arrows' trails (2026-11-25): the mirror's arrow copies are placed, never shot, so they have no trail.
   Carrying one needs either what sets the two flag words above or the flight start replayed on the copy. Built
-  (coop_players.c arrow_trail, 2026-11-25, not run): the flight start main+0x1d24498 is run on the copy's flight object
+  (coop_objects.c arrow_trail, 2026-11-25, not run): the flight start main+0x1d24498 is run on the copy's flight object
   at its owner's arrow's release, with the copy's actor at its drawn place while it flies (it is kept 300 m under it
   otherwise). That the flag words are its being out of view is a guess [open].
 - The bow function family near main+0x1d1f960, 0x1d1f9e4, 0x1d1fa54 and 0x1d1ffd0 is where TotK Online puts its

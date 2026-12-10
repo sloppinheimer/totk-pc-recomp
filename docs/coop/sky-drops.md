@@ -279,7 +279,7 @@ for the star and Item_Ore_J, the fragment sent within 800 m): not judged, stoppe
   the census's reaches would have to cover about 1000 to 1500 m for this, or the test follow the star.
 **A Star Fragment far from both Links (read, 2026-11-28; a known gap).** The object mirror keeps a noted drop only while
 the owner game's actor lives: a loot entry beyond its send reach is skipped, not dropped, and sent once another Link
-comes within reach (coop_players.c report_props). The one roll's item note lives while its own game's Link is within
+comes within reach (coop_objects.c report_props). The one roll's item note lives while its own game's Link is within
 300 m, at most 4 min (coop_enemy_loot.c AUTO_KEEP_M). one-roll.md: an item unloads under the other player when its
 owner's Link walks away. Item_Ore_J has no life condition of its own, so how far the owner's game keeps it is not
 readable. So a fragment the owner's game lets go of is not there for the other player who comes to it later. The fix

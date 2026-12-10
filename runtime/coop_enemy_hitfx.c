@@ -254,7 +254,7 @@ int en_hitfx_hook(Cpu *c) {
         }
     }
     // (a Hit on an enemy with no note yet that this Link struck it, whose source is this Link's own shot (one of its
-    // arrows, coop_players.c coop_link_arrow_user) or no source at all (a shockwave: build/survey-hitfx9's three missed
+    // arrows, coop_objects.c coop_link_arrow_user) or no source at all (a shockwave: build/survey-hitfx9's three missed
     // blows were this Link's, by the hit-stop, with none): held for the strike's note, pend_match. Not a Hit from any
     // other source (fire, a bomb, an enemy on an enemy), which a strike by this Link in the next 150 ms would have taken
     // for its own [the lead's review of a4802320]. That a fire's or a bomb's Hit names a source user is a guess)
