@@ -54,10 +54,8 @@ static void relay_thread(void *arg) {
     Sock s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     struct sockaddr_in me = {0};
     me.sin_family = AF_INET, me.sin_port = htons((uint16_t)port), me.sin_addr.s_addr = htonl(INADDR_ANY);
-    // (tried for up to 0.6 s: a relay stopped just before keeps the port until its receive times out, 0.2 s, and a
-    // relay started right after found it taken; code review, 2026-11-06)
-    int bound = 0;
-    for (int t = 0; s != SOCK_BAD && t < 6 && !(bound = !bind(s, (struct sockaddr *)&me, sizeof me)) && relay_gen == gen; t++) plat_sleep_ms(100);
+    // (a relay stopped before has let the port go: coop_relay_start joins its thread first)
+    int bound = s != SOCK_BAD && !bind(s, (struct sockaddr *)&me, sizeof me);
     if (s == SOCK_BAD || !bound) {
         rt_log("coop relay: cannot use UDP port %d (another relay or game there?)", port);
         if (s != SOCK_BAD) closesocket(s);
@@ -159,14 +157,19 @@ static void relay_thread(void *arg) {
     rt_log("coop relay: stopped");
 }
 
+static PlatThread *relay_th;   // the relay thread, until joined
+static void relay_join(void) {   // (never with host_lock held: the thread takes it once it has the port)
+    if (relay_th) plat_thread_join(relay_th), relay_th = NULL;
+}
 static int coop_relay_start(int port) {
     if (relay_port) return 1;
+    relay_join();   // (a stopped relay's socket is closed before this one binds the port)
 #ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
     relay_port = port;
-    plat_thread_spawn(relay_thread, (void *)(intptr_t)++relay_gen, "coop-relay", 0);
+    relay_th = plat_thread_new(relay_thread, (void *)(intptr_t)++relay_gen, "coop-relay");
     return 1;
 }
 
@@ -233,6 +236,7 @@ void coop_end(void) {
     coop_upnp_close();   // (always: a forward asked for is taken back whether or not the relay ever bound the port)
     coop_relay_stop();
     plat_mutex_unlock(&host_lock);
+    relay_join();   // (its receive times out within 0.2 s)
 }
 
 // Tests of the menu's actions without a menu: TOTK_COOP_TEST_HOST=<s>, TOTK_COOP_TEST_JOIN=<s>:<address>,
