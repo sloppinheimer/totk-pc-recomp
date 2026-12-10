@@ -29,9 +29,9 @@ TESTS = {
     'coop_ctr_fair_test': ('coop_ctr.c', []),
     'coop_spawn_gone_test': ('coop_spawn_sync.c', ['=spawned_mine', '=made_held', 'coop_spawn_made_here', 'gone_sender_ok']),
     'coop_key_test': ('coop_world.c', ['coop_world_enemy_key', 'place_key', 'coop_world_actor_key', 'name_ok', 'acts_walk', 'coop_actor_world_key']),
-    'coop_props_test': ('coop_players.c', ['=KEY_S', '=ADOPT_AT', '=ADOPT_NEXT', '=ADOPT_GIVE', 'link_lifts', 'props_stays_moved', 'undrive', 'key_reported', 'key_yields', 'key_rests', 'key_adopt']),
+    'coop_props_test': ('coop_players_int.h+coop_objects.c+coop_players.c', ['=KEY_S', '=ADOPT_AT', '=ADOPT_NEXT', '=ADOPT_GIVE', 'link_lifts', 'props_stays_moved', 'undrive', 'key_reported', 'key_yields', 'key_rests', 'key_adopt']),
     'coop_notices_test': ('coop_notices.c', ['shrine_own', 'travel_send', 'coop_notices_tick']),
-    'coop_players_parts_test': ('coop_players.c', ['left_slot', 'left_msg', '=GONE_KIDS', '=gone_kid', '=gone_kid_at', 'gone_kid_back', 'gone_kids_answer', 'gone_kids_tick', 'gone_children', '=my_trunks', '=cut_in', '=cut_in_n', 'trunk_note', 'trunk_tick', '=glog', 'glog_add_locked']),
+    'coop_players_parts_test': ('coop_players_int.h+coop_objects.c+coop_players.c', ['left_slot', 'left_msg', '=GONE_KIDS', '=gone_kid', '=gone_kid_at', 'gone_kid_back', 'gone_kids_answer', 'gone_kids_tick', 'gone_children', '=my_trunks', '=cut_in', '=cut_in_n', 'trunk_note', 'trunk_tick', '=glog', 'glog_add_locked']),
 }
 
 
@@ -64,7 +64,9 @@ def main():
         for t, (name, parts) in TESTS.items():
             if not (root / 'tests' / (t + '.c')).exists():
                 continue
-            src = subprocess.run(['git', 'show', f'{rev}:runtime/{name}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / name).read_text(encoding='utf-8')
+            # (name: one runtime file, or several joined with '+', read one after another)
+            src = ''.join(subprocess.run(['git', 'show', f'{rev}:runtime/{n}'], cwd=root, capture_output=True).stdout.decode('utf-8') if rev else (root / 'runtime' / n).read_text(encoding='utf-8')
+                          for n in name.split('+'))
             src = src.replace('\r\n', '\n')
             missing, whole = [], src
             if parts:
