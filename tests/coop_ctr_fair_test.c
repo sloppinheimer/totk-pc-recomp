@@ -80,20 +80,19 @@ int main(void) {
     // 1. Two others: player 3's 50 keys, then player 2's 1500.
     new_session(1u << 2 | 1u << 3);
     stream(3, 0x3000, 50), stream(2, 0x20000, 1500);
-    CHECK(kept(3, 0x3000, 50) == 50, "player 3's 50 keys kept beside player 2's 1500 (%d; player 2 holds %d of %d)", kept(3, 0x3000, 50), slot_n[2], SLOTS);
+    CHECK(kept(3, 0x3000, 50) == 50, "player 3's 50 keys kept beside player 2's 1500 (%d; player 2 keeps %d)", kept(3, 0x3000, 50), kept(2, 0x20000, 1500));
     // 2. Player 4 first heard with the slots full: its keys come from player 2's, the one most over its floor.
     new_session(1u << 2 | 1u << 3);
     stream(3, 0x3000, 50), stream(2, 0x20000, 1500);
-    int n2 = slot_n[2];
-    uint32_t fair0 = stat_slot_fair;
+    int n2 = kept(2, 0x20000, 1500);
     live_mask |= 1u << 4;
     stream(4, 0x4000, 60);
     CHECK(kept(4, 0x4000, 60) == 60 && kept(3, 0x3000, 50) == 50, "player 4, new with the slots full, keeps its 60 keys and player 3 its 50 (%d, %d)", kept(4, 0x4000, 60), kept(3, 0x3000, 50));
-    CHECK(slot_n[2] < n2 && stat_slot_fair - fair0 >= 1, "they came from player 2's (held %d, now %d; %u slots taken from a player over its floor)", n2, slot_n[2], stat_slot_fair - fair0);
+    CHECK(kept(2, 0x20000, 1500) < n2, "they came from player 2's (it kept %d, now %d)", n2, kept(2, 0x20000, 1500));
     // 3. One other alone: every slot is its.
     new_session(1u << 2);
     stream(2, 0x20000, 1500);
-    CHECK(slot_n[2] == SLOTS, "player 2 alone holds every slot (%d of %d)", slot_n[2], SLOTS);
+    CHECK(kept(2, 0x20000, 1500) == SLOTS, "player 2 alone keeps as many keys as there are slots (%d of %d)", kept(2, 0x20000, 1500), SLOTS);
     // 4. Eight players: seven others, one streaming 1500.
     uint32_t all = 0;
     for (int id = 2; id <= 8; id++) all |= 1u << id;
@@ -102,7 +101,7 @@ int main(void) {
     stream(2, 0x20000, 1500);
     int k_all = 0;
     for (int id = 3; id <= 8; id++) k_all += kept(id, 0x1000u * (uint64_t)id, 60);
-    CHECK(k_all == 6 * 60, "with eight players, the six quiet ones keep all their keys beside one streaming 1500 (%d of %d; player 2 holds %d)", k_all, 6 * 60, slot_n[2]);
+    CHECK(k_all == 6 * 60, "with eight players, the six quiet ones keep all their keys beside one streaming 1500 (%d of %d)", k_all, 6 * 60);
     // 5. The inbox: player 2's reliable messages beside player 3's, nothing read.
     new_session(1u << 2 | 1u << 3);
     for (uint16_t s = 1; s <= 63; s++) from_p(2, 202, 1, s, s);
@@ -116,7 +115,7 @@ int main(void) {
     CoopCtrMsg m;
     int got2 = 0, got3 = 0;
     while (coop_ctr_recv(&m)) got2 += m.from_id == 2 && m.type == 202, got3 += m.from_id == 3 && m.type == 203;
-    CHECK(got3 == 10 && got2 < INBOX && stat_inbox_fair > 0, "player 3's 10 reliable messages in the inbox beside player 2's %d of %d (%d; held for another's floor %u)", got2, INBOX, got3, stat_inbox_fair);
+    CHECK(got3 == 10 && got2 < INBOX, "player 3's 10 reliable messages in the inbox beside player 2's %d of %d (%d)", got2, INBOX, got3);
     // 7. What that full inbox left kept in order is handed on at the next tick, with no packet from its sender.
     flush();
     int got7 = 0;

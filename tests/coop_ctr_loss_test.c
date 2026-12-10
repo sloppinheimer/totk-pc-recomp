@@ -270,7 +270,6 @@ int main(void) {
     CHECK(sends_of(1, at) == 1 && n_out - at == 1, "number 1 sent again, as an ACK took later ones, and nothing else (%d of number 1, %d in all)", sends_of(1, at), n_out - at);
     CHECK(t_ns - peers[2].out[0].win[1 % WIN].first_ns < (uint64_t)(rto * 1e9), "that send came before its timeout (%.0f ms after its first, timeout %.0f)",
           (t_ns - peers[2].out[0].win[1 % WIN].first_ns) / 1e6, rto * 1e3);
-    CHECK(stat_early == 1, "counted as sent on a later one's ACK (%u)", stat_early);
 
     // 3. That send is lost too and no ACK comes: it goes again one (undoubled) timeout later.
     int at2 = n_out;

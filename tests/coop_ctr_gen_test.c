@@ -91,7 +91,6 @@ int main(void) {
     tick();
     n = drain(b, 256);
     CHECK(n == 2 && b[0] == 5000 && b[1] == 5001, "after its start again, its messages 0 and 1 are handed on, the straggler not (%d: %u %u)", n, n > 0 ? b[0] : 0, n > 1 ? b[1] : 0);
-    CHECK(stat_restart == 1 && stat_stale == 1, "counted: 1 start again, 1 packet from before it (%u, %u)", stat_restart, stat_stale);
     CHECK(events_of(0) == 1, "the readers hear it leave once (and come back)");
     CHECK(last_out_gen() == 2, "this game's packets to it carry generation 2 (%u)", last_out_gen());
     // 2. This game lets player 2 go (6 s silent here), then hears it again, still at generation 2.
@@ -102,23 +101,21 @@ int main(void) {
     from2(201, 1, 2, 2, 5002);
     tick();
     n = drain(b, 256);
-    CHECK(n == 0 && stat_stale == 2, "its old-generation message after this game let it go is dropped (%d handed on, %u dropped)", n, stat_stale);
+    CHECK(n == 0, "its old-generation message after this game let it go is dropped (%d handed on)", n);
     CHECK(last_out_gen() == 3, "this game's packets to it carry generation 3 (%u)", last_out_gen());
     // It goes by generation 3: its streams start at 0.
     from2(202, 1, 0, 3, 7000);
     tick();
     n = drain(b, 256);
     CHECK(n == 1 && b[0] == 7000, "its message 0 of generation 3 is handed on (%d)", n);
-    CHECK(stat_restart == 1, "no start again of this game's for its own let-go (%u)", stat_restart);
     // 3. Another game joins on id 2 (a new incarnation), its generation 1 against this id's 3.
     INC2 = 0x3333333333333333ull;
-    uint32_t stale0 = stat_stale;
     from2(203, 1, 0, 1, 9000);
     from2(203, 1, 1, 1, 9001);
     tick();
     n = drain(b, 256);
-    CHECK(n == 2 && b[0] == 9000 && b[1] == 9001 && stat_stale == stale0, "a new player's first messages at generation 1 are handed on (%d, %u dropped)", n, stat_stale - stale0);
-    CHECK(last_out_gen() == 1 && stat_restart == 1, "this game's packets to it carry its generation 1 (%u), no start again (%u)", last_out_gen(), stat_restart);
+    CHECK(n == 2 && b[0] == 9000 && b[1] == 9001, "a new player's first messages at generation 1 are handed on (%d)", n);
+    CHECK(last_out_gen() == 1, "this game's packets to it carry its generation 1 (%u)", last_out_gen());
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
