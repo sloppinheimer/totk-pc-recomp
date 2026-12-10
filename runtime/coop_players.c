@@ -200,6 +200,9 @@ typedef struct {
 } ObjPeer;
 static ObjPeer obj_peer[COOP_MAX_PLAYERS];
 #define PEER(sp) (&obj_peer[slot_index(sp)])
+static void copies_place_on(Cpu *c, Slot *ps);
+static void copies_slot_new(Slot *s);
+static uint64_t copy_actor_of(Slot *o, uint32_t id);
 static int ride_owner_now;      // what this Link rides, for the state out (0 none; ride_carry)
 static uint32_t ride_id_now;
 static float ride_off_now[3];
@@ -475,7 +478,7 @@ static Slot *slot_new(int source, int net_id) {
             memset(s->held, 0, sizeof s->held);
             memset(s->gear_want, 0, sizeof s->gear_want), memset(s->gear_have, 0, sizeof s->gear_have);
             memset(s->fuse_want, 0, sizeof s->fuse_want), memset(s->fuse_have, 0, sizeof s->fuse_have);
-            memset(PEER(s)->objs_want, 0, sizeof PEER(s)->objs_want), memset(MIRS(s), 0, sizeof MIRS(s));
+            copies_slot_new(s);   // (what the slot's player had said of its objects, and their copies: object code)
             memset(s->dye_want, -1, sizeof s->dye_want), memset(s->dye_have, -1, sizeof s->dye_have);
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
@@ -738,12 +741,7 @@ int coop_players_phase(Cpu *c, uint64_t addr) {
         if (ps->shield_placed && said_sh++ < 5)
             rt_log("coop: stand-in: slot %d: its shield %llx put where its owner's is (%.2f %.2f %.2f in its frame)", (int)(ps - slots),
                    (unsigned long long)ps->shield_actor, ps->shield_local[0], ps->shield_local[1], ps->shield_local[2]);
-        for (int k = 0; k < COOP_OBJS; k++)
-            if (MIRS(ps)[k].state == 3 && MIRS(ps)[k].ticks >= COPY_WARMUP && (MIRS(ps)[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK))) {
-                static int said_pc;
-                if (said_pc++ < 20) rt_log("coop: stand-in: slot %d: copy %s placed on it after its model phase", (int)(ps - slots), MIRS(ps)[k].name);
-                place_copy(c, ps, k);
-            }
+        copies_place_on(c, ps);   // (its copies on its Link: object code)
     }
     return 1;
 }
@@ -1352,6 +1350,23 @@ static int actor_is(uint64_t a, const char *name) {   // alive, and of that name
 }
 // (its id too: set with every actor a mirror slot is given; a same-named actor in a gone copy's memory is no copy)
 static int copy_alive(const Slot *s, int k) { return actor_is(MIRS(s)[k].actor, MIRS(s)[k].name) && coop_actor_id(MIRS(s)[k].actor) == MIRS(s)[k].gen; }
+// A stand-in placed after its model phase (coop_players_phase): its copies carried on its Link (an arrow nocked, a
+// fused material) put where they are on it.
+static void copies_place_on(Cpu *c, Slot *ps) {
+    for (int k = 0; k < COOP_OBJS; k++)
+        if (MIRS(ps)[k].state == 3 && MIRS(ps)[k].ticks >= COPY_WARMUP && (MIRS(ps)[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_ONLINK))) {
+            static int said_pc;
+            if (said_pc++ < 20) rt_log("coop: stand-in: slot %d: copy %s placed on it after its model phase", slot_index(ps), MIRS(ps)[k].name);
+            place_copy(c, ps, k);
+        }
+}
+// A slot taken anew (slot_new): no object of its player is known yet, and none of its copies.
+static void copies_slot_new(Slot *s) { memset(PEER(s)->objs_want, 0, sizeof PEER(s)->objs_want), memset(MIRS(s), 0, sizeof MIRS(s)); }
+// The live copy here of object id of slot o's player, 0 none.
+static uint64_t copy_actor_of(Slot *o, uint32_t id) {
+    for (int k = 0; k < COOP_OBJS; k++) if (MIRS(o)[k].state == 3 && MIRS(o)[k].id == id && copy_alive(o, k)) return MIRS(o)[k].actor;
+    return 0;
+}
 // ---- A Fuse, read from its source ("A fused object", below) ----------------------------------------------------------
 // The game keeps a Fuse in the source's own attachment component, C = [comps+0x120], which every object that can be
 // fused has [read, Ghidra and the code of 1.4.3, 2026-11-29]: C+0x420 is 0 loose, 2 asked for (main+0x1b240fc, from the
@@ -7220,7 +7235,7 @@ static void ride_resolve(void) {
         }
         if (!a && s->ride_owner != coop_net_id()) {
             Slot *o = slot_for(SRC_NET, s->ride_owner);
-            for (int k = 0; o && k < COOP_OBJS && !a; k++) if (MIRS(o)[k].state == 3 && MIRS(o)[k].id == s->ride_id && copy_alive(o, k)) a = MIRS(o)[k].actor;
+            if (o) a = copy_actor_of(o, s->ride_id);
         }
         if (a != s->ride_actor) {
             static int said;
