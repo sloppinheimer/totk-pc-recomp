@@ -529,3 +529,15 @@ uint64_t coop_guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0,
     c->v[0] = v0, c->v[1] = v1;
     return r;
 }
+
+// An actor's XLink users (its component +0x68): the effect user (+0x70) and the sound user (+0x78); 0 when it has none.
+int coop_xlink_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
+    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
+    *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    return xl != 0;
+}
+// A held effect and sound stopped by the game's own stop (main+0x6e34e8): pair points at the two handles (the effect's
+// at +0, the sound's at +8), each checked by index and generation before it is stopped; -1: the resource's own fade.
+void coop_fx_stop(Cpu *c, uint64_t pair) {
+    coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, pair, (uint64_t)(uint32_t)-1, 0, 0);
+}

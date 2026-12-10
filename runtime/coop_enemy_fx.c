@@ -2965,7 +2965,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     // later than the wait below): the stated one is stopped, the node's own stays and is stopped by its leave.
     for (int j = 0; j < 8; j++) {
         if (held[j].cell != cell || !own_take(cell, held[j].key, 1)) continue;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[j].pair, (uint64_t)(uint32_t)-1, 0, 0);
+        coop_fx_stop(c, (uint64_t)(uintptr_t)held[j].pair);
         held[j].cell = 0;
         rt_log("coop: en: fx: the copy %llx's own node holds '%s' now: the one started for its owner's is stopped", (unsigned long long)actor, held[j].key);
     }
@@ -2997,7 +2997,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 held[fr].cell = cell, memcpy(held[fr].key, key, sizeof key);
                 rt_log("coop: en: fx: the copy %llx starts the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             } else if (fxq[k].mode == 2 && h >= 0) {
-                coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[h].pair, (uint64_t)(uint32_t)-1, 0, 0);
+                coop_fx_stop(c, (uint64_t)(uintptr_t)held[h].pair);
                 held[h].cell = 0;
                 rt_log("coop: en: fx: the copy %llx stops the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             }
@@ -3076,7 +3076,7 @@ void en_fx_phase0(Cpu *c) {
         int w = cell;
         if (!atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) continue;
         if (same && node > 0x10000) {   // (the same actor still there: its graph's node lives)
-            coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, node + 0x20, (uint64_t)(uint32_t)-1, 0, 0);
+            coop_fx_stop(c, node + 0x20);
             uint32_t k = atomic_fetch_add(&n_fx_switch_stop, 1);
             if (k < 40) rt_log("coop: en: fx: %llx is no longer this game's: the held effect its own node %llx started is stopped by that node's leave (%u so far)", (unsigned long long)own_held[j].actor, (unsigned long long)node, k + 1);
         }
@@ -3086,7 +3086,7 @@ void en_fx_phase0(Cpu *c) {
         if (cell <= 0) continue;
         EnCell *m = &en_map[cell - 1];
         if (atomic_load(&m->state) == EM_COPY) continue;
-        if (atomic_load(&m->actor) > 1) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[j].pair, (uint64_t)(uint32_t)-1, 0, 0);
+        if (atomic_load(&m->actor) > 1) coop_fx_stop(c, (uint64_t)(uintptr_t)held[j].pair);
         atomic_store(&held[j].cell, 0);
     }
     uint32_t frame = coop_sess_frame_no();

@@ -94,11 +94,6 @@ static __thread int lfx_inside;
 // The user pointers the hook compares, read once a frame at phase 0 (lfx_owner_tick): this Link's, then each LIVE
 // stand-in's, by slot. The hook reads none.
 static _Atomic uint64_t lfx_me_eu, lfx_me_su, lfx_si_eu[COOP_MAX_PLAYERS], lfx_si_su[COOP_MAX_PLAYERS];
-static int users_of(uint64_t actor, uint64_t *eu, uint64_t *su) {
-    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
-    *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    return xl != 0;
-}
 static void lfx_put(MLinkFx *q, int *n, int cap, _Atomic uint32_t *drops, uint32_t ev, uint8_t kind, uint8_t mode, const char *key) {   // (under lfx_lk)
     if (*n >= cap) { atomic_fetch_add_explicit(drops, 1, memory_order_relaxed); return; }
     MLinkFx *m = &q[(*n)++];
@@ -149,12 +144,12 @@ int coop_linkfx_emit(Cpu *c) {
 // else; and what was queued, sent.
 void lfx_owner_tick(void) {
     uint64_t eu = 0, su = 0, me = coop_player_actor();
-    if (me) users_of(me, &eu, &su);
+    if (me) coop_xlink_users(me, &eu, &su);
     atomic_store(&lfx_me_eu, eu), atomic_store(&lfx_me_su, su);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         uint64_t a = coop_players_standin_live(i);
         eu = su = 0;
-        if (a) users_of(a, &eu, &su);
+        if (a) coop_xlink_users(a, &eu, &su);
         atomic_store(&lfx_si_eu[i], eu), atomic_store(&lfx_si_su[i], su);
     }
     static MLinkFx out[LFX_END + LFX_OUT];
@@ -191,7 +186,7 @@ int coop_linkfx_msg(int from, int type, const void *d, int len) {
 // Once a tick (the players' tick): what was heard, made or ended on the stand-in of the player that told it.
 static struct { int from; uint32_t ev; uint64_t actor, ns; _Alignas(16) uint8_t h[16]; } lfx_held[LFX_HELD];
 static void lfx_stop(Cpu *c, int j) {
-    if (lfx_held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)lfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
+    if (lfx_held[j].actor) coop_fx_stop(c, (uint64_t)(uintptr_t)lfx_held[j].h);
     lfx_held[j].ev = 0, lfx_held[j].actor = 0;
 }
 void lfx_standin_tick(Cpu *c) {
@@ -215,7 +210,7 @@ void lfx_standin_tick(Cpu *c) {
         uint64_t sa = si >= 0 ? coop_players_standin_live(si) : 0;
         if (!sa) continue;
         uint64_t eu, su;
-        if (!users_of(sa, &eu, &su)) continue;
+        if (!coop_xlink_users(sa, &eu, &su)) continue;
         uint64_t u = m.kind == 1 ? eu : su;
         if (m.mode == 2) {
             for (int j = 0; j < LFX_HELD; j++) if (lfx_held[j].from == from && lfx_held[j].ev == m.ev && lfx_held[j].actor == sa) {

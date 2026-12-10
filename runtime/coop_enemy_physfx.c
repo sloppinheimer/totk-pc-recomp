@@ -512,7 +512,7 @@ int coop_physfx_msg(const CoopCtrMsg *msg) {
 // The copies' made ones: a held one is stopped at its end.
 static struct { uint64_t from, actor, ns, stop_at; Enid id; uint32_t ev; uint8_t kind, loop; _Alignas(16) uint8_t h[16]; } held[PHX_HELD];   // (stop_at: a made one to stop then, 0 at its end word: "A chemical event shorter than its wait")
 static void stop(Cpu *c, int j) {
-    if (held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
+    if (held[j].actor) coop_fx_stop(c, (uint64_t)(uintptr_t)held[j].h);
     held[j].ev = 0, held[j].actor = 0;
 }
 static int held_alive(int j) { return coop_fx_alive(held[j].h + (held[j].kind == 1 ? 0 : 8)); }
@@ -564,7 +564,7 @@ static void phx_handover(Cpu *c) {
             }
             plat_mutex_unlock(&phx_lk);
             if (!hit) continue;
-            coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)pair, (uint64_t)(uint32_t)-1, 0, 0);
+            coop_fx_stop(c, (uint64_t)(uintptr_t)pair);
             uint32_t q = atomic_fetch_add_explicit(&n_ho_own, 1, memory_order_relaxed);
             if (q < 10 || (q & 1023) == 0) rt_log("coop: en: physfx: %016llx handed over: this game's own '%s' still running stopped (%u so far; %u carried ones stopped where taken)",
                                                   (unsigned long long)id.a, phx_live[j].key, q + 1, atomic_load(&n_ho_carried));

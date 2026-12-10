@@ -2784,7 +2784,7 @@ static void arrow_trail(Cpu *c, Slot *s, int k) {
             static _Alignas(16) uint8_t pair[16];
             for (int q = 0; q < 2; q++) {
                 memcpy(pair, (void *)(uintptr_t)(fo + 0x1b0 + 0x10 * q), 16);
-                coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)pair, (uint64_t)(uint32_t)-1, 0, 0);
+                coop_fx_stop(c, (uint64_t)(uintptr_t)pair);
             }
         }
         atomic_fetch_add(&n_trail_ended, 1);

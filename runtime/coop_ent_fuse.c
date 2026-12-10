@@ -161,7 +161,7 @@ static PlatMutex look_lk = PLAT_MUTEX_INIT;
 static struct { uint64_t actor; uint32_t gen, frame, asked; int kind; _Alignas(16) uint8_t pair[16]; } look[16];   // kind: 1 shock, 2 fan
 static struct { _Alignas(16) uint8_t pair[16]; _Alignas(16) float p[4], v[4]; float r; uint32_t born; int used; } drop[32];
 static _Atomic int look_n;   // rows used in both
-#define FX_STOP(p) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)(p), (uint64_t)(uint32_t)-1, 0, 0)
+#define FX_STOP(p) coop_fx_stop(c, (uint64_t)(uintptr_t)(p))
 static void pair_empty(uint8_t *p) { memset(p, 0, 16), p[0] = p[8] = p[2] = p[3] = p[10] = p[11] = 0xff; }
 static void fan_place(Cpu *c, uint64_t actor, uint8_t *pair) {
     float p[3], r[9];

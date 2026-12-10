@@ -473,11 +473,6 @@ static _Atomic uint32_t sfx_in_w, sfx_in_r, sfx_ev;
 static struct { int from; uint8_t idx; uint32_t ev; uint64_t actor, ns; _Alignas(16) uint8_t h[16]; } sfx_held[SFX_HELD];
 static _Atomic uint32_t n_sfx_sent, n_sfx_made, n_sfx_ended, n_sfx_refused, n_sfx_drop, n_sfx_bad, n_sfx_unmade, n_sfx_aged;
 static __thread int sfx_inside;
-static int sfx_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
-    uint64_t xl = actor ? coop_rd_ptr(coop_actor_comps(actor) + 0x68) : 0;
-    *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    return xl != 0;
-}
 static void sfx_refresh_any(void) {
     int any = 0;
     for (int k = 0; k < SAGE_N; k++) any |= atomic_load(&sfx_eu[k]) || atomic_load(&sfx_su[k]);
@@ -487,14 +482,14 @@ static void sfx_refresh_any(void) {
 static void sfx_owner_users(const uint64_t *mine) {   // (owner_tick: this game's avatars sent this round, 0 none)
     for (int k = 0; k < SAGE_N; k++) {
         uint64_t eu = 0, su = 0;
-        if (mine && mine[k]) sfx_users(mine[k], &eu, &su);
+        if (mine && mine[k]) coop_xlink_users(mine[k], &eu, &su);
         atomic_store(&sfx_eu[k], eu), atomic_store(&sfx_su[k], su);
     }
     sfx_refresh_any();
 }
 static void sfx_copy_users(int id, int k, uint64_t actor) {   // (viewer_tick: a copy here, 0 none)
     uint64_t eu = 0, su = 0;
-    if (actor) sfx_users(actor, &eu, &su);
+    if (actor) coop_xlink_users(actor, &eu, &su);
     if (atomic_load(&sfx_ceu[id][k]) != eu || atomic_load(&sfx_csu[id][k]) != su) atomic_store(&sfx_ceu[id][k], eu), atomic_store(&sfx_csu[id][k], su), sfx_refresh_any();
 }
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made and told, or refused); 0: run on.
@@ -553,7 +548,7 @@ static int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept 
     return 1;
 }
 static void sfx_stop(Cpu *c, int j) {
-    if (sfx_held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)sfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
+    if (sfx_held[j].actor) coop_fx_stop(c, (uint64_t)(uintptr_t)sfx_held[j].h);
     sfx_held[j].actor = 0, sfx_held[j].ev = 0;
 }
 static void sfx_stop_copy(Cpu *c, int id, int k) {   // (a copy going: its held ones stopped)
@@ -594,7 +589,7 @@ static void sfx_tick(Cpu *c) {
             continue;
         }
         uint64_t a = atomic_load(&sc[from][m.idx].actor), eu = 0, su = 0;
-        if (!a || !sfx_users(a, &eu, &su) || !(m.fx == 1 ? eu : su)) { atomic_fetch_add(&n_sfx_unmade, 1); continue; }
+        if (!a || !coop_xlink_users(a, &eu, &su) || !(m.fx == 1 ? eu : su)) { atomic_fetch_add(&n_sfx_unmade, 1); continue; }
         int j = 0;
         while (j < SFX_HELD && sfx_held[j].actor) j++;
         if (j == SFX_HELD) {   // (none free: the oldest stopped)

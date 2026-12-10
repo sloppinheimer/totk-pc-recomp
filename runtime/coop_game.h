@@ -117,6 +117,9 @@ uint64_t coop_guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0,
 uint64_t coop_shooter_row_actor(uint64_t sh, int row);
 int coop_shooter_row_index(uint64_t sh, uint32_t key);
 
+int coop_xlink_users(uint64_t actor, uint64_t *eu, uint64_t *su);
+void coop_fx_stop(Cpu *c, uint64_t pair);
+
 #ifdef __cplusplus
 }
 #endif
