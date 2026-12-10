@@ -425,4 +425,11 @@ for f in sorted(kept & set_there):
     print(f'FAIL cell: {f} is set by en_cell_fresh and listed as kept in tests/coop_cell_kept.txt')
     fail = True
 print(f'cell: {len(fields)} EnCell fields, {len(set_there)} set when a cell starts again, {len(kept)} kept across actors')
+# 13: coop_players_int.h is coop_players.c's and coop_objects.c's own: what they give each other, no other file's
+priv = sorted(p.name for p in rt.glob('**/*.[ch]*') if p.name not in ('coop_players.c', 'coop_objects.c', 'coop_players_int.h')
+              and '#include "coop_players_int.h"' in p.read_text(encoding='utf-8', errors='replace'))
+for n in priv:
+    print(f'FAIL private: {n} includes coop_players_int.h, which only coop_players.c and coop_objects.c may')
+    fail = True
+print(f'private header: coop_players_int.h included by coop_players.c and coop_objects.c only' if not priv else 'private header: see above')
 sys.exit(fail)
