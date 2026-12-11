@@ -176,36 +176,45 @@ static double bench_aim_at[2];        // and the world second from which the mid
 // what the middle of the picture is on, and where the camera looks after a load, a placement and a stick tilt is not
 // the same in every run. The camera keeps its place relative to its Link, so the Link is moved sideways by what the
 // camera's line of sight misses the fan by at the fan's height, every sixth frame, until it is within 0.1 m. The fan is
-// the entity nearest the place fan <fan> was made at.
+// the entity that was nearest the place fan <fan> was made at while the scene stood still (before the aim's second): by
+// the aim's second the other player's glue and the switched-on fans may have pushed it metres away.
 static void bench_aim_tick(Cpu *c, uint64_t me, int id, double now) {
     int w = id == 1 ? 0 : 1, k = bench_aim[w];
     double t0 = bench_aim_at[w];
     static int n, on_target, said_fail;
+    static Eid fan_id;
+    if (k >= 0 && t0 > 0 && now < t0 && eid_zero(fan_id)) {
+        float best = 1.5f;
+        for (int i = 0; i < ENT_N; i++) {
+            Ent e = ents[i];
+            float m[12];
+            if (!e.used || !e.actor || !ctn_alive_as(e.actor, e.gen) || !e.main_body || !coop_rd(e.main_body + 0x98, m, sizeof m)) continue;
+            float dx = m[3] - 29.8f, dz = m[11] - (BENCH_Z + 1.5f * k), d = sqrtf(dx * dx + dz * dz);
+            if (d < best) best = d, fan_id = e.id;
+        }
+    }
     if (k < 0 || t0 <= 0 || now < t0 || now > t0 + 1.2 || on_target) {
         if (k >= 0 && t0 > 0 && now > t0 + 1.2 && !on_target && !said_fail) said_fail = 1, rt_log("coop: bench: %.2f s: aim: the picture's middle was not brought onto fan %d: the grab will not land", now, k);
         return;
     }
     if (n++ % 6) return;
     uint64_t cam = coop_resident_named("PlayerCamera", NULL);
-    float C[3], r[9], spot[3] = {29.8f, 1514.5f, BENCH_Z + 1.5f * k}, T[3], best = 1.5f;
-    int found = 0;
+    float C[3], r[9], T[3], m[12];
     if (!cam || !coop_rd(cam + COOP_ACTOR_POS, C, 12) || !coop_rd(cam + COOP_ACTOR_ROT, r, 36)) return;
-    for (int i = 0; i < ENT_N; i++) {
-        Ent e = ents[i];
-        float m[12];
-        if (!e.used || !e.actor || !ctn_alive_as(e.actor, e.gen) || !e.main_body || !coop_rd(e.main_body + 0x98, m, sizeof m)) continue;
-        float d = sqrtf((m[3] - spot[0]) * (m[3] - spot[0]) + (m[11] - spot[2]) * (m[11] - spot[2]));
-        if (d < best) best = d, T[0] = m[3], T[1] = m[7], T[2] = m[11], found = 1;
+    Ent *fe = eid_zero(fan_id) ? NULL : ent_by_id(fan_id);
+    if (!fe || !fe->actor || !ctn_alive_as(fe->actor, fe->gen) || !fe->main_body || !coop_rd(fe->main_body + 0x98, m, sizeof m)) {
+        rt_log("coop: bench: %.2f s: aim: fan %d was not found near where it was made before the aim", now, k);
+        return;
     }
-    if (!found) { rt_log("coop: bench: %.2f s: aim: no entity within 1.5 m of where fan %d was made", now, k); return; }
+    T[0] = m[3], T[1] = m[7], T[2] = m[11];
     float F[3] = {-r[2], -r[5], -r[8]};   // (it looks along -Z: the third column, negated)
     if (F[1] > -0.05f) { rt_log("coop: bench: %.2f s: aim: the camera looks level or up (%.2f): tilt it down first", now, F[1]); return; }
     float t = (T[1] - C[1]) / F[1], dx = T[0] - (C[0] + F[0] * t), dz = T[2] - (C[2] + F[2] * t), miss = sqrtf(dx * dx + dz * dz);
     if (miss < 0.1f) { on_target = 1; rt_log("coop: bench: %.2f s: aim: the picture's middle is on fan %d (%.2f m off, %.1f m from the camera)", now, k, miss, t); return; }
     float p[3], lr[9];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, lr, 36)) return;
-    float m[12] = {lr[0], lr[1], lr[2], p[0] + dx, lr[3], lr[4], lr[5], p[1], lr[6], lr[7], lr[8], p[2] + dz};
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+    float mv[12] = {lr[0], lr[1], lr[2], p[0] + dx, lr[3], lr[4], lr[5], p[1], lr[6], lr[7], lr[8], p[2] + dz};
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)mv, 0, 0);
     rt_log("coop: bench: %.2f s: aim: %.2f m off fan %d at %.1f m: this Link moved by %.2f %.2f", now, miss, k, t, dx, dz);
 }
 static void bench_read(void) {
