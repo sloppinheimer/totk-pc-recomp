@@ -50,12 +50,6 @@ static uint32_t n_hidden, n_shown, n_gone, n_reoff;
 #define AWAY_M 60.f
 
 
-static int body_type(uint64_t body) {   // (as coop_enemy_copy.c body_type: 0 static, 1 keyframed, 2 dynamic)
-    uint64_t flags = coop_rd_ptr(body + 0x68), req = coop_rd_ptr(body + 0x60);
-    uint32_t rq = 0, rt = 0;
-    if (req && coop_rd(req + 0xd4, &rq, 4) && (rq & 4) && coop_rd(req + 0x80, &rt, 4)) return rt > 2 ? 2 : (int)rt;
-    return flags & 0x40 ? 0 : flags & 0x80 ? 1 : 2;
-}
 // The request byte +0x9d is written with the dirty bit 0x200 of the word +0xac, as the game's setter main+0x1b87b74
 // writes it, and as the model controller's apply main+0x306e54 does when it copies +0x9d from another controller [read].
 // 0x200 is a "changed" notice to the apply, not a state: it is set again with the byte put back at the show, so the
@@ -154,7 +148,7 @@ void coop_disguise_tick(Cpu *c) {
         hid[at].gen = gen;
         hid[at].hm = 0;
         if (g) coop_rd(g + 0x9d, &hid[at].hm, 1);
-        hid[at].body_type = (uint8_t)(b ? body_type(b) : 2);
+        hid[at].body_type = (uint8_t)(b ? coop_body_type(b) : 2);
         hid[at].att = (uint8_t)talk_is_on(a);
         hid[at].game_on = 0;
         talk_off(a);
