@@ -26,6 +26,7 @@ void coop_blow_out(uint64_t copy, uint64_t entry);
 int en_blow_owed(Enid id, uint64_t actor);
 // this game gave e up: what it owed goes to its new owner
 void en_hit_hand_over(En *e);
+void en_hit_owner_change(EnCell *gm, int mine);   // an owner change: coop_enemy.c en_apply_owner
 void en_hit_msg(const CoopCtrMsg *m, int from);
 // another player's blows on this game's enemy, whole
 void coop_blow_add(Cpu *c, uint64_t dc);

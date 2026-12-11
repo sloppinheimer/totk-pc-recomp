@@ -926,52 +926,22 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->unst_ns = 0;   // (the ring of states is the old owner's; a holder child's wait on it starts again)
-    // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
-    // clip_drive kept no owner's mark; the lead's review of c3f385df4)
-    if (owner == me && e->cell >= 0) atomic_store(&en_map[e->cell].own_live_ns, e->owner_ns);
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
     if (was && was != owner) n_changes++;
-    // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
-    // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
-    // that life at every change of owner)
-    if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
-    if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
-    if (e->cell >= 0 && owner != me) atomic_store(&en_map[e->cell].orphan_frame, 0), atomic_store(&en_map[e->cell].orphan_made, 0);   // (another game's after all: its death is not this game's to end, coop_enemy_hit.c)
-    if (e->cell >= 0) en_map[e->cell].lp_left = 0;   // (what is left of a take-over's air write is of that take-over: coop_enemy_copy.c leap_write)
-    if (e->cell >= 0) en_map[e->cell].ev_perf = 0, en_map[e->cell].ev_ease = 0;   // (a copy's story event is its role's: coop_enemy_copy.c "A copy in a story event")
-    if (e->cell >= 0) {   // (a copy again after this game ran it: its first states judge a new play against its own clip, coop_enemy_copy.c slots_apply)
+    // (each part forgets or seeds its own state of the cell, before the cell's new state is stored: the actor's thread
+    // keys on it)
+    if (e->cell >= 0) {
         EnCell *gm = &en_map[e->cell];
-        gm->give_on = owner != me && was == me;
-        if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
-        for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = 0, gm->nd_cmd[k] = 0;
-        gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: coop_enemy_copy.c slots_apply)
-        // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
-        // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: coop_enemy_copy.c
-        // "The AI's hide")
-        if (owner == me && was && was != me) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
-        atomic_store(&gm->ai_vis_app, 0);
-        // (and its AI's no-hit and perception the same: kept from when this game last ran it, the new owner stated its own old
-        // "no-hit" to the copies, which no Link of theirs could strike until its AI asked again; and a copy applies its
-        // owner's again, this game's AI having asked others since it last did: coop_enemy_copy.c nohit_apply)
-        if (owner == me && was && was != me)
-            atomic_store(&gm->ai_nohit, !gm->take_slots ? 0 : gm->show_nohit & 0x9f), atomic_store(&gm->ai_percept, !gm->take_slots ? 0 : gm->show_percept & 0x81);
-        gm->nohit_app = gm->percept_app = 0;
-        if (was == me && owner != me) gm->ai_bit = (atomic_load(&gm->ai_vis) & 0x81) == 0x80;   // (its own AI had it hidden)
-        gm->gauge_seed = was == me && owner != me;   // ("A hidden life gauge")
-        gm->show_bur = 0, gm->bur_seed = was == me && owner != me;   // (coop_enemy_copy.c "A buried enemy")
+        en_copy_owner_change(gm, owner == me, owner == me && was && was != me, was == me && owner != me, e->owner_ns);
+        en_hit_owner_change(gm, owner == me);
+        atomic_store(&gm->state, owner == me ? EM_OWNED : EM_COPY);
     }
-    if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
-    if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
-    // (its own again: an ease armed when another game took it and not yet run, or still under way, is dropped, or the
-    // next time it turns copy it glides from a stale offset: coop_enemy_copy.c, "The old owner's ease")
-    if (e->cell >= 0 && owner == me) en_map[e->cell].ho_arm = 0, en_map[e->cell].ho_on = 0;
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
     if (owner == me && was && was != me) e->take_wait = 1, e->take_from = en_peer_id(was), e->take_ns = en_now(), e->take_c0 = e->cell >= 0 && coop_actor_is(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
     else e->take_wait = 0;
     if (was == me && owner != me) en_hit_hand_over(e);
-    if (was == me && owner != me && e->cell >= 0) en_map[e->cell].ho_arm = 1;   // (its place eased onto the new owner's stream: coop_enemy_copy.c, "The old owner's ease")
     if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
         uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
         int32_t rs = 0;

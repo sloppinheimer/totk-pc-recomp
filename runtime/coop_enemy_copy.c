@@ -9370,3 +9370,41 @@ void en_two_report(void) {
     if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
     memcpy(last, v, sizeof v);
 }
+
+// ---- A change of owner -------------------------------------------------------------------------------------------
+// What the copy's parts keep of an enemy's cell when its owner changes: coop_enemy.c en_apply_owner calls this before it
+// stores the cell's new state. mine: this game runs it now; took: this game took it over from another; gave: another
+// game took it from this one; owner_ns: when.
+void en_copy_owner_change(EnCell *gm, int mine, int took, int gave, uint64_t owner_ns) {
+    // (an_still counts from the change: its cell's mark was last set while it was a copy here, or at its bind, when
+    // clip_drive kept no owner's mark; the lead's review of c3f385df4)
+    if (mine) atomic_store(&gm->own_live_ns, owner_ns);
+    // (nothing of the earlier owner is shown; the copy's last stated slots are kept for the take-over's start)
+    gm->take_slots = mine ? gm->show_on : 0, gm->take_ns = en_now();
+    gm->show_on = 0, gm->show_rag = 0;
+    gm->lp_left = 0;   // (what is left of a take-over's air write is of that take-over: leap_write)
+    gm->ev_perf = 0, gm->ev_ease = 0;   // (a copy's story event is its role's: "A copy in a story event")
+    // (a copy again after this game ran it: its first states judge a new play against its own clip, slots_apply)
+    gm->give_on = gave;
+    if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;
+    for (int k = 0; k < EN_SLOT_N; k++) gm->nd_off[k] = gm->nd_puts[k] = 0, gm->nd_cmd[k] = 0;
+    gm->node_d8_on = 0, gm->sa_frame = 0;   // (the node window and its count are the role's: slots_apply)
+    // (its AI's last show or hide request, when this game takes it over, is its old owner's as stated, not the one this
+    // game's own AI made when it last ran it; and a copy applies its owner's next request afresh: "The AI's hide")
+    if (took) atomic_store(&gm->ai_vis, !gm->take_slots ? 0 : gm->show_hide & 2 ? 0x80 : gm->show_hide & 4 ? 0x81 : 0);
+    atomic_store(&gm->ai_vis_app, 0);
+    // (and its AI's no-hit and perception the same: kept from when this game last ran it, the new owner stated its own old
+    // "no-hit" to the copies, which no Link of theirs could strike until its AI asked again; and a copy applies its
+    // owner's again, this game's AI having asked others since it last did: nohit_apply)
+    if (took)
+        atomic_store(&gm->ai_nohit, !gm->take_slots ? 0 : gm->show_nohit & 0x9f), atomic_store(&gm->ai_percept, !gm->take_slots ? 0 : gm->show_percept & 0x81);
+    gm->nohit_app = gm->percept_app = 0;
+    if (gave) gm->ai_bit = (atomic_load(&gm->ai_vis) & 0x81) == 0x80;   // (its own AI had it hidden)
+    gm->gauge_seed = gave;   // ("A hidden life gauge")
+    gm->show_bur = 0, gm->bur_seed = gave;   // ("A buried enemy")
+    // ("The old owner's ease": its own again, an ease armed when another game took it and not yet run, or still under
+    // way, is dropped, or the next time it turns copy it glides from a stale offset; given up, its place is eased onto
+    // the new owner's stream)
+    if (mine) gm->ho_arm = 0, gm->ho_on = 0;
+    if (gave) gm->ho_arm = 1;
+}
