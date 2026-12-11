@@ -144,7 +144,7 @@ static int kind_of(const char *nm) {
     // (Not one whole enemy. A baby Frox is no longer left out: its copy plays its owner's command in 91 % of samples,
     // under the bar, but left out it was each game's own, two Froxes where the players saw one: a play session,
     // 2026-11-17.)
-    // Not whole enemies: the parts (en_part_name), and event starters (System, which the spawn sync does not take).
+    // Not whole enemies: the parts (coop_enemy_part_name), and event starters (System, which the spawn sync does not take).
     // Nor a Gleeok's three head marks or a Hinox's two leg marks (Enemy_Drake_Attention, Enemy_Giant_Attention, the
     // census's only attention actors): their enemy's ActorHolder holds them ("Head_Attention", MaxActors 3, bound to each
     // head's EyeBall bone; "Leg_Attention", MaxActors 2; the holder their parent), so every game's Gleeok or Hinox,
