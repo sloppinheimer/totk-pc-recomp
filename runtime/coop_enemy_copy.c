@@ -1456,7 +1456,7 @@ void en_ai_hide_calc(uint64_t node) { if (node > 0x10000) ai_hide_seen(node); }
 // [node+0x30] points to) puts every body of the actor in or out of no-hit by main+0x3cc9b4([comps+0x258], reason 0, on, 1)
 // [read]; OneShotPerceptionSetEnableOrDisable (calc main+0xf6f240; IsEnable at [node+0x30]) turns perception by
 // main+0x43abbc([comps+0x378]+0x20, [main+0x396c950], IsEnable) and bit 0 of the u16 [comps+0x380]+0x34 [read]. The
-// owner keeps the last of each (its calc's entry, any enemy of the sync) and states it in EnState.ndpad[0] and [1]
+// owner keeps the last of each (its calc's entry, any enemy of the sync) and states it in EnState.nohit and .percept
 // (0x80 | the value; 0 none: the pad's bytes, no change of size); the copy's pre-calc applies it, as the node would, when
 // it differs from what was last applied. ForceNoHit is in 52 enemy families' graphs (research R19's census,
 // classes_all.tsv: Bokoblins, Keese, Lynels, Zonai constructs, Wizzrobes, Gleeok, Chuchus, Moblins, Lizalfos, the temple
@@ -1468,7 +1468,7 @@ void en_ai_hide_calc(uint64_t node) { if (node > 0x10000) ai_hide_seen(node); }
 // A temple boss's warp (DungeonBossBase.action.warp) ignores the controllers, so it stands on the floor all the while. The
 // copy's call took them, and a game that took such a boss over before its owner's "can be hit" came ran it with a controller
 // that meets no floor: the Queen Gibdo's fall at a take-over (build/moves-b14). So the four go with the value, bits 1 to 4 of
-// ndpad[0], and the copy runs the node's own calc on a node of its own (as copy_sees does).
+// nohit, and the copy runs the node's own calc on a node of its own (as copy_sees does).
 #define NH_OTHER (1u << 1 | 1u << 2)   // (what a node that names no kind apart has: both kinds, nothing ignored)
 void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any thread)
     if (node <= 0x10000) return;
@@ -8517,14 +8517,14 @@ void en_copy_phase0(Cpu *c) {
                 s->hide = hm, s->vis = vb;
                 {   // (its AI's no-hit and perception: "No-hit and perception")
                     uint8_t nh = atomic_load_explicit(&m->ai_nohit, memory_order_relaxed), pc = atomic_load_explicit(&m->ai_percept, memory_order_relaxed);
-                    if (nh != s->ndpad[0] || pc != s->ndpad[1]) e->send_burst = 3;
-                    s->ndpad[0] = nh, s->ndpad[1] = pc;
+                    if (nh != s->nohit || pc != s->percept) e->send_burst = 3;
+                    s->nohit = nh, s->percept = pc;
                 }
                 {   // (a Mucktorok's shark: "The shark's sleep and bind")
                     uint64_t shk = !strncmp(e->name, "Enemy_DungeonBoss_Zora", 22) ? shark_of(e->actor) : 0;
                     uint8_t sv = shk ? shark_stated(shk, m, e->epoch) : 0;
-                    if (sv != s->akpad) e->send_burst = 3;
-                    s->akpad = sv;
+                    if (sv != s->shark) e->send_burst = 3;
+                    s->shark = sv;
                 }
                 // The model controller's other looks (B.33; research R7b, R19): each a field with its own dirty bit in
                 // the word at +0xac, set by nodes of the AI graph that a copy does not run: the ice look's amount
@@ -8945,7 +8945,7 @@ void en_copy_phase0(Cpu *c) {
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;
         memcpy(m->show_vel, sl->s.vel, sizeof m->show_vel);
-        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->nohit, m->show_percept = sl->percept, m->show_shark = sl->shark, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (another game's numbers, written to a controller: a velocity or a gravity no enemy has is not taken, and its move
         // state goes with the velocity: README rule 7)
         for (int k = 0; k < 3; k++) {

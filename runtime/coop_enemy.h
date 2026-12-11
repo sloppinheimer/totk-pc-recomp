@@ -127,9 +127,9 @@ typedef struct {
     // akm, akv: its node-written animation-blackboard floats (coop_enemy_copy.c ak_keys), bit k of akm the k-th stated
     // swn, swh: 0x80 | how many of its sweep-out sets are on (not state 0), and their hashes (coop_enemy_arm.c), 0 not
     // stated
-    // akpad: a Mucktorok's shark, 0x80 | bit 0 asleep | bit 1 its model bind cleared, 0 not stated (coop_enemy_copy.c
-    // "The shark's sleep and bind": the pad byte is taken)
-    uint8_t akm, swn, chgpad, akpad;
+    // shark: a Mucktorok's shark, 0x80 | bit 0 asleep | bit 1 its model bind cleared, 0 not stated (coop_enemy_copy.c
+    // "The shark's sleep and bind")
+    uint8_t akm, swn, chgpad, shark;
     float akv[EN_AK_N];
     uint32_t swh[4];
     // pkn, pk: its animation's latest random pick per slot and node (coop_enemy_copy.c pick_hook)
@@ -154,9 +154,9 @@ typedef struct {
     float brv[16];
     // ndn, nd: its slots' active clip nodes, slot 0's first; fd: slot 0's fade, its progress (S+0x180) and speed
     // (S+0x188) (coop_enemy_copy.c, "The drawn clip nodes")
-    // ndpad[0], ndpad[1]: 0x80 | its AI's last IsNoHit and perception IsEnable (coop_enemy_copy.c "No-hit and
+    // nohit, percept: 0x80 | its AI's last IsNoHit and perception IsEnable (coop_enemy_copy.c "No-hit and
     // perception"), 0 none
-    uint8_t ndn, ndpad[3];
+    uint8_t ndn, nohit, percept, ndpad;
     EnNode nd[EN_ND_N];
     float fd[2];
     // cdw: its Condition slots' touch bits (coop_enemy_copy.c coop_enemy_cnd_bits), 0 not stated
@@ -348,8 +348,8 @@ typedef struct {
     _Atomic uint8_t ai_vis_app;       // (copy) its owner's request (as ai_vis) last applied to its drawn bit here, 0 none; cleared when its own AI's node runs
     uint8_t ai_bit;                   // (copy) its drawn bit is clear by its AI's hide: cleared here by its owner's request, or by this game's own AI before it was given away
     _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
-    uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
-    uint8_t show_shark, shark_app, seen_sent, seen_or;   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind"); seen_*: ENM_SEEN
+    uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.nohit and .percept; and what was last applied here
+    uint8_t show_shark, shark_app, seen_sent, seen_or;   // (copy) the Mucktorok's shark state, from EnState.shark, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind"); seen_*: ENM_SEEN
     uint64_t shark_actor;   // (copy) the shark shark_app was for: a new one starts with nothing applied
     uint32_t seen_or_frame;   // (owner) a copy's game's "in view" looked up at this frame (en_view_calc), its answer seen_or
     uint32_t slow_frame, slow_since;   // (owner) the asked slow looked up at this frame (en_slow_calc), and since when it holds; (copy) when last asked
