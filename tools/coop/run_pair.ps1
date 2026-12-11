@@ -119,6 +119,7 @@ $gs = 'C:\Dev\totkCoop\build\gpu-slot.ps1'
 if (-not $NoGuards -and (Test-Path $gs)) {
     $holders = @(Get-ChildItem 'C:\Dev\totkCoop\build' -Filter 'gpu-slot-*.lock' -ErrorAction SilentlyContinue | ForEach-Object { ((Get-Content $_.FullName -Raw) -split '\s+')[0] })
     $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { '' }
+    $who = $who -replace '\s', '-'   # (a lock holds the name with its spaces as dashes, as gpu-slot.ps1 writes it)
     $why = if (-not $holders.Count) { 'no GPU slot is held' } elseif ($who -and ($holders -notcontains $who)) { "the slots are held by $($holders -join ', '), not $who" } else { '' }
     if ($why) {
         $note = "$why; claim one first: build\gpu-slot.ps1 -Name <you> (tools\coop\slot_claim.ps1)"
