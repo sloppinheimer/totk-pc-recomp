@@ -1,5 +1,4 @@
-// The sync of enemies made at run time. Moved out of coop_world.c as it was (docs/coop/enemy-sync.md B.28); its
-// packets come in through that file's reader of the HIT channel. The key it gives an enemy is that enemy's identity
+// The sync of enemies made at run time. Its packets come in through the HIT channel's reader (coop_hitchan.c). The key it gives an enemy is that enemy's identity
 // in the enemy sync (coop_world_spawn_key).
 #include <math.h>
 #include <stddef.h>

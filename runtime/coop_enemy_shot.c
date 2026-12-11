@@ -605,8 +605,6 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
     }
 }
 
-// ---- The owner: a prepare or a shoot of an enemy this game runs is made, then captured ---------------------------------
-// From en_copy_hook, at the function's entry. 1: the function was run here.
 // ---- An arrow's attachment (the tester's Talus play on 0c71f55f: a Bokoblin_Guard_Middle's arrows glowed electric in
 // the game that ran it and were plain in the other; research enemy/gaps/R46-enemy-arrow-element.md) [read there] --------
 // The arrow is always NormalArrow; the element is a second actor, an ElectricalFruit from the enemy's placement key
@@ -988,6 +986,9 @@ int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m) {
     c->x[0] = 0;   // (a prepare answers "not made"; a shoot answers nothing)
     return 1;
 }
+
+// ---- The owner: a prepare or a shoot of an enemy this game runs is made, then captured ---------------------------------
+// From en_copy_hook, at the function's entry. 1: the function was run here.
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     static __thread int deep;
     if (deep || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;

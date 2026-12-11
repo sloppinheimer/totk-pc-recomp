@@ -51,7 +51,7 @@ static void relay_thread(void *arg) {
     struct timeval tmo = {0, 200000};
 #endif
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
-    int rcvbuf = 1 << 20;   // enemy poses come in bursts (coop_world.c)
+    int rcvbuf = 1 << 20;   // packets come in bursts (a frame's states, objects and enemy messages at once)
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof rcvbuf);
     rt_log("coop relay: listening on UDP %d", port);
     // The router is asked to forward the port only once the relay has it: a relay that could not bind it left a

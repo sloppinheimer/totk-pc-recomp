@@ -524,7 +524,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // component call that gives a device its contraption's group, main+0x1d93978.
     if (addr == MOD_MAIN_BASE + 0x6898dc || addr == MOD_MAIN_BASE + 0x1c0b94c || addr == MOD_MAIN_BASE + 0x1d61a6c || addr == MOD_MAIN_BASE + 0x1c0ba8c ||
         addr == MOD_MAIN_BASE + 0x1d93978) { return coop_autobuild_hook(c, addr); }
-    // rotating ground (coop_world.c): the Rotate logic and AI nodes' updates and enters, their turn helper, the turn
+    // rotating ground (coop_ground.c): the Rotate logic and AI nodes' updates and enters, their turn helper, the turn
     // set, and the blackboard byte read the logic node takes its switch from
     if (addr == MOD_MAIN_BASE + 0x1cf0260 || addr == MOD_MAIN_BASE + 0x1cf0160 || addr == MOD_MAIN_BASE + 0x2329170 || addr == MOD_MAIN_BASE + 0x2329078 ||
         addr == MOD_MAIN_BASE + 0x298a20c || addr == MOD_MAIN_BASE + 0x2988330 || addr == MOD_MAIN_BASE + 0x1b13c9c ||
@@ -578,9 +578,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return 0;
     }
-    // the SwordBlur component's update (coop_world.c): a stand-in's runs with its owner's WeaponBlur event
+    // the SwordBlur component's update (coop_standin_anim.c): a stand-in's runs with its owner's WeaponBlur event
     if (addr == MOD_MAIN_BASE + 0x275954) { return coop_blur_hook(c, addr); }
-    if (addr == MOD_MAIN_BASE + 0x300a30) { coop_hit_update(c); return 0; }        // coop_world.c
+    if (addr == MOD_MAIN_BASE + 0x300a30) { coop_hit_update(c); return 0; }        // coop_contact.c
     if (addr == MOD_MAIN_BASE + 0x50ad74) return 0;   // (an action request: the enemy sync saw it first, above)
     if (addr == MOD_MAIN_BASE + 0x96c1ac) { coop_markers_screen(c->x[0]); return 0; }   // coop_markers.c: the AppMap screen's set-up
     // main+0x1d1fc70 (x0 an actor link): the 1.4.3 copy of the function TotK Online makes return 1 for PlayerPuppet

@@ -78,7 +78,7 @@ static void scan_fn(uint64_t a, void *arg) {
         if (dx * dx + dz * dz < 30.f * 30.f) { s->found[s->n++] = a; return; }
     }
 }
-static int is_dynamic(uint64_t body) {   // (as coop_enemy_copy.c body_type reads it: neither static 0x40 nor keyframed 0x80)
+static int is_dynamic(uint64_t body) {   // by its flags alone: neither static 0x40 nor keyframed 0x80 (coop_body_type also reads a pending type request)
     uint64_t f = coop_rd_ptr(body + 0x68);
     return body && !(f & 0x40) && !(f & 0x80);
 }

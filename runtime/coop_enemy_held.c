@@ -277,7 +277,6 @@ int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
 // each game's beam then makes its own. Held, they are not taken by the object sync (coop_enemy_holds): before, window
 // 1's lightnings were sent as made objects, and with window 2's beam making its own, window 2 would show both and send
 // its own back. A beam with no such target here leaves its shots to the object sync, as before.
-                                     // held whatever its target ("A projectile's own shots")
 static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder, int depth);
 static void held_shooter(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder) { held_shooter_at(t, by, of, holder, 0); }
 static void held_shooter_at(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t of, uint64_t holder, int depth) {

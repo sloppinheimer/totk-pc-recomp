@@ -53,11 +53,11 @@ int coop_net_lowest(int (*in_scope)(int id, void *u), void *u);
 void coop_net_publish(const NetState *st);                     // this player's latest state
 int coop_net_remote(int id, NetState *out, uint64_t *age_ns);  // player id's latest state; 0 if not here
 
-// The skeleton pose (POSE packets, coop_world.c packs and applies them): at most COOP_POSE_MAX bytes.
+// The skeleton pose (POSE packets, coop_standin_pose.c packs and applies them): at most COOP_POSE_MAX bytes.
 #define COOP_POSE_MAX 4000
 void coop_net_pose_send(const void *data, int len, int key);   // key: it goes as a key pose (a keep-alive)
 int coop_net_pose(int id, void *out, int max, uint64_t *age_ns);   // the latest from player id; its length (0 none)
-// World objects (OBJS packets, coop_players.c): a u16 count, a u16 kind (COOP_OBJS_*), then that many CoopObj. Queued both ways.
+// World objects (OBJS packets, coop_objects.c): a u16 count, a u16 kind (COOP_OBJS_*), then that many CoopObj. Queued both ways.
 void coop_net_objs_send(const void *data, int len);
 int coop_net_objs_take(void *out, int max, int *from);             // the oldest received; its length, 0 when none
 #define COOP_HIT_MAX 1024   // a hit on a Link carries the hit as delivered and its damage record's changed words

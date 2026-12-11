@@ -15,7 +15,6 @@ extern "C" {
 int coop_enemy_wp_gone(CoopObj *out, int max);
 void coop_enemy_wp_apply(const CoopObj *o, int from);
 // a holder, reserve or Shooter child's relation key
-// a holder or reserve child's relation key
 uint32_t coop_enemy_rel_key(uint64_t child);
 // an Evermean's, whose tree stands here
 int coop_enemy_rel_dummy_key(uint32_t key);

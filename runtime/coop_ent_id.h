@@ -27,7 +27,7 @@ void ent_mirror_forget(uint64_t actor);
 void ent_enter_glued(Cpu *c, uint64_t actor);
 // from the co-op tick: what the object mirror knows of an actor
 void coop_ent_mirror_tick(void);
-// : identity and the hooks' events
+// identity and the hooks' events
 void ent_ring_events(Cpu *c);
 void ent_creates(Cpu *c);
 

@@ -24,7 +24,6 @@ int coop_enemy_arrow_fruit(uint64_t a);
 uint64_t coop_enemy_fruit_maker(uint64_t a);
 int en_shot_msg(const CoopCtrMsg *m, int from);
 int en_shs_hook(Cpu *c, uint64_t off);
-// coop_enemy_shot.c
 // a prepare or a shoot of an enemy this game runs: made here and captured
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m);
 void en_shot_dragon_counts(uint32_t out[4]);

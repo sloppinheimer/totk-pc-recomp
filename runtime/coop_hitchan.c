@@ -1,8 +1,8 @@
 // The HIT channel's reader: every packet that comes on it is handed to the sync it belongs to. The channel carries
-// the shared world progress (coop_gamedata.c), the rotating ground (coop_ground.c), a player's blow sent to the game
-// that runs the enemy (coop_contact.c), the sync of enemies made at run time (coop_spawn_sync.c) and the travel
-// notice (coop_notices.c); a packet is told by its size and the kind word each of them carries. Split out of
-// coop_world.c (docs/coop/enemy-sync.md B.28).
+// the shared world progress and its light roots (coop_gamedata.c, coop_lightroot.c), a shrine's hit switch
+// (coop_switch.c), the rotating ground and its waves (coop_ground.c), the sync of enemies made at run time
+// (coop_spawn_sync.c) and the travel notice (coop_notices.c); a packet is told by its size and the kind word each of
+// them carries.
 #include <stddef.h>
 #include <stdint.h>
 

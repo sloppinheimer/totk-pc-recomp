@@ -286,7 +286,7 @@ static void read_weather(Cpu *c, uint64_t me) {
 // - in the plain run the test put was undone the next frame, and the read 3 ticks later, at the camp, still gave the
 //   far place's 0; the read 30 ticks after gave 3.
 // The guest was set to 0 and then to the host's 3 again, and showed 0 for 16 s of that fade. A guest given -1 while
-// near keeps what it was set to (coop_players_tick, the weather follow).
+// near keeps what it was set to (coop_hostworld_follow).
 static int32_t weather_to_send(void) { return weather_unsure ? -1 : weather_now; }
 // The guest pinned to the host's weather state (above), once a second as the host's state comes: 1 pinned.
 // Test (TOTK_COOP_TEST_WEATHER=<world s>,<type>): at that world second the host, a game with no host above it, forces

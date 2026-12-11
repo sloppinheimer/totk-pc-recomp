@@ -9,10 +9,8 @@
 extern "C" {
 #endif
 
-// max(game group count, our union) of its island
 // an operation of this game touches e's island
 int rec_op_open_for(const Ent *e);
-// the break message; read back by the caller
 int coop_ent_bond_capture(void);
 void coop_ent_bond_captured(uint64_t edge);
 void rec_pass(Cpu *c);

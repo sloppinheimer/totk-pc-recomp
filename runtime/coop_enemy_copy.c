@@ -1415,7 +1415,7 @@ int coop_enemy_mat_shown(const EnCell *m) {
 // cleared its bit at its prepare: "own mask 00 bit 1", then "bit 0", in build/moves-talus1 B), its owner's flight
 // asks it drawn, and the copy's arm stood undrawn for 49 s while its owner's lay drawn (survey's Talus run on
 // 612e2a2bf). The copy's own node running clears what was applied, and its owner's request is applied again at the
-// next state. At a take-over the new owner's request is its old owner's (coop_enemy.c, the change of owner), not the
+// next state. At a take-over the new owner's request is its old owner's (en_copy_owner_after), not the
 // one its own AI made when it last ran it (that game stated "hidden" for a thrown arm its old owner had shown). A copy
 // this code hid (ai_bit), or that this game's own AI had hidden when it gave the enemy away, is drawn again when its owner
 // states neither request and its own bit set, and when it stops being a copy without its owner's AI hiding it.
@@ -7735,9 +7735,6 @@ void en_copy_phase0(Cpu *c) {
         uint32_t s0 = atomic_load(&m->seq);
         atomic_store_explicit(&m->seq, s0 + 1, memory_order_release);
         memcpy(m->show_pos, pos, 12), memcpy(m->show_quat, quat, 16);
-        // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
-        // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
-        // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;

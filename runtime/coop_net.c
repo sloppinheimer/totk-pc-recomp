@@ -1,6 +1,6 @@
 // Co-op networking: one UDP socket to the relay (server/coop_relay.py), on a thread of its own so no game thread ever
 // waits on the network. TOTK_COOP_RELAY=<host>[:<port>] turns it on (port 41900 by default), TOTK_COOP_NAME names
-// this player. The game side (coop_spawn.c) publishes this player's state with coop_net_publish and reads the other
+// this player. The game side (coop_players.c) publishes this player's state with coop_net_publish and reads the other
 // players' latest states with coop_net_remote; both only copy under a lock.
 
 #include <math.h>
@@ -33,9 +33,9 @@ static volatile int net_active;       // a network thread runs (joined or joinin
 static char target[256], my_name[COOP_NAME_SIZE];   // the relay host[:port], this player's name; set before a thread starts
 static char my_code[COOP_CODE_LEN + 1];  // the host's session code typed after the address ("" none): sent in HELLO
 static char last_error[160];           // why the last join failed ("" none)
-// HIT packets both ways, queued (coop_world.c hands them to their syncs). Kinds 6 (WORLD) and 10 (EPOSE) were the
+// HIT packets both ways, queued (coop_hitchan.c hands them to their syncs). Kinds 6 (WORLD) and 10 (EPOSE) were the
 // older enemy sync's; a packet of either is dropped.
-// The skeleton pose (coop_world.c packs it): this player's latest out, each other player's latest in.
+// The skeleton pose (coop_standin_pose.c packs it): this player's latest out, each other player's latest in.
 static uint8_t pose_out[COOP_POSE_MAX];   // lock
 static int pose_out_len, pose_out_new, pose_out_key;   // lock (pose_out_key: the pose waiting goes as a key, a keep-alive)
 static struct { uint8_t d[COOP_POSE_MAX]; int len; uint64_t at_ns; } pose_in[COOP_MAX_PLAYERS + 1];   // lock; by id
@@ -341,7 +341,7 @@ static void net_thread(void *arg) {
     struct timeval tmo = {0, 4000};
 #endif
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
-    int rcvbuf = 1 << 20;   // enemy poses come in bursts of up to a dozen packets a frame (coop_world.c)
+    int rcvbuf = 1 << 20;   // packets come in bursts (a frame's states, objects and enemy messages at once)
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof rcvbuf);
     rt_log("coop net: relay %s:%s, name \"%s\", net version %d", host, port, name ? name : "Player", COOP_NET_VERSION);   // (run_pair.ps1 reads the version: a game and a relay of two versions never join)
     NetSim sim;   // (TOTK_COOP_TEST_NET: this thread's late sends; off unless set)

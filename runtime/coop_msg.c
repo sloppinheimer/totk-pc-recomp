@@ -39,22 +39,8 @@ static PlatMutex lock = PLAT_MUTEX_INIT;
 
 static void lock_take(void) { plat_mutex_lock(&lock); }
 
-// The types in use: 40 to 55 the entity sync (coop_ent_msg.h), 60 to 89 the enemy sync (coop_enemy.h), 90 to 94 the
-// element sync (coop_elem.c ELM_*, the entity reader's), 95 the Gloom Hands' swarm (coop_enm.h ENM_SWARM, the enemy
-// reader's), 96 and 97 the enemy sync's node arms and Main repeats (coop_enm.h ENM_ARMS, ENM_ACTL), 98 the keys a
-// copy holds (ENM_KACK), 99 a Gloom hand's hold (ENM_HOLD), 100 the enemy sync's Sequential steps (ENM_SEQS), 101 a
-// swarm's members (ENM_FLOCK), 102 what an enemy drives (ENM_CARRY): all latest-only, so read from their slots, and
-// routed here should one come as a message; 103 the enemy owners' modes (coop_enm.h ENM_MODE, reliable), 104 the
-// animals' reliable ENM_AN_LEFT (coop_animal.c), 106 a blow's hit reaction (ENM_HITFX, reliable), 107 a copy's game
-// seeing its copy (ENM_SEEN, latest-only), 108 a held shot's aim (ENM_AIM, a message: it was 81, ENM_BLOW's number,
-// until 2026-11-24; 105 is left unused, a number older builds gave another meaning), 109 the sky dragons' rail
-// state (ENM_DRAGON, latest-only, coop_dragon.c), 110 an effect or sound made on a Link, for its stand-in (ENM_LINKFX,
-// reliable; coop_players.c), 111 an effect or sound an enemy's physics or contact path made, for its copy (ENM_PHYSFX,
-// reliable; coop_enemy_physfx.c), 112 the Act carry (ENM_ACTXL), 113 a hidden Korok found (ENM_KOROK, reliable;
-// coop_korok.c), 114 an animal's catch (ENM_AN_CATCH), 115 a player's Sages near its Link
-// (ENM_SAGE, latest-only; coop_sage.c). The enemy reader's numbers are coop_enm.h ENM_ALL alone: a new
-// one takes a free number and is added there, never by widening a range. (98, ENM_KACK, was missing from the old list
-// here; it is latest-only and read from its slots, so no message of it was lost.)
+// Which reader a message type goes to: the enemy reader takes the numbers coop_enm.h ENM_ALL lists (the one list: a
+// new one takes a free number and is added there), the entity reader every other (coop_ent_msg.h, coop_elem.c ELM_*).
 static int reader_of(int type) {   // (the enemy reader's numbers: coop_enm.h ENM_ALL, the one list)
     switch (type) {
 #define ENM_CASE(n) case n:

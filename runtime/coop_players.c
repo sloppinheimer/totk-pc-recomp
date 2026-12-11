@@ -596,9 +596,8 @@ static float body_top_root(uint64_t actor, float *root_y) {
     top_bone = tb;
     return top - rec[0][13];
 }
-// TOTK_COOP_TOP_LOG=<s>: for 4 s from then, every frame, this PC's Link's and each puppet's body_top (to tell the
-// owner's own movement from jitter: game A's own Link against game B's puppet of it).
-// TOTK_COOP_TOP_LOG=<s>[,<length s>] (default 4 s). Also the actor's position (tools/coop/top_compare.py lines the
+// TOTK_COOP_TOP_LOG=<s>[,<length s>]: from then, every frame, this PC's Link's and each puppet's body_top (to tell the
+// owner's own movement from jitter: game A's own Link against game B's puppet of it), for 4 s (default 4 s). Also the actor's position (tools/coop/top_compare.py lines the
 // owner's log up with the other game's).
 static void top_log(const char *who, uint64_t actor) {
     static double at = -2, len = 4;

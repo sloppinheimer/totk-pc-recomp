@@ -41,8 +41,6 @@ int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
 int coop_enemy_mat_shown(const EnCell *m);
 void en_ai_hide_calc(uint64_t node);
 void en_nohit_calc(uint64_t node, int perception);
-// the latest-only key of an enemy's messages
-// (below: the latest-only key of an enemy's messages)
 uint64_t en_state_key(Enid id);
 void coop_cam_pack(Cpu *c, NetState *st);
 void en_two_report(void);   // logs the one-owner-two-targets counters that changed
@@ -50,16 +48,13 @@ extern _Atomic uint32_t en_two_held, en_two_struck_held;   // the hand-over offe
 int coop_enemy_ai_hidden(EnCell *m);
 uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i);
 int coop_gohma_leg(uint64_t actor, uint64_t body);
-// coop_enemy_copy.c
-// on the actor's update thread, before its calc
-void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);
+void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m);   // on the actor's update thread, before its calc
 void en_copy_cell_fresh(EnCell *m);         // a cell taken for a new actor: this file's per-actor state starts again
 void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns);           // an owner change, before its state is stored:
 void en_copy_owner_after(EnCell *gm, int mine, int took, int gave);          // and after (coop_enemy.c en_apply_owner)
 uint64_t en_bb_of(uint64_t actor);
 int coop_enemy_bb_peek(uint64_t actor, float out[9]);
-// (the ground's texture a Talus's model shows; since 2026-11-30)
-int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]);
+int coop_enemy_tex_shown(const EnCell *m, float place[3], int num[3]);   // the ground texture a Talus's model shows
 void cct_vt_report(void);
 int en_take_resume_hook(Cpu *c);
 int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc);
@@ -69,25 +64,15 @@ int en_idle_here(uint64_t actor);
 int en_two_ppos_hook(Cpu *c);
 int en_two_campos_hook(Cpu *c);
 int en_two_camdir_hook(Cpu *c);
-// (its enemy's from now, not from the held set's next rebuild: a copy's
-// The record: where a shot projectile is 1, 10, 30 and 60 frames after its shoot, in the game that shot it and on a copy
-// (the first 24 shots of each kind), so the two games' flights can be laid side by side.
-// (what an enemy has fused is its enemy's while it is: below)
 void en_dp_owner(Cpu *c);
 extern __thread uint64_t tl_ev_actor;
 int en_event_refuse(Cpu *c, uint64_t off);
-// what this Link touched in the last second
 int en_horse_stop_hook(Cpu *c);
 int en_horse_model_hook(Cpu *c);
 void coop_enemy_drop_count(int k);
 int en_owner_place(const En *e, float pos[3], float quat[4]);
-// the state keys a copy holds)
-int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);
-// states taken off the wire, and refused)
-// (in a hand, not only on a Shooter's list)
-// (a weapon just let go of is still on its enemy's Shooter's list)
-// (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
-uint64_t coop_enemy_hand_holder(uint64_t actor);
+int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch);   // the state keys a copy holds
+uint64_t coop_enemy_hand_holder(uint64_t actor);   // the enemy holding this weapon in a hand, not only on a Shooter's list
 
 uint64_t en_equip_held(uint64_t eu, int s);   // the actor an equipment slot holds, 0 none
 extern __thread int en_equip_by_sync;   // the enemy sync replays a draw or put-away now

@@ -127,9 +127,9 @@ throw_req | set by coop_enemy_copy.c
 throw_slot | set by coop_enemy_copy.c
 throw_x3 | set by coop_enemy_copy.c
 throw_x4 | set by coop_enemy_copy.c
-tw_clip | set by coop_enemy_copy.c
-tw_frame0 | set by coop_enemy_copy.c
-tw_t0_ns | set by coop_enemy_copy.c
+tw_clip | set by coop_enemy_ride.c
+tw_frame0 | set by coop_enemy_ride.c
+tw_t0_ns | set by coop_enemy_ride.c
 two_choice | set by coop_enemy.c, coop_enemy_copy.c
 two_note_frame | set by coop_enemy_copy.c
 two_own_aid | set by coop_enemy.c, coop_enemy_copy.c

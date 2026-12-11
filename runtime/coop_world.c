@@ -3,13 +3,9 @@
 // - The actor registry: every live actor passes the per-actor calc (main+0x41bb20) each frame; coop_actor_seen records
 //   it with the world time it was last seen and where it was first seen. An actor is known in every game by its
 //   name and the map's placement hash, or, placed nowhere, by its name and that first place.
-// - The spawn sync: an enemy made at run time (placed nowhere in the map) is announced to the other games, which make
-//   one with the same key; that key is the enemy's identity in the enemy sync (coop_enemy.c, coop_world_spawn_key).
-// - A player's blow on another game's enemy: the contact is sent to the game that runs the enemy ("CE"/"AE"
-//   packets), which adds it to its enemy's hit update (coop_hit_update, contacts_filter); the enemy sync says whose
-//   an enemy is.
+// - The co-op tick while another player is here (peer_tick), which reads the HIT channel (coop_hitchan.c).
+// The spawn sync is coop_spawn_sync.c, and a player's blow on another game's enemy is coop_contact.c.
 // - Probes and tests of the research that found these.
-// The HIT channel's reader is coop_hitchan.c.
 // The enemies themselves are synced by coop_enemy.c and its files (docs/coop/enemy-sync.md). The older enemy
 // sync that lived here, and the horses and animals that rode on it, are gone (spec B.30).
 #include <math.h>

@@ -40,10 +40,7 @@ int coop_player_positions(float (*out)[3], int max);
 
 int coop_player_positions_ids(float (*out)[3], int *ids, int max);
 int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);
-// TOTK_COOP_PROF=3: every function entered on a thread inside a co-op Link's calc, with a sample x0, for finding
-// what such a calc changes outside its own actor (HUD prompts). Reported every 10 s with the x0s that a global of
-// main holds (a singleton), and cleared.
-int coop_in_remote_calc(void);
+int coop_in_remote_calc(void);   // this thread is inside a co-op Link's calc (TOTK_COOP_PROF=3 profiles it: coop_spawn.c)
 int coop_players_any(void);
 int coop_players_calc(Cpu *c, uint64_t addr);
 void coop_present_seen(void);

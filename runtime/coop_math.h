@@ -17,11 +17,7 @@ static inline void coop_quat_of_rot(const float r[9], float q[4]) {
 }
 
 // ... and normalised (a rotation read from the game may not be quite orthonormal).
-// The owner's transform as a ForceSetMatrix argument: rows of rotation | position. In puppet mode the position is
-// where the owner will be when the move lands: their last report moved on by its age and one tick (the move is
-// applied in the puppet's next update) at their velocity, at most 0.25 s ahead.
-// Rotation matrix (rows, as actor +0x2c0 holds it) to a unit quaternion x y z w, and back.
-static inline void coop_quat_unit_of_rot(const float *r, float q[4]) {   // (normalised)
+static inline void coop_quat_unit_of_rot(const float *r, float q[4]) {
     coop_quat_of_rot(r, q);
     float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
     for (int k = 0; k < 4; k++) q[k] = l > 0 ? q[k] / l : k == 3;
@@ -33,7 +29,6 @@ static inline void coop_rot_of_quat(const float q[4], float r[9]) {
     r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
 }
 
-// The turn from rotation rb to ra, as an axis times its angle (0 under 1e-4 rad).
 // a and b blended by t, along the shorter way, normalised (a plain lerp: the two are a frame or two apart); a if the
 // blend is zero
 static inline void coop_quat_nlerp(const float a[4], const float b[4], float t, float out[4]) {
@@ -43,6 +38,7 @@ static inline void coop_quat_nlerp(const float a[4], const float b[4], float t, 
     if (n == 0) { memcpy(out, a, 16); return; }
     for (int i = 0; i < 4; i++) out[i] *= n;
 }
+// The turn from rotation rb to ra, as an axis times its angle (0 under 1e-4 rad).
 static inline void coop_rot_delta(const float *ra, const float *rb, float w[3]) {
     float d[9];
     for (int i = 0; i < 3; i++)

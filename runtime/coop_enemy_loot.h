@@ -33,8 +33,7 @@ int coop_enemy_loot_thrown_hold(uint64_t a, uint32_t kind);
 // (what an enemy's copy threw and has struck something: coop_enemy_loot.c "A thrown thing breaks once")
 int coop_enemy_loot_thrown_spent(uint64_t a);
 void coop_enemy_loot_thrown_tick(Cpu *c);
-// (what an enemy's copy threw here: its owner's broke)
-// (the thing a copy threw here is that one)
+// the thing a copy threw here is the one its owner's game names as broken
 int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]);
 void en_loot_phase0(Cpu *c);
 int coop_enemy_loot_noted(uint64_t a, const char *nm);

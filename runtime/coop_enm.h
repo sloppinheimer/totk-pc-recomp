@@ -28,7 +28,7 @@ enum {
 #define ENM_SEQS 100
 // ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
 #define ENM_HOLD 99
-// ENM_SEEN (107), latest-only: a copy's game has its copy inside its camera's view, to its owner (coop_enemy_copy.c "Any
+// ENM_SEEN (107), latest-only: a copy's game has its copy inside its camera's view, to its owner (coop_enemy_view.c "Any
 // player's camera").
 #define ENM_SEEN 107
 // ENM_ACTXL (112), latest-only: the AI's Act slot action of an enemy, from its owner to the copies' games, which give it
