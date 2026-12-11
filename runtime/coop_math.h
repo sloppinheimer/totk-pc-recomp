@@ -4,9 +4,10 @@
 #include <math.h>
 #include <string.h>
 
-static inline float coop_dist3(const float a[3], const float b[3]) {   // the distance between two places
-    return sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+static inline float coop_dist2(const float a[3], const float b[3]) {   // the squared distance between two places
+    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
 }
+static inline float coop_dist3(const float a[3], const float b[3]) { return sqrtf(coop_dist2(a, b)); }   // the distance
 
 static inline void coop_quat_of_rot(const float r[9], float q[4]) {
     float t = r[0] + r[4] + r[8];

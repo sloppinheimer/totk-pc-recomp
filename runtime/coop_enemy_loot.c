@@ -41,6 +41,7 @@
 #include "cfg.h"
 #include "coop_enemy.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_state.h"
 #include "coop_sess.h"
@@ -830,7 +831,7 @@ int coop_enemy_loot_thrown_word(Cpu *c, const char *name, const float at[3]) {  
     for (int i = 0; i < 16; i++) {
         uint64_t a = atomic_load(&thrown[i].actor);
         if (!a || atomic_load(&thrown[i].done) || strcmp(thrown[i].name, name) || !is_still(a, atomic_load(&thrown[i].id)) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
-        float d = (p[0] - at[0]) * (p[0] - at[0]) + (p[1] - at[1]) * (p[1] - at[1]) + (p[2] - at[2]) * (p[2] - at[2]);
+        float d = coop_dist2(p, at);
         if (d < bd) bd = d, best = i;
     }
     if (best < 0) return 0;

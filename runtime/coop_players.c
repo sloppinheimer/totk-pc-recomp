@@ -1810,7 +1810,7 @@ static void ride_carry(Cpu *c, uint64_t me) {
         // by speed, holds it up.
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) nr[i * 3 + j] = d[i * 3 + 0] * r[0 * 3 + j] + d[i * 3 + 1] * r[1 * 3 + j] + d[i * 3 + 2] * r[2 * 3 + j];
-        float mv = (np[0] - p[0]) * (np[0] - p[0]) + (np[1] - p[1]) * (np[1] - p[1]) + (np[2] - p[2]) * (np[2] - p[2]);
+        float mv = coop_dist2(np, p);
         if (mv > 1e-6f && !on->native) {
             float m[12];
             for (int i = 0; i < 3; i++) {

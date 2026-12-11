@@ -567,7 +567,7 @@ static void target_near_fn(uint64_t a, const char *nm, uint32_t key, void *arg) 
     (void)key;
     if (strcmp(nm, t->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12) || coop_dkilled_has(a)) return;
     if (coop_life_of(a) <= 0) return;
-    float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
+    float d2 = coop_dist2(q, t->p);
     if (d2 < t->best) t->best = d2, t->actor = a;
 }
 static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
@@ -577,7 +577,7 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int ck;
     if (coop_ent_is(a) || (prop_skip(nm) && !(gear_name(nm) && coop_actor_placed(a) && gear_loose(a, nm))) || is_beam(nm) || !strncmp(nm, "Parasail", 8) || copy_of(a, &cs, &ck) || coop_is_resident(a) || old_item(a) ||
         coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || cut_piece_made(a) || fuse_busy(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
-    float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
+    float d2 = coop_dist2(p, me);
     // (a Korok's balloon or target, FldObj_KorokTarget_A_01: a placed actor of its own, with a life and a death, mostly
     // shot from farther than 20 m: noted within TARGET_WATCH_M, so its break is told; docs/coop/puzzles-and-shrines.md
     // "E")
@@ -1112,7 +1112,7 @@ static void destroy_watch(uint64_t me) {
     static uint64_t last_me;
     static float last_p[3];
     static int quiet_until;
-    float jump = (p[0] - last_p[0]) * (p[0] - last_p[0]) + (p[1] - last_p[1]) * (p[1] - last_p[1]) + (p[2] - last_p[2]) * (p[2] - last_p[2]);
+    float jump = coop_dist2(p, last_p);
     if (me != last_me || jump > 30 * 30) {
         memset(dwatch, 0, sizeof dwatch), tw_clear();
         quiet_until = dtick + 180;
@@ -1417,7 +1417,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         uint64_t me = coop_player_actor();
         float mp[3];
         int near = me && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
-                   (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f;
+                   coop_dist2(mp, o->pos) < 150.0f * 150.0f;
         // (only an explosive: a shield or a board that broke there is not made here to break again; in the first test run
         // a broken Weapon_Shield_035 of the other game's was made here twice)
         int bomb = strstr(o->name, "Bomb") != NULL;

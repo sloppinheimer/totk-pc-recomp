@@ -203,7 +203,7 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     uint64_t now_ns = coop_sess_frame_ns(), me = coop_player_actor();
     float ep[3], mp[3];   // (the enemy within 60 m of this game's Link: nothing of its build is unloaded by distance)
     int near = me && pose_of(enemy, ep, (float[9]){0}) && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
-               (ep[0] - mp[0]) * (ep[0] - mp[0]) + (ep[1] - mp[1]) * (ep[1] - mp[1]) + (ep[2] - mp[2]) * (ep[2] - mp[2]) < 60.f * 60.f;
+               coop_dist2(ep, mp) < 60.f * 60.f;
     for (int i = 0; i < cs[s].no; i++) {
         if (cs[s].own[i] && (!coop_actor_live(cs[s].own[i]))) {   // (gone: read again next tick)
             if ((cs[s].own_life[i] == 0 || near) && cs[s].own_key[i]) {   // (destroyed: its life at 0 when last read, or gone near this Link; one unloaded far off kept its life: not told)
@@ -409,7 +409,7 @@ void coop_enemy_carry_tick(Cpu *c) {
                 int used = 0;
                 for (int k = 0; k < cs[s].m.n; k++) used |= cs[s].part[k] == a;
                 if (!a || used || name_hash(a) != cs[s].m.part[i].nh || !pose_of(a, q, S)) continue;
-                float d2 = (q[0] - want[0]) * (q[0] - want[0]) + (q[1] - want[1]) * (q[1] - want[1]) + (q[2] - want[2]) * (q[2] - want[2]);
+                float d2 = coop_dist2(q, want);
                 if (d2 < best) best = d2, cs[s].part[i] = a;
             }
             if (cs[s].part[i]) atomic_fetch_add(&n_byname, 1);

@@ -259,7 +259,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         float p[3];
         int jump = 0;
         if (A && coop_rd(A + COOP_ACTOR_POS, p, 12)) {
-            if (have_last) jump = (p[0] - last[0]) * (p[0] - last[0]) + (p[1] - last[1]) * (p[1] - last[1]) + (p[2] - last[2]) * (p[2] - last[2]) >= 100.0f;
+            if (have_last) jump = coop_dist2(p, last) >= 100.0f;
             memcpy(last, p, 12), have_last = 1;
         }
         const char *why = !A || coop_sess_loading() ? "a load" : jump ? "a warp" : coop_life_of(A) == 0 ? "this Link's death" : NULL;
@@ -482,7 +482,7 @@ int en_rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double t, f
             at[i] = bp[i] + br[i * 3 + 0] * lp[0] + br[i * 3 + 1] * lp[1] + br[i * 3 + 2] * lp[2];
             for (int j = 0; j < 3; j++) w[i * 3 + j] = br[i * 3 + 0] * lr[0 * 3 + j] + br[i * 3 + 1] * lr[1 * 3 + j] + br[i * 3 + 2] * lr[2 * 3 + j];
         }
-        float dd = (at[0] - pos[0]) * (at[0] - pos[0]) + (at[1] - pos[1]) * (at[1] - pos[1]) + (at[2] - pos[2]) * (at[2] - pos[2]);
+        float dd = coop_dist2(at, pos);
         if (!(dd <= 20.f * 20.f)) why = 4;
     }
     if (why) {

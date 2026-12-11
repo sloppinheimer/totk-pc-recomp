@@ -1101,7 +1101,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
         uint64_t link = coop_player_actor();
         float lp[3], ap[3], range = keep_range_of(actor);
         if (range > 0 && link && coop_rd(link + COOP_ACTOR_POS, lp, 12) && coop_rd(actor + COOP_ACTOR_POS, ap, 12)
-            && (lp[0] - ap[0]) * (lp[0] - ap[0]) + (lp[1] - ap[1]) * (lp[1] - ap[1]) + (lp[2] - ap[2]) * (lp[2] - ap[2]) > range * range) {
+            && coop_dist2(lp, ap) > range * range) {
             unclaimed_why(m, actor, "this game's Link is beyond its keep range");
             atomic_store(&m->state, EM_OWN);
             return;

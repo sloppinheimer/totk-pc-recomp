@@ -492,9 +492,6 @@ void coop_notices_glyphs(const char *lang, void (*visit)(void *ctx, const char *
         if (places[i].name[0]) visit(ctx, places[i].name);
 }
 
-static float dist2(const float a[3], const float b[3]) {
-    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
-}
 
 // The nearest place of the kind asked for within r m of p, or NULL.
 static const Place *nearest(const float p[3], int travel_only, float r) {
@@ -502,7 +499,7 @@ static const Place *nearest(const float p[3], int travel_only, float r) {
     float bd = r * r;
     for (int i = 0; i < nplaces; i++) {
         if (travel_only && !places[i].travel) continue;
-        float d = dist2(p, places[i].p);
+        float d = coop_dist2(p, places[i].p);
         if (d < bd) bd = d, best = &places[i];
     }
     return best;
@@ -529,7 +526,7 @@ static const Place *nearest_shrine(const float p[3], float r) {
     float bd = r * r;
     for (int i = 0; i < nplaces; i++) {
         if (!is_shrine(&places[i])) continue;
-        float d = dist2(p, places[i].p);
+        float d = coop_dist2(p, places[i].p);
         if (d < bd) bd = d, best = &places[i];
     }
     return best;
@@ -1292,7 +1289,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         int64_t apart = left_us >= 0 ? jump_us - left_us : INT64_MAX;
         int left_now = apart > -SHRINE_WAIT_US && apart < SHRINE_WAIT_US;
         int back_out = in != 1 && at && inside[0] && left_now && (!strcmp(inside, "*") ? is_shrine(at) : !strcmp(at->label, inside));
-        rt_log("coop: notices: this Link moved %.0f m in a tick to %.1f %.1f %.1f (in a shrine: %d): %s %s", sqrtf(dist2(p, from_p)),
+        rt_log("coop: notices: this Link moved %.0f m in a tick to %.1f %.1f %.1f (in a shrine: %d): %s %s", coop_dist3(p, from_p),
                p[0], p[1], p[2], in, in == 1 ? "inside the shrine" : back_out ? "out of the shrine" : at ? "travel point" : nr ? "near" : "no place",
                in == 1 ? inside : at ? at->label : nr ? nr->label : "");
         if (in != 1) inside[0] = 0, left_us = -1;
@@ -1300,9 +1297,9 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         travel_send(now, p, at ? at->label : nr->label, at ? 0 : 1);
         return;
     }
-    if (have && dist2(p, last_p) > TRAVEL_JUMP_M * TRAVEL_JUMP_M) {
+    if (have && coop_dist2(p, last_p) > TRAVEL_JUMP_M * TRAVEL_JUMP_M) {
         // a respawn after a death is not a travel: life read 0 in the 20 s before the jump
-        if (dead_us >= 0 && now - dead_us < 20000000) rt_log("coop: notices: this Link moved %.0f m after its death: not a travel", sqrtf(dist2(p, last_p)));
+        if (dead_us >= 0 && now - dead_us < 20000000) rt_log("coop: notices: this Link moved %.0f m after its death: not a travel", coop_dist3(p, last_p));
         else settle_us = now + TRAVEL_SETTLE_US, jump_us = now, waited = 0, memcpy(from_p, last_p, 12);
     }
     memcpy(last_p, p, 12), have = 1;

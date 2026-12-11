@@ -191,7 +191,7 @@ int coop_enemy_young_near(const float p[3], float m) {
     }
     for (int k = 0; k < n_young; k++) {
         const float *q = young[k];
-        if ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) < m * m) return 1;
+        if (coop_dist2(p, q) < m * m) return 1;
     }
     return 0;
 }

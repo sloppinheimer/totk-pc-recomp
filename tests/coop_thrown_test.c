@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "coop_math.h"
 #define MOD_MAIN_BASE 0x7000000000ull
 #define COOP_ACTOR_POS 0x40
 #define COOP_ACTOR_STATE 0x24

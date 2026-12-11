@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "coop_math.h"
 
 typedef struct { int x; } Cpu;
 typedef struct { float p[3]; char label[40]; char name[64]; uint8_t travel; } Place;

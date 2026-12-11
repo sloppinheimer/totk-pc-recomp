@@ -704,7 +704,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t me = coop_player_actor();
     float p[3], q[3];
     if (!me || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_POS, q, 12)) return;
-    float d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]);
+    float d2 = coop_dist2(p, q);
     if (d2 > 40.f * 40.f) return;
     int k = -1, free = -1;
     for (int i = 0; i < 16 && k < 0; i++) {

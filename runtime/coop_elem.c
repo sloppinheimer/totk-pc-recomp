@@ -1244,7 +1244,7 @@ static void test_enemy(Cpu *c) {
             Thing *th = &things[k];
             if (!th->comp || !th->enemy || th->n == 0xff || en_cell_state(th->actor) == EM_COPY || comp_of(th->actor) != th->comp) continue;
             coop_rd(th->actor + COOP_ACTOR_POS, th->pos, 12);
-            float d = (th->pos[0] - p[0]) * (th->pos[0] - p[0]) + (th->pos[1] - p[1]) * (th->pos[1] - p[1]) + (th->pos[2] - p[2]) * (th->pos[2] - p[2]);
+            float d = coop_dist2(th->pos, p);
             if (d < bd) bd = d, comp = th->comp, actor = th->actor;
         }
         plat_mutex_unlock(&lk);
@@ -1292,7 +1292,7 @@ static void tests(Cpu *c) {
             if (!th->comp || !th->hash || th->enemy || th->skip || th->n == 0xff) continue;
             char tn[48];
             if (*prefix && strncmp(coop_actor_name(th->actor, tn, sizeof tn), prefix, strlen(prefix))) continue;
-            float d = (th->pos[0] - p[0]) * (th->pos[0] - p[0]) + (th->pos[1] - p[1]) * (th->pos[1] - p[1]) + (th->pos[2] - p[2]) * (th->pos[2] - p[2]);
+            float d = coop_dist2(th->pos, p);
             if (d < bd) bd = d, best = th;
         }
         uint64_t a = best ? best->actor : 0, comp = best ? best->comp : 0;

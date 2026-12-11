@@ -602,7 +602,7 @@ static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], floa
     for (int i = 0; i < 32; i++) {
         float r[3];
         if (my_arrows[i].actor && my_arrows[i].mine && !my_arrows[i].shot && my_arrows[i].fused_to == 0 && coop_rd(my_arrows[i].actor + COOP_ACTOR_POS, r, 12)) {
-            float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+            float e = coop_dist2(p, r);
             if (e < na2) na2 = e;
         }
     }
@@ -640,7 +640,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         }
     float p[3], q[3];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(*(uint64_t *)arg + COOP_ACTOR_POS, q, 12)) return;
-    float d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]), dco = 1e18f;
+    float d2 = coop_dist2(p, q), dco = 1e18f;
     if (!strstr(nm, "Arrow")) {
         // A fused arrow's material is an actor of its own: on choosing BombFruit while drawing, a BombFruit was made
         // 1.0 m from the arrow, moved with it, and was gone once the arrow hit (bow_fuse_3rd.txt, 2026-11-05). An
@@ -673,7 +673,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         for (int i = 0; i < 32 && !by; i++) {
             float r[3];
             if (my_arrows[i].actor && my_arrows[i].mine && my_arrows[i].fused_to == 0 && coop_rd(my_arrows[i].actor + COOP_ACTOR_POS, r, 12))
-                by = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]) < FUSE_REACH2 ? (int)my_arrows[i].id : 0;
+                by = coop_dist2(p, r) < FUSE_REACH2 ? (int)my_arrows[i].id : 0;
         }
         if (!by) return;
         for (int i = 0; i < 32; i++)
@@ -692,7 +692,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
         if (slot_actor(slot_at(i)) && coop_rd(slot_actor(slot_at(i)) + COOP_ACTOR_POS, r, 12)) {
-            float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+            float e = coop_dist2(p, r);
             if (e < dco) dco = e;
         }
     }
@@ -1093,7 +1093,7 @@ void arrow_copies(Cpu *c, Slot *s) {
                 float me_p[3] = {1e9f, 1e9f, 1e9f}, *q = MIRS(s)[k].pos;
                 uint64_t me = coop_player_actor();
                 if (me) coop_rd(me + COOP_ACTOR_POS, me_p, 12);
-                float d2 = (me_p[0] - q[0]) * (me_p[0] - q[0]) + (me_p[1] - q[1]) * (me_p[1] - q[1]) + (me_p[2] - q[2]) * (me_p[2] - q[2]);
+                float d2 = coop_dist2(me_p, q);
                 int gone = !coop_rd(MIRS(s)[k].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
                            strcmp(coop_actor_name(MIRS(s)[k].actor, nm, sizeof nm), MIRS(s)[k].name);
                 if (gone && d2 > 9) { MIRS(s)[k].state = FREE, MIRS(s)[k].actor = 0; continue; }   // gone, not by this Link (3 m)
@@ -1187,7 +1187,7 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
         memcpy((void *)(uintptr_t)(actor + 0x320), v, 12), memcpy((void *)(uintptr_t)(actor + 0x338), v, 12);
         float p[3] = {0};
         coop_rd(actor + COOP_ACTOR_POS, p, 12);
-        float e2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]);
+        float e2 = coop_dist2(p, q);
         if (!MIRS(s)[k].blowing && e2 > 9) coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)m, 0, 0);
     }
     if (body) {
@@ -1525,7 +1525,7 @@ static int copy_pending_near(const float *p) {
         for (int k = 0; k < COOP_OBJS; k++) {
             const float *q = mir_of[i][k].pos;
             if ((mir_of[i][k].state == WANTED || mir_of[i][k].state == REQUESTED) &&
-                (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) < 1)
+                coop_dist2(p, q) < 1)
                 return 1;
         }
     return 0;
@@ -1579,14 +1579,14 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     if (e < 0) e = free;
     if (e >= 0) afx_seen[e].actor = a, afx_seen[e].awake_tick = prop_tick, memcpy(afx_seen[e].p, p, 12);
     if (!woke) return;
-    float d2 = (p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]);
+    float d2 = coop_dist2(p, me_p);
     float dco = 1e18f;
     int near_owner[COOP_MAX_PLAYERS], nn = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
         Slot *s = slot_at(i);
         if (slot_source(s) != SRC_NET || !slot_actor(s) || !coop_rd(slot_actor(s) + COOP_ACTOR_POS, r, 12)) continue;
-        float q2 = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+        float q2 = coop_dist2(p, r);
         if (q2 < dco) dco = q2;
         if (q2 < 36) near_owner[nn++] = slot_net_id(s);
     }
@@ -1684,12 +1684,12 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     if (!loot && !strncmp(nm, "Weapon_", 7) && coop_enemy_within(p, 3.0f)) return;   // an enemy's (in its hand, or just let go of)
     if (!loot && coop_enemy_holds(a)) return;   // coop_enemy_copy.c: held by an enemy, or fused to what one holds
     if (!loot && coop_enemy_young_near(p, 6.0f)) return;   // (or about to be: beside an enemy just made)
-    float d2 = (p[0] - ps->me[0]) * (p[0] - ps->me[0]) + (p[1] - ps->me[1]) * (p[1] - ps->me[1]) + (p[2] - ps->me[2]) * (p[2] - ps->me[2]);
+    float d2 = coop_dist2(p, ps->me);
     float dco = 1e18f;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
         if (slot_actor(slot_at(i)) && coop_rd(slot_actor(slot_at(i)) + COOP_ACTOR_POS, r, 12)) {
-            float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+            float e = coop_dist2(p, r);
             if (e < dco) dco = e;
         }
     }
@@ -1807,11 +1807,11 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     props[e].seen = prop_tick, props[e].near_me = d2 < dco + 1;
 }
 static float near2_any(const float *q, const float *me_p) {   // squared distance to the nearest Link, this one or co-op
-    float best = (q[0] - me_p[0]) * (q[0] - me_p[0]) + (q[1] - me_p[1]) * (q[1] - me_p[1]) + (q[2] - me_p[2]) * (q[2] - me_p[2]);
+    float best = coop_dist2(q, me_p);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         float r[3];
         if (slot_actor(slot_at(i)) && coop_rd(slot_actor(slot_at(i)) + COOP_ACTOR_POS, r, 12)) {
-            float e = (q[0] - r[0]) * (q[0] - r[0]) + (q[1] - r[1]) * (q[1] - r[1]) + (q[2] - r[2]) * (q[2] - r[2]);
+            float e = coop_dist2(q, r);
             if (e < best) best = e;
         }
     }
@@ -1875,7 +1875,7 @@ static void fix_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     FixFind *ff = arg;
     float q[3];
     if (ff->n >= 4 || strcmp(nm, ff->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
-    float d2 = (q[0] - ff->at[0]) * (q[0] - ff->at[0]) + (q[1] - ff->at[1]) * (q[1] - ff->at[1]) + (q[2] - ff->at[2]) * (q[2] - ff->at[2]);
+    float d2 = coop_dist2(q, ff->at);
     if (d2 < 15.f * 15.f) ff->found[ff->n++] = a;   // (9 m above, 6 m beside it on the map)
 }
 static int fix_board_ok(uint64_t a, const char *nm) {
@@ -2453,7 +2453,7 @@ static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     float q[3];
     (void)key;
     if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_actor_live(x) || coop_dkilled_has(x) || fuse_busy(x)) return;
-    float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
+    float d2 = coop_dist2(q, t->p);
     if (d2 < t->best) t->best = d2, t->actor = x;
 }
 #define FUSE_REP 8
@@ -2654,7 +2654,7 @@ static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind
     } else if (ball || strstr(o->name, "Bomb")) {
         uint64_t me = coop_player_actor();
         float mp[3];
-        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f && blast_make(c, o->name, o->pos, 0, 0) && ball)
+        if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12) && coop_dist2(mp, o->pos) < 150.0f * 150.0f && blast_make(c, o->name, o->pos, 0, 0) && ball)
             rt_log("coop: fuse: the made %s (%u) went off in its owner's game: set off here (one is made, at %.2f %.2f %.2f; wall %lld ms)", o->name, o->id, o->pos[0], o->pos[1], o->pos[2], (long long)(now / 1000000));
     }
     static int said;
@@ -3544,7 +3544,7 @@ static float near2_net(const float *q) {
         }
     }
     for (int i = 0; i < n; i++) {
-        float d = (q[0] - at[i][0]) * (q[0] - at[i][0]) + (q[1] - at[i][1]) * (q[1] - at[i][1]) + (q[2] - at[i][2]) * (q[2] - at[i][2]);
+        float d = coop_dist2(q, at[i]);
         if (d < best) best = d;
     }
     return best;
@@ -3581,7 +3581,7 @@ static int away_who(int i, int k, int *sure) {
         if (id == coop_net_id() || !coop_net_remote(id, &st, &age)) continue;
         if (age > 1000000000ull) *sure = 0;
         if (age > 3000000000ull || st.map != away[i].map || away_with(id)) continue;
-        float e = (q[0] - st.pos[0]) * (q[0] - st.pos[0]) + (q[1] - st.pos[1]) * (q[1] - st.pos[1]) + (q[2] - st.pos[2]) * (q[2] - st.pos[2]);
+        float e = coop_dist2(q, st.pos);
         if (e <= AWAY_M * AWAY_M) d[id] = e, n++;
     }
     for (int left = n ? k % n : -1; left >= 0; left--) {
@@ -3974,7 +3974,7 @@ uint64_t coop_mirror_named(const char *nm, const float p[3], float m) {
         for (int k = 0; k < COOP_OBJS && copies_live[i]; k++) {
             const float *q = mir_of[i][k].pos;
             if (mir_of[i][k].state == LIVE && mir_of[i][k].ticks >= COPY_WARMUP && !strcmp(mir_of[i][k].name, nm) && copy_alive(slot_at(i), k) &&
-                (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]) <= m * m) return mir_of[i][k].actor;
+                coop_dist2(q, p) <= m * m) return mir_of[i][k].actor;
         }
     return 0;
 }

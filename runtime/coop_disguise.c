@@ -27,6 +27,7 @@
 
 #include "cfg.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "host.h"
 #include "layout.h"
@@ -106,7 +107,6 @@ static void scan_fn(uint64_t a, void *arg) {
     if (!strncmp(nm, "Enemy_Assassin_", 15) && s->ny < 32 && (coop_enemy_is_copy(a) || coop_spawn_made_for_other(a)) && coop_rd(a + COOP_ACTOR_POS, s->yp[s->ny], 12)) s->yiga[s->ny++] = a;
     else if (!strncmp(nm, "Npc_Assassin_", 13) && ((nm[13] >= '0' && nm[13] <= '9') || !strcmp(nm + 13, "Zelda")) && s->nn < 64 && coop_rd(a + COOP_ACTOR_POS, s->np[s->nn], 12)) s->npc[s->nn++] = a;
 }
-static float d2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 void coop_disguise_tick(Cpu *c) {
     // Every tick, before anything is written to a hidden NPC: it is still the same actor (else it leaves the list, and
     // its records the veto, with nothing written to it); then it stays put (its main body static, as a stand-in's) and
@@ -137,7 +137,7 @@ void coop_disguise_tick(Cpu *c) {
     for (int k = 0; k < s.nn; k++) {   // hide each disguised NPC beside another game's revealed Yiga
         uint64_t a = s.npc[k];
         int near = 0, have = 0;
-        for (int j = 0; j < s.ny && !near; j++) near = d2(s.np[k], s.yp[j]) < NEAR_M * NEAR_M;
+        for (int j = 0; j < s.ny && !near; j++) near = coop_dist2(s.np[k], s.yp[j]) < NEAR_M * NEAR_M;
         for (int i = 0; i < HID_N; i++) have |= atomic_load(&hid[i].actor) == a;
         if (!near || have) continue;
         int at = -1;
@@ -169,8 +169,8 @@ void coop_disguise_tick(Cpu *c) {
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
         int keep = 0;
-        for (int j = 0; j < s.ny && !keep; j++) keep = d2(p, s.yp[j]) < NEAR_M * NEAR_M;
-        for (int j = 0; j < nw && !keep; j++) keep = d2(p, who[j]) < AWAY_M * AWAY_M;
+        for (int j = 0; j < s.ny && !keep; j++) keep = coop_dist2(p, s.yp[j]) < NEAR_M * NEAR_M;
+        for (int j = 0; j < nw && !keep; j++) keep = coop_dist2(p, who[j]) < AWAY_M * AWAY_M;
         if (keep) continue;
         drop(i);
         uint64_t b = coop_main_body(a);

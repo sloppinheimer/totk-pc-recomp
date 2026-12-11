@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_state.h"
 #include "coop_sess.h"
@@ -167,7 +168,6 @@ static void press_offer(Cpu *c, uint64_t a, int on) {   // (as main+0xf54cd8 doe
     if (!w && (arr = coop_rd_ptr(s + 0xa0)) != 0 && coop_rd(s + 0x98, &n, 4) && n < 256)   // (its clients let go)
         for (uint32_t i = 0; i < n; i++) __atomic_fetch_and((uint16_t *)(uintptr_t)(arr + (uint64_t)i * 0x88 + 0x20), (uint16_t)~1u, __ATOMIC_SEQ_CST);
 }
-static float dist2(const float a[3], const float b[3]) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) who is offered the press, and the record sent
     char en[16];
     uint64_t now = plat_now_ns(), mine = coop_player_actor();
@@ -187,7 +187,7 @@ static void hold_pick(Chest *e, int me, int live) {   // (the owner, each tick) 
             if (!coop_net_remote(id, &st, &age) || age > COOP_STATE_FRESH_NS || st.map != coop_map_here()) continue;
             memcpy(p, st.pos, 12), ev = (st.flags >> COOP_ST_EVENT_SHIFT & 3) == 2;
         }
-        float d = dist2(p, e->pos);
+        float d = coop_dist2(p, e->pos);
         if (!(d <= HOLD_M * HOLD_M)) continue;
         n++;
         if (ev && (id == e->holder || id == e->prev)) busy = 1;

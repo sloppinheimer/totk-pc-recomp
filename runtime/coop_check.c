@@ -1123,7 +1123,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
                 uint64_t ea = ea_l[k];
                 const float *q = ep_l[k];
                 if (ea == a) continue;
-                float d = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
+                float d = coop_dist2(q, p);
                 if (d >= bd) continue;
                 char id[24];
                 if (!ident(m, ea, id, sizeof id)) continue;
