@@ -1191,8 +1191,8 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
         if (!MIRS(s)[k].blowing && e2 > 9) coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, actor, (uint64_t)(uintptr_t)m, 0, 0);
     }
     if (body) {
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);
     }
 }
 static _Atomic uint32_t n_trail_made, n_trail_noobj, n_trail_ended;
@@ -1355,8 +1355,8 @@ static void place_copy(Cpu *c, Slot *s, int k) {
         uint64_t body = coop_main_body(actor);
         if (body) {
             _Alignas(16) float z[4] = {0, 0, 0, 0};
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);
         }
         return;
     }
@@ -2355,8 +2355,8 @@ void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]) {
         _Alignas(16) float v[4] = {(pos[0] - last[k].pos[0]) / dt - dx * 5, (pos[1] - last[k].pos[1]) / dt - dy * 5,
                                    (pos[2] - last[k].pos[2]) / dt - dz * 5, 0};
         _Alignas(16) float w[4] = {wf[0] / dt + wc[0] * 5, wf[1] / dt + wc[1] * 5, wf[2] / dt + wc[2] * 5, 0};
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)v, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)w, 0, 0);
     }
     memcpy(last[k].pos, pos, 12), memcpy(last[k].rot, r, 36), last[k].us = now;
 }
@@ -2424,8 +2424,8 @@ void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cle
     uint64_t body = coop_main_body(a);
     if (!body) return;
     _Alignas(16) float z[4] = {0, 0, 0, 0};
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)z, 0, 0);
 }
 // ---- A fused object (the lead, 2026-11-25; its trigger and its proof of 2026-11-29) ------------------------------------
 // A player's Fuse takes a world object onto its weapon or shield. The source is read itself (fuse_busy, coop_fuse_mine,

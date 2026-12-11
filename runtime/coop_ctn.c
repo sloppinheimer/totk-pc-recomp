@@ -293,8 +293,8 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
             uint64_t b = (skip >> j & 1) || !ctn_alive_as(parts[j], gens[j]) ? 0 : coop_main_body(parts[j]);
             if (!b) continue;
             sync_writing = 1;
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetAngularVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);
             sync_writing = 0;
         }
         fs->last_us = now, fs->have_written = 0;
@@ -474,8 +474,8 @@ static int follow_rigid(Cpu *c, Grp *e, int64_t now, float *err_out) {
         float d[3] = {m[3] - root[3], m[7] - root[7], m[11] - root[11]};
         _Alignas(16) float vj[4] = {V[0] + W[1] * d[2] - W[2] * d[1] + dz, V[1] + W[2] * d[0] - W[0] * d[2] + dz, V[2] + W[0] * d[1] - W[1] * d[0] + dz, 0};
         sync_writing = 1;
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)vj, 0, 0);   // SetLinearVelocity
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)W, 0, 0);    // SetAngularVelocity
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)vj, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, b, (uint64_t)(uintptr_t)W, 0, 0);
         sync_writing = 0;
         fs->v_written[j][0] = vj[0], fs->v_written[j][1] = vj[1], fs->v_written[j][2] = vj[2];
     }

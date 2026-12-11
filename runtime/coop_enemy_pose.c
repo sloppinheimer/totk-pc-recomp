@@ -354,7 +354,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
-    // (a pose holds at most (POSE_MAX - 30) / 12 bones: a count above it, from another game, read past the buffers)
+    // (a pose holds at most (POSE_MAX - POSE_ROOT) / 12 bones: a count above it, from another game, read past the buffers)
     if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) {
         static _Atomic int said;
         char nm[48];
@@ -1051,8 +1051,8 @@ static int pose_stream_molduga(EnCell *m) {
 // its newest pose 250 ms stale, 1.44 m off its owner, then its own clip, 0.45 m off)
 #define POSE_ALL_DROP_M 110.0f
 static _Atomic uint8_t pose_pick[EN_MAP_N];   // (owner) per cell: chosen for the stream this half second
-// (test, TOTK_COOP_EN_TEST_POSE=1: per enemy this game runs, its pick decisions in the last 5 s: chosen; within 40 m but
-// past the budget (counted as within 40 m and not chosen); beyond 40 m, with the nearest distance seen; not live, no cell
+// (test, TOTK_COOP_EN_TEST_POSE=1: per enemy this game runs, its pick decisions in the last 5 s: chosen; within the pick range but
+// past the budget (counted as within it and not chosen); beyond it, with the nearest distance seen; not live, no cell
 // or no actor; no other player's place to measure from. Logged with the pick's counts, en_pose_phase0)
 enum { PW_CHOSEN, PW_NEAR, PW_FAR, PW_UNLIVE, PW_NOPLACE, PW_N };
 static uint16_t pw_cnt[EN_MAP_N][PW_N];
@@ -1123,7 +1123,7 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         int fresh_own = coop_sess_frame_no() - pk_own_from[pc] < 60;
         float lim = (atomic_load_explicit(&pose_pick[pc], memory_order_relaxed) || fresh_own) ? drop_m : pick_use;
         if (d > lim) { pick_why(pc, PW_FAR, d); continue; }
-        pick_why(pc, PW_NEAR, d);   // (within the 40 m: chosen, or past the budget, settled below)
+        pick_why(pc, PW_NEAR, d);   // (within the pick range: chosen, or past the budget, settled below)
         if (nb == n_max && d >= best[nb - 1].d) continue;
         int at = nb < n_max ? nb++ : nb - 1;
         best[at].d = d, best[at].cell = e->cell;
@@ -1155,7 +1155,7 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         // (then, nearest first, a pose a frame, twice its bytes: while those fit too)
         for (int i = 0; i < EN_MAP_N; i++) atomic_store_explicit(&pose_full[i], 0, memory_order_relaxed);
         for (int k = 0; k < keep && spent + bps_k[k] <= budget; k++) spent += bps_k[k], atomic_store_explicit(&pose_full[best[k].cell & (EN_MAP_N - 1)], 1, memory_order_relaxed);
-        // (those past the budget were counted within 40 m above, and are not chosen)
+        // (those past the budget were counted within the pick range above, and are not chosen)
         nb = keep;
     }
     for (int i = 0; i < EN_MAP_N; i++) pk_was_own[i] = pk_seen[i] == pk_round;   // (run here, live, at this pick: its first second counts from the next that finds it)
@@ -1508,7 +1508,7 @@ void en_pose_phase0(void) {
                 if (a > 0x10000) coop_actor_name(a, nm, sizeof nm);
                 l += snprintf(line + l, sizeof line - (size_t)l, "%s %s chosen %u, phase %u, sent %u", nl++ ? ";" : "", nm + (strncmp(nm, "Enemy_", 6) ? 0 : 6), pf, ph, sn);
             }
-            // (the pick's decisions per enemy, the same 5 s: picks made, chosen, within 40 m and not chosen, beyond 40 m
+            // (the pick's decisions per enemy, the same 5 s: picks made, chosen, within the pick range and not chosen, beyond it
             // and the nearest it came, not live, no place to measure from)
             char dl[1200];
             int dn = 0, dlen = 0;
@@ -1519,7 +1519,7 @@ void en_pose_phase0(void) {
                 uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
                 char nm[48] = "?";
                 if (a > 0x10000) coop_actor_name(a, nm, sizeof nm);
-                dlen += snprintf(dl + dlen, sizeof dl - (size_t)dlen, "%s %s: chosen %u, within 40 m not chosen %u, beyond %u (nearest %.1f m), not live %u, no place %u", dn++ ? ";" : "",
+                dlen += snprintf(dl + dlen, sizeof dl - (size_t)dlen, "%s %s: chosen %u, in range not chosen %u, beyond %u (nearest %.1f m), not live %u, no place %u", dn++ ? ";" : "",
                                  nm + (strncmp(nm, "Enemy_", 6) ? 0 : 6), c[PW_CHOSEN], c[PW_NEAR] - c[PW_CHOSEN], c[PW_FAR], pw_dmin[i], c[PW_UNLIVE], c[PW_NOPLACE]);
                 memset(c, 0, sizeof pw_cnt[0]), pw_dmin[i] = 0;
             }

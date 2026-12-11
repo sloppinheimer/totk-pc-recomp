@@ -1292,7 +1292,7 @@ static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replay
     held_vel_say(1, r, held);
     if (!held) return;
     static _Alignas(16) const float zero[4] = {0};
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, b, (uint64_t)(uintptr_t)zero, 0, 0);
 }
 // ---- Where a held throw starts (PLAN.md E27) ---------------------------------------------------------------------------
 // A held rock's body moves with the hand by its velocity, so as it is shot it stands a physics step behind its actor, and

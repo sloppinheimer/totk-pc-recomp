@@ -116,7 +116,7 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
         int mine = have_lp && deep < 1 && dx * dx + dz * dz < 1 && dy > -0.3f && dy < 1.5f;   // (this Link stands on it; a large one is pushed all the same, as a Link may be too light for it)
         if (push && !mine) {
             _Alignas(16) float v[4] = {0, -3.0f, 0, 0};
-            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, button_body, (uint64_t)(uintptr_t)v, 0, 0);   // SetLinearVelocity
+            coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, button_body, (uint64_t)(uintptr_t)v, 0, 0);
             more[i].pushed = 1;
             if (!more[i].pushing && n_pushed++ < 60) rt_log("coop: plate: %s %016llx is down in another game: pushed down here too (from %.1f cm; %u so far)", plates[i].name, (unsigned long long)more[i].hash, (plates[i].rest - bp[1]) * 100.f, n_pushed);
             more[i].pushing = 1;

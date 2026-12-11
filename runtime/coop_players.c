@@ -1003,7 +1003,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
     }
     for (int k = 0; k < 3; k++) if (!(V[k] == V[k]) || fabsf(V[k]) > 200) return;   // (a state not yet taken, or nonsense: left as it is)
     coop_rd(body + 0xf8, was, sizeof was);
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);
     static float worst, w_was[3], w_set[3];
     static int64_t said_us;
     float d = coop_dist3(was, V);
@@ -1028,7 +1028,7 @@ static void held_follow(Cpu *c, Slot *s) {
     float sp = sqrtf(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]);
     if (!(sp == sp)) return;
     if (sp > 30.f) for (int k = 0; k < 3; k++) V[k] *= 30.f / sp;
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);
 }
 void snap(Cpu *c, Slot *s) {
     float m[12];
@@ -3127,8 +3127,8 @@ int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3
     if (!body) return 0;
     _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
     set_driven(a);
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)lv, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY, body, (uint64_t)(uintptr_t)av, 0, 0);
     return 1;
 }
 // The whole build is put in one physics flush (research enemy/gaps/R79 8): each part's one body set at once with
