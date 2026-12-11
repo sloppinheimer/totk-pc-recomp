@@ -42,6 +42,7 @@
 #include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
@@ -132,8 +133,7 @@ static void find_dragons(void) {
     for (int k = 0; k < n; k++) {
         uint64_t a = coop_world_enemies[k];
         char nm[48];
-        int32_t st = 0;
-        if (!a || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!a || !coop_actor_live(a)) continue;
         coop_actor_name(a, nm, sizeof nm);
         for (int i = 0; i < DR_N; i++)
             if (!strcmp(nm, dr_name[i])) {
@@ -189,8 +189,7 @@ static float link_dist(uint64_t a) {
     uint64_t me = coop_player_actor();
     float p[3], q[3];
     if (!me || !a || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return 1e9f;
-    float dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2];
-    return sqrtf(dx * dx + dy * dy + dz * dz);
+    return coop_dist3(p, q);
 }
 
 // The record of a dragon's body slots (TOTK_COOP_DEBUG=1, when their count changes): the count, the empty slots, and
@@ -205,7 +204,7 @@ static void body_list_say(int i) {
     int have0 = coop_body_pose(dr[i].body[0], p0, r0);
     for (int k = 0; k < dr[i].nb && at < (int)sizeof line - 8; k++) {
         float d = -1;
-        if (have0 && coop_body_pose(dr[i].body[k], p, r)) d = sqrtf((p[0] - p0[0]) * (p[0] - p0[0]) + (p[1] - p0[1]) * (p[1] - p0[1]) + (p[2] - p0[2]) * (p[2] - p0[2]));
+        if (have0 && coop_body_pose(dr[i].body[k], p, r)) d = coop_dist3(p, p0);
         at += snprintf(line + at, sizeof line - (size_t)at, " %d", d < 0 ? -1 : (int)(d * 10.f + 0.5f));
     }
     rt_log("%s", line);

@@ -1008,7 +1008,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
     coop_guest_call(c, MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
     static float worst, w_was[3], w_set[3];
     static int64_t said_us;
-    float d = sqrtf((was[0] - V[0]) * (was[0] - V[0]) + (was[1] - V[1]) * (was[1] - V[1]) + (was[2] - V[2]) * (was[2] - V[2]));
+    float d = coop_dist3(was, V);
     if (d > worst) worst = d, memcpy(w_was, was, sizeof was), w_set[0] = V[0], w_set[1] = V[1], w_set[2] = V[2];
     int64_t now = frame_step_world_us();
     if (now - said_us > 1000000) {
@@ -1614,8 +1614,7 @@ static int ride_place(const Slot *s, float out[3]) {
     uint64_t a = s->ride_actor;
     float p[3], r[9];
     if (!s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id || !a) return 0;
-    int32_t st = 0;
-    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, s->ride_gen) ||
+    if (!coop_actor_live(a) || !coop_actor_gen_is(a, s->ride_gen) ||
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
     if (s->ride_owner == COOP_RIDE_LIFT) {   // (this game's lift where it is at the owner's place; else its owner's world place: coop_story.c)
@@ -1640,8 +1639,8 @@ int coop_riders(uint64_t *ridden, float (*at)[3], int max) {
     int n = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS && n < max; i++) {
         uint64_t a = slots[i].ride_actor, sa = slots[i].actor;
-        int32_t st = 0;   // (the stand-in alive too: one deleted for a new character gave a point read from freed memory, finding 11)
-        if (slots[i].state != LIVE || !a || !sa || !coop_rd(sa + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(sa + COOP_ACTOR_POS, at[n], 12)) continue;
+        // (the stand-in alive too: one deleted for a new character gave a point read from freed memory, finding 11)
+        if (slots[i].state != LIVE || !a || !sa || !coop_actor_live(sa) || !coop_rd(sa + COOP_ACTOR_POS, at[n], 12)) continue;
         ridden[n++] = a;
     }
     return n;

@@ -43,6 +43,7 @@
 
 #include "cfg.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_notices.h"
 #include "fs.h"
@@ -592,7 +593,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     // and it is told as one. The default is 5 m from Ukouh Shrine's marker (274.9 1579.3 912.7) on the Great Sky
     // Island, 640 m from where the 100% save ("In-isa Shrine") starts.
     // TOTK_COOP_TEST_TRAVEL_BACK=<s>: at that world time it is put back where it stood before that travel, facing as it
-    // faced (a host far away and back, tools/coop/step4a_run.ps1).
+    // faced (a host far away and back).
     static int done, back_done;
     static _Alignas(16) float from_m[12];
     travel_keep(c, me, now);
@@ -623,7 +624,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     }
     // TOTK_COOP_TEST_PUT=<s>,x,y,z: at that world time this Link is put at x y z, held there as a travel's put is
     // (travel_keep), and not told as a travel (a put under TRAVEL_JUMP_M is none). For a place an enemy must see this
-    // Link from: tools/coop/step4a_run.ps1 puts both Links before a camp lookout, so that it sounds its horn (PLAN.md
+    // Link from: a run may put both Links before a camp lookout, so that it sounds its horn (PLAN.md
     // step 5 item 9). Once, after any travel above.
     static int put_done;
     const char *pv = put_done ? NULL : cfg_get("TOTK_COOP_TEST_PUT");
@@ -1005,7 +1006,7 @@ static void aim_test(uint64_t me, int64_t now) {
     static int64_t said_us;
     if (now - said_us > 2000000 && said++ < 120) {
         said_us = now;
-        float d = sqrtf((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]));
+        float d = coop_dist3(q, p);
         rt_log("coop: test: aim: the target %.1f m off, on the screen at %.2f %.2f%s; the stick %d %d at %.1f s", d, nx, ny, cw > 0.05 ? "" : " (behind)", rx, ry, now / 1e6);
     }
 }

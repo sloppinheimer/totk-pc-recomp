@@ -11,6 +11,7 @@
 #include "coop_enemy.h"
 #include "coop_far.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_notices.h"
 #include "coop_world_int.h"
@@ -95,8 +96,8 @@ static void enemy_blow_log(uint64_t e) {
     coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
     if (by) coop_rd(by + COOP_ACTOR_POS, bp, 12);
     if (w) coop_rd(w + COOP_ACTOR_POS, wp, 12);
-    float db = sqrtf((bp[0] - lp[0]) * (bp[0] - lp[0]) + (bp[1] - lp[1]) * (bp[1] - lp[1]) + (bp[2] - lp[2]) * (bp[2] - lp[2]));
-    float dw = sqrtf((wp[0] - lp[0]) * (wp[0] - lp[0]) + (wp[1] - lp[1]) * (wp[1] - lp[1]) + (wp[2] - lp[2]) * (wp[2] - lp[2]));
+    float db = coop_dist3(bp, lp);
+    float dw = coop_dist3(wp, lp);
     uint64_t wh = w ? coop_enemy_holder(w) : 0;
     char en_n[48], by_n[48], w_n[48], wh_n[48];
     rt_log("coop: contact: this Link struck by the enemy %s %016llx (%s): attacker %s at %.2f %.2f %.2f, %.1f m from this Link; "

@@ -534,8 +534,7 @@ typedef struct { uint64_t hash[32], kill[8]; int nh, nk; } PartScan;
 static void part_scan_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     (void)key;
     PartScan *ps = arg;
-    int32_t st = 0;
-    if (ps->nk >= 8 || !name || !strstr(name, "Dummy") || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
+    if (ps->nk >= 8 || !name || !strstr(name, "Dummy") || !coop_actor_live(a)) return;
     uint64_t h = coop_actor_hash(a);
     for (int i = 0; h && i < ps->nh; i++) if (ps->hash[i] == h) { ps->kill[ps->nk++] = a; return; }
 }
@@ -768,30 +767,8 @@ static void out_flush(void) {
         if (total || deepest) rt_log("coop: en: reliable: the last %.0f s, %.0f messages a second queued to the players (the busiest types:%s), at most %u waiting", s, total / s, o ? line : " none", deepest);
         { char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 take") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
-        {   // (one owner, two targets: coop_enemy_copy.c)
-            static uint32_t last_st[3];
-            uint32_t sv[3] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_back), atomic_load(&en_two_struck_held)};
-            if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game's Link that struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1], sv[2]);
-            memcpy(last_st, sv, sizeof sv);
-            static uint32_t last_pp[2];
-            uint32_t pv[2] = {atomic_load(&en_two_ppos_asked), atomic_load(&en_two_ppos_other)};
-            if (memcmp(pv, last_pp, sizeof pv)) rt_log("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the other player's (the enemy's choice), in all", pv[0], pv[1]);
-            memcpy(last_pp, pv, sizeof pv);
-            static uint32_t last_cm[2];
-            uint32_t cv[2] = {atomic_load(&en_two_cam_asked), atomic_load(&en_two_cam_other)};
-            if (memcmp(cv, last_cm, sizeof cv)) rt_log("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera (the enemy's choice), in all", cv[0], cv[1]);
-            memcpy(last_cm, cv, sizeof cv);
-            static uint32_t last_vp[2];
-            uint32_t vp[2] = {atomic_load(&en_view_place_asked), atomic_load(&en_view_place_yes)};
-            if (memcmp(vp, last_vp, sizeof vp)) rt_log("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run here, %u answered yes by another player's camera, in all", vp[0], vp[1]);
-            memcpy(last_vp, vp, sizeof vp);
-            static uint32_t last_tk;
-            uint32_t tk = atomic_load(&en_two_taken);
-            if (tk != last_tk) rt_log("coop: en: two: together: %u of the game's switches taken as the choice (the two players within 2 m of each other), in all", tk);
-            last_tk = tk;
-            static uint32_t last[7];
-            uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
-            if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+        {   // (one owner, two targets)
+            en_two_report();
             // (and whom the enemies run here fight now: slot 0 as STATE names it, this game's Link or another player's
             // stand-in, by name; the run's question in docs/coop/two-player-fight.md)
             uint64_t me = coop_ctr_me();
@@ -808,7 +785,6 @@ static void out_flush(void) {
                 }
             }
             if (on_me || on_si) rt_log("coop: en: two: run here and fighting a player: %d this game's Link, %d another player's stand-in:%s", on_me, on_si, names);
-            memcpy(last, v, sizeof v);
         }
     }
 }
@@ -1108,7 +1084,7 @@ static void near_link_note(EnCell *m, uint64_t actor, int st) {
     for (int k = 0; k <= 8; k++) {   // (0 this game's Link; 1 to 8 the stand-ins by net id)
         uint64_t l = !k ? coop_player_actor() : coop_player_standin(k);
         if (!l || l == actor || !coop_rd(l + COOP_ACTOR_POS, q, 12)) continue;
-        float d = sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+        float d = coop_dist3(p, q);
         if (d > 4.0f) continue;
         uint32_t n = atomic_fetch_add(&n_near, 1) + 1;
         char nm[64];
@@ -1981,7 +1957,6 @@ static void touch_resolve(uint64_t now) {
 int en_touched_here(const En *e) { return tch_idx >= 0 && e == &en_tab[tch_idx]; }
 
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
-static int swarm_word_held(const En *e) { return coop_swarm_word_held(e->name); }
 static void own_pass(uint64_t now, uint32_t frame) {
     int stood_ms = coop_stood_for_ms();
     // (the frame this pass first saw the stand: an enemy whose graph runner was entered since then still runs here,
@@ -2284,7 +2259,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (take_far(e, now, id, peer[id].loading_ns ? peer[id].loading_ns : now)) continue;
             take(e, "its owner is in a load", now);
         }
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!owner_touch(e, now) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !coop_swarm_word_held(e->name) && (!owner_touch(e, now) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             int due5 = p >= 5 * SEC, dueh = !due5 && p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC;
             if ((due5 || dueh) && take_far(e, now, id, peer[id].paused_ns + (due5 ? 5 * SEC : SEC))) continue;   // (beyond its keep range, or a nearer game in range first: take_far)
@@ -2345,7 +2320,7 @@ static void remake_pass(uint64_t now) {
         if (!id || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float pos[3], quat[4], r[9];
         if (!en_owner_place(e, pos, quat)) continue;
-        float d = sqrtf((pos[0] - lp[0]) * (pos[0] - lp[0]) + (pos[1] - lp[1]) * (pos[1] - lp[1]) + (pos[2] - lp[2]) * (pos[2] - lp[2]));
+        float d = coop_dist3(pos, lp);
         if (d > REMAKE_M) continue;
         // (nor beyond its kind's own far range of this Link (far_kind_m): this game's far unload deletes an actor there
         // as soon as it is made, and the re-make asked it again 10 s later, round and round. An insect's is under

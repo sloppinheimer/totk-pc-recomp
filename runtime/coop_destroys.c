@@ -251,7 +251,7 @@ static void struck_told(const CoopObj *o, const float *p) {
     uint32_t n = atomic_fetch_add(&n_tw_struck_told, 1) + 1;
     if (n <= 40 || n % 50 == 0)
         rt_log("coop: %s (key %08x) broken by this game's enemy, %.0f m from this Link: the others are told (%u told, %u of them gone at the drain, %u gone over 10 s after the blow, %u struck, %u lost: the ring full)",
-               o->name, o->id & ~COOP_OBJ_KEYED, sqrtf((o->pos[0] - p[0]) * (o->pos[0] - p[0]) + (o->pos[1] - p[1]) * (o->pos[1] - p[1]) + (o->pos[2] - p[2]) * (o->pos[2] - p[2])),
+               o->name, o->id & ~COOP_OBJ_KEYED, coop_dist3(o->pos, p),
                n, atomic_load(&n_tw_struck_at_once), atomic_load(&n_tw_struck_late), atomic_load(&n_tw_struck), atomic_load(&n_tw_struck_lost));
 }
 // (trees deleted here by a cut notice: their pieces are made, each name once, near the tree's place; valid 0 an empty
@@ -498,12 +498,12 @@ static int tree_dies(uint64_t a, uint64_t ret) {
 }
 void coop_players_tree_delete(uint64_t a, uint32_t reason, uint64_t ret) {
     char nm[48], pn[48];
-    int32_t st = 0, ls = 0;
+    int32_t ls = 0;
     uint32_t n = 0, pm = 0, key;
     uint8_t pf = 0;
     float p[3], m[9];
     if (reason || a < 0x10000 || !tree_whole(coop_actor_name(a, nm, sizeof nm))) return;
-    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;   // (going already: the request does nothing)
+    if (!coop_actor_live(a)) return;   // (going already: the request does nothing)
     uint64_t l = tree_lumber(a), list;
     int ty = l ? tree_type(l) : -1, uncut;
     if (ty != 0 && ty != 3) return;
@@ -892,9 +892,8 @@ void glog_tick(Cpu *c, uint64_t me) {   // (the co-op tick)
         coop_actors_all(keyfind_fn, &kf);
         for (int i = 0; i < nn; i++) {
             uint64_t a = kf.actor[i];
-            int32_t st = 0;
             float p[3];
-            if (!a || coop_dkilled_has(a) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
+            if (!a || coop_dkilled_has(a) || !coop_actor_live(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
             float d2 = 0;
             for (int k = 0; k < 3; k++) d2 += (p[k] - near[i].o.pos[k]) * (p[k] - near[i].o.pos[k]);
             // (a placed one is that very thing by its key, wherever each game has it: one that was moved and then destroyed stands at
@@ -985,13 +984,12 @@ static void trunk_tick(Cpu *c) {   // (once a tick)
     for (int n = 0; n < 16; n++) {
         if (!cut_in[n].key || obj_tick() - cut_in[n].tick > 300 || !(cut_in[n].pulled || cut_in[n].from < coop_net_id())) continue;
         for (int i = 0; i < 16; i++) {
-            int32_t st = 0;
             int own = 0;
             uint32_t id = 0;
             uint64_t a = my_trunks[i].a;
             if (!a || my_trunks[i].key != cut_in[n].key || obj_tick() - my_trunks[i].tick > 300) continue;
             my_trunks[i].a = 0;
-            if (coop_actor_id(a) != my_trunks[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;   // (gone, or cut on into its wood)
+            if (coop_actor_id(a) != my_trunks[i].no || !coop_actor_live(a)) continue;   // (gone, or cut on into its wood)
             int held = coop_held_here(a) || fuse_busy(a) || in_my_gear(a) || coop_enemy_hand_holder(a) != 0 || (coop_obj_ident(a, &own, &id) && own != coop_net_id());
             rt_log("coop: tree cut: player %d's game has the same tree (key %08x) %s in the same moment: this game's trunk %s", cut_in[n].from, cut_in[n].key,
                    cut_in[n].pulled ? "pulled up by an enemy" : "cut", held ? "stays, it is held" : "goes, theirs is the one");
@@ -1012,7 +1010,7 @@ static void tree_tell(uint64_t me) {
     for (int k = 0; k < n; k++) {
         Slot *cs;
         int ck, dup = 0, near = -1;
-        float d = sqrtf((f[k].pos[0] - mp[0]) * (f[k].pos[0] - mp[0]) + (f[k].pos[1] - mp[1]) * (f[k].pos[1] - mp[1]) + (f[k].pos[2] - mp[2]) * (f[k].pos[2] - mp[2]));
+        float d = coop_dist3(f[k].pos, mp);
         for (int i = 0; i < 512 && near < 0; i++) if (dwatch[i].actor == f[k].a) near = i;
         if (near >= 0) f[k].key = dwatch[near].key, dwatch[near].actor = 0;   // (the key it was noted by; told here, not by the watch)
         for (int i = 0; i < 32; i++) dup |= dsent[i].key == f[k].key && dtick - dsent[i].at < 120;
@@ -1276,9 +1274,8 @@ static void destroy_watch(uint64_t me) {
         for (int k = 0; k < prev_n; k++) {   // (worn at the last scan, in no slot now and still there: dropped, disarmed or picked up)
             int still = 0;
             for (int j = 0; j < worn_now_n && !still; j++) still = o[j] == prev[k];
-            int32_t st = 0;
             char pn[48];
-            if (still || !coop_rd(prev[k] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            if (still || !coop_actor_live(prev[k])) continue;
             worn_left++;
             static int said;
             if (said++ < 40)
@@ -1479,9 +1476,8 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
             if ((a = tn.actor)) atomic_fetch_add(&n_cut_near, 1);
         }
         char tn2[48];
-        int32_t tst = 0;
         float tp[3];
-        if (!a || strcmp(coop_actor_name(a, tn2, sizeof tn2), o->name) || !coop_rd(a + COOP_ACTOR_STATE, &tst, 4) || tst < 2 || tst > 6 ||
+        if (!a || strcmp(coop_actor_name(a, tn2, sizeof tn2), o->name) || !coop_actor_live(a) ||
             !coop_rd(a + COOP_ACTOR_POS, tp, 12) || !coop_players_near_sender(from, tp, 40.0f)) {   // (as any placed object's destroy: its sender's Link within 40 m)
             atomic_fetch_add(&n_cut_missing, 1);
             trunk_note(o->id & ~COOP_OBJ_KEYED, from, o->life == 1);
@@ -1580,11 +1576,10 @@ static void placed_set_off(Cpu *c, uint64_t a) {   // (its life taken when it ha
 // is not read.
 void lowfell_tick(Cpu *c) {
     for (int i = 0; i < 16; i++) {
-        int32_t st = 0;
         if (!lowfell[i].a || obj_tick() - lowfell[i].tick < 60) continue;
         uint64_t a = lowfell[i].a;
         lowfell[i].a = 0;
-        if (coop_actor_id(a) != lowfell[i].no || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (coop_actor_id(a) != lowfell[i].no || !coop_actor_live(a)) continue;
         static uint32_t n;
         char nm[48];
         if (n++ < 20) rt_log("coop: tree cut: %s still stands a second after its life was taken by another game's word: deleted (%u so far)", coop_actor_name(a, nm, sizeof nm), n);

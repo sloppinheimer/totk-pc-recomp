@@ -45,6 +45,7 @@
 #include "coop_ctr.h"
 #include "coop_ent.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "host.h"
 #include "layout.h"
@@ -389,7 +390,7 @@ void coop_ent_bench_tick(Cpu *c, uint64_t me) {
         for (int i = 0; i < 3; i++) v[i] = tv[i] + 4 * (tg[i] - pos[i]);
         v[1] += 0.5f;   // (what a physics step takes off by gravity)
         set_vel(c, body, v, w);
-        float off = sqrtf((tg[0] - pos[0]) * (tg[0] - pos[0]) + (tg[1] - pos[1]) * (tg[1] - pos[1]) + (tg[2] - pos[2]) * (tg[2] - pos[2]));
+        float off = coop_dist3(tg, pos);
         if (t > 2 && off > carry_max) carry_max = off;
         if (now - said >= 0.5) said = now, rt_log("coop: bench: %.1f s: carry %.1f s: fan at %.2f %.2f %.2f, sent to %.2f %.2f %.2f, %.2f m off", now, t, pos[0], pos[1], pos[2], tg[0], tg[1], tg[2], off);
     } else if (t < 24) {

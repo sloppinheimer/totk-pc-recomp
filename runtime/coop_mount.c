@@ -967,7 +967,7 @@ static void ride_test(Cpu *c) {
         if (!e->used || e->cell < 0 || e->life != EN_LIVE || strncmp(e->name, pre, strlen(pre))) continue;
         float p[3];
         if (!coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) continue;
-        float d = sqrtf((p[0] - lp[0]) * (p[0] - lp[0]) + (p[1] - lp[1]) * (p[1] - lp[1]) + (p[2] - lp[2]) * (p[2] - lp[2]));
+        float d = coop_dist3(p, lp);
         if (d < bd) bd = d, best = e->actor;
     }
     tries++;
@@ -1342,12 +1342,12 @@ int coop_mount_herd_hook(Cpu *c) {
     uint64_t tag = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8) + 0x1f8), link = coop_player_actor();
     float tp[3], lp[3], pl[COOP_MAX_PLAYERS][3];
     if (!tag || !link || !coop_rd(tag + COOP_ACTOR_POS, tp, 12) || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
-    float dm = sqrtf((tp[0] - lp[0]) * (tp[0] - lp[0]) + (tp[1] - lp[1]) * (tp[1] - lp[1]) + (tp[2] - lp[2]) * (tp[2] - lp[2]));
+    float dm = coop_dist3(tp, lp);
     int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pl, ids, COOP_MAX_PLAYERS);
     const char *why = NULL;
     float pd[COOP_MAX_PLAYERS], least = dm;
     for (int k = 0; k < n; k++) {
-        pd[k] = sqrtf((tp[0] - pl[k][0]) * (tp[0] - pl[k][0]) + (tp[1] - pl[k][1]) * (tp[1] - pl[k][1]) + (tp[2] - pl[k][2]) * (tp[2] - pl[k][2]));
+        pd[k] = coop_dist3(tp, pl[k]);
         if (pd[k] < 400.f && pd[k] < least) least = pd[k];
     }
     int self = coop_net_id(), by = least == dm || (dm < 400.f && dm <= least + HERD_M) ? self : 0;   // (by: whose game makes it)
@@ -1359,7 +1359,7 @@ int coop_mount_herd_hook(Cpu *c) {
     for (int i = 0; i < EN_N && !why; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner == me || e->life != EN_LIVE || e->kind != KIND_HORSE || e->id.b != EN_RT) continue;
-        float d = sqrtf((tp[0] - e->pose[0]) * (tp[0] - e->pose[0]) + (tp[1] - e->pose[1]) * (tp[1] - e->pose[1]) + (tp[2] - e->pose[2]) * (tp[2] - e->pose[2]));
+        float d = coop_dist3(tp, e->pose);
         if (d < 200.f) why = "another game's wild horse stands within 200 m of it";
     }
     plat_mutex_unlock(&en_lock);

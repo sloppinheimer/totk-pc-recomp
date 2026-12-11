@@ -378,7 +378,7 @@ static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
     if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4), coop_rd(real + 0x28, &rmask, 4);
     float d = -1;
     if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12))
-        d = sqrtf((dp[0] - lp[0]) * (dp[0] - lp[0]) + (dp[1] - lp[1]) * (dp[1] - lp[1]) + (dp[2] - lp[2]) * (dp[2] - lp[2]));
+        d = coop_dist3(dp, lp);
     said++;
     rt_log("coop: en: dummy probe: Dummy %llx (%s %08x) state %d sleep mask %08x at %.1f %.1f %.1f, %.1f m from this Link; its Real %llx state %d sleep mask %08x (slot Real: %d entries, -1 no slot)",
            (unsigned long long)dm, placed ? "placed" : "made at run time", key, ds, dmask, dp[0], dp[1], dp[2], d, (unsigned long long)real, rs, rmask, ents);

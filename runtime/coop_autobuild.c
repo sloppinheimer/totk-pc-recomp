@@ -136,9 +136,8 @@ static void bond_scan(int n) {
     int live = 0;
     for (int i = 0; i < n; i++) {
         uint64_t a = atomic_load(&tracked[i]);
-        int32_t st = 0;
         act[i] = ref[i] = 0, uid[i] = 0;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!coop_actor_live(a)) continue;
         act[i] = a, ref[i] = coop_rd_ptr(a + 0x1a8), coop_rd(a + 0x10, &uid[i], 4);
         live++;
     }

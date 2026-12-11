@@ -1604,7 +1604,7 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
 }
 // This game's own shot effect (shot_effect_name: a fused material's field, the shock dome) waking, said once per waking,
 // 40 lines: the one sign of them in a log, since none is sent (deny_pre) and so none is in the audit. A scripted run
-// that fires an electric arrow in the rain tells by it that a dome was made (tools/coop/step4a_run.ps1), and by its
+// that fires an electric arrow in the rain tells by it that a dome was made, and by its
 // distance whether it was sent (a made object is first seen within 6 m of its Link, the test dome 20 m: prop_fn).
 // An entry is kept while its actor is awake (state 4) and seen by the scan, as attack_fx_scan keeps its own.
 static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
@@ -1627,7 +1627,7 @@ static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
     if (k < 0 && (k = free) < 0) return;
     seen[k].a = a, seen[k].awake_tick = prop_tick;
     if (!woke || said++ >= 40) return;
-    float d = sqrtf((p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]));
+    float d = coop_dist3(p, me_p);
     rt_log("coop: effect: this game's %s %llx woke %.1f m from this Link: not sent (each game makes its own or none)", nm,
            (unsigned long long)a, d);
 }
@@ -1867,8 +1867,7 @@ static int fix_board_ok(uint64_t a, const char *nm) {
 static void fix_tick(void) {
     for (int f = 0; f < FIX_N; f++) {   // (gone, or another actor in its memory: let go)
         char nm[48];
-        int32_t st = 0;
-        if (fixes[f].enemy && (!coop_rd(fixes[f].enemy + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
+        if (fixes[f].enemy && (!coop_actor_live(fixes[f].enemy) ||
                                strncmp(coop_actor_name(fixes[f].enemy, nm, sizeof nm), fix_kinds[fixes[f].kind].enemy, strlen(fix_kinds[fixes[f].kind].enemy))))
             memset(&fixes[f], 0, sizeof fixes[f]);
         for (int k = 0; k < fixes[f].nb; k++)
@@ -2121,14 +2120,13 @@ int report_props(uint64_t me, CoopObj *out, int max) {
             // (state 7..11) or the memory holds another actor. Sent while within 20 m of a Link (this one or a co-op
             // one: a glider flown 20 m from its maker with the other Link on it went away under that Link, ride
             // test at 5 m/s); one this Link moved is forgotten beyond that, or once another player moves it.
-            int32_t st = 0;
             char nm[48];
             float q[3];
             if (is_beam(props[e].name) || shot_effect_name(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
                 props[e].actor = 0;
                 continue;
             }
-            if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || props[e].gen != coop_actor_id(props[e].actor) ||
+            if (!coop_actor_live(props[e].actor) || props[e].gen != coop_actor_id(props[e].actor) ||
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
             // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
@@ -2433,9 +2431,8 @@ static _Atomic uint32_t n_fuse_seen, n_fuse_keyed, n_fuse_applied, n_fuse_far, n
 static void fuse_near_fn(uint64_t x, const char *n2, uint32_t key, void *arg) {
     struct { const char *name; float p[3], best; uint64_t actor; } *t = arg;
     float q[3];
-    int32_t st = 0;
     (void)key;
-    if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_rd(x + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_dkilled_has(x) || fuse_busy(x)) return;
+    if (strcmp(n2, t->name) || !coop_rd(x + COOP_ACTOR_POS, q, 12) || !coop_actor_live(x) || coop_dkilled_has(x) || fuse_busy(x)) return;
     float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
     if (d2 < t->best) t->best = d2, t->actor = x;
 }
@@ -2519,9 +2516,8 @@ void fuse_tick(Cpu *c) {
     }
     for (int i = 0; i < ORPHAN_N; i++) {   // ("A fused object lying in the world": taken once its item is gone)
         uint64_t a = orphans[i].actor;
-        int32_t st = 0;
         if (!a) continue;
-        if (coop_actor_id(a) != orphans[i].gen || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) { orphans[i].actor = 0; continue; }
+        if (coop_actor_id(a) != orphans[i].gen || !coop_actor_live(a)) { orphans[i].actor = 0; continue; }
         if (taken_tick >= orphans[i].until) {
             char nm[48];
             static int said;
@@ -3890,8 +3886,7 @@ int ride_objects(RideObj *out, int max, const float near[3]) {
         for (int j = 0; j < np && n < max; j++) {
             int owner = 0;
             uint32_t id = 0;
-            int32_t st = 0;
-            if (!coop_rd(parts[j] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(parts[j] + COOP_ACTOR_POS, out[n].pos, 12)) continue;
+            if (!coop_actor_live(parts[j]) || !coop_rd(parts[j] + COOP_ACTOR_POS, out[n].pos, 12)) continue;
             float dx = out[n].pos[0] - near[0], dz = out[n].pos[2] - near[2];
             if (dx * dx + dz * dz > 16.0f || !coop_rd(parts[j] + COOP_ACTOR_ROT, out[n].rot, 36) || !coop_obj_ident(parts[j], &owner, &id) || !id) continue;
             // (an entity carries the Link by its own physics, owned here or a copy: listed so the ride is sent, never

@@ -35,6 +35,7 @@
 #include "coop_ctr.h"
 #include "coop_ent.h"
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "host.h"
 #include "layout.h"
@@ -209,7 +210,7 @@ void coop_ent_log_tick(Cpu *c, uint64_t me) {
             memcpy(w->hold, hold, sizeof hold), memcpy(w->rec, rec, sizeof rec);
         }
         if (w->have && w->used && eid_eq(e.id, w->id)) {
-            float d = sqrtf((p[0] - w->p[0]) * (p[0] - w->p[0]) + (p[1] - w->p[1]) * (p[1] - w->p[1]) + (p[2] - w->p[2]) * (p[2] - w->p[2]));
+            float d = coop_dist3(p, w->p);
             float sp = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), sp0 = sqrtf(w->v[0] * w->v[0] + w->v[1] * w->v[1] + w->v[2] * w->v[2]);
             // (a part just made reads 0 0 0 for a frame: no jump)
             int from_origin = fabsf(w->p[0]) + fabsf(w->p[1]) + fabsf(w->p[2]) < 0.01f;

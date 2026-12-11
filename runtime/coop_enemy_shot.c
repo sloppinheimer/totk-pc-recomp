@@ -1294,8 +1294,7 @@ static void held_vel_say(int copy, uint64_t r, int cleared) {
 }
 static void held_clear(Cpu *c, uint64_t r) {   // (the copy's, before its replayed SHOOT)
     uint64_t p = rec_proj(r), b = coop_main_body(p);
-    int32_t ps = 0;
-    int held = r && coop_rd_ptr(r + 0x50) && p && coop_rd(p + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) && b;
+    int held = r && coop_rd_ptr(r + 0x50) && p && coop_actor_live(p) && b;
     held_vel_say(1, r, held);
     if (!held) return;
     static _Alignas(16) const float zero[4] = {0};
@@ -1420,7 +1419,7 @@ static void bf_phase0(void) {
         float pp[3] = {0}, sp[3] = {0};
         if (b) coop_rd(b + 0x38, &bi, 4);
         coop_rd(p + COOP_ACTOR_STATE, &st, 4), coop_rd(p + COOP_ACTOR_POS, pp, 12), coop_rd(bfq[i].shooter + COOP_ACTOR_POS, sp, 12);
-        float d = sqrtf((pp[0] - sp[0]) * (pp[0] - sp[0]) + (pp[1] - sp[1]) * (pp[1] - sp[1]) + (pp[2] - sp[2]) * (pp[2] - sp[2]));
+        float d = coop_dist3(pp, sp);
         int w = !to ? 2 : to == bfq[i].shooter ? 0 : 1, cp = bfq[i].copy;
         uint32_t n = atomic_fetch_add(&n_bf[cp][w], 1);
         static _Atomic int said;
@@ -1905,7 +1904,7 @@ static int lie_sleep(Cpu *c, uint64_t shooter, uint64_t r, Shot *h) {   // 1: wa
     if (!coop_rd(r + 0xdf, &rs, 1) || rs == 1 || coop_enemy_rel_key(rp)) return 0;
     float a[3], b[3];
     if (!shooter || !coop_rd(rp + COOP_ACTOR_POS, a, 12) || !coop_rd(shooter + COOP_ACTOR_POS, b, 12)) return 0;
-    float d = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    float d = coop_dist3(a, b);
     if (!(d > LIE_M) && rs != 2) return 0;   // (rs 2: shot and not back yet, so never the one in the hand)
     if (h->lie_tries >= LIE_WAIT) {
         uint32_t n = atomic_fetch_add(&n_lie_late, 1) + 1;
@@ -1987,8 +1986,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t of = via_actor(actor, h->via), s = of ? coop_rd_ptr(coop_actor_comps(of) + 0x448) : 0;
             if (h->sub) {   // (a projectile's own shot: on this game's projectile of the parent record, while it is awake)
                 uint64_t pj = s ? rec_proj(rec_at(s, h->pkey, h->pidx)) : 0;
-                int32_t ps = 0;
-                s = pj && coop_rd(pj + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) ? coop_rd_ptr(coop_actor_comps(pj) + 0x448) : 0;
+                s = pj && coop_actor_live(pj) ? coop_rd_ptr(coop_actor_comps(pj) + 0x448) : 0;
                 if (!s) {   // (its parent's prepare or shoot still to be made here: it waits for it, up to 150 frames)
                     int waits = 0;
                     for (int k = 0; k < SHOT_N && !waits; k++) {
@@ -2100,7 +2098,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 // (an enemy's part the relation keys: a Stalnox's bones, a Talus's arms. Arrows, rocks and bullets are no
                 // relation's, and are asked for as before: an arrow left lying stays its record's while its owner's
                 // graph asks for the next)
-                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && COOP_STATE_LIVE(rps) && coop_enemy_rel_key(rp);
+                int bound = rp && coop_rd(rp + COOP_ACTOR_STATE, &rps, 4) && COOP_STATE_LIVE(rps) && coop_enemy_rel_key(rp);   // (rps: the log line below)
                 if (h->kind == 1 && (ret & 1)) atomic_fetch_add(h->tries && !h->res_asked ? &n_res_late : &n_res_bound, 1);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request
@@ -2700,8 +2698,7 @@ int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float 
         for (int k = 0; k < cnt && out < max; k++) {
             uint64_t r = arr + (uint64_t)k * 0xf8, ref = coop_rd_ptr(r + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
             uint8_t rs = 0;
-            int32_t ast = 0;
-            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_rd(p + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
+            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_actor_live(p)) continue;
             uint64_t gmc = coop_rd_ptr(coop_actor_comps(p) + 0x280);
             hid[out] = 0;
             if (gmc) coop_rd(gmc + 0x9d, &hid[out], 1);
@@ -2726,9 +2723,8 @@ int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out)
         for (int k = 0; k < cnt; k++) {
             uint64_t r = arr + (uint64_t)k * 0xf8, ref = coop_rd_ptr(r + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
             uint8_t rs = 0;
-            int32_t ast = 0;
             char nm[48];
-            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_rd(p + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
+            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_actor_live(p)) continue;
             if (strcmp(coop_actor_name(p, nm, sizeof nm), name)) continue;
             *out = p;
             return 1;

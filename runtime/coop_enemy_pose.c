@@ -621,7 +621,7 @@ int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w
         if (!coop_rd(fins + (uint64_t)b * 0x40, m, sizeof m)) break;
         float w[3] = {m[12] + g[0], m[13] + g[1], m[14] + g[2]};
         if (b == 0) memcpy(b0w, w, 12);
-        float d = sqrtf((w[0] - p[0]) * (w[0] - p[0]) + (w[1] - p[1]) * (w[1] - p[1]) + (w[2] - p[2]) * (w[2] - p[2]));
+        float d = coop_dist3(w, p);
         if (d < bd) bd = d, best = b;
     }
     *dist = best >= 0 ? bd : -1;
@@ -2269,13 +2269,13 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
     if (wp_tab[k].put_frame == fr) (wp_tab[k].put_seq < seq ? wp_st.same_after++ : wp_st.same_before++);
     else wp_st.earlier++;
     if (ok) {
-        float g = sqrtf((wp[0] - e[0]) * (wp[0] - e[0]) + (wp[1] - e[1]) * (wp[1] - e[1]) + (wp[2] - e[2]) * (wp[2] - e[2]));
+        float g = coop_dist3(wp, e);
         wp_st.n_gap++, wp_st.n_over += g > 0.05f;
         if (g > wp_st.gmax) wp_st.gmax = g;
     }
     plat_mutex_unlock(&wp_lk);
     if (ok) {   // (the first gaps over 0.05 m, with whose they are)
-        float g = sqrtf((wp[0] - e[0]) * (wp[0] - e[0]) + (wp[1] - e[1]) * (wp[1] - e[1]) + (wp[2] - e[2]) * (wp[2] - e[2]));
+        float g = coop_dist3(wp, e);
         static _Atomic int said_gap;
         if (g > 0.05f && atomic_fetch_add(&said_gap, 1) < 12) {
             uint64_t bind = coop_rd_ptr(coop_actor_comps(w) + 0x18);
@@ -2351,7 +2351,7 @@ static void trk_judge(EnCell *m) {
     for (int k = 0; k < trk.n; k++) {
         float t[3];
         if (!coop_rd(trk.tg[k].fin + 12 * 4, t, 12)) continue;
-        float d = sqrtf((t[0] - trk.tg[k].t[0]) * (t[0] - trk.tg[k].t[0]) + (t[1] - trk.tg[k].t[1]) * (t[1] - trk.tg[k].t[1]) + (t[2] - trk.tg[k].t[2]) * (t[2] - trk.tg[k].t[2]));
+        float d = coop_dist3(t, trk.tg[k].t);
         if (d > gap) gap = d;
     }
     int cell = en_cell(m);

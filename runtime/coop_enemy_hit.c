@@ -99,9 +99,8 @@ void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
     // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
     // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
     if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
-        int32_t ast = 0;
         m->put_done = 1;
-        if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast) && coop_rd_ptr(actor + 0x1a8)) {
+        if (coop_actor_live(actor) && coop_rd_ptr(actor + 0x1a8)) {
             uint64_t x[31], sp = c->sp, pc = c->pc;
             memcpy(x, c->x, sizeof x);
             if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + COOP_PLACE_SET_DEAD, actor, 1, 0, 0);
@@ -287,10 +286,9 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         }
         if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
             uint32_t w = 0;
-            int32_t ast = 0;
             m->put_done = 1;
             // (not one that is dying by itself; the delete only of a ready actor with its lock object, as coop_ctn.c ctn_part_delete)
-            if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast) && coop_rd_ptr(actor + 0x1a8)) {
+            if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_actor_live(actor) && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
                 // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
@@ -750,7 +748,7 @@ static void wp_none_why(Cpu *c, uint64_t L, const MBlow *b, const float p[3], co
     for (int i = 0; i < cnt && i < 16; i++) {
         float C[3], H[3];
         if (!wp_centres(c, L, i, C, H)) continue;
-        float dc2 = sqrtf((p[0] - C[0]) * (p[0] - C[0]) + (p[1] - C[1]) * (p[1] - C[1]) + (p[2] - C[2]) * (p[2] - C[2]));
+        float dc2 = coop_dist3(p, C);
         float v[3] = {H[0] - p[0], H[1] - p[1], H[2] - p[2]}, t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
         float w[3] = {v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]}, miss = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
         if (dc2 < bc) bc = dc2, bh = miss, best = i;
@@ -837,8 +835,8 @@ static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const fl
     }
     float dv[3] = {d[0] * len, d[1] * len, d[2] * len};
     memcpy(w + 0x40, p, 12), memcpy(w + 0x4c, dv, 12);
-    float dc_ = sqrtf((p[0] - C[0]) * (p[0] - C[0]) + (p[1] - C[1]) * (p[1] - C[1]) + (p[2] - C[2]) * (p[2] - C[2]));
-    float dh = sqrtf((p[0] - H[0]) * (p[0] - H[0]) + (p[1] - H[1]) * (p[1] - H[1]) + (p[2] - H[2]) * (p[2] - H[2]));
+    float dc_ = coop_dist3(p, C);
+    float dh = coop_dist3(p, H);
     snprintf(say, (size_t)n, "; on the copy's weak point %d%s (mask %02x, %.2f m from its check centre, %.2f from its hit centre; this game's test finds %d)",
              i, on_centre ? ", put on its hit centre" : "", mask, dc_, dh, j);
 }
@@ -948,7 +946,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         float vel[3];
         if (coop_player_standin_vel(from, vel)) memcpy((void *)(uintptr_t)(sa + 0x320), vel, 12);
     }
-    uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x150);
+    uint64_t body = coop_main_body(a);
     {   // (a Marbled Gohma's leg: this game's own body of that name, which its MetaAI reads)
         uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i), leg = 0, lb;   // coop_enemy_copy.c
         char gn[48];

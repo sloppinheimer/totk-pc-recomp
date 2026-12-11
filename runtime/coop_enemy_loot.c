@@ -370,9 +370,8 @@ static void yield_tick(Cpu *c) {   // (phase 0)
     }
     punlock();
     for (int i = 0; i < n; i++) {
-        int32_t st = 0;
         char an[48];
-        if (!coop_rd(go[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_held_here(go[i]) || coop_enemy_holder(go[i])) continue;   // (gone, or held by somebody: left)
+        if (!coop_actor_live(go[i]) || coop_held_here(go[i]) || coop_enemy_holder(go[i])) continue;   // (gone, or held by somebody: left)
         coop_actor_name(go[i], an, sizeof an);
         coop_deleted_here(go[i]);
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, go[i], 0, 0, 0);
@@ -410,8 +409,7 @@ static void pend_tick(uint32_t frame) {
         // table needs the room (pend_room): taken and not made yet (a full table, a full list of candidates) it waits for
         // as long as the object lives; with no object yet it is looked for farther off (pend_near).
         if (!e->yield && !e->autop) {
-            int32_t ts = 0;
-            if (e->state == 3 && is_still(e->taken, e->taken_id) && coop_rd(e->taken + COOP_ACTOR_STATE, &ts, 4) && COOP_STATE_LIVE(ts)) continue;
+            if (e->state == 3 && is_still(e->taken, e->taken_id) && coop_actor_live(e->taken)) continue;
             if (e->state == 2 && frame - e->alive <= PEND_LATE && frame - e->frame <= PEND_MAX) continue;
         }
         if (e->yield) { pend_free(e); continue; }
@@ -855,8 +853,8 @@ void en_loot_phase0(Cpu *c) {
         uint64_t a = atomic_load(&let_go[i].actor);
         uint32_t f = atomic_load(&let_go[i].frame);
         if (!a || frame - f <= LETGO_WAIT) continue;
-        int32_t ls = 0;   // (still there: not given up, it is taken when it can be; at most PEND_MAX)
-        if (letgo_is(i, a) && frame - f <= PEND_MAX && coop_rd(a + COOP_ACTOR_STATE, &ls, 4) && COOP_STATE_LIVE(ls)) continue;
+        // (still there: not given up, it is taken when it can be; at most PEND_MAX)
+        if (letgo_is(i, a) && frame - f <= PEND_MAX && coop_actor_live(a)) continue;
         const char *why = let_go[i].taken ? "taken by the object mirror and never made" : let_go[i].why ? let_go[i].why : "the object mirror never took it within 10 s of the let-go";
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);

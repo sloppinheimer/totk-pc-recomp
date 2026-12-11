@@ -86,8 +86,8 @@ static void foe_log(void) {
     const float *sp = ps[0];   // the owner's reported place (the stand-in's actor position stays where it was made)
     if (!coop_rd(foe + COOP_ACTOR_POS, fp, 12)) { rt_log("coop: test: foe gone"); foe = 0; return; }
     float dme = -1, dst = -1;
-    if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12)) dme = sqrtf((fp[0] - mp[0]) * (fp[0] - mp[0]) + (fp[1] - mp[1]) * (fp[1] - mp[1]) + (fp[2] - mp[2]) * (fp[2] - mp[2]));
-    if (n > 0) dst = sqrtf((fp[0] - sp[0]) * (fp[0] - sp[0]) + (fp[1] - sp[1]) * (fp[1] - sp[1]) + (fp[2] - sp[2]) * (fp[2] - sp[2]));
+    if (me && coop_rd(me + COOP_ACTOR_POS, mp, 12)) dme = coop_dist3(fp, mp);
+    if (n > 0) dst = coop_dist3(fp, sp);
     char nm[48];
     float ap[3] = {0};   // the stand-in's own actor position: not its owner's place in the first test (enemies may sense it there)
     if (n > 0 && acts[0]) coop_rd(acts[0] + COOP_ACTOR_POS, ap, 12);

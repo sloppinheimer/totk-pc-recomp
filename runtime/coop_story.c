@@ -168,9 +168,8 @@ int coop_lifts_near(const float p[3], uint64_t *out, int max) {
     if (calls++ % 30 == 0) { memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_recent(lift_fn, &ls); }   // (the shared look: coop_world.c)
     int n = 0;
     for (int i = 0; i < ls.n && n < max; i++) {   // (live, and still that actor: its generation and name)
-        int32_t st = 0;
         char nm[48];
-        if (!coop_rd(ls.a[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(ls.a[i], ls.gen[i])) continue;
+        if (!coop_actor_live(ls.a[i]) || !coop_actor_gen_is(ls.a[i], ls.gen[i])) continue;
         if (strcmp(coop_actor_name(ls.a[i], nm, sizeof nm), ls.nm[i])) continue;
         out[n++] = ls.a[i];
     }

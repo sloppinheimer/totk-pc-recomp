@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "coop_game.h"
+#include "coop_math.h"
 #include "coop_net.h"
 #include "coop_state.h"
 #include "coop_sess.h"
@@ -76,7 +77,7 @@ static uint64_t sender_of(uint64_t a) {   // its AttentionSender, of that class 
 }
 static float at_m(uint64_t a, const float p[3]) {
     float q[3];
-    return coop_rd(a + COOP_ACTOR_POS, q, 12) ? sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])) : 1e9f;
+    return coop_rd(a + COOP_ACTOR_POS, q, 12) ? coop_dist3(p, q) : 1e9f;
 }
 
 int coop_lightroot_take(const void *data, int n, int from) {   // the HIT channel's packets: 1 when it was this file's

@@ -104,7 +104,6 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
     int have_lp = me && coop_rd(me + COOP_ACTOR_POS, lp, 12);
     for (int i = 0; i < PLATE_N; i++) {
         uint64_t a = plates[i].actor;
-        int32_t st = 0;
         float bp[3];
         if (!a || !more[i].hash || !plates[i].have_rest) continue;
         int push = 0;
@@ -112,7 +111,7 @@ static void plates_share(Cpu *c, uint64_t now) {   // each tick: the presses hea
         for (int k = 0; k < 16 && !push; k++) push = heard[k].hash == more[i].hash && now - heard[k].ns < PLATE_HOLD;
         plat_mutex_unlock(&hk);
         if (!push && !judge) { more[i].pushing = 0; continue; }
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_actor_gen_is(a, more[i].gen) || a != more[i].actor || !button_at(c, a, bp)) continue;
+        if (!coop_actor_live(a) || !coop_actor_gen_is(a, more[i].gen) || a != more[i].actor || !button_at(c, a, bp)) continue;
         float deep = on_depth(plates[i].name), dx = lp[0] - bp[0], dz = lp[2] - bp[2], dy = lp[1] - bp[1];
         int mine = have_lp && deep < 1 && dx * dx + dz * dz < 1 && dy > -0.3f && dy < 1.5f;   // (this Link stands on it; a large one is pushed all the same, as a Link may be too light for it)
         if (push && !mine) {
@@ -151,9 +150,8 @@ void coop_plates_tick(Cpu *c) {
         if (a && coop_rd(a + COOP_ACTOR_POS, s.who[s.nw], 12)) who_id[s.nw++] = id;
     }
     for (int i = 0; i < PLATE_N; i++) {   // (a plate gone, unloaded or another actor at its address, let go of)
-        int32_t st = 0;
         char nm[48];
-        if (plates[i].actor && (!coop_rd(plates[i].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || strcmp(coop_actor_name(plates[i].actor, nm, sizeof nm), plates[i].name)))
+        if (plates[i].actor && (!coop_actor_live(plates[i].actor) || strcmp(coop_actor_name(plates[i].actor, nm, sizeof nm), plates[i].name)))
             plates[i].actor = 0;
     }
     if (s.nw <= 1) return;   // (no stand-in here)

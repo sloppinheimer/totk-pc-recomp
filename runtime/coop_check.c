@@ -1596,13 +1596,12 @@ static void swarm_line(void) {
         if (k) coop_rd(k + 0x748, &ns, 4);
         if (ns > 16) ns = 0;
         for (int j = 0; j < nh; j++) {
-            int32_t ast = 0;
             uint32_t mask = 0;
-            if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && COOP_STATE_LIVE(ast)) alive++;
+            if (coop_actor_live(hands[j])) alive++;
             if (coop_rd(hands[j] + 0x28, &mask, 4) && (mask & 1)) asleep++;
             float hp[3];
             if (have_l && coop_rd(hands[j] + COOP_ACTOR_POS, hp, 12)) {
-                float d = sqrtf((hp[0] - lp[0]) * (hp[0] - lp[0]) + (hp[1] - lp[1]) * (hp[1] - lp[1]) + (hp[2] - lp[2]) * (hp[2] - lp[2]));
+                float d = coop_dist3(hp, lp);
                 if (dmin < 0 || d < dmin) dmin = d;
             }
             for (uint32_t q = 0; slots && q < ns; q++)
@@ -1704,9 +1703,8 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         int nlisted = 0;
         for (int i = 0; i < WILD_N; i++) {
             uint64_t a = atomic_load_explicit(&wild[i].actor, memory_order_relaxed);
-            int32_t st = 0;
             if (!a) continue;
-            if (!coop_actor_gen_is(a, atomic_load_explicit(&wild[i].gen, memory_order_relaxed)) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            if (!coop_actor_gen_is(a, atomic_load_explicit(&wild[i].gen, memory_order_relaxed)) || !coop_actor_live(a)) continue;
             float pose[7];
             en_pose_of(a, pose);
             for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;

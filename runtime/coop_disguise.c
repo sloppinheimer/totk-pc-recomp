@@ -73,12 +73,12 @@ static void set_drawn(uint64_t a, uint8_t hm) {
 // and undone here each tick; the game switching it off during the hide is not seen (it ORs a bit already set, and the
 // word does not change), so the show switches it on when this code holds it off, as the last state seen was on.
 static int talk_is_on(uint64_t a) {
-    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
+    uint64_t s = coop_attention_comp(a);
     uint32_t w = 0;
     return s && coop_rd(s + 0x20, &w, 4) && !(w & 1);
 }
 static void talk_off(uint64_t a) {
-    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
+    uint64_t s = coop_attention_comp(a);
     uint32_t w = 0, n = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || (w & 1)) return;
     __atomic_fetch_or((uint32_t *)(uintptr_t)(s + 0x20), 1u, __ATOMIC_SEQ_CST);
@@ -87,7 +87,7 @@ static void talk_off(uint64_t a) {
         for (uint32_t i = 0; i < n; i++) __atomic_fetch_and((uint16_t *)(uintptr_t)(arr + (uint64_t)i * 0x88 + 0x20), (uint16_t)~1u, __ATOMIC_SEQ_CST);
 }
 static void talk_on(Cpu *c, uint64_t a) {
-    uint64_t s = coop_rd_ptr(coop_actor_comps(a) + 0x130);
+    uint64_t s = coop_attention_comp(a);
     uint32_t w = 0;
     if (!s || !coop_rd(s + 0x20, &w, 4) || !(w & 1)) return;
     __atomic_fetch_and((uint32_t *)(uintptr_t)(s + 0x20), ~1u, __ATOMIC_SEQ_CST);

@@ -211,8 +211,7 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     int near = me && pose_of(enemy, ep, (float[9]){0}) && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
                (ep[0] - mp[0]) * (ep[0] - mp[0]) + (ep[1] - mp[1]) * (ep[1] - mp[1]) + (ep[2] - mp[2]) * (ep[2] - mp[2]) < 60.f * 60.f;
     for (int i = 0; i < cs[s].no; i++) {
-        int32_t st = 0;
-        if (cs[s].own[i] && (!coop_rd(cs[s].own[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) {   // (gone: read again next tick)
+        if (cs[s].own[i] && (!coop_actor_live(cs[s].own[i]))) {   // (gone: read again next tick)
             if ((cs[s].own_life[i] == 0 || near) && cs[s].own_key[i]) {   // (destroyed: its life at 0 when last read, or gone near this Link; one unloaded far off kept its life: not told)
                 int g = 0;
                 for (int q = 1; q < CARRY_GONE; q++) if (cs[s].gone_ns[q] < cs[s].gone_ns[g]) g = q;
@@ -279,8 +278,7 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
         if (sl >= 0) {
             if (!cs[sl].nl || cs[sl].local[0] != v || fr - cs[sl].local_at >= 30) cs[sl].nl = island_of(c, v, cs[sl].local), cs[sl].local_at = fr;
             for (int i = 0; i < cs[sl].nl; i++) {
-                int32_t st = 0;
-                if (cs[sl].local[i] && (!coop_rd(cs[sl].local[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) { cs[sl].local[i] = 0, cs[sl].local_at = fr - 30, atomic_fetch_add(&n_drop, 1); continue; }   // (gone: read again next tick)
+                if (cs[sl].local[i] && (!coop_actor_live(cs[sl].local[i]))) { cs[sl].local[i] = 0, cs[sl].local_at = fr - 30, atomic_fetch_add(&n_drop, 1); continue; }   // (gone: read again next tick)
                 if (cs[sl].local[i]) en_held_add(cs[sl].local[i], enemy);
             }
             cs[sl].at = fr;
@@ -399,8 +397,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         for (int i = 0; i < cs[s].m.n; i++)   // (a part no longer alive or no longer that actor: let go of, found again below)
             if (cs[s].part[i] && !part_live(cs[s].part[i], cs[s].pkey[i])) cs[s].part[i] = 0, atomic_fetch_add(&n_drop, 1);
         for (int i = 0; i < CARRY_HOLD && i < cs[s].nl; i++) {   // (and its own rider's build, which the match reads)
-            int32_t st = 0;
-            if (cs[s].local[i] && (!coop_rd(cs[s].local[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) cs[s].local[i] = 0, atomic_fetch_add(&n_drop, 1);
+            if (cs[s].local[i] && (!coop_actor_live(cs[s].local[i]))) cs[s].local[i] = 0, atomic_fetch_add(&n_drop, 1);
         }
         for (int i = 0; i < cs[s].m.n; i++)   // (a part found for another key before: an older message's order)
             if (cs[s].part[i] && cs[s].mkey[i] != cs[s].m.part[i].okey) cs[s].part[i] = 0;
@@ -501,7 +498,7 @@ void coop_enemy_carry_tick(Cpu *c) {
                 for (int i = 0; i < cs[s].m.n && o < (int)sizeof d - 80; i++) {
                     float q[3], S[9];
                     uint64_t a = cs[s].part[i];
-                    float g = a && pose_of(a, q, S) ? sqrtf((q[0] - tp[i][0]) * (q[0] - tp[i][0]) + (q[1] - tp[i][1]) * (q[1] - tp[i][1]) + (q[2] - tp[i][2]) * (q[2] - tp[i][2])) : -1.f;
+                    float g = a && pose_of(a, q, S) ? coop_dist3(q, tp[i]) : -1.f;
                     uint64_t bb[8];
                     uint8_t bk[8];
                     int nb = a ? ctn_bodies(c, a, bb, bk, 8) : 0;

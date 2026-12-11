@@ -123,9 +123,8 @@ void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x3
 // so a copy kept the loaded zeros: every client offered at all times, and a Sneakstrike prompt on an enemy in battle
 // (research R4 1.3). The owner states the 0x40 bytes when they change and a copy's are kept the same.
 typedef struct { Enid id; uint8_t b[0x40]; } MAttn;
-static uint64_t attn_sender(uint64_t actor) { return coop_rd_ptr(coop_actor_comps(actor) + 0x130); }   // (the component itself: its bytes at +0x24 are the reason masks)
 static void attn_owner(En *e) {
-    uint64_t s = attn_sender(e->actor);
+    uint64_t s = coop_attention_comp(e->actor);
     uint8_t b[0x40];
     if (!s) { static _Atomic int said0; if (atomic_fetch_add(&said0, 1) < 3) rt_log("coop: en: attention: %s has no attention sender at [[comps+0x130]]", e->name); return; }
     if (!coop_rd(s + 0x24, b, sizeof b) || (e->attn_have && !memcmp(b, e->attn, sizeof b))) return;
@@ -143,7 +142,7 @@ static void attn_owner(En *e) {
 // A copy's reasons are changed by the game's own setter (main+0x4e603c(sender, reason bit, client type, 1 offered | 0
 // not), which also marks the clients' records), a few a frame, from the copy's pre-calc.
 static void attn_copy(Cpu *c, uint64_t actor, En *e) {
-    uint64_t s = e->attn_have ? attn_sender(actor) : 0;
+    uint64_t s = e->attn_have ? coop_attention_comp(actor) : 0;
     uint8_t b[0x40];
     int calls = 0;
     if (!s || !coop_rd(s + 0x24, b, sizeof b) || !memcmp(b, e->attn, sizeof b)) return;
@@ -760,9 +759,8 @@ int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj) {
     for (int i = 0; i < EN_MAP_N; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
-        int32_t st = 0;
         if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hp_of(a) <= 0) return 0;
+        if (!coop_actor_live(a) || en_hp_of(a) <= 0) return 0;
         uint64_t eu = coop_rd_ptr(coop_actor_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
         return ref && coop_rd_ptr(ref + 0x40) == obj ? 1 : 2;
     }
@@ -859,9 +857,8 @@ static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[E
             if (coop_rd(eu + 0x570 + (uint64_t)s * 0x100 + 0xf4, &vb, 1)) eqs[s] |= (uint8_t)(0x40 | (vb ? 0x80 : 0));
         }
         uint64_t wc = coop_rd_ptr(coop_actor_comps(held) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, a = aref ? coop_rd_ptr(aref + 0x40) : 0;
-        int32_t ast = 0;
         char nm[40] = "";
-        if (s == 3 || !a || !coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
+        if (s == 3 || !a || !coop_actor_live(a)) continue;
         coop_actor_name(a, nm, sizeof nm);
         if (!nm[0]) continue;
         att[s] = coop_fnv_name(nm);
@@ -1563,7 +1560,7 @@ static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its p
 // calc runs on a node of its own with that place. So the view volume is this game's (its field of view and near and far
 // planes), the camera the other player's. Yes from one of them is the answer. Counted.
 #define QUERY_INSIDE_ANYPOS_VT 0x38d9460
-_Atomic uint32_t en_view_place_asked, en_view_place_yes;
+static _Atomic uint32_t en_view_place_asked, en_view_place_yes;
 static int view_place(Cpu *c, uint64_t node) {
     uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
     uint64_t out = coop_rd_ptr(node + 0x20) & ~3ull, in = coop_rd_ptr(node + 0x28) & ~3ull;
@@ -2119,7 +2116,7 @@ static int bur_at_put(Cpu *c, uint64_t at, int valid) {   // its lock-on; 1 chan
 }
 static uint8_t bur_read(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the owner) 0x80 | Tgt in | Tg on << 1 | lock-on valid << 2, 0 none found
     if (!bur_kind(name)) return 0;
-    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = coop_attention_comp(actor);
     int in = bur_tgt_in(bur_unit(c, actor, m, 0));
     uint16_t tw = 0;
     uint32_t aw = 0;
@@ -2132,7 +2129,7 @@ static void bur_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   /
     uint8_t want = m->show_bur;
     if (!bur_kind(name) || (!(want & 0x80) && !m->bur_seed)) return;
     uint32_t fr = coop_sess_frame_no();
-    uint64_t t = coop_actor_comps(actor), u = bur_unit(c, actor, m, 0), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), u = bur_unit(c, actor, m, 0), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = coop_attention_comp(actor);
     int in = bur_tgt_in(u);
     if (m->bur_seed) {   // (this game ran it until now: what its own AI left off is this code's to put back, as its new owner states)
         uint16_t tw = 0;
@@ -2161,7 +2158,7 @@ static void bur_release(Cpu *c, uint64_t actor, EnCell *m) {   // (a copy no lon
     uint8_t set = m->bur_actor == actor ? m->bur_set : 0;
     m->bur_set = m->bur_seed = 0;
     if (!set) return;
-    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t t = coop_actor_comps(actor), tg = t ? coop_rd_ptr(t + 0x428) : 0, at = coop_attention_comp(actor);
     if (set & 1) { uint64_t u = bur_unit(c, actor, m, 1); if (u) bur_tgt_put(c, u, 1); }   // (asked whatever its bodies read: a removal may be pending)
     if ((set & 2) && tg) bur_tg_put(c, tg, 1);
     if ((set & 4) && at) bur_at_put(c, at, 1);
@@ -3809,8 +3806,9 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when);
 #define TWO_MARGIN_M 4.0f
 #define TWO_SIDE_M 2.0f
 #define TWO_WRITE_FRAMES 30   // (slot 0 is written for the owner's choice or a put-back no more often than this, the two together)
-_Atomic uint32_t en_two_taken;   // (the game's switches taken, the two players standing together)
-_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_held, en_two_struck_back;
+static _Atomic uint32_t en_two_taken;   // (the game's switches taken, the two players standing together)
+static _Atomic uint32_t en_two_changes, en_two_refused, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_back;
+_Atomic uint32_t en_two_held, en_two_struck_held;   // (also counted by coop_enemy.c handover: an offer held back)
 // The struck turn (two-player-fight.md section 6, "the struck flinch"): a blow of another player's on an enemy run here
 // reaches it whole (coop_enemy_hit.c "Blows whole": its own calculator and reaction selector take it, both attacker
 // handles the striker's stand-in), so its flinch, knock-back and damage are its own [read: work-log.md, "the whole blows'
@@ -3921,7 +3919,7 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         uint64_t a = two_actor((uint8_t)(1 + id));
         float p[3];
         if (!a || !coop_rd(a + COOP_ACTOR_POS, p, 12)) continue;
-        float d = sqrtf((p[0] - ep[0]) * (p[0] - ep[0]) + (p[1] - ep[1]) * (p[1] - ep[1]) + (p[2] - ep[2]) * (p[2] - ep[2]));
+        float d = coop_dist3(p, ep);
         if (d < bd) bd = d, best = (uint8_t)(1 + id);
         if (1 + id == ch) cd = d;
     }
@@ -4015,7 +4013,7 @@ int en_two_adopt_hook(Cpu *c) {
 // [read: the enemy census, research enemy/tools census.pkl]. With two players an enemy fighting the other player still
 // measured to this game's Link. So for an enemy run here whose choice (or, with none, slot 0) is another player whose
 // stand-in is here, the query answers with that stand-in's place; anything else is the game's own. Counted.
-_Atomic uint32_t en_two_ppos_asked, en_two_ppos_other;
+static _Atomic uint32_t en_two_ppos_asked, en_two_ppos_other;
 #define FN_NODE_SET_VEC3 0xaece30  // (an AI node's vec3 output: [out & ~3] = the vector)
 #define FN_NODE_SET_BOOL 0xaecd98  // (an AI node's bool output: the call the query makes with node+0x28)
 // The player an enemy run here fights, for the queries that read this game's Link or camera: its choice, or with none
@@ -4100,7 +4098,7 @@ static int two_front_tick(Cpu *c) {
 // is here, the queries answer with that player's camera, if its state is under a second old and in this game's map;
 // anything else is the game's own. Not answered: the Lynel's move to the camera's front (its selector reads the block
 // inline, with the view frustum) and the view tests (QueryUserPerceptionIsInsideSphere*). Counted.
-_Atomic uint32_t en_two_cam_asked, en_two_cam_other;
+static _Atomic uint32_t en_two_cam_asked, en_two_cam_other;
 #define CAM_POS_QUERY 0x2603630
 #define CAM_DIR_QUERY 0x260327c
 static __thread int tl_cam_own;   // (this thread runs the queries for coop_cam_pack: the hooks let them be)
@@ -4288,9 +4286,8 @@ static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, v
         for (uint32_t i = 0; i < cnt; i++) {
             uint64_t e = coop_rd_ptr(arr + 8ull * i), ref = e ? coop_rd_ptr(e + 0x30) : 0, blk = 0;
             uint32_t id = ~0u, rid = 0;
-            int32_t st = 0;
             if (!e || coop_rd_ptr(e) != MOD_MAIN_BASE + 0x366bb40 || !ref || !coop_rd(e + 0x38, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) continue;
-            if (!(blk = coop_rd_ptr(ref + 0x40)) || blk == a || !coop_rd(blk + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            if (!(blk = coop_rd_ptr(ref + 0x40)) || blk == a || !coop_actor_live(blk)) continue;
             if (t) held_put(t, by, blk, a);
             if (each) each(blk, a);
         }
@@ -4424,9 +4421,8 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
         float q[3];
-        int32_t st = 0;
         char nm[48];
-        if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
+        if (a <= 1 || !coop_actor_live(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
         float d = (q[0] - p[0]) * (q[0] - p[0]) + (q[2] - p[2]) * (q[2] - p[2]);
         if (d >= bd || en_hp_of(a) <= 0) continue;
         int high = q[1] - p[1] > max_up;
@@ -4471,9 +4467,8 @@ int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
     if (!pl) return 0;
     for (int i = 0; i < EN_MAP_N && n < max; i++) {
         uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
-        int32_t st = 0;
         char nm[48];
-        if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (a <= 1 || !coop_actor_live(a)) continue;
         if (!strncmp(coop_actor_name(a, nm, sizeof nm), prefix, pl)) out[n++] = a;
     }
     return n;
@@ -4557,10 +4552,9 @@ static void held_rebuild(void) {
         int tslot = th && atomic_load_explicit(&en_map[i].state, memory_order_relaxed) == EM_COPY;
         for (int s = 0; s < EN_EQ_N + tslot; s++) {
             uint64_t ref = s < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, w = s < EN_EQ_N ? (ref ? coop_rd_ptr(ref + 0x40) : 0) : coop_link_held(coop_player_actor(), 0);
-            int32_t ws = 0;
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
-            if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            if (!w || !coop_actor_live(w)) continue;
             // (but still the slot's own thing: the link's id word is the actor's generation, or the actor has an
             // equipment component ([comps+0x208], which every held thing seen has: the grass, the rod). A link left on a
             // reused record named another actor made there: in build/survey-grass1 an Octorok's slot 7, after its grass
@@ -4603,7 +4597,6 @@ static void held_rebuild(void) {
                 }
             }
             uint64_t wc = coop_rd_ptr(coop_actor_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, att = aref ? coop_rd_ptr(aref + 0x40) : 0;
-            int32_t as = 0;
             if (coop_debug()) {   // (record) each weapon's attachment once: the actor the link gives, its name and state
                 static uint64_t seen[64];
                 static int nseen;
@@ -4617,7 +4610,7 @@ static void held_rebuild(void) {
                     rt_log("coop: en: equip: %s (%llx): its attachment link gives %llx %s, state %d", coop_actor_name(w, wn, sizeof wn), (unsigned long long)w, (unsigned long long)att, att ? coop_actor_name(att, an, sizeof an) : "-", (int)st);
                 }
             }
-            if (!att || !coop_rd(att + COOP_ACTOR_STATE, &as, 4) || as < 2 || as > 6) continue;
+            if (!att || !coop_actor_live(att)) continue;
             held_put(t, by, att, a);
             held_shooter(t, by, att, a);
             if (said < 6) {
@@ -5966,7 +5959,7 @@ static void new_copy_put(Cpu *c, uint64_t actor, EnCell *m) {   // (en_copy_prec
     if (atomic_fetch_add(&said, 1) < 60) {
         char nm[48];
         rt_log("coop: en: place: %s %llx new, another game's: put at its owner's place before its first calc, %.2f m from where the game made it",
-               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, sqrtf((p[0] - was[0]) * (p[0] - was[0]) + (p[1] - was[1]) * (p[1] - was[1]) + (p[2] - was[2]) * (p[2] - was[2])));
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, coop_dist3(p, was));
     }
 }
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
@@ -7121,7 +7114,7 @@ static void warm_part_put(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t n = atomic_fetch_add(&n_warm_put, 1) + 1;
     if (n <= 40 || !(n % 200)) {
         char nm[48];
-        float d = sqrtf((pos[0] - was[0]) * (pos[0] - was[0]) + (pos[1] - was[1]) * (pos[1] - was[1]) + (pos[2] - was[2]) * (pos[2] - was[2]));
+        float d = coop_dist3(pos, was);
         rt_log("coop: en: warm: the copy part %s %llx put at its owner's place in its warm-up (frame %u), %.2f m from its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
                coop_sess_frame_no() - m->born_frame, d, n);
     }
@@ -7290,8 +7283,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             coop_rd(actor + COOP_ACTOR_POS, ep, 12);
             rt_log("coop: en: brain: %llx %u s after its take-over: verb %u, target %u (0 no one, 1 + player, 255 another actor); memory %02x; slot 0: %s, not seen for %.2f s, emitter %d, flags %08x, kinds %u %u, %.1f m away, its kept place %.1f m from the target; form '%s', senses %s",
                    (unsigned long long)actor, d / 30, v, t, mem_read(actor), ta ? coop_actor_name(ta, tn, sizeof tn) : "-", since, (int)em, fl, k93, ke2,
-                   ta ? sqrtf((tp[0] - ep[0]) * (tp[0] - ep[0]) + (tp[1] - ep[1]) * (tp[1] - ep[1]) + (tp[2] - ep[2]) * (tp[2] - ep[2])) : -1.0f,
-                   ta ? sqrtf((tp[0] - cp[0]) * (tp[0] - cp[0]) + (tp[1] - cp[1]) * (tp[1] - cp[1]) + (tp[2] - cp[2]) * (tp[2] - cp[2])) : -1.0f, form, senses_shut(actor) ? "shut" : "open");
+                   ta ? coop_dist3(tp, ep) : -1.0f,
+                   ta ? coop_dist3(tp, cp) : -1.0f, form, senses_shut(actor) ? "shut" : "open");
         }
     }
     if (!off && !m->sw_on && st == EM_OWNED) { en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
@@ -7317,8 +7310,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         en_hit_precalc(c, actor, m, 0);
         return;
     }
-    int32_t ast = 0;
-    if (!coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) return;
+    if (!coop_actor_live(actor)) return;
     uint64_t x[31], sp = c->sp, pc = c->pc, body = coop_main_body(actor);
     memcpy(x, c->x, sizeof x);
     if (!off) {   // it thinks again (S 4.8): the interrupt graph gets back what the writes took, the body moves again
@@ -7617,11 +7609,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // slot check first, and a second Weapon_Sword_108 made in game A)
             if (wn && k == 0 && m->own_drop && fr - m->own_drop_frame < 1200) {
                 uint64_t od = m->own_drop;
-                int32_t os = 0;
                 char on[48] = "";
                 // (alive and still the same actor: in build/survey-droppick4 game A the drop's address held a MergedActorD100
                 // by then, "another name", and a sword was made by name while the copy held nothing)
-                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && COOP_STATE_LIVE(os) && coop_actor_gen_is(od, m->own_drop_id);
+                int live = coop_actor_live(od) && coop_actor_gen_is(od, m->own_drop_id);
                 int mine = live && equip_held(eu, 0) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
                 int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
                 // (kept while the copy's own slot 0 still holds it, its let-go not done; tried once otherwise)
@@ -7851,8 +7842,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // dropped thing itself is a world object and the object mirror's.
             if (!(drop >> k & 1)) continue;
             uint64_t eu = coop_rd_ptr(coop_actor_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
-            int32_t hs = 0;
-            if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
+            if (!held || !coop_actor_live(held) || !coop_rd_ptr(held + 0x1a8)) continue;
             if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
             char hn[40] = "";
             // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
@@ -7867,8 +7857,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
             uint32_t parg = atomic_load(&m->pick_arg);
-            int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && COOP_STATE_LIVE(ps) && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
+            if (pa && coop_actor_live(pa) && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 coop_enemy_drop_count(3);
             }
@@ -9351,4 +9340,33 @@ static void en_test_drop(Cpu *c, uint64_t actor) {
     rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, 0, 0, 0);
     memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
     rt_log("coop: test: drop: %s %llx lets go of its %s (slot 0), at %.1f s", nm, (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), now / 1e6);
+}
+
+// The one-owner-two-targets counters (en_two_*, en_view_place_*), each logged once it has changed: called by
+// coop_enemy.c's periodic report.
+void en_two_report(void) {
+    static uint32_t last_st[3];
+    uint32_t sv[3] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_back), atomic_load(&en_two_struck_held)};
+    if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game's Link that struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1], sv[2]);
+    memcpy(last_st, sv, sizeof sv);
+    static uint32_t last_pp[2];
+    uint32_t pv[2] = {atomic_load(&en_two_ppos_asked), atomic_load(&en_two_ppos_other)};
+    if (memcmp(pv, last_pp, sizeof pv)) rt_log("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the other player's (the enemy's choice), in all", pv[0], pv[1]);
+    memcpy(last_pp, pv, sizeof pv);
+    static uint32_t last_cm[2];
+    uint32_t cv[2] = {atomic_load(&en_two_cam_asked), atomic_load(&en_two_cam_other)};
+    if (memcmp(cv, last_cm, sizeof cv)) rt_log("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera (the enemy's choice), in all", cv[0], cv[1]);
+    memcpy(last_cm, cv, sizeof cv);
+    static uint32_t last_vp[2];
+    uint32_t vp[2] = {atomic_load(&en_view_place_asked), atomic_load(&en_view_place_yes)};
+    if (memcmp(vp, last_vp, sizeof vp)) rt_log("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run here, %u answered yes by another player's camera, in all", vp[0], vp[1]);
+    memcpy(last_vp, vp, sizeof vp);
+    static uint32_t last_tk;
+    uint32_t tk = atomic_load(&en_two_taken);
+    if (tk != last_tk) rt_log("coop: en: two: together: %u of the game's switches taken as the choice (the two players within 2 m of each other), in all", tk);
+    last_tk = tk;
+    static uint32_t last[7];
+    uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
+    if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+    memcpy(last, v, sizeof v);
 }

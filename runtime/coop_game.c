@@ -380,8 +380,12 @@ int coop_actor_delete_range(uint64_t a, float *range) {
     return 1;
 }
 
+uint64_t coop_attention_comp(uint64_t a) {
+    uint64_t t = coop_actor_comps(a);
+    return t ? coop_rd_ptr(t + 0x130) : 0;
+}
 uint64_t coop_attention_sender(uint64_t a) {
-    uint64_t t = coop_actor_comps(a), s = t ? coop_rd_ptr(t + 0x130) : 0;
+    uint64_t s = coop_attention_comp(a);
     return s && coop_rd_ptr(s + 0x18) == a ? s : 0;
 }
 uint64_t coop_main_body(uint64_t a) {

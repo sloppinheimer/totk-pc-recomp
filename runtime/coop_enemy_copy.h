@@ -46,8 +46,8 @@ void en_nohit_calc(uint64_t node, int perception);
 // (below: the latest-only key of an enemy's messages)
 uint64_t en_state_key(Enid id);
 void coop_cam_pack(Cpu *c, NetState *st);
-extern _Atomic uint32_t en_view_place_asked;
-extern _Atomic uint32_t en_view_place_yes;
+void en_two_report(void);   // logs the one-owner-two-targets counters that changed
+extern _Atomic uint32_t en_two_held, en_two_struck_held;   // the hand-over offers held back (coop_enemy.c counts them too)
 int en_view_calc(Cpu *c);
 int coop_enemy_ai_hidden(EnCell *m);
 uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i);
@@ -63,24 +63,9 @@ void cct_vt_report(void);
 int en_take_resume_hook(Cpu *c);
 int coop_enemy_target_players(uint64_t actor, int *tgt, int *ntc);
 int en_two_adopt_hook(Cpu *c);
-extern _Atomic uint32_t en_two_taken;
-extern _Atomic uint32_t en_two_changes;
-extern _Atomic uint32_t en_two_refused;
-extern _Atomic uint32_t en_two_held;
-extern _Atomic uint32_t en_two_written;
-extern _Atomic uint32_t en_two_noticed;
-extern _Atomic uint32_t en_two_calls;
-extern _Atomic uint32_t en_two_calls_player;
-extern _Atomic uint32_t en_two_struck;
-extern _Atomic uint32_t en_two_struck_held;
-extern _Atomic uint32_t en_two_struck_back;
 void coop_enemy_two_own_blow(uint64_t actor, uint32_t aid);
 int en_idle_here(uint64_t actor);
-extern _Atomic uint32_t en_two_ppos_asked;
-extern _Atomic uint32_t en_two_ppos_other;
 int en_two_ppos_hook(Cpu *c);
-extern _Atomic uint32_t en_two_cam_asked;
-extern _Atomic uint32_t en_two_cam_other;
 int en_two_campos_hook(Cpu *c);
 int en_two_camdir_hook(Cpu *c);
 // (its enemy's from now, not from the held set's next rebuild: a copy's

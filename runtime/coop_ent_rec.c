@@ -168,7 +168,7 @@ static int rec_make(Cpu *c, Ent *a, uint8_t sa, Ent *b, uint8_t sb, const float 
         char x[24], y[24];
         coop_rd(ba + 0xf8, va, sizeof va), coop_rd(bb + 0xf8, vb, sizeof vb);
         rt_log("coop: ent: %lld bond made here between %s and %s (keys %u %u): edge %s, relative speed %.2f m/s", (long long)ent_ms(), ent_eid_str(a->id, x),
-               ent_eid_str(b->id, y), sa, sb, found ? "made" : "not made (the maker gave none)", sqrtf((va[0] - vb[0]) * (va[0] - vb[0]) + (va[1] - vb[1]) * (va[1] - vb[1]) + (va[2] - vb[2]) * (va[2] - vb[2])));
+               ent_eid_str(b->id, y), sa, sb, found ? "made" : "not made (the maker gave none)", coop_dist3(va, vb));
     }
     return found ? 1 : 2;   // 2: called, the edge not listed yet
 }

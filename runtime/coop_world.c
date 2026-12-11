@@ -389,8 +389,7 @@ static void dup_count(void) { coop_world_n_enemies = 0, each_live(dup_one, NULL)
 int coop_enemy_within(const float p[3], float m) {
     for (int i = 0; i < coop_world_n_enemies; i++) {
         float q[3];
-        int32_t st = 0;
-        if (!coop_rd(coop_world_enemies[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(coop_world_enemies[i] + COOP_ACTOR_POS, q, 12)) continue;
+        if (!coop_actor_live(coop_world_enemies[i]) || !coop_rd(coop_world_enemies[i] + COOP_ACTOR_POS, q, 12)) continue;
         if (coop_dist3(p, q) < m) return 1;
     }
     return 0;

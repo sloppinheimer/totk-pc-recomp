@@ -381,9 +381,8 @@ static void far_sweep(Cpu *c) {
     for (int k = 0; k < 64; k++) {
         uint64_t a = made_held[k].actor;
         if (!a) continue;
-        int32_t st = 0;
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || strcmp(coop_actor_name(a, nm, sizeof nm), made_held[k].name) ||
+        if (!coop_actor_live(a) || strcmp(coop_actor_name(a, nm, sizeof nm), made_held[k].name) ||
             coop_world_spawn_key(a) != made_held[k].key) {
             made_held_drop(k, a);
             continue;
@@ -446,10 +445,9 @@ static uint32_t part_key(uint64_t a, const char *nm) {
         uint64_t t = coop_world_enemies[i];
         char tn[48];
         float q[3], d;
-        int32_t st = 0;
         coop_actor_name(t, tn, sizeof tn);
         if (!en_talus_body(tn)) continue;
-        if (!coop_rd(t + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = coop_dist3(p, q)) > bd) continue;
+        if (!coop_actor_live(t) || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = coop_dist3(p, q)) > bd) continue;
         uint64_t xa = 0;
         uint32_t xb = 0;
         if (!coop_enemy_key(t, &xa, &xb)) continue;
@@ -755,9 +753,8 @@ static void spawn_scan(void) {
     int nnext = 0;
     for (int i = 0; i < coop_world_n_enemies; i++) {
         uint64_t a = coop_world_enemies[i];
-        int32_t st = 0;
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a)) continue;
+        if (!coop_actor_live(a) || coop_world_spawn_key(a)) continue;
         if (!coop_enemy_spawn_synced(coop_actor_name(a, nm, sizeof nm))) continue;
         if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
@@ -904,11 +901,10 @@ void spawn_tick(Cpu *c) {
         // this one keyed again: not deleted. One live and still under state 2 at 10 s is waited for up to 60 s, said in
         // the log if it never gets there)
         if (made[k].state == 2 && made[k].actor && !(made[k].lk_said & 1)) {   // (the link at the copy's first ready: made_link)
-            int32_t st0 = 0;
             uint32_t id = 0, rid = 0;
             uint64_t ra = 0;
             static int n_lk;
-            if (coop_rd(made[k].actor + COOP_ACTOR_STATE, &st0, 4) && COOP_STATE_LIVE(st0)) {
+            if (coop_actor_live(made[k].actor)) {
                 made[k].lk_said |= 1;
                 int live = made_link(k, &id, &rid, &ra);
                 if (made[k].gone || !live || ra != made[k].actor || n_lk++ < 40) made_link_say(k, "at its first ready");
@@ -1023,8 +1019,7 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
     for (int k = 0; k < 64 + 32; k++) {   // (made_held, then made[]: a copy still in made[] is let go of there)
         uint64_t b = k < 64 ? made_held[k].actor : made[k - 64].actor;
         uint32_t bk = k < 64 ? made_held[k].key : made[k - 64].key;
-        int32_t st = 0;
-        if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || coop_world_spawn_key(b) != key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || coop_world_spawn_key(b) != key || !coop_actor_live(b)) continue;
         keyed_drop(b);
         if (k < 64) made_held_drop(k, b);
         else atomic_store(&made[k - 64].drop, bk);   // (cleared by spawn_tick, on its own thread, if still that key's: made_clear)
@@ -1172,10 +1167,9 @@ static void remake_stale(Cpu *c, uint32_t key, const char *name, const float pos
     if (strncmp(name, "Animal_", 7)) return;
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t a = atomic_load(&keyed[i].actor);
-        int32_t st = 0;
         float q[3];
         char nm[48];
-        if (!a || atomic_load(&keyed[i].key) != key || coop_world_spawn_key(a) != key || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
+        if (!a || atomic_load(&keyed[i].key) != key || coop_world_spawn_key(a) != key || !coop_actor_live(a) ||
             strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_rd(a + COOP_ACTOR_POS, q, 12))
             continue;
         float d = coop_dist3(q, pos);
@@ -1309,10 +1303,9 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
     float bd = 20;
     for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
         uint64_t a = coop_world_enemies[i];
-        int32_t st = 0;
         float q[3], d;
         char nm[48];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
             (d = coop_dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
             continue;
         best = a, bd = d;
@@ -1333,10 +1326,9 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos_i
         float md = 20;
         for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
             uint64_t a = coop_world_enemies[i];
-            int32_t st = 0;
             float q[3], d;
             char nm[48];
-            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+            if (!coop_actor_live(a) || coop_world_spawn_key(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
                 (d = coop_dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
                 continue;
             mb = a, md = d;
@@ -1538,8 +1530,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         if (keyed[i].key == sp->key && atomic_load(&keyed[i].actor)) {
             uint64_t a = atomic_load(&keyed[i].actor);
             if (sp->kind == SPAWN_GONE && coop_world_spawn_key(a) == sp->key) {   // (still that enemy: alive, its name, that key)
-                int32_t st = 0;
-                if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) break;   // (not ready: made[] below)
+                if (!coop_actor_live(a)) break;   // (not ready: made[] below)
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
                 entry_drop(&keyed[i].actor, &keyed[i].used, a);
                 for (int k = 0; k < 64; k++) made_held_drop(k, a);   // (its entry would refuse a later GONE of the key from another player)
