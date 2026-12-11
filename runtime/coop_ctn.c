@@ -538,7 +538,7 @@ int coop_contraption_made(uint64_t a) { return ent_set_has(ENT_SET_COPY, a) || m
 // words, so a grab on another player's contraption moves it here while the hand-over is under way).
 // Counted per function for the clean line and X5.
 static _Atomic uint32_t g1_dropped[10];
-static const uint64_t g1_fns[10] = {COOP_SET_LINEAR_VELOCITY, COOP_SET_ANGULAR_VELOCITY, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, 0x25a450, 0};
+static const uint64_t g1_fns[10] = {COOP_SET_LINEAR_VELOCITY, COOP_SET_ANGULAR_VELOCITY, 0x40e490, 0x44be18, 0x29ae114, 0x29ae7a8, 0x29ae7fc, 0x29a4afc, COOP_SET_TRANSFORM, 0};
 int coop_g1(Cpu *c, uint64_t off) {
     if (sync_writing) return 0;
     uint64_t body = c->x[0];

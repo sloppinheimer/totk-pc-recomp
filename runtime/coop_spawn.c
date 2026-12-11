@@ -467,11 +467,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
     }
     if (addr == MOD_MAIN_BASE + 0x916860) return beam_hook(c, addr);
-    if (addr == MOD_MAIN_BASE + COOP_SET_LINEAR_VELOCITY || addr == MOD_MAIN_BASE + COOP_SET_ANGULAR_VELOCITY || addr == MOD_MAIN_BASE + 0x40e490 ||
-        addr == MOD_MAIN_BASE + 0x44be18 || addr == MOD_MAIN_BASE + 0x29ae114 || addr == MOD_MAIN_BASE + 0x29ae7a8 ||
-        addr == MOD_MAIN_BASE + 0x29ae7fc || addr == MOD_MAIN_BASE + 0x29a4afc || addr == MOD_MAIN_BASE + COOP_SET_TRANSFORM) {
-        if (coop_g1(c, addr - MOD_MAIN_BASE)) return 1;
-    }
+    if (coop_g1(c, addr - MOD_MAIN_BASE)) return 1;   // (a body setter of a driven body: coop_ctn.c, its own list; 0 for any other)
     if (COOP_HOOKED_V3(addr)) {   // contraption sync v3 (coop_life.c)
         return coop_life_v3(c, addr - MOD_MAIN_BASE);
     }
