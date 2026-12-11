@@ -924,22 +924,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     }
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
-    // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
-    if (owner == me && was && was != me) e->take_wait = 1, e->take_from = en_peer_id(was), e->take_ns = en_now(), e->take_c0 = e->cell >= 0 && coop_actor_is(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
-    else e->take_wait = 0;
-    if (was == me && owner != me) en_hit_hand_over(e);
-    if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
-        uint64_t rag = coop_rd_ptr(coop_actor_comps(e->actor) + 0x3e8);
-        int32_t rs = 0;
-        uint8_t rq = 0;
-        if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
-        static int said;
-        if (said++ < 200) rt_log("coop: en: own: %016llx/%u became a copy with a hit of %d waiting, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", (unsigned long long)e->id.a, e->id.b, e->pend_dmg, (int)atomic_load(&en_map[e->cell].flinch), rq & 1, rs);
-        // (in its own full ragdoll or its get-up: ended in its pre-calc, coop_enemy_hit.c en_hit_precalc. A copy runs
-        // no AI, and only AI nodes end either: it lay on while the game that took it had none, PLAN.md step 4a items 7
-        // and 8. A partial one, state 2, the ragdoll's own update ends.)
-        if (rs == 3 || rs == 1) atomic_store(&en_map[e->cell].rag_end, 1);
-    }
+    en_hit_owner_changed(e, was, owner);   // (the hits across the change: coop_enemy_hit.c, "A hand-over's life")
     return 1;
 }
 
