@@ -20,6 +20,7 @@
 #include "coop_players.h"
 #include "coop_standin_pose.h"
 #include "coop_world.h"
+#include "coop_pose_codec.h"
 
 // ---- body poses: each player's body pose goes to the others as a POSE packet and is put on
 // their copy of that player's Link right after main+0x283c750 (the world-matrix writer); that copy gets no input
@@ -27,10 +28,6 @@
 // Packet: u16 bone count, u16 0, then per bone 12 bytes: the rotation as the smallest three of its quaternion
 // (3 x s16, the dropped component's index in the low 2 bits of the first) and the position in model space
 // (3 x s16, 1/4096 m).
-static int16_t coop_pose_q16(float v, float scale) {
-    float x = v * scale;
-    return (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
-}
 // The body's input pose, as main+0x283c750 (x0 the pose, x1 the SkeletonObj it writes) takes it: u16 bone count at
 // pose +0xa, [pose] the bones, 0x50 each: +0x00 scale (3 floats), +0x10 translation, +0x20 and +0x30 the first two
 // rows of the rotation (the third is their cross product), +0x40 left alone (2026-11-05).
@@ -347,9 +344,9 @@ void coop_proxy_pack_mine(uint64_t me) {
         for (int k = 0; k < 4; k++) { q[k] = len > 0 ? q[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
         float sign = q[big] < 0 ? -1.0f : 1.0f;
         int16_t v[6];
-        for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = coop_pose_q16(q[k] * sign, 32767.0f);
+        for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = coop_q16(q[k] * sign, 32767.0f);
         v[0] = (int16_t)((v[0] & ~3) | big);
-        v[3] = coop_pose_q16(f[20], 4096), v[4] = coop_pose_q16(f[21], 4096), v[5] = coop_pose_q16(f[22], 4096);
+        v[3] = coop_q16(f[20], 4096), v[4] = coop_q16(f[21], 4096), v[5] = coop_q16(f[22], 4096);
         memcpy(out + 4 + b * POSE_BONE, v, POSE_BONE);
         if (fabsf(f[4] - 1) > 1e-3f || fabsf(f[5] - 1) > 1e-3f || fabsf(f[6] - 1) > 1e-3f) {
             if (at + 14 > COOP_POSE_MAX) return;
@@ -476,39 +473,6 @@ static void lp_bone_q(const uint8_t *b, float q[4], int16_t t[3]) {   // a 12-by
     q[big] = s < 1 ? sqrtf(1 - s) : 0;
     t[0] = v[3], t[1] = v[4], t[2] = v[5];
 }
-static void lp_q_bone(const float qi[4], const int16_t t[3], uint8_t *b) {   // and back, as coop_proxy_pack_mine writes it
-    float q[4], len = sqrtf(qi[0] * qi[0] + qi[1] * qi[1] + qi[2] * qi[2] + qi[3] * qi[3]);
-    int big = 0;
-    for (int k = 0; k < 4; k++) { q[k] = len > 0 ? qi[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
-    float sign = q[big] < 0 ? -1.0f : 1.0f;
-    int16_t v[6];
-    for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = coop_pose_q16(q[k] * sign, 32767.0f);
-    v[0] = (int16_t)((v[0] & ~3) | big);
-    v[3] = t[0], v[4] = t[1], v[5] = t[2];
-    memcpy(b, v, 12);
-}
-static uint64_t lp_code(const float q[4]) {   // the largest component's index, then the other three, LP_B bits each
-    int big = 0;
-    for (int k = 1; k < 4; k++) if (fabsf(q[k]) > fabsf(q[big])) big = k;
-    float sg = q[big] < 0 ? -1.0f : 1.0f, mx = (float)((1u << LP_B) - 1);
-    uint64_t code = (uint64_t)big;
-    for (int k = 0; k < 4; k++) {
-        if (k == big) continue;
-        float u = (q[k] * sg * 1.41421356f + 1) * 0.5f * mx + 0.5f;
-        code = code << LP_B | (uint64_t)(u < 0 ? 0 : u > mx ? mx : u);
-    }
-    return code;
-}
-static void lp_uncode(uint64_t code, float q[4]) {
-    int big = (int)(code >> (3 * LP_B)) & 3, j = 2;
-    float mx = (float)((1u << LP_B) - 1), s = 0;
-    for (int k = 0; k < 4; k++) {
-        if (k == big) continue;
-        float c = ((float)((code >> (j-- * LP_B)) & ((1u << LP_B) - 1)) / mx * 2 - 1) * 0.70710678f;
-        q[k] = c, s += c * c;
-    }
-    q[big] = s < 1 ? sqrtf(1 - s) : 0;
-}
 // (id newer than of, on the u16 ids' circle)
 static int lp_newer(uint16_t id, uint16_t of) { return (int16_t)(uint16_t)(id - of) > 0; }
 // Whether a player's report (NetState.pose_keys: the newest key held in the low 16 bits, 0 none; bit 16 + j: the key
@@ -535,7 +499,7 @@ int coop_link_pose_encode(LinkPoseWire *lw, const uint8_t *in, int len, uint8_t 
     for (int b = 0; b < n; b++) {
         float q[4];
         lp_bone_q(in + 4 + b * 12, q, tr[b]);
-        code[b] = lp_code(q);
+        code[b] = coop_rot_code(q, LP_B);
     }
     const LinkKey *ref = NULL;   // the newest key kept that every other player holds
     for (int j = 0; j < LP_KEYS && !ref; j++) {
@@ -646,8 +610,8 @@ int coop_link_pose_decode(LinkPoseWire *lw, int id, uint32_t gen, const uint8_t 
     memcpy(out, &hdr, 2), memcpy(out + 2, &nsc, 2);
     for (int b = 0; b < n; b++) {
         float q[4];
-        lp_uncode(code[b], q);
-        lp_q_bone(q, tr[b], out + 4 + b * 12);
+        coop_rot_uncode(code[b], LP_B, q);
+        coop_bone_pack12(q, tr[b], out + 4 + b * 12);
     }
     memcpy(out + 4 + n * 12, in + at, (size_t)nsc * 14);
     if (key && !unkept) {   // (kept in order, newest first: a repeated key is not kept twice, and a late one does not put out a newer; the review of f56cb7dac)

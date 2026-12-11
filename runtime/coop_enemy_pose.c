@@ -41,6 +41,7 @@
 #include "coop_mount.h"
 #include "coop_net.h"
 #include "coop_players.h"
+#include "coop_pose_codec.h"
 
 // Test (TOTK_COOP_EN_TEST_POSE=1): three bones' places from the actor's, in the game that runs the ragdoll at each pose
 // it sends and in the copy's game at the start of the copy's next calc after a pose was put, with the pose's number:
@@ -68,10 +69,6 @@ static _Atomic uint32_t put_seq[EN_MAP_N];   // per cell: the number of the pose
 // ---- The skeleton and the small math the bones need (the same as coop_world.c's, which the stand-ins' poses use) -------
 #define POSE_BONE 12
 #define PUP_BONES 330
-static int16_t q16(float v, float scale) {
-    float x = v * scale;
-    return (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
-}
 
 
 
@@ -298,9 +295,9 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         for (int k = 0; k < 4; k++) { q[k] = len > 0 ? q[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
         float sign = q[big] < 0 ? -1.0f : 1.0f;
         int16_t v[6];
-        for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = q16(q[k] * sign, 32767.0f);
+        for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = coop_q16(q[k] * sign, 32767.0f);
         v[0] = (int16_t)((v[0] & ~3) | big);
-        v[3] = q16(tr[0], POSE_TSCALE), v[4] = q16(tr[1], POSE_TSCALE), v[5] = q16(tr[2], POSE_TSCALE);
+        v[3] = coop_q16(tr[0], POSE_TSCALE), v[4] = coop_q16(tr[1], POSE_TSCALE), v[5] = coop_q16(tr[2], POSE_TSCALE);
         memcpy(out + POSE_ROOT + b * POSE_BONE, v, POSE_BONE);
     }
     // (then the bones whose scale is not 1: u16 count, then u16 bone and the three scale floats
@@ -322,7 +319,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
             break;
         }
         uint16_t bi = (uint16_t)b;
-        int16_t v[3] = {q16(f[4], 4096.0f), q16(f[5], 4096.0f), q16(f[6], 4096.0f)};
+        int16_t v[3] = {coop_q16(f[4], 4096.0f), coop_q16(f[5], 4096.0f), coop_q16(f[6], 4096.0f)};
         for (int k = 0; k < 3; k++) if (!v[k] && f[4 + k] != 0) v[k] = f[4 + k] < 0 ? -1 : 1;   // (a child's build divides by it)
         memcpy(out + at + 2 + cnt * POSE_SCALE_E, &bi, 2), memcpy(out + at + 2 + cnt * POSE_SCALE_E + 2, v, 6);
         cnt++;
@@ -749,39 +746,6 @@ static uint64_t br_get(BitR *r, int bits) {
     r->acc >>= bits, r->nb -= bits;
     return v;
 }
-static uint64_t rot_code(const float q[4], int B) {   // the largest component's index, then the other three, B bits each
-    int big = 0;
-    for (int k = 1; k < 4; k++) if (fabsf(q[k]) > fabsf(q[big])) big = k;
-    float sg = q[big] < 0 ? -1.0f : 1.0f, mx = (float)((1u << B) - 1);
-    uint64_t code = (uint64_t)big;
-    for (int k = 0; k < 4; k++) {
-        if (k == big) continue;
-        float u = (q[k] * sg * 1.41421356f + 1) * 0.5f * mx + 0.5f;
-        code = code << B | (uint64_t)(u < 0 ? 0 : u > mx ? mx : u);
-    }
-    return code;
-}
-static void code_rot(uint64_t code, int B, float q[4]) {
-    int big = (int)(code >> (3 * B)) & 3, j = 2;
-    float mx = (float)((1u << B) - 1), s = 0;
-    for (int k = 0; k < 4; k++) {
-        if (k == big) continue;
-        float c = ((float)((code >> (j-- * B)) & ((1u << B) - 1)) / mx * 2 - 1) * 0.70710678f;
-        q[k] = c, s += c * c;
-    }
-    q[big] = s < 1 ? sqrtf(1 - s) : 0;
-}
-static void bone_pack12(const float qi[4], const int16_t t[3], uint8_t *out) {   // as coop_enemy_bones_pack writes a bone
-    float q[4], len = sqrtf(qi[0] * qi[0] + qi[1] * qi[1] + qi[2] * qi[2] + qi[3] * qi[3]);
-    int big = 0;
-    for (int k = 0; k < 4; k++) { q[k] = len > 0 ? qi[k] / len : (k == 3); if (fabsf(q[k]) > fabsf(q[big])) big = k; }
-    float sign = q[big] < 0 ? -1.0f : 1.0f;
-    int16_t v[6];
-    for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = q16(q[k] * sign, 32767.0f);
-    v[0] = (int16_t)((v[0] & ~3) | big);
-    v[3] = t[0], v[4] = t[1], v[5] = t[2];
-    memcpy(out, v, POSE_BONE);
-}
 // (the owner, the bits for a key: the skeleton's reach from bone 0 in its drawn finals, [sk+0x20] + bone * 0x40, the
 // place at floats 12..14)
 static int pose_bits(uint64_t a) {
@@ -820,7 +784,7 @@ static int pose_encode(const uint8_t *in, int len, PoseKey *k, int key, int B, u
         int16_t v[6];
         bone_unpack(in + POSE_ROOT + b * POSE_BONE, q, t);
         memcpy(v, in + POSE_ROOT + b * POSE_BONE, POSE_BONE);
-        code[b] = rot_code(q, B), tr[b][0] = v[3], tr[b][1] = v[4], tr[b][2] = v[5];
+        code[b] = coop_rot_code(q, B), tr[b][0] = v[3], tr[b][1] = v[4], tr[b][2] = v[5];
     }
     uint16_t n16 = (uint16_t)(n | PK_FLAG);
     if (max < PK_HDR) return 0;
@@ -900,8 +864,8 @@ static int pose_decode(const uint8_t *in, int len, uint8_t *out, int max, const 
     if (at + sc_len > len || o + sc_len > max) return 0;
     for (int b = 0; b < n; b++) {
         float q[4];
-        code_rot(code[b], B, q);
-        bone_pack12(q, tr[b], out + POSE_ROOT + b * POSE_BONE);
+        coop_rot_uncode(code[b], B, q);
+        coop_bone_pack12(q, tr[b], out + POSE_ROOT + b * POSE_BONE);
     }
     memcpy(out + o, in + at, (size_t)sc_len);
     if (key && kout) {
@@ -1950,7 +1914,7 @@ static void look_read(uint64_t a, EnCell *m) {   // (owner, after its phase) its
         coop_quat_of_rot(R, q);
         float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         if (!(len > 0.5f && len < 2.f)) return;
-        for (int k = 0; k < 4; k++) q16v[j][k] = q16(q[k] / len, 32767.0f);
+        for (int k = 0; k < 4; k++) q16v[j][k] = coop_q16(q[k] / len, 32767.0f);
     }
     plat_mutex_lock(&lk_lk);
     lk_out[cell & (EN_MAP_N - 1)].ns = plat_now_ns(), lk_out[cell & (EN_MAP_N - 1)].n = L->n;
