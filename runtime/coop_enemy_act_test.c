@@ -312,10 +312,10 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         // before another thread began a new one leaves it: the step's start is read again before it waits)
         if (done && !atomic_load(&st_ran) && moves_share() && atomic_load(&mv_step) == k && atomic_load(&mv_step_us) == t0) {
             static _Atomic int64_t poll_us, both_us;
-            static _Atomic int other_k = -1, other_done, other_waits;
+            static _Atomic int other_k = -1, other_done;
             if (now - atomic_load(&poll_us) >= 1000000) {
                 int od = 0, ow = 0, op = -1, oj = moves_share_other(&od, &ow, &op);
-                atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&other_waits, ow), atomic_store(&poll_us, now);
+                atomic_store(&other_k, oj), atomic_store(&other_done, od), atomic_store(&poll_us, now);
                 if (!ow || !atomic_load(&mv_paused)) atomic_store(&both_us, 0);
                 else if (!atomic_load(&both_us)) atomic_store(&both_us, now);
             }

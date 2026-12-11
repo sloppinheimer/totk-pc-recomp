@@ -4696,13 +4696,12 @@ static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4], int 
     if (tele && (m->ho_arm || m->ho_on)) {
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: ease: %llx: its owner's state is a teleport, put there, not eased", (unsigned long long)actor);
-        m->ho_arm = 0, m->ho_on = 0, m->ev_ease = 0;
+        m->ho_arm = 0, m->ho_on = 0;
         return;
     }
     if (m->ho_arm) {
         m->ho_arm = 0, m->ho_on = 0;
         float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
-        m->ev_ease = 0;
         if (coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
             coop_quat_of_rot(r0, q0);
             for (int k = 0; k < 3; k++) m->ho_dp[k] = p0[k] - pos[k];
@@ -6359,7 +6358,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     four_writes(actor, m);
     int perf_now = ev_performing(actor);
     if (perf_now && m->ev_perf == 1 && coop_sess_frame_no() - m->ev_since > EV_CAP) {   // (performed EV_CAP: its owner's again until it stops)
-        m->ev_perf = 2, m->ev_ease = 1, m->ho_arm = 1;
+        m->ev_perf = 2, m->ho_arm = 1;
         atomic_fetch_add(&n_ev_cap, 1);
         ev_counts_say("performed five minutes: follows its owner again until its event ends", actor);
     }
@@ -6373,7 +6372,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
     }
-    if (m->ev_perf == 1) m->ev_perf = 0, m->ev_ease = 1, m->ho_arm = 1, atomic_fetch_add(&n_ev_resumes, 1), ev_counts_say("left its event: eased onto its owner's stream", actor);
+    if (m->ev_perf == 1) m->ev_perf = 0, m->ho_arm = 1, atomic_fetch_add(&n_ev_resumes, 1), ev_counts_say("left its event: eased onto its owner's stream", actor);
     else if (m->ev_perf == 2 && !perf_now) m->ev_perf = 0;   // (its capped event over)
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
     // asked with force runs the game's own procedures for it (in battle: the head's look-at at target slot 0), and slot
@@ -6813,7 +6812,6 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t life, pad[3]; En
 // (MState may grow to 2,000 bytes: the wire sends it in up to two parts, st_encode below. While it still fits one
 // transport payload the old format, MState itself, can be sent too)
 _Static_assert(sizeof(MState) <= 2000, "a state fits two transport payloads on the wire (st_encode)");
-#define ST_OLD_OK (sizeof(MState) <= 1100)
 
 uint64_t en_state_key(Enid id) {
     uint64_t h = 1469598103934665603ull;
@@ -7783,7 +7781,7 @@ void en_copy_phase0(Cpu *c) {
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
         m->show_gauge = sl->binfo2 & 1;
         memcpy(m->show_vel, sl->s.vel, sizeof m->show_vel);
-        m->show_nohit = sl->nohit, m->show_percept = sl->percept, m->show_shark = sl->shark, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->nohit, m->show_percept = sl->percept, m->show_shark = sl->shark, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_tex = sl->tex, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         // (another game's numbers, written to a controller: a velocity or a gravity no enemy has is not taken, and its move
         // state goes with the velocity: README rule 7)
         for (int k = 0; k < 3; k++) {
@@ -8210,7 +8208,7 @@ void en_two_report(void) {
 
 // A cell taken for a new actor (coop_enemy.c en_cell_fresh), before its state is stored: this file's per-actor state starts again.
 void en_copy_cell_fresh(EnCell *m) {
-    atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0, m->ev_ease = 0;
+    atomic_store(&m->warm_turned, 0), atomic_store(&m->warm_fb, 0), m->ev_perf = 0;
     m->born_frame = coop_sess_frame_no();
     m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->new_put = 0;
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
@@ -8235,7 +8233,7 @@ void en_copy_cell_fresh(EnCell *m) {
     // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
     m->show_ntc = m->ntc_done = 0;
     m->show_verb = 0, m->show_tgt = 0, m->show_mem = 0, m->show_hide = 0, m->show_mv = 0, m->mv_done = 0, m->show_tex = 0, m->tex_keep = 0, m->tex_put = 0, m->verb_forced = 0, m->show_gon = 0, m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = m->tex_unit = m->tex_actor = 0, m->show_bbn = 0, m->ai_vis = 0, m->ai_vis_app = 0, m->ai_bit = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_gauge = m->gauge_set = m->gauge_seed = 0, m->show_bur = m->bur_set = m->bur_seed = 0, m->bur_actor = m->bur_unit = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_teleport = 0;
-    m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
+    m->show_bhave = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0;
     m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
     m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = m->start_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
     m->eq_seen = 0, m->eq_start_frame = 0;
@@ -8256,7 +8254,7 @@ void en_copy_owner_before(EnCell *gm, int mine, uint64_t owner_ns) {
 }
 void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     gm->lp_left = 0;   // (what is left of a take-over's air write is of that take-over: leap_write)
-    gm->ev_perf = 0, gm->ev_ease = 0;   // (a copy's story event is its role's: "A copy in a story event")
+    gm->ev_perf = 0;   // (a copy's story event is its role's: "A copy in a story event")
     // (a copy again after this game ran it: its first states judge a new play against its own clip, slots_apply)
     gm->give_on = gave;
     if (gm->give_on) gm->give_frame = coop_sess_frame_no(), gm->give_still = en_now() - atomic_load(&gm->own_live_ns) >= 250000000ull;

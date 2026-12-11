@@ -55,7 +55,6 @@ static void held_vel_say(int copy, uint64_t r, int cleared);   // ("A held throw
 #define FN_PREPARE 0x1bf9af8
 #define FN_SHOOT 0x1bfbc44
 #define BONE_SZ 48
-void rt_dispatch(Cpu *c);
 
 typedef struct {
     _Atomic int state;            // 0 free, 1 being filled, 2 waiting (captured here, or taken from the owner), 3 due on the copy
@@ -1631,7 +1630,7 @@ static uint64_t coop_enemy_record_proj(Enid id, uint32_t skey, int32_t idx) {
 // tick, with the game's thread's Cpu)
 // (the projectiles driven here, by actor and its +0x10, one per sender: searched by pointer, so two never share a mark)
 static struct { _Atomic uint64_t proj; _Atomic uint32_t gen; _Atomic uint64_t until; } rcl_fol[9];
-static _Atomic uint32_t n_rcl_released, n_rcl_badq;
+static _Atomic uint32_t n_rcl_released;
 int coop_enemy_recall_followed(uint64_t a) {
     uint64_t now = en_now();
     for (int i = 1; i <= 8; i++) if (a && atomic_load(&rcl_fol[i].proj) == a && now < atomic_load(&rcl_fol[i].until) && coop_actor_gen_is(a, atomic_load(&rcl_fol[i].gen))) return 1;
@@ -1664,7 +1663,7 @@ void coop_recall_follow(Cpu *c) {
         {   // (a rotation whose rows are unit and at right angles, or not followed: coop_quat_of_rot's quaternion is then of unit length)
             float d0 = q.rot[0] * q.rot[0] + q.rot[1] * q.rot[1] + q.rot[2] * q.rot[2], d1 = q.rot[3] * q.rot[3] + q.rot[4] * q.rot[4] + q.rot[5] * q.rot[5];
             float d2 = q.rot[6] * q.rot[6] + q.rot[7] * q.rot[7] + q.rot[8] * q.rot[8], x01 = q.rot[0] * q.rot[3] + q.rot[1] * q.rot[4] + q.rot[2] * q.rot[5];
-            if (fabsf(d0 - 1) > 0.05f || fabsf(d1 - 1) > 0.05f || fabsf(d2 - 1) > 0.05f || fabsf(x01) > 0.05f) { atomic_fetch_add(&n_rcl_badq, 1); rcl_release(c, id, "a rotation that is not one"); continue; }
+            if (fabsf(d0 - 1) > 0.05f || fabsf(d1 - 1) > 0.05f || fabsf(d2 - 1) > 0.05f || fabsf(x01) > 0.05f) { rcl_release(c, id, "a rotation that is not one"); continue; }
         }
         uint64_t p = coop_enemy_record_proj(q.id, q.skey, q.idx);
         if (!p) { rcl_release(c, id, "no projectile of its record here"); continue; }

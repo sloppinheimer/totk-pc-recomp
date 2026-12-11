@@ -72,7 +72,7 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want);   // (below: the perf
 static struct { _Atomic int cell; char key[48]; _Alignas(16) uint8_t pair[16]; } held[8];
 static struct { _Atomic int cell; uint8_t elink, slink, mode, at, late; char key[48]; uint32_t frame; float pos[3], aux[3], mtx[12]; } fxq[FXQ];       // emits waiting for their copy's pre-calc (cell + 1; 0 free); at, pos, aux, mtx: MFxAt's
 static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; Enid eid; uint64_t from; uint32_t arg; } pickq[8];         // ground weapons to delete here (eid, from: the picking enemy and its owner, its cell found when it is done)
-static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
+static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent;
 
 // ---- A held effect of this game's own node, stopped when the enemy becomes a copy ----------------------------------
 // A held emit's node keeps its effect's handle pair at node+0x20, and its leave is that pair's stop:
@@ -145,7 +145,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: noted
             char k0[48];
-            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
+            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0);
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
@@ -179,7 +179,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: noted, as above
             char k0[48];
-            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0), atomic_fetch_add(&n_fx_own, 1);
+            if (node_key(coop_rd_ptr(node + 0x30), k0, sizeof k0)) own_add(en_cell(m) + 1, k0, 0);
             return 0;
         }
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
@@ -220,7 +220,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         if (m && actor == tl_act_actor) {   // a copy's own node, in the action it runs: its start is noted, its stop is its own
             char k0[48];
             if (off == 0x24901b0 && node_key(coop_rd_ptr(node + 0x40), k0, sizeof k0)) {
-                own_add(en_cell(m) + 1, k0, 1), atomic_fetch_add(&n_fx_own, 1);
+                own_add(en_cell(m) + 1, k0, 1);
                 rt_log("coop: en: fx: the copy %llx's own node starts the held '%s': the stated one is not made again", (unsigned long long)actor, k0);
             }
             return 0;
@@ -2694,13 +2694,11 @@ void en_fx_phase0(Cpu *c) {
             if (atomic_fetch_add(&said_held, 1) < 20) rt_log("coop: en: pick: this game's %s (object %d/%u) is held here: not deleted (another game's enemy picked up its own)", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
         } else if (a && coop_actor_live(a) && pick_own(pcell, a, pickq[k].arg)) {
-            atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is the copy's to pick up: its owner's enemy picked it up", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
         } else if (a && coop_actor_live(a)) {
             coop_deleted_here(a);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
-            atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is deleted: another game's enemy picked it up (the answer %llu)", pickq[k].name, pickq[k].owner, pickq[k].id, (unsigned long long)(r & 1));
             atomic_store(&pickq[k].frame, 0);
         } else if (frame - f > 90) {   // (not here, or gone already: said, so a lying one left behind shows in the log)

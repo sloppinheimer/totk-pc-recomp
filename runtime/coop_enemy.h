@@ -187,7 +187,7 @@ typedef struct {
     _Atomic uint8_t warm;             // its interrupt graph has started (or 30 frames passed): only then may the switch turn it off
     _Atomic uint8_t state;            // EM_*
     _Atomic int16_t en;               // its table row, -1 none
-    uint8_t kind, retry, rt;
+    uint8_t kind, rt;
     uint64_t hash;                    // its placement hash, or (rt) the key coop_world.c's spawn sync gave an enemy made at run time; 0 neither yet
     uint64_t new_ns;                  // since when it is NEW
     // What pre-calc has done to the actor (its update thread only).
@@ -230,7 +230,7 @@ typedef struct {
     _Atomic uint64_t own_live_ns;   // (an enemy this game runs) when (en_now) a calc entry last found its clip updated, or not held by its game's own reduced body or gate C (clip_drive; coop_enemy.c an_still)
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t warm_turned;     // runner entries turned away in its warm-up, before its interrupt graph started (coop_enemy_copy.c en_copy_hook)
-    uint8_t ev_perf, ev_ease;         // a copy playing its part in this game's story event (1; 2 given up, EV_CAP), and its ease back after it (coop_enemy_copy.c "A copy in a story event")
+    uint8_t ev_perf;                  // a copy playing its part in this game's story event (1; 2 given up, EV_CAP) (coop_enemy_copy.c "A copy in a story event")
     uint32_t ev_since;                // the frame it began performing
     _Atomic uint8_t warm_fb;          // 1: its interrupt graph had not started by frame 10 of its warm-up, its runners let through again
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked
@@ -313,7 +313,7 @@ typedef struct {
     uint8_t show_cct; float show_cvel[3], show_cgrav[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
     float show_look[4]; uint8_t show_lk[4];   // its owner's model looks, as EnState.look and lk (B.33)
-    uint32_t show_binfo; uint8_t show_blink, show_bhave;   // its owner's battle-info flags and whether it is in the battle manager's list (B.20)
+    uint8_t show_bhave;               // its owner's copy is in the battle manager's list (B.20)
     uint8_t wx_type, show_wx; uint32_t wx_frame;   // the magic weather its graph last asked for (type + 1) and when; what its owner states
     uint32_t out_id;      // the attack id of the copy's blow whose outcome on this game's Link was last told to its owner
     uint8_t grace_verb, grace_tgt; uint32_t grace_frame, hold_frame, brain_log_frame, start_frame;   // a taken-over enemy's brain is held at its owner's verb and target until this frame (B.6)

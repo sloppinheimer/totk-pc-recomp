@@ -52,7 +52,6 @@
 #include "layout.h"
 #include "coop_enemy_placed.h"
 
-void rt_dispatch(Cpu *c);
 #define FN_ASK 0x66aa70
 
 

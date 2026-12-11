@@ -58,7 +58,6 @@
 #include "coop_world.h"
 #include "coop_enemy_held.h"
 
-void rt_dispatch(Cpu *c);
 
 #define LOOT_N 48
 #define PEND_N 96

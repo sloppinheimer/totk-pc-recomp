@@ -42,7 +42,6 @@
 #include "coop_net.h"
 #include "coop_players.h"
 
-void rt_dispatch(Cpu *c);
 // Test (TOTK_COOP_EN_TEST_POSE=1): three bones' places from the actor's, in the game that runs the ragdoll at each pose
 // it sends and in the copy's game at the start of the copy's next calc after a pose was put, with the pose's number:
 // the two agree when what was put is what the copy's skeleton holds for the frame's picture.

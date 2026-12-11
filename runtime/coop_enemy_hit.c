@@ -968,7 +968,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     }
     uint64_t body = coop_main_body(a);
     {   // (a Marbled Gohma's leg: this game's own body of that name, which its MetaAI reads)
-        uint64_t coop_gohma_body(Cpu *c, uint64_t actor, int i), leg = 0, lb;   // coop_enemy_copy.c
+        uint64_t leg = 0, lb;
         char gn[48];
         memcpy(&leg, e + 0x58, 8);
         if (leg >= 1 && leg <= 12 && !strncmp(coop_actor_name(a, gn, sizeof gn), "Enemy_DungeonBoss_Goron", 23) && (lb = coop_gohma_body(c, a, (int)leg - 1)) != 0) {
@@ -1433,7 +1433,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
                 // clips and pose its owner's last, until the death removes it; a phase 0 gives it back to this game
                 // after the signal's 120 frames if it is still there.
                 if (held && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
-                    en_map[cell].end_hold = coop_sess_frame_no() + 120, en_map[cell].retry = 0, atomic_store(&en_map[cell].state, EM_COPY);
+                    en_map[cell].end_hold = coop_sess_frame_no() + 120, atomic_store(&en_map[cell].state, EM_COPY);
             }
         }
         break;

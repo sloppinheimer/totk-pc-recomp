@@ -554,7 +554,7 @@ static int horse_own(const En *e) { return horse_uid(e->actor) != 0 || (e->actor
 // (UidHash here) takes it back from another that runs it while no one rides it (own_pass, below) for at least 5 s, unless
 // that game's horse is its own player's too (both games on one save: the MOUNT mark, pad[0] bit 0), where whoever runs it
 // keeps it. Riding is as before: the rider's game claims it (coop_mount_claim), and its owner refuses no claim for this.
-static _Atomic uint32_t n_own_back, n_own_kept;
+static _Atomic uint32_t n_own_back;
 int coop_mount_own_back(const En *e, uint64_t now) {
     if (e->cell < 0 || e->kind != KIND_HORSE || !e->actor || now - e->owner_ns < 5000000000ull) return 0;
     int i = (int)(e - en_tab);
@@ -567,7 +567,6 @@ int coop_mount_own_back(const En *e, uint64_t now) {
 }
 int coop_mount_own_keep(const En *e) {   // (coop_enemy.c handover: not offered by distance or blow)
     if (e->cell < 0 || e->kind != KIND_HORSE || !e->actor || !horse_own(e)) return 0;
-    atomic_fetch_add(&n_own_kept, 1);
     return 1;
 }
 

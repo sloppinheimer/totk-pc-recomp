@@ -93,7 +93,6 @@ static void part_made(int c4, uint64_t actor, uint32_t gen, uint32_t fr) {
 }
 #define ARM_SZ 0x24
 
-static _Atomic int n_told;
 static void arms_note(int cell, const uint8_t *p);
 
 
@@ -211,7 +210,6 @@ int en_arm_hook(Cpu *c, uint64_t off) {
         }
     }
     arms_note(en_cell(m), req);   // (stated latest-only at phase 0: "The node arms streamed")
-    atomic_fetch_add(&n_told, 1);
     return 0;
 }
 

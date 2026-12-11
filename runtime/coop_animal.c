@@ -481,7 +481,7 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
         // the delete, and the copy moved off its owner's last place, up to 1 m in a frame: five fleeing deer's copies'
         // stutter fails in the second deer run, build/survey-animals-r2-Animals_Deer)
         if (cell >= 0 && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
-            en_map[cell].end_hold = coop_sess_frame_no() + 120, en_map[cell].retry = 0, atomic_store(&en_map[cell].state, EM_COPY);
+            en_map[cell].end_hold = coop_sess_frame_no() + 120, atomic_store(&en_map[cell].state, EM_COPY);
     }
     return 1;
 }

@@ -352,7 +352,7 @@ int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b) {
 static void en_cell_fresh(EnCell *m, uint32_t gen, int kind) {
     atomic_store(&m->gen, gen), atomic_store(&m->en, -1);
     atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0);
-    m->kind = (uint8_t)kind, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
+    m->kind = (uint8_t)kind, m->hash = 0, m->rt = 0, m->new_ns = en_now();
     m->show_on = 0;
     atomic_store(&m->eq_pick_frame, 0);
     atomic_store(&m->own_live_ns, en_now());   // (a new actor is not still: an_still counts from its first entries)
@@ -549,7 +549,7 @@ uint32_t en_life_no(void) { return life_no; }
 static void cell_unbind(En *e) {
     if (e->cell >= 0) {
         EnCell *m = &en_map[e->cell];
-        if (atomic_load(&m->en) == (int16_t)(e - en_tab)) atomic_store(&m->en, -1), atomic_store(&m->state, EM_OWN), m->retry = 1;
+        if (atomic_load(&m->en) == (int16_t)(e - en_tab)) atomic_store(&m->en, -1), atomic_store(&m->state, EM_OWN);
     }
     e->actor = 0, e->gen = 0, e->cell = -1;
 }
@@ -980,7 +980,6 @@ static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
     atomic_store(&m->two_choice, 0), m->two_struck_ns = 0, atomic_store(&m->two_own_ns, 0), atomic_store(&m->two_own_aid, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
     atomic_store(&m->state, (uint8_t)state);
-    m->retry = 0;
 }
 // (its calc ran, its far gate is open, and a graph runner of it was entered in the last second and a half: the gate as
 // read here was open for an enemy 70 m off that no runner came for, and the game that "ran" it took it)
@@ -1774,7 +1773,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
     float dm = 0;
     for (int k = 0; k < 3; k++) dm += (p[k] - hand_me[k]) * (p[k] - hand_me[k]);
     dm = sqrtf(dm);
-    static _Atomic uint32_t n_far, n_wait;
+    static _Atomic uint32_t n_far;
     if (dm > range) {
         static Enid said_id[EN_N];
         static uint32_t said_ep[EN_N];
@@ -1794,7 +1793,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
         if (id == owner_id || id <= 0 || id > COOP_MAX_PLAYERS || !peer[id].ready || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float d = 0;
         for (int k = 0; k < 3; k++) d += (p[k] - hand_them[i][k]) * (p[k] - hand_them[i][k]);
-        if (d < dm * dm && d <= range * range && (e->id.b != EN_RT || d <= REMAKE_M * REMAKE_M)) { atomic_fetch_add(&n_wait, 1); return 2; }
+        if (d < dm * dm && d <= range * range && (e->id.b != EN_RT || d <= REMAKE_M * REMAKE_M)) return 2;
     }
     return 0;
 }
@@ -2567,7 +2566,7 @@ static uint32_t index_of(uint64_t owner, uint32_t *count) {
 
 static void deactivate(int keep_table) {
     for (int i = 0; i < EN_MAP_N; i++)
-        if (atomic_load(&en_map[i].actor) > 1) atomic_store(&en_map[i].en, -1), atomic_store(&en_map[i].state, EM_OWN), en_map[i].retry = 1;
+        if (atomic_load(&en_map[i].actor) > 1) atomic_store(&en_map[i].en, -1), atomic_store(&en_map[i].state, EM_OWN);
     for (int i = 0; i < EN_N; i++) {
         if (!en_tab[i].used) continue;
         if (keep_table) en_tab[i].actor = 0, en_tab[i].gen = 0, en_tab[i].cell = -1;
@@ -2794,7 +2793,7 @@ void coop_enemy_phase0(Cpu *c) {
         int st = atomic_load(&m->state);
         // (a copy that ended as its owner did and was not removed in its time: this game's own again, as a freed cell is)
         if (st == EM_COPY && m->end_hold && atomic_load(&m->en) < 0 && (int32_t)(frame - m->end_hold) > 0) {
-            m->end_hold = 0, m->retry = 1, atomic_store(&m->state, EM_OWN), st = EM_OWN;
+            m->end_hold = 0, atomic_store(&m->state, EM_OWN), st = EM_OWN;
             static int said_eh;
             if (said_eh++ < 20) rt_log("coop: en: death: the copy %llx, ended as its owner did, was not removed in 2 s: this game's own again", (unsigned long long)a);
         }
