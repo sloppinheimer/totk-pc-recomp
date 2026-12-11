@@ -312,7 +312,7 @@ void coop_test_spawn_tick(Cpu *c) {
             uint64_t made = (got & 1) && l[1] ? coop_rd_ptr(l[1] + 0x40) : 0;   // (the actor, as coop_game.c coop_claim reads it)
             char mn[48] = "";
             if (made) coop_actor_name(made, mn, sizeof mn);
-            if (made && !strncmp(mn, "SpObj_", 6) && !strstr(mn, "Capsule")) {
+            if (made && ent_device_name(mn)) {
                 coop_ent_test_mint(made);
                 rt_log("coop: %s: a device the test spawn made, given an identity here for the other games", names[k]);
             }

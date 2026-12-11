@@ -73,6 +73,7 @@
 #include "coop_standin_anim.h"
 #include "coop_world.h"
 #include "coop_enemy_held.h"
+#include "coop_star.h"
 
 #define CHECK_FAR 120.f    // the once-a-second line: actors within this of a Link (horizontal)
 #define CHECK_NEAR 40.f    // the per-frame line
@@ -986,7 +987,7 @@ static void sky_track(uint32_t fr) {
     star_go(NULL);
     for (int k = 0; k < CENSUS_TRACK; k++) {   // (new blocks among the noted actors)
         uint64_t a = cen_track[k].actor;
-        if (a <= 1 || (strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16) && strcmp(cen_track[k].name, "FldObj_ShootingStar"))) continue;
+        if (a <= 1 || (strncmp(cen_track[k].name, "Obj_SkyFallenBox", 16) && strcmp(cen_track[k].name, COOP_STAR_NAME))) continue;
         int have = 0, free = -1;
         for (int i = 0; i < SKY_N; i++) {
             if (sky_t[i].actor == a && sky_t[i].gen == cen_track[k].gen) have = 1;
@@ -1008,7 +1009,7 @@ static void sky_track(uint32_t fr) {
             !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) {
             // (a shooting star dies at its landing, docs/coop/sky-drops.md "Shooting stars": its last place, once it has
             // fallen, is its landing, written as a rest with "gone")
-            if (!sky_t[i].rest && !strcmp(sky_t[i].name, "FldObj_ShootingStar") && isfinite(sky_t[i].last[1]) && isfinite(sky_t[i].y0) &&
+            if (!sky_t[i].rest && !strcmp(sky_t[i].name, COOP_STAR_NAME) && isfinite(sky_t[i].last[1]) && isfinite(sky_t[i].y0) &&
                 sky_t[i].last[1] <= sky_t[i].y0 - SKY_FALL_M) {
                 int o = snprintf(ln, sizeof ln, "{\"k\":\"sk\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
                 put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
@@ -1028,7 +1029,7 @@ static void sky_track(uint32_t fr) {
         put_name(ln, &o, (int)sizeof ln, sky_t[i].name);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"g\":%u,\"p\":[%.2f,%.2f,%.2f],\"rest\":%d,\"st\":%d}\n", (unsigned long long)a, sky_t[i].gen, p[0], p[1], p[2], !moved, (int)st);
         if (o < (int)sizeof ln) fq_put(ln, o);
-        if (!moved && !sky_t[i].rest && fell && !strcmp(sky_t[i].name, "FldObj_ShootingStar")) star_go(p);
+        if (!moved && !sky_t[i].rest && fell && !strcmp(sky_t[i].name, COOP_STAR_NAME)) star_go(p);
         sky_t[i].rest = (uint8_t)!moved;
         memcpy(sky_t[i].last, p, 12);
     }
@@ -1082,7 +1083,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         // CENSUS_SKY_M, so the tester's block in build/sessions/20261128-025952 was in neither game's census)
         // (a shooting star, which only a star makes, by its name; a Star Fragment only when the mirror's take gave it, so
         // an ordinary Item_Ore_J lying 150 to 1500 m off is not noted: the lead's review of d0b018f00)
-        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16), star = !strcmp(nm, "FldObj_ShootingStar") || far;
+        int sky = !strncmp(nm, "Obj_SkyFallenBox", 16), star = !strcmp(nm, COOP_STAR_NAME) || far;
         if (near_link(p, lp, nl) > (star ? CENSUS_STAR_M : sky ? CENSUS_SKY_M : CENSUS_M)) continue;
         if (coop_sage_is_copy(a)) continue;   // (a Sage copy: its player's Sage, shown here; not this game's make)
         {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and

@@ -1,5 +1,6 @@
 // coop_star.c: what it gives other files.
 #pragma once
+#define COOP_STAR_NAME "FldObj_ShootingStar"   // the shooting star (the actor coop_star.c follows)
 #include <stdint.h>
 #include "coop_ctr.h"
 #include "cpu.h"

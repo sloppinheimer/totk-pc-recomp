@@ -103,7 +103,7 @@ static int coop_ent_create_hook(Cpu *c, uint64_t addr) {
         int64_t now = ent_ms();
         if (now - atomic_exchange(&batch_ms, now) > 500) atomic_fetch_add(&batch, 1);
         dec = DEC_MINT_PREVIEW | (atomic_load(&batch) & 0xff) << 8;
-    } else if (strncmp(nm, "SpObj_", 6) || strstr(nm, "Capsule")) dec = DEC_NONE;
+    } else if (!ent_device_name(nm)) dec = DEC_NONE;
     else if (lr == 0x1b7f8c8) {       // a capsule opening into its device: its Player is [(x3 - 0x3e88) +0x18]
         if (coop_rd_ptr(x3 - 0x3e88 + 0x18) == coop_player_actor()) dec = DEC_MINT;
         else atomic_fetch_add(&stand_in_capsules, 1);

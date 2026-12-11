@@ -1014,7 +1014,7 @@ void arrow_copies(Cpu *c, Slot *s) {
         // build/star-sync3)
 #define STAR_SEND_M 1500.0f
         if (MIRS(s)[k].state == LIVE && !MIRS(s)[k].blowing && copy_alive(s, k) && coop_far_from_players(MIRS(s)[k].pos) &&
-            (strcmp(MIRS(s)[k].name, "FldObj_ShootingStar") || coop_far_nearest(MIRS(s)[k].pos) > STAR_SEND_M)) {
+            (strcmp(MIRS(s)[k].name, COOP_STAR_NAME) || coop_far_nearest(MIRS(s)[k].pos) > STAR_SEND_M)) {
             rt_log("coop: far: slot %d: the copy of %s (%u) is %.0f m from every player: deleted", slot_index(s), MIRS(s)[k].name,
                    MIRS(s)[k].id, coop_far_nearest(MIRS(s)[k].pos));
             copy_delete(c, s, k), set_driven(MIRS(s)[k].actor);
@@ -1045,7 +1045,7 @@ void arrow_copies(Cpu *c, Slot *s) {
                 if (MIRS(s)[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", slot_index(s), MIRS(s)[k].id, MIRS(s)[k].name);
                 coop_census_maker(MIRS(s)[k].actor, 1);   // (the census: the mirror's copy, coop_check.c)
                 if (MIRS(s)[k].actor && !strncmp(MIRS(s)[k].name, "Obj_SkyFallenBox", 16)) { coop_sky_copy_came(); }   // (coop_roll.c: the hold's guard)
-                if (MIRS(s)[k].actor && !strcmp(MIRS(s)[k].name, "FldObj_ShootingStar")) { coop_star_copy_came(); }   // (the same, for the stars)
+                if (MIRS(s)[k].actor && !strcmp(MIRS(s)[k].name, COOP_STAR_NAME)) { coop_star_copy_came(); }   // (the same, for the stars)
                 if (MIRS(s)[k].actor && coop_chest_name(MIRS(s)[k].name)) coop_chest_copy_made(slot_net_id(s), MIRS(s)[k].id, MIRS(s)[k].actor);
             }
         } else if (MIRS(s)[k].state == LIVE && ++MIRS(s)[k].ticks >= COPY_WARMUP) {
@@ -2134,7 +2134,7 @@ int report_props(uint64_t me, CoopObj *out, int max) {
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
             // (and a Star Fragment, Item_Ore_J, a star's drop where it lands, often hundreds of metres off: sent from there too)
             // (the star's and the fragment's only while the stars' sync is on: off, a fragment is a drop as any, 100 m)
-            int starish = (!strcmp(props[e].name, "FldObj_ShootingStar") || !strcmp(props[e].name, "Item_Ore_J"));
+            int starish = (!strcmp(props[e].name, COOP_STAR_NAME) || !strcmp(props[e].name, "Item_Ore_J"));
             float reach = !props[e].loot ? 20.0f : starish && props[e].name[0] == 'F' ? STAR_SEND_M
                           : starish || !strncmp(props[e].name, "Obj_SkyFallenBox", 16) ? SKY_SEND_M : LOOT_SEND_M;
             int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || fminf(near2_any(q, me_p), near2_net(q)) > reach * reach;
@@ -3206,7 +3206,7 @@ static void left_forget(uint64_t a) { for (int j = 0; j < LEFT_N; j++) if (a && 
 // (mir_release_all: player s goes) its copy k here, or the one wanted. 1: kept or taken over, nothing of it to delete.
 static int left_take(Cpu *c, Slot *s, int k) {
     if (!(MIRS(s)[k].flags & COOP_OBJ_DROP) || MIRS(s)[k].blowing || !MIRS(s)[k].state) return 0;
-    if (!strcmp(MIRS(s)[k].name, "FldObj_ShootingStar")) return 0;   // (a star run again from where it lies would fly off: coop_star.c keeps what it leaves)
+    if (!strcmp(MIRS(s)[k].name, COOP_STAR_NAME)) return 0;   // (a star run again from where it lies would fly off: coop_star.c keeps what it leaves)
     int i = left_find(PEER(s)->world, MIRS(s)[k].id), alive = MIRS(s)[k].state == LIVE && copy_alive(s, k);
     if (i >= 0 && left_[i].st != L_FREE) return 0;   // (another game's already, or done with)
     if (MIRS(s)[k].state == LIVE && !alive) return 0;
@@ -3632,7 +3632,7 @@ static void away_take(Cpu *c, Slot *s, uint32_t n) {
     if (left_in_use(a) || copy_fuse_busy(s, k) || !me || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
     // (by this game's own rule, not the sender's mark: what may be another game's to run)
     int thrown = !(MIRS(s)[k].flags & COOP_OBJ_DROP);
-    if (strstr(nm, "Arrow") || is_beam(nm) || shot_effect_name(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, "FldObj_ShootingStar") || (thrown && !put_item(nm))) return;
+    if (strstr(nm, "Arrow") || is_beam(nm) || shot_effect_name(nm) || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "SpObj_", 6) || !strcmp(nm, COOP_STAR_NAME) || (thrown && !put_item(nm))) return;
     for (int j = 0; j < 3; j++) d2 += (p[j] - q[j]) * (p[j] - q[j]);
     if (d2 > AWAY_M * AWAY_M * 1.44f) return;
     for (int w = 0; w < 32; w++) {   // (this game unloaded it itself a moment ago: only if its Link is near it again)

@@ -5,6 +5,7 @@
 #pragma once
 #include <stdatomic.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "coop_ctr.h"
 #include "cpu.h"
@@ -37,6 +38,8 @@ typedef struct { uint64_t inc; uint32_t serial; } Eid;
 static inline int eid_eq(Eid a, Eid b) { return a.inc == b.inc && a.serial == b.serial; }
 static inline int eid_lt(Eid a, Eid b) { return a.inc != b.inc ? a.inc < b.inc : a.serial < b.serial; }
 static inline int eid_zero(Eid a) { return !a.inc && !a.serial; }
+// A Zonai device the entity sync takes by its name: an SpObj_ actor other than a capsule.
+static inline int ent_device_name(const char *nm) { return !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule"); }
 static inline uint64_t eid_hash(Eid a) {
     uint64_t h = (a.inc ^ ((uint64_t)a.serial << 32 | a.serial)) * 0x9e3779b97f4a7c15ull;
     return h ^ h >> 29;

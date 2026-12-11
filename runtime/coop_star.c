@@ -64,7 +64,6 @@
 #define LOST_NS 3000000000ull
 #define LEFT_NS 6000000000ull
 #define MAKE_WAIT_NS 10000000000ull
-#define STAR_NAME "FldObj_ShootingStar"
 #define FRAG_NAME "Item_Ore_J"
 #define CLEAR_LANDING 0x21c288c
 #define KEPT_LANDING 0xc193fc   // (O, its place, its direction: 1 with a landing kept in game data)
@@ -257,7 +256,7 @@ static int here(int id) {
 static void own_star(Cpu *c, const float me[3], const Others *o) {
     static uint32_t count = 1;
     static int was = -1;
-    uint64_t O = atomic_load_explicit(&star_obj, memory_order_relaxed), a = coop_made_named(STAR_NAME);
+    uint64_t O = atomic_load_explicit(&star_obj, memory_order_relaxed), a = coop_made_named(COOP_STAR_NAME);
     uint8_t st = 0;
     if (!O || !coop_rd(O + 9, &st, 1)) return;
     if (st != was && (a || was > 0)) {
@@ -316,7 +315,7 @@ static void own_star(Cpu *c, const float me[3], const Others *o) {
 static void show_tower(Cpu *c, Star *s) {   // (another game's waiting star: the tower on its copy, once an actor)
     static const char key[] = "BrightTower";
     static struct { const char *p; uint8_t handles[0x20]; } arg;
-    uint64_t a = coop_mirror_named(STAR_NAME, s->m.pos, 10.0f);
+    uint64_t a = coop_mirror_named(COOP_STAR_NAME, s->m.pos, 10.0f);
     if (!a || (s->tower == a && s->tower_gen == coop_actor_id(a))) return;
     uint64_t comps = coop_actor_comps(a), xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
     s->tower = a, s->tower_gen = coop_actor_id(a);

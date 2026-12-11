@@ -74,7 +74,7 @@ static void stood_fn(uint64_t a, void *arg) {
     int32_t fs = 0;
     if (k && coop_rd(k + 0x420, &fs, 4) && fs) return;   // (fused, or being fused)
     if (stood_n >= STOOD_N) { stood_lost++; return; }
-    int dev = !strncmp(nm, "SpObj_", 6) && !strstr(nm, "Capsule") && !coop_ent_is(a) && !coop_obj_made_here(a);
+    int dev = ent_device_name(nm) && !coop_ent_is(a) && !coop_obj_made_here(a);
     stood[stood_n++] = (Stood){a, coop_actor_id(a), (uint8_t)dev}, stood_dev += dev;
 }
 // Test (TOTK_COOP_TEST_SAVED=[@<s>:]<name>,<x>,<y>,<z>[/<name>,...]; tools/coop/saved_test.ps1): at 14 s of this save's world the

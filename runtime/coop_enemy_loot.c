@@ -478,7 +478,7 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
         // apart here as this game's made objects, are noted within CENSUS_STAR_M)
         if (coop_census_on()) {
             coop_actor_name(a, sn, sizeof sn);
-            if (!strcmp(sn, "FldObj_ShootingStar") || !strcmp(sn, "Item_Ore_J")) coop_census_created_far(a);
+            if (!strcmp(sn, COOP_STAR_NAME) || !strcmp(sn, "Item_Ore_J")) coop_census_created_far(a);
         }
     }
     plock();
@@ -498,7 +498,7 @@ int coop_enemy_loot_made(uint64_t a, uint32_t id) {
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
         if (!taken_is(e, a)) continue;
-        drop = !e->autop, star = !strcmp(e->name, "Item_Ore_J") && !strcmp(e->by, "FldObj_ShootingStar");
+        drop = !e->autop, star = !strcmp(e->name, "Item_Ore_J") && !strcmp(e->by, COOP_STAR_NAME);
         ev_push(2, e, id, NULL);
         unsigned rk = recent_n++ % 32;
         recent[rk].actor = a, recent[rk].id = coop_actor_id(a), recent[rk].frame = e->frame, recent[rk].serial = e->serial, recent[rk].yield = e->yield;
@@ -691,7 +691,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
             char dn[40];
             int own = 0;
             uint32_t oid = 0;
-            if (d > 0x10000 && !strcmp(coop_actor_name(d, dn, sizeof dn), "FldObj_ShootingStar") &&
+            if (d > 0x10000 && !strcmp(coop_actor_name(d, dn, sizeof dn), COOP_STAR_NAME) &&
                 coop_obj_ident(d, &own, &oid) && own != coop_net_id()) {
                 static _Atomic uint32_t n_star_copy_drop;
                 uint32_t k = atomic_fetch_add(&n_star_copy_drop, 1);
