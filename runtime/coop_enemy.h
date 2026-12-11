@@ -415,6 +415,12 @@ typedef struct {
 
 extern PlatMutex en_lock;
 extern En en_tab[EN_N];
+// The live entry a cell is bound to, NULL when none: its index is in range and the entry used. Any thread: the index is
+// read once, and an entry freed after that reads as such by its own fields (used, id).
+static inline En *en_entry_of(EnCell *m) {
+    int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
+    return ei >= 0 && ei < EN_N && en_tab[ei].used ? &en_tab[ei] : NULL;
+}
 extern EnCell en_map[EN_MAP_N];
 // A cell's index in en_map, the key of every per-cell side table.
 static inline int en_cell(const EnCell *m) { return (int)(m - en_map) & (EN_MAP_N - 1); }

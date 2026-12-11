@@ -109,12 +109,11 @@ void en_copy_burst(int id) {
 // An enemy this game runs let go of, or threw, what its slot held: told at once, so its copies let go at once.
 typedef struct { Enid id; uint32_t slot; uint32_t thrown; uint64_t x3, x4; uint8_t req[0x30]; } MEquip;
 void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x30], uint64_t x3, uint64_t x4) {
-    EnCell *m = en_cell_of(holder);
-    int16_t ei = m ? atomic_load(&m->en) : -1;
-    if (ei < 0 || slot < 0 || slot >= EN_EQ_N) return;
+    En *e = en_entry_of(en_cell_of(holder));   // (an entry freed since the cell was bound has no id to say)
+    if (!e || slot < 0 || slot >= EN_EQ_N) return;
     MEquip q;
     memset(&q, 0, sizeof q);
-    q.id = en_tab[ei].id, q.slot = (uint32_t)slot, q.thrown = (uint32_t)thrown, q.x3 = x3, q.x4 = x4;
+    q.id = e->id, q.slot = (uint32_t)slot, q.thrown = (uint32_t)thrown, q.x3 = x3, q.x4 = x4;
     if (req) memcpy(q.req, req, 0x30);
     if (req && thrown) { en_foreign_scan("a throw's request", q.req, 0x30, -1); }   // coop_enemy_shot.c
     en_send_all(ENM_EQUIP, &q, sizeof q);
