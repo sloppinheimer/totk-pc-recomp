@@ -308,7 +308,7 @@ typedef struct {
     // (show_c0key: its owner and epoch as one number, a change of either starting the count afresh, c0_key the one taken)
     uint32_t show_pcmd0, c0_frame, show_c0key, c0_key; uint16_t show_cseq0, c0_seen; uint8_t show_pfr0, c0_ok;
     uint64_t take_ns;     // (taken over here) when: its first own calc applies take_slots only within 0.5 s of it (coop_enemy_copy.c)
-    uint8_t tw_left, tw_first; uint32_t tw_clip; uint64_t tw_t0_ns, tw_frame0;   // (taken over here) the take-over's warp watch on, its first own frame still to come, slot 0's clip hash last frame, when it began and its frame (2 s) (coop_enemy_copy.c "A take-over throws no one")
+    uint8_t tw_left, tw_first; uint32_t tw_clip; uint64_t tw_t0_ns, tw_frame0;   // (taken over here) the take-over's warp watch on, its first own frame still to come, slot 0's clip hash last frame, when it began and its frame (2 s) (coop_enemy_ride.c "A take-over throws no one")
     uint32_t lp_frame; uint8_t lp_left, tk_probe;   // tk_probe: (test) frames left of the take-over's first-frames log   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
     uint8_t show_cct; float show_cvel[3], show_cgrav[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
@@ -375,7 +375,7 @@ typedef struct {
     Enid id;
     uint64_t owner; uint32_t epoch;
     char name[48];
-    uint64_t sup_actor, sup_ns; Enid sup_id; int8_t sup_k; uint8_t said_ride; uint64_t cp_actor; int8_t cp_k; uint8_t cp_have; float cp_lp[3];   // (cp_lp: the copy's place on its deck as last put, measured against the deck it was drawn on: rider_copy)   // (riders: the owner's support held, coop_enemy_copy.c rider_owner; the copy's line said)
+    uint64_t sup_actor, sup_ns; Enid sup_id; int8_t sup_k; uint8_t said_ride; uint64_t cp_actor; int8_t cp_k; uint8_t cp_have; float cp_lp[3];   // (cp_lp: the copy's place on its deck as last put, measured against the deck it was drawn on: rider_copy)   // (riders: the owner's support held, coop_enemy_ride.c rider_owner; the copy's line said)
     uint64_t actor; uint32_t gen; int16_t cell;   // this game's actor for it (cell -1: none)
     int32_t hp; float pose[7];        // as last read (owned) or stated
     float hand_at[3], hand_last[3]; uint64_t warp_until_ns, look_ns; uint8_t hand_have;   // (the distance hand-over's place: the last before a warp's hops, coop_enemy.c hand_place)

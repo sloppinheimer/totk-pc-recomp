@@ -24,6 +24,7 @@
 #include "coop_elem.h"
 #include "coop_enemy_act.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_ride.h"
 #include "coop_enemy_fx.h"
 #include "coop_roll.h"
 #include "coop_enemy_hooks.h"
@@ -778,7 +779,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return calc_wrap(c, addr);
     }
-    if (addr == MOD_MAIN_BASE + 0x257310) { en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_copy.c "A take-over throws no one")
+    if (addr == MOD_MAIN_BASE + 0x257310) { en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_ride.c "A take-over throws no one")
     if (addr == MOD_MAIN_BASE + 0x257310) { if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
     if (addr == MOD_MAIN_BASE + 0x257310 && coop_puppet_place(c, addr)) return 1;   // coop_players.c: puppet mode
     if (addr == MOD_MAIN_BASE + INPUT_COPY) {

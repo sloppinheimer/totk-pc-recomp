@@ -127,7 +127,7 @@ void coop_story_hidden(int slot, int was, int now) {
 // them); where it is not (only the owner called it), the stand-in keeps its owner's world place, as before. Which
 // actors are lifts: the 1.4.3 actor list's (story-moments.md 4), their far models left out. Their footprint is not
 // read: a Link within LIFT_REACH_M across and 0 to LIFT_TOP_M above a lift's origin, whose floor contact is that lift
-// (coop_enemy_copy.c en_support_any, the Player controller's contact list the touch scan reads), steps on it; once on,
+// (coop_enemy_ride.c en_support_any, the Player controller's contact list the touch scan reads), steps on it; once on,
 // it stays while within those bounds (coop_players.c ride_carry). The viewer goes onto its lift within LIFT_APART_M
 // of the owner's place and off beyond LIFT_LEAVE_M, or after LIFT_LEAVE_NS beyond LIFT_APART_M, so a lift a little
 // behind its owner's does not move the stand-in between the two every few frames (the lead's review); each switch is

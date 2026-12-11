@@ -33,6 +33,7 @@
 #include "coop_enemy_act_test.h"
 #include "coop_enemy_arm.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_ride.h"
 #include "coop_enemy_fx.h"
 #include "coop_enemy_hit.h"
 #include "coop_enemy_loot.h"
@@ -1815,7 +1816,7 @@ static int take_far(const En *e, uint64_t now, int owner_id, uint64_t due_ns) {
 // take-over", design (a); spec 4.6's mount rule widened). The Talus play: game 2 offered the fort Talus by distance to
 // game 1, whose Link stood on it; game 1's first own frames threw its Link at 156 m/s. Only the game whose Link touches
 // an enemy has that Link and the enemy's bodies in one physics world; a copy's bodies are teleported and carry no one.
-// So the entry this Link stands on or climbs (coop_enemy_copy.c en_touch_scan, held 1 s after its last contact; a
+// So the entry this Link stands on or climbs (coop_enemy_ride.c en_touch_scan, held 1 s after its last contact; a
 // part's enemy for a part) is not offered by distance, by a blow or to a lifter while this game runs it, and is claimed
 // by this game after TOUCH_CLAIM_NS of unbroken contact while another game runs it, unless that game states that its own
 // Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.

@@ -29,6 +29,7 @@
 #include "coop_elem.h"
 #include "coop_enemy_carry.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_ride.h"
 #include "coop_enemy_fx.h"
 #include "coop_roll.h"
 #include "coop_enemy_loot.h"
@@ -1987,7 +1988,7 @@ static void fix_receive(Cpu *c) {
             uint64_t b = fixes[f].board[side];
             int deck = deck_of(fixes[f].enemy, b, p, r);   // (the frame it was stated in: the copy's own deck body, or the actor's)
             memcpy(pn, p, 12), memcpy(rn, r, 36);
-            if (deck == 1) {   // (held to the deck as drawn this frame; measured against it as drawn last frame: coop_enemy_copy.c deck_now)
+            if (deck == 1) {   // (held to the deck as drawn this frame; measured against it as drawn last frame: coop_enemy_ride.c deck_now)
                 if (!coop_enemy_deck_frame_now(fixes[f].enemy, p, r, pn, rn)) memcpy(p, pn, 12), memcpy(r, rn, 36);
             }
             if (deck < 0 || (deck == 1) != !!(o->flags & COOP_OBJ_ONDECK)) {   // (another frame than the one stated: not held, rather than held wrong)

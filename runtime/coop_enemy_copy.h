@@ -76,15 +76,7 @@ int en_two_camdir_hook(Cpu *c);
 void en_dp_owner(Cpu *c);
 extern __thread uint64_t tl_ev_actor;
 int en_event_refuse(Cpu *c, uint64_t off);
-void en_take_warp_hook(Cpu *c);
-void en_touch_scan(Cpu *c, uint64_t now);
-uint64_t en_support_any(void);
 // what this Link touched in the last second
-uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb);
-uint64_t en_touch_body(uint64_t now);
-int en_rider_platform(const En *p, Enid *pid);
-int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);
-int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]);
 int en_horse_stop_hook(Cpu *c);
 int en_horse_model_hook(Cpu *c);
 void coop_enemy_drop_count(int k);

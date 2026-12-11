@@ -61,7 +61,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    so its AI shoots at a Link that is there; keyed by name (four names, one actor each). **While a Link stands on it,
    it stays in that Link's game, and with Links of two games on it, in the game that had it** (the lead's rule,
    2026-11-24, as a climbed Talus stays): a hand-over mid-ride would throw the rider. "Stands on" is the touch scan's
-   own answer (coop_enemy_copy.c support_of, which now takes a dragon's body for this Link, en_touch_raw).
+   own answer (coop_enemy_ride.c support_of, which now takes a dragon's body for this Link, en_touch_raw).
 2. **The owner sends its rail state, not a pose** (ENM_DRAGON 109, latest-only, ten a second, 64 bytes with the items of design 5 and the rail's flag of design 8): t, its rate
    in points a second, the rail's point count, closed and direction, the mode, the mover on, and the sender's Link's
    distance. Every game flies its own dragon by its own mover; a copy only **trims its t** toward the owner's at the
@@ -75,7 +75,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    place is read from, the component's or the manager entry's, is open; if the entry's, and nothing copies the
    component's back while the dragon is loaded, the save keeps the place of the last load instead].
 4. **A Link on its back** (piece 3, built): the players' ride path gets a third kind, COOP_RIDE_DRAGON (ride_owner
-   0xfc): the body this Link stands on is the touch scan's support body (coop_enemy_copy.c en_touch_body), the ride id
+   0xfc): the body this Link stands on is the touch scan's support body (coop_enemy_ride.c en_touch_body), the ride id
    (1 + the dragon's index) << 8 | that body's slot in coop_life.c coop_life_entity_bodies' list, the offset in that body's
    frame (coop_players.c ride_carry; nothing forced: the dragon's own body carries this Link). Another game puts its
    stand-in on that body of its own dragon, its last place led by its travel of the last frame (ride_place;

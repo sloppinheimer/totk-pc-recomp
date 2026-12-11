@@ -49,6 +49,7 @@
 #include "layout.h"
 #include "coop_dragon.h"
 #include "coop_enemy_copy.h"
+#include "coop_enemy_ride.h"
 #include "coop_enemy_loot.h"
 #include "coop_enemy_shot.h"
 #include "coop_life.h"
@@ -118,7 +119,7 @@ int coop_dragon_index(uint64_t a) {
 }
 int coop_dragon_runs_here(int i) { return i >= 0 && i < DR_N && (!dr[i].owner || dr[i].owner == coop_ctr_me()); }
 int coop_dragon_copy_peer(int i) { return i >= 0 && i < DR_N ? atomic_load(&dr[i].follow_id) : 0; }
-// Whether a is one of this game's dragons (coop_enemy_copy.c support_of: what this Link stands on).
+// Whether a is one of this game's dragons (coop_enemy_ride.c support_of: what this Link stands on).
 int coop_dragon_is(uint64_t a) {
     for (int i = 0; a && i < DR_N; i++) if (dr[i].actor == a) return 1;
     return 0;
@@ -561,7 +562,7 @@ void coop_dragon_precalc(Cpu *c) {
     en_shot_dragon_replay(c, i, a);
 }
 // ---- A Link on a dragon's back, as the other games see it (docs/coop/dragons.md, design 4) ----------------------------
-// The Link stands on one of the dragon's bodies (the touch scan's support body: coop_enemy_copy.c en_touch_body); its
+// The Link stands on one of the dragon's bodies (the touch scan's support body: coop_enemy_ride.c en_touch_body); its
 // players' state then names the dragon and that body, ride_id = (1 + the dragon's index) << 8 | the body's index k in
 // coop_life.c coop_life_entity_bodies' list (arrays in the pack's order only: the same in every game), with its place in that
 // body's frame (coop_players.c ride_carry). Another game puts its stand-in on body k of its own dragon (ride_place), so

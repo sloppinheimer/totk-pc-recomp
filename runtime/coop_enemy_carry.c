@@ -249,8 +249,8 @@ static int part_ok(const CPart *o) {
     for (int j = 0; j < 9; j++) if (!isfinite(o->r[j]) || fabsf(o->r[j]) > 1.01f) return 0;
     return 1;
 }
-// The copy's frame (coop_enemy_copy.c pass 2, before rider_copy): its owner's world place and turn at the instant this
-// game shows. Not the copy's own place: a rider on its own vehicle's body is put in that body's frame here (rider_copy),
+// The copy's frame (coop_enemy_copy.c pass 2, before coop_enemy_ride.c en_rider_copy): its owner's world place and turn at the instant this
+// game shows. Not the copy's own place: a rider on its own vehicle's body is put in that body's frame here (en_rider_copy),
 // so a build put in the copy's frame would follow the rider that follows it (the rail rider's copy shook in
 // build/survey-carry3: its place 1.4 to 2.9 m off the one asked, 868 m of its parts' travel against its owner's 57 m).
 void en_carry_frame(int cell, const float pos[3], const float quat[4]) {
