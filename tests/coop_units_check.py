@@ -1,5 +1,6 @@
 """Host tests of co-op files with the game and the net stubbed: each tests/coop_<x>_test.c below includes its runtime file
-whole (or the functions named of it), is built with MSYS2's clang and run.
+whole (or the functions named of it), is built with MSYS2's clang and run; then the self-tests of the judging
+scripts in tools/coop (*_check.py) and of check.py (tests/coop_check_*.py).
 
     python tests/coop_units_check.py              (today's files: every case must hold)
     python tests/coop_units_check.py --rev <rev>  (the runtime files as of that commit: says which cases then fail)
@@ -101,6 +102,16 @@ def main():
             print(o.stdout.rstrip(), o.stderr.rstrip()[:400])
             if o.returncode:
                 bad = 1
+    # the judging scripts' own tests: each tools/coop/*_check.py with a self-test runs it (its made-up records)
+    for t in sorted((root / 'tools' / 'coop').glob('*_check.py')):
+        flag = re.search(r"'(--self-?test)'", t.read_text(encoding='utf-8', errors='replace'))
+        if not flag:
+            continue
+        o = subprocess.run([sys.executable, str(t), flag.group(1)], cwd=root, capture_output=True, text=True, timeout=300)
+        print(f'== {t.stem} {flag.group(1)}')
+        print(o.stdout.rstrip()[-600:], o.stderr.rstrip()[-400:])
+        if o.returncode:
+            bad = 1
     # the checker's own tests (tools/coop/check.py's judges against made-up records)
     for t in sorted((root / 'tests').glob('coop_check_*.py')):
         o = subprocess.run([sys.executable, str(t)], cwd=root, capture_output=True, text=True, timeout=300)
