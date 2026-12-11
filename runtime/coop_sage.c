@@ -417,7 +417,7 @@ void coop_sage_turned(void) { atomic_fetch_add_explicit(&n_turned, 1, memory_ord
 // nothing read while no copy is made here.
 int coop_sage_node_tick(uint64_t node) {
     if (!atomic_load_explicit(&n_copies, memory_order_relaxed) || node < 0x10000) return 0;
-    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
+    uint64_t a = coop_node_actor(node);
     if (!coop_sage_is_copy(a)) return 0;
     uint32_t k = atomic_fetch_add_explicit(&n_node, 1, memory_order_relaxed);
     if (k < 10) rt_log("coop: sage: a node of the copy %llx ticked: refused (%u so far)", (unsigned long long)a, k + 1);
@@ -427,7 +427,7 @@ int coop_sage_node_tick(uint64_t node) {
 // manager; the node's result as its failed path leaves it.
 int coop_sage_follow_hook(Cpu *c) {
     if (!atomic_load_explicit(&n_copies, memory_order_relaxed)) return 0;
-    uint64_t node = c->x[0], ctl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
+    uint64_t node = c->x[0], a = coop_node_actor(node);
     if (!coop_sage_is_copy(a)) return 0;
     uint32_t f = 0;
     if (coop_rd(node + 0x18, &f, 4)) f |= 0xc0000000u, memcpy((void *)(uintptr_t)(node + 0x18), &f, 4);

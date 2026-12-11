@@ -405,7 +405,7 @@ int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with t
     if (off == 0x2329edc || off == 0x1cf0668) {   // the WaveLoop nodes' updates ("Swaying ground", above)
         if (!coop_others_here()) return 0;
         uint64_t node = c->x[0], ai = off == 0x2329edc;
-        uint64_t a = !node ? 0 : ai ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : coop_rd_ptr(node + 8);
+        uint64_t a = !node ? 0 : ai ? coop_node_actor(node) : coop_rd_ptr(node + 8);
         // (its factor this update: the AI node's is 0 while the byte at [node+0x78] is 0, else 1; the logic node's input
         // at node+0x24, beside the frame time it writes at node+0x20)
         float factor = 1.0f;
@@ -435,7 +435,7 @@ int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with t
     }
     if (off == 0x2329170) {   // the AI node: its switch bytes are its own inputs, not taken here
         if (test) atomic_fetch_add_explicit(&gp_update[0], 1, memory_order_relaxed);
-        uint64_t node = c->x[0], a = node ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
+        uint64_t node = c->x[0], a = coop_node_actor(node);
         int f = a ? ground_slot(node, a, node + 0x20, 0) : -1;
         if (f >= 0) ground_take_host(f, node + 0x20), bb_force = 0;
         return 0;

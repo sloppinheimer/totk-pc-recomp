@@ -118,13 +118,9 @@ static uint64_t g(uint64_t off) { return MOD_MAIN_BASE + off; }
 
 // ---- The node of each Gibdo, as its ticks show it (any role) ----
 static struct { _Atomic uint64_t actor, node; } zn[EN_MAP_N];
-static uint64_t node_actor(uint64_t node) {
-    uint64_t a = node > 0x10000 ? coop_rd_ptr(node + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
-    return b ? coop_rd_ptr(b + 0x1f8) : 0;
-}
 static uint64_t zs_node_of(uint64_t actor, int cell) {   // (checked: its class and its actor)
     uint64_t node = atomic_load(&zn[cell].node);
-    if (atomic_load(&zn[cell].actor) != actor || !node || coop_rd_ptr(node) != g(ZS_VT) || node_actor(node) != actor) return 0;
+    if (atomic_load(&zn[cell].actor) != actor || !node || coop_rd_ptr(node) != g(ZS_VT) || coop_node_actor(node) != actor) return 0;
     return node;
 }
 
@@ -910,7 +906,7 @@ static void zs_unmake(Cpu *c, uint64_t H) {
 // ---- The node's tick (coop_enemy_copy.c en_copy_hook, main+0x1920, x0 the node): its node noted, and at a take-over
 // the items this game held as a copy moved into it before its update runs, once its enter has rolled ----
 static void en_zstuck_tick(Cpu *c, uint64_t node) {
-    uint64_t actor = node_actor(node);
+    uint64_t actor = coop_node_actor(node);
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return;
     int cell = en_cell(m);
@@ -959,7 +955,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
         if (w.st == ZS_ATT && (int)w.n > nst) nst = w.n;
         uint64_t mine = coop_link_actor_live((uint64_t)(uintptr_t)z->link), L = node + ZN_L + 0x18ull * w.slot, H = node + ZN_H + 8ull * w.slot;
         int ok = 0;
-        if (w.st == ZS_ATT && mine && w.pass == 2 && !coop_link_actor_live(L) && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
+        if (w.st == ZS_ATT && mine && w.pass == 2 && !coop_link_actor_live(L) && coop_rd_ptr(node) == g(ZS_VT) && coop_node_actor(node) == actor) {
             zs_unmake(c, H);   // (the roll's own create in that slot)
             coop_guest_call(c, g(COOP_LINK_FREE), (uint64_t)(uintptr_t)z->link, 0, 0, 0);
             ok = (int)(coop_guest_call(c, g(FN_LINK_OWN), L, mine, 8, 0) & 1) && coop_link_actor_live(L) == mine;
@@ -982,7 +978,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
     // The count: every adopted slot under it, and the stated count where the roll's was larger (its extra slots given
     // up). A slot under the count with neither a handle nor a link is taken by the update as "all gone"
     // (main+0x24975ac and node+0xb8, per slot: L_7002496ac4), so one left so is logged.
-    if ((top || nst >= 0) && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
+    if ((top || nst >= 0) && coop_rd_ptr(node) == g(ZS_VT) && coop_node_actor(node) == actor) {
         int32_t n = n0, want = n;
         if (nst >= 0 && nst < want) want = nst;
         if (top > want) want = top;
@@ -999,7 +995,7 @@ static void en_zstuck_tick(Cpu *c, uint64_t node) {
     // The slots its owner said are empty: the roll's create or item there given up. With no slot of the roll left the
     // count is 0, as a roll of nothing has it; else the emptied slot under it would have the update tell its "all gone" to
     // the Gibdo (main+0x24975ac, an event, once by node+0xb8), which its owner told when it lost it: node+0xb8 is set here.
-    if (none && coop_rd_ptr(node) == g(ZS_VT) && node_actor(node) == actor) {
+    if (none && coop_rd_ptr(node) == g(ZS_VT) && coop_node_actor(node) == actor) {
         int32_t n = 0;
         int cut = 0, left = 0;
         coop_rd(node + ZN_N, &n, 4);

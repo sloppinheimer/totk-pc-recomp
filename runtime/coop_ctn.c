@@ -597,7 +597,7 @@ static uint64_t onoff_node(uint64_t actor) {
         unsigned k = (unsigned)(((actor >> 4) + (uint64_t)p) % NODE_N);
         if (atomic_load(&onoff_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&onoff_nodes[k].node);
-        return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) == actor ? node : 0;
+        return coop_node_actor(node) == actor ? node : 0;
     }
     return 0;
 }
@@ -617,7 +617,7 @@ static uint64_t fuse_node(uint64_t actor) {
     for (int k = 0; actor && coop_actor_live(actor) && k < 32; k++) {
         if (atomic_load(&fuse_nodes[k].actor) != actor) continue;
         uint64_t node = atomic_load(&fuse_nodes[k].node);
-        return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) == actor ? node : 0;
+        return coop_node_actor(node) == actor ? node : 0;
     }
     return 0;
 }

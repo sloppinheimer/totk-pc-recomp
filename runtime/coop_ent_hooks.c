@@ -103,9 +103,6 @@ static int in_list(const uint32_t *l, int n, uint64_t off) {
     return 0;
 }
 #define DEVSWITCH_UPDATE 0x4a3500
-static uint64_t node_actor(uint64_t node) {   // an AI node's actor (main+0x9a89c4)
-    return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8);
-}
 static int wrap_call(Cpu *c, uint64_t addr, int *flag, int on) {   // run the function with *flag set
     int was = *flag;
     *flag = on;
@@ -120,19 +117,19 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
     if (off == GAUGE_CONSUME || off == GAUGE_CONSUME_RATE) coop_ctn_gauge_seen(c->x[0]);
     if (inner) { inner = 0; return 0; }
     // (a device fused to what a stand-in holds: noted as held before its other nodes run, and it moves no body here)
-    if (off == ONOFF_CALC) coop_fuse_onoff_seen(c, c->x[0], node_actor(c->x[0]));
+    if (off == ONOFF_CALC) coop_fuse_onoff_seen(c, c->x[0], coop_node_actor(c->x[0]));
     if (coop_fuse_in_node && in_list(body_setters, 6, off)) return 1;
     // A part of another player's contraption made here: its fan pushes nothing (the owner's game
     // moves the contraption; the wind capsule and the look still run), and its on/off node charges no gauge
-    if (off == APPLY_IMPULSE_FN && coop_ctn_driven(node_actor(c->x[0]))) return 1;
+    if (off == APPLY_IMPULSE_FN && coop_ctn_driven(coop_node_actor(c->x[0]))) return 1;
     {
         if (off == ONOFF_CALC) {   // (the node of each device, and a switch event put on a followed one here: coop_ctn.c)
-            uint64_t actor = node_actor(c->x[0]);
+            uint64_t actor = coop_node_actor(c->x[0]);
             coop_ctn_note_onoff(c->x[0], actor);
             if (coop_ctn_follows(actor)) coop_ctn_event_seen(actor);
         }
         if (off == 0x22fa1b0) {
-            uint64_t node = c->x[0], actor = node_actor(node);
+            uint64_t node = c->x[0], actor = coop_node_actor(node);
             if (!coop_ctn_driven(actor)) {
                 plat_mutex_lock(&wheel_lock);
                 int k = wheel_slot_locked(node, actor, 0);
@@ -153,8 +150,8 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
             if (off == COOP_SET_LINEAR_VELOCITY && (lr == 0x221a9c0 || lr == 0x221aa14)) return 0;
             return 1;
         }
-        if (in_list(motor_nodes, 2, off) && coop_ctn_driven(node_actor(c->x[0]))) return 1;
-        if (in_list(force_nodes, 10, off) && coop_ctn_driven(node_actor(c->x[0]))) {
+        if (in_list(motor_nodes, 2, off) && coop_ctn_driven(coop_node_actor(c->x[0]))) return 1;
+        if (in_list(force_nodes, 10, off) && coop_ctn_driven(coop_node_actor(c->x[0]))) {
             inner = 1;
             return wrap_call(c, addr, &in_copy_force, 1);
         }
@@ -186,11 +183,11 @@ int coop_phase0_hook(Cpu *c, uint64_t addr) {
         }
     }
     // (another player pays: for its build's device, and for one fused to what its stand-in holds here)
-    if ((off == ONOFF_CALC || off == ONOFF_SET) && (coop_ctn_no_charge(node_actor(c->x[0])) || coop_fuse_standin_dev(node_actor(c->x[0])))) {
+    if ((off == ONOFF_CALC || off == ONOFF_SET) && (coop_ctn_no_charge(coop_node_actor(c->x[0])) || coop_fuse_standin_dev(coop_node_actor(c->x[0])))) {
         inner = 1;
         return wrap_call(c, addr, &in_copy_node, 1);
     }
-    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_contraption_made(node_actor(c->x[0])) && coop_ab_log_on()) {
+    if ((off == ONOFF_CALC || off == ONOFF_SET) && coop_contraption_made(coop_node_actor(c->x[0])) && coop_ab_log_on()) {
         inner = 1;   // (the autobuild tests, coop_ab_log_on: a copy's device whose activator is this player: its charges logged)
         return wrap_call(c, addr, &in_paid_node, 1);
     }

@@ -381,7 +381,7 @@ int coop_fuse_node_hook(Cpu *c) {
     if (inner) { inner = 0; return 0; }
     uint64_t node = c->x[0];
     if (node <= 0x10000) return 0;
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    uint64_t actor = coop_node_actor(node);
     int i = actor ? held_slot(actor) : -1;
     if (i < 0) return 0;
     uint32_t vt = (uint32_t)(coop_rd_ptr(node) - MOD_MAIN_BASE);

@@ -273,9 +273,6 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
 }
 
 static __thread int v3_inner, in_follow_sender, in_follow_cannon;
-static uint64_t v3_node_actor(uint64_t node) {   // an AI node's actor ([[node +8] +8] +0x1f8)
-    return node ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
-}
 // The hit filter of the device toggle (main+0x1d38a00, x0 = the device, result in w0): it walks the device's contact
 // records (list [[[device +0x228] +0x428] +0x50]: base +0x10, count min(+8, +0x18), 0x1c0 bytes each) and answers 1 when
 // one is a weapon, shield or arrow contact of a Player. The attacker of a record is the actor of its handle at +0x60
@@ -357,7 +354,7 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         }
         return 1;
     }
-    if (off == 0x2474478) { coop_ctn_note_fuse(c->x[0], v3_node_actor(c->x[0])); return 0; }
+    if (off == 0x2474478) { coop_ctn_note_fuse(c->x[0], coop_node_actor(c->x[0])); return 0; }
     // The glue tick main+0x1d67060 (x0 the glue's state, entry +0x558; x2, x3 the two bodies). A body whose +0x68 has bit
     // 24 set gets no graph node from main+0xa2d39c, so a bond on it joins no group (research notes sync-v3/run5/attach,
     // section 2); a copy's body has it (cause not found), and the game's glue never clears it, so a glue
@@ -495,13 +492,13 @@ int coop_life_v3(Cpu *c, uint64_t off) {
     if (off == 0x22fa1b0) return coop_phase0_hook(c, MOD_MAIN_BASE + off);
     // A followed stake does not pin itself to this game's ground (main+0x2215364, x0 = its node, points its
     // "ToGround" constraint at the body it hit): where it runs it is pinned, and its pose comes from there.
-    if (off == 0x2215364) return coop_ctn_driven(v3_node_actor(c->x[0]));
+    if (off == 0x2215364) return coop_ctn_driven(coop_node_actor(c->x[0]));
     // A followed cannon shoots no ball here: its fire function (main+0x224e690, x0 = its node) runs, and the one call
     // that launches a ball, Shooter::shoot main+0x1bf8df4, answers "none to take" (-1) inside it. The ball is the
     // object of the game that runs the cannon. Research notes sync-v3/m2/p5/spawns.
     if (off == 0x224e690) {
         if (v3_inner) { v3_inner = 0; return 0; }
-        if (!coop_ctn_driven(v3_node_actor(c->x[0]))) return 0;
+        if (!coop_ctn_driven(coop_node_actor(c->x[0]))) return 0;
         v3_inner = 1, in_follow_cannon = 1;
         c->pc = MOD_MAIN_BASE + off;
         rt_dispatch(c);

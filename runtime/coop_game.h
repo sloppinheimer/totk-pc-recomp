@@ -65,7 +65,8 @@ extern "C" {
 int coop_rd(uint64_t a, void *out, size_t n);
 static inline void coop_wr32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }   // a word into guest memory, unchecked
 uint64_t coop_rd_ptr(uint64_t a);
-int coop_actors_teardown(void);   // the game is deleting all its actors (a load's teardown)
+int coop_actors_teardown(void);
+uint64_t coop_node_actor(uint64_t node);   // an AI node's actor (coop_game.c)   // the game is deleting all its actors (a load's teardown)
 // An actor's component table (+0x228; component k at +8k): 0 for no actor.
 static inline uint64_t coop_actor_comps(uint64_t a) { return a ? coop_rd_ptr(a + 0x228) : 0; }
 // An actor's animation player (its slots at +0x20, their count +0x18) and that player's blackboard (+0x40); 0 none.

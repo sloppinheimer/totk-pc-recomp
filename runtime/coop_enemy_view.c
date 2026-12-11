@@ -92,7 +92,7 @@ void en_seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-c
 static _Atomic uint32_t en_view_place_asked, en_view_place_yes;
 void en_view_counts(uint32_t out[2]) { out[0] = atomic_load(&en_view_place_asked), out[1] = atomic_load(&en_view_place_yes); }
 static int view_place(Cpu *c, uint64_t node) {
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    uint64_t a = coop_node_actor(node);
     uint64_t out = coop_rd_ptr(node + 0x20) & ~3ull, in = coop_rd_ptr(node + 0x28) & ~3ull;
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     char nm[48];
@@ -149,7 +149,7 @@ int en_view_calc(Cpu *c) {
     if (tl_view_in || node <= 0x10000) return 0;
     if (coop_rd_ptr(node) == MOD_MAIN_BASE + QUERY_INSIDE_ANYPOS_VT) return view_place(c, node);
     if (coop_rd_ptr(node) != MOD_MAIN_BASE + QUERY_INSIDE_VT) return 0;
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, out = coop_rd_ptr(node + 0x20) & ~3ull;
+    uint64_t a = coop_node_actor(node), out = coop_rd_ptr(node + 0x20) & ~3ull;
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     if (!m || !out || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
     int16_t i = atomic_load(&m->en);

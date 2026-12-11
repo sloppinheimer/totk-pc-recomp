@@ -1407,7 +1407,7 @@ int coop_enemy_mat_shown(const EnCell *m) {
 // this code hid (ai_bit), or that this game's own AI had hidden when it gave the enemy away, is drawn again when its owner
 // states neither request and its own bit set, and when it stops being a copy without its owner's AI hiding it.
 static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the request of an enemy this game runs
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    uint64_t a = coop_node_actor(node);
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     uint8_t v = 0;
     uint64_t in = coop_rd_ptr(node + 0x20);   // (a pointer to the IsVisible input's value: R64 1.1)
@@ -1452,7 +1452,7 @@ void en_ai_hide_calc(uint64_t node) { if (node > 0x10000) ai_hide_seen(node); }
 #define NH_OTHER (1u << 1 | 1u << 2)   // (what a node that names no kind apart has: both kinds, nothing ignored)
 void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any thread)
     if (node <= 0x10000) return;
-    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, in = coop_rd_ptr(node + 0x30);
+    uint64_t a = coop_node_actor(node), in = coop_rd_ptr(node + 0x30);
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     uint8_t v = 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !in || !coop_rd(in, &v, 1)) return;
@@ -3791,7 +3791,7 @@ static _Atomic uint32_t en_two_ppos_asked, en_two_ppos_other;
 // no player. *actor is the node's actor when that is an enemy run here, else 0. The node's actor is read as
 // main+0x6bc918 reads it ([[[node+8]+8]+0x1f8]) but guarded: these queries are generic classes other graphs reach too.
 static uint8_t two_node_other(uint64_t node, uint64_t *actor) {
-    uint64_t ctrl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0, a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
+    uint64_t a = coop_node_actor(node);
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     *actor = 0;
     if (!m) return 0;
@@ -4082,7 +4082,7 @@ static int player_action_is(uint64_t P, int want) {
 }
 static int lift_hold(Cpu *c) {
     uint64_t node = c->x[0], me = coop_player_actor();
-    uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
+    uint64_t actor = coop_node_actor(node);
     int32_t nph = -1;
     if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
     uint64_t comps = coop_actor_comps(actor), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
