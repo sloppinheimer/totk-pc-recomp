@@ -491,7 +491,7 @@ would fuse the weapon again at its next equip; a wrong entry cleared loses a pla
 The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
 take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
 
-- **A tree cut, pulled up or felled, anywhere loaded** (coop_objects.c "A tree's cut", "A tree felled anywhere"):
+- **A tree cut, pulled up or felled, anywhere loaded** (coop_destroys.c "A tree's cut", "A tree felled anywhere"):
   - **Where it is seen.** A cut ends in the delete request with reason 0 (facts/engine.md 4.5). `coop_players_tree_delete` (called by
     coop_life.c at the delete request, before it runs) reads the tree's Lumbered component there. Its state tells a cut
     (3 and up; 2 and up for a low tree) from an area going away (1, not told). Its links name its stump and its trunk.

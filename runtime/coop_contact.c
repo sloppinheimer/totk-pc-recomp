@@ -378,7 +378,7 @@ static void contacts_filter(uint64_t dc) {
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
-                // loaded, coop_objects.c "A placed object this game's enemy breaks")
+                // loaded, coop_destroys.c "A placed object this game's enemy breaks")
                 if (!copys && ((by && coop_enemy_role(by) == 1) || (h && coop_enemy_role(h) == 1))) { coop_players_struck_by_mine(a); }
                 if (copys) {
                     uint32_t n = atomic_fetch_add(&n_out, 1) + 1;

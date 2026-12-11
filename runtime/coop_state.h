@@ -47,7 +47,7 @@ typedef struct {
                              // game unloads it ("A drop whose owner goes away"), and goes when its owner's player leaves
 #define COOP_OBJ_AWAY 128    // in a listing: its owner's game has unloaded it (a travel, out of range). Kept, never made anew, until
                              // the player its owner names has it, at most some seconds
-#define COOP_OBJ_CUT 64      // a destroy notice (kind 3): a tree cut there, its pieces in the entries after it (coop_objects.c "A tree's cut")
+#define COOP_OBJ_CUT 64      // a destroy notice (kind 3): a tree cut there, its pieces in the entries after it (coop_destroys.c "A tree's cut")
 #define COOP_OBJ_CUTPIECE 128 // a destroy notice (kind 3): a piece that tree's cut made there (its stump, its trunk), the tree's id; made here by name
 #define COOP_OBJ_ONDECK 32  // with ONENEMY: pos and q in the frame of that enemy's deck body (a fort Talus's RigidBody_Fort), not its actor's
 // One slot of a Link's animation player (TotK Online sends seven to its stand-in; read for behaviour only; sixteen

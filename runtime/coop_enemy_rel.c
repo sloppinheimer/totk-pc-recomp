@@ -273,7 +273,7 @@ static void wpb_watch(En *e, uint32_t frame) {
         if (nt <= 40 || !(nt % 50)) rt_log("coop: en: weak point: %s's %s (entry %d) broke here: the others are told (%u so far)", e->name, gone_o[g].name, gone_idx[g], nt);
     }
 }
-int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_objects.c destroy_watch: the breaks to tell, taken)
+int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_destroys.c destroy_watch: the breaks to tell, taken)
     plat_mutex_lock(&wpb_lk);
     int n = wpb_out_n < max ? wpb_out_n : max;
     memcpy(out, wpb_out, sizeof(CoopObj) * (size_t)n);

@@ -88,7 +88,7 @@ move said nothing).
 of `build/play-20261129-fuse`, the second burnt out in both by the element sync. Each game tells the other, which has none
 standing. The one with the higher player number then takes back its own drops of it (coop_enemy_loot.c
 coop_enemy_loot_yield): those noted or made within the last 5 s, of a dropper of that name within 6 m, when the thing of
-that key went here by this game's own doing (coop_objects.c own_gone), unless one is held. Written 2026-11-30, not run.
+that key went here by this game's own doing (coop_destroys.c own_gone), unless one is held. Written 2026-11-30, not run.
 Two players cutting one tree in the same moment: the same with the trunks (trunk_yield).
 
 **The check:** `python tools/coop/once_check.py <game 1> <game 2>` (the two record folders). On this play it fails: the

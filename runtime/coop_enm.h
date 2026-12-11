@@ -46,7 +46,7 @@ enum {
 // Recall, its record and pose, for every other game to drive its own to (coop_enemy_shot.c "A recalled projectile").
 #define ENM_RECALL 117
 // ENM_GONELOG (118), reliable: the session's destroyed placed objects and cut trees, to a player in the burst
-// (coop_objects.c "The session's destroys").
+// (coop_destroys.c "The session's destroys").
 #define ENM_GONELOG 118
 // ENM_FLUXSHOT (119), reliable: a Flux Construct's block shot its owner's AI made, the call and its arguments, for its
 // copies to make the same call on their own blocks (coop_enemy_shot.c "A Flux Construct's block shots").

@@ -565,7 +565,7 @@ void coop_enemy_carry_tick(Cpu *c) {
 }
 // ---- A part destroyed (bug-list item 6's last gap, parts-builder's hand-over) ----------------------------------------------
 // What an enemy holds or drives is its enemy's, so a destroy notice of the object sync for a held part is not applied
-// as a loose object's (coop_objects.c destroy_apply): game 1's destroy of a Yiga vehicle's wing once took the life of
+// as a loose object's (coop_destroys.c destroy_apply): game 1's destroy of a Yiga vehicle's wing once took the life of
 // game 2's own wing glued in its vehicle (the tester's play of 2026-11-22). A part destroyed in the game that runs the
 // enemy is told by that enemy's carry instead: its key in the message's gone list for CARRY_GONE_NS, when it went with
 // its life at 0, or while the enemy was within 60 m of that game's Link (a part unloaded far off is not told), and the

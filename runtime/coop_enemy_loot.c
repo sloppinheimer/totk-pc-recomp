@@ -333,7 +333,7 @@ static int pend_room(uint32_t frame) {   // (under pend_lock) a free entry, else
     if (i == PEND_N && old < PEND_N) ev_push(3, &pend[old], 0, "no object of its name was found, and the table of noted drops was full"), pend_free(&pend[old]), i = old;
     return i;
 }
-// Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_objects.c destroy_apply;
+// Another game says a placed thing named `by` broke there, at about `at`, and it is not here (coop_destroys.c destroy_apply;
 // the sender's number is the lower one): when it broke here by itself too within the last 5 s, both games dropped. This
 // game's drops of it go: those made, those taken, and those still to come once they are there (yield_tick). Things that
 // fell or were pushed lie apart in the two games: 6 m. What is never sent (an arrow bundle) is each game's own and stays.
@@ -767,7 +767,7 @@ int coop_enemy_loot_thrown(uint64_t a) {   // (the object mirror: not a loose ob
 // What a copy throws flies in each game by that game's own physics, so a Hinox's trunk broke 0.09 s after the throw on one screen,
 // as if in the hand, and 0.8 s after it on its owner's (sessions/20261130-012910, game 1's log 5904 and 5909, game 2's 5646 and
 // 5706). So a break of it here (a death of kind 1, 8 or 16) waits for its owner's: for HOLD_F frames it is refused, and it is
-// done when the owner's word comes (a destroyed thing of its name, coop_objects.c destroy_apply; a made one that broke,
+// done when the owner's word comes (a destroyed thing of its name, coop_destroys.c destroy_apply; a made one that broke,
 // made_died_apply) or when none has by then (its Link was too far off to tell it). Explosives go by their own rules: not held.
 // A trunk's break is such a death [read]: its graph (AI/LumberedTreeTrunk.root), let go of by a hand, asks kind 16 at its body's
 // first contact (OneShotDeathRequestDeath, main+0x251722c -> main+0x1b4b738), as the life update does for one with no life left

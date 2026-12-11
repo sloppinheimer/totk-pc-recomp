@@ -679,7 +679,7 @@ static __thread int32_t tl_force_idx;
 // A woken fruit is its enemy's, in each game its own: the object mirror's destroy watch saw a game's fruit burst and the
 // other game set off its own fruit of the same key, five times in the first repro with copies carrying fruit
 // ("player 1 destroyed ElectricalFruit ...: set off here too") [seen]. So each fruit woken here, owner's or copy's, is
-// kept 20 s in a small set the mirror asks (coop_enemy_arrow_fruit, coop_objects.c dwatch_fn and destroy_apply).
+// kept 20 s in a small set the mirror asks (coop_enemy_arrow_fruit, coop_destroys.c dwatch_fn and destroy_apply).
 static _Atomic uint64_t fr_set[64], fr_ns[64], fr_by[64];
 static _Atomic uint8_t fr_used[64], fr_fly[64];   // (its own shot replayed on it; its arrow shot: fruit_of_arrow, fruit_flies)   // (fr_by: the enemy whose arrow carries it: coop_enemy_fruit_maker)
 static _Atomic uint32_t fr_n;

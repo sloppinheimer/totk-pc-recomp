@@ -730,7 +730,7 @@ static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 
     return held;
 }
 // What an enemy wears, gone by a blow (an Octorok's grass or rock, a Bokoblin's or Lizalfos's horn, a Hinox's greave):
-// the placed objects' destroy notice (coop_objects.c destroy_watch) keyed it by each game's own world key, which is not
+// the placed objects' destroy notice (coop_destroys.c destroy_watch) keyed it by each game's own world key, which is not
 // the same in two games for an object its enemy made: in build/survey-octa3 B's Link broke the grass on B's copy of an
 // Octorok ("OctObj_Grass_05 (key 0264155b) was destroyed here"), A answered "not here", and A's own broke under
 // 65360ff5, which B had not either; A's enemy wore it 2 s after B's had none. It is told by its enemy's identity (the
@@ -8359,7 +8359,7 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
 // Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
 // (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
 // AI hides again in a new one while the other game shows its copy: the case of a copy given its owner's slot-7 thing by
-// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_objects.c destroy_watch).
+// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_destroys.c destroy_watch).
 static void grass_drop_test(Cpu *c) {
     static int at = -2, done;
     static uint64_t first_ns, who;
