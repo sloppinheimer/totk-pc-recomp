@@ -1015,7 +1015,7 @@ static void asks_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         if (sent_frame[i] && frame - sent_frame[i] < 30 && (frame - sent_frame[i]) % 6 == 0) coop_ctr_send(0, ELM_ASK, 0, &sent[i], sizeof sent[i]);
     for (int p = 0; p < np; p++) {
         int id = ids[p];
-        if (id < 1 || id > COOP_MAX_PLAYERS) continue;
+        if (!coop_net_valid_id(id)) continue;
         for (int pass = 0; pass < ASKS; pass++) {
             ElmAsk best = {0}, m;
             uint64_t age = 0;
@@ -1351,7 +1351,7 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         if (sent_frame[i] && frame - sent_frame[i] < 30 && (frame - sent_frame[i]) % 6 == 0) coop_ctr_send(0, ELM_STRIKE, 0, &sent[i], sizeof sent[i]);
     for (int p = 0; p < np; p++) {
         int id = ids[p];
-        if (id < 1 || id > COOP_MAX_PLAYERS) continue;
+        if (!coop_net_valid_id(id)) continue;
         for (int pass = 0; pass < STRIKES; pass++) {   // the oldest one not yet made, then the next
             ElmStrike best = {0}, m;
             uint64_t age = 0;
@@ -1546,7 +1546,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) atomic_store(&standins[i], i < np ? coop_player_standin(ids[i]) : 0);
     for (int p = 0; p < np; p++) {
         int id = ids[p];
-        uint64_t actor = id >= 1 && id <= COOP_MAX_PLAYERS ? coop_player_standin(id) : 0, comp = actor ? comp_of(actor) : 0, els[EL_MAX], age = 0;
+        uint64_t actor = coop_net_valid_id(id) ? coop_player_standin(id) : 0, comp = actor ? comp_of(actor) : 0, els[EL_MAX], age = 0;
         uint8_t cur[EL_MAX];
         ElmLink w = {0};
         int n = comp ? el_read(comp, els, cur) : 0, got = coop_ctr_latest(id, ELM_LINK, 0, &w, sizeof w, &age);
@@ -1696,7 +1696,7 @@ void coop_elem_phase0(Cpu *c) {
     uint8_t here[COOP_MAX_PLAYERS + 1] = {0};
     for (int i = 0; i < np; i++) {
         int id = ids[i], st = coop_sess_peer(id);
-        if (id < 1 || id > COOP_MAX_PLAYERS || st == COOP_SESS_GONE) continue;
+        if (!coop_net_valid_id(id) || st == COOP_SESS_GONE) continue;
         if (st == COOP_SESS_LOADING) continue;   // (its world is gone: what it stated ended with it)
         here[id] = 1;
         if (st != COOP_SESS_RUNS) continue;

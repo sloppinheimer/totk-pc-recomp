@@ -152,7 +152,7 @@ static void roster_tick(void) {
     char buf[24];
     for (int k = 0; k < n; k++) {
         int id = ids[k];
-        if (id < 1 || id > COOP_MAX_PLAYERS) continue;
+        if (!coop_net_valid_id(id)) continue;
         seen[id] = 1;
         if (!roster[id].here) roster[id].here = 1, roster[id].since_ns = now, roster[id].told = 0;
         if (names[k][0]) memcpy(roster[id].name, names[k], 17);
@@ -478,7 +478,7 @@ static void load_places(void *arg) {
 // The enemy sync (coop_enemy.c): that player's game runs another enemy sync than this one, so no enemy is shared.
 void coop_notice_enemy_sync(int id) {
     char buf[32];
-    if (!coop_notices_on() || id < 1 || id > COOP_MAX_PLAYERS) return;
+    if (!coop_notices_on() || !coop_net_valid_id(id)) return;
     notice(id, menu_text(UI_MENU_COOP_NOTICE_ENEMY_SYNC), name_or(roster[id].name, id, buf, sizeof buf));
 }
 
@@ -1312,7 +1312,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
 
 // ---- fast travel: another player's (game thread, coop_world.c peer_tick)
 void coop_notice_travel_take(const CoopTravelPacket *p, int len, int from) {
-    if (len != (int)sizeof *p || p->kind != COOP_TRAVEL_KIND || from < 1 || from > COOP_MAX_PLAYERS || !coop_notices_on()) return;
+    if (len != (int)sizeof *p || p->kind != COOP_TRAVEL_KIND || !coop_net_valid_id(from) || !coop_notices_on()) return;
     // The second and third copies come within a second of the first. Only then is the same seq a copy: a player who
     // left and came back (or a new one with that id) counts from 1 again.
     static uint32_t told[COOP_MAX_PLAYERS + 1];

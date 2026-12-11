@@ -727,8 +727,8 @@ static void glog_add_locked(const CoopObj *o, int here, int from, int live) {
     }
     if (g && g->life == life && g->back && !live) return;   // (another game's log has it as gone yet: it came back here since, and is not felled again)
     int fresh = !g || g->life != life || g->back;   // (one heard again in a new life is a new entry: the world came back between)
-    if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS && glog_from_n[from] >= GLOG_PER_SENDER) { atomic_fetch_add(&n_gl_capped, 1); return; }
-    if (fresh && from >= 1 && from <= COOP_MAX_PLAYERS) glog_from_n[from]++;
+    if (fresh && coop_net_valid_id(from) && glog_from_n[from] >= GLOG_PER_SENDER) { atomic_fetch_add(&n_gl_capped, 1); return; }
+    if (fresh && coop_net_valid_id(from)) glog_from_n[from]++;
     if (!g) {
         if (old->used) atomic_fetch_add(&n_gl_old, 1);
         g = old;
@@ -809,7 +809,7 @@ static int glog_in_n;
 int coop_gone_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_GONELOG) return 0;
     uint32_t life;
-    if (m->len < 8 || m->from_id < 1 || m->from_id > COOP_MAX_PLAYERS || m->from_id == coop_net_id()) { atomic_fetch_add(&n_gl_refused, 1); return 1; }
+    if (m->len < 8 || !coop_net_from_other(m->from_id)) { atomic_fetch_add(&n_gl_refused, 1); return 1; }
     memcpy(&life, m->d, 4);
     int n = m->d[5];
     if (m->d[4] != m->from_id || n < 1 || n > GLOG_MSG_N || m->len != 8 + n * (int)sizeof(CoopObj)) { atomic_fetch_add(&n_gl_refused, 1); return 1; }
@@ -1337,7 +1337,7 @@ static void destroy_watch(uint64_t me) {
 void worn_apply(Cpu *c, const CoopObj *o, int from) {
     static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns();
-    if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
+    if (!coop_net_valid_id(from) || deny_name(o->name)) return;
     if (!coop_rate_take(&rate[from], now, 30)) return;
     uint64_t ha, enemy;
     memcpy(&ha, o->q, 8);
@@ -1415,7 +1415,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         // objects' notices among them (the lead's review: a repeated notice made bombs over and over)
         static CoopRate rate[COOP_MAX_PLAYERS + 1];
         uint64_t now = plat_now_ns();
-        if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name) || o->flags & COOP_OBJ_FUSED) return;   // (no destroy is a fuse: kind 7's)
+        if (!coop_net_valid_id(from) || deny_name(o->name) || o->flags & COOP_OBJ_FUSED) return;   // (no destroy is a fuse: kind 7's)
         coop_rate_window(&rate[from], now);
         if (!(o->flags & COOP_OBJ_CUTPIECE) && rate[from].n++ >= 30) return;   // (a tree and its pieces count as one: the pieces are bound to its cut below)
     }

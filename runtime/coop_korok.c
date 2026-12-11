@@ -510,8 +510,7 @@ int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     MKorok k;
     memcpy(&k, m->d, sizeof k);
     {   // (from another player here, and the player it names: a message of this game's own, or naming another, is dropped)
-        int me = coop_net_id();
-        if (m->from_id < 1 || m->from_id > COOP_MAX_PLAYERS || m->from_id == me || k.player != m->from_id || !k.hash || k.kind > KIND_BEFORE_CARRY ||
+        if (!coop_net_from_other(m->from_id) || k.player != m->from_id || !k.hash || k.kind > KIND_BEFORE_CARRY ||
             !isfinite(k.pos[0]) || !isfinite(k.pos[1]) || !isfinite(k.pos[2])) { atomic_fetch_add(&n_refused, 1); return 1; }
     }
     // (judged as it is heard, by where this player was in the last frame that ran: in a menu they are still there; in a load

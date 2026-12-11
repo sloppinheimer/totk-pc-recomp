@@ -2612,7 +2612,7 @@ static void fuse_off_tick(void) {   // (the players tick: told)
 static void fuse_off_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 8)
     static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), key = (uint64_t)(uint32_t)from << 32 | o->id;
-    if (from < 1 || from > COOP_MAX_PLAYERS || !o->name[0] || deny_prefix(o->name)) return;
+    if (!coop_net_valid_id(from) || !o->name[0] || deny_prefix(o->name)) return;
     if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;
     int ball = !strcmp(o->name, CANNON_BALL);   // (it flies far: 80 m/s)
     if (!coop_players_near_sender(from, o->pos, ball ? 150.0f : 40.0f)) return;
@@ -2648,7 +2648,7 @@ static void fuse_apply(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 7: 
     {   // at most 30 a second from each player, its own budget beside destroy_apply's (a flood of these starves no destroy)
         static CoopRate rate[COOP_MAX_PLAYERS + 1];
         uint64_t now = plat_now_ns();
-        if (from < 1 || from > COOP_MAX_PLAYERS) return;
+        if (!coop_net_valid_id(from)) return;
         if (!coop_rate_take(&rate[from], now, 30)) {
             uint32_t c2 = atomic_fetch_add(&n_fuse_capped, 1) + 1;
             if (c2 <= 20 || c2 % 1000 == 0) rt_log("coop: fuse: player %d sent over 30 fused-object notices in a second: the rest dropped (%u so far)", from, c2);
@@ -3372,7 +3372,7 @@ static void left_msg(Cpu *c, const CoopObj *o, int from) {   // (OBJS kind 9)
     static CoopRate rate[COOP_MAX_PLAYERS + 1];
     uint64_t now = plat_now_ns(), w;
     uint32_t n;
-    if (from < 1 || from > COOP_MAX_PLAYERS) return;
+    if (!coop_net_valid_id(from)) return;
     if (!coop_rate_take(&rate[from], now, 4 * (LEFT_N + DROP_GONE_N))) return;
     memcpy(&n, &o->pos[0], 4), memcpy(&w, &o->q[0], 8);
     if (o->flags == LEFT_CLAIM && w == coop_left_world()) { if (o->id) away_claimed(from, n, o->id); return; }   // (of this game's own, unloaded here)
@@ -3505,7 +3505,7 @@ static int away_drop(uint32_t id) {   // (another player has picked it up or lif
     return had;
 }
 static void away_claimed(int from, uint32_t n, uint32_t m) {   // player from has this game's unloaded object n as its m
-    if (from < 1 || from > COOP_MAX_PLAYERS || !away_drop(n)) return;
+    if (!coop_net_valid_id(from) || !away_drop(n)) return;
     Slot *p = slot_for(SRC_NET, from);
     coop_chest_move(coop_net_id(), n, from, m);
     rt_log("coop: away: player %d has my object %u, which this game unloaded, as its own number %u (a slot for it: %d)", from, n, m, p != NULL);

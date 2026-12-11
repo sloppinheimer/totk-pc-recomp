@@ -642,8 +642,7 @@ static void wave_tick(int64_t now_us, uint64_t now) {
 void wave_take(const WavePacket *p, int n, int from) {
     if (n != (int)(offsetof(WavePacket, w) + p->n * sizeof p->w[0]) || p->n > WV_MAX) return;
     {   // (only from the host of this game's map, as ground_take)
-        int me = coop_net_id();
-        if (from < 1 || from > COOP_MAX_PLAYERS || from == me || from != ground_map_host()) return;
+        if (!coop_net_from_other(from) || from != ground_map_host()) return;
     }
     uint64_t now = plat_now_ns();
     for (uint32_t k = 0; k < p->n; k++) {
@@ -665,8 +664,7 @@ void ground_take(const GroundPacket *p, int n, int from) {
     if (n != (int)(offsetof(GroundPacket, g) + p->n * sizeof p->g[0]) || p->n > GR_MAX) return;
     {   // Only from the host of this game's map, the lowest player id in it (ground_map_host; before 2026-11-25 the
         // world's host). Any player's packets were taken before the code review of 2026-11-17.
-        int me = coop_net_id();
-        if (from < 1 || from > COOP_MAX_PLAYERS || from == me) return;
+        if (!coop_net_from_other(from)) return;
         if (from != ground_map_host()) return;
     }
     uint64_t now = plat_now_ns();

@@ -582,7 +582,7 @@ static void sfx_tick(Cpu *c) {
         int from = sfx_in[r % SFX_IN].from;
         MSageFx m = sfx_in[r % SFX_IN].m;
         atomic_store(&sfx_in_r, r + 1);
-        if (from < 1 || from > COOP_MAX_PLAYERS) continue;
+        if (!coop_net_valid_id(from)) continue;
         if (m.mode == 2) {
             for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor && sfx_held[j].from == from && sfx_held[j].idx == m.idx && sfx_held[j].ev == m.ev) { sfx_stop(c, j), atomic_fetch_add(&n_sfx_ended, 1); break; }
             continue;

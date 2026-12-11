@@ -157,7 +157,7 @@ static void tell(Star *s, int state, int holder, const char *why) {
 int coop_star_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_STARFRAG) return 0;
     MStar q;
-    int ok = m->len == (int)sizeof q && m->from_id >= 1 && m->from_id <= COOP_MAX_PLAYERS && m->from_id != coop_net_id();
+    int ok = m->len == (int)sizeof q && coop_net_from_other(m->from_id);
     if (ok) memcpy(&q, m->d, sizeof q), ok = q.w && q.state >= S_WAITS && q.state <= S_GONE && q.holder >= 1 && q.holder <= COOP_MAX_PLAYERS;
     for (int k = 0; k < 3 && ok; k++) ok = isfinite(q.pos[k]) && fabsf(q.pos[k]) < 20000.0f;
     if (!ok) { atomic_fetch_add(&n_refused, 1); return 1; }

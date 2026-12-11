@@ -223,7 +223,7 @@ int coop_gamedata_take(const void *data, int n, int from) {   // coop_hitchan.c'
     if (coop_lightroot_take(data, n, from)) return 1;
     const BossPacket *p = data;
     if (n < (int)offsetof(BossPacket, hash) || p->kind != BOSS_KIND) return 0;
-    if (p->n > 8 || n != (int)offsetof(BossPacket, hash) + p->n * 4 || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
+    if (p->n > 8 || n != (int)offsetof(BossPacket, hash) + p->n * 4 || !coop_net_from_other(from)) return 1;
     uint16_t map;
     float q[3];
     NetState st;

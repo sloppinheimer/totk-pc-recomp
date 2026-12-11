@@ -107,7 +107,7 @@ static void take(void) { plat_mutex_lock(&lock); }
 static void give(void) { plat_mutex_unlock(&lock); }
 
 void coop_chars_seen(int id, const char *key, uint32_t mod_id) {
-    if (id < 1 || id > COOP_MAX_PLAYERS) return;
+    if (!coop_net_valid_id(id)) return;
     take();
     if (strncmp(party[id].key, key, COOP_CHAR_KEY)) {
         snprintf(party[id].key, sizeof party[id].key, "%.*s", COOP_CHAR_KEY - 1, key);
@@ -118,7 +118,7 @@ void coop_chars_seen(int id, const char *key, uint32_t mod_id) {
     give();
 }
 
-const char *coop_chars_of(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS ? party[id].key : ""; }
+const char *coop_chars_of(int id) { return coop_net_valid_id(id) ? party[id].key : ""; }
 
 // ---- jobs: charmod.py, detached, writing key<TAB>value lines to a status file (its --status) as it goes. The job, the
 // ask and the declined list are under lock: coop_chars_tick (the game thread) polls the job every frame, the Co-op tab

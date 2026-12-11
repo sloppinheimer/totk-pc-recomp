@@ -177,7 +177,7 @@ static int in_n;
 int coop_switch_take(const void *data, int n, int from) {   // (the packet loop) 1 when it was a switch packet
     const SwPacket *p = data;
     if (n < (int)offsetof(SwPacket, e) || p->kind != SW_KIND) return 0;
-    if (p->n > 8 || n != (int)offsetof(SwPacket, e) + p->n * (int)sizeof p->e[0] || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
+    if (p->n > 8 || n != (int)offsetof(SwPacket, e) + p->n * (int)sizeof p->e[0] || !coop_net_from_other(from)) return 1;
     NetState st;
     uint64_t age = 0;
     uint16_t here = coop_map_here();

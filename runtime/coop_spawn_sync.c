@@ -1572,7 +1572,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         static CoopRate rate[COOP_MAX_PLAYERS + 1];
         NetState st;
         uint64_t age, now = plat_now_ns();
-        if (from < 1 || from > COOP_MAX_PLAYERS || !coop_net_remote(from, &st, &age)) return;
+        if (!coop_net_valid_id(from) || !coop_net_remote(from, &st, &age)) return;
         float d2 = 0;
         for (int i = 0; i < 3; i++) d2 += (sp->pos[i] - st.pos[i]) * (sp->pos[i] - st.pos[i]);
         if (age < COOP_STATE_FRESH_NS && d2 > 500.0f * 500.0f) return;   // (a place over 2 s old may be from before a warp)

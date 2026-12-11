@@ -36,6 +36,10 @@ void coop_name_clean(char *s, int n);   // control bytes of a name from the netw
 typedef struct NetState NetState;   // (coop_state.h)
 int coop_net_on(void);                                         // starts the thread once; 1 when networking is on
 int coop_net_id(void);                                         // this player's id, 0 before the relay answered
+// A message's sender is another player of the session: a player id in range, not this game's own (rule 7's first
+// part; each receiver goes on to check what the sender may say).
+static inline int coop_net_valid_id(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS; }   // a player id in range
+static inline int coop_net_from_other(int from) { return coop_net_valid_id(from) && from != coop_net_id(); }
 int coop_net_lowest(int (*in_scope)(int id, void *u), void *u);
 void coop_net_publish(const NetState *st);                     // this player's latest state
 int coop_net_remote(int id, NetState *out, uint64_t *age_ns);  // player id's latest state; 0 if not here

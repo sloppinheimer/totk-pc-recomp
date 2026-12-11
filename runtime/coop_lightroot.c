@@ -86,7 +86,7 @@ int coop_lightroot_take(const void *data, int n, int from) {   // the HIT channe
     memcpy(&p, data, sizeof p);
     if (p.kind != ROOT_KIND) return 0;
     uint64_t now = plat_now_ns();
-    if (!p.hash || from < 1 || from > COOP_MAX_PLAYERS || from == coop_net_id()) return 1;
+    if (!p.hash || !coop_net_from_other(from)) return 1;
     plat_mutex_lock(&in_lock);
     int f = -1, have = 0;
     for (int i = 0; i < 4; i++) {

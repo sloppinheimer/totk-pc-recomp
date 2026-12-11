@@ -690,7 +690,7 @@ int en_peer_id(uint64_t inc) {
 }
 static _Atomic uint32_t n_type_sent[256];   // (TOTK_COOP_DEBUG: reliable messages queued by type, for out_flush's 5 s line)
 void en_send(int id, int type, const void *d, int len) {
-    if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready || len < 0 || len > (int)sizeof peer[id].out->d) return;
+    if (!coop_net_valid_id(id) || !peer[id].ready || len < 0 || len > (int)sizeof peer[id].out->d) return;
     atomic_fetch_add_explicit(&n_type_sent[type & 255], 1, memory_order_relaxed);
     plat_mutex_lock(&out_lk);
     if (!peer[id].out) peer[id].out = calloc(OUT_N, sizeof *peer[id].out);
@@ -709,7 +709,7 @@ void en_send_all(int type, const void *d, int len) {
 // The free places in a player's queue, -1 when it is not ready: what en_send can queue to it now without a drop
 // (coop_enemy_physfx.c spreads its burst over frames by it, per player).
 int en_out_room_of(int id) {
-    if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready) return -1;
+    if (!coop_net_valid_id(id) || !peer[id].ready) return -1;
     return peer[id].out ? OUT_N - (int)(peer[id].out_w - peer[id].out_r) : OUT_N;
 }
 static void out_flush(void) {
@@ -2615,7 +2615,7 @@ void coop_enemy_net(void) {
         int id, joined;
         static uint32_t n_restated;
         while (coop_msg_peer_event(COOP_MSG_ENEMY, &inc, &id, &joined))
-            if (!joined && id >= 1 && id <= COOP_MAX_PLAYERS && inc && peer[id].inc == inc && peer[id].ready && coop_net_live(id) && coop_ctr_incarnation(id) == inc) {
+            if (!joined && coop_net_valid_id(id) && inc && peer[id].inc == inc && peer[id].ready && coop_net_live(id) && coop_ctr_incarnation(id) == inc) {
                 peer[id].burst_owed = 1, peer[id].sync_end = 0, n_restated++;
                 rt_log("coop: en: player %d's streams started again: everything run here is stated to it again (%u times so far)", id, n_restated);
             }

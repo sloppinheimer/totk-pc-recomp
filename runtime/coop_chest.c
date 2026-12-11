@@ -300,7 +300,7 @@ void coop_chest_receive(Cpu *c, const CoopObj *o, int from) {
     int me = coop_net_id();
     uint32_t owner = 0;
     memcpy(&owner, &o->pos[0], 4);
-    if (from < 1 || from > COOP_MAX_PLAYERS || !me || !o->id) return;
+    if (!coop_net_valid_id(from) || !me || !o->id) return;
     if (o->flags & F_CLAIM) {   // (to the owner) player from opened its copy of this game's chest
         if ((int)owner != me) return;
         Chest *e = find(me, o->id);

@@ -163,7 +163,7 @@ static int pose_decode(const uint8_t *in, int len, PoseRec *r) {
 static int pose_put_delayed(int id, uint64_t pose, uint64_t skel) {
     uint16_t have = 0;
     uint64_t arr = pose ? coop_rd_ptr(pose) : skel ? coop_rd_ptr(skel + 0x18) : 0;
-    if (!arr || !coop_rd(pose ? pose + 0xa : skel + 0x48, &have, 2) || id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    if (!arr || !coop_rd(pose ? pose + 0xa : skel + 0x48, &have, 2) || !coop_net_valid_id(id)) return 0;
     static __thread PoseRec out;
     uint64_t t = plat_now_ns() - (uint64_t)COOP_PUPPET_DELAY_MS * 1000000ull;
     int ok = 0;
@@ -218,7 +218,7 @@ static int pose_put_delayed(int id, uint64_t pose, uint64_t skel) {
 }
 // Proxy mode: a newly arrived pose from player id goes into its history.
 static void pose_hist_take(int id, const uint8_t *in, int len, uint64_t age) {
-    if (id < 1 || id > COOP_MAX_PLAYERS) return;
+    if (!coop_net_valid_id(id)) return;
     uint64_t at = plat_now_ns() - age;
     plat_mutex_lock(&hist_lock);
     uint64_t last = pose_hist[id].last_ns;
@@ -370,7 +370,7 @@ void coop_proxy_pack_mine(uint64_t me) {
 // weapon's left hand off its grip: those corrections are the Player's own, which the stand-in has not (the tester's
 // session, 2026-11-08). 0: not done (no records from that player, or another bone count).
 int coop_standin_put_pose(uint64_t skel, int id) {
-    if (!skel || id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    if (!skel || !coop_net_valid_id(id)) return 0;
     static __thread uint8_t in[COOP_POSE_MAX];
     uint64_t age = 0;
     int len = coop_net_pose(id, in, sizeof in, &age);
@@ -590,7 +590,7 @@ int coop_link_pose_encode(LinkPoseWire *lw, const uint8_t *in, int len, uint8_t 
 // This game's report of the keys it holds of player id's, for its own STATE (NetState.pose_keys): the newest, and bit
 // 16 + j for the key j + 1 before it. 0: none.
 uint32_t coop_link_pose_held(LinkPoseWire *lw, int id) {
-    if (id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    if (!coop_net_valid_id(id)) return 0;
     LinkKey (*lp_rx)[LP_KEYS] = lw->rx;
     if (!lp_rx[id][0].used) return 0;
     uint16_t newest = lp_rx[id][0].id;
@@ -605,7 +605,7 @@ uint32_t coop_link_pose_held(LinkPoseWire *lw, int id) {
 // player's presence number (coop_net.c presence_gen: a new one, a player gone and another in its id, forgets its keys).
 // Its length; 0 it does not read as one, -1 its key is not held.
 int coop_link_pose_decode(LinkPoseWire *lw, int id, uint32_t gen, const uint8_t *in, int len, uint8_t *out, int max) {
-    if (id < 1 || id > COOP_MAX_PLAYERS || len < LP_HDR || in[1] != LP_B) return 0;
+    if (!coop_net_valid_id(id) || len < LP_HDR || in[1] != LP_B) return 0;
     if (lw->rx_gen[id] != gen) {
         for (int j = 0; j < LP_KEYS; j++) lw->rx[id][j].used = 0;
         lw->rx_gen[id] = gen;

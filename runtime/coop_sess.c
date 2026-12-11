@@ -281,7 +281,7 @@ double coop_sess_hold_s(void) {
 
 // ---- The clock, per peer (called at phase 0 only) --------------------------------------------------------------------
 void coop_sess_clock_sample(int id, int64_t peer_stamp_ns) {
-    if (id < 1 || id > COOP_MAX_PLAYERS) return;
+    if (!coop_net_valid_id(id)) return;
     {   // a new player on this id (or the same one joined again): its clock starts afresh, not from the one before's
         // offset, which held its copies 1 to 3 s far from every state (code review, 2026-11-17)
         static uint64_t inc_of[COOP_MAX_PLAYERS + 1];
@@ -294,7 +294,7 @@ void coop_sess_clock_sample(int id, int64_t peer_stamp_ns) {
 // Stepped once a frame: a second call in the same frame (the stand-ins' pass after the enemy sync's, coop_players.c
 // coop_players_phase0) gets the T the first one stepped to, so each sync that shows a peer shows it at one T.
 int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_ns, uint32_t *teleports) {
-    if (id < 1 || id > COOP_MAX_PLAYERS || !clocks[id].have) return 0;
+    if (!coop_net_valid_id(id) || !clocks[id].have) return 0;
     static uint64_t stepped_at[COOP_MAX_PLAYERS + 1];
     uint64_t now = atomic_load(&frame_ns);
     int64_t t = clocks[id].t;

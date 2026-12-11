@@ -1339,8 +1339,8 @@ static void rec_say(int copy, const char *what, uint64_t r) {
 
 // ---- Phase 0: captures go out; what was taken becomes due at T -----------------------------------------------------------
 static int64_t peer_T[COOP_MAX_PLAYERS + 1];
-void en_shot_T(int id, int64_t t) { if (id >= 1 && id <= COOP_MAX_PLAYERS) peer_T[id] = t; }   // from en_copy_phase0, once a frame
-int64_t en_shot_T_of(int id) { return id >= 1 && id <= COOP_MAX_PLAYERS ? peer_T[id] : 0; }   // (0: not known)
+void en_shot_T(int id, int64_t t) { if (coop_net_valid_id(id)) peer_T[id] = t; }   // from en_copy_phase0, once a frame
+int64_t en_shot_T_of(int id) { return coop_net_valid_id(id) ? peer_T[id] : 0; }   // (0: not known)
 
 // The checker's shot samples: every shot of an enemy, in the game that runs it and on its copy, its projectile's place
 // and its aim point (the shootable component [comps+0x440], +0x100, as the flight lines read it) 1, 3, 10, 30, 60 and 90
@@ -2316,7 +2316,7 @@ static int shs_make(Cpu *c, uint64_t actor, EnCell *m, uint16_t before_q, int be
         int known = cseq_get(ei, shsq[k].id, shsq[k].from, &taken);
         if (before && (!known || (int16_t)(before_q - shsq[k].seq) <= 0)) continue;   // (not one before that shot)
         if (coop_sess_frame_no() - shsq[k].frame < 60) {   // (in its owner's order, a second late at most)
-            int id = shsq[k].owner, wait = id >= 1 && id <= COOP_MAX_PLAYERS && peer_T[id] && peer_T[id] < shsq[k].ns;
+            int id = shsq[k].owner, wait = coop_net_valid_id(id) && peer_T[id] && peer_T[id] < shsq[k].ns;
             if (wait) { atomic_fetch_add(&n_shs_waited, 1); held++; continue; }
             if (known) {   // (after the shot it names, and every one before it: "A shot's number")
                 if ((int16_t)(shsq[k].seq - taken) > 0 || seq_due(shsq[k].id, shsq[k].seq)) { atomic_fetch_add(&n_shs_seq_waited, 1); held++; continue; }
@@ -2554,7 +2554,7 @@ static void charge_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         uint16_t taken = 0;
         int id = chq[k].owner;
         if (fr - q->frame < 60) {
-            if (id >= 1 && id <= COOP_MAX_PLAYERS && peer_T[id] && peer_T[id] < q->ns) break;
+            if (coop_net_valid_id(id) && peer_T[id] && peer_T[id] < q->ns) break;
             if (cseq_get(ei, chq[k].id, chq[k].from, &taken) && ((int16_t)(q->seq - taken) > 0 || seq_due(chq[k].id, q->seq))) break;   // (after the shots before it: the 0 a shot brings comes after that shot)
         }
         int fresh = !chq[k].have || chq[k].now.n != q->n;

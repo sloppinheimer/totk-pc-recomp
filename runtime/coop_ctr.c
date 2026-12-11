@@ -311,7 +311,7 @@ int coop_ctr_route(uint64_t inc) {
 
 uint64_t coop_ctr_incarnation(int id) {
     if (id == coop_net_id()) return my_inc;
-    if (id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    if (!coop_net_valid_id(id)) return 0;
     plat_mutex_lock(&lock);
     uint64_t inc = peers[id].inc;
     plat_mutex_unlock(&lock);
@@ -381,7 +381,7 @@ void coop_ctr_hb_set(const CoopCtrHb *hb) {
 
 // A peer's smoothed round trip and its variance, seconds (0: no sample yet): what a claim's hold is taken from.
 int coop_ctr_rtt(int id, double *srtt, double *rttvar) {
-    if (id < 1 || id > COOP_MAX_PLAYERS) return 0;
+    if (!coop_net_valid_id(id)) return 0;
     plat_mutex_lock(&lock);
     double s = peers[id].srtt, v = peers[id].rttvar;
     plat_mutex_unlock(&lock);
@@ -517,7 +517,7 @@ static void receive(void) {   // (lock held)
     int from, n;
     while ((n = coop_net_ctr_take(b, sizeof b, &from)) > 0) {
         CtrHdr h;
-        if (n < (int)sizeof h || from < 1 || from > COOP_MAX_PLAYERS) { stat_bad++; continue; }
+        if (n < (int)sizeof h || !coop_net_valid_id(from)) { stat_bad++; continue; }
         memcpy(&h, b, sizeof h);
         if (memcmp(h.magic, "CTR1", 4) || !h.inc) { stat_bad++; continue; }
         stat_got++;
