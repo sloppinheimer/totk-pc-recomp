@@ -29,6 +29,7 @@ The limits are this script's own, chosen from the first sessions' numbers; they 
 a play session says otherwise. Exits 1 when a line fails.
 """
 import json
+import record
 import math
 import os
 import re
@@ -129,8 +130,8 @@ def main():
     if len(dirs) != 2:
         print(__doc__)
         return 2
-    A, B = (load(os.path.join(d, 'logs', 'audit.jsonl')) for d in dirs)
-    logs = [os.path.join(d, 'logs', 'totk.log') for d in dirs]
+    A, B = (load(record.logf(d, 'audit.jsonl')) for d in dirs)
+    logs = [record.logf(d, 'totk.log') for d in dirs]
     results = []   # (name, ok or None, text)
     # the bench's own word on its scenario
     bench = [l for log in logs for l in grep(log, r'coop: bench: .*(landed|did not land|will not land|not ready|is gone|was not brought)')]

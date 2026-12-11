@@ -96,6 +96,7 @@ $Records = $Records.TrimEnd('\')
 
 # The places (each family's puts, names and settings) and the families left out: tools\coop\survey_places.ps1.
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
+. (Join-Path $PSScriptRoot 'pair_lib.ps1')
 $overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
 # (-Cases: each case as a family of its own (a parameter named -Specials would be the table's own variable), its place's fields with its own over them)
 if ($Cases) {
@@ -180,7 +181,7 @@ function MergeSummaries($outRel) {
 function PairGames($pairNo) {
     $d = $pairDirs[$pairNo]
     $dirs = @((Join-Path $root $d.a), (Join-Path $root $d.b))
-    @(Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $p = $_.Path; $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count })
+    Get-GamesIn $dirs
 }
 function FreeGB() {
     $os = Get-CimInstance Win32_OperatingSystem

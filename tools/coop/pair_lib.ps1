@@ -1,4 +1,5 @@
-# The co-op launchers' shared steps (dot-sourced by run_pair.ps1, run_session.ps1, run_test.ps1 and play_two.ps1).
+# The co-op launchers' shared steps (dot-sourced by run_pair.ps1, run_session.ps1, run_test.ps1, play_two.ps1, survey.ps1
+# and the tests that claim a slot through slot_claim.ps1).
 
 # A second game folder: hard links to $src's files, junctions to its folders, a logs folder of its own ('logs' and
 # 'obj' are not linked). Made again each run, so a new build's totk.exe is linked.
@@ -13,13 +14,15 @@ function Set-GameLinks([string]$src, [string]$dst) {
     }
 }
 
-# The games started from these folders, stopped: never another game on this PC (the tester's own, another session's).
-function Stop-GamesIn([string[]]$dirs) {
-    Get-Process totk -ErrorAction SilentlyContinue | Where-Object {
+# The games running from these folders (by their exe's path): never another game on this PC (the tester's own,
+# another session's).
+function Get-GamesIn([string[]]$dirs) {
+    @(Get-Process totk -ErrorAction SilentlyContinue | Where-Object {
         $p = $_.Path
         $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count
-    } | Stop-Process -Force
+    })
 }
+function Stop-GamesIn([string[]]$dirs) { Get-GamesIn $dirs | Stop-Process -Force }
 
 # A run's games closed: the ones it started, then any game still running from its folders, waited for (up to 30 s).
 # (A game B outlived play_two's Stop-Process on 2026-12-10 and ran two hours, holding its caller's output open; the
@@ -29,8 +32,7 @@ function Close-Games($games, [string[]]$dirs) {
     for ($t = 0; $t -lt 30; $t++) {
         Stop-GamesIn $dirs
         Start-Sleep 1
-        $left = @(Get-Process totk -ErrorAction SilentlyContinue | Where-Object {
-            $p = $_.Path; $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count })
+        $left = Get-GamesIn $dirs
         if (-not $left.Count) { return }
     }
     Write-Warning "a game from $($dirs -join ', ') is still running after 30 s: $(($left | ForEach-Object { $_.Id }) -join ', ')"

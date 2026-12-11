@@ -9,6 +9,7 @@ log does. NOT JUDGED (2): nothing in either record shows the thing was there to 
 (0): it was there, and nothing names it. Other findings of the record are check.py's to report, not this row's.
 """
 import os
+import record
 import re
 import subprocess
 import sys
@@ -69,11 +70,9 @@ def judge(row, text, records, logs):
     return 0, f'in the record, and none of check.py\'s {len(F)} findings is of it'
 
 
-def text_of(p):
-    for q in (p, os.path.join(os.path.dirname(p), 'logs', os.path.basename(p))):
-        if os.path.exists(q):
-            return open(q, encoding='utf-8', errors='replace').read()
-    return ''
+def text_of(d, name):
+    p = record.logf(d, name)
+    return open(p, encoding='utf-8', errors='replace').read() if os.path.exists(p) else ''
 
 
 def self_test():
@@ -113,13 +112,13 @@ def main():
         print(__doc__)
         return 2
     row, A, B = a
-    logs = [l for d in (A, B) for l in text_of(os.path.join(d, 'totk.log')).splitlines()]
+    logs = [l for d in (A, B) for l in text_of(d, 'totk.log').splitlines()]
     out = ''
     if row != 'E4':
         out = open(path, encoding='utf-8', errors='replace').read() if path else subprocess.run(
             [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'check.py'), A, B], capture_output=True, text=True,
             encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8')).stdout
-    records = [text_of(os.path.join(d, f)) for d in (A, B) for f in ('check.jsonl', 'totk.log')] if row != 'E4' else []
+    records = [text_of(d, f) for d in (A, B) for f in ('check.jsonl', 'totk.log')] if row != 'E4' else []
     rc, why = judge(row, out, records, logs)
     print(f"{row}: {('PASS', 'FAIL', 'NOT JUDGED')[rc]}: {why}")
     return rc

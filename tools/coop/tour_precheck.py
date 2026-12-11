@@ -31,14 +31,14 @@ read for (what survey.ps1 -Moves gives the tour); exits 1 when any is refused. T
 build/tour_precheck_banc.tsv of the main checkout (made once from the RomFS; delete it to read the map again). The
 records are read once each: their still Links in the main checkout's build/tour_precheck_floors2.json, their enemies'
 sightings in this checkout's build/tour_precheck_seen.json, each record again only when its size or time changes."""
-import json, math, os, re, subprocess, sys
+import json, math, os, re, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE))
 from coop_mode_keys import RomFS   # noqa: E402
-import byml   # noqa: E402
 import coop_move_list as ml   # noqa: E402
+import record   # noqa: E402
 from check import PARTS   # noqa: E402  (an enemy's parts made at run time, by name: check.py's own list)
 
 REACH = 40.0
@@ -89,12 +89,6 @@ BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/
 CACHE_V = '# tour_precheck banc v1'
 
 
-def repo_main():
-    out = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
-                         text=True, cwd=HERE).stdout.strip()
-    return Path(out).parent
-
-
 def banc_enemies(rom, cache):
     """[(name, (x, y, z), hash hex, file)] of every Enemy_ actor the Banc files place."""
     if cache.exists():
@@ -106,18 +100,11 @@ def banc_enemies(rom, cache):
                 out.append((n, (float(x), float(y), float(z)), h, f))
             return out
     out = []
-    for p in sorted(rom.files):
-        if not p.startswith(BANC_DIRS) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
-            continue
-        try:
-            d = byml.read(rom.unzs(rom.read(p)))
-        except Exception:   # (a file the reader can't take is left out)
-            continue
-        for a in d.get('Actors') or []:
-            g = a.get('Gyaml', '')
-            if g.startswith('Enemy_') and a.get('Translate'):
-                t = a['Translate']
-                out.append((g, (float(t[0]), float(t[1]), float(t[2])), '%x' % (a.get('Hash', 0) & (2 ** 64 - 1)), p))
+    for p, a in rom.banc_actors(BANC_DIRS):
+        g = a.get('Gyaml', '')
+        if g.startswith('Enemy_') and a.get('Translate'):
+            t = a['Translate']
+            out.append((g, (float(t[0]), float(t[1]), float(t[2])), '%x' % (a.get('Hash', 0) & (2 ** 64 - 1)), p))
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(CACHE_V + '\n' + ''.join('%s\t%.2f\t%.2f\t%.2f\t%s\t%s\n' % (n, *xyz, h, f) for n, xyz, h, f in out),
                      encoding='utf-8')
@@ -485,7 +472,7 @@ def main():
     bt = Path(sys.argv[2]).with_name('brain_verbs_ids.tsv')
     brain = ml.read_brain(bt) if bt.exists() else None
     pl = places(Path(sys.argv[3]))
-    main_dir = repo_main()
+    main_dir = Path(record.main_checkout())
     banc = banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     fams = [f for f in sys.argv[4].split(',') if f]
     puts = {}   # family -> {A or B: x,y,z}

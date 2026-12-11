@@ -23,28 +23,25 @@ from pathlib import Path
 
 
 def load(arg):
-    p = Path(arg)
-    for f in (p / 'logs' / 'follow.jsonl', p / 'follow.jsonl', p):
-        if f.is_file():
-            return sorted(record.rows(f), key=lambda s: s['t'])
-    sys.exit(f'follow_check: no follow.jsonl in {arg}')
+    f = arg if Path(arg).is_file() else record.logf(arg, 'follow.jsonl')
+    if not Path(f).is_file():
+        sys.exit(f'follow_check: no follow.jsonl in {arg}')
+    return sorted(record.rows(f), key=lambda s: s['t'])
 
 
 def script_clock(arg):
     """The script clock's moment and its zero in world seconds (runtime/coop_sess.c, TOTK_COOP_TEST_SCRIPT_SYNC=1),
     from the game's totk.log beside its follow.jsonl: (None, None) without the test."""
-    p = Path(arg)
     start = zero = None
-    for f in (p / 'logs' / 'totk.log', p / 'totk.log'):
-        if f.is_file():
-            for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
-                m = re.search(r'script clock: the timed lines start at the counter\'s ([0-9.]+) s', line)
-                if m:
-                    start = m.group(1)
-                m = re.search(r'script clock: zero at world (-?[0-9.]+) s', line)
-                if m:
-                    zero = float(m.group(1))
-            break
+    f = Path(record.logf(str(Path(arg).parent if Path(arg).is_file() else arg), 'totk.log'))
+    if f.is_file():
+        for line in f.read_text(encoding='utf-8', errors='replace').splitlines():
+            m = re.search(r'script clock: the timed lines start at the counter\'s ([0-9.]+) s', line)
+            if m:
+                start = m.group(1)
+            m = re.search(r'script clock: zero at world (-?[0-9.]+) s', line)
+            if m:
+                zero = float(m.group(1))
     return start, zero
 
 

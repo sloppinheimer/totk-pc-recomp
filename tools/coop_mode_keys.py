@@ -96,6 +96,19 @@ class RomFS:
     def pack(self, path):
         return sarc(self.unzs(self.read(path)))
 
+    def banc_actors(self, dirs):
+        """(path, actor) for every actor the Banc scene files under dirs place ('Banc/MainField/' and the like): their
+        .bcett.byml.zs files, not the Merged ones; a file the reader can't take is left out."""
+        for p in sorted(self.files):
+            if not p.startswith(tuple(dirs)) or not p.endswith('.bcett.byml.zs') or '/Merged/' in p:
+                continue
+            try:
+                d = byml.read(self.unzs(self.read(p)))
+            except Exception:
+                continue
+            for a in d.get('Actors') or []:
+                yield p, a
+
 
 # ---- AINB (version 0x407) as research enemy/tools/ainb.py and R59 bbgraph.py read it --------------------------------
 def u32(d, o):

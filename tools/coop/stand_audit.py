@@ -26,9 +26,8 @@ for f in fams:
     if f not in ent: print(f'{f}: not in survey_places')
 cent = {f: v3(e['b']) for f, e in want.items() if e['b']}
 
-import subprocess
-main = Path(subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True,
-                         cwd=Path(__file__).parent).stdout.strip()).parent   # (the main checkout, from a worktree too)
+import record
+main = Path(record.main_checkout())
 roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
 stands = []           # (pos, file, line)
 enemies = {f: {} for f in want}   # id -> (name, first pos, file, line)
