@@ -438,8 +438,8 @@ static Slot *slot_new(int source, int net_id) {
 }
 
 // Called from the actor calc hook: 1 when it ran a slot's Player itself (with the slot's controller handed out).
-static int world_role;   // coop_world_role: 0 alone, 1 host (others follow this game), 2 guest
-int coop_world_role(void) { return world_role; }
+static int others_here;   // coop_others_here: another player's Link is in this game's session this frame
+int coop_others_here(void) { return others_here; }
 // The remote players' Links' positions (for the host's sync radius).
 // The remote players' Links (actor, and their net id), for the enemy sync.
 int coop_player_actors(uint64_t *actors, int *net_ids, int max) {
@@ -2920,7 +2920,7 @@ void coop_players_tick(Cpu *c) {
     }
     int others = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) others += slots[i].state != FREE && slots[i].source == SRC_NET;
-    world_role = !coop_net_on() || !coop_net_id() ? 0 : have_host ? 2 : others ? 1 : 0;
+    others_here = coop_net_on() && coop_net_id() && (have_host || others);
     coop_hostworld_follow(c, have_host ? &host_st : NULL, me);   // (its time and weather: coop_hostworld.c)
 
 

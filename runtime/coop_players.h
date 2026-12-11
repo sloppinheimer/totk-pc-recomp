@@ -34,7 +34,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr);
 void coop_local_input(uint64_t buttons);
 int coop_name_tags(CoopTag *out, int max, float aspect);
 void coop_players_tick(Cpu *c);
-int coop_world_role(void);
+int coop_others_here(void);   // another player is in the session this frame (its state fresh, or its stand-in made)
 // the remote Links' positions
 int coop_player_positions(float (*out)[3], int max);
 

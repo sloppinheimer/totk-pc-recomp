@@ -70,7 +70,7 @@ static int ground_spin(void) {
     return on;
 }
 // The game that states the moving ground: the lowest player id among the players in this game's map (coop_notices.c
-// coop_map_here, a peer's NetState.map), this game included. The world's host (coop_world_role 1, the lowest id of all)
+// coop_map_here, a peer's NetState.map), this game included. The world's host (the lowest id of all)
 // stated it before 2026-11-25: with player 1 in the world and players 2 and 3 in one shrine, nobody stated that shrine's
 // ground (player 1 runs none of its nodes) and 2 and 3 refused each other's (the lead's review). Kept 100 ms.
 static _Atomic int map_host_id;
@@ -343,7 +343,7 @@ static int tap_state(uint64_t node, float *left, float *from, uint8_t *on) {
     return ip && coop_rd(ip, from, 4) && (*from *= 30.0f, coop_rd(node + 0x24, left, 4)) && coop_rd(node + 0x30, on, 1) && isfinite(*left) && isfinite(*from) && *from >= 1 && *from < 36000;
 }
 void coop_ground_tap(uint64_t node, uint64_t actor) {   // (an AI node of a tap's is ticked)
-    if (!coop_world_role() || coop_rd_ptr(node) != MOD_MAIN_BASE + TAP_VT) return;
+    if (!coop_others_here() || coop_rd_ptr(node) != MOD_MAIN_BASE + TAP_VT) return;
     int f = -1;
     for (int i = 0; i < TAP_N && f < 0; i++) if (atomic_load_explicit(&taps[i].node, memory_order_acquire) == node) f = i;
     for (int i = 0; i < TAP_N && f < 0; i++) {
@@ -401,10 +401,10 @@ static void tap_tick(int64_t now_us, WavePacket *p) {   // from wave_tick
 }
 
 int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with the main offset entered
-    if (off == 0x1b13c9c && c->x[30] == MOD_MAIN_BASE + RAIL_READ_LR && coop_world_role()) rail_read(c, c->x[20]);   // (a rail's update reads its move byte)
+    if (off == 0x1b13c9c && c->x[30] == MOD_MAIN_BASE + RAIL_READ_LR && coop_others_here()) rail_read(c, c->x[20]);   // (a rail's update reads its move byte)
     if (off == 0x1b13c9c && bb_slot < 0) return 0;   // (a read every system makes: out at once)
     if (off == 0x2329edc || off == 0x1cf0668) {   // the WaveLoop nodes' updates ("Swaying ground", above)
-        if (!coop_world_role()) return 0;
+        if (!coop_others_here()) return 0;
         uint64_t node = c->x[0], ai = off == 0x2329edc;
         uint64_t a = !node ? 0 : ai ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : coop_rd_ptr(node + 8);
         // (its factor this update: the AI node's is 0 while the byte at [node+0x78] is 0, else 1; the logic node's input
@@ -416,7 +416,7 @@ int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with t
         if (f >= 0) wave_take_host(f, node + (ai ? 0x20 : 0x28));
         return 0;
     }
-    if (!coop_world_role()) return 0;
+    if (!coop_others_here()) return 0;
     int test = ground_test_on();
     if (off == 0x298a20c) { if (test) atomic_fetch_add_explicit(&gp_helper, 1, memory_order_relaxed); return 0; }
     if (off == 0x2329078 || off == 0x1cf0160) { if (test) atomic_fetch_add_explicit(&gp_enter[off == 0x1cf0160], 1, memory_order_relaxed); return 0; }

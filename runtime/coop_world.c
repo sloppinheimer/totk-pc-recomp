@@ -522,7 +522,7 @@ static void cache_links(uint64_t me) {
     (void)me;
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS];
-    int n = coop_world_role() ? coop_player_actors(acts, ids, COOP_MAX_PLAYERS) : 0;
+    int n = coop_others_here() ? coop_player_actors(acts, ids, COOP_MAX_PLAYERS) : 0;
     for (int i = 0; i < n; i++) atomic_store(&coop_life_comps[i], coop_rd_ptr(coop_actor_comps(acts[i]) + 0x2f8));
     for (int i = n; i < COOP_MAX_PLAYERS; i++) atomic_store(&coop_life_comps[i], 0);
 }
@@ -709,7 +709,7 @@ void coop_world_tick(Cpu *c, uint64_t me) {
     static int on = -1, t;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_TRACE"); on = e && strstr(e, "enemy"); }
     if (on && ++t % 300 == 0) { probe_me = me; each_live(probe_one, NULL); }
-    if (coop_world_role()) peer_tick(c, me);
+    if (coop_others_here()) peer_tick(c, me);
     else { coop_spawn_sync_alone(c); }   // (the session's end: coop_spawn_sync.c)
-    if (coop_world_role()) ground_tick(c, me);
+    if (coop_others_here()) ground_tick(c, me);
 }

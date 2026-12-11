@@ -773,7 +773,7 @@ static void spawn_scan(void) {
 }
 static void remake_tick(Cpu *c);   // (below: the enemy sync's re-makes made)
 static void asleep_tick(Cpu *c, uint64_t now);   // (below: an animal its maker has asleep)
-// A slot whose player left, by the net layer's own word, not by a frame's player count (coop_world_role, whose one frame
+// A slot whose player left, by the net layer's own word, not by a frame's player count (coop_others_here, whose one frame
 // at 0 for a seat freed by a load or a stale state had cleared every slot: the lead's review of 2a13d5e19): this game's
 // session changed since the make (coop_net_session: a join, another id, the session's end), or its player is not here and
 // its presence changed since (coop_net_presence: its LEAVE, 6 s silent, no longer seated). A player whose first state came
