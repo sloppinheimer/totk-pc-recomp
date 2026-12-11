@@ -32,7 +32,7 @@ try {
     $envB = "TOTK_COOP_TEST_SAVED=$fan,-3592,320,-1804/$wheel,-3598,320,-1804"
     if ($Case -eq 'again') {
         $envA = "TOTK_COOP_TEST_SAVED=@44:$fan,-10.0,132.4,480.4;TOTK_COOP_TEST_TRAVEL=7,-2.3,131.5,454.2"
-        $envB = "TOTK_COOP_TEST_SAVED=@44:SpObj_FlameThrower_A_01,-0.2,132.8,480.9;TOTK_COOP_TEST_TRAVEL=7,-5.2,131.4,453.8;TOTK_COOP_TEST_LEAVE=34;TOTK_COOP_TEST_JOIN=58:127.0.0.1:41900"
+        $envB = "TOTK_COOP_TEST_SAVED=@44:SpObj_FlameThrower_A_01,-0.2,132.8,480.9;TOTK_COOP_TEST_TRAVEL=7,-5.2,131.4,453.8;TOTK_COOP_TEST_LEAVE=34;TOTK_COOP_TEST_JOIN=58:127.0.0.1:$($slot.PORT)"   # (the claimed slot's relay)
     }
     if ($Case -eq 'two') { $envB += ';TOTK_COOP_TEST_TRAVEL=7,-3594,319,-1802' }
     $envA += ';TOTK_COOP_TEST_GAMEDATA=1'; $envB += ';TOTK_COOP_TEST_GAMEDATA=1'

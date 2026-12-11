@@ -104,13 +104,15 @@ $aRel = $ADir; $aDir = Join-Path $root $aRel; $bPath = Join-Path $root $BDir
 if ($PutA -and -not ($PutB -and $Label -and $Names)) { throw "-PutA needs -PutB, -Label and -Names" }
 $where_ = if ($PutA) { $Label } else { $Place }
 $keepRel = if ($Keep) { $Keep } else { "build\step6\$where_" }
+# The game logs a run keeps, in -Keep's A and B (a re-judge reads them back from there).
+$keepFiles = 'totk.log', 'audit.jsonl', 'check.jsonl', 'memory.txt'
 if ($Rejudge) {
     # (the kept records staged as two games' folders, as check.py and the rest read them)
     $stage = Join-Path $root "$keepRel\_judge"
     foreach ($g in 'A', 'B') {
         $to = Join-Path $stage "$g\logs"
         New-Item -ItemType Directory -Force $to | Out-Null
-        foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl', 'memory.txt') { Copy-Item (Join-Path $root "$keepRel\$g\$f") $to -ErrorAction SilentlyContinue }
+        foreach ($f in $keepFiles) { Copy-Item (Join-Path $root "$keepRel\$g\$f") $to -ErrorAction SilentlyContinue }
     }
     $aDir = Join-Path $stage 'A'; $bPath = Join-Path $stage 'B'
 }
@@ -163,6 +165,7 @@ if (-not $Rejudge) {
     if ($Tag) { $rp += @('-Tag', $Tag) }
     if ($StopWhen) { $rp += @('-StopWhen', $StopWhen, '-StopGrace', "$StopGrace") }   # (run_pair.ps1's early stop: survey.ps1 -Moves ends at the tour's end)
     if ($RunId) { $rp += @('-RunId', $RunId) } elseif ($Label) { $rp += @('-RunId', $Label) }   # (-RunId: the ledger's name for the run, else the label)
+    $runStart = Get-Date
     $rpOut = @(powershell @rp)
     # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
     # ledger. Nothing to judge: its line and its code, for survey.ps1 to put the case in again)
@@ -172,7 +175,12 @@ if (-not $Rejudge) {
         foreach ($d in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
             $to = Join-Path (Join-Path $root $keepRel) $d.k
             New-Item -ItemType Directory -Force $to | Out-Null
-            Copy-Item (Join-Path $d.d 'logs\totk.log'), (Join-Path $d.d 'logs\audit.jsonl'), (Join-Path $d.d 'logs\check.jsonl'), (Join-Path $d.d 'logs\memory.txt') $to -ErrorAction SilentlyContinue
+            # (only what this run wrote: a guard can stop it before the games write, and an older run's file would be
+            # read as this one's)
+            foreach ($f in $keepFiles) {
+                $src = Join-Path $d.d "logs\$f"
+                if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $runStart) { Copy-Item $src $to -Force } else { "$($d.k) $($f): not written by this run, not kept" }
+            }
         }
         $rpOut | Where-Object { $_ -match '^GUARD: ' }; "VOID: run_pair.ps1's guard stopped the run (the games' logs kept in $keepRel)"; exit $g
     }
@@ -625,7 +633,7 @@ foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
     if ($Rejudge) { break }   # (the records came from there)
     $to = Join-Path $keep $g.k
     New-Item -ItemType Directory -Force $to | Out-Null
-    Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl'), (Join-Path $g.d 'logs\memory.txt') $to -ErrorAction SilentlyContinue
+    Copy-Item ($keepFiles | ForEach-Object { Join-Path $g.d "logs\$_" }) $to -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Force $keep | Out-Null
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')

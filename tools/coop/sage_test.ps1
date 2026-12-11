@@ -16,14 +16,11 @@ if (-not (Test-Path $Profile)) { "VOID: no $Profile"; exit 11 }
 $t0 = Get-Date
 $set = 'TOTK_COOP_DEBUG=1;TOTK_COOP_TEST_SAGE_LOG=1'
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools\coop\play_two.ps1 -TwoPads -Profile $Profile -Seconds $Seconds -Script1 tools\coop\idle_3rd.txt -Script2 tools\coop\idle_3rd.txt -Env1 $set -Env2 $set
-foreach ($g in @(@('A', 'build\v143\logs'), @('B', 'build\v143b\logs'))) {
-    New-Item -ItemType Directory -Force (Join-Path $Records $g[0]) | Out-Null
-    foreach ($f in 'check.jsonl', 'totk.log', 'audit.jsonl') {
-        $src = Join-Path $g[1] $f
-        if ((Test-Path $src) -and (Get-Item $src).LastWriteTime -ge $t0) { Copy-Item $src (Join-Path $Records $g[0]) -Force } else { "$($g[0]) $($f): not written by this run, not kept" }
-    }
-    "=== $($g[0])"
-    $log = Join-Path $Records "$($g[0])\totk.log"
+# (game B runs from build\v143play, play_two.ps1's second folder)
+Save-PairLogs @('build\v143', 'build\v143play') @('check.jsonl', 'totk.log', 'audit.jsonl') $Records $t0
+foreach ($g in 'A', 'B') {
+    "=== $g"
+    $log = Join-Path $Records "$g\totk.log"
     if (Test-Path $log) { Select-String -Path $log -Pattern 'coop: sage:|FATAL' | Select-Object -Last 12 -ExpandProperty Line }
 }
 & $Python tools\coop\sage_check.py (Join-Path $Records 'A') (Join-Path $Records 'B')
