@@ -8,6 +8,7 @@ whatever happened.
 The last line is "BEHAVIOURS: ...", which survey.ps1 puts in the batch line.
 """
 import bisect
+import record
 import json
 import math
 import os
@@ -278,15 +279,8 @@ def frames_of(path):
     """check.jsonl's frame lines: [(t, {sync id: (x, y, z)})], every synced actor the game shows, run here or a copy"""
     out = []
     try:
-        with open(path, encoding='utf-8', errors='replace') as f:
-            for l in f:
-                if not l.startswith('{"k":"f"'):
-                    continue
-                try:
-                    d = json.loads(l)
-                except ValueError:
-                    continue
-                out.append((d['t'], {e[0][1:]: (e[1], e[2], e[3]) for e in d.get('a', []) if isinstance(e, list) and len(e) > 3}))
+        for d in record.rows(path, prefix='{"k":"f"'):
+            out.append((d['t'], {e[0][1:]: (e[1], e[2], e[3]) for e in d.get('a', []) if isinstance(e, list) and len(e) > 3}))
     except OSError:
         pass
     return out
