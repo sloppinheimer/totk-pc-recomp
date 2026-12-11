@@ -100,6 +100,12 @@ static int g4_refuse(Cpu *c, const char *what, uint64_t actor, uint64_t arg) {
     c->x[0] = 0;
     return 1;
 }
+// The actor a delete or death request is for: x0, or the death component's actor (+0x18) for COOP_DEATH_COMPONENT
+// (its g4 test below also falls back to +8); and the request's kind, for the logs.
+static uint64_t end_actor(Cpu *c, uint64_t off) { return off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0]; }
+static const char *end_kind(uint64_t off) {
+    return off == COOP_REQUEST_DELETE ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == COOP_REQUEST_DEATH ? "death" : "death (component)";
+}
 
 // Test (TOTK_COOP_TEST_FOELOG=1, research R23): each delete or death request of the enemy TOTK_COOP_TEST_SPAWN made,
 // with its reason or kind (x1) and the caller chain: the AI's far delete (main+0x2534d0c in the chain), the lifetime
@@ -110,13 +116,12 @@ static void foe_end_log(Cpu *c, uint64_t off) {
     if (on < 0) on = cfg_get("TOTK_COOP_TEST_FOELOG") != NULL;
     uint64_t foe = on ? coop_spawn_test_foe() : 0;
     if (!foe) return;
-    uint64_t a = c->x[0];
-    if (off == COOP_DEATH_COMPONENT) a = coop_rd_ptr(c->x[0] + 0x18);
+    uint64_t a = end_actor(c, off);
     if (a != foe || atomic_fetch_add(&said, 1) >= 40) return;
     uint64_t lr[4];
     lr_chain(c, lr);
     rt_log("coop: test: foe end: %s main+%#llx x1 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
-           off == COOP_REQUEST_DELETE ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == COOP_REQUEST_DEATH ? "death" : "death (component)",
+           end_kind(off),
            (unsigned long long)off, (unsigned long long)c->x[1], frame_step_world_us() / 1e6, (unsigned long long)lr[0], (unsigned long long)lr[1],
            (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
@@ -126,7 +131,7 @@ static void foe_end_log(Cpu *c, uint64_t off) {
 // set-off by life does nothing (coop_objects.c arrow_copies). The first 40.
 static void fuse_end_log(Cpu *c, uint64_t off) {
     static _Atomic int said;
-    uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+    uint64_t a = end_actor(c, off);
     char nm[48] = "", now[48] = "";
     int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
     if (!arrow || atomic_fetch_add(&said, 1) >= 40) return;
@@ -134,7 +139,7 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
     lr_chain(c, lr);
     coop_actor_name(a, now, sizeof now);   // (the actor's name now: actor addresses are reused, a horn's by a field)
     rt_log("coop: arrow: the fused material of my arrow %d, %s (%llx, named %s now), ends here: %s main+%#llx x1 %llu x2 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
-           arrow, nm, (unsigned long long)a, now[0] ? now : "-", off == COOP_REQUEST_DELETE ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == COOP_REQUEST_DEATH ? "death" : "death (component)",
+           arrow, nm, (unsigned long long)a, now[0] ? now : "-", end_kind(off),
            (unsigned long long)off, (unsigned long long)c->x[1], (unsigned long long)c->x[2], frame_step_world_us() / 1e6, (unsigned long long)lr[0],
            (unsigned long long)lr[1], (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
@@ -145,7 +150,7 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     // (what a stand-in has fused breaks or goes off on its owner's word alone: coop_players.c "What a stand-in's fused
     // material gives off")
     if ((off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) && ((uint32_t)c->x[1] == 1 || (uint32_t)c->x[1] == 8 || (uint32_t)c->x[1] == 16)) {
-        uint64_t a = off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+        uint64_t a = end_actor(c, off);
         if (a > 0x10000 && c->x[30] != RT_RET_HOST && coop_enemy_loot_thrown_hold(a, (uint32_t)c->x[1])) { c->x[0] = 0; return 1; }
         if (coop_fuse_shown_att(a)) {
             static _Atomic uint32_t n;
@@ -157,9 +162,9 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
         }
     }
     if (off == COOP_REQUEST_DEATH || off == COOP_DEATH_COMPONENT) {   // (a made object of this game's killed: its copies set off, coop_players.c)
-        coop_players_death_seen(off == COOP_DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0], (uint32_t)c->x[1]);
+        coop_players_death_seen(end_actor(c, off), (uint32_t)c->x[1]);
     }
-    if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(coop_rd_ptr(c->x[0] + 0x18)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
+    if (off == COOP_DEATH_COMPONENT && (uint32_t)c->x[1] == 7) { coop_an_caught(end_actor(c, off)); }   // (cause 7, PickedUp: a bird or fish copy caught here, coop_animal.c ENM_AN_CATCH)
     if (off == COOP_DEATH_COMPONENT && ((uint32_t)c->x[1] - 6u) < 3u) { en_test_death_seen(c); }   // (test: an eat, pick-up or explode death, the behaviour tour's eat judge, coop_enemy_act.c)
     if (off == COOP_REQUEST_DELETE || off == DELETE_DEFER) { coop_players_tree_delete(c->x[0], (uint32_t)c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (a tree that was cut, or that died: coop_destroys.c "A tree's cut")
     if (off == COOP_REQUEST_DELETE) { coop_players_drop_deleted(c->x[0], (uint32_t)c->x[1], c->x[30] == RT_RET_HOST); }   // (a drop of this game's picked up or broken: coop_players.c)
