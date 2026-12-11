@@ -460,6 +460,7 @@ static inline int en_talus_body(const char *n) {
 // the pose skeleton read (coop_enemy_pose.c req_body_record)
 static inline uint64_t en_anim_set(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x158); }
 static inline uint64_t en_bsa(uint64_t a) { uint64_t k = coop_actor_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
+static inline uint64_t en_bone_mod(uint64_t a) { return coop_rd_ptr(en_anim_set(a) + 0x148); }   // the animation set's bone modifier
 int32_t en_hp_of(uint64_t actor);
 void en_pose_of(uint64_t actor, float pose[7]);
 

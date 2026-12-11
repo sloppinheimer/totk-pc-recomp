@@ -1773,7 +1773,7 @@ void en_pose_phase0(void) {
 // Skl_Root, body bone 3 under Root: read as the body's record number, an earlier try moved another bone (bone 0 agreed
 // and the bones under Skl_Root stood 8 m off whatever was written). The body record found, or -1.
 static int req_body_record(uint64_t actor, uint64_t sk, int16_t *pose_bone) {
-    uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
+    uint64_t M = en_bone_mod(actor);
     uint32_t n = 0;
     if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
     uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;

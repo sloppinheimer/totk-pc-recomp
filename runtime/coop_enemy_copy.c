@@ -2719,6 +2719,20 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: bound key: %llx (%s) %s %d -> %d, its owner's", (unsigned long long)actor, why, bk_keys[i].key, (int)is, (int)w);
     }
 }
+// One key's value in a blackboard (a place less the actor's root rp); 0 not there.
+static int bb_key_value(uint64_t bb, const BbKey *key, const float rp[3], float v[3]) {
+    uint32_t sec = bb_sec(key->type);
+    int ix = coop_bb_index(bb, sec, key->hash);
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
+    uint8_t raw[12] = {0};
+    v[0] = v[1] = v[2] = 0;
+    if (!vals || !coop_rd(vals + (uint64_t)ix * bb_size(key->type), raw, bb_size(key->type))) return 0;
+    if (key->type == BBT_BOOL) v[0] = raw[0] ? 1.0f : 0.0f;
+    else if (key->type == BBT_S32) { int32_t x; memcpy(&x, raw, 4); v[0] = (float)x; }
+    else if (key->type == BBT_F32) memcpy(v, raw, 4);
+    else { memcpy(v, raw, 12); for (int a = 0; a < 3; a++) v[a] -= rp[a]; }
+    return 1;
+}
 // (the owner, phase 0) its kind's values; the mask of those found
 static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     const BbKind *k = bb_kind(name);
@@ -2726,27 +2740,14 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     float rp[3];
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
     uint8_t mask = 0;
-    for (int i = 0; i < k->nkeys; i++) {
-        const BbKey *key = &k->keys[i];
-        uint32_t sec = bb_sec(key->type);
-        int ix = coop_bb_index(bb, sec, key->hash);
-        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
-        out[i][0] = out[i][1] = out[i][2] = 0;
-        if (!vals) continue;
-        uint8_t raw[12] = {0};
-        if (!coop_rd(vals + (uint64_t)ix * bb_size(key->type), raw, bb_size(key->type))) continue;
-        if (key->type == BBT_BOOL) out[i][0] = raw[0] ? 1.0f : 0.0f;
-        else if (key->type == BBT_S32) { int32_t v; memcpy(&v, raw, 4); out[i][0] = (float)v; }
-        else if (key->type == BBT_F32) memcpy(out[i], raw, 4);
-        else { memcpy(out[i], raw, 12); for (int a = 0; a < 3; a++) out[i][a] -= rp[a]; }
-        mask |= (uint8_t)(1u << i);
-    }
+    for (int i = 0; i < k->nkeys; i++)
+        if (bb_key_value(bb, &k->keys[i], rp, out[i])) mask |= (uint8_t)(1u << i);
     {   // (every 2 s, the owner's side of the copy's "unit" line: its bone modifier's request count and its offset)
         static uint32_t last;
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120 && (mask & 1)) {
             last = fr;
-            uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
+            uint64_t M = en_bone_mod(actor);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             static int said;
@@ -2767,17 +2768,8 @@ int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
     int n = 0;
     for (int i = 0; i < k->nkeys && n < 9; i++) {
         const BbKey *key = &k->keys[i];
-        uint32_t sec = bb_sec(key->type);
-        int ix = coop_bb_index(bb, sec, key->hash);
-        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
-        uint8_t raw[12] = {0};
-        float v[3] = {0, 0, 0};
-        if (vals && coop_rd(vals + (uint64_t)ix * bb_size(key->type), raw, bb_size(key->type))) {
-            if (key->type == BBT_BOOL) v[0] = raw[0] ? 1.0f : 0.0f;
-            else if (key->type == BBT_S32) { int32_t x; memcpy(&x, raw, 4); v[0] = (float)x; }
-            else if (key->type == BBT_F32) memcpy(v, raw, 4);
-            else { memcpy(v, raw, 12); for (int a = 0; a < 3; a++) v[a] -= rp[a]; }
-        }
+        float v[3];
+        bb_key_value(bb, key, rp, v);
         int w = key->type == BBT_VEC3 ? 3 : 1;
         for (int a = 0; a < w && n < 9; a++) out[n++] = v[a];
     }
@@ -2810,7 +2802,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120) {
             last = fr;
-            uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
+            uint64_t M = en_bone_mod(actor);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             float cur = -999;
