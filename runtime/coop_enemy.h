@@ -458,6 +458,9 @@ static inline int en_stal_head(const char *n) { return strstr(n, "_Bone_") && st
 static inline int en_talus_body(const char *n) {
     return !strncmp(n, "Enemy_Golem", 11) && !en_pebblit(n) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint");
 }
+// The model unit's animation set, [[[comps+0x50]+0x20]+0x158]; its +0x148 the bone-modifier list the requests and
+// the pose skeleton read (coop_enemy_pose.c req_body_record)
+static inline uint64_t en_anim_set(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x158); }
 static inline uint64_t en_bsa(uint64_t a) { uint64_t k = coop_actor_comps(a); return k ? coop_rd_ptr(k + 0x158) : 0; }
 int32_t en_hp_of(uint64_t actor);
 void en_pose_of(uint64_t actor, float pose[7]);

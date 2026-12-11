@@ -1774,7 +1774,7 @@ void en_pose_phase0(void) {
 // Skl_Root, body bone 3 under Root: read as the body's record number, an earlier try moved another bone (bone 0 agreed
 // and the bones under Skl_Root stood 8 m off whatever was written). The body record found, or -1.
 static int req_body_record(uint64_t actor, uint64_t sk, int16_t *pose_bone) {
-    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
     uint32_t n = 0;
     if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
     uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
@@ -1816,7 +1816,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
     if (now - was > 1000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
-        uint64_t S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158), M = S ? coop_rd_ptr(S + 0x148) : 0;
+        uint64_t S = en_anim_set(actor), M = S ? coop_rd_ptr(S + 0x148) : 0;
         uint32_t m20 = 0, s158 = 0, s160 = 0;
         if (M) coop_rd(M + 0x20, &m20, 4);
         if (S) coop_rd(S + 0x158, &s158, 4), coop_rd(S + 0x160, &s160, 4);
@@ -1864,7 +1864,7 @@ void en_look_cell_reset(int cell) {
     plat_mutex_unlock(&lk_lk);
 }
 static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton's records the actor's looks turn; 0 none
-    uint64_t sk = enemy_skeleton(a), S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(a) + 0x50) + 0x20) + 0x158), arr;
+    uint64_t sk = enemy_skeleton(a), S = en_anim_set(a), arr;
     int32_t nc = 0;
     uint16_t nbones = 0;
     int n = 0;

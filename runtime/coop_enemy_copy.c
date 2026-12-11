@@ -2746,7 +2746,7 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120 && (mask & 1)) {
             last = fr;
-            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             static int said;
@@ -2810,7 +2810,7 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         uint32_t fr = coop_sess_frame_no();
         if (fr - last >= 120) {
             last = fr;
-            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_actor_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint64_t M = coop_rd_ptr(en_anim_set(actor) + 0x148);
             uint32_t n = 0;
             if (M) coop_rd(M + 0x58, &n, 4);
             float cur = -999;
@@ -3029,7 +3029,6 @@ static __thread int tl_grace_narrow;     // the narrow form of the hold
 static __thread EnCell *tl_grace_cell;
 static __thread int tl_brain_mine;       // inside this file's own call of the verb request
 static __thread int tl_brain_same;       // brain_hold asks the verb with force even when the brain already holds it (a take-over)
-static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(coop_actor_comps(actor) + 0x158); }
 
 // ---- The ground's texture on a Talus (the tester's plays of 2026-11-20 and 2026-11-30: brown in the game that ran it,
 // gray and mossy in the other) ------------------------------------------------------------------------------------------
@@ -3149,7 +3148,7 @@ static int tex_bb(uint64_t actor, int kind, int which, uint64_t *cell, uint64_t 
 // A Pebblit's blackboard has neither key [read: its pack]: the node's own two outputs (node+0x20 the kind, +0x28 the
 // number, each a pointer with flags in its low two bits), where its model shows that number.
 static int tex_node(uint64_t actor, int32_t *num, int32_t *kind) {
-    uint64_t un = coop_rd_ptr(brain_bsa(actor) + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 6 * 8) : 0;
+    uint64_t un = coop_rd_ptr(en_bsa(actor) + 0x1e0), arr = un ? coop_rd_ptr(un + 8) : 0, unit = arr ? coop_rd_ptr(arr + 6 * 8) : 0;
     uint64_t ctrl = unit ? coop_rd_ptr(unit + 0x18) : 0, list = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0, inst = list ? coop_rd_ptr(list) : 0, tab = inst ? coop_rd_ptr(inst + 0x68) : 0;
     uint32_t n = 0;
     if (!tab || !coop_rd(inst + 0x60, &n, 4) || n <= 3) return 0;
@@ -3250,7 +3249,7 @@ static void tex_step(Cpu *c, uint64_t actor, EnCell *m, int copy) {
 // its local state restarts [read: R73 3]. For a container that tests conditions the scan starts there, so it moves on,
 // never back. It had a setting, off, until 2026-11-30.
 static int8_t sidx_of(uint64_t actor) {
-    uint64_t bsa = brain_bsa(actor), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
+    uint64_t bsa = en_bsa(actor), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
     uint32_t vb = 0;
     uint8_t rv = 0;
     int8_t ix = -1;
@@ -3513,7 +3512,7 @@ static uint8_t brain_who(uint64_t ta) {   // (an actor as a player: 0 no one, 1 
     return 0xff;
 }
 static void brain_read(uint64_t actor, uint8_t *verb, uint8_t *tgt) {
-    uint64_t bsa = brain_bsa(actor), ta = brain_slot_actor(brain_slot(actor, 0));
+    uint64_t bsa = en_bsa(actor), ta = brain_slot_actor(brain_slot(actor, 0));
     uint32_t v = 0;
     if (bsa) coop_rd(bsa + 0x58, &v, 4);
     *verb = v < 0xff ? (uint8_t)v : 0, *tgt = brain_who(ta);
@@ -3685,7 +3684,7 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
         // and slot 6 another player's stand-in, that stand-in is taken as the battle target by the same choice and write.
         // The verb is left to the game: whether its 0x35 graph then fights is not known yet)
         uint32_t v = 0;
-        uint64_t bsa = brain_bsa(actor);
+        uint64_t bsa = en_bsa(actor);
         uint8_t n6 = brain_who(brain_slot_actor(brain_slot(actor, 6)));
         if (bsa) coop_rd(bsa + 0x58, &v, 4);
         if (v == 0x35 && n6 && n6 != 0xff && n6 - 1 != coop_net_id()) {
@@ -4000,7 +3999,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
         if (!inst || !(q || bits)) return;
         m->graph_started = 1;
     }
-    uint64_t bsa = brain_bsa(actor), slot0 = brain_slot(actor, 0), holder = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0);
+    uint64_t bsa = en_bsa(actor), slot0 = brain_slot(actor, 0), holder = coop_rd_ptr(coop_actor_comps(actor) + 0x4b0);
     uint64_t want = !m->grace_tgt || m->grace_tgt == 0xff ? 0 : m->grace_tgt - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(m->grace_tgt - 1);
     uint32_t v = 0;
     int filled = 0, asked = 0;
@@ -6073,12 +6072,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         uint32_t frame = coop_sess_frame_no();
         if ((int32_t)(m->grace_frame - frame) > 0) {
             brain_hold(c, actor, m, "held");
-            tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
+            tl_grace_bsa = en_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         } else m->grace_frame = 0, m->brain_log_frame = frame, m->hold_frame = frame + BRAIN_HOLD;
     }
     if (!off && !m->grace_frame && m->hold_frame) {
         uint32_t frame = coop_sess_frame_no();
-        if ((int32_t)(m->hold_frame - frame) > 0) tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb, tl_grace_narrow = 1, tl_grace_cell = m;
+        if ((int32_t)(m->hold_frame - frame) > 0) tl_grace_bsa = en_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb, tl_grace_narrow = 1, tl_grace_cell = m;
         else {
             m->hold_frame = 0;
             rt_log("coop: en: brain: %llx is let go, %u frames after its take-over: its own from here", (unsigned long long)actor, frame - m->brain_log_frame);
@@ -6088,7 +6087,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (m->start_frame && coop_sess_frame_no() != m->start_frame) {   // (what a start turned away put after its ask: a Captain Construct's form, and the key beside it)
         uint32_t v = 0;
         m->start_frame = 0;
-        if (coop_rd(brain_bsa(actor) + 0x58, &v, 4) && v == m->grace_verb) form_take(c, actor, m, 0), bk_write(c, actor, m, "its start turned away");
+        if (coop_rd(en_bsa(actor) + 0x58, &v, 4) && v == m->grace_verb) form_take(c, actor, m, 0), bk_write(c, actor, m, "its start turned away");
     }
     if (!off && m->brain_log_frame && !m->grace_frame) {   // the record: once a second for 10 s after a take-over
         uint32_t frame = coop_sess_frame_no(), d = frame - m->brain_log_frame;
@@ -6231,7 +6230,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // owner starts the owner's verb's sequences afresh, as its own game would at a verb change.
             // [likely: who clears bit 2 on a copy is not read, R43 2; the line below gives BSA+0x24 before and after
             // the call and the scheduler's running record, which settle it.]
-            uint64_t bsa = brain_bsa(actor), sched = bsa ? bsa + 0x1a88 : 0, rec = sched ? coop_rd_ptr(sched + 0xb80) : 0;
+            uint64_t bsa = en_bsa(actor), sched = bsa ? bsa + 0x1a88 : 0, rec = sched ? coop_rd_ptr(sched + 0xb80) : 0;
             uint32_t f24a = 0, f24b = 0, vb = 0;
             uint8_t st6a8 = 0, rv = 0, rs = 0;
             if (bsa) coop_rd(bsa + 0x24, &f24a, 4), coop_rd(bsa + 0x58, &vb, 4), coop_rd(bsa + 0x26a8, &st6a8, 1), coop_rd(sched + 0xc26, &rs, 1);
@@ -6290,7 +6289,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said_t, 1) < 60)
                 rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
                        (unsigned long long)actor, vb, m->show_verb, restarted ? ", its scheduler stopped and started again" : forced && tl_brain_same_was ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
-            tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
+            tl_grace_bsa = en_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
         if (cc_say) {   // (and after them: its body's type, the controller's state and place, and the brain's restart)
             char cd[400];
@@ -7604,7 +7603,7 @@ void en_copy_phase0(Cpu *c) {
                 coop_rd(a + 0x3fc, &a3fc, 4);
                 brain_read(a, &verb, &tgt);
                 // (and the brain's change flags and its scheduler's running record: research R43's repro line)
-                uint64_t bsa = brain_bsa(a), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
+                uint64_t bsa = en_bsa(a), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
                 uint32_t f24 = 0;
                 uint8_t rv = 0, rs = 0;
                 if (bsa) coop_rd(bsa + 0x24, &f24, 4), coop_rd(bsa + 0x1a88 + 0xc26, &rs, 1);

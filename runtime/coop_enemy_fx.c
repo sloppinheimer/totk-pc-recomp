@@ -1283,7 +1283,7 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
 static struct { uint32_t act; float frame; } act_last[EN_MAP_N];   // (the owner's: its AI's action and frame at its last read)
 static int act_say(int kind, uint64_t actor);
 static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
-    uint64_t ai = coop_rd_ptr(coop_actor_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
+    uint64_t ai = en_bsa(actor), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
     uint32_t act = 0;
     float f = 0;
     if (!o || !coop_rd(o + 0x28, &act, 4) || !coop_rd(o + 0x60, &f, 4)) {

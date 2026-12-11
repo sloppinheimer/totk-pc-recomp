@@ -598,7 +598,7 @@ static void tack_read(uint64_t actor, uint32_t t[3]) {
 static void lynel_rodeo(Cpu *c, const En *e, uint8_t rider) {
     int i = (int)(e - en_tab);
     if (rider != 1 + coop_net_id() || sit.i != i || strncmp(e->name, "Enemy_Lynel", 11)) return;
-    uint64_t now = en_now(), bsa = coop_rd_ptr(coop_actor_comps(e->actor) + 0x158);
+    uint64_t now = en_now(), bsa = en_bsa(e->actor);
     uint32_t v = 0;
     EnCell *m = &en_map[e->cell];
     int ok = e->life == EN_LIVE && bsa && coop_rd(bsa + 0x58, &v, 4) && v && v != LYNEL_RODEO_VERB && en_hp_of(e->actor) > 0 &&

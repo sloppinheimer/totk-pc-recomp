@@ -238,7 +238,7 @@ uint64_t en_support_any(void) {
 #define TW_NS 2000000000ull   // (how long a take-over's warp watch lasts: "A take-over throws no one", below)
 #define TW_LOG_NS 500000000ull   // (and how long the frames after it are logged for what this Link touches)
 static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy actor this Link climbs, 0 none
-    uint64_t bsa = coop_rd_ptr(coop_actor_comps(A) + 0x158);
+    uint64_t bsa = en_bsa(A);
     uint32_t v[5];
     if (!bsa || !coop_rd(bsa + 0x84, v, sizeof v)) return 0;
     uint64_t w = 0;
