@@ -147,7 +147,7 @@ elseif ($Follow) { "Session running: one gamepad moves both games, and game 2 ke
 else { "Session running: one gamepad moves both games. Minus + right stick click (or F9): only the game in focus, and back." }
 $until = if ($Seconds -gt 0) { (Get-Date).AddSeconds($Seconds) } else { [DateTime]::MaxValue }
 while (-not ($games | Where-Object { $_.HasExited }) -and (Get-Date) -lt $until) { Start-Sleep 1 }
-$games | Where-Object { -not $_.HasExited } | Stop-Process -Force
+Close-Games $games @($a, $b)
 Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
 "Session ended."
 # The sync audit of the session: what the two games showed differently (tools/coop/sync_audit.py), kept in

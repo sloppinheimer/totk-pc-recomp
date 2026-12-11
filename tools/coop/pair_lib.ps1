@@ -20,3 +20,18 @@ function Stop-GamesIn([string[]]$dirs) {
         $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count
     } | Stop-Process -Force
 }
+
+# A run's games closed: the ones it started, then any game still running from its folders, waited for (up to 30 s).
+# (A game B outlived play_two's Stop-Process on 2026-12-10 and ran two hours, holding its caller's output open; the
+# sweep by folder is what stopped it.)
+function Close-Games($games, [string[]]$dirs) {
+    $games | Where-Object { $_ -and -not $_.HasExited } | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($t = 0; $t -lt 30; $t++) {
+        Stop-GamesIn $dirs
+        Start-Sleep 1
+        $left = @(Get-Process totk -ErrorAction SilentlyContinue | Where-Object {
+            $p = $_.Path; $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count })
+        if (-not $left.Count) { return }
+    }
+    Write-Warning "a game from $($dirs -join ', ') is still running after 30 s: $(($left | ForEach-Object { $_.Id }) -join ', ')"
+}

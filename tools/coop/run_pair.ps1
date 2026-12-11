@@ -439,7 +439,7 @@ while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited 
 }
 # (a game that closed on its own before the end: not stopped by the deadline, a stop pattern, -QuitBAfter or a guard)
 $earlyExit = @($games | Where-Object { $_.HasExited }).Count -gt 0 -and (Get-Date) -lt $deadline -and -not $guard -and -not ($stopped -and @($games | Where-Object { $_.HasExited }).Count -eq 1)
-$games | Where-Object { -not $_.HasExited } | Stop-Process -Force
+Close-Games $games @($a, $b)
 Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
 # The slot given back once both games have closed, before the judging below (check.py) and the caller's (step6_run.ps1,
 # sync_audit), which use no GPU: animal2's Bokoblin_D games closed at 13:23:45 and its judge still held slot 1 at 13:31,
