@@ -8260,3 +8260,15 @@ void en_copy_owner_after(EnCell *gm, int mine, int took, int gave) {
     if (mine) gm->ho_arm = 0, gm->ho_on = 0;
     if (gave) gm->ho_arm = 1;
 }
+// The place and turn a copy is shown at this frame, read under its cell's seqlock (0: not shown, or no steady read)
+int en_copy_shown(EnCell *m, float pos[3], float q[4]) {
+    int on = 0;
+    for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
+        uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
+        if (s0 & 1) continue;
+        on = m->show_on, memcpy(pos, m->show_pos, 12), memcpy(q, m->show_quat, 16);
+        if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
+        on = 0;
+    }
+    return on;
+}

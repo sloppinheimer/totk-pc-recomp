@@ -1142,17 +1142,8 @@ int coop_mount_place(int net_id, float out[3]) {
     if (net_id < 0 || net_id > COOP_MAX_PLAYERS) return 0;
     int i = ridden_by(net_id);
     if (i >= 0) {
-        EnCell *m = &en_map[en_tab[i].cell];
         float pos[3], q[4];
-        int on = 0;
-        for (int tries = 0; tries < COOP_SEQ_TRIES; tries++) {
-            uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
-            if (s0 & 1) continue;
-            on = m->show_on, memcpy(pos, m->show_pos, 12), memcpy(q, m->show_quat, 16);
-            if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
-            on = 0;
-        }
-        if (!on) return 0;
+        if (!en_copy_shown(&en_map[en_tab[i].cell], pos, q)) return 0;
         if (mt[i].sbone != 0xffff) {
             // (a place of this ride: kept from the last one, it put the stand-in wherever that ride had ended)
             float dx = place_last[net_id][0] - pos[0], dy = place_last[net_id][1] - pos[1], dz = place_last[net_id][2] - pos[2];

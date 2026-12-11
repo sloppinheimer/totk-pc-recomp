@@ -92,6 +92,7 @@ uint64_t coop_enemy_hand_holder(uint64_t actor);
 uint64_t en_equip_held(uint64_t eu, int s);   // the actor an equipment slot holds, 0 none
 extern __thread int en_equip_by_sync;   // the enemy sync replays a draw or put-away now
 
+int en_copy_shown(EnCell *m, float pos[3], float q[4]);   // a copy's shown place and turn this frame (0: none)
 #ifdef __cplusplus
 }
 #endif
