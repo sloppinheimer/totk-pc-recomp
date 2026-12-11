@@ -7,8 +7,8 @@ upstream file carries at most a few one-line calls or `#include`s of them. This 
 touches co-op code, and the general changes the fork made to upstream files, so a merge from upstream can check each
 point still holds.
 
-Checked against upstream's `main` at the last merge base (6151ac4f, 2026-11-15) with
-`git diff 6151ac4f HEAD -- . ':!runtime/coop_*' ':!runtime/ui/coop_*' ':!tools/coop' ':!docs/coop' ':!server'`.
+Checked against upstream's `main` at the last merge base (a08476d1, 2026-12-05) with
+`git diff a08476d1 HEAD -- . ':!runtime/coop_*' ':!runtime/ui/coop_*' ':!tools/coop' ':!docs/coop' ':!server'`.
 
 ## Behaviour that differs from upstream
 
