@@ -531,7 +531,7 @@ int coop_is_skeleton(uint64_t s) {
 }
 
 // ---- what the contact code and the spawn sync share
-uint64_t coop_world_me;   // this game's Link (set each world tick)
+uint64_t coop_world_me;   // this game's Link (set each world tick, alone too)
 // Test (TOTK_COOP_TEST_LINKDUMP=<s>[,<s2>[,<s3>[,<s4>]]]): at those world seconds, this Link's actor (0x3000 bytes) and the
 // first 0x800 bytes of each object its +0x228 table points to (128 of them, in table order, zeros for none) to
 // ./linkdump_<player id>_<n>.bin: two games' Links side by side, for a state one
@@ -563,7 +563,6 @@ static void link_dump_test(uint64_t me) {
 // Each frame with another player in the session: this file's tests, the HIT channel (coop_hitchan.c), and about 10
 // times a second the list of live enemies made again.
 static void peer_tick(Cpu *c, uint64_t me) {
-    coop_world_me = me;
     link_dump_test(me);
     coop_hitchan_tick(c, me);
     static int t;
@@ -585,6 +584,7 @@ static void peer_tick(Cpu *c, uint64_t me) {
 }
 
 void coop_world_tick(Cpu *c, uint64_t me) {
+    coop_world_me = me;   // (every tick, in a session or not: a Link kept from a session left would outlive its world)
     cache_links(me);
     coop_puppet_tick(me);
     static int ton = -1, tt;
