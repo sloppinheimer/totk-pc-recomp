@@ -434,8 +434,6 @@ int coop_actor_imaginary(uint64_t a) {
     return s && coop_rd(s, buf, sizeof buf) && !memcmp(buf, tag, sizeof tag);
 }
 
-// The actor manager's teardown flag (its byte +0xe1, bit 1): set when the game's delete-all-actors step starts, before
-// the first delete, and cleared after the last (research notes sync-v4/load-teardown).
 // An AI node's actor: [[node +8] +8] +0x1f8, what the game's own main+0x6bc918 (COOP_NODE_ACTOR) reads.
 uint64_t coop_node_actor(uint64_t node) {
     uint64_t ctrl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0;
@@ -448,6 +446,8 @@ void coop_model_push(Cpu *c, uint64_t model) {
     coop_model_mark(model);
     coop_guest_call(c, MOD_MAIN_BASE + COOP_MODEL_PUSH, model, 0, 0, 0);
 }
+// The actor manager's teardown flag (its byte +0xe1, bit 1): set when the game's delete-all-actors step starts, before
+// the first delete, and cleared after the last (research notes sync-v4/load-teardown).
 int coop_actors_teardown(void) {
     uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + COOP_ACTOR_MGR_SLOT));
     uint8_t b = 0;

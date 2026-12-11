@@ -544,8 +544,10 @@ def found_runs(t0, plans):
 
 
 def ledger_since(t0):
-    main = record.main_checkout()
-    f = (Path(main) if main else ROOT) / 'build' / 'run-ledger.csv'   # (the one ledger, the main checkout's, from a worktree too)
+    f = ROOT / 'build' / 'run-ledger.csv'
+    if not f.exists():   # (a worktree has none: the one ledger is the main checkout's)
+        main = record.main_checkout()
+        f = Path(main) / 'build' / 'run-ledger.csv' if main else f
     return [ln.strip() for ln in (f.read_text(encoding='utf8', errors='replace').splitlines() if f.exists() else [])[1:] if re.match(r'20\d\d-', ln) and stamp(ln[:19]) > t0]
 
 
