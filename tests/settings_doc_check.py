@@ -30,6 +30,9 @@ def known_problems(cfg):
         text = line.strip()
         if text == '};':
             break
+        if text.startswith(('// inc begin', '// inc end')):
+            previous = None   # (an included .inc's names are an order run of their own: a fork's names stay together)
+            continue
         if not text or text.startswith('//'):
             continue
         match = re.fullmatch(r'"([A-Z0-9_]+)",\s*(//.*)?', text)
@@ -59,7 +62,7 @@ def code_defaults(cfg):
 
 
 def main():
-    cfg = re.sub(r'#include "(\w+\.inc)"', lambda m: (ROOT / 'runtime' / m.group(1)).read_text(encoding='utf-8'),
+    cfg = re.sub(r'#include "(\w+\.inc)"', lambda m: '// inc begin\n' + (ROOT / 'runtime' / m.group(1)).read_text(encoding='utf-8') + '\n// inc end',
                  (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8'))   # the names a fork adds in an .inc too
     example = (ROOT / 'totk.ini.example').read_text(encoding='utf-8')
     doc = (ROOT / 'docs' / 'settings.md').read_text(encoding='utf-8')
