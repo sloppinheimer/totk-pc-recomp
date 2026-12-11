@@ -1453,7 +1453,7 @@ static void flames_left(Cpu *c) {
         if (!flame[id].on) continue;
         uint64_t a = coop_player_standin(id);
         if (a && comp_of(a)) continue;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)flame[id].h, (uint64_t)-1, 0, 0);
+        coop_fx_stop(c, (uint64_t)(uintptr_t)flame[id].h);
         flame[id].on = 0;
         rt_log("coop: elem: player %d's stand-in is not here any more: its flame is stopped, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
     }
@@ -1572,7 +1572,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             if (burns && coop_rd(actor + COOP_ACTOR_POS, at, 12)) {
                 uint64_t mgr = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f110));
                 if (mgr && !(coop_guest_call(c, MOD_MAIN_BASE + 0xb9b684, (uint64_t)(uintptr_t)h, 0, 0, 0) & 1)) {
-                    coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)h, (uint64_t)-1, 0, 0);
+                    coop_fx_stop(c, (uint64_t)(uintptr_t)h);
                     coop_guest_call(c, MOD_MAIN_BASE + 0x6ec950, mgr, MOD_MAIN_BASE + 0x2cc09f3, (uint64_t)(uintptr_t)h, 2);   // "Chemical_Fire"
                     if (!flame[id].on) rt_log("coop: elem: player %d's Link burns: the flame is put on its stand-in, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
                     flame[id].on = 1;
@@ -1586,7 +1586,7 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x1a511e4, (uint64_t)(uintptr_t)h, (uint64_t)(uintptr_t)sc, 0, 0);
                 }
             } else if (flame[id].on) {
-                coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)h, (uint64_t)-1, 0, 0);
+                coop_fx_stop(c, (uint64_t)(uintptr_t)h);
                 flame[id].on = 0;
                 rt_log("coop: elem: player %d's Link burns no more: the flame is taken off its stand-in, at %llu ms", id, (unsigned long long)(plat_now_ns() / 1000000));
             }
